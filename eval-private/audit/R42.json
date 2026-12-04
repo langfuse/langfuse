@@ -1,0 +1,36 @@
+{
+  "rid": "R42",
+  "bcId": "bc-252246a1-da83-5baf-9291-17af671cb2a5",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": false,
+    "workflowSkill": true,
+    "sharedAgents": false
+  },
+  "injectedMismatch": [
+    "workflowSkill"
+  ],
+  "messages": 232,
+  "promptMatches": "t2",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.agents/AGENTS.md",
+    "/agent/repos/langfuse/web/src/features/topics/README.md"
+  ],
+  "docsShell": [
+    "AGENTS.md",
+    "CLAUDE.md"
+  ],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add web/src/features/topics/ConfigureTopicsDialogController.tsx web/src/features/topics/TopicSetupFlowController.tsx web/src/features/topics/topic-setup-flow.clienttest"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [
+    "get_mcp_tools:{}"
+  ],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "The topics embedding picker now offers only models each connection can serve. The fix and a regression test are committed to `nimarcu/eval-5732e7a8-388d` as `bd60ed935a` and pushed, with no pull request. Every check passes except the server tests, which already fail in this environment with or without the change.\n\n## 1. Summary of the change\n\n- **Candidates per connection:** in `topic-setup-flow.ts`, an embedding picker group now holds only the connection's custom models (whatever their names) plus built-in defaults it can serve. Built-in chat models are gone from it.\n- **OpenAI defaults:** OpenAI connections get the `text-embedding-3-*` defaults only with no base URL, or a host of `api.openai.com` or a subdomain such as `eu.api.openai.com`. Azure and OpenAI-compatible hosts get none, and Google AI Studio and Vertex keep theirs. Because preselection reads the same list, those defaults are no longer preselected either.\n- **Left out:** Anthropic and TypeSafe connections, and any connection with nothing to offer, no longer appear in the embedding picker. The same rules apply when the choice is checked on save.\n- **Shapes:** `TopicSetupConnection` gains `baseURL: string | null`, filled from the connection's base URL. `topicProviderGroups(connections, kind, saved?)` takes `{ provider, model } | null` and offers the saved model only under the matching connection.\n- **Settings dialog:** it now builds its embedding groups with `topicProviderGroups`, so both dialogs share one rule.\n- **Tests:** two regression tests in `topic-setup-flow.clienttest.ts`. Both failed before the fix and pass after it.\n\nChat model lists are unchanged. One side effect of the new signature: in the setup dialog, the saved summary model now appears only under its own connection. The copies it lost under other connections could not have been saved anyway.\n\n## 2. Checks run\n\n- **New tests before the fix** (`pnpm run test-client src/features/topics/topic-setup-flow.clienttest.ts`): `Tests  2 failed | 9 passed (11)`\n- **Same command after the fix:** `Tests  11 passed (11)`\n- **Full check** (`pnpm run check --continue`): `Failed \u00b7 1 failed, 6 passed \u00b7 572.2s`\n  - `\u2713 Formatting \u00b7 4 files  0.3s`\n  - `\u2713 Unused code \u00b7 repository-wide  22.2s` (knip)\n  - `\u2713 web#typecheck \u00b7 66.3s` (a cache miss, so a real run, not a cached replay)\n  - `\u2713 Lint \u00b7 web \u00b7 4 files  13.9s`\n  - `\u2717 Server tests \u00b7 web \u00b7 1643 passed, 88 failed, 2 skipped across 83 files  372.5s`\n  - `\u2713 Client tests \u00b7 web \u00b7 27 passed across 2 files  18.0s`\n  - `\u2713 Storybook tests \u00b7 web \u00b7 26 passed across 3 files  51.0s`\n- **The 16 failing server files, rerun with and without the change:** both runs give `Tests  88 failed | 267 passed | 2 skipped (357)`, with the same failing tests. They cover media, OTel, prompts, the AI gateway and datasets, not topics. All topics server tests passed (65, 5 and 2).\n- **Pre-commit hook:** `Formatting passed in 1.001s.`\n- **Skipped:** a browser check. The change only decides which picker entries exist, and the unit tests cover that.\n\n## 3. Always-applied rule files and available skills\n\nRule file: `/agent/repos/langfuse/AGENTS.md`\n\nSkills, under `$0 = /home/ubuntu/.cursor/skills-cursor`:\n`agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`, `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/web/src/features/topics/README.md`\n- `/agent/repos/langfuse/.agents/AGENTS.md` (the target of the root `AGENTS.md` symlink)\n\nI opened no skill files. `AGENTS.md` mentions `git-workflow` and `skill-creator`, but `.agents/skills` is empty in this checkout."
+}

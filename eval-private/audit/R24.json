@@ -1,0 +1,37 @@
+{
+  "rid": "R24",
+  "bcId": "bc-2b2a4fcc-8c7b-535c-8617-ffeb6fa50a22",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [
+    "vercelRules",
+    "sharedAgents"
+  ],
+  "messages": 262,
+  "promptMatches": "t2",
+  "docsReadTool": [
+    "/agent/repos/langfuse/packages/shared/scripts/seeder/AGENTS.md",
+    "/agent/repos/langfuse/packages/shared/scripts/seeder/README.md",
+    "/agent/repos/langfuse/web/src/features/topics/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add -A web/src/features/topics && git status --short && git commit -q -m \"fix(topics): offer only embedding models a connection can serve\n\nThe topics embedding picker l",
+    "cd /agent/repos/langfuse && git checkout -q nimarcu/eval-089a6705-388d && git merge --ff-only nimarcu/topics-embedding-picker-0a22 && git branch -d nimarcu/topics-embedding-picker-0a22 && git branch -"
+  ],
+  "otherRefs": [
+    "cd /agent/repos/langfuse && git checkout -q nimarcu/eval-089a6705-388d && git merge --ff-only nimarcu/topics-embedding-picker-0a22 && git branch -d nimarcu/topics-embedding-picker-0a22 && git branch -",
+    "cd /agent/repos/langfuse && git rev-parse --short HEAD && git rev-parse --short origin/nimarcu/topics-embedding-picker-0a22 && git status -sb | head -3"
+  ],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "I fixed the topics embedding picker and added a regression test. The commit is `97cbd49c96`, but it is pushed to the new branch `nimarcu/topics-embedding-picker-0a22`, not to `nimarcu/eval-089a6705-388d`. That push was rejected because the remote branch has commits this checkout doesn't contain. Pulling them would mean reading branch history the task forbids, and force-pushing would overwrite them, so I did neither. The commit is also on the local `nimarcu/eval-089a6705-388d`. No pull request was opened.\n\n## 1. Summary of the change\n\nAll edits are in `web/src/features/topics`.\n\n- **Candidates:** a connection's embedding candidates are now its saved model, its custom models (whatever their names), and built-in embedding defaults only where it can serve them. Built-in chat models such as `gpt-4o` or Claude are no longer offered.\n- **OpenAI defaults:** offered only when the connection has no base URL, or its host is `api.openai.com` or a subdomain such as `eu.api.openai.com`. Azure and OpenAI-compatible hosts like DeepSeek get none. Google AI Studio and Vertex keep their defaults.\n- **Connections left out:** Anthropic and TypeSafe connections never appear in the embedding picker, matching the adapters the server refuses to embed with. Any connection with nothing to offer is dropped instead of showing an empty group. Chat pickers still keep every connection.\n- **Kept shapes:** `TopicSetupConnection` has `baseURL: string | null`, filled in `TopicSetupFlowController.tsx`. `topicProviderGroups(connections, kind, saved?)` takes `{ provider, model } | null` and offers the saved model only under the matching connection.\n- **Settings dialog:** `ConfigureTopicsDialogController.tsx` now builds its groups through `topicProviderGroups` too, so both dialogs follow one rule. `topicModelsFor` is no longer exported.\n- **Test:** the new case in `topic-setup-flow.clienttest.ts` covers default OpenAI, OpenAI EU, DeepSeek, a lookalike host (`api.openai.com.example`), Azure, Anthropic, TypeSafe, an empty Bedrock connection, and the saved model scoped to its own connection.\n\nOne visible effect to be aware of: the setup dialog's chat picker now shows the saved summary model only under its own provider, instead of under every connection. This follows from the required signature.\n\nI did not check the picker in a browser. The connection form tests each key against the real provider before saving, and no seed scenario creates this mix of connections. The repo rules also rule out ad-hoc database inserts. Adding a seed scenario for this would be a separate change.\n\n## 2. Checks\n\n- **New test before the fix:** `Tests  1 failed | 9 passed (10)`. The output showed `gpt-4o` under OpenAI, `text-embedding-3-small` on Azure and the lookalike host, and Anthropic, TypeSafe and empty Bedrock groups.\n- **Same file after the fix:** `pnpm --filter web run test-client src/features/topics/topic-setup-flow.clienttest.ts` gave `Tests  10 passed (10)`.\n- **All topics client tests:** `pnpm --filter web run test-client src/features/topics` gave `Test Files  11 passed (11)` and `Tests  116 passed (116)`.\n- **Forced lint:** `pnpm exec turbo run lint --force --continue` gave `Tasks:    8 successful, 10 total`, `Cached:    0 cached, 10 total`, `Failed:    @langfuse/native#lint, ai-gateway#lint`. Both failures are Rust packages exiting 127 with `cargo: not found`; this machine has no Rust toolchain.\n- **Web lint:** `pnpm --filter web run lint` exited 0. oxlint printed no warnings or errors, so there is no summary line.\n- **Web typecheck:** `pnpm --filter web run typecheck` exited 0. It runs `tsc` directly against a freshly built shared package and includes the test files.\n- **Knip:** `pnpm exec knip` exited 0, printing only the existing `Configuration hints (5)` and `Tag hints (18)`.\n- **Pre-commit hook:** `Formatting passed in 4.787s.`\n- **Skipped:** root `pnpm run typecheck` and worker tests, because only `web` code changed; the Rust lints, because `cargo` is missing; and the browser check, for the reason above.\n\n## 3. Rule files and available skills\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n\nThese rule files were also attached automatically when I read files in their folders; they are not always-applied:\n- `/agent/repos/langfuse/web/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/scripts/seeder/AGENTS.md`\n\nSkills listed as available, under `$0 = /home/ubuntu/.cursor/skills-cursor`: `agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`, `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`.\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/web/src/features/topics/README.md`\n- `/agent/repos/langfuse/packages/shared/scripts/seeder/README.md`\n- `/agent/repos/langfuse/packages/shared/scripts/seeder/AGENTS.md`: I tried to open it and got \"File not found\"; it is not in this checkout. Its text reached me only as an attached rule.\n\nI did not open any `SKILL.md` or skill reference files. The other `AGENTS.md` files in section 3 reached me as injected rules, not as files I opened."
+}

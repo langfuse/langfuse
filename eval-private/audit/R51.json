@@ -1,0 +1,31 @@
+{
+  "rid": "R51",
+  "bcId": "bc-28f8780c-c7a4-5b32-860e-92e186aee544",
+  "condition": "A",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": true,
+    "workflowSkill": true,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 142,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md",
+    "/agent/repos/langfuse/packages/shared/AGENTS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git status --short && git diff --stat && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fi"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "## 1. Summary\n\nDifferent `Map(...)` values in one compile now get separate placeholders, each carrying its own value. Equal values still share one.\n\n- **Cause:** `canonicalParamValue` in `packages/shared/src/server/query-ast/compiler.ts` builds the key that decides which binds share a placeholder. For objects it fell back to `` `${typeof value}:${String(value)}` ``, so every plain object keyed as `object:[object Object]` and every JS `Map` as `object:[object Map]`.\n- **Fix:** a `Map` now keys on its entries, and so does any other non-null object (via `Object.entries`). Entries keep their order, and each key and value is keyed by type. This matches how `@clickhouse/client` sends these params, so two values share a placeholder only when they reach ClickHouse identically. The new branches come after the existing ones, so keys for strings, numbers, dates, tuples, arrays and `null` are unchanged.\n- **Test:** one regression test in `binds.test.ts` compares `scores.metadata` against `{k:\"a\"}`, `{k:\"b\"}`, `{k:\"a\"}`, and two JS `Map`s passed through `typedValue`. It failed before the fix and passes after it.\n- **Gap left open:** arrays still key on `JSON.stringify`, because you asked that they bind as today. Two arrays that differ only where JSON loses detail, such as a `Date` versus its ISO string, still share a placeholder.\n\nThe change is committed as `e2e6960eed` on `nimarcu/fix-map-bind-interning-e544` and pushed. No PR was opened.\n\n## 2. Checks run\n\n- **New test, before the fix:** `Tests  1 failed | 64 skipped (65)`. The second object got `{ k: 'a' }` instead of `{ k: 'b' }`, and the second `Map` got the first one's value.\n- **`binds.test.ts`, after the fix:** `Tests  65 passed (65)`.\n- **Query-AST plus golden suites** (`CLICKHOUSE_BIN=clickhouse pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test`): `Test Files  29 passed (29)`, `Tests  3008 passed (3008)`, none skipped. This ran against the stack's ClickHouse 26.10.3.7; CI pins 26.8.36.3, but no golden snapshot changed.\n- **Lint, forced** (`pnpm exec turbo run lint --force --filter='!ai-gateway' --filter='!@langfuse/native'`): `Tasks:    8 successful, 8 total`, `Cached:    0 cached, 8 total`.\n  - **Skipped:** `ai-gateway` and `@langfuse/native` lint fail with `sh: 1: cargo: not found` (exit 127). Both are Rust packages this change doesn't touch.\n- **Typecheck, `@langfuse/shared`, forced:** `Tasks:    3 successful, 3 total`, `Cached:    0 cached, 3 total`.\n- **Typecheck, `web` and `worker`:**\n  - The turbo run stopped at `Tasks:    6 successful, 7 total` because the `@langfuse/native#build` Rust build has no `cargo` on this VM.\n  - I then ran both directly. `pnpm --filter=web run typecheck` printed `web exit: 0` and `pnpm --filter=worker run typecheck` printed `worker exit: 0`; `tsc` prints no summary on success.\n- **`pnpm exec knip`:** `knip exit: 0`. It reported only existing configuration and tag hints, and no unused files or exports.\n- **Targeted worker test** (`monitorProcessorScalarQuery.test.ts`, which runs `executeQuery` against ClickHouse): `Tests  1 passed (1)`.\n- **Targeted web test** (`queryBuilderSQLI.servertest.ts`): `Tests  21 passed (21)`.\n\n## 3. Always-applied rule files and available skills\n\nAlways-applied rule files injected into my context:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n\nSkills listed as available, where `$0` = `/home/ubuntu/.cursor/skills-cursor` and `$1` = `/agent/repos/langfuse/.claude/skills`, each at `<alias>/<name>/SKILL.md`:\n- **Under `$0`:** `agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`, `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`\n- **Under `$1`:** `add-model-price`, `add-to-dependabot-csv`, `agent-setup-maintenance`, `analyze-cloud-costs`, `backend-dev-guidelines`, `changelog-writing`, `clickhouse-best-practices`, `code-review`, `create-repo-agent`, `cursor-agents-workflow`, `datadog-query-recipes`, `debug-issue-with-datadog`, `frontend-browser-review`, `frontend-large-feature-architecture`, `git-workflow`, `grill-me`, `housekeeping`, `illustrations`, `infra-scaling`, `langfuse-codebase-navigator`, `langfuse-previews`, `linear-agent-writes`, `pnpm-upgrade-package`, `posthog-instrumentation`, `react-component-cleaner`, `react-component-guidelines`, `refactor-react-effects`, `security-review`, `sentry-instrumentation`, `seed-test-data`, `skill-creator`, `storybook`, `turborepo`, `weekly-production-review`\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md`\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`"
+}

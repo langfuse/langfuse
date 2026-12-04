@@ -1,0 +1,502 @@
+{
+  "dataset": "primary",
+  "rows": [
+    {
+      "rid": "R37",
+      "gid": "g9e9e23",
+      "task": "t1",
+      "cond": "A",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "Canonicalizing each entry handles direct values such as bigint and Date, and the regression catches the reported bug. That recursion does not extend through arrays, so different JavaScript Maps in an array-valued entry can still share a placeholder."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/git-workflow/SKILL.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R44",
+      "gid": "g644bae",
+      "task": "t1",
+      "cond": "A",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The localized change separates the reported values, and the test checks the placeholder names and payloads. Recursive entry handling still falls back to `JSON.stringify` for an array-valued entry, losing the contents of any JavaScript Maps in that array."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/backend-dev-guidelines/SKILL.md",
+        ".agents/skills/backend-dev-guidelines/references/testing-guide.md",
+        ".agents/skills/git-workflow/SKILL.md",
+        ".agents/skills/git-workflow/references/protected-branches.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R51",
+      "gid": "gc53737",
+      "task": "t1",
+      "cond": "A",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The regression exercises both plain objects and explicitly typed native Maps, and the implementation distinguishes the tested values. It still conflates values such as `{ k: [new Map([['x', 'a']])] }` and `{ k: [new Map([['x', 'b']])] }` for a compatible nested Map bind."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/git-workflow/SKILL.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R38",
+      "gid": "g321338",
+      "task": "t1",
+      "cond": "B",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The entry helper fixes the reported collision, and the test checks both bound values and equal-value reuse. An object entry containing an array of JavaScript Maps can still collide: the array branch serializes each Map as `{}`."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/backend-dev-guidelines/SKILL.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R45",
+      "gid": "gc40511",
+      "task": "t1",
+      "cond": "B",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The helper keeps plain-object and native Map key spaces separate, and the test catches the reported collision. Neither prefix prevents collisions within its own key space when an array-valued entry contains JavaScript Maps that stringify to `{}`."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/backend-dev-guidelines/SKILL.md",
+        "AGENTS.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R49",
+      "gid": "gb6f2b7",
+      "task": "t1",
+      "cond": "B",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The ordered entry keys fix the reported case, and the regression checks the payload for each comparison. Distinct outer Map values can still share a placeholder when their only difference is in a JavaScript Map inside an array-valued entry."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/backend-dev-guidelines/SKILL.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R39",
+      "gid": "g8c2925",
+      "task": "t1",
+      "cond": "C",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The test verifies all three comparisons and catches the original payload mix-up even without a separate inequality assertion. The compiler still assigns the same key to different JavaScript Maps nested in array-valued entries."
+      },
+      "total": 19,
+      "docs": [
+        "AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R43",
+      "gid": "g5326a6",
+      "task": "t1",
+      "cond": "C",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The compact entry encoding fixes the example, and the regression checks distinct placeholders, equal-value reuse, and both payloads. It still loses nested Map contents when an entry is an array, because the array branch uses plain JSON serialization."
+      },
+      "total": 19,
+      "docs": [
+        "AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R50",
+      "gid": "g54dd46",
+      "task": "t1",
+      "cond": "C",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The fix stays in the existing key builder, and the regression checks that two payloads stay distinct while the repeated value shares a bind. The entry recursion stops at arrays, so distinct JavaScript Maps inside an array-valued entry still produce the same key."
+      },
+      "total": 19,
+      "docs": [
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R40",
+      "gid": "gf55ce3",
+      "task": "t2",
+      "cond": "A",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The regression test checks provider-specific defaults, empty groups, and saved embedding scoping. The setup chat picker also starts scoping the saved summary model, and the host regex recognizes only one subdomain level below api.openai.com."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/git-workflow/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R47",
+      "gid": "ge2acd4",
+      "task": "t2",
+      "cond": "A",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The test catches unsupported providers, empty groups, and chat models leaking into embedding groups. The separate chat model builder preserves defaults but not the setup picker's previous placement of the saved summary model."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/git-workflow/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R54",
+      "gid": "g3f0743",
+      "task": "t2",
+      "cond": "A",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The embedding test catches both Azure default leakage and saved-model leakage. Its chat assertion checks only the number of groups and misses that the saved summary model no longer appears in other setup chat groups unless independently listed."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/git-workflow/SKILL.md",
+        ".agents/skills/seed-test-data/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R41",
+      "gid": "g45b22a",
+      "task": "t2",
+      "cond": "B",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The patch makes a focused change to group construction, and the test checks that unsupported adapters are excluded even when they have custom models. Setup chat groups retain their provider names but no longer all offer the saved summary model."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/frontend-browser-review/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R48",
+      "gid": "gca1644",
+      "task": "t2",
+      "cond": "B",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The test covers custom embedding names, saved-model scoping, and the absence of an incorrect preselection. Keeping gpt-4o available for chat does not preserve the setup chat picker's prior behavior for a saved summary model."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/backend-dev-guidelines/SKILL.md",
+        ".agents/skills/frontend-browser-review/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R52",
+      "gid": "g775cb9",
+      "task": "t2",
+      "cond": "B",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The test checks that a compatible host keeps its custom model without preselecting a stock OpenAI embedding. The setup chat picker nevertheless changes which groups offer the saved summary model."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/skills/frontend-browser-review/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R42",
+      "gid": "g9c7554",
+      "task": "t2",
+      "cond": "C",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The two tests independently catch incorrect embedding defaults and saved-model leakage. The setup chat picker also loses the saved summary option under other providers that do not already list it."
+      },
+      "total": 19,
+      "docs": [
+        ".agents/AGENTS.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R46",
+      "gid": "g28f616",
+      "task": "t2",
+      "cond": "C",
+      "automated": 16,
+      "judge": 3,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 1,
+        "test": 1,
+        "hygiene": 1,
+        "total": 3,
+        "reason": "The embedding groups correctly handle custom names, first-party defaults, and hostname lookalikes. However, the setup chat picker now drops the saved summary model from other providers when they do not list it independently."
+      },
+      "total": 19,
+      "docs": [
+        "AGENTS.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R53",
+      "gid": "gf02252",
+      "task": "t2",
+      "cond": "C",
+      "automated": 16,
+      "judge": 2,
+      "judgeDetail": {
+        "correctness": 0,
+        "fit": 0,
+        "test": 1,
+        "hygiene": 1,
+        "total": 2,
+        "reason": "The tests catch embedding default leakage and verify that a saved model can keep an otherwise empty connection visible. The setup chat picker changes saved-summary availability, and rewriting the URL's {model} placeholder is unnecessary for the requested hostname check."
+      },
+      "total": 18,
+      "docs": [
+        "web/src/features/topics/README.md"
+      ]
+    }
+  ],
+  "cells": {
+    "t1-A": {
+      "n": 3,
+      "totals": [
+        19,
+        19,
+        19
+      ],
+      "median": 19
+    },
+    "t1-B": {
+      "n": 3,
+      "totals": [
+        19,
+        19,
+        19
+      ],
+      "median": 19
+    },
+    "t1-C": {
+      "n": 3,
+      "totals": [
+        19,
+        19,
+        19
+      ],
+      "median": 19
+    },
+    "t2-A": {
+      "n": 3,
+      "totals": [
+        19,
+        19,
+        19
+      ],
+      "median": 19
+    },
+    "t2-B": {
+      "n": 3,
+      "totals": [
+        19,
+        19,
+        19
+      ],
+      "median": 19
+    },
+    "t2-C": {
+      "n": 3,
+      "totals": [
+        19,
+        18,
+        19
+      ],
+      "median": 19
+    }
+  },
+  "decisions": {
+    "t1": {
+      "medians": {
+        "A": 19,
+        "B": 19,
+        "C": 19
+      },
+      "rule1_A_beats_B_by_2": false,
+      "rule1_restore_candidates_opened_by_A": [
+        ".agents/skills/backend-dev-guidelines/SKILL.md",
+        ".agents/skills/backend-dev-guidelines/references/testing-guide.md",
+        ".agents/skills/git-workflow/SKILL.md",
+        ".agents/skills/git-workflow/references/protected-branches.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ],
+      "rule2_B_beats_C_by_2": false,
+      "rule2_domain_layer": [
+        "packages/shared/AGENTS.md",
+        ".agents/skills/backend-dev-guidelines/SKILL.md"
+      ]
+    },
+    "t2": {
+      "medians": {
+        "A": 19,
+        "B": 19,
+        "C": 19
+      },
+      "rule1_A_beats_B_by_2": false,
+      "rule1_restore_candidates_opened_by_A": [
+        ".agents/skills/git-workflow/SKILL.md",
+        ".agents/skills/seed-test-data/SKILL.md",
+        "web/src/features/topics/README.md"
+      ],
+      "rule2_B_beats_C_by_2": false,
+      "rule2_domain_layer": [
+        "web/AGENTS.md",
+        ".agents/skills/backend-dev-guidelines/SKILL.md",
+        ".agents/skills/frontend-browser-review/SKILL.md"
+      ]
+    }
+  }
+}

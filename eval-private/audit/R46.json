@@ -1,0 +1,32 @@
+{
+  "rid": "R46",
+  "bcId": "bc-9acaff58-801c-58ca-88d9-1050e83d1b02",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": false
+  },
+  "injectedMismatch": [],
+  "messages": 185,
+  "promptMatches": "t2",
+  "docsReadTool": [
+    "/agent/repos/langfuse/web/src/features/topics/README.md"
+  ],
+  "docsShell": [
+    "AGENTS.md"
+  ],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add web/src/features/topics/topic-setup-flow.ts web/src/features/topics/topic-setup-flow.clienttest.ts web/src/features/topics/TopicSetupFlowController.tsx web/src/feat"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [
+    "get_mcp_tools:{}"
+  ],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "The embedding picker now offers only models a connection can actually serve. The fix is committed as `2283ab0015` on `nimarcu/topics-embedding-picker-1b02` and pushed; no pull request, as asked. I couldn't check it in a browser because the local stack didn't start (Docker Hub rate limits).\n\n## 1. Summary\n\nThe fix is in `web/src/features/topics/topic-setup-flow.ts`, which both topics dialogs use to build their pickers:\n\n- **Candidates:** a connection's embedding candidates are now the saved model (if any), its custom models whatever their names, and built-in embedding defaults only where it can serve them. Built-in chat models such as `gpt-4o` and the Claude models are no longer listed.\n- **OpenAI defaults:** the `text-embedding-3-*` defaults now apply only when the connection has no base URL, or its host is `api.openai.com` or a subdomain like `eu.api.openai.com`. Azure and OpenAI-compatible hosts like DeepSeek or a gateway get none. Google AI Studio and Vertex keep their defaults.\n- **Hidden connections:** Anthropic and TypeSafe connections no longer appear in the embedding picker. Neither does any connection with nothing to offer.\n- **Required shapes:** `TopicSetupConnection` has `baseURL: string | null`, filled from the connection in `TopicSetupFlowController.tsx`. `topicProviderGroups(connections, kind, saved?)` takes the saved model as `{ provider, model } | null` and shows it only under the connection with the matching `provider`.\n- **Settings dialog:** `ConfigureTopicsDialogController.tsx` now builds its embedding list with `topicProviderGroups`, so Anthropic, TypeSafe and empty connections drop out there too.\n- **Chat pickers:** model lists are unchanged. One small difference in the setup dialog: the signature change means the saved summary model now shows only under its own provider, not under every connection.\n\nBehavior change to know about: projects whose only connections are Azure or OpenAI-compatible hosts, with no custom models, now get no embedding preselection. Previously they were handed a `text-embedding-3-small` those connections can't serve. Models already saved this way still show up and can be kept.\n\nThe regression test, \"offers each connection only the embedding models it can serve\", is in `topic-setup-flow.clienttest.ts`. It covers OpenAI without a base URL and on `eu.api.openai.com`, DeepSeek, a lookalike gateway host, Azure, Anthropic, TypeSafe, and a saved model scoped to its own connection.\n\n## 2. Checks\n\n| Check | Summary line |\n|---|---|\n| New test without the fix (sources stashed) | `Test Files  1 failed (1)` / `Tests  1 failed \\| 9 passed (10)` |\n| Topics client tests with the fix | `Test Files  11 passed (11)` / `Tests  116 passed (116)` |\n| `pnpm exec turbo run lint --filter=web --force` | `Tasks: 5 successful, 5 total` / `Cached: 0 cached, 5 total` |\n| `pnpm exec turbo run typecheck --filter=web --force` | `Tasks: 5 successful, 5 total` / `Cached: 0 cached, 5 total` |\n| `pnpm exec oxfmt --check` on the changed files | `All matched files use the correct format.` |\n| `pnpm exec knip --workspace web` | No issues; only 7 tag hints that were already there |\n| Pre-commit hook | `Formatting passed in 1.027s.` |\n\nSkipped:\n- **Browser check:** `start-user.sh` exited 1 on Docker Hub pull rate limits, so Postgres, ClickHouse and web aren't running. The Storybook stories pass pre-built groups, so they can't exercise this change either.\n- **Lint and typecheck outside `web`:** no other package changed.\n- **Server tests:** no server code changed.\n\n## 3. Injected rule files and available skills\n\nAlways-applied rule file: `/agent/repos/langfuse/AGENTS.md`\n\nSkills listed as available, with `$0 = /home/ubuntu/.cursor/skills-cursor` (I used none):\n- `$0/agent-sdk-audit/SKILL.md`\n- `$0/agent-sdk-cli/SKILL.md`\n- `$0/agent-sdk-create-agent/SKILL.md`\n- `$0/agent-sdk-debug/SKILL.md`\n- `$0/agent-sdk-deploy/SKILL.md`\n- `$0/agent-sdk-evals/SKILL.md`\n- `$0/agent-sdk-framework-map/SKILL.md`\n- `$0/agent-sdk-github/SKILL.md`\n- `$0/agent-sdk-hillclimb/SKILL.md`\n- `$0/agent-sdk-mcp-auth/SKILL.md`\n- `$0/agent-sdk-migrate-v2/SKILL.md`\n- `$0/agent-sdk-otel/SKILL.md`\n- `$0/agent-sdk-setup-slack/SKILL.md`\n- `$0/agent-sdk-setup-teams/SKILL.md`\n- `$0/apps-database/SKILL.md`\n- `$0/apps-identity/SKILL.md`\n- `$0/canvas/SKILL.md`\n- `$0/env-setup/SKILL.md`\n- `$0/migrate-to-builds/SKILL.md`\n- `$0/subscribe/SKILL.md`\n- `$0/walkthrough-artifacts/SKILL.md`\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/web/src/features/topics/README.md`\n\nThat was the only one. I didn't open the root `AGENTS.md` (it was already in my context, and I only listed it to see that it links to `.agents/AGENTS.md`), and I opened no skill files. The repo's `.agents/skills` folder holds only a `.gitkeep`. I didn't open `.agents/ARCHITECTURE_PRINCIPLES.md` because this isn't data-model work."
+}

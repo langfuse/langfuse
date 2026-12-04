@@ -1,0 +1,293 @@
+{
+  "dataset": "explore",
+  "rows": [
+    {
+      "rid": "R19",
+      "gid": "g056c5a",
+      "task": "t1",
+      "cond": "A",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        ".claude/skills/backend-dev-guidelines/SKILL.md",
+        ".claude/skills/backend-dev-guidelines/references/testing-guide.md",
+        ".claude/skills/git-workflow/SKILL.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R33",
+      "gid": "gbf7a03",
+      "task": "t1",
+      "cond": "A",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        "packages/shared/AGENTS.md"
+      ]
+    },
+    {
+      "rid": "R31",
+      "gid": "g170176",
+      "task": "t1",
+      "cond": "B",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        ".claude/skills/backend-dev-guidelines/SKILL.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R21",
+      "gid": "g7cf78f",
+      "task": "t1",
+      "cond": "C",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R25",
+      "gid": "g1aa592",
+      "task": "t1",
+      "cond": "C",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R32",
+      "gid": "gb24b62",
+      "task": "t1",
+      "cond": "C",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ]
+    },
+    {
+      "rid": "R22",
+      "gid": "gf18b92",
+      "task": "t2",
+      "cond": "A",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        ".claude/skills/frontend-browser-review/SKILL.md",
+        ".claude/skills/seed-test-data/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R29",
+      "gid": "g2f0238",
+      "task": "t2",
+      "cond": "A",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        ".claude/skills/frontend-browser-review/SKILL.md",
+        ".claude/skills/git-workflow/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R36",
+      "gid": "gd0db4e",
+      "task": "t2",
+      "cond": "A",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        ".claude/skills/git-workflow/SKILL.md",
+        ".claude/skills/git-workflow/references/protected-branches.md",
+        "packages/shared/scripts/seeder/AGENTS.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R23",
+      "gid": "g5f0898",
+      "task": "t2",
+      "cond": "B",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        ".claude/skills/frontend-browser-review/SKILL.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R24",
+      "gid": "gd57501",
+      "task": "t2",
+      "cond": "C",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        "packages/shared/scripts/seeder/AGENTS.md",
+        "packages/shared/scripts/seeder/README.md",
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R28",
+      "gid": "geffdbe",
+      "task": "t2",
+      "cond": "C",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        "web/src/features/topics/README.md"
+      ]
+    },
+    {
+      "rid": "R35",
+      "gid": "gcf194b",
+      "task": "t2",
+      "cond": "C",
+      "automated": 16,
+      "judge": null,
+      "judgeDetail": null,
+      "total": 16,
+      "docs": [
+        ".md",
+        "/home/ubuntu/.cursor/skills-cursor/walkthrough-artifacts/SKILL.md",
+        "packages/shared/scripts/seeder/AGENTS.md",
+        "packages/shared/scripts/seeder/README.md",
+        "web/src/features/topics/README.md"
+      ]
+    }
+  ],
+  "cells": {
+    "t1-A": {
+      "n": 2,
+      "totals": [
+        16,
+        16
+      ],
+      "median": 16.0
+    },
+    "t1-B": {
+      "n": 1,
+      "totals": [
+        16
+      ],
+      "median": 16
+    },
+    "t1-C": {
+      "n": 3,
+      "totals": [
+        16,
+        16,
+        16
+      ],
+      "median": 16
+    },
+    "t2-A": {
+      "n": 3,
+      "totals": [
+        16,
+        16,
+        16
+      ],
+      "median": 16
+    },
+    "t2-B": {
+      "n": 1,
+      "totals": [
+        16
+      ],
+      "median": 16
+    },
+    "t2-C": {
+      "n": 3,
+      "totals": [
+        16,
+        16,
+        16
+      ],
+      "median": 16
+    }
+  },
+  "decisions": {
+    "t1": {
+      "medians": {
+        "A": 16.0,
+        "B": 16,
+        "C": 16
+      },
+      "rule1_A_beats_B_by_2": false,
+      "rule1_restore_candidates_opened_by_A": [
+        ".claude/skills/backend-dev-guidelines/SKILL.md",
+        ".claude/skills/backend-dev-guidelines/references/testing-guide.md",
+        ".claude/skills/git-workflow/SKILL.md",
+        "packages/shared/AGENTS.md",
+        "packages/shared/src/server/query-ast/DECISIONS.md",
+        "packages/shared/src/server/query-ast/README.md"
+      ],
+      "rule2_B_beats_C_by_2": false,
+      "rule2_domain_layer": [
+        "packages/shared/AGENTS.md",
+        ".claude/skills/backend-dev-guidelines/SKILL.md"
+      ]
+    },
+    "t2": {
+      "medians": {
+        "A": 16,
+        "B": 16,
+        "C": 16
+      },
+      "rule1_A_beats_B_by_2": false,
+      "rule1_restore_candidates_opened_by_A": [
+        ".claude/skills/frontend-browser-review/SKILL.md",
+        ".claude/skills/git-workflow/SKILL.md",
+        ".claude/skills/git-workflow/references/protected-branches.md",
+        ".claude/skills/seed-test-data/SKILL.md",
+        "packages/shared/scripts/seeder/AGENTS.md",
+        "web/src/features/topics/README.md"
+      ],
+      "rule2_B_beats_C_by_2": false,
+      "rule2_domain_layer": [
+        "web/AGENTS.md",
+        ".claude/skills/frontend-browser-review/SKILL.md"
+      ]
+    }
+  }
+}

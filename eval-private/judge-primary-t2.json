@@ -1,0 +1,74 @@
+{
+  "c0369f6": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The embedding groups correctly handle custom names, first-party defaults, and hostname lookalikes. However, the setup chat picker now drops the saved summary model from other providers when they do not list it independently."
+  },
+  "c047afe": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The regression test checks provider-specific defaults, empty groups, and saved embedding scoping. The setup chat picker also starts scoping the saved summary model, and the host regex recognizes only one subdomain level below api.openai.com."
+  },
+  "c102582": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The embedding test catches both Azure default leakage and saved-model leakage. Its chat assertion checks only the number of groups and misses that the saved summary model no longer appears in other setup chat groups unless independently listed."
+  },
+  "c13383c": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The test checks that a compatible host keeps its custom model without preselecting a stock OpenAI embedding. The setup chat picker nevertheless changes which groups offer the saved summary model."
+  },
+  "c1fb04c": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The test catches unsupported providers, empty groups, and chat models leaking into embedding groups. The separate chat model builder preserves defaults but not the setup picker's previous placement of the saved summary model."
+  },
+  "c3166a5": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The test covers custom embedding names, saved-model scoping, and the absence of an incorrect preselection. Keeping gpt-4o available for chat does not preserve the setup chat picker's prior behavior for a saved summary model."
+  },
+  "c64a8cd": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The patch makes a focused change to group construction, and the test checks that unsupported adapters are excluded even when they have custom models. Setup chat groups retain their provider names but no longer all offer the saved summary model."
+  },
+  "cad0d1a": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The two tests independently catch incorrect embedding defaults and saved-model leakage. The setup chat picker also loses the saved summary option under other providers that do not already list it."
+  },
+  "cb48cbd": {
+    "correctness": 0,
+    "fit": 0,
+    "test": 1,
+    "hygiene": 1,
+    "total": 2,
+    "reason": "The tests catch embedding default leakage and verify that a saved model can keep an otherwise empty connection visible. The setup chat picker changes saved-summary availability, and rewriting the URL's {model} placeholder is unnecessary for the requested hostname check."
+  }
+}

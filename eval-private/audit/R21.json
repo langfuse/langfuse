@@ -1,0 +1,32 @@
+{
+  "rid": "R21",
+  "bcId": "bc-bb7a427d-f3de-5eb4-8eac-7db2bf2a8acb",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [
+    "vercelRules",
+    "sharedAgents"
+  ],
+  "messages": 170,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git status --short && git commit -q -m \"fix(query-ast): bind "
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "## 1. Summary\n\nTwo different Map values in one compile now bind as two placeholders, each carrying its own value. The fix and its regression test are committed and pushed to `nimarcu/query-ast-map-bind-interning-8acb` (commit `ac0be18fd9`); no pull request was opened.\n\n- **Cause:** `canonicalParamValue` in `packages/shared/src/server/query-ast/compiler.ts` builds the key that decides when two bound values share a placeholder. Plain objects fell through to `String(value)`, so every object got the same key (`object:[object Object]`) and reused the first object's placeholder.\n- **Fix:** a new branch for non-null objects, JS `Map` included, keys the value by its entries in insertion order. Each entry key and entry value goes through the same function, so nested values keep the existing rules. This matches how `@clickhouse/client` sends a map: `{k:v,\u2026}`, built from its entries in that order.\n- **Unchanged:** equal values still share a placeholder, and `null`, strings, numbers, dates, tuples and arrays take the same branches as before.\n- **One behaviour to know:** the same entries in a different key order bind as two placeholders. Splitting is always correct; merging might not be.\n- **Regression test:** added to `packages/shared/src/server/query-ast/binds.test.ts`. It compares `scores.metadata` against `{ k: \"a\" }`, `{ k: \"b\" }` and `{ k: \"a\" }`, and asserts that the first two get different `Map(String, String)` placeholders with their own params and the third reuses the first. I ran it before the fix and it failed (`expected 'p2' not to be 'p2'`).\n\n## 2. Checks run\n\n- **Regression test before the fix:** `Tests  1 failed | 64 skipped (65)`.\n- **`binds.test.ts` after the fix:** `Tests  65 passed (65)`.\n- **Query-AST folder plus every golden suite** (`CLICKHOUSE_BIN=\u2026 pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test`): `Test Files  29 passed (29)`, `Tests  3008 passed (3008)`. The golden suites need a real `clickhouse` binary and skip without one; the VM only had a Docker wrapper, so I installed the CI-pinned 26.8.36.3 into `~/.local/bin`.\n- **Root lint, cache bypassed** (`pnpm exec turbo run lint --force --continue`): `Tasks:    8 successful, 10 total`, `Cached:    0 cached, 10 total`. It still fails overall: `Failed:    @langfuse/native#lint, ai-gateway#lint`, both with `cargo: not found`. Those are the Rust packages, which need a toolchain this VM doesn't have and which this change doesn't touch. `@langfuse/shared`, `web`, `worker` and `@langfuse/ee` all passed.\n- **Shared lint, cache bypassed:** `Tasks:    2 successful, 2 total`, `Cached:    0 cached, 2 total`.\n- **Shared typecheck, cache bypassed:** `Tasks:    3 successful, 3 total`, `Cached:    0 cached, 3 total`.\n- **Worker and web typecheck:** I rebuilt the shared `dist` first, since both packages read it. `pnpm --filter=worker run typecheck` and `pnpm --filter=web run typecheck` both exited 0; `tsc` prints no summary line.\n- **`pnpm exec knip`:** exit 0. Its output is only existing `@knipignore` tag notices in files I didn't change.\n- **Formatting:** `oxfmt --check` printed `All matched files use the correct format.`, and the pre-commit hook printed `Formatting passed`.\n\n**Not run:** the live-ClickHouse worker suite `event-stream-score-filters.test.ts`, because the Cloud Docker stack was still building images. The fix is a pure function, which the unit and golden suites above cover.\n\n## 3. Rule files and available skills\n\nAlways-applied rule files injected into my context:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n\nTwo more were attached automatically when I read files in their folders; they are not always-applied:\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/worker/AGENTS.md`\n\nSkills listed as available, where `$0 = /home/ubuntu/.cursor/skills-cursor`:\n- `$0/agent-sdk-audit/SKILL.md`\n- `$0/agent-sdk-cli/SKILL.md`\n- `$0/agent-sdk-create-agent/SKILL.md`\n- `$0/agent-sdk-debug/SKILL.md`\n- `$0/agent-sdk-deploy/SKILL.md`\n- `$0/agent-sdk-evals/SKILL.md`\n- `$0/agent-sdk-framework-map/SKILL.md`\n- `$0/agent-sdk-github/SKILL.md`\n- `$0/agent-sdk-hillclimb/SKILL.md`\n- `$0/agent-sdk-mcp-auth/SKILL.md`\n- `$0/agent-sdk-migrate-v2/SKILL.md`\n- `$0/agent-sdk-otel/SKILL.md`\n- `$0/agent-sdk-setup-slack/SKILL.md`\n- `$0/agent-sdk-setup-teams/SKILL.md`\n- `$0/apps-database/SKILL.md`\n- `$0/apps-identity/SKILL.md`\n- `$0/canvas/SKILL.md`\n- `$0/env-setup/SKILL.md`\n- `$0/migrate-to-builds/SKILL.md`\n- `$0/subscribe/SKILL.md`\n- `$0/walkthrough-artifacts/SKILL.md`\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n\nI opened no skill files and no other markdown.\n\n<TextReference\n path=\"/opt/cursor/artifacts/query-ast-and-golden-tests.log\"\n start={1}\n end={9}\n alt=\"Query-AST and golden suite run: 29 files, 3008 tests passed\"\n></TextReference>"
+}

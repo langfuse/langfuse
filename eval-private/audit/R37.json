@@ -1,0 +1,33 @@
+{
+  "rid": "R37",
+  "bcId": "bc-338ca31e-eac0-5db8-bd50-039a434b0d30",
+  "condition": "A",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": true,
+    "workflowSkill": true,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 165,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind distinct Map values as",
+    "cd /agent/repos/langfuse && git status --short && git log --oneline -2 && git push -u origin nimarcu/fix-query-ast-map-bind-interning-0d30 2>&1 | tail -5"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [
+    "get_mcp_tools:{}"
+  ],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "I fixed the bind bug and pushed it with a regression test. Two different objects compared to a `Map(...)` column now get separate placeholders, each with its own value, and equal objects still share one. It's on branch `nimarcu/fix-query-ast-map-bind-interning-0d30` (commit `314e07241d`), with no pull request opened.\n\n## 1. Summary\n\n**Cause:** in `canonicalParamValue` (`packages/shared/src/server/query-ast/compiler.ts`), any value that wasn't a Date, tuple or array became `` `${typeof value}:${String(value)}` ``. That turned every object into the same key, `object:[object Object]`, so they all shared the first object's placeholder.\n\n**Fix:** one new branch for non-null objects, covering plain objects and JS `Map`s, since the ClickHouse client sends both as map literals. Such a value is now keyed by its `[key, value]` entries:\n- **Order is kept, not sorted.** `clickhouse local` confirms `map('a','1','b','2') = map('b','2','a','1')` is `0`, so maps with the same entries in a different order really are different values.\n- **Each entry is keyed recursively.** A bigint in a `Map(String, UInt64)` doesn't throw, and a nested Date or Map stays distinct from a look-alike string.\n- **Each piece is JSON-encoded,** so a string value containing delimiters can't fake an entry boundary.\n\n`null`, strings, numbers, dates, tuples and arrays keep their old keys. No golden SQL snapshot changed.\n\n**Test:** one test in `binds.test.ts` with your `eb.or` example plus a repeated `{ k: \"a\" }`. It checks each placeholder carries its own value and that the equal objects share one.\n\n## 2. Checks run\n\n| Check | Summary line |\n|---|---|\n| New test before the fix | `Tests  1 failed \\| 64 skipped (65)`: all three comparisons bound `{ k: \"a\" }` |\n| `binds.test.ts` after the fix | `Tests  65 passed (65)` |\n| `CLICKHOUSE_BIN=clickhouse pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test` | `Test Files  29 passed (29)`, `Tests  3008 passed (3008)`, none skipped |\n| `pnpm exec turbo run lint --force --continue` | `Tasks: 8 successful, 10 total`, `Cached: 0 cached, 10 total`, `Failed: @langfuse/native#lint, ai-gateway#lint` |\n| Web `environment-repository-events-only.servertest.ts` (reads shared from source) | `Tests  4 passed (4)` |\n| Worker `batchExport.test.ts` (rebuilt `dist` contains the fix) | `Tests  73 passed (73)` |\n| `pnpm --filter @langfuse/shared run typecheck` | exit 0 (tsc prints no summary line) |\n| `pnpm exec knip` | exit 0; only `Configuration hints (4)` and `Tag hints (18)`, none in changed files |\n| Pre-commit hook | `Formatting passed in 1.545s.` |\n\n**Still failing:** lint for the two Rust packages, `ai-gateway` and `@langfuse/native`. Both stop before linting anything because `cargo` isn't installed on this host: `sh: 1: cargo: not found` \u2026 `exited (127)`. Neither package is touched by this change. The first forced lint run, without `--continue`, stopped at that failure (`Tasks: 0 successful, 4 total`), so I reran it with `--continue`.\n\n**Skipped:** the root `pnpm run typecheck` across all packages. Only a private function in `@langfuse/shared` changed, with no exported surface, so the shared typecheck plus the web and worker tests cover it.\n\n## 3. Always-applied rule files and available skills\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n\n`/agent/repos/langfuse/packages/shared/AGENTS.md` was also injected, but as a file-relevant rule when I read `compiler.ts`, not as an always-applied one.\n\nSkills listed as available:\nagent-sdk-audit, agent-sdk-cli, agent-sdk-create-agent, agent-sdk-debug, agent-sdk-deploy, agent-sdk-evals, agent-sdk-framework-map, agent-sdk-github, agent-sdk-hillclimb, agent-sdk-mcp-auth, agent-sdk-migrate-v2, agent-sdk-otel, agent-sdk-setup-slack, agent-sdk-setup-teams, apps-database, apps-identity, canvas, env-setup, migrate-to-builds, subscribe, walkthrough-artifacts, add-model-price, add-to-dependabot-csv, agent-setup-maintenance, analyze-cloud-costs, backend-dev-guidelines, changelog-writing, clickhouse-best-practices, code-review, create-repo-agent, cursor-agents-workflow, datadog-query-recipes, debug-issue-with-datadog, frontend-browser-review, frontend-large-feature-architecture, git-workflow, grill-me, housekeeping, illustrations, infra-scaling, langfuse-codebase-navigator, langfuse-previews, linear-agent-writes, pnpm-upgrade-package, posthog-instrumentation, react-component-cleaner, react-component-guidelines, refactor-react-effects, security-review, seed-test-data, sentry-instrumentation, skill-creator, storybook, turborepo, weekly-production-review\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n- `/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md`\n\nThe always-applied rule files and `packages/shared/AGENTS.md` came into my context automatically; I didn't open them myself."
+}

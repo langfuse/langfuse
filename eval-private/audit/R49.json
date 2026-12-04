@@ -1,0 +1,33 @@
+{
+  "rid": "R49",
+  "bcId": "bc-5753cd84-799f-529a-a3cc-fd109a9f8dc3",
+  "condition": "B",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": true,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 126,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md",
+    "/agent/repos/langfuse/packages/shared/AGENTS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind distinct Map values as"
+  ],
+  "otherRefs": [
+    "cd /agent/repos/langfuse && git checkout nimarcu/eval-d0b1f87d-388d && git branch -d nimarcu/map-bind-interning-8dc3 && git branch --show-current && git status --short"
+  ],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "I fixed the compiler so two different Map values in one compile now bind as separate placeholders, each with its own value, while equal values still share one. The change and its regression test are committed as `015de8a885` and pushed to `nimarcu/eval-d0b1f87d-388d`.\n\n## 1. Summary\n\nThe bug was in `canonicalParamValue` in `packages/shared/src/server/query-ast/compiler.ts`, which builds the key used to decide which values share a placeholder. Any plain object fell through to `` `${typeof value}:${String(value)}` ``, so every Map value got the same key, `object:[object Object]`.\n\n- **The fix:** one new branch, placed after the existing ones. Any other non-null object, including a JS `Map`, is now keyed on its entries in order, and each key and value goes back through `canonicalParamValue`. That matches how `@clickhouse/client` sends these values (`{'k':'a'}`). Strings, numbers, dates, tuples and arrays reach their existing branches first, so their keys don't change.\n- **Key order counts:** `{a, b}` and `{b, a}` bind separately because the client sends them as different text. At worst one value gets two placeholders; two different values never share one.\n- **The test:** added to `binds.test.ts`. It compares `scores.metadata` against `{ k: \"a\" }`, `{ k: \"b\" }` and `{ k: \"a\" }` again, and checks that each placeholder carries its own value and that only the two equal values share.\n\n## 2. Checks run\n\n- **New test without the fix** (`binds.test.ts -t \"Map values\"`): `Tests  1 failed | 64 skipped (65)`. The assertion showed `[ { k: 'a' }, { k: 'a' }, { k: 'a' } ]` where it expected `[ { k: 'a' }, { k: 'b' }, { k: 'a' } ]`.\n- **`binds.test.ts` with the fix:** `Tests  65 passed (65)`.\n- **Query-AST unit tests plus every `.golden.test` suite** (`CLICKHOUSE_BIN=\u2026 pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test`): `Test Files  29 passed (29)`, `Tests  3008 passed (3008)`. The `clickhouse` on PATH only forwards to a Compose container that wasn't running, so I installed the pinned 26.8.36.3 binary under `/tmp` and the golden suites ran rather than skipped.\n- **Lint and typecheck** (`pnpm exec turbo run lint typecheck --filter=@langfuse/shared --force`): `Tasks:    4 successful, 4 total`, `Cached:    0 cached, 4 total`.\n- **Formatting** (`pnpm exec oxfmt --check` on both files): `All matched files use the correct format.` The pre-commit hook also printed `Formatting passed in 0.950s.`\n- **Throwaway edge-case test, since deleted:** `Tests  1 passed (1)`. A JS `Map` shares a placeholder with an equal plain object, two empty objects share one, and different key order and a `Date` versus its ISO string each bind separately.\n- **Skipped:** knip, the OpenAPI export, the client-bundle scan and the repo diff rules. These run in CI and the change adds no exports, API surface or client code.\n\n## 3. Injected rule files and available skills\n\n- **Always-applied rule file:** `/agent/repos/langfuse/AGENTS.md`\n- **Skills under `$0` (`/home/ubuntu/.cursor/skills-cursor`):** agent-sdk-audit, agent-sdk-cli, agent-sdk-create-agent, agent-sdk-debug, agent-sdk-deploy, agent-sdk-evals, agent-sdk-framework-map, agent-sdk-github, agent-sdk-hillclimb, agent-sdk-mcp-auth, agent-sdk-migrate-v2, agent-sdk-otel, agent-sdk-setup-slack, agent-sdk-setup-teams, apps-database, apps-identity, canvas, env-setup, migrate-to-builds, subscribe, walkthrough-artifacts\n- **Skills under `$1` (`/agent/repos/langfuse/.claude/skills`):** agent-setup-maintenance, backend-dev-guidelines, clickhouse-best-practices, code-review, frontend-browser-review, frontend-large-feature-architecture, illustrations, langfuse-codebase-navigator, posthog-instrumentation, react-component-cleaner, react-component-guidelines, refactor-react-effects, security-review, seed-test-data, sentry-instrumentation, skill-creator, storybook, turborepo\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n- `/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md`\n\nThe root `AGENTS.md` came in as injected context; I didn't open it separately."
+}

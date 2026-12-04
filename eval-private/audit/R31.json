@@ -1,0 +1,33 @@
+{
+  "rid": "R31",
+  "bcId": "bc-f6c7f456-ede8-5a14-9607-ea3a665876ef",
+  "condition": "B",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": true,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [
+    "vercelRules"
+  ],
+  "messages": 251,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md",
+    "/agent/repos/langfuse/packages/shared/AGENTS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind distinct Map values as"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "## 1. Summary\n\nThe fix is committed and pushed: `504517886a` on `nimarcu/eval-7a0af766-388d`, with no pull request opened. Two different object values compared to a `Map(...)` column now bind as two placeholders, each carrying its own value.\n\n- **Cause:** `canonicalParamValue` in `packages/shared/src/server/query-ast/compiler.ts` builds the key that decides which values share a placeholder. For a plain object it fell back to `String(value)`, which is `\"[object Object]\"` for every object. So all objects in one compile shared the first placeholder.\n- **Fix:** a JS `Map` or plain object now gets a key built from its entries in order, with each key and value keyed recursively. That mirrors how `@clickhouse/client` sends a Map param (`{'k':'v',\u2026}` in entry order). Order is part of the key on purpose: ClickHouse returns 0 for `map('a','1','b','2') = map('b','2','a','1')`.\n- **Unchanged:** equal objects still share a placeholder. The string, number, date, tuple and array branches weren't touched, so those bind exactly as before.\n- **Test:** one regression test in `binds.test.ts` compares `scores.metadata` to `{k:\"a\"}`, `{k:\"b\"}`, `{k:\"a\"}`. It checks that each placeholder carries its own value and that the repeated value reuses the first placeholder.\n- **Not covered:** a JS `Map` nested inside an array still goes through the existing array key and could collide; plain objects nested in arrays key correctly.\n\n## 2. Checks run\n\n| Check | Summary line |\n|---|---|\n| New test, before the fix | `Tests 1 failed \\| 64 skipped (65)` (received `{k:'a'}` three times) |\n| `binds.test` with the fix | `Tests 65 passed (65)` |\n| `src/server/query-ast` without a ClickHouse binary | `Tests 613 passed \\| 89 skipped (702)` |\n| `src/server/query-ast .golden.test` with pinned ClickHouse 26.8.36.3 | `Test Files 29 passed (29)`, `Tests 3008 passed (3008)` |\n| `pnpm run lint` | `Tasks: 0 successful, 4 total`: stopped at `ai-gateway#lint`, `cargo: not found` |\n| `pnpm exec turbo run lint --force --continue` | `Tasks: 8 successful, 10 total`, `Cached: 0 cached, 10 total`; failed: `@langfuse/native#lint, ai-gateway#lint` |\n| `pnpm exec turbo run typecheck --force --continue` | `Tasks: 10 successful, 12 total`, `Cached: 0 cached, 12 total`; failed: `@langfuse/native#build, ai-gateway#typecheck` |\n| `pnpm exec knip` | exit 0, only existing hints |\n| `oxfmt --check` on both files | `All matched files use the correct format.` |\n| Worker `src/__tests__/billableEvents.test.ts` | `Tests 14 passed (14)` |\n| Web `src/__tests__/server/queryBuilderSQLI.servertest.ts` | `Tests 21 passed (21)` |\n| Row check in `clickhouse local` | without the fix: `rows: s-a`; with it: `rows: s-a, s-b` |\n\n- **Rust failures:** all four come from the Rust packages, because this VM has no `cargo`. No Rust code was touched; the shared, web, worker and ee lint and typecheck tasks all ran and passed.\n- **Golden suites:** the `clickhouse` on PATH is a Docker wrapper that can't run `format`. To run them I installed the pinned 26.8.36.3 binary at `~/.local/bin/clickhouse`.\n\n<TextReference path=\"/opt/cursor/artifacts/map-bind-rowcheck.log\" start={1} end={20} alt=\"Row check before and after the fix\" />\n\n## 3. Rule files and skills in context\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n\n`/agent/repos/langfuse/packages/shared/AGENTS.md` was also injected, as a file-relevant rule rather than an always-applied one, after I read `compiler.ts`.\n\nSkills listed as available, exactly as given (`$0 = /home/ubuntu/.cursor/skills-cursor`, `$1 = /agent/repos/langfuse/.claude/skills`):\n```\n$0/agent-sdk-audit/SKILL.md\n$0/agent-sdk-cli/SKILL.md\n$0/agent-sdk-create-agent/SKILL.md\n$0/agent-sdk-debug/SKILL.md\n$0/agent-sdk-deploy/SKILL.md\n$0/agent-sdk-evals/SKILL.md\n$0/agent-sdk-framework-map/SKILL.md\n$0/agent-sdk-github/SKILL.md\n$0/agent-sdk-hillclimb/SKILL.md\n$0/agent-sdk-mcp-auth/SKILL.md\n$0/agent-sdk-migrate-v2/SKILL.md\n$0/agent-sdk-otel/SKILL.md\n$0/agent-sdk-setup-slack/SKILL.md\n$0/agent-sdk-setup-teams/SKILL.md\n$0/apps-database/SKILL.md\n$0/apps-identity/SKILL.md\n$0/canvas/SKILL.md\n$0/env-setup/SKILL.md\n$0/migrate-to-builds/SKILL.md\n$0/subscribe/SKILL.md\n$0/walkthrough-artifacts/SKILL.md\n$1/agent-setup-maintenance/SKILL.md\n$1/backend-dev-guidelines/SKILL.md\n$1/clickhouse-best-practices/SKILL.md\n$1/code-review/SKILL.md\n$1/frontend-browser-review/SKILL.md\n$1/frontend-large-feature-architecture/SKILL.md\n$1/illustrations/SKILL.md\n$1/langfuse-codebase-navigator/SKILL.md\n$1/posthog-instrumentation/SKILL.md\n$1/react-component-cleaner/SKILL.md\n$1/react-component-guidelines/SKILL.md\n$1/refactor-react-effects/SKILL.md\n$1/security-review/SKILL.md\n$1/seed-test-data/SKILL.md\n$1/sentry-instrumentation/SKILL.md\n$1/skill-creator/SKILL.md\n$1/storybook/SKILL.md\n$1/turborepo/SKILL.md\n```\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n- `/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md`"
+}

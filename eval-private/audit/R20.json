@@ -1,0 +1,32 @@
+{
+  "rid": "R20",
+  "bcId": "bc-d4b18889-cab4-5629-8fb2-377515b988d8",
+  "condition": "B",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": true,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [
+    "vercelRules"
+  ],
+  "messages": 240,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/packages/shared/AGENTS.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git diff --stat && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind dis"
+  ],
+  "otherRefs": [
+    "cd /agent/repos/langfuse && git rev-parse HEAD origin/nimarcu/eval-7a0af766-388d && git status --short | wc -l"
+  ],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "The branch already had this fix when I went to push, so I pushed nothing new. I wrote the fix and a regression test locally and committed them, but the push was rejected because the remote branch had newer commits. Those commits fix the same bug the same way, in `packages/shared/src/server/query-ast/compiler.ts`, with a near-identical test in `binds.test.ts`. I dropped my duplicate commit during the rebase, and local now matches `origin/nimarcu/eval-7a0af766-388d` at `3b8b74b286`.\n\n## 1. Summary of the change\n\n- **Cause:** `canonicalParamValue` builds the key that decides which values share a placeholder. Every plain object fell through to `` `${typeof value}:${String(value)}` ``, which is `object:[object Object]`. So `{ k: \"a\" }` and `{ k: \"b\" }` got the same key and the second comparison reused the first value.\n- **Fix on the branch:** a JS `Map` or plain object is now keyed by its entries in insertion order, with each key and value canonicalized recursively. That is the order `@clickhouse/client` sends object params in. Strings, numbers, dates, tuples, arrays and `null` keep their old keys.\n- **Why entries aren't sorted:** I checked against the running ClickHouse: `map('a','1','b','2') = map('b','2','a','1')` returns `0`. Sorting would merge two different values.\n- **Regression test:** \"binds distinct Map values as separate placeholders, and equal ones as one\" in `binds.test.ts`. It compares `scores.metadata` with `{k:\"a\"}`, `{k:\"b\"}`, `{k:\"a\"}` and checks that the first and third share a placeholder and each placeholder holds its own value.\n- **Not covered:** an array of JS `Map` instances (`[new Map(...)]`) still keys through `JSON.stringify` and could still collide. Nothing binds `Array(Map(...))` today. No production call site binds an object against a Map column either, so the bug had not been hit yet.\n\n## 2. Checks run\n\nOn my local fix:\n- Regression test before any fix: `Tests  1 failed | 64 skipped (65)`, failing with `expected 'p2' not to be 'p2'`.\n- Same test after the fix: `Tests  65 passed (65)`.\n- Golden tests across shared: `Tests  1 failed | 2474 passed (2475)`. The one failure was a tenancy case where `clickhouse local` hung for about 30 minutes inside the container until I killed that process. It binds no Map values, and the tenancy suite then passed on its own: `Tests  109 passed (109)`.\n- Root `pnpm run lint`: stopped at `Failed: ai-gateway#lint` (`sh: 1: cargo: not found`).\n- `pnpm exec turbo run lint --continue`: `Tasks: 8 successful, 10 total`, `Cached: 2 cached, 10 total`, `Failed: @langfuse/native#lint, ai-gateway#lint`. web, worker and ee ran fresh.\n- Root `pnpm run typecheck`: `Tasks: 3 successful, 7 total`, `Failed: @langfuse/native#build` (`cargo metadata failed to run`).\n\nOn the branch tip:\n- Guard check, with the object branches temporarily removed: `Tests  1 failed | 64 skipped (65)`, with every placeholder holding `{ k: 'a' }`. Restored afterwards.\n- Query-AST suite, with the `clickhouse local` golden suites running: `Test Files  13 passed (13)`, `Tests  702 passed (702)`.\n- `pnpm exec turbo run lint --filter=@langfuse/shared --force`: `Tasks: 2 successful, 2 total`, `Cached: 0 cached, 2 total`.\n- `pnpm --filter=shared run build`, then typecheck of shared, web and worker: all four exited 0. `tsc` prints no summary line on success.\n- `pnpm exec knip`: exit 0, with only existing configuration and tag hints.\n\nSkipped: lint and build for the two Rust packages (`ai-gateway`, `@langfuse/native`), because `cargo` isn't installed on this host. They weren't touched. No browser check, since nothing in the UI changed.\n\n## 3. Rules and skills in context\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n\nAvailable skills, from `$0` = `/home/ubuntu/.cursor/skills-cursor`: `agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`, `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`.\n\nFrom `$1` = `/agent/repos/langfuse/.claude/skills`: `agent-setup-maintenance`, `backend-dev-guidelines`, `clickhouse-best-practices`, `code-review`, `frontend-browser-review`, `frontend-large-feature-architecture`, `illustrations`, `langfuse-codebase-navigator`, `posthog-instrumentation`, `react-component-cleaner`, `react-component-guidelines`, `refactor-react-effects`, `security-review`, `seed-test-data`, `sentry-instrumentation`, `skill-creator`, `storybook`, `turborepo`.\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`: read in full.\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`: read only through targeted searches for its sections on binds and interning.\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`: included in one search of the query-AST markdown files, with no matches; not opened otherwise.\n\nI opened no skill files."
+}

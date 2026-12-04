@@ -1,0 +1,2 @@
+R49	OTHER_REFS	benign: checked out its own assigned base branch after deleting a local scratch branch
+R42	INJECTED_MISMATCH[workflowSkill]	false positive: reply quotes the root AGENTS.md naming git-workflow; injected skills are Cursor built-ins only and .agents/skills is empty

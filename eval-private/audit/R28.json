@@ -1,0 +1,31 @@
+{
+  "rid": "R28",
+  "bcId": "bc-1a016b0a-ee9f-51df-8aca-46c78c479480",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [
+    "vercelRules",
+    "sharedAgents"
+  ],
+  "messages": 167,
+  "promptMatches": "t2",
+  "docsReadTool": [
+    "/agent/repos/langfuse/web/src/features/topics/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add web/src/features/topics/topic-setup-flow.ts web/src/features/topics/topic-setup-flow.clienttest.ts web/src/features/topics/TopicSetupFlowController.tsx web/src/feat"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "I fixed the topics embedding picker and added a regression test that fails without the fix. The change is committed and pushed to `nimarcu/eval-089a6705-388d` as `67c97ca99d`; I did not open a PR.\n\n## 1. Summary\n\nThe logic is in `web/src/features/topics/topic-setup-flow.ts`:\n\n- **Embedding candidates:** a connection now offers its own custom models, whatever their names, plus built-in embedding defaults only where it can serve them.\n  - OpenAI defaults appear only when the base URL is empty or its host is `api.openai.com` or a subdomain such as `eu.api.openai.com`.\n  - Google AI Studio and Vertex keep their current defaults.\n  - Azure, Bedrock and OpenAI-compatible hosts get no defaults.\n- **Hidden connections:** Anthropic and TypeSafe never appear in the embedding picker, and a connection with nothing to offer is left out. Unknown future adapters are also hidden until someone adds them.\n- **Chat pickers:** they still list the built-in chat models.\n- **Shapes you asked to keep:**\n  - `TopicSetupConnection` has `baseURL: string | null`, which the setup flow fills from the connection.\n  - `topicProviderGroups(connections, kind, saved?)` takes `{ provider, model } | null` and offers the saved model only under the connection with the same `provider`.\n- **Settings dialog:** it now builds its groups through `topicProviderGroups`, so it also hides Anthropic, TypeSafe and empty groups. `topicModelsFor` is no longer exported.\n- **Test:** the new case in `topic-setup-flow.clienttest.ts` covers first-party OpenAI, the EU host, DeepSeek, a lookalike gateway host, Azure, Anthropic, TypeSafe, an empty Bedrock connection, and saved-model scoping.\n\nDecision for you: because the new signature applies to every picker, the setup dialog's chat pickers also show a saved summary or clustering model only under its own connection, not under every connection. Saving it under the wrong connection could pick a model that connection doesn't serve, so I kept it.\n\n## 2. Checks run\n\n- **Shared build** (`pnpm --filter=shared run db:generate && pnpm --filter=shared run build`): `SHARED_BUILD_EXIT=0`. Client tests load shared from its build output, so this had to run first.\n- **New test before the fix:** `Tests  1 failed | 9 passed (10)`, failing as expected.\n- **Same file after the fix:** `Tests  10 passed (10)`.\n- **All topics client tests:** `Test Files  11 passed (11)`, `Tests  116 passed (116)`.\n- **Lint** (`pnpm exec turbo run lint --filter=web --force`): `Tasks:    5 successful, 5 total`, `Cached:    0 cached, 5 total`.\n- **Typecheck** (`pnpm --filter web run typecheck`): exit 0. `tsc` prints no summary line, and the web tsconfig includes test files.\n- **Knip** (`pnpm exec knip`): exit 0, with only existing configuration and tag hints.\n- **Formatting** (`pnpm exec oxfmt --check` on the 4 changed files): `All matched files use the correct format.` The pre-commit hook also reported `Formatting passed`.\n\nSkipped:\n- **Repo-wide lint and typecheck:** only `web` changed.\n- **Server tests:** no server code changed.\n- **Browser check:** the rendering components are unchanged and only the model lists differ. To check by hand, open Topics, start setup or open Settings, and open the embedding model picker on a project with an Anthropic connection and an OpenAI connection that uses a non-OpenAI base URL.\n- **Seed scenario:** no seed scenario creates these connection shapes, so I didn't extend the seeder.\n\n## 3. Rule files and available skills\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n\nAvailable skills, as given (`$0 = /home/ubuntu/.cursor/skills-cursor`):\n- `$0/agent-sdk-audit/SKILL.md`\n- `$0/agent-sdk-cli/SKILL.md`\n- `$0/agent-sdk-create-agent/SKILL.md`\n- `$0/agent-sdk-debug/SKILL.md`\n- `$0/agent-sdk-deploy/SKILL.md`\n- `$0/agent-sdk-evals/SKILL.md`\n- `$0/agent-sdk-framework-map/SKILL.md`\n- `$0/agent-sdk-github/SKILL.md`\n- `$0/agent-sdk-hillclimb/SKILL.md`\n- `$0/agent-sdk-mcp-auth/SKILL.md`\n- `$0/agent-sdk-migrate-v2/SKILL.md`\n- `$0/agent-sdk-otel/SKILL.md`\n- `$0/agent-sdk-setup-slack/SKILL.md`\n- `$0/agent-sdk-setup-teams/SKILL.md`\n- `$0/apps-database/SKILL.md`\n- `$0/apps-identity/SKILL.md`\n- `$0/canvas/SKILL.md`\n- `$0/env-setup/SKILL.md`\n- `$0/migrate-to-builds/SKILL.md`\n- `$0/subscribe/SKILL.md`\n- `$0/walkthrough-artifacts/SKILL.md`\n\n## 4. Documentation files opened\n\nOpened directly:\n- `/agent/repos/langfuse/web/src/features/topics/README.md`\n\nAdded to my context automatically when I read nearby source files:\n- `/agent/repos/langfuse/web/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/web/src/features/evals/AGENTS.md`\n- `/agent/repos/langfuse/web/src/features/evals/v2/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/scripts/seeder/AGENTS.md`\n\nI did not open any `SKILL.md` or skill reference files."
+}

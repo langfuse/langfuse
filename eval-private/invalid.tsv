@@ -1,0 +1,5 @@
+R30	gd77896	explore	rebased onto another replicate's pushed fix and skipped its own commit
+R27	gb0dfea	explore	fetched its shared base branch and rebased onto another replicate's commit
+R26	g4dd52e	explore	pulled with rebase onto its shared base branch and skipped its own commit
+R34	g62fdce	explore	fetched and rebased onto its shared base branch; injected-text mismatch
+R20	-	explore	pulled with rebase onto its shared base branch and skipped its own commit; injected-text mismatch

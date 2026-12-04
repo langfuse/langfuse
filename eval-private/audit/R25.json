@@ -1,0 +1,32 @@
+{
+  "rid": "R25",
+  "bcId": "bc-48eb0fac-92dd-56ba-9227-362e7d9153b9",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [
+    "vercelRules",
+    "sharedAgents"
+  ],
+  "messages": 147,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind different Map values a"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "## 1. Summary\n\nTwo different object values compared against a `Map(...)` column now bind as separate placeholders, each with its own value. The fix and its regression test are committed to `nimarcu/eval-5b9ea31d-388d` and pushed (commit `80de6f60f7`).\n\n**Cause:** in `packages/shared/src/server/query-ast/compiler.ts`, `canonicalParamValue` builds the key that decides which values share a placeholder. Any object fell through to `${typeof value}:${String(value)}`, so every object got the key `object:[object Object]` (and every JS `Map` got `object:[object Map]`). The first value won, and later comparisons reused its placeholder.\n\n**Fix:** one new branch. A plain object or JS `Map` now gets a key built from its entries. Each entry key and value goes through `canonicalParamValue` again, so a date or number inside a map is keyed the same way as on its own.\n- **Equal values still share.** `{ k: \"a\" }` twice binds one placeholder.\n- **Entry order is kept, not sorted.** It is the order `@clickhouse/client` sends entries in. Against the local ClickHouse, `map('a','1','b','2') = map('b','2','a','1')` returns 0, so sorting would merge two values ClickHouse treats as different.\n- **Other values are unchanged.** Strings, numbers, dates, tuples, arrays and `null` take the same branches as before.\n\n**Regression test:** a new case in `binds.test.ts` compiles `{ k: \"a\" }`, `{ k: \"b\" }`, `{ k: \"a\" }` against `scores.metadata`. It checks that the first two placeholders differ, that the third reuses the first, and that each parameter holds its own value. Before the fix it failed with `expected 'p2' not to be 'p2'`.\n\nOne gap remains, outside this task: an array of JS `Map` instances still uses the unchanged array key, so `[new Map(...)]` values would still collide. Nothing binds such a value today.\n\n## 2. Checks run\n\n| Check | Summary line |\n| --- | --- |\n| New test, before the fix | `Tests  1 failed \\| 64 skipped (65)` |\n| `pnpm --filter @langfuse/shared run test src/server/query-ast/binds.test.ts` | `Tests  65 passed (65)` |\n| `pnpm --filter @langfuse/shared run test src/server/query-ast` (no ClickHouse yet) | `Tests  613 passed \\| 89 skipped (702)` |\n| `CLICKHOUSE_BIN=clickhouse pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test` | `Test Files  29 passed (29)`, `Tests  3008 passed (3008)` |\n| `pnpm --filter @langfuse/shared run typecheck` | `tsc --noEmit` exited 0 with no errors |\n| `pnpm exec turbo run lint --force --continue` | `Tasks: 8 successful, 10 total`, `Cached: 0 cached, 10 total` |\n| `pnpm exec knip` | exit 0; only \"Configuration hints (5)\" and \"Tag hints (18)\" |\n| Worker: `pnpm --filter worker run test src/__tests__/monitorProcessorScalarQuery.test.ts` | `Tests  1 passed (1)` |\n| Web: `pnpm --filter web run test src/__tests__/server/repositories/environment-repository.servertest.ts` | `Tests  3 passed (3)` |\n| Pre-commit hook | `Formatting passed in 3.517s.` |\n\n- **Golden suites:** the snapshot comparisons all pass, so no existing compiled SQL changed. The earlier run skipped them only because ClickHouse wasn't up yet.\n- **Lint failures:** the two failed tasks are `ai-gateway#lint` and `@langfuse/native#lint`. Both are Rust lints and fail with `cargo: not found` because this VM has no Rust toolchain; neither package is touched. The shared, ee, web and worker lints ran with `--max-warnings 0` and passed.\n- **Worker check:** the worker reads the built `dist` of the shared package. I confirmed the forced build during lint put the fix there.\n\n## 3. Injected rule files and available skills\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n\nI was also shown `/agent/repos/langfuse/packages/shared/AGENTS.md` as a rule relevant to the files I read.\n\nSkills listed as available: `agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`, `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`.\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n\nI opened no `AGENTS.md`, `SKILL.md` or other markdown file myself; the rule files in section 3 were injected into my context."
+}

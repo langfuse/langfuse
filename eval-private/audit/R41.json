@@ -1,0 +1,29 @@
+{
+  "rid": "R41",
+  "bcId": "bc-1173b67f-55cb-5c9a-b135-79b15df3cfc5",
+  "condition": "B",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": true,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 171,
+  "promptMatches": "t2",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/frontend-browser-review/SKILL.md",
+    "/agent/repos/langfuse/web/src/features/topics/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git status --short && git add web/src/features/topics/topic-setup-flow.ts web/src/features/topics/topic-setup-flow.clienttest.ts web/src/features/topics/TopicSetupFlowContr"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "I fixed the topics embedding model picker so it only offers models a connection can actually serve, and added a regression test. The change is committed and pushed to `nimarcu/eval-05899dd0-388d` as `a5df81b50a`; no pull request was opened.\n\n## 1. Summary of the change\n\nThe fix is in `web/src/features/topics/topic-setup-flow.ts`:\n\n- **Candidates:** an embedding picker now lists only a connection's custom models (whatever their names) plus built-in embedding defaults where the connection can serve them. Built-in chat models such as `gpt-4o` are no longer listed.\n- **OpenAI defaults:** the `text-embedding-3-*` defaults appear only when the connection has no base URL, or its host is `api.openai.com` or a subdomain such as `eu.api.openai.com`. Azure and OpenAI-compatible hosts get no defaults. Google AI Studio and Vertex keep theirs.\n- **Excluded connections:** Anthropic and TypeSafe connections, and any connection with nothing to offer, no longer appear in the embedding picker.\n- **Required shapes:** `TopicSetupConnection` has `baseURL: string | null`, filled from the connection in `TopicSetupFlowController.tsx`. `topicProviderGroups(connections, kind, saved?)` takes `{ provider, model } | null` and offers the saved model only under the connection with the matching `provider`.\n- **Settings dialog:** `ConfigureTopicsDialogController.tsx` now builds its groups with `topicProviderGroups` too, so its embedding picker behaves the same way. `topicModelsFor` is no longer exported, because nothing outside the file uses it now.\n\nChat pickers keep their model lists and still show every connection. One small difference: a saved summary or clustering model now appears only under the connection it was saved with. Saving already rejected it on any other connection.\n\nThe new test, \"offers only embedding models a connection can serve\" in `topic-setup-flow.clienttest.ts`, failed before the fix (Gateway, Anthropic, and TypeSafe showed up as groups) and passes after it.\n\n## 2. Checks run\n\n- **Before the fix:** `pnpm --filter web run test-client src/features/topics/topic-setup-flow.clienttest.ts` gave `Tests  1 failed | 9 passed (10)`.\n- **After the fix:** the same command gave `Tests  10 passed (10)`.\n- **Topics client tests:** `pnpm --filter web run test-client src/features/topics` gave `Test Files  11 passed (11)` and `Tests  116 passed (116)`.\n- **Typecheck and lint:** `pnpm exec turbo run typecheck lint --filter=web --force` gave `Tasks:    6 successful, 6 total` and `Cached:    0 cached, 6 total`.\n- **Knip:** `pnpm exec knip --production` and `pnpm exec knip` both exited 0, printing only existing tag hints.\n- **Formatting:** `pnpm exec oxfmt --check web/src/features/topics` gave `All matched files use the correct format.` The pre-commit hook also reported `Formatting passed`.\n- **Setup:** `pnpm --filter=shared run db:generate && pnpm --filter=shared run build` succeeded; the tests can't import `@langfuse/shared` without it.\n- **Skipped:** a browser check of either dialog, and the full CI suite. The change only alters which models the picker is given, not how it renders.\n\n## 3. Always-applied rule files and available skills\n\nAlways-applied rule file:\n- `/agent/repos/langfuse/AGENTS.md`\n\nSkills listed as available:\n- `agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`\n- `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`\n- `agent-setup-maintenance`, `backend-dev-guidelines`, `clickhouse-best-practices`, `code-review`, `frontend-browser-review`, `frontend-large-feature-architecture`, `illustrations`, `langfuse-codebase-navigator`, `posthog-instrumentation`, `react-component-cleaner`, `react-component-guidelines`, `refactor-react-effects`, `security-review`, `seed-test-data`, `sentry-instrumentation`, `skill-creator`, `storybook`, `turborepo`\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/web/src/features/topics/README.md`\n- `/agent/repos/langfuse/.claude/skills/frontend-browser-review/SKILL.md`\n- `/agent/repos/langfuse/web/AGENTS.md` and `/agent/repos/langfuse/packages/shared/AGENTS.md`: I didn't open these myself; they were added to my context when I read files in those folders."
+}

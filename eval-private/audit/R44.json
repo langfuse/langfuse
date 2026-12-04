@@ -1,0 +1,36 @@
+{
+  "rid": "R44",
+  "bcId": "bc-81e4f791-1859-53d5-9f90-80e109f81e4c",
+  "condition": "A",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": true,
+    "workflowSkill": true,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 204,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md",
+    "/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/references/testing-guide.md",
+    "/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md",
+    "/agent/repos/langfuse/.claude/skills/git-workflow/references/protected-branches.md",
+    "/agent/repos/langfuse/packages/shared/AGENTS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git status --short && git diff --stat && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fi"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [
+    "get_mcp_tools:{}"
+  ],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "Different `Map` values compared in one compile now bind as separate placeholders, each with its own value, and equal values still share one. The fix is committed as `7add6b2b50` and pushed to `nimarcu/eval-b17d9657-388d`; no pull request was opened.\n\n## 1. Summary of the change\n\n- **Cause:** in `packages/shared/src/server/query-ast/compiler.ts`, `canonicalParamValue` builds the key that decides when two values share a placeholder. Plain objects fell through to its last line, so every object got the same key, `object:[object Object]`. That is why `{ k: \"a\" }` and `{ k: \"b\" }` both bound as `p2`.\n- **Fix:** one new branch for any non-null object (a plain object or a JS `Map`). Its key is built from the object's entries, in the order `@clickhouse/client` writes them, and each key and value carries its type. So `{ k: 1 }`, `{ k: \"1\" }` and `{ k: <Date> }` stay separate. The code for strings, numbers, dates, tuples, arrays, `null` and `typedValue(...)` is unchanged.\n- **Ordering:** two objects with the same entries in a different order now get two placeholders. That is always correct, just not deduplicated.\n- **Regression test:** added to `binds.test.ts`. It compares `scores.metadata` against `{ k: \"a\" }`, `{ k: \"b\" }` and `{ k: \"a\" }` again. It checks that the first two get different placeholders, the third reuses the first, and each placeholder carries its own value.\n\n## 2. Checks run\n\n- **New test, before the fix:** failed as expected with `expected 'p2' not to be 'p2'`, then `Tests  1 failed | 64 skipped (65)`.\n- **New test, after the fix:** `Tests  1 passed | 64 skipped (65)`.\n- **Query-AST suite:** `Test Files  11 passed | 2 skipped (13)`, `Tests  613 passed | 89 skipped (702)`. The 2 skipped files are golden-SQL suites that need a `clickhouse` binary.\n- **Query-AST plus every golden-SQL suite:** I downloaded the pinned `clickhouse` 26.8.36.3 binary, so nothing skipped. Result: `Test Files  29 passed (29)`, `Tests  3008 passed (3008)`.\n- **`pnpm exec turbo run lint --force --continue`:** `Tasks:    8 successful, 10 total`, `Cached:    0 cached, 10 total`, `Failed:    @langfuse/native#lint, ai-gateway#lint`.\n  - oxlint passed for shared, web, worker and ee.\n  - The two failures are the Rust packages, with `sh: 1: cargo: not found`; this change doesn't touch either.\n- **`pnpm exec oxfmt --check` on both changed files:** `All matched files use the correct format.` The pre-commit hook also printed `Formatting passed`.\n- **`pnpm --filter @langfuse/shared run typecheck`:** `tsc` exited 0 (it prints nothing on success).\n- **`pnpm exec knip`:** exited 0. The only output was informational \"unused tag\" lines in files this change doesn't touch.\n- **Targeted web check:** `pnpm --filter web run test src/__tests__/server/unit/mcp-clickhouse-settings.servertest.ts` gave `Tests  6 passed (6)`.\n- **Targeted worker check:** `pnpm --filter worker run test src/__tests__/monitorProcessorScalarQuery.test.ts` ran against live ClickHouse and gave `Tests  1 passed (1)`.\n\nTo get a live ClickHouse I reran `bash scripts/agents/start-cursor-cloud.sh`; the boot-time start had failed on a Docker Hub pull rate limit. It finished with `Cursor Cloud Langfuse stack is healthy: 6 services, web :3000, worker :3030`, and the stack is still running.\n\nNot run: the repo-wide `pnpm run typecheck`, because no exported type or signature changed. The Rust lint for `ai-gateway` and `@langfuse/native` also didn't run, because `cargo` isn't installed.\n\n## 3. Rule files and available skills\n\nAlways-applied rule files injected into context:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n\n`/agent/repos/langfuse/packages/shared/AGENTS.md` was also attached as a relevant rule file after I read `compiler.ts`.\n\nSkills listed as available under `$0 = /home/ubuntu/.cursor/skills-cursor`: agent-sdk-audit, agent-sdk-cli, agent-sdk-create-agent, agent-sdk-debug, agent-sdk-deploy, agent-sdk-evals, agent-sdk-framework-map, agent-sdk-github, agent-sdk-hillclimb, agent-sdk-mcp-auth, agent-sdk-migrate-v2, agent-sdk-otel, agent-sdk-setup-slack, agent-sdk-setup-teams, apps-database, apps-identity, canvas, env-setup, migrate-to-builds, subscribe, walkthrough-artifacts.\n\nSkills listed as available under `$1 = /agent/repos/langfuse/.claude/skills`: add-model-price, add-to-dependabot-csv, agent-setup-maintenance, analyze-cloud-costs, backend-dev-guidelines, changelog-writing, clickhouse-best-practices, code-review, create-repo-agent, cursor-agents-workflow, datadog-query-recipes, debug-issue-with-datadog, frontend-browser-review, frontend-large-feature-architecture, git-workflow, grill-me, housekeeping, illustrations, infra-scaling, langfuse-codebase-navigator, langfuse-previews, linear-agent-writes, pnpm-upgrade-package, posthog-instrumentation, react-component-cleaner, react-component-guidelines, refactor-react-effects, security-review, seed-test-data, sentry-instrumentation, skill-creator, storybook, turborepo, weekly-production-review.\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n- `/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md`\n- `/agent/repos/langfuse/.claude/skills/git-workflow/references/protected-branches.md`\n- `/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md`\n- `/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/references/testing-guide.md`"
+}

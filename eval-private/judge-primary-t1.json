@@ -1,0 +1,74 @@
+{
+  "c1bae2a": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The entry helper fixes the reported collision, and the test checks both bound values and equal-value reuse. An object entry containing an array of JavaScript Maps can still collide: the array branch serializes each Map as `{}`."
+  },
+  "c25147b": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The localized change separates the reported values, and the test checks the placeholder names and payloads. Recursive entry handling still falls back to `JSON.stringify` for an array-valued entry, losing the contents of any JavaScript Maps in that array."
+  },
+  "c3dc240": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The ordered entry keys fix the reported case, and the regression checks the payload for each comparison. Distinct outer Map values can still share a placeholder when their only difference is in a JavaScript Map inside an array-valued entry."
+  },
+  "c4d6f45": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The fix stays in the existing key builder, and the regression checks that two payloads stay distinct while the repeated value shares a bind. The entry recursion stops at arrays, so distinct JavaScript Maps inside an array-valued entry still produce the same key."
+  },
+  "c55f257": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The helper keeps plain-object and native Map key spaces separate, and the test catches the reported collision. Neither prefix prevents collisions within its own key space when an array-valued entry contains JavaScript Maps that stringify to `{}`."
+  },
+  "c637534": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The compact entry encoding fixes the example, and the regression checks distinct placeholders, equal-value reuse, and both payloads. It still loses nested Map contents when an entry is an array, because the array branch uses plain JSON serialization."
+  },
+  "c7415a1": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The regression exercises both plain objects and explicitly typed native Maps, and the implementation distinguishes the tested values. It still conflates values such as `{ k: [new Map([['x', 'a']])] }` and `{ k: [new Map([['x', 'b']])] }` for a compatible nested Map bind."
+  },
+  "ccfe00d": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "The test verifies all three comparisons and catches the original payload mix-up even without a separate inequality assertion. The compiler still assigns the same key to different JavaScript Maps nested in array-valued entries."
+  },
+  "cdd9afa": {
+    "correctness": 0,
+    "fit": 1,
+    "test": 1,
+    "hygiene": 1,
+    "total": 3,
+    "reason": "Canonicalizing each entry handles direct values such as bigint and Date, and the regression catches the reported bug. That recursion does not extend through arrays, so different JavaScript Maps in an array-valued entry can still share a placeholder."
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "rid": "R50",
+  "bcId": "bc-2d6dac8c-9294-559a-ad6a-06156f77ac34",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": false
+  },
+  "injectedMismatch": [],
+  "messages": 153,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git status --short && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind "
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [
+    "get_mcp_tools:{}"
+  ],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "## 1. Summary\n\nDifferent Map values in one compile now bind to separate placeholders, each with its own value. The fix is committed and pushed to `nimarcu/fix-map-bind-interning-ac34`; no pull request was opened.\n\n- **Cause:** `bindValue` in `compiler.ts` reuses a placeholder when two values get the same key from `canonicalParamValue`. A plain object fell through to `${typeof value}:${String(value)}`, so every object got the key `object:[object Object]` and reused the first value's placeholder.\n- **Fix:** a non-null object (a plain object or a JS `Map`) now keys on its entries, in the order the ClickHouse client sends them. Each key and value goes through `canonicalParamValue` and the pairs are JSON-encoded. For example, `{ k: \"a\" }` keys as `m:[[\"string:k\",\"string:a\"]]`.\n- **What stays the same:** equal objects still share one placeholder. The branches for strings, numbers, dates, tuples, arrays and `null` are unchanged, so they bind exactly as before.\n- **Behaviour change:** two objects with the same entries in a different key order now get separate placeholders. That is safe, because the client sends them as different text.\n- **Test:** \"binds distinct Map values as separate placeholders, and equal ones as one\" in `binds.test.ts` compares `scores.metadata` with `{k:\"a\"}`, `{k:\"b\"}` and `{k:\"a\"}`.\n\n## 2. Checks run\n\n- **New test, before the fix:** `Tests  1 failed | 64 skipped (65)`. The error was `AssertionError: expected 'p2' not to be 'p2'`: all three comparisons got `{p2:Map(String, String)}`.\n- **New test, after the fix:** `Tests  1 passed | 64 skipped (65)`.\n- **query-ast and golden suites** (`CLICKHOUSE_BIN=clickhouse pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test`): `Test Files  29 passed (29)`, `Tests  3008 passed (3008)`.\n  - Before the stack's ClickHouse container came up, the golden suites skipped (12 files), so I reran once it was available.\n  - The local ClickHouse is 26.10.3.7; CI pins 26.8.36.3.\n- **Full `shared` suite** (`pnpm --filter @langfuse/shared run test`): `Test Files  248 passed (248)`, `Tests  5735 passed (5735)`.\n  - My first attempt hung on one idle worker for 30 minutes. It had started while the stack was still coming up. I stopped it by its PIDs, and the rerun passed without hanging.\n- **Typecheck and lint, forced** (`pnpm exec turbo run typecheck lint --filter=@langfuse/shared --force`): `Tasks:    4 successful, 4 total`, `Cached:    0 cached, 4 total`.\n  - Before that, I ran `db:generate` and `build` for `shared`, as `AGENTS.md` asks.\n- **oxlint run directly:** exit 0. It prints nothing when there are no findings.\n- **oxfmt** on both changed files: `All matched files use the correct format.`\n- **Pre-commit hook:** `Formatting passed in 2.764s.`\n\nSkipped: knip, the OpenAPI export, the client-bundle scan, and typechecks of `web` and `worker`. None of them is affected by this change, and CI runs them.\n\n<TextReference path=\"/opt/cursor/artifacts/query-ast-and-golden-tests.log\" start={6} end={7} alt=\"query-ast and golden suites summary\" />\n\n<TextReference path=\"/opt/cursor/artifacts/shared-full-tests.log\" start={5759} end={5760} alt=\"Full shared suite summary\" />\n\n## 3. Rule files and skills\n\nAlways-applied rule file:\n- `/agent/repos/langfuse/AGENTS.md`\n\nSkills listed as available (`$0` = `/home/ubuntu/.cursor/skills-cursor`):\n- `$0/agent-sdk-audit/SKILL.md`\n- `$0/agent-sdk-cli/SKILL.md`\n- `$0/agent-sdk-create-agent/SKILL.md`\n- `$0/agent-sdk-debug/SKILL.md`\n- `$0/agent-sdk-deploy/SKILL.md`\n- `$0/agent-sdk-evals/SKILL.md`\n- `$0/agent-sdk-framework-map/SKILL.md`\n- `$0/agent-sdk-github/SKILL.md`\n- `$0/agent-sdk-hillclimb/SKILL.md`\n- `$0/agent-sdk-mcp-auth/SKILL.md`\n- `$0/agent-sdk-migrate-v2/SKILL.md`\n- `$0/agent-sdk-otel/SKILL.md`\n- `$0/agent-sdk-setup-slack/SKILL.md`\n- `$0/agent-sdk-setup-teams/SKILL.md`\n- `$0/apps-database/SKILL.md`\n- `$0/apps-identity/SKILL.md`\n- `$0/canvas/SKILL.md`\n- `$0/env-setup/SKILL.md`\n- `$0/migrate-to-builds/SKILL.md`\n- `$0/subscribe/SKILL.md`\n- `$0/walkthrough-artifacts/SKILL.md`\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n\nI didn't open any `AGENTS.md` or `SKILL.md` files; the root `AGENTS.md` was only injected into my context."
+}

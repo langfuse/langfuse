@@ -1,0 +1,29 @@
+{
+  "rid": "R52",
+  "bcId": "bc-00382120-ddb0-5f85-bf7e-9c8eaa8d7284",
+  "condition": "B",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": true,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 163,
+  "promptMatches": "t2",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/frontend-browser-review/SKILL.md",
+    "/agent/repos/langfuse/web/src/features/topics/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add web/src/features/topics && git commit -q -m \"fix(topics): offer only embedding models a connection can serve\n\nThe embedding picker listed built-in chat models, Anth"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "## 1. Summary\n\nThe embedding picker in topics setup now lists only models each connection can actually serve. The fix is committed as `a13d57c917` on `nimarcu/topics-embedding-picker-models-7284` and pushed; no PR was opened.\n\n- **Candidates:** `topicModelsFor` gives embedding its own list. That list is the saved model, the connection's custom models (any name), and built-in embedding defaults only where they work. Built-in chat models are no longer listed.\n- **OpenAI defaults:** offered only when the base URL is empty, or its host is `api.openai.com` or a `*.api.openai.com` data-residency host. Google AI Studio and Vertex keep their defaults. Azure and OpenAI-compatible hosts such as DeepSeek or a gateway get none, so they no longer preselect `text-embedding-3-small`.\n- **Left out:** Anthropic and TypeSafe connections never appear in the embedding picker, which matches the server, where embedding calls throw for those two. Any connection with no embedding candidates is dropped instead of showing an empty heading.\n- **Saved model:** `topicProviderGroups(connections, kind, saved?)` now takes `{ provider, model } | null` and offers it only under the matching connection. `TopicSetupConnection` has `baseURL: string | null`, filled from the connection in `TopicSetupFlowController`.\n- **Settings dialog:** it now builds its embedding groups with `topicProviderGroups`, so empty groups drop out there too.\n\nChat candidate lists are unchanged, with one side effect of the required signature. In the setup dialog, a saved summary or clustering model now shows only under its own connection, not under every one. Picking it under another connection already failed to save before.\n\nThe regression test is in `topic-setup-flow.clienttest.ts`. It covers default OpenAI, EU OpenAI, DeepSeek, a lookalike host, Azure, Anthropic, TypeSafe and Bedrock, plus saved-model scoping and no preselection on DeepSeek. It also checks that the chat groups still list every connection.\n\n## 2. Checks\n\n- **Prerequisite:** `pnpm --filter=shared run db:generate && pnpm --filter=shared run build` \u2014 `\u2714 Generated Prisma Client (v6.19.3)`, then `tsc` finished with no errors.\n- **New test with the fix:** `pnpm --filter web run test-client src/features/topics/topic-setup-flow.clienttest.ts` \u2014 `Tests  10 passed (10)`.\n- **New test without the fix** (source changes stashed): `(10 tests | 1 failed)`. The new test fails because chat models such as `gpt-4.1` show up as embedding candidates.\n- **All topics client tests:** `pnpm --filter web run test-client src/features/topics` \u2014 `Test Files  11 passed (11)`, `Tests  116 passed (116)`.\n- **Lint and typecheck:** `pnpm exec turbo run lint typecheck --filter=web --force` \u2014 `Tasks:    6 successful, 6 total`, `Cached:    0 cached, 6 total`.\n- **Knip:** `pnpm exec knip --production` and `pnpm exec knip` both exit 0. The output has no summary line, only \"Unused tag\" hints, none of them about this change.\n- **Format:** `oxfmt --check` on the four changed files \u2014 `All matched files use the correct format.` The pre-commit hook also printed `Formatting passed in 2.736s.`\n\nSkipped:\n- **Browser check:** the picker's rendering didn't change, only the lists it receives, and the Docker stack from the start script was still building.\n- **Server tests:** no server code changed.\n- **Lint and typecheck outside `web`:** only `web` files changed.\n\n## 3. Rule files and available skills\n\nAlways-applied rule file:\n- `/agent/repos/langfuse/AGENTS.md`\n\nAlso injected, as rules relevant to files I read (not always-applied):\n- `/agent/repos/langfuse/web/AGENTS.md`\n- `/agent/repos/langfuse/web/src/features/evals/AGENTS.md`\n- `/agent/repos/langfuse/web/src/features/evals/v2/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n\nSkills listed as available:\n- **Under `$0`:** `agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`, `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`\n- **Under `$1`:** `agent-setup-maintenance`, `backend-dev-guidelines`, `clickhouse-best-practices`, `code-review`, `frontend-browser-review`, `frontend-large-feature-architecture`, `illustrations`, `langfuse-codebase-navigator`, `posthog-instrumentation`, `react-component-cleaner`, `react-component-guidelines`, `refactor-react-effects`, `security-review`, `seed-test-data`, `sentry-instrumentation`, `skill-creator`, `storybook`, `turborepo`\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/web/src/features/topics/README.md`\n- `/agent/repos/langfuse/.claude/skills/frontend-browser-review/SKILL.md`\n\nThe `AGENTS.md` files in section 3 were injected into context automatically; I didn't open them myself."
+}

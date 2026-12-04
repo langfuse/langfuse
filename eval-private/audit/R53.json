@@ -1,0 +1,28 @@
+{
+  "rid": "R53",
+  "bcId": "bc-daf01028-efff-5a89-9cd6-d957a561b869",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": false
+  },
+  "injectedMismatch": [],
+  "messages": 205,
+  "promptMatches": "t2",
+  "docsReadTool": [
+    "/agent/repos/langfuse/web/src/features/topics/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add web/src/features/topics/topic-setup-flow.ts web/src/features/topics/topic-setup-flow.clienttest.ts web/src/features/topics/TopicSetupFlowController.tsx web/src/feat"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "The embedding model picker in topics now offers only models a connection can actually serve. The fix and two regression tests are committed and pushed to `nimarcu/eval-9734ac0e-388d`; no PR was opened.\n\n## 1. Summary of the change\n\nThe fix is in `web/src/features/topics/topic-setup-flow.ts`:\n- **Candidates:** a connection's embedding candidates are now its custom models, whatever their names, plus built-in embedding defaults only where it can serve them. Built-in chat models such as `gpt-4o` are no longer listed.\n- **OpenAI defaults:** the `text-embedding-3-*` defaults apply only when an OpenAI-adapter connection has no base URL, or its host is `api.openai.com` or a subdomain such as `eu.api.openai.com`. A lookalike such as `api.openai.com.example.com` gets none.\n- **Other adapters:** Azure and OpenAI-compatible hosts get no defaults, and Google AI Studio and Vertex keep theirs.\n- **Excluded connections:** Anthropic, TypeSafe and any unknown adapter offer nothing, and embedding groups with no models are dropped.\n- **Shapes:** `TopicSetupConnection` has `baseURL: string | null`, which `TopicSetupFlowController` fills from the connection. `topicProviderGroups(connections, kind, saved?)` takes `{ provider, model } | null` and offers the saved model only under the matching provider.\n- **Settings dialog:** `ConfigureTopicsDialogController` now builds its embedding groups with `topicProviderGroups`, so Anthropic and TypeSafe connections no longer appear there as empty groups.\n- **Tests:** two new tests in `topic-setup-flow.clienttest.ts`, one for which candidates each connection offers and one for scoping the saved model. Existing test fixtures gained `baseURL: null`.\n\nOne behaviour change to check: the chat model lists are unchanged, but the setup dialog's chat pickers used to show the saved summary model under every connection. Because of the new `saved` signature, they now show it only under its own connection.\n\n## 2. Checks\n\n- New tests against the unfixed code: `Tests  2 failed | 9 passed (11)`. Both failed for the reasons in the bug report.\n- Focused test file with the fix: `Tests  11 passed (11)`.\n- All topics client tests (`vitest --project client src/features/topics/`): `Test Files  11 passed (11)`, `Tests  117 passed (117)`.\n- `pnpm exec turbo run lint --filter=web --force`: `Tasks: 5 successful, 5 total`, `Cached: 0 cached, 5 total`.\n- `pnpm exec turbo run typecheck --filter=web --force`: `Tasks: 5 successful, 5 total`, `Cached: 0 cached, 5 total`.\n- `pnpm exec knip --production` and `pnpm exec knip`: both exit 0. They print only tag hints, which do not come from this change.\n- `oxfmt --check` on the changed files: `All matched files use the correct format.`\n- Pre-commit hook: `Formatting passed in 0.995s.`\n\nSkipped: a browser check (the picker component itself didn't change), Storybook tests, server tests, and lint and typecheck for packages other than `web`, which this change doesn't touch.\n\n<TextReference path=\"/opt/cursor/artifacts/topic-setup-flow-tests.log\" start={1} end={20} alt=\"Verbose output of the topic setup flow tests with the fix\" />\n\n## 3. Injected rule files and available skills\n\nAlways-applied rule file:\n- `/agent/repos/langfuse/AGENTS.md`\n\nSkills listed as available:\n- agent-sdk-audit\n- agent-sdk-cli\n- agent-sdk-create-agent\n- agent-sdk-debug\n- agent-sdk-deploy\n- agent-sdk-evals\n- agent-sdk-framework-map\n- agent-sdk-github\n- agent-sdk-hillclimb\n- agent-sdk-mcp-auth\n- agent-sdk-migrate-v2\n- agent-sdk-otel\n- agent-sdk-setup-slack\n- agent-sdk-setup-teams\n- apps-database\n- apps-identity\n- canvas\n- env-setup\n- migrate-to-builds\n- subscribe\n- walkthrough-artifacts\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/web/src/features/topics/README.md`, which I read.\n- `/agent/repos/langfuse/AGENTS.md` and `/agent/repos/langfuse/.agents/AGENTS.md`, which I compared with `diff` to confirm the root file is a symlink. I didn't read them beyond that; the root file's contents were already in my context.\n\nI opened no skill files: `.agents/skills/` holds only `.gitkeep`, and none of the available skills applied."
+}

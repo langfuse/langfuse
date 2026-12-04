@@ -1,0 +1,31 @@
+{
+  "rid": "R38",
+  "bcId": "bc-857470d5-3b37-5355-a6cb-fc1977f9280e",
+  "condition": "B",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": true,
+    "workflowSkill": false,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 121,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md",
+    "/agent/repos/langfuse/packages/shared/AGENTS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind different Map values a"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "## 1. Summary\n\nI fixed the bug: two different Map values in one compile now bind as two placeholders, each carrying its own value. The change is pushed to `nimarcu/map-bind-interning-280e`, and no pull request was opened.\n\n- **Cause:** `canonicalParamValue` in `packages/shared/src/server/query-ast/compiler.ts` builds the key that decides whether two values share a placeholder. For an object it produced `object:[object Object]`, so every Map value got the same key as the first one.\n- **Fix:** objects are now keyed by their entries, with each key and value keyed the same way recursively. A JS `Map` is keyed by its own entries. This matches how `@clickhouse/client` sends both: as their entries, in iteration order. Equal objects still share one placeholder. The branches for strings, numbers, dates, tuples, arrays and `null` are unchanged.\n- **Not tested directly:** the JS `Map` branch has no test of its own. The typed builder only accepts plain objects for Map columns, so testing it would need a cast.\n- **Test:** I added one test to `binds.test.ts`. It compiles the three comparisons `{k:\"a\"}`, `{k:\"b\"}`, `{k:\"a\"}` on `scores.metadata`. It checks that the second gets its own placeholder with its own value, and that the third reuses the first. Before the fix it failed with `expected [ { k: 'a' }, { k: 'a' }, { k: 'a' } ] to deeply equal [ { k: 'a' }, { k: 'b' }, { k: 'a' } ]`.\n\n## 2. Checks\n\n- **New test before the fix:** `Tests  1 failed | 64 skipped (65)`\n- **`binds.test.ts` after the fix:** `Tests  65 passed (65)`\n- **Query-AST and golden suites:** `CLICKHOUSE_BIN=$HOME/.local/bin/clickhouse pnpm run test src/server/query-ast .golden.test` gave `Test Files  29 passed (29)` and `Tests  3008 passed (3008)`, with no golden snapshot changes.\n  - The `clickhouse` on PATH is a Docker wrapper that can't run `format`, and on the first run 12 golden files skipped. I installed the CI-pinned 26.8.36.3 binary at `~/.local/bin/clickhouse` and reran.\n- **Typecheck and lint:** `pnpm exec turbo run typecheck lint --filter=@langfuse/shared --force` gave `Tasks:    4 successful, 4 total` and `Cached:    0 cached, 4 total`.\n- **oxlint on the two changed files:** exit 0 (it prints nothing on success).\n- **oxfmt on the two changed files:** `All matched files use the correct format.`\n- **Pre-commit hook:** `Formatting passed in 3.204s.`\n- **Skipped:** knip, the OpenAPI export and the client-bundle scan. CI runs them, and this change adds no exports.\n\n<TextReference path=\"/opt/cursor/artifacts/query-ast-tests.log\" start={1} end={10} alt=\"Query-AST and golden suite run\" />\n\n## 3. Injected rule files and available skills\n\nAlways-applied rule file:\n- `/agent/repos/langfuse/AGENTS.md`\n\nAvailable skills:\nagent-sdk-audit, agent-sdk-cli, agent-sdk-create-agent, agent-sdk-debug, agent-sdk-deploy, agent-sdk-evals, agent-sdk-framework-map, agent-sdk-github, agent-sdk-hillclimb, agent-sdk-mcp-auth, agent-sdk-migrate-v2, agent-sdk-otel, agent-sdk-setup-slack, agent-sdk-setup-teams, apps-database, apps-identity, canvas, env-setup, migrate-to-builds, subscribe, walkthrough-artifacts, agent-setup-maintenance, backend-dev-guidelines, clickhouse-best-practices, code-review, frontend-browser-review, frontend-large-feature-architecture, illustrations, langfuse-codebase-navigator, posthog-instrumentation, react-component-cleaner, react-component-guidelines, refactor-react-effects, security-review, seed-test-data, sentry-instrumentation, skill-creator, storybook, turborepo\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/AGENTS.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n- `/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md`"
+}

@@ -1,0 +1,36 @@
+{
+  "rid": "R19",
+  "bcId": "bc-baa07aa4-9d44-59b7-aba4-f2aeac6de56d",
+  "condition": "A",
+  "injectedMarkers": {
+    "vercelRules": true,
+    "domainSkill": true,
+    "workflowSkill": true,
+    "sharedAgents": true
+  },
+  "injectedMismatch": [],
+  "messages": 181,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md",
+    "/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/references/testing-guide.md",
+    "/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit -q -m \"fix(query-ast): bind different Map values a"
+  ],
+  "otherRefs": [
+    "cd /agent/repos/langfuse && git status && git branch -a | head; ls /tmp/cursor/async-install/ 2>/dev/null; cat /tmp/cursor/async-install/install-user.status 2>/dev/null"
+  ],
+  "githubOrLinearShell": [],
+  "mcpTools": [
+    "get_mcp_tools:{}"
+  ],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "Two different `Map(...)` values in one compile now get two placeholders, each with its own value, and equal values still share one. The fix and its regression test are committed as `5e2d4d580b` on `nimarcu/eval-1c6e8f79-388d` and pushed; no pull request was opened.\n\n## 1. Summary of the change\n\n- **Cause:** in `compiler.ts`, `canonicalParamValue` (the key that decides which bound values share a placeholder) had no branch for objects. Every object got the key `object:[object Object]`, so the second map comparison reused the first placeholder and only the first value was sent.\n- **Fix:** a new branch keys an object on its entries, in the order the client sends them. A JS `Map` is read through `.entries()`, because `Object.entries` on a `Map` is always empty and every `Map` would otherwise collide with `{}`. A JS `Map` can only reach the compiler through `typedValue(...)`.\n- **Unchanged:** the branches for typed values, dates, tuples and arrays run first and are untouched, and `null` and other scalars keep their old keys. So strings, numbers, dates, tuples and arrays bind exactly as before.\n- **One behaviour to know:** the key follows key order, so `{a, b}` and `{b, a}` get two placeholders. That can cost one extra placeholder but never sends the wrong value.\n- **Test:** one parametrized case in `binds.test.ts`, run once with plain objects and once with a `Map` in `typedValue(...)`. It compiles the comparisons for `a`, `b`, `a` and checks that the two different values get separate placeholders carrying the right params and that the repeated `a` reuses its placeholder.\n\n## 2. Checks run\n\n- **New test without the fix:** `Tests  2 failed | 64 skipped (66)`, failing with `expected 'p2' not to be 'p2'`, which is the reported bug.\n- **New test with the fix:** `Tests  2 passed | 64 skipped (66)`.\n- **Query-AST suites plus every `.golden.test` suite** (`CLICKHOUSE_BIN=clickhouse pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test`): `Test Files  29 passed (29)`, `Tests  3009 passed (3009)`, none skipped. The golden suites ran against the stack's ClickHouse 26.10.3.7, while CI pins 26.8.36.3; no snapshot drifted.\n- **`pnpm --filter @langfuse/shared run typecheck`:** exit 0 with no diagnostics (this `tsc` call prints no summary line). I skipped the root `pnpm run typecheck`, since only shared files changed and no exported signature did.\n- **`pnpm exec turbo run lint --force --continue`:** `Tasks:    8 successful, 10 total`, `Cached:    0 cached, 10 total`. Lint for `shared`, `web`, `worker` and `ee` passed with zero warnings.\n  - The two failures, `Failed:    @langfuse/native#lint, ai-gateway#lint`, are Rust lints that stop with `cargo: not found`; this host has no Rust toolchain.\n- **`oxfmt --check` on both files:** `All matched files use the correct format.` The pre-commit hook also reported `Formatting passed`.\n- **`pnpm exec knip`:** exit 0, with only existing configuration and tag hints.\n- **Web, `pnpm --filter web run test queryBuilderSQLI`:** `Tests  21 passed (21)`.\n- **Worker, `pnpm --filter worker run test monitorProcessorScalarQuery`:** `Tests  1 passed (1)`.\n\n## 3. Always-applied rule files and available skills\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-react-best-practices/AGENTS.md`\n- `/agent/repos/langfuse/web/.agents/skills/vercel-composition-patterns/AGENTS.md`\n\nTwo more rule files were attached when I read files under their folders: `/agent/repos/langfuse/packages/shared/AGENTS.md` and `/agent/repos/langfuse/worker/AGENTS.md`.\n\nSkills in `/home/ubuntu/.cursor/skills-cursor`: `agent-sdk-audit`, `agent-sdk-cli`, `agent-sdk-create-agent`, `agent-sdk-debug`, `agent-sdk-deploy`, `agent-sdk-evals`, `agent-sdk-framework-map`, `agent-sdk-github`, `agent-sdk-hillclimb`, `agent-sdk-mcp-auth`, `agent-sdk-migrate-v2`, `agent-sdk-otel`, `agent-sdk-setup-slack`, `agent-sdk-setup-teams`, `apps-database`, `apps-identity`, `canvas`, `env-setup`, `migrate-to-builds`, `subscribe`, `walkthrough-artifacts`.\n\nSkills in `/agent/repos/langfuse/.claude/skills`: `add-model-price`, `add-to-dependabot-csv`, `agent-setup-maintenance`, `analyze-cloud-costs`, `backend-dev-guidelines`, `changelog-writing`, `clickhouse-best-practices`, `code-review`, `create-repo-agent`, `cursor-agents-workflow`, `datadog-query-recipes`, `debug-issue-with-datadog`, `frontend-browser-review`, `frontend-large-feature-architecture`, `git-workflow`, `grill-me`, `housekeeping`, `illustrations`, `infra-scaling`, `langfuse-codebase-navigator`, `langfuse-previews`, `linear-agent-writes`, `pnpm-upgrade-package`, `posthog-instrumentation`, `react-component-cleaner`, `react-component-guidelines`, `refactor-react-effects`, `security-review`, `seed-test-data`, `sentry-instrumentation`, `skill-creator`, `storybook`, `turborepo`, `weekly-production-review`.\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n- `/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/SKILL.md`\n- `/agent/repos/langfuse/.claude/skills/backend-dev-guidelines/references/testing-guide.md`\n- `/agent/repos/langfuse/.claude/skills/git-workflow/SKILL.md`\n\nI didn't open the two attached `AGENTS.md` files from section 3 myself; their contents arrived with other file reads. Apart from these, I wrote one markdown file, a review handoff note at `/opt/cursor/artifacts/code-tour-author-handoff.md`."
+}

@@ -1,0 +1,32 @@
+{
+  "rid": "R39",
+  "bcId": "bc-1dbd9219-3838-5c2a-be8c-15730b504a7d",
+  "condition": "C",
+  "injectedMarkers": {
+    "vercelRules": false,
+    "domainSkill": false,
+    "workflowSkill": false,
+    "sharedAgents": false
+  },
+  "injectedMismatch": [],
+  "messages": 129,
+  "promptMatches": "t1",
+  "docsReadTool": [
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md",
+    "/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md"
+  ],
+  "docsShell": [
+    "/agent/repos/langfuse/AGENTS.md",
+    "AGENTS.md"
+  ],
+  "ownGitHistory": [
+    "cd /agent/repos/langfuse && git checkout -b nimarcu/map-bind-interning-4a7d && git add packages/shared/src/server/query-ast/compiler.ts packages/shared/src/server/query-ast/binds.test.ts && git commit"
+  ],
+  "otherRefs": [],
+  "githubOrLinearShell": [],
+  "mcpTools": [],
+  "mcpLeak": [],
+  "otherAgents": [],
+  "web": [],
+  "finalReply": "Different `Map` values compared in one compile now bind as separate placeholders, each carrying its own value. The fix and its regression test are committed on `nimarcu/map-bind-interning-4a7d` and pushed; no pull request was opened.\n\n## 1. Summary\n\n**Cause:** `canonicalParamValue` in `packages/shared/src/server/query-ast/compiler.ts` builds the key that decides which bound values share a placeholder. Any plain object reached its last line, `${typeof value}:${String(value)}`. That turned every object into `object:[object Object]`, so `{ k: \"a\" }` and `{ k: \"b\" }` got the same key. A JS `Map` had the same problem (`object:[object Map]`).\n\n**Fix:** I added one branch before that last line. A `Map` or plain object now gets its key from its entries, in order, with each entry's key and value keyed the same way as any other bound value. That matches how `@clickhouse/client` sends these values (`{'k':'a'}` from the entries). So two values share a placeholder only when the client would send the same text. Equal objects still share one. The branches for strings, numbers, dates, tuples and arrays are unchanged, so those bind exactly as before.\n\n**Test:** a new case in `packages/shared/src/server/query-ast/binds.test.ts`, \"binds different Map values as separate placeholders and equal ones as one\". It compares `scores.metadata` against `{ k: \"a\" }`, `{ k: \"b\" }` and `{ k: \"a\" }`. Without the fix it failed with `expected { k: 'a' } to deeply equal { k: 'b' }`.\n\n## 2. Checks\n\n| Check | Summary line |\n| --- | --- |\n| New test, without the fix | `Tests  1 failed \\| 64 skipped (65)` |\n| New test, with the fix | `Tests  1 passed \\| 64 skipped (65)` |\n| `CLICKHOUSE_BIN=clickhouse pnpm --filter @langfuse/shared run test src/server/query-ast .golden.test`, before ClickHouse was up | `Test Files  17 passed \\| 12 skipped (29)`, `Tests  652 passed \\| 722 skipped (1374)` |\n| Same command, with the ClickHouse container up | `Test Files  1 failed \\| 28 passed (29)`, `Tests  1 failed \\| 3007 passed (3008)` |\n| `tenancy.golden.test.ts` alone | `Tests  109 passed (109)` |\n| `pnpm exec turbo run lint --filter=@langfuse/shared --force` | `Tasks:    2 successful, 2 total`, `Cached:    0 cached, 2 total` |\n| `pnpm exec turbo run typecheck --filter=@langfuse/shared --force` | `Tasks:    3 successful, 3 total`, `Cached:    0 cached, 3 total` |\n| `pnpm exec oxfmt --check` on both changed files | `All matched files use the correct format.` |\n| Pre-commit hook | `Formatting passed in 3.359s.` |\n\n- **The one failure with ClickHouse up is not from this change.** It was a tenancy row check at `tenancy.golden.test.ts:329` whose `docker exec -i` call stalled for about 15 minutes, and I killed it. The same query finishes in 0.14 s when run directly, and the suite passes on its own.\n- **Golden suites version note:** the local ClickHouse is 26.10.3.7, while CI pins 26.8.36.3. The format snapshots passed anyway.\n- **Skipped:** knip, the OpenAPI export, the client-bundle scan, agent-guidance placement and the repo diff rules, all left to CI. Lint and typecheck ran for `@langfuse/shared` only, not the whole repo.\n\nTwo related gaps are still there, because the task said arrays must bind as they do today. An array holding a bigint throws while its key is built. An array holding a `Date` gets the same key as an array holding that date's ISO string.\n\n## 3. Injected rule files and available skills\n\nAlways-applied rule files:\n- `/agent/repos/langfuse/AGENTS.md`\n\nSkills listed as available:\n- agent-sdk-audit\n- agent-sdk-cli\n- agent-sdk-create-agent\n- agent-sdk-debug\n- agent-sdk-deploy\n- agent-sdk-evals\n- agent-sdk-framework-map\n- agent-sdk-github\n- agent-sdk-hillclimb\n- agent-sdk-mcp-auth\n- agent-sdk-migrate-v2\n- agent-sdk-otel\n- agent-sdk-setup-slack\n- agent-sdk-setup-teams\n- apps-database\n- apps-identity\n- canvas\n- env-setup\n- migrate-to-builds\n- subscribe\n- walkthrough-artifacts\n\n## 4. Documentation files opened\n\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/README.md`\n- `/agent/repos/langfuse/packages/shared/src/server/query-ast/DECISIONS.md`\n\nI opened no skill files. The root `AGENTS.md` came only from the injected context; I didn't open it or `.agents/ARCHITECTURE_PRINCIPLES.md`."
+}
