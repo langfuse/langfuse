@@ -28,7 +28,7 @@ changing how it emits SQL.
 - `__tests__/passHarness.ts` — test-only: applies one compiler pass alone, for the pass suites ([Testing a pass](#testing-a-pass)).
 - `catalog.golden.test.ts` — catalog SQL baselines.
 - `DECISIONS.md` — the compiler's standing design rules, one record each, with the code and test that enforce it.
-- `../repositories/query-ast-readme.types.assert.ts` — every `ts` code block of this README, type-checked ([Recipes in this README compile](#recipes-in-this-readme-compile)).
+- `query-ast-readme.types.assert.ts` — every `ts` code block of this README, type-checked ([Recipes in this README compile](#recipes-in-this-readme-compile)).
 
 The golden-SQL harness lives in `goldenHarness.ts` (it captures
 SQL at the `repositories/clickhouse.ts` exec seam in test mode, then normalizes
@@ -123,7 +123,7 @@ must carry the `.golden.test.ts` suffix to run there.
 
 ### End to end: a new read
 
-A new read is an exported function in a shared repository module, `../repositories/<feature>.ts`; web and worker call it and never build a query themselves. The smallest real ones are `getObservationIdentityByIdFromEventsTable` in `../repositories/events.ts` (a point read) and `getEnvironmentsForProject` in `../repositories/environments.ts` (two queries on two services). This one lists a trace's latest observations:
+A new read is an exported function in a shared repository module, `../repositories/<feature>.ts`; web and worker call it and never build a query themselves. The smallest real ones are `getObservationIdentityByIdFromEventsTable` in `../repositories/events.ts` (a point read) and `getEnvironmentsForProject` in `environments.ts` (two queries on two services). This one lists a trace's latest observations:
 
 <!-- region: new-read -->
 
@@ -165,11 +165,11 @@ export const getLatestObservationsForTrace = async (props: {
 - **Get the builder from `getClickhouseKysely()`.** It only compiles: never call `.execute()` or `.compile()` on it.
 - **Build the select by the rules above:** no `project_id` filter, the logical `events` relation, caller values bound, code constants through `literal(...)`, an optional filter inside `.$if(...)`.
 - **Run it with `queryClickhouseAst`.** `projectId` is required; it scopes the compile and is the query's `projectId` tag. The other options are those of `queryClickhouse`:
-  - `tags.route` is optional. Without it the query carries the route its entry point set (`CLICKHOUSE_ROUTE_CONTEXT_KEY`); an explicit one overrides that and tells this query apart from the entry point's others. The other tags (`surface`, `experimentId`, …) are in `ClickHouseQueryTags` (`../clickhouse/queryTags.ts`).
+  - `tags.route` is optional. Without it the query carries the route its entry point set (`CLICKHOUSE_ROUTE_CONTEXT_KEY`); an explicit one overrides that and tells this query apart from the entry point's others. The other tags (`surface`, `experimentId`, …) are in `ClickHouseQueryTags` (`queryTags.ts`).
   - `preferredClickhouseService` picks the server. Events reads pass `"EventsReadOnly"`: the events read replica, else the read replica, else main, with the text-index settings full-text search needs. Traces, observations and scores reads pass `"ReadOnly"`. Omitted, it is `"ReadWrite"`, the main service. Two relations that want different services are two queries, as in `getEnvironmentsForProject`.
   - `clickhouseSettings`, `clickhouseConfigs` and the rest pass through to `queryClickhouse` unchanged.
 - **Convert the rows in the repository.** Each row is `WireRow<typeof query>`, so a `Date` column arrives as a `string` (parse it with `parseClickhouseUTCDateTimeFormat`) and an integer as a number; never write the row type yourself. Decide what no rows means: a list returns `[]`, a point read throws `LangfuseNotFoundError`, as `getObservationIdentityByIdFromEventsTable` does.
-- **Test it with one golden case per SQL shape.** A `<feature>.golden.test.ts` next to the repository has one `it` per `$if` or other branch; copy `../repositories/environments.golden.test.ts`, which mocks the exec seam with `buildClickhouseMock` and snapshots `normalizeCapturedQueries(capturedQueries)`. Record it with `pnpm --filter @langfuse/shared run test <feature>.golden.test -u`; without the `clickhouse` binary the suite skips and records nothing ([CI and the `clickhouse format` version](#ci-and-the-clickhouse-format-version)). The golden pins `query`, `params` and `tags`, not `preferredClickhouseService` or settings. Add a ClickHouse-backed case in `web/src/__tests__/server/repositories/*.servertest.ts` only when the row conversion is non-trivial, as `event-repository.servertest.ts` does for `getObservationIdentityByIdFromEventsTable`.
+- **Test it with one golden case per SQL shape.** A `<feature>.golden.test.ts` next to the repository has one `it` per `$if` or other branch; copy `environments.golden.test.ts`, which mocks the exec seam with `buildClickhouseMock` and snapshots `normalizeCapturedQueries(capturedQueries)`. Record it with `pnpm --filter @langfuse/shared run test <feature>.golden.test -u`; without the `clickhouse` binary the suite skips and records nothing ([CI and the `clickhouse format` version](#ci-and-the-clickhouse-format-version)). The golden pins `query`, `params` and `tags`, not `preferredClickhouseService` or settings. Add a ClickHouse-backed case in a web `*.servertest.ts` only when the row conversion is non-trivial, as `event-repository.servertest.ts` does for `getObservationIdentityByIdFromEventsTable`.
 - **No lint disable.** `@repo/no-restricted-clickhouse-imports` does not flag `queryClickhouseAst`.
 
 ### Add a filterable column
@@ -200,7 +200,7 @@ When none of 1–4 fits, the read is a **raw-SQL read**: it imports `queryClickh
 
 ### Recipes in this README compile
 
-Every `ts` code block here is a `// #region <name>` of `../repositories/query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `../repositories/query-ast-readme.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
+Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.assert.ts`, which `tsc` checks; the block's free variables (`db`, `from`, `input`, …) are parameters of the function around the region. `query-ast-readme.test.ts` fails when a block, after its `<!-- region: <name> -->` marker, is not its region verbatim (dedented). To change a recipe, edit the region, run `pnpm exec oxfmt --write` on the file, and copy the region here.
 
 ### Recipes
 

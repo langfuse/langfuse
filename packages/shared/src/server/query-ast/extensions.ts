@@ -212,6 +212,8 @@ export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
  * Each set groups the rows on its own; the result holds the rows of every
  * set; an empty set `[]` is the grand total. Anywhere else, or beside another
  * GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function groupingSets(
   sets: ReadonlyArray<ReadonlyArray<Expression<unknown>>>,
@@ -237,6 +239,8 @@ export function groupingSets(
  * spelling them out in {@link groupingSets}. With no matching row it returns
  * no rows, while `groupingSets` with `[]` still returns the grand total.
  * Anywhere else, or beside another GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function rollup(
   keys: ReadonlyArray<Expression<unknown>>,
@@ -249,6 +253,8 @@ export function rollup(
  * the keys, `(a, b)`, `(a)`, `(b)` and `()`. With no matching row it returns
  * no rows, while `groupingSets` with `[]` still returns the grand total.
  * Anywhere else, or beside another GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function cube(
   keys: ReadonlyArray<Expression<unknown>>,
@@ -280,6 +286,8 @@ function groupingKeyList(
  * // groupingSets([[a, b], [a], []]) or rollup([a, b]) → grouping(a, b)
  * // (a, b) rows: 0 · (a) rows: 1 · () grand total: 3
  * // cube([a, b]) also has (b) rows: 2
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function grouping(
   ...columns: Expression<unknown>[]
