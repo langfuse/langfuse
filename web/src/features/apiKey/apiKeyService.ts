@@ -1,6 +1,6 @@
 import { type Session } from "next-auth";
 
-import { withTransaction } from "@langfuse/shared/src/server";
+import { logger, withTransaction } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import {
@@ -22,7 +22,13 @@ export async function deleteApiKeys(
     const apiKeys = await apiKeyRepository.deleteApiKeys(tx, params);
     for (const apiKey of apiKeys) {
       const orgId = apiKey.orgId ?? apiKey.project?.orgId;
-      if (!orgId) continue;
+      if (!orgId) {
+        logger.error("Deleted an api key without an owner, skipping audit", {
+          apiKeyId: apiKey.id,
+          publicKey: apiKey.publicKey,
+        });
+        continue;
+      }
       await auditLog(
         {
           ...toAuditActor({
