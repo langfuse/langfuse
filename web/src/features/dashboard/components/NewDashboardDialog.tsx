@@ -3,7 +3,6 @@ import { type ComponentProps } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { ListCard } from "@/src/features/dashboard-blocks/ListCard";
-import { WidgetTypeIllustration } from "@/src/features/dashboard-blocks/WidgetTypeIllustration";
 import { InAppAgentDashboardComposer } from "@/src/features/in-app-agent/components/InAppAgentDashboardComposer";
 
 // Every template card shows the same sketch.
@@ -54,28 +53,13 @@ export function NewDashboardDialog({
               <h3 className={headingClassName}>Start from a template</h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 {templates.map((template) => (
-                  <button
+                  <ListCard
                     key={template.id}
-                    type="button"
+                    thumbnail={THUMBNAIL_CHART_TYPES}
+                    title={template.name}
                     disabled={disabled}
                     onClick={() => onSelectTemplate(template.id)}
-                    className="group hover:bg-accent focus-visible:border-foreground/40 focus-visible:ring-foreground/10 flex min-w-0 items-center gap-3 rounded-lg border p-2 text-left transition-colors focus-visible:ring-3 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
-                  >
-                    <span className="bg-muted group-hover:bg-background flex h-14 w-20 shrink-0 items-center justify-center rounded-md transition-colors">
-                      <span className="grid grid-cols-2 gap-1">
-                        {THUMBNAIL_CHART_TYPES.map((type) => (
-                          <WidgetTypeIllustration
-                            key={type}
-                            type={type}
-                            size="sm"
-                          />
-                        ))}
-                      </span>
-                    </span>
-                    <span className="min-w-0 truncate" title={template.name}>
-                      {template.name}
-                    </span>
-                  </button>
+                  />
                 ))}
               </div>
             </section>
