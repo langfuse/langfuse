@@ -136,8 +136,6 @@ export const IOTableCell = memo(function IOTableCell({
     ? decodeUnicodeEscapesOnly(stringifiedJson, true)
     : "";
 
-  // The multi-line branches scroll inside the cell, so their scrollport is
-  // marked `scrollbar-visible`: it paints a thin bar while it scrolls.
   const content = useMemo(() => {
     if (!stringifiedJson) {
       // The payload arrived and is empty. Handing that to the JSON viewer renders
@@ -202,7 +200,7 @@ export const IOTableCell = memo(function IOTableCell({
               variantClassName,
             )}
             codeClassName={cn(
-              "scrollbar-visible min-h-0 h-full overflow-y-auto",
+              "min-h-0 h-full overflow-y-auto",
               paddingClassName,
             )}
             collapseStringsAfterLength={null}
@@ -221,10 +219,7 @@ export const IOTableCell = memo(function IOTableCell({
           "h-full w-full self-stretch overflow-hidden rounded-sm",
           variantClassName,
         )}
-        codeClassName={cn(
-          "scrollbar-visible min-h-0 h-full overflow-y-auto",
-          paddingClassName,
-        )}
+        codeClassName={cn("min-h-0 h-full overflow-y-auto", paddingClassName)}
         collapseStringsAfterLength={null}
         borderless
       />

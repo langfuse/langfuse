@@ -15,15 +15,13 @@ describe("useAutoHideScrollbars", () => {
     document.body.replaceChildren();
   });
 
-  it("marks a scrollbar-visible element while it scrolls and shortly after", () => {
+  it("marks what scrolls while it scrolls and shortly after", () => {
     const scroller = document.createElement("div");
-    scroller.className = "scrollbar-visible";
     const other = document.createElement("div");
     document.body.append(scroller, other);
     renderHook(() => useAutoHideScrollbars());
 
     scroller.dispatchEvent(new Event("scroll"));
-    other.dispatchEvent(new Event("scroll"));
     expect(scroller.hasAttribute("data-scrolling")).toBe(true);
     expect(other.hasAttribute("data-scrolling")).toBe(false);
 
@@ -34,5 +32,14 @@ describe("useAutoHideScrollbars", () => {
 
     vi.advanceTimersByTime(1);
     expect(scroller.hasAttribute("data-scrolling")).toBe(false);
+
+    // A viewport scroll marks the root elements that style its scrollbar.
+    document.dispatchEvent(new Event("scroll"));
+    expect(document.documentElement.hasAttribute("data-scrolling")).toBe(true);
+    expect(document.body.hasAttribute("data-scrolling")).toBe(true);
+
+    vi.advanceTimersByTime(SCROLLBAR_HIDE_DELAY_MS);
+    expect(document.documentElement.hasAttribute("data-scrolling")).toBe(false);
+    expect(document.body.hasAttribute("data-scrolling")).toBe(false);
   });
 });

@@ -1125,52 +1125,52 @@
 
 @property --scrollbar-thumb-alpha {
   syntax: "<number>";
-  inherits: true;
+  inherits: false;
   initial-value: 0;
 }
 
-/* A thin scrollbar that shows only around a scroll. The thumb paints while the
-   element carries `data-scrolling` (set by `useAutoHideScrollbars`) or sits
-   under the pointer, then fades out. Sizing `::-webkit-scrollbar` opts the
-   scrollport out of overlay scrollbars, so the bar keeps its layout width
-   while hidden. */
-@utility scrollbar-visible {
-  --scrollbar-thumb-alpha: 0;
-  transition: --scrollbar-thumb-alpha 300ms ease-out;
-
-  &[data-scrolling] {
+/* Every scrollbar is thin and shows only around a scroll. The thumb paints
+   while its element carries `data-scrolling` (set by `useAutoHideScrollbars`,
+   which also runs the fade-out) or sits under the pointer. Sizing
+   `::-webkit-scrollbar` opts a scrollport out of overlay scrollbars, so the
+   bar keeps its layout width while hidden. */
+@layer base {
+  [data-scrolling] {
     --scrollbar-thumb-alpha: 0.5;
-    transition: none;
   }
 
-  &::-webkit-scrollbar {
+  ::-webkit-scrollbar {
     width: calc(var(--spacing) * 1.5);
     height: calc(var(--spacing) * 1.5);
   }
 
-  &::-webkit-scrollbar-track {
+  ::-webkit-scrollbar-track {
     background-color: transparent;
   }
 
-  &::-webkit-scrollbar-thumb {
+  ::-webkit-scrollbar-thumb {
+    --scrollbar-thumb-alpha: inherit;
     border-radius: 9999px;
     background-color: hsl(
       var(--muted-foreground) / var(--scrollbar-thumb-alpha)
     );
   }
 
-  &::-webkit-scrollbar-thumb:hover {
+  ::-webkit-scrollbar-thumb:hover {
     background-color: hsl(var(--muted-foreground) / 0.5);
   }
 
   /* Firefox has no `::-webkit-scrollbar`, so the standard properties are its
-     only way in — and they must NOT reach Chrome, where they take precedence
-     and switch the always-painted scrollbar above back off for an overlay one.
-     Hence the gate rather than declaring both unconditionally. */
+     only way in. They must not reach Chrome, where they take precedence and
+     swap the bar above for an overlay one. */
   @supports not selector(::-webkit-scrollbar) {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / var(--scrollbar-thumb-alpha))
-      transparent;
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: hsl(
+          var(--muted-foreground) / var(--scrollbar-thumb-alpha)
+        )
+        transparent;
+    }
   }
 }
 

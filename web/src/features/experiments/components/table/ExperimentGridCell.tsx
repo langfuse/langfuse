@@ -507,7 +507,6 @@ export const ExperimentGridCell = ({
   // The cell is the scrollport in this layout: the output section keeps its
   // content's height as its base, so a long output remains scrollable beneath
   // the scores and metrics.
-  // `scrollbar-visible` paints a thin bar while it scrolls.
   return (
     <div
       className={cn(
@@ -530,7 +529,7 @@ export const ExperimentGridCell = ({
           />
         </div>
       )}
-      <div className="scrollbar-visible flex min-h-0 flex-1 flex-col overflow-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {sectionsToRender.map((section, index) => {
           const { row, content } = section;
           const isFirst = index === 0;
