@@ -141,26 +141,40 @@ const DATE_WRAPPER_FNS = new Set([
 ]);
 
 // Interning key for a bound value: equal keys share one placeholder within a
-// compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
-// → `t:["b",2]` bind as two placeholders. Object values need an explicit
-// branch, because `String(value)` renders every plain object as
-// `[object Object]`.
+// compile, so values the client would send differently need different keys at
+// any depth. The key is one `JSON.stringify` over a tagged tree: stringifying
+// the value itself renders a JS `Map` as `{}` and a nested `Date` as its ISO
+// string, and joining element keys by hand lets a string forge a delimiter.
 function canonicalParamValue(value: unknown): string {
+  return JSON.stringify(canonicalParamTree(value));
+}
+
+function canonicalParamTree(value: unknown): unknown {
   if (value instanceof TypedParam) {
-    return `typed:${canonicalParamValue(value.value)}`;
+    return ["typed", canonicalParamTree(value.value)];
   }
-  if (value instanceof Date) return `d:${value.toISOString()}`;
+  if (value instanceof Date) return ["d", value.getTime()];
   if (value instanceof TupleParam) {
-    return `t:${JSON.stringify(value.values)}`;
+    return ["t", value.values.map(canonicalParamTree)];
   }
-  if (Array.isArray(value)) {
-    return `a:${JSON.stringify(value)}`;
+  if (Array.isArray(value)) return ["a", value.map(canonicalParamTree)];
+  // A Map(...) bind: a JS `Map`, or a plain object such as `{ k: "a" }`.
+  if (value instanceof Map) {
+    return [
+      "m",
+      [...value].map(([k, v]) => [
+        canonicalParamTree(k),
+        canonicalParamTree(v),
+      ]),
+    ];
   }
-  // A Map(...) bind, e.g. `metadata = { k: "a" }`.
   if (value !== null && typeof value === "object") {
-    return `o:${JSON.stringify(value)}`;
+    return [
+      "o",
+      Object.entries(value).map(([k, v]) => [k, canonicalParamTree(v)]),
+    ];
   }
-  return `${typeof value}:${String(value)}`;
+  return [typeof value, String(value)];
 }
 
 // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
