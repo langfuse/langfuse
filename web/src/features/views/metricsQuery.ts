@@ -107,7 +107,9 @@ export function rowsToSignal(request: MetricsRequest, rows: unknown): Signal {
     };
   }
   const first = list.find(isRecord);
-  return { t: "number", v: first ? cellNumber(first[column]) : 0 };
+  // An aggregate over no rows is one row of null. That is zero, so a sum
+  // across two metadata keys keeps the key that actually matched.
+  return { t: "number", v: (first ? cellNumber(first[column]) : 0) ?? 0 };
 }
 
 export function metadataToSignal(rows: Array<{ value: string }>): Signal {

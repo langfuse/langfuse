@@ -50,7 +50,7 @@ export function agentViewPatch(): Patch {
     node("names", "transform.merge", 340, 110, {}),
     node("each", "transform.forEach", 620, 110, {}),
     node("route", "router", 40, 420, {}),
-    node("listTitle", "visual.text", 620, 280, {
+    node("listTitle", "visual.text", 620, 20, {
       text: "Agents",
       tone: "title",
     }),
@@ -109,7 +109,8 @@ export function agentViewPatch(): Patch {
       metadataKey: "langfuse.agent.name",
     }),
     node("latSum", "transform.formula", 1260, 1440, { expression: "a + b" }),
-    node("latNum", "visual.number", 1580, 1440, { title: "Latency" }),
+    node("latSec", "transform.formula", 1480, 1440, { expression: "a / 1000" }),
+    node("latNum", "visual.number", 1740, 1440, { title: "Latency (s)" }),
     metrics("toolsGen", 940, 1760, {
       measure: "count",
       aggregation: "count",
@@ -162,7 +163,8 @@ export function agentViewPatch(): Patch {
     ["lat", "result", "latSum", "a"],
     ["latLf", "result", "latSum", "b"],
     ["route", "detail", "latNum", "page"],
-    ["latSum", "value", "latNum", "value"],
+    ["latSum", "value", "latSec", "a"],
+    ["latSec", "value", "latNum", "value"],
     ["route", "agent", "toolsGen", "filterValue"],
     ["route", "agent", "toolsLf", "filterValue"],
     ["toolsGen", "result", "tools", "a"],

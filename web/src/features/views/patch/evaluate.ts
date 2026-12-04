@@ -418,8 +418,7 @@ function mergeSignals(a: Signal, b: Signal): Signal {
     };
   }
   if (a.t === "number" && b.t === "number") {
-    if (a.v === null || b.v === null) return { t: "number", v: null };
-    return { t: "number", v: a.v + b.v };
+    return { t: "number", v: (a.v ?? 0) + (b.v ?? 0) };
   }
   if (a.t === "table" && b.t === "table") return mergeTables(a, b);
   return a;

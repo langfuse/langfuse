@@ -25,7 +25,7 @@ http://localhost:3000/project/7a88fb47-b4e2-43b8-a06c-a5ce950dc53a/views
 
 ## What the agent template measures
 
-Runs are distinct trace ids on the agent span. Latency is the average of that span, summed across the two metadata keys because each agent sets only one of them. Errors are `ERROR` observations that carry the agent name. Tool rows are `TOOL` observations with that name.
+Runs are distinct trace ids on the agent span. Latency is that average in seconds, summed across the two metadata keys because each agent sets only one of them. An average over no rows is zero, so the empty key does not wipe the sum. Errors are `ERROR` observations that carry the agent name. Tool rows are `TOOL` observations with that name.
 
 Generations and tools in this seed do not carry either agent key, so the tool table on a detail page is empty and model errors on generations are not counted. Cost is not in this template: a metadata filter matches only the span that stores the name.
 

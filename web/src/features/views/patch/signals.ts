@@ -15,7 +15,7 @@ export type PortType =
 
 export function asNumber(signal: Signal | undefined): number | null {
   if (!signal) return 0;
-  if (signal.t === "number") return signal.v;
+  if (signal.t === "number") return signal.v ?? 0;
   return null;
 }
 
