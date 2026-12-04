@@ -1,9 +1,9 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable @repo/no-style-props */
 import { api } from "@/src/utils/api";
+import { cn } from "@/src/utils/tailwind";
+import { Card } from "@/src/components/design-system/Card/Card";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
-import { GripVerticalIcon, MoreVerticalIcon } from "@langfuse/icons";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import type { PresetSelectionActions } from "../home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
@@ -118,62 +118,26 @@ export function ScoreAnalytics(props: {
       }),
     }) ?? props.actions;
   return (
-    <div className={props.className}>
-      <div className="group flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold">Scores Analytics</h3>
-            <p className="text-muted-foreground text-sm">
-              Aggregate scores and averages over time
-            </p>
+    <Card asChild>
+      <div className={cn("flex w-full flex-col gap-4", props.className)}>
+        <div className="flex flex-col">
+          <div className="flex min-h-5 min-w-0 items-center justify-between gap-3">
+            <h3
+              className="truncate text-base leading-5 font-bold tracking-tight"
+              title="Scores Analytics"
+            >
+              Scores Analytics
+            </h3>
+            {actions && (
+              <DataCardActionBar
+                actions={actions}
+                noCapture={actions.noCapture}
+              />
+            )}
           </div>
-          {actions?.inline ? (
-            <DataCardActionBar
-              noCapture={actions.noCapture}
-              actions={actions}
-            />
-          ) : (
-            <div className="text-muted-foreground flex items-center gap-2">
-              {actions?.draggable && (
-                <GripVerticalIcon
-                  size="base"
-                  __rawClassName="drag-handle hidden cursor-grab active:cursor-grabbing lg:block"
-                />
-              )}
-              {actions?.buttons?.map(
-                ({ id, label, icon: Icon, onClick, disabled }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-label={label}
-                    title={label}
-                    onClick={onClick}
-                    disabled={disabled}
-                    className="hover:text-foreground disabled:opacity-50"
-                  >
-                    <Icon size="base" />
-                  </button>
-                ),
-              )}
-              {Boolean(actions?.menu?.length) && (
-                <DropdownMenu
-                  placement="bottom-end"
-                  items={actions?.menu ?? []}
-                >
-                  {({ getTriggerProps }) => (
-                    <button
-                      type="button"
-                      aria-label="Widget actions"
-                      className="hover:text-foreground"
-                      {...getTriggerProps()}
-                    >
-                      <MoreVerticalIcon size="base" />
-                    </button>
-                  )}
-                </DropdownMenu>
-              )}
-            </div>
-          )}
+          <p className="text-muted-foreground text-sm">
+            Aggregate scores and averages over time
+          </p>
         </div>
         {!props.isLoading &&
           !scoreKeysAndProps.isPending &&
@@ -308,6 +272,6 @@ export function ScoreAnalytics(props: {
             </div>
           )}
       </div>
-    </div>
+    </Card>
   );
 }
