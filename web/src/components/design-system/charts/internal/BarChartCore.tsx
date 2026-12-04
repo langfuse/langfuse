@@ -5,11 +5,13 @@ import { scaleLinear } from "d3-scale";
 
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import {
+  BAR_RADIUS,
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
 import {
   ChartLegend,
   type ChartLegendItem,
@@ -64,9 +66,6 @@ export function BarChartCore(
   return <MultiSeriesBarChart {...props} />;
 }
 
-/** Matches rounded-xs. */
-const BAR_RADIUS = 2;
-
 /** Bar outline with only the corners away from the baseline rounded. */
 function barPath({
   left,
@@ -116,6 +115,7 @@ function SingleBarChart({
         <ChartContainer>
           {({ width, height }) => (
             <CartesianLayout
+              measureYTickLabel={measureYTickLabelWidth}
               width={width}
               height={height}
               showXAxisLabels={!hideXAxisLabels}
@@ -272,7 +272,7 @@ function SingleBarChart({
                             value: valueFormatter(datum.value ?? 0),
                             heading: tooltipHeading?.(datum.label),
                             color: hasDistinctColors ? barColor : undefined,
-                            hint: "Click to copy label",
+                            hint: "Click to copy",
                             copyLabel: datum.label,
                           };
                           const { onPointerLeave, ...referenceProps } =
@@ -477,6 +477,7 @@ function MultiSeriesBarChart({
         <ChartContainer>
           {({ width, height }) => (
             <CartesianLayout
+              measureYTickLabel={measureYTickLabelWidth}
               width={width}
               height={height}
               showXAxisLabels={!hideXAxisLabels}

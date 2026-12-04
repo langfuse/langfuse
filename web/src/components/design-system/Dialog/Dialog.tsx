@@ -18,8 +18,9 @@ import { cn } from "@/src/utils/tailwind";
 
 import motionStyles from "./Dialog.module.css";
 
+// `--surface-context` names the surface the dialog paints, so `bg-surface` children (sticky table header, pagination bar, chart loading overlay) match it instead of the page background.
 const dialogContentVariants = cva(
-  "fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[85vh] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg",
+  "fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg [--surface-context:hsl(var(--modal))] sm:top-[50%] sm:left-[50%] sm:h-auto sm:max-h-[85vh] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg",
   {
     variants: {
       size: {

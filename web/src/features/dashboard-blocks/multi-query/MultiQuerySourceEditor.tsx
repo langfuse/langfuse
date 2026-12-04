@@ -1,4 +1,5 @@
-import { CopyPlusIcon, TrashIcon, EllipsisVertical } from "@langfuse/icons";
+import { type ReactNode } from "react";
+import { CopyPlusIcon, EyeIcon, EyeOff, TrashIcon } from "@langfuse/icons";
 import {
   getViewDeclaration,
   getValidAggregationsForMeasureType,
@@ -6,7 +7,6 @@ import {
   resolveWidgetEditorVersion,
   views,
 } from "@langfuse/shared/query";
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { MultiQueryFilterBar } from "./MultiQueryFilterBar";
@@ -35,6 +35,7 @@ export function MultiQuerySourceEditor({
   source,
   index,
   context,
+  lastRow,
   onChange,
   onDuplicate,
   onRemove,
@@ -43,6 +44,8 @@ export function MultiQuerySourceEditor({
   source: MultiQuerySource;
   index: number;
   context: MultiQueryWidgetContext;
+  /** A row under Group by. */
+  lastRow?: ReactNode;
   onChange: (source: MultiQuerySource) => void;
   onDuplicate: (() => void) | undefined;
   onRemove: (() => void) | undefined;
@@ -147,33 +150,12 @@ export function MultiQuerySourceEditor({
     });
     track("multi_query_grouping_changed", dimensions.length);
   };
+  const toggleHidden = () => {
+    onChange({ ...source, hidden: !source.hidden || undefined });
+    track("multi_query_series_visibility_changed");
+  };
   const letter = String.fromCharCode(65 + index);
   const color = seriesColor(index);
-  const menuItems = [
-    ...(onDuplicate
-      ? [
-          {
-            id: "duplicate",
-            type: "item" as const,
-            title: "Duplicate query",
-            icon: CopyPlusIcon,
-            onClick: onDuplicate,
-          },
-        ]
-      : []),
-    ...(onRemove
-      ? [
-          {
-            id: "remove",
-            type: "item" as const,
-            variant: "destructive" as const,
-            title: "Remove query",
-            icon: TrashIcon,
-            onClick: onRemove,
-          },
-        ]
-      : []),
-  ];
   return (
     <section className="ph-no-capture flex min-w-0 flex-col gap-3 border-b pb-4">
       <div className="flex min-w-0 items-center gap-2">
@@ -181,11 +163,8 @@ export function MultiQuerySourceEditor({
           type="button"
           aria-pressed={!source.hidden}
           aria-label={`${source.hidden ? "Show" : "Hide"} query ${letter}`}
-          onClick={() => {
-            onChange({ ...source, hidden: !source.hidden || undefined });
-            track("multi_query_series_visibility_changed");
-          }}
-          className="focus-visible:ring-ring flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border font-mono text-xs font-bold focus-visible:ring-2 focus-visible:outline-hidden"
+          onClick={toggleHidden}
+          className="focus-visible:ring-ring flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border font-mono text-xs font-normal focus-visible:ring-2 focus-visible:outline-hidden"
           style={
             source.hidden
               ? { borderColor: color, color }
@@ -206,20 +185,34 @@ export function MultiQuerySourceEditor({
             onChange={(label) => onChange({ ...source, label })}
           />
         </div>
-        {menuItems.length > 0 ? (
-          <DropdownMenu ariaLabel={`Query ${letter} actions`} items={menuItems}>
-            {({ getTriggerProps }) => (
-              <IconButton
-                {...getTriggerProps()}
-                label={`Query ${letter} actions`}
-                icon={EllipsisVertical}
-                size="sm"
-              />
-            )}
-          </DropdownMenu>
+        <IconButton
+          label={
+            source.hidden
+              ? `Show query ${letter} on chart`
+              : `Hide query ${letter} from chart`
+          }
+          icon={source.hidden ? EyeOff : EyeIcon}
+          size="sm"
+          onClick={toggleHidden}
+        />
+        {onDuplicate ? (
+          <IconButton
+            label={`Duplicate query ${letter}`}
+            icon={CopyPlusIcon}
+            size="sm"
+            onClick={() => onDuplicate()}
+          />
+        ) : null}
+        {onRemove ? (
+          <IconButton
+            label={`Remove query ${letter}`}
+            icon={TrashIcon}
+            size="sm"
+            onClick={() => onRemove()}
+          />
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-3 pl-8">
+      <div className="flex min-w-0 flex-col gap-2">
         <EditorFieldRow label="From">
           <div className="w-50 min-w-0">
             <SelectInput
@@ -280,14 +273,6 @@ export function MultiQuerySourceEditor({
             }}
           />
         </EditorFieldRow>
-        {source.metrics.length > 1 && (
-          <EditorFieldRow label="Aggregate">
-            <p className="text-muted-foreground text-xs">
-              This saved query has several aggregates. They are preserved below.
-              For another aggregate, add a separate query.
-            </p>
-          </EditorFieldRow>
-        )}
         {source.metrics.map((metric, metricIndex) => (
           <EditorFieldRow
             key={metric.id}
@@ -320,6 +305,7 @@ export function MultiQuerySourceEditor({
                 noCapture
                 aria-label="Metric"
                 placeholder="Choose metric"
+                search={{ placeholder: "Find a metric" }}
                 value={metric.measure}
                 options={(isScoreSummary
                   ? [...new Set([...availableMeasures, metric.measure])]
@@ -406,6 +392,7 @@ export function MultiQuerySourceEditor({
             )}
           </div>
         </EditorFieldRow>
+        {lastRow}
       </div>
     </section>
   );
