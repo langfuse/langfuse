@@ -466,6 +466,12 @@ const EnvSchema = z.object({
     .number()
     .positive()
     .default(5 * 60 * 1000), // 5 minutes
+  // How long the experiment backfill keeps waiting for a dataset run item's
+  // root span to become queryable before it skips the item.
+  LANGFUSE_EXPERIMENT_BACKFILL_MISSING_ROOT_GRACE_MS: z.coerce
+    .number()
+    .nonnegative()
+    .default(60 * 60 * 1000), // 1 hour
 
   // Comma-separated list of project IDs to exclude from experiment backfill processing
   LANGFUSE_EXPERIMENT_BACKFILL_EXCLUDE_PROJECT_IDS: z

@@ -6,12 +6,18 @@ import {
   convertDateToClickhouseDateTime,
   toClickhouseDateTime,
   flattenJsonToPathArrays,
+  parseClickhouseUTCDateTimeFormat,
   recordGauge,
+  recordIncrement,
   UNKNOWN_INGESTION_SDK_VALUE,
   type EventRecordInsertType,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
-import { ClickhouseWriter, TableName } from "../../services/ClickhouseWriter";
+import {
+  ClickhouseWriter,
+  isClickhouseDataRejectionError,
+  TableName,
+} from "../../services/ClickhouseWriter";
 import { chunk } from "lodash";
 import { updateLastRunStartedAt } from "./handleEventPropagationJob";
 
@@ -660,22 +666,161 @@ export function convertEnrichedSpansToEventRecords(
 }
 
 /**
- * Write enriched spans to the events_full table via the ClickhouseWriter
- * queue (buffered; flushed by the writer's interval).
+ * Write enriched spans to the events_full table and wait until ClickHouse has
+ * acknowledged them, so the cursor never moves past rows that are not durable.
+ *
+ * Rows ClickHouse rejects as invalid would fail every run that reaches them,
+ * so after such a rejection the spans are written trace by trace and only the
+ * rejected traces are dropped. Any other failure rejects, holding the cursor.
  */
-function writeEnrichedSpans(spans: EnrichedSpan[]): void {
+async function insertEnrichedSpans(spans: EnrichedSpan[]): Promise<void> {
   if (spans.length === 0) {
     return;
   }
 
-  const clickhouseWriter = ClickhouseWriter.getInstance();
-  for (const record of convertEnrichedSpansToEventRecords(spans)) {
-    clickhouseWriter.addToQueue(TableName.EventsFull, record);
+  try {
+    await ClickhouseWriter.getInstance().insertNow(
+      TableName.EventsFull,
+      convertEnrichedSpansToEventRecords(spans),
+    );
+  } catch (error) {
+    if (!isClickhouseDataRejectionError(error)) {
+      throw error;
+    }
+    logger.warn(
+      `[EXPERIMENT BACKFILL] ClickHouse rejected ${spans.length} spans, writing them trace by trace: ${(error as Error).message}`,
+    );
+    await insertEnrichedSpansByTrace(spans);
+    return;
   }
 
   logger.info(
     `[EXPERIMENT BACKFILL] Wrote ${spans.length} enriched spans to events_full table`,
   );
+}
+
+async function insertEnrichedSpansByTrace(
+  spans: EnrichedSpan[],
+): Promise<void> {
+  const spansByTrace = new Map<string, EnrichedSpan[]>();
+  for (const span of spans) {
+    const key = projectScopedKey(span.project_id, span.trace_id);
+    const traceSpans = spansByTrace.get(key);
+    if (traceSpans) {
+      traceSpans.push(span);
+    } else {
+      spansByTrace.set(key, [span]);
+    }
+  }
+
+  let droppedSpans = 0;
+  for (const traceSpans of spansByTrace.values()) {
+    try {
+      await ClickhouseWriter.getInstance().insertNow(
+        TableName.EventsFull,
+        convertEnrichedSpansToEventRecords(traceSpans),
+      );
+    } catch (error) {
+      if (!isClickhouseDataRejectionError(error)) {
+        throw error;
+      }
+      const { project_id, trace_id } = traceSpans[0];
+      logger.error(
+        `[EXPERIMENT BACKFILL] ClickHouse rejected ${traceSpans.length} spans of trace ${trace_id} in project ${project_id}, dropping them`,
+        error,
+      );
+      recordIncrement(
+        "langfuse.experiment_backfill.rows_dropped",
+        traceSpans.length,
+      );
+      droppedSpans += traceSpans.length;
+    }
+  }
+
+  logger.info(
+    `[EXPERIMENT BACKFILL] Wrote ${spans.length - droppedSpans} enriched spans to events_full table trace by trace, dropped ${droppedSpans}`,
+  );
+}
+
+/**
+ * Traces of the chunk that have a run item whose root span is not queryable
+ * yet while the item is within the grace period, and the oldest created_at of
+ * any item of those traces. Writing any span of such a trace would put it into
+ * events_core and exclude it from later runs.
+ */
+function findDeferredTraces(
+  driChunk: DatasetRunItem[],
+  spanMap: Map<string, SpanRecord>,
+): { traceKeys: Set<string>; oldestCreatedAtMs: number } {
+  const traceKeys = new Set<string>();
+  for (const dri of driChunk) {
+    const rootSpanId = dri.observation_id || `t-${dri.trace_id}`;
+    const rootSpanMissing = !spanMap.has(
+      spanScopedKey(dri.project_id, dri.trace_id, rootSpanId),
+    );
+    const withinGracePeriod =
+      Date.now() - createdAtMs(dri) <
+      env.LANGFUSE_EXPERIMENT_BACKFILL_MISSING_ROOT_GRACE_MS;
+    if (rootSpanMissing && withinGracePeriod) {
+      logger.info(
+        `[EXPERIMENT BACKFILL] Root span ${rootSpanId} not found yet for DRI ${dri.id}, deferring trace ${dri.trace_id}`,
+      );
+      traceKeys.add(projectScopedKey(dri.project_id, dri.trace_id));
+    }
+  }
+
+  let oldestCreatedAtMs = Infinity;
+  for (const dri of driChunk) {
+    if (traceKeys.has(projectScopedKey(dri.project_id, dri.trace_id))) {
+      oldestCreatedAtMs = Math.min(oldestCreatedAtMs, createdAtMs(dri));
+    }
+  }
+
+  return { traceKeys, oldestCreatedAtMs };
+}
+
+/**
+ * Cursor after a chunk is written: just before the oldest item that is not
+ * durably written yet. Later chunks hold only traces whose first item is at
+ * least as new as the next chunk's first item.
+ */
+function nextBackfillCursor(
+  nextChunk: DatasetRunItem[] | undefined,
+  oldestDeferredMs: number,
+  upperBound: Date,
+): Date {
+  const oldestPendingMs = Math.min(
+    nextChunk ? createdAtMs(nextChunk[0]) : Infinity,
+    oldestDeferredMs,
+  );
+  return Number.isFinite(oldestPendingMs)
+    ? new Date(oldestPendingMs - 1)
+    : upperBound;
+}
+
+/**
+ * Group dataset run items by trace, in the order of each trace's first item.
+ * The input is ordered by created_at, so every group and the sequence of
+ * groups stay ordered by created_at.
+ */
+function groupDatasetRunItemsByTrace(
+  datasetRunItems: DatasetRunItem[],
+): DatasetRunItem[][] {
+  const groups = new Map<string, DatasetRunItem[]>();
+  for (const dri of datasetRunItems) {
+    const key = projectScopedKey(dri.project_id, dri.trace_id);
+    const group = groups.get(key);
+    if (group) {
+      group.push(dri);
+    } else {
+      groups.set(key, [dri]);
+    }
+  }
+  return [...groups.values()];
+}
+
+function createdAtMs(dri: DatasetRunItem): number {
+  return parseClickhouseUTCDateTimeFormat(dri.created_at).getTime();
 }
 
 /**
@@ -917,13 +1062,22 @@ async function processExperimentBackfill(
     return;
   }
 
-  // Step 2: Process in chunks
+  // Step 2: Process in chunks of whole traces. The query above skips traces
+  // that already have a row in events_core, so a trace must be written in one
+  // insert: a trace split across chunks could be left half-written for good.
   const chunkSize = env.LANGFUSE_DATASET_RUN_BACKFILL_CHUNK_SIZE;
-  const chunks = chunk(datasetRunItems, chunkSize);
+  const chunks = chunk(
+    groupDatasetRunItemsByTrace(datasetRunItems),
+    chunkSize,
+  ).map((traceGroups) => traceGroups.flat());
 
   logger.info(
-    `[EXPERIMENT BACKFILL] Processing ${datasetRunItems.length} items in ${chunks.length} chunks of ${chunkSize}`,
+    `[EXPERIMENT BACKFILL] Processing ${datasetRunItems.length} items in ${chunks.length} chunks of up to ${chunkSize} traces`,
   );
+
+  // Oldest created_at of an item in a trace deferred for a missing root span.
+  // The cursor stays before it so that a later run picks the trace up again.
+  let oldestDeferredMs = Infinity;
 
   for (let i = 0; i < chunks.length; i++) {
     const driChunk = chunks[i];
@@ -973,11 +1127,21 @@ async function processExperimentBackfill(
       );
     }
 
+    const deferred = findDeferredTraces(driChunk, spanMap);
+    const deferredTraceKeys = deferred.traceKeys;
+    oldestDeferredMs = Math.min(oldestDeferredMs, deferred.oldestCreatedAtMs);
+
     // Process each dataset run item
     const allEnrichedSpans: EnrichedSpan[] = [];
     const processedSpanIds = new Set<string>();
 
     for (const dri of driChunk) {
+      if (
+        deferredTraceKeys.has(projectScopedKey(dri.project_id, dri.trace_id))
+      ) {
+        continue;
+      }
+
       // Find the root span (either observation or trace)
       const rootSpanId = dri.observation_id || `t-${dri.trace_id}`;
       const rootSpanKey = spanScopedKey(
@@ -989,7 +1153,7 @@ async function processExperimentBackfill(
 
       if (!rootSpan) {
         logger.warn(
-          `[EXPERIMENT BACKFILL] Root span ${rootSpanId} not found for DRI ${dri.id}, skipping`,
+          `[EXPERIMENT BACKFILL] Root span ${rootSpanId} not found for DRI ${dri.id} within ${env.LANGFUSE_EXPERIMENT_BACKFILL_MISSING_ROOT_GRACE_MS} ms, skipping`,
         );
         continue;
       }
@@ -1028,7 +1192,8 @@ async function processExperimentBackfill(
       if (
         !processedSpanIds.has(
           spanScopedKey(span.project_id, span.trace_id, span.span_id),
-        )
+        ) &&
+        !deferredTraceKeys.has(projectScopedKey(span.project_id, span.trace_id))
       ) {
         const traceProperties = tracePropertiesMap.get(
           projectScopedKey(span.project_id, span.trace_id),
@@ -1039,18 +1204,10 @@ async function processExperimentBackfill(
       }
     }
 
-    // Write enriched spans to events_full table
-    if (allEnrichedSpans.length > 0) {
-      writeEnrichedSpans(allEnrichedSpans);
-    }
-
-    // Advance cursor after each successful chunk (items are ASC ordered by created_at)
-    const lastItemInChunk = driChunk[driChunk.length - 1];
-    const chunkCursor =
-      i === chunks.length - 1
-        ? upperBound // Final chunk: advance past the entire window
-        : new Date(lastItemInChunk.created_at);
-    await updateBackfillTimestamp(chunkCursor);
+    await insertEnrichedSpans(allEnrichedSpans);
+    await updateBackfillTimestamp(
+      nextBackfillCursor(chunks[i + 1], oldestDeferredMs, upperBound),
+    );
   }
 
   logger.info(
