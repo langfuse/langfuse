@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -68,6 +69,7 @@ it("offers no retired gecko models for Google connections", () => {
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
@@ -77,6 +79,54 @@ it("offers no retired gecko models for Google connections", () => {
     expect(models.some((model) => /gecko/.test(model))).toBe(false);
     expect(models.some((model) => /embed/.test(model))).toBe(true);
   }
+});
+
+it("offers embedding models only from connections that can serve them", () => {
+  const connection = (
+    provider: string,
+    adapter: string,
+    baseURL: string | null,
+    customModels: string[] = [],
+  ) => ({
+    id: provider,
+    provider,
+    adapter,
+    baseURL,
+    customModels,
+    withDefaultModels: true,
+  });
+  const projectConnections = [
+    connection("OpenAI", "openai", null),
+    connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
+    connection("DeepSeek", "openai", "https://api.deepseek.com/v1", [
+      "deepseek-embed",
+    ]),
+    connection("Azure", "azure", "https://acme.openai.azure.com/openai", [
+      "prod-embeddings",
+    ]),
+    connection("Azure staging", "azure", "https://staging.openai.azure.com"),
+    connection("Anthropic", "anthropic", null, ["claude-custom"]),
+    connection("TypeSafe", "typesafe", null),
+  ];
+  const openAIDefaults = [
+    "text-embedding-3-small",
+    "text-embedding-3-large",
+    "text-embedding-ada-002",
+  ];
+  expect(
+    topicProviderGroups(projectConnections, "embedding", {
+      provider: "Azure",
+      model: "text-embedding-3-small",
+    }),
+  ).toEqual([
+    ["OpenAI", openAIDefaults],
+    ["OpenAI EU", openAIDefaults],
+    ["DeepSeek", ["deepseek-embed"]],
+    ["Azure", ["text-embedding-3-small", "prod-embeddings"]],
+  ]);
+  expect(topicProviderGroups(projectConnections, "chat")).toHaveLength(
+    projectConnections.length,
+  );
 });
 
 it("preselects the highest-ranked recommended model across connections", () => {
