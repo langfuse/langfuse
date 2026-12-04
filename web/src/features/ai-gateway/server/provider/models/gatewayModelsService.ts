@@ -9,9 +9,9 @@ import type { Cluster, Redis } from "ioredis";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -87,16 +87,15 @@ export class GatewayModelsService {
       if (!catalog.success) return { connection, models: [] };
       const reportsBilledCost = providerReportsBilledCost(connection.provider);
       const models = catalog.models.flatMap((model) => {
-        if (
-          !modelMatchesApiFormat(model, params.apiFormat) ||
-          !isGatewayModelAllowed(null, model.id, {
-            connectionName: connection.name,
-            allowedModels: params.context.keyAllowedModels,
-          })
-        ) {
+        if (!modelMatchesApiFormat(model, params.apiFormat)) {
           return [];
         }
         const slug = formatGatewayModelSlug(connection.name, model.id);
+        if (
+          !matchesGatewayModelPatterns(params.context.keyAllowedModels, slug)
+        ) {
+          return [];
+        }
         const verdict = policy.evaluate(slug);
         if (verdict === "denied") return [];
         const needsPrice = verdict === "needs_price" && !reportsBilledCost;

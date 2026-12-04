@@ -9,12 +9,8 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
-  GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
-import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -98,56 +94,31 @@ export class GatewayModelAccessPolicyService {
   /**
    * On an organization's very first connection (when no policies exist yet),
    * creates a normal "Default" (`*`, priced models only -> Everyone) policy so
-   * new gateways work out of the box without exposing unpriced models. For
-   * subsequent connections, extends any existing Everyone policy whose
-   * non-empty patterns do not yet cover `<connectionName>:*`, while leaving
-   * organizations that deleted their Everyone policy untouched.
+   * new gateways work out of the box without exposing unpriced models. Never
+   * mutates existing policies on subsequent connections.
    */
   async ensureDefaultPolicyForNewConnection(
     tx: Prisma.TransactionClient,
     params: {
       organizationId: string;
-      connectionName: string;
       existingConnectionCount: number;
       userId: string;
     },
   ) {
+    if (params.existingConnectionCount > 0) return;
     const repo = new GatewayModelAccessPolicyRepository(tx);
     await repo.lockOrganizationForPolicySeed(params.organizationId);
-    const policies = await repo.findAllWithAssignmentsCount(
-      params.organizationId,
-    );
+    const existingCount = await repo.countByOrganization(params.organizationId);
+    if (existingCount > 0) return;
 
-    if (params.existingConnectionCount === 0 && policies.length === 0) {
-      await repo.create({
-        organizationId: params.organizationId,
-        name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
-        allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
-        onlyPricedModels: true,
-        assignments: [{ scope: "ORGANIZATION" }],
-        createdBy: params.userId,
-      });
-      return;
-    }
-
-    const wildcard = `${params.connectionName}:*`;
-    const probeSlug = formatGatewayModelSlug(
-      params.connectionName,
-      "__gateway_new_connection_probe__",
-    );
-    for (const policy of policies) {
-      if (!isOrgWidePolicy(policy)) continue;
-      const patterns = toStoredPatterns(policy.allowedModels);
-      // Only extend policies whose include patterns are all pinned to literal
-      // connection prefixes (the backfilled `conn:model` / `conn:*` shape);
-      // leave cross-connection globs like `*gpt-4o-mini*` untouched.
-      if (!areAllIncludesConnectionPinned(patterns)) continue;
-      if (compileGatewayModelAccessPolicies([patterns]).matches(probeSlug))
-        continue;
-      const next = appendUniquePatterns(patterns, [wildcard]);
-      if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) continue;
-      await repo.updatePatternsById({ id: policy.id, allowedModels: next });
-    }
+    await repo.create({
+      organizationId: params.organizationId,
+      name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
+      allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+      onlyPricedModels: true,
+      assignments: [{ scope: "ORGANIZATION" }],
+      createdBy: params.userId,
+    });
   }
 
   async list(params: {
@@ -507,36 +478,6 @@ function isOrgWidePolicy(policy: {
   return policy.assignments.some(
     (assignment) => assignment.scope === "ORGANIZATION",
   );
-}
-
-function areAllIncludesConnectionPinned(patterns: readonly string[]): boolean {
-  let hasInclude = false;
-  for (const pattern of patterns) {
-    if (pattern.length === 0 || isGatewayModelExcludePattern(pattern)) continue;
-    hasInclude = true;
-    const colon = pattern.indexOf(":");
-    if (colon <= 0 || pattern.slice(0, colon).includes("*")) {
-      return false;
-    }
-  }
-  return hasInclude;
-}
-
-function appendUniquePatterns(
-  current: readonly string[],
-  additions: readonly string[],
-) {
-  const existingLower = new Set(
-    current.map((pattern) => pattern.toLowerCase()),
-  );
-  const next = [...current];
-  for (const pattern of additions) {
-    const lower = pattern.toLowerCase();
-    if (existingLower.has(lower)) continue;
-    existingLower.add(lower);
-    next.push(pattern);
-  }
-  return next;
 }
 
 function toStoredPatterns(value: unknown): string[] {

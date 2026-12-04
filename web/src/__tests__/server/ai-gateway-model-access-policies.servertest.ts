@@ -514,7 +514,7 @@ describe("AI Gateway model access policies", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("enforces onlyPricedModels on Default while allowing unpriced models on custom policies with onlyPricedModels=false, and extends Everyone policies for new connections and custom models", async () => {
+  it("enforces onlyPricedModels on Default while allowing unpriced models on custom policies with onlyPricedModels=false, and does not mutate existing policies when new connections are added", async () => {
     Object.assign(env, {
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
@@ -646,13 +646,14 @@ describe("AI Gateway model access policies", () => {
       session: adminSession,
     });
 
+    // Adding a new connection does NOT silently widen an explicit Everyone allowlist.
     await expect(
       authenticator.authenticateRequest({
         fastHashedSecretKey: defaultKey.fastHashedSecretKey,
         apiFormat: "openai.responses",
         model: `${connB.name}:gpt-4o-mini`,
       }),
-    ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
+    ).rejects.toThrow("Model is not allowed for this provider connection");
 
     // Cross-connection globs like `*gpt-4o-mini*` must NOT be widened with `<conn>:*` on new connections.
     await adminCaller.aiGateway.modelAccessPolicies.update({

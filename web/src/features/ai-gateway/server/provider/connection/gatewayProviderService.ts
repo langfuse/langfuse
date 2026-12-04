@@ -275,7 +275,6 @@ export class GatewayProviderService {
           this.prisma,
         ).ensureDefaultPolicyForNewConnection(tx, {
           organizationId: params.organizationId,
-          connectionName: created.name,
           existingConnectionCount,
           userId: params.session.user.id,
         });

@@ -132,14 +132,6 @@ export class GatewayModelAccessPolicyRepository {
     });
   }
 
-  updatePatternsById(params: { id: string; allowedModels: string[] }) {
-    return this.prisma.gatewayModelAccessPolicy.update({
-      where: { id: params.id },
-      data: { allowedModels: params.allowedModels },
-      select: POLICY_SELECT,
-    });
-  }
-
   async listPage(params: {
     organizationId: string;
     searchQuery?: string;
