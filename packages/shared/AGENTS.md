@@ -65,7 +65,7 @@
   - `src/server/repositories/events-predicate.ts` lowers a `Predicate` and its free-text `search`:
     - to Kysely conditions over `events as e`: `lowerEventsPredicate`, `lowerEventsSearch`;
     - to `{ sql, params, requiresEventsFull }` for the raw-SQL builders: `compileEventsPredicate`, `compileEventsSearch`.
-  - Per-field expressions live in `events-predicate-fields.ts`; `eventsTableUiColumnDefinitions` renders its column SQL from them (`eventsFieldSql`).
+  - Per-field expressions live in `events-predicate-fields.ts`, keyed by `EventsPredicateFieldId` (the field ids of `eventsPredicateSource`), so a source field without a lowering, or one not listed as having none, fails `tsc`. `eventsTableUiColumnDefinitions` derives each native row (column SQL, number bind type, empty-equals-null) from them; it only adds the UI column spellings, also keyed by field id.
   - The routing verdict (`requiresEventsFull`) comes from the routing pass via `compileClickhouseCondition`.
   - Events row-selection planner (`src/server/queries/clickhouse-sql/events-observation-row-selection.ts`): compiles its non-score filters and search through these functions; its score filters stay `FilterList` text.
   - Batch export read (`buildEventsBlobExportStreamQuery` in `src/server/queries/clickhouse-sql/events-stream-query.ts`): a query-AST query instead.
