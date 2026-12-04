@@ -178,7 +178,7 @@ describe("typedValue", () => {
             "metadata",
             "=",
             typedValue<Record<string, string>>(
-              new Map([["k", new TypedParam("a", "String")]]),
+              new Map([["k", typedValue<string>("a", "String")]]),
               "Map(String, String)",
             ),
           ),

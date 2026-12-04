@@ -21,6 +21,7 @@ import {
   TableNode,
   TupleNode,
   ValueNode,
+  isOperationNodeSource,
   type CollateNode,
   type CommonTableExpressionNameNode,
   type CommonTableExpressionNode,
@@ -1332,29 +1333,36 @@ function assertNotMixedValueList(node: ValueListNode): void {
  * (`name in [typedValue("a", "LowCardinality(String)")]` → `{p:Array(String)}`),
  * a tuple element, or a Map key or value, its type would be dropped and the
  * wrapper object sent as the value.
+ *
+ * Kysely compiles an expression, such as the one `typedValue(...)` returns,
+ * only as a whole value or an IN-list element. Inside a Map, an `eb.val([...])`
+ * array or another typedValue it stays an object, so it is rejected too.
  */
 function assertNoNestedTypedParam(value: unknown): void {
   const root = value instanceof TypedParam ? value.value : value;
-  if (containsTypedParam(root)) {
+  if (containsTypedParamOrExpression(root)) {
     throw new QueryCompileError(
-      "A typedValue(...) inside an IN list or tuple, or anywhere inside another bound value, loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole value.",
+      "A typedValue(...) inside an IN list or tuple, or a typedValue(...) or other expression anywhere inside another bound value, loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole value.",
     );
   }
 }
 
-function containsTypedParam(value: unknown): boolean {
-  if (value instanceof TypedParam) return true;
-  if (value instanceof TupleParam) return value.values.some(containsTypedParam);
-  if (Array.isArray(value)) return value.some(containsTypedParam);
+function containsTypedParamOrExpression(value: unknown): boolean {
+  if (value instanceof TypedParam || isOperationNodeSource(value)) return true;
+  if (value instanceof TupleParam) {
+    return value.values.some(containsTypedParamOrExpression);
+  }
+  if (Array.isArray(value)) return value.some(containsTypedParamOrExpression);
   if (value instanceof Map) {
     return [...value].some(
-      ([k, v]) => containsTypedParam(k) || containsTypedParam(v),
+      ([k, v]) =>
+        containsTypedParamOrExpression(k) || containsTypedParamOrExpression(v),
     );
   }
   if (value instanceof Date || value === null || typeof value !== "object") {
     return false;
   }
-  return Object.values(value).some(containsTypedParam);
+  return Object.values(value).some(containsTypedParamOrExpression);
 }
 
 function isImmediateValue(node: OperationNode): boolean {
