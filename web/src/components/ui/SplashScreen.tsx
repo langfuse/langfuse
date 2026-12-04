@@ -187,6 +187,7 @@ export function SplashScreen({
               title={step.title}
               headerEnd={step.badge}
               isCollapsible={false}
+              size="md"
             >
               {step.description && (
                 <p className="text-muted-foreground text-sm">

@@ -146,7 +146,7 @@ export function Stepper({
   };
 
   return (
-    <div className="group/step flex gap-1.5">
+    <div className={cn("group/step flex", isCollapsible ? "gap-1.5" : "gap-3")}>
       <div className="flex flex-col items-center">
         <div className={cn(markerVariants({ variant, size, status }))}>
           {status === "complete" ? (
