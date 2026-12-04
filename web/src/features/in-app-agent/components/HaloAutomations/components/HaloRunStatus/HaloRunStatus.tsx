@@ -28,7 +28,9 @@ export function HaloRunStatus({
   const statusBadge = (
     <Badge color={badge?.color ?? "filled"} text={badge?.text ?? status} />
   );
-  if (!reasonText) return statusBadge;
+  if (!reasonText) {
+    return statusBadge;
+  }
 
   return (
     <Tooltip label={reasonText[0].toUpperCase() + reasonText.slice(1)}>

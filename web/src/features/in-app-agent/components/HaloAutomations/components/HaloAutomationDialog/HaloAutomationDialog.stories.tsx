@@ -33,6 +33,7 @@ const meta = preview.meta({
 export default meta;
 
 export const Create = meta.story({
+  name: "(Test) Create",
   args: defaultArgs,
   play: async ({ canvasElement }) => {
     await userEvent.click(
@@ -51,6 +52,7 @@ export const Create = meta.story({
 });
 
 export const Edit = meta.story({
+  name: "(Test) Edit",
   args: {
     ...defaultArgs,
     mode: "edit",

@@ -113,7 +113,7 @@ function compileAutomationSchedule(cron: string, timeZone: string) {
   }
 
   return {
-    timesOnDay: (date) => (matchesDay(date) ? times : []),
+    timesOnDay: (date: Date) => (matchesDay(date) ? times : []),
     formatter,
     timeZone,
   };
@@ -203,7 +203,7 @@ async function validateScheduleSpacing(schedule: AutomationSchedule) {
     for (let date = batchStart; date < batchEnd; date += DAY) {
       for (const time of schedule.timesOnDay(new Date(date))) {
         const tick = date + time * MINUTE;
-        firstTick ??= tick;
+        if (firstTick === undefined) firstTick = tick;
         if (previousTick !== undefined) checkSpacing(previousTick, tick);
         previousTick = tick;
       }
@@ -332,9 +332,8 @@ export function* automationOccurrences(
       const local = day + time * MINUTE;
       const candidates = scheduledInstants(local);
       // During a fall-back overlap, run only at the first matching instant.
-      const scheduledAt = candidates.length
-        ? new Date(Math.min(...candidates))
-        : null;
+      const scheduledAt =
+        candidates.length > 0 ? new Date(Math.min(...candidates)) : null;
       let observedAt = scheduledAt?.getTime();
       if (observedAt === undefined) {
         // Missing ticks become observable when the clock first reaches a valid local minute.
@@ -342,7 +341,7 @@ export function* automationOccurrences(
         do {
           nextLocal += MINUTE;
           const next = scheduledInstants(nextLocal);
-          if (next.length) observedAt = Math.min(...next);
+          if (next.length > 0) observedAt = Math.min(...next);
         } while (observedAt === undefined && nextLocal < local + 2 * DAY);
       }
       if (

@@ -78,7 +78,9 @@ export function HaloRunTable({
       columns={columns}
       data={data}
       isRowClickable={(run) => Boolean(run.conversationId)}
-      onRowClick={(run) => onViewTranscript(run.id)}
+      onRowClick={(run) => {
+        onViewTranscript(run.id);
+      }}
       noResultsMessage="No runs yet"
     />
   );

@@ -29,7 +29,7 @@ export function ConnectedHaloRunHistory({
 
   return (
     <section className="space-y-3">
-      <h2 className="text-base font-semibold">Run history</h2>
+      <h2 className="text-base font-bold">Run history</h2>
       <DialogController<string>
         renderDialog={({ state: runId, isOpen }) => (
           <ConnectedHaloTranscript

@@ -1,3 +1,4 @@
+import type * as ModelProvider from "@langfuse/shared/in-app-agent/server/modelProvider";
 import { randomUUID } from "node:crypto";
 import { EventType } from "@ag-ui/core";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
@@ -12,9 +13,7 @@ import { createInnerTRPCContext } from "@/src/server/api/trpc";
 vi.mock(
   "@langfuse/shared/in-app-agent/server/modelProvider",
   async (original) => ({
-    ...(await original<
-      typeof import("@langfuse/shared/in-app-agent/server/modelProvider")
-    >()),
+    ...(await original<typeof ModelProvider>()),
     isInAppAgentInstanceEnabled: () => true,
   }),
 );

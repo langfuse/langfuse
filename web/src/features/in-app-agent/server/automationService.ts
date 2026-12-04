@@ -99,7 +99,9 @@ export async function createHaloAutomation(
   },
 ) {
   const { triggers, timeZone, capabilities, ...config } = input;
-  if (capabilities) validateCapabilities(session, { ...config, capabilities });
+  if (capabilities) {
+    validateCapabilities(session, { ...config, capabilities });
+  }
   const automation = await prisma.$transaction(async (tx) => {
     const created = await tx.haloAutomation.create({
       data: {
@@ -232,11 +234,12 @@ async function reserveManualRun(
     automation.projectId,
     automation.id,
   );
-  if (reason)
+  if (reason) {
     throw new TRPCError({
       code: "CONFLICT",
       message: capacityConflicts[reason],
     });
+  }
   return tx.haloAutomationRun.create({
     data: {
       automationId: automation.id,
@@ -250,7 +253,7 @@ async function reserveManualRun(
   });
 }
 
-export function validateCapabilities(
+function validateCapabilities(
   session: Parameters<typeof hasProjectAccess>[0]["session"],
   {
     projectId,
@@ -313,7 +316,9 @@ async function resumeAutomation(
   now: Date,
 ) {
   parseSavedCapabilities(automation.capabilities);
-  if (!automation.pausedAt) return;
+  if (!automation.pausedAt) {
+    return;
+  }
   await tx.haloAutomation.update({
     where: { id: automation.id },
     data: { pausedAt: null, evaluatedThrough: now },
@@ -345,9 +350,12 @@ function runAutomationAction(
   action: z.infer<typeof haloAutomationActionSchema>,
   now: Date,
 ) {
-  if (action === "pause") return stopSchedule(tx, automation, now, action);
-  if (action === "delete")
+  if (action === "pause") {
+    return stopSchedule(tx, automation, now, action);
+  }
+  if (action === "delete") {
     return deleteAutomation(tx, session, automation, now);
+  }
   if (action === "cancel") {
     return cancelHaloAutomationRuns(
       tx,
@@ -357,8 +365,12 @@ function runAutomationAction(
       null,
     );
   }
-  if (action === "runNow") return startManualRun(tx, session, automation);
-  if (action === "resume") return resumeAutomation(tx, automation, now);
+  if (action === "runNow") {
+    return startManualRun(tx, session, automation);
+  }
+  if (action === "resume") {
+    return resumeAutomation(tx, automation, now);
+  }
   return assertUnreachable(action);
 }
 
@@ -386,13 +398,17 @@ export async function getHaloAutomationHistory(
 ) {
   const where = projectAutomation(input);
   const automation = await prisma.haloAutomation.findFirst({ where });
-  if (!automation) throw notFound();
+  if (!automation) {
+    throw notFound();
+  }
   if (input.cursor) {
     const cursor = await prisma.haloAutomationRun.findFirst({
       where: { id: input.cursor, automation: where },
       select: { id: true },
     });
-    if (!cursor) throw notFound();
+    if (!cursor) {
+      throw notFound();
+    }
   }
   const rows = await prisma.haloAutomationRun.findMany({
     select: {
@@ -469,7 +485,9 @@ export async function getHaloAutomationTranscript(
       agentRun: { select: { status: true, errorCode: true } },
     },
   });
-  if (!run?.conversationId) throw notFound();
+  if (!run?.conversationId) {
+    throw notFound();
+  }
   validateCapabilities(session, {
     projectId: input.projectId,
     capabilities: parseSavedCapabilities(run.capabilities),
@@ -482,7 +500,9 @@ export async function getHaloAutomationTranscript(
     },
     select: { id: true },
   });
-  if (!conversation) throw notFound();
+  if (!conversation) {
+    throw notFound();
+  }
   // Read events after the status so a terminal response includes all persisted output.
   const messages = await getConversationMessages({
     prisma: prisma,
@@ -515,7 +535,9 @@ async function loadActiveAutomation(
       triggers: { select: { type: true, cron: true, timeZone: true } },
     },
   });
-  if (!automation) throw notFound();
+  if (!automation) {
+    throw notFound();
+  }
   return automation;
 }
 
@@ -593,7 +615,9 @@ async function updateAutomationConfig(
       evaluatedThrough: now,
     },
   });
-  if (result.count === 0) throw automationChanged();
+  if (result.count === 0) {
+    throw automationChanged();
+  }
   return capabilities;
 }
 

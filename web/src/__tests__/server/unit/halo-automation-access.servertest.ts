@@ -1,3 +1,4 @@
+import type * as ModelProvider from "@langfuse/shared/in-app-agent/server/modelProvider";
 import type { Session } from "next-auth";
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 import { haloAutomationRouter } from "@/src/features/in-app-agent/server/automationRouter";
@@ -14,14 +15,20 @@ vi.mock("@langfuse/shared/in-app-agent/server/automationReadiness", () => ({
 vi.mock(
   "@langfuse/shared/in-app-agent/server/modelProvider",
   async (original) => ({
-    ...(await original<
-      typeof import("@langfuse/shared/in-app-agent/server/modelProvider")
-    >()),
+    ...(await original<typeof ModelProvider>()),
     isInAppAgentInstanceEnabled: () => true,
   }),
 );
 
 const projectId = "project-1";
+
+const config = {
+  projectId,
+  triggers: ["0 9 * * *"],
+  timeZone: "UTC",
+  name: "Summary",
+  instruction: "Summarize project activity",
+};
 
 function requestAutomation(
   req: Request,
@@ -221,14 +228,6 @@ it("returns 400 when an automation requests a capability that requires tool appr
 
   expect(response.status).toBe(400);
 });
-
-const config = {
-  projectId,
-  triggers: ["0 9 * * *"],
-  timeZone: "UTC",
-  name: "Summary",
-  instruction: "Summarize project activity",
-};
 
 function mutation(
   path: string,

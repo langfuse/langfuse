@@ -81,13 +81,21 @@ export function HaloAutomationDialog({
 
   const submit = handleSubmit((values) => {
     const name = values.name.trim();
-    if (!name || !values.instruction.trim()) return;
+    if (!name || !values.instruction.trim()) {
+      return;
+    }
     const timeZone = values.timeZone.trim();
     try {
-      if (timeZone) new Intl.DateTimeFormat("en", { timeZone });
+      if (timeZone) {
+        new Intl.DateTimeFormat("en", { timeZone });
+      }
     } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      if (advancedRef.current) advancedRef.current.open = true;
+      if (!(error instanceof RangeError)) {
+        throw error;
+      }
+      if (advancedRef.current) {
+        advancedRef.current.open = true;
+      }
       setError(
         "timeZone",
         { message: "Enter a valid time zone, such as Europe/Berlin." },
@@ -96,7 +104,9 @@ export function HaloAutomationDialog({
       return;
     }
     if (!timeZone) {
-      if (advancedRef.current) advancedRef.current.open = true;
+      if (advancedRef.current) {
+        advancedRef.current.open = true;
+      }
       setError("timeZone", { message: "Enter a time zone." });
       return;
     }
@@ -150,7 +160,13 @@ export function HaloAutomationDialog({
                   key={trigger.id}
                   control={control}
                   index={index}
-                  onRemove={fields.length > 1 ? () => remove(index) : undefined}
+                  onRemove={
+                    fields.length > 1
+                      ? () => {
+                          remove(index);
+                        }
+                      : undefined
+                  }
                 />
               ))}
               <div className="px-1 py-2">
@@ -199,10 +215,12 @@ export function HaloAutomationDialog({
             ref={advancedRef}
             className="group bg-muted/50 rounded-md border"
             onInvalid={() => {
-              if (advancedRef.current) advancedRef.current.open = true;
+              if (advancedRef.current) {
+                advancedRef.current.open = true;
+              }
             }}
           >
-            <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            <summary className="text-muted-foreground flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm font-bold [&::-webkit-details-marker]:hidden">
               Advanced
               <ChevronDown
                 size="sm"
@@ -234,7 +252,9 @@ export function HaloAutomationDialog({
                     aria-invalid={Boolean(error)}
                     error={Boolean(error)}
                     value={value ? { label: value, value } : null}
-                    onValueChange={(option) => onChange(option.value)}
+                    onValueChange={(option) => {
+                      onChange(option.value);
+                    }}
                     placeholder="Select a time zone"
                     options={timeZoneOptions}
                     emptyMessage="No matching time zones."
@@ -349,11 +369,11 @@ function HaloAutomationTrigger({
                   placeholder="Choose a day"
                   options={weekdays}
                   value={repeat === "7" ? "0" : repeat}
-                  onValueChange={(day) =>
+                  onValueChange={(day) => {
                     onCronChange(
                       `${builderMatch[1]} ${builderMatch[2]} * * ${day}`,
-                    )
-                  }
+                    );
+                  }}
                 />
               )}
             </>

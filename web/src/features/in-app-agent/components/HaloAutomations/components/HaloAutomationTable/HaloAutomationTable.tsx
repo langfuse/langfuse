@@ -36,8 +36,12 @@ const buildColumns = (
     accessorKey: "pausedAt",
     header: "Status",
     cell: ({ row: { original: automation } }) => {
-      if (automation.deletedAt) return <Badge text="Deleted" color="filled" />;
-      if (automation.pausedAt) return <Badge text="Paused" color="warning" />;
+      if (automation.deletedAt) {
+        return <Badge text="Deleted" color="filled" />;
+      }
+      if (automation.pausedAt) {
+        return <Badge text="Paused" color="warning" />;
+      }
       return <Badge text="Active" color="success" />;
     },
   },
@@ -53,7 +57,9 @@ const buildColumns = (
       return (
         <div className="ph-no-capture flex min-w-0 items-baseline gap-2 whitespace-nowrap">
           <div className="flex min-w-0 gap-2" title={summaries.join("; ")}>
-            <span className="truncate">{summaries[0]}</span>
+            <span className="truncate" title={summaries.join("; ")}>
+              {summaries[0]}
+            </span>
             {summaries.length > 1 && (
               <span className="text-muted-foreground shrink-0">
                 +{summaries.length - 1}
@@ -200,7 +206,11 @@ export function HaloAutomationTable(props: HaloAutomationTableProps) {
           ? (automation) =>
               automation.deletedAt
                 ? []
-                : buildAutomationActions(automation, props)
+                : buildAutomationActions(automation, {
+                    isActionPending: props.isActionPending,
+                    onDelete: props.onDelete,
+                    onAction: props.onAction,
+                  })
           : undefined
       }
     />

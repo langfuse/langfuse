@@ -43,7 +43,9 @@ export function ConnectedHaloAutomationDetail({
     automationId,
   });
 
-  if (detail.isPending) return <p role="status">Loading automation…</p>;
+  if (detail.isPending) {
+    return <p role="status">Loading automation…</p>;
+  }
   if (detail.isError) {
     return (
       <ErrorPage
@@ -60,7 +62,7 @@ export function ConnectedHaloAutomationDetail({
       <section className="space-y-4 rounded-lg border p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h2 className="ph-no-capture text-lg font-semibold break-words">
+            <h2 className="ph-no-capture text-lg font-bold break-words">
               {automation.name}
             </h2>
             <Badge {...status} />
@@ -98,7 +100,9 @@ export function ConnectedHaloAutomationDetail({
                   <Button
                     icon={Play}
                     text="Run now"
-                    onClick={() => openDialog()}
+                    onClick={() => {
+                      openDialog();
+                    }}
                   />
                 )}
               </ConfirmationDialogController>
@@ -107,7 +111,7 @@ export function ConnectedHaloAutomationDetail({
         </div>
         <dl className="space-y-4 border-t pt-4 text-sm">
           <div className="min-w-0 space-y-1">
-            <dt className="text-muted-foreground font-medium">Schedule</dt>
+            <dt className="text-muted-foreground font-bold">Schedule</dt>
             <dd className="ph-no-capture">
               <ul>
                 {automation.triggers.map((cron, index) => {
@@ -126,7 +130,7 @@ export function ConnectedHaloAutomationDetail({
             </dd>
           </div>
           <div className="space-y-1">
-            <dt className="text-muted-foreground font-medium">Instruction</dt>
+            <dt className="text-muted-foreground font-bold">Instruction</dt>
             <dd className="ph-no-capture break-words whitespace-pre-wrap">
               {automation.instruction}
             </dd>

@@ -154,7 +154,9 @@ export const haloAutomationRouter = createTRPCRouter({
           pausedAt: true,
         },
       });
-      if (!automation) throw new TRPCError({ code: "NOT_FOUND" });
+      if (!automation) {
+        throw new TRPCError({ code: "NOT_FOUND" });
+      }
       return {
         ...automation,
         triggers: automation.triggers.map(({ cron }) => cron),
