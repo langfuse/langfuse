@@ -467,4 +467,38 @@ describe("checkUnsetTopicModelParams", () => {
       summaryModelParams: { reasoning_effort: "low" },
     });
   });
+
+  it("treats stored params this version can't read as checked", async () => {
+    mocks.keys.mockResolvedValue([
+      {
+        ...connection("mistral", LLMAdapter.OpenAI),
+        projectId: "project",
+        baseURL: "https://api.eu.mistral.ai/v1/",
+        config: { useResponsesApi: false },
+      },
+    ]);
+    mocks.configs.mockResolvedValue([
+      {
+        projectId: "project",
+        project: { orgId: "organization" },
+        enabled: true,
+        summaryLlmApiKey: { provider: "mistral" },
+        summaryModel: "mistral-large-latest",
+        // Written by a newer version before a rollback.
+        summaryModelParams: { reasoning_effort: "medium" },
+        embeddingLlmApiKey: { provider: "mistral" },
+        embeddingModel: "mistral-embed",
+        embeddingDimensions: 1024,
+        clusteringLlmApiKey: { provider: "mistral" },
+        clusteringModel: "mistral-large-latest",
+        clusteringModelParams: {},
+      },
+    ]);
+
+    const models = (await getEnabledTopicsModels(["project"])).get("project");
+    await checkUnsetTopicModelParams(models!);
+
+    expect(models?.summary.modelParams).toEqual({});
+    expect(mocks.generateText).not.toHaveBeenCalled();
+  });
 });

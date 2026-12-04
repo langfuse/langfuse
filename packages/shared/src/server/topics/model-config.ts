@@ -107,7 +107,11 @@ function resolveSlot(
     provider: key.provider,
     adapter: key.adapter as LLMAdapter,
     model,
-    modelParams: topicModelParamsSchema.safeParse(storedParams).data,
+    // Null was never checked; values this version can't read count as checked.
+    modelParams:
+      storedParams == null
+        ? undefined
+        : (topicModelParamsSchema.safeParse(storedParams).data ?? {}),
     connection: {
       projectId: projectId ?? key.projectId ?? undefined,
       secretKey: key.secretKey,
@@ -744,12 +748,10 @@ async function findTopicModelParams(
   }
 }
 
-const UNSET_PARAMS_RETRY_MS = 60 * 60 * 1000;
-const unsetParamsRetryAt = new Map<string, number>();
-
 /**
- * Text slots saved before the setup check stored params run it once here and
- * store the result; a failed check retries after an hour and keeps the default.
+ * Runs the setup check for text slots whose params were never stored (null)
+ * and stores the result. A failed check keeps the provider default and is
+ * retried by the next caller, the nightly refit.
  */
 export async function checkUnsetTopicModelParams(
   models: TopicsModels,
@@ -758,8 +760,6 @@ export async function checkUnsetTopicModelParams(
   for (const name of ["summary", "clustering"] as const) {
     const model = models[name];
     if (model.modelParams || topicReasoning(model) !== undefined) continue;
-    const key = `${models.projectId}:${name}:${model.provider}:${model.model}`;
-    if ((unsetParamsRetryAt.get(key) ?? 0) > Date.now()) continue;
     try {
       const params = await findTopicModelParams(model, name);
       if (!params) continue;
@@ -784,7 +784,6 @@ export async function checkUnsetTopicModelParams(
       });
       checked[name] = { ...model, modelParams: params };
     } catch (error) {
-      unsetParamsRetryAt.set(key, Date.now() + UNSET_PARAMS_RETRY_MS);
       logger.warn("Topics model params check failed", {
         projectId: models.projectId,
         slot: name,

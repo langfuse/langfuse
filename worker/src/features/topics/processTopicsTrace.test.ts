@@ -41,7 +41,6 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     prepareAssembledTopicTranscript,
     renderStoredTopicText,
     TOPICS_TEXT_VERSION,
-    checkUnsetTopicModelParams: vi.fn(async (models: unknown) => models),
     getEnabledTopicsModels: vi.fn(
       async () => new Map([["project", { embedding: { model: "embed" } }]]),
     ),
