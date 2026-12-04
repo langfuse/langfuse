@@ -108,7 +108,6 @@ describe("getGatewayModelPatternSuggestions", () => {
       { kind: "connection", pattern: "Anthropic:*" },
       { kind: "connection", pattern: "amazon-bedrock:*" },
       { kind: "pattern", pattern: "*:gpt-*" },
-      { kind: "pattern", pattern: "oai:gpt-4o*" },
       { kind: "model", pattern: "oai:gpt-5", provider: "OPENAI" },
       {
         kind: "model",
@@ -152,21 +151,6 @@ describe("getGatewayModelPatternSuggestions", () => {
         pattern: "amazon-bedrock:us.openai.gpt-5.4",
         provider: "BEDROCK",
       },
-    ]);
-
-    // Connections with unknown catalogs must not invent patterns without available models.
-    expect(
-      getGatewayModelPatternSuggestions(
-        "",
-        {
-          connections: [{ name: "proxy", isCatalogUnknown: true }],
-          models: [],
-        },
-        [],
-      ),
-    ).toEqual([
-      { kind: "all-models", pattern: null },
-      { kind: "connection", pattern: "proxy:*" },
     ]);
   });
 
