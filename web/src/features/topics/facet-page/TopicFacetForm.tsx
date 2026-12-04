@@ -6,9 +6,9 @@ import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/Expand
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import {
   duplicateLabelValues,
   MAX_LABEL_OPTIONS,
@@ -26,9 +26,19 @@ type TopicFacetFormProps = {
   lockName?: boolean;
 };
 
+const MATCH_OPTIONS = [
+  { value: "one", label: "One label per trace" },
+  {
+    value: "several",
+    label: "Several labels per trace",
+    disabled: true as const,
+    disabledReason: "Not supported yet",
+  },
+];
+
 const RETURN_OPTIONS = [
   { value: "summary", label: "a summary" },
-  { value: "label", label: "a summary and one label" },
+  { value: "label", label: "a summary and a label" },
 ] as const;
 
 /** A facet's instructions, output and name, as numbered steps. */
@@ -58,12 +68,15 @@ export function TopicFacetForm({
             What to summarize for each trace. Topics groups these summaries, so
             describe a pattern, not the specific user.
           </p>
-          <Textarea
-            aria-label="Summary instructions"
-            placeholder="Describe whether and why the user needed a human, focusing on the root cause."
+          <CodeMirrorEditor
+            mode="text"
             value={draft.prompt}
-            disabled={definitionLocked}
-            onChange={(event) => set({ prompt: event.target.value })}
+            editable={!definitionLocked}
+            lineNumbers={false}
+            minHeight={240}
+            maxHeight={480}
+            placeholder="Describe whether and why the user needed a human, focusing on the root cause."
+            onChange={(prompt) => set({ prompt })}
           />
         </div>
       </Stepper>
@@ -89,6 +102,16 @@ export function TopicFacetForm({
           </div>
           {draft.withLabels && (
             <div className="flex flex-col gap-2 pl-[4.5rem]">
+              <div className="w-64">
+                <SelectInput
+                  aria-label="Labels per trace"
+                  placeholder="Labels per trace"
+                  value="one"
+                  options={MATCH_OPTIONS}
+                  disabled={definitionLocked}
+                  onValueChange={() => undefined}
+                />
+              </div>
               <Input
                 aria-label="Label guidance"
                 placeholder="How to choose a label (optional)"
