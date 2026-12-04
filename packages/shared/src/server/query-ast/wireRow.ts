@@ -90,12 +90,14 @@ type NeverRelations<DB> = {
  * One result row of the AST select `Q` on the wire; `queryClickhouseAst`
  * types its rows with it. A select added under `$if` is an optional key.
  * A `never` row has every key (`keyof never` is `string | number | symbol`),
- * so the `string` check catches it too.
+ * so the `string` check catches it too. That check reads the row, so it
+ * stays outermost: for a row generic in a caller's type parameter it keeps
+ * `WireRow` deferred, and declaration emit names it instead of inlining an
+ * arm that `web` then fails to evaluate (TS2589).
  */
-export type WireRow<Q extends Compilable<unknown>> = [
-  NeverRelations<QueryDb<Q>>,
-] extends [never]
-  ? string extends keyof InferResult<Q>[number]
+export type WireRow<Q extends Compilable<unknown>> =
+  string extends keyof InferResult<Q>[number]
     ? SelectHelperNeedsCallback_UseSelectEbToHelperEb
-    : WireValue<InferResult<Q>[number]>
-  : SelectHelperNeedsCallback_UseSelectEbToHelperEb;
+    : [NeverRelations<QueryDb<Q>>] extends [never]
+      ? WireValue<InferResult<Q>[number]>
+      : SelectHelperNeedsCallback_UseSelectEbToHelperEb;
