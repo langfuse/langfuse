@@ -9,13 +9,13 @@ import {
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
-import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout";
+import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import {
   ChartLegend,
   type ChartLegendItem,
 } from "@/src/components/design-system/charts/internal/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
-import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale";
+import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale.pure";
 import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";
 

@@ -21,7 +21,7 @@ import {
 } from "@floating-ui/react";
 import * as React from "react";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 
 function buildMiddleware({

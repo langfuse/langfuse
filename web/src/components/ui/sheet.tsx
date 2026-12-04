@@ -7,10 +7,8 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { X } from "@langfuse/icons";
 
 import { cn } from "@/src/utils/tailwind";
-import {
-  LayerContainerProvider,
-  useLayerContainer,
-} from "@/src/context/LayerContext/LayerContext";
+import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 
 const Sheet = SheetPrimitive.Root;
