@@ -708,6 +708,96 @@ const TEST_SCHEMAS = {
 };
 
 /**
+ * Without a known reasoning setting, tries none, then low when the provider
+ * rejects it, then no setting, and returns what worked ({} for no setting).
+ * Returns undefined for models Topics already knows; throws when every try fails.
+ */
+async function findTopicModelParams(
+  model: TopicsModel,
+  name: "summary" | "clustering",
+): Promise<TopicModelParams | undefined> {
+  const schema: z.ZodType = TEST_SCHEMAS[name];
+  const efforts =
+    topicReasoning(model) === undefined
+      ? (["none", "low", undefined] as const)
+      : null;
+  for (const [index, effort] of (efforts ?? [undefined]).entries()) {
+    const modelParams = effort ? { reasoning_effort: effort } : {};
+    try {
+      const result = await generateTopicText({
+        model: { ...model, modelParams },
+        system: [
+          { text: "Return a brief example matching the schema.", cache: true },
+        ],
+        input: "The user needs help signing in.",
+        schema,
+        maxOutputTokens: 512,
+        timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
+      });
+      schema.parse(result.output);
+      return efforts ? modelParams : undefined;
+    } catch (error) {
+      const status = getLLMErrorInfo(error)?.statusCode;
+      const rejected = status === 400 || status === 422;
+      if (!efforts || !rejected || index === efforts.length - 1) throw error;
+    }
+  }
+}
+
+const UNSET_PARAMS_RETRY_MS = 60 * 60 * 1000;
+const unsetParamsRetryAt = new Map<string, number>();
+
+/**
+ * Text slots saved before the setup check stored params run it once here and
+ * store the result; a failed check retries after an hour and keeps the default.
+ */
+export async function checkUnsetTopicModelParams(
+  models: TopicsModels,
+): Promise<TopicsModels> {
+  const checked = { ...models };
+  for (const name of ["summary", "clustering"] as const) {
+    const model = models[name];
+    if (model.modelParams || topicReasoning(model) !== undefined) continue;
+    const key = `${models.projectId}:${name}:${model.provider}:${model.model}`;
+    if ((unsetParamsRetryAt.get(key) ?? 0) > Date.now()) continue;
+    try {
+      const params = await findTopicModelParams(model, name);
+      if (!params) continue;
+      // Only the model that was checked; a concurrent save keeps its own result.
+      await prisma.topicConfig.updateMany({
+        where:
+          name === "summary"
+            ? {
+                projectId: models.projectId,
+                summaryModel: model.model,
+                summaryModelParams: { equals: Prisma.DbNull },
+              }
+            : {
+                projectId: models.projectId,
+                clusteringModel: model.model,
+                clusteringModelParams: { equals: Prisma.DbNull },
+              },
+        data:
+          name === "summary"
+            ? { summaryModelParams: params }
+            : { clusteringModelParams: params },
+      });
+      checked[name] = { ...model, modelParams: params };
+    } catch (error) {
+      unsetParamsRetryAt.set(key, Date.now() + UNSET_PARAMS_RETRY_MS);
+      logger.warn("Topics model params check failed", {
+        projectId: models.projectId,
+        slot: name,
+        model: model.model,
+        kind: getLLMErrorInfo(error)?.kind,
+        status: getLLMErrorInfo(error)?.statusCode,
+      });
+    }
+  }
+  return checked;
+}
+
+/**
  * Makes one real call per configured slot, like the evaluator model check:
  * structured output for summaries and clustering, and an embedding whose
  * length must match the configured dimensions. A slot with no error is omitted.
@@ -756,37 +846,8 @@ async function testTopicsModelSlots(
           return;
         }
         if (name !== "embedding") {
-          const schema: z.ZodType = TEST_SCHEMAS[name];
-          // Without a known reasoning setting, store the lowest effort the model accepts.
-          const efforts =
-            topicReasoning(resolved) === undefined
-              ? (["none", "low", undefined] as const)
-              : [undefined];
-          for (const [index, effort] of efforts.entries()) {
-            const modelParams = effort ? { reasoning_effort: effort } : {};
-            try {
-              const result = await generateTopicText({
-                model: { ...resolved, modelParams },
-                system: [
-                  {
-                    text: "Return a brief example matching the schema.",
-                    cache: true,
-                  },
-                ],
-                input: "The user needs help signing in.",
-                schema,
-                maxOutputTokens: 512,
-                timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
-              });
-              schema.parse(result.output);
-              if (effort) params[name] = modelParams;
-              return;
-            } catch (error) {
-              const status = getLLMErrorInfo(error)?.statusCode;
-              const rejected = status === 400 || status === 422;
-              if (!rejected || index === efforts.length - 1) throw error;
-            }
-          }
+          const found = await findTopicModelParams(resolved, name);
+          if (found) params[name] = found;
           return;
         }
         // Two texts, because processing embeds a trace's facets in one call.
