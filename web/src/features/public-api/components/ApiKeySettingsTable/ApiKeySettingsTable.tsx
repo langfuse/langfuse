@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from "react";
 import { Pencil, Trash } from "@langfuse/icons";
 
+import { type SystemRole } from "@langfuse/shared/src/db";
+
 import { type TableProps } from "@/src/components/design-system/table/Table";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
@@ -10,6 +12,7 @@ import {
   type TableCardProps,
 } from "@/src/components/TableCard/TableCard";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
 import { type RouterOutput } from "@/src/utils/types";
 
@@ -25,12 +28,34 @@ export type ApiKeySettingsTableRow =
   | RouterOutput["projectApiKeys"]["byProjectId"][number]
   | RouterOutput["organizationApiKeys"]["byOrganizationId"][number];
 
+const permissionsColumn = createTextTableColumn<
+  ApiKeySettingsTableRow,
+  SystemRole
+>({
+  accessorKey: "role",
+  header: "Permissions",
+  headerTooltip: {
+    description:
+      "What the key is allowed to do. Permissions are set when the key is created.",
+    href: "https://langfuse.com/docs/administration/rbac#api-key-permissions",
+  },
+  size: 140,
+  enableResizing: false,
+  nullValue: "—",
+  mapValue: (role) => (role ? apiKeyRoleDisplay(role).name : undefined),
+  tooltip: ({ getValue }) => {
+    const role = getValue();
+    return role ? apiKeyRoleDisplay(role).description : undefined;
+  },
+});
+
 export function ApiKeySettingsTable({
   editNameAction,
   hasWriteAccess,
   onDelete,
   search,
   gatewayKeyFilter,
+  showPermissions,
   ...tableProps
 }: ApiKeySettingsTableProps) {
   const columns = useMemo<LangfuseColumnDef<ApiKeySettingsTableRow>[]>(
@@ -50,6 +75,7 @@ export function ApiKeySettingsTable({
             }
           : undefined,
       }),
+      ...(showPermissions ? [permissionsColumn] : []),
       createUserTableColumn<ApiKeySettingsTableRow>({
         accessorKey: "createdByUser",
         header: "Created By",
@@ -101,7 +127,7 @@ export function ApiKeySettingsTable({
         enableResizing: false,
       }),
     ],
-    [editNameAction],
+    [editNameAction, showPermissions],
   );
 
   const actions = useCallback<
@@ -167,6 +193,7 @@ type ApiKeySettingsTableProps = Pick<
   onDelete: (apiKey: ApiKeySettingsTableRow) => void;
   search: { value: string; onChange: (value: string) => void };
   gatewayKeyFilter?: GatewayKeyFilter;
+  showPermissions: boolean;
 };
 
 type GatewayKeyFilter = {

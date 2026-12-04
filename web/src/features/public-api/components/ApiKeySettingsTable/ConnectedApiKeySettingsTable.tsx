@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
 
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -29,6 +30,11 @@ export function ConnectedApiKeySettingsTable({
 }) {
   const capture = usePostHogClientCapture();
   const utils = api.useUtils();
+  const { data: session } = useSession();
+  const roleSelectionEnabled =
+    (scope === "project"
+      ? session?.environment?.apiKeyProjectRoleSelectionEnabled
+      : session?.environment?.apiKeyOrgRoleSelectionEnabled) ?? false;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [includeGatewayKeys, setIncludeGatewayKeys] = useState(false);
@@ -101,6 +107,7 @@ export function ConnectedApiKeySettingsTable({
                   : undefined
               }
               data={tableData}
+              showPermissions={roleSelectionEnabled}
               editNameAction={{
                 hasAccess: hasWriteAccess,
                 onClick: openEditNameDialog,
