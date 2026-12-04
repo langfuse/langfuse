@@ -657,3 +657,4 @@ export type TopicFacetBackfill = {
   deadlineAt: number;
   error: string | null;
 };
+export * from "./facet-test";

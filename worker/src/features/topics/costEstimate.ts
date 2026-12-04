@@ -34,10 +34,10 @@ import { keyTopicTraceFacets } from "./summarizeAssembledTrace";
 
 const DAY_MS = 86_400_000;
 // Fallback when a project has no stored idle time, as in setup.
-const DEFAULT_IDLE_MS = 600_000;
+export const DEFAULT_IDLE_MS = 600_000;
 // Traces this large are not read, which bounds the job's memory and time.
-const MAX_TRACE_ROWS = 2_000;
-const MAX_TRACE_BYTES = 10 * 1024 * 1024;
+export const MAX_TRACE_ROWS = 2_000;
+export const MAX_TRACE_BYTES = 10 * 1024 * 1024;
 // One events_full read covers at most this many traces and event bytes.
 const BATCH_TRACES = 10;
 const BATCH_BYTES = 16 * 1024 * 1024;

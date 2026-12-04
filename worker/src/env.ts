@@ -190,7 +190,7 @@ const EnvSchema = z.object({
     .positive()
     .default(500_000),
   // Fits labeled facets per label as their definition asks; off fits them globally.
-  LANGFUSE_TOPICS_LABEL_CLUSTERING: z.enum(["true", "false"]).default("false"),
+  LANGFUSE_TOPICS_LABEL_CLUSTERING: z.enum(["true", "false"]).default("true"),
   LANGFUSE_SECONDARY_OTEL_INGESTION_QUEUE_ENABLED_PROJECT_IDS: z
     .string()
     .optional(),

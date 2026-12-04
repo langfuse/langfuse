@@ -13,9 +13,10 @@ import {
   TOPIC_FACET_BACKFILL_TICK_MS,
   tickTopicFacetBackfill,
 } from "../features/topics/facetBackfill";
+import { runTopicFacetTest } from "../features/topics/facetTest";
 import { withTopicsOrg } from "../features/topics/orgContext";
 
-/** The job is only the clock; the rule's setup record, the snapshot's execution, the estimate or the backfill record holds the state. */
+/** The job is only the clock; the rule's setup record, the snapshot's execution, the estimate, the backfill or the facet test record holds the state. */
 export const topicsSetupQueueProcessor: Processor<
   TQueueJobTypes[QueueName.TopicsSetup]
 > = async (job, token) => {
@@ -24,6 +25,13 @@ export const topicsSetupQueueProcessor: Processor<
   if ("estimateKey" in payload) {
     await withTopicsOrg(payload.projectId, () =>
       runTopicCostEstimate(payload.projectId, payload.estimateKey, job.data.id),
+    );
+    return;
+  }
+  // Draft facet tests run once too.
+  if ("facetTestId" in payload) {
+    await withTopicsOrg(payload.projectId, () =>
+      runTopicFacetTest(payload.projectId, payload.facetTestId, job.data.id),
     );
     return;
   }
