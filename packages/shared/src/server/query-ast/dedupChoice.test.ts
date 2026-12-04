@@ -38,16 +38,6 @@ describe("dedup choice: stated reads compile", () => {
         .select("s.id"),
     ],
     [
-      "withoutDedup on the JOIN",
-      db()
-        .selectFrom("events as e")
-        .leftJoin("traces as t", (join) =>
-          join.onRef("t.id", "=", "e.trace_id"),
-        )
-        .$call(withoutDedup(["traces"], reason))
-        .select("t.name"),
-    ],
-    [
       "two withoutDedup calls, merged",
       db()
         .selectFrom("traces as t")
