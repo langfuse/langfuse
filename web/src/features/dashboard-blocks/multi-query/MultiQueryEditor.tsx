@@ -307,7 +307,7 @@ export function MultiQueryEditor({
               }
             />
           </div>
-          <div className="shrink-0 pb-2">
+          <div className="shrink-0 pb-5">
             <ChartTypePicker
               field
               value={active.display.chartType}
