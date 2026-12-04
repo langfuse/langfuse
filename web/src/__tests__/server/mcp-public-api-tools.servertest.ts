@@ -47,6 +47,8 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   createMcpTestSetup,
+  createInAppAgentMcpContext,
+  createUserWithOrgRole,
   createPromptInDb,
   findCallableTool,
   mockServerContext,
@@ -171,14 +173,26 @@ describe("MCP public API tools", () => {
     );
   });
 
-  it("exposes the same feature-enabled tools for in-app agent keys", async () => {
+  it("keeps new widget authoring out of Halo without feature access", async () => {
     const toolNames = await getToolNames();
     const inAppToolNames = await getToolNames(
       mockServerContext({ inAppAgent: { permissions: "read" } }),
     );
 
-    expect(toolNames).toContain("renderWidget");
-    expect(inAppToolNames.sort()).toEqual(toolNames.sort());
+    // Halo renders renderWidget natively, so it keeps the tool.
+    const externalOnlyTools = [
+      "getDashboardWidgetGuide",
+      "createDashboardWidget",
+      "updateDashboardWidget",
+      "saveDashboardWidget",
+      "convertDashboardPlacement",
+    ];
+    expect(toolNames).toEqual(
+      expect.arrayContaining(["renderWidget", ...externalOnlyTools]),
+    );
+    expect(inAppToolNames.sort()).toEqual(
+      toolNames.filter((name) => !externalOnlyTools.includes(name)).sort(),
+    );
   });
 
   it("does not resolve mutating tools for in-app agent keys without a run override", async () => {
@@ -221,20 +235,47 @@ describe("MCP public API tools", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("resolves the dashboard widget creation override for in-app agent keys", async () => {
-    const context = mockServerContext({
-      inAppAgent: {
-        permissions: "tool-allowlist",
-        allowedToolNames: ["createDashboardWidget"],
-      },
+  it("requires feature access as well as a widget creation override for Halo", async () => {
+    const setup = await createMcpTestSetup();
+    const { userId } = await createUserWithOrgRole({
+      orgId: setup.orgId,
+      role: "ADMIN",
     });
-
-    await expect(
-      findCallableTool("createDashboardWidget", context),
-    ).resolves.toBeTruthy();
-    await expect(
-      findCallableTool("upsertDataset", context),
-    ).resolves.toBeUndefined();
+    try {
+      const halo = await createInAppAgentMcpContext({
+        ...setup,
+        createdByUserId: userId,
+      });
+      const context = {
+        ...halo.context,
+        inAppAgent: {
+          permissions: "tool-allowlist" as const,
+          allowedToolNames: ["createDashboardWidget" as const],
+        },
+      };
+      await expect(
+        findCallableTool("createDashboardWidget", context),
+      ).resolves.toBeUndefined();
+      await prisma.user.update({
+        where: { id: userId },
+        data: { featureFlags: ["dashboardWidgets"] },
+      });
+      await expect(
+        findCallableTool("createDashboardWidget", context),
+      ).resolves.toBeTruthy();
+      await expect(
+        findCallableTool("createDashboardWidget", {
+          ...context,
+          inAppAgent: { permissions: "read" },
+        }),
+      ).resolves.toBeUndefined();
+      await expect(
+        findCallableTool("upsertDataset", context),
+      ).resolves.toBeUndefined();
+    } finally {
+      await prisma.organization.delete({ where: { id: setup.orgId } });
+      await prisma.user.delete({ where: { id: userId } });
+    }
   });
 
   it("marks destructive public API tools", async () => {
@@ -253,6 +294,7 @@ describe("MCP public API tools", () => {
         "attachEvaluatorToEvaluationRule",
         "batchCreateScores",
         "batchUpsertDatasetItems",
+        "convertDashboardPlacement",
         "createChatPrompt",
         "createDashboard",
         "createDashboardWidget",
@@ -275,6 +317,7 @@ describe("MCP public API tools", () => {
         "deleteModel",
         "deleteScoreConfig",
         "detachEvaluatorFromEvaluationRule",
+        "saveDashboardWidget",
         "setDefaultEvaluationModel",
         "updateAnnotationQueueItem",
         "updateDashboard",

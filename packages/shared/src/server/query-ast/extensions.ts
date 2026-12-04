@@ -709,6 +709,19 @@ export function arrayDistinct<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arrayDistinct", [array]);
 }
 
+/**
+ * ClickHouse `arrayEnumerateUniq(array)`: per element, how often it has
+ * occurred so far, so `1` marks each value's first occurrence
+ * (`['a','b','a']` → `[1,1,2]`).
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function arrayEnumerateUniq(
+  array: Expression<unknown[]>,
+): ChExpression<number[]> {
+  return functionCall("arrayEnumerateUniq", [array]);
+}
+
 /** ClickHouse `arraySlice(array, offset, length)`, `offset` 1-based. */
 export function arraySlice<T>(
   array: Expression<T[]>,
@@ -998,6 +1011,17 @@ export function countEqual<T>(
 /** ClickHouse `toNullable(value)`. */
 export function toNullable<T>(value: Expression<T>): ChExpression<T | null> {
   return functionCall("toNullable", [value]);
+}
+
+/**
+ * ClickHouse `assumeNotNull(value)`: drops `Nullable` from the type. The
+ * result for a NULL input is unspecified, so use it only where the value
+ * can't be NULL.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function assumeNotNull<T>(value: Expression<T | null>): ChExpression<T> {
+  return functionCall("assumeNotNull", [value]);
 }
 
 /**

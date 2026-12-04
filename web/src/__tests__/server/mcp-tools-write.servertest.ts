@@ -68,6 +68,7 @@ import {
   createPromptInDb,
   createUserWithOrgRole,
   mcpEvalOutputDefinition,
+  mcpWidgetDefinition,
   protectPromptLabel,
   verifyAuditLog,
   verifyToolAnnotations,
@@ -1647,14 +1648,7 @@ describe("MCP Write Tools", () => {
 
       const result = (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
       )) as { id: string; name: string; url: string };
@@ -1686,26 +1680,141 @@ describe("MCP Write Tools", () => {
       ).resolves.toMatchObject({ resourceId: result.id, action: "create" });
     });
 
-    it("should list supported fields when widget dimensions are invalid", async () => {
+    it("rejects unsupported query filters before creating or updating a widget", async () => {
+      const setup = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition("Filtered observations");
+      const created = (await handleCreateDashboardWidget(
+        { definition },
+        setup.context,
+      )) as { id: string; revision: number };
+      definition.config.queries[0].filters = [
+        { column: "notAViewFilter", type: "string", operator: "=", value: "x" },
+      ];
+      await expect(
+        handleCreateDashboardWidget({ definition }, setup.context),
+      ).rejects.toThrow(/Unsupported filter.*notAViewFilter/i);
+      await expect(
+        handleUpdateDashboardWidget(
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition,
+          },
+          setup.context,
+        ),
+      ).rejects.toThrow(/Unsupported filter.*notAViewFilter/i);
+      expect(
+        await prisma.dashboardWidget.count({
+          where: { projectId: setup.projectId },
+        }),
+      ).toBe(1);
+      await expect(
+        prisma.dashboardWidget.findUnique({ where: { id: created.id } }),
+      ).resolves.toMatchObject({
+        revision: created.revision,
+        definition: { config: { queries: [{ filters: [] }] } },
+      });
+    });
+
+    it("keeps observation and trace filter labels distinct on new writes", async () => {
+      const setup = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition("Version-specific observations");
+      definition.config.queries[0].filters = [
+        {
+          column: "Release",
+          type: "string",
+          operator: "=",
+          value: "observation-release",
+        },
+        {
+          column: "Version",
+          type: "string",
+          operator: "=",
+          value: "observation-version",
+        },
+        {
+          column: "Trace Release",
+          type: "string",
+          operator: "=",
+          value: "trace-release",
+        },
+        {
+          column: "Trace Version",
+          type: "string",
+          operator: "=",
+          value: "trace-version",
+        },
+      ];
+      const result = await handleCreateDashboardWidget(
+        { definition },
+        setup.context,
+      );
+      expect(result).toMatchObject({
+        definition: {
+          config: {
+            queries: [
+              {
+                filters: [
+                  { column: "release", value: "observation-release" },
+                  { column: "version", value: "observation-version" },
+                  { column: "traceRelease", value: "trace-release" },
+                  { column: "traceVersion", value: "trace-version" },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    });
+
+    it("preserves score-summary views while normalizing their supported filters", async () => {
+      const setup = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition("Score records");
+      definition.config.queries[0].view = "scores";
+      definition.config.queries[0].filters = [
+        {
+          column: "Score Name",
+          type: "string",
+          operator: "=",
+          value: "quality",
+        },
+      ];
+      const result = await handleCreateDashboardWidget(
+        { definition },
+        setup.context,
+      );
+      expect(result).toMatchObject({
+        definition: {
+          config: {
+            queries: [
+              {
+                view: "scores",
+                filters: [
+                  {
+                    column: "name",
+                    type: "string",
+                    operator: "=",
+                    value: "quality",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    });
+
+    it("rejects an unknown widget breakdown field", async () => {
       const { context } = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition(`mcp-widget-${nanoid()}`);
+      definition.config.queries[0].dimensions = [
+        { field: "notAViewDimension" },
+      ];
+      definition.config.display.chartType = "BAR_TIME_SERIES";
 
       await expect(
-        handleCreateDashboardWidget(
-          {
-            name: `mcp-widget-${nanoid()}`,
-            description: "Created by MCP",
-            view: "observations",
-            dimensions: [{ field: "notAViewDimension" }],
-            metrics: [{ measure: "count", agg: "count" }],
-            filters: [],
-            chartType: "BAR_TIME_SERIES",
-            chartConfig: { type: "BAR_TIME_SERIES" },
-          },
-          context,
-        ),
-      ).rejects.toThrow(
-        /supported dimensions for "observations":.*name.*getMetricsSchema/i,
-      );
+        handleCreateDashboardWidget({ definition }, context),
+      ).rejects.toThrow(/Unknown breakdown field: notAViewDimension/i);
     });
   });
 
@@ -1715,17 +1824,10 @@ describe("MCP Write Tools", () => {
     ) =>
       (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
-      )) as { id: string };
+      )) as { id: string; revision: number };
 
     it("runs the dashboard and placement write lifecycle", async () => {
       const setup = await createMcpTestSetup();
@@ -1734,10 +1836,38 @@ describe("MCP Write Tools", () => {
 
       await expect(
         handleUpdateDashboardWidget(
-          { widgetId: created.id, name: newName },
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition: mcpWidgetDefinition(newName),
+          },
           setup.context,
         ),
       ).resolves.toMatchObject({ id: created.id, name: newName });
+
+      const audit = await verifyAuditLog({
+        projectId: setup.projectId,
+        apiKeyId: setup.apiKeyId,
+        resourceType: "dashboardWidget",
+        resourceId: created.id,
+        action: "update",
+      });
+      const before =
+        typeof audit.before === "string"
+          ? JSON.parse(audit.before)
+          : audit.before;
+      const after =
+        typeof audit.after === "string" ? JSON.parse(audit.after) : audit.after;
+      expect(before).toMatchObject({
+        id: created.id,
+        revision: created.revision,
+      });
+      expect(after).toMatchObject({
+        id: created.id,
+        name: newName,
+        revision: created.revision + 1,
+      });
+      expect(before.name).not.toBe(newName);
 
       const dashboard = (await handleCreateDashboard(
         {
@@ -1866,7 +1996,11 @@ describe("MCP Write Tools", () => {
       ).rejects.toThrow(/not found/i);
       await expect(
         handleUpdateDashboardWidget(
-          { widgetId: created.id, name: "Cross-project widget rename" },
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition: mcpWidgetDefinition("Cross-project widget rename"),
+          },
           other.context,
         ),
       ).rejects.toThrow(/not found/i);

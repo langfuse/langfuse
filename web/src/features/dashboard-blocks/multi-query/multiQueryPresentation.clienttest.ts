@@ -54,6 +54,21 @@ it("renders calculated percentage points once, including a measured zero", () =>
   expect(toFullMetricString(format(0, { style: "compact" }))).toBe("0%");
 });
 
+it("shows a formula's number or percentage with two decimals at most, and a smaller value with two significant digits", () => {
+  const number = multiQueryFormatter("number", true);
+  expect(toFullMetricString(number(1 / 3, { style: "full" }))).toBe("0.33");
+  expect(toFullMetricString(number(-0.004, { style: "full" }))).toBe("-0.004");
+  expect(toFullMetricString(number(0, { style: "full" }))).toBe("0");
+  const percent = multiQueryFormatter("percent", true);
+  expect(toFullMetricString(percent(100 / 3, { style: "compact" }))).toBe(
+    "33.33%",
+  );
+  const dollars = multiQueryFormatter("USD", true);
+  expect(toFullMetricString(dollars(0.000123, { style: "full" }))).toBe(
+    "$0.000123",
+  );
+});
+
 it("shows zero for an absent filtered count only if all its groups were returned", () => {
   const common = {
     metricId: "count",
@@ -129,6 +144,41 @@ describe("multi-query value presentation", () => {
       { visualization: { type: "empty" } },
     );
     expect(actualZero).toMatchObject({ type: "number", value: 0 });
+  });
+
+  it("keeps a query's precision on a big number that also has a formula series", () => {
+    const config = createMultiQueryTab();
+    config.display.chartType = "NUMBER";
+    const series: MultiQuerySeries = {
+      id: "a.score",
+      label: "Quality",
+      unit: undefined,
+      aggregation: "avg",
+      color: "blue",
+      fillColor: "lightblue",
+    };
+    const row: MultiQueryValue = {
+      seriesId: series.id,
+      queryId: "a",
+      metricId: "score",
+      queryLabel: "Quality",
+      metricLabel: "Average value",
+      time: null,
+      dimensions: {},
+      unit: undefined,
+      value: 0.004,
+    };
+    const view = prepareMultiQueryUnitVisualization(
+      config,
+      [series, { ...series, id: "formula:f", label: "Scaled" }],
+      [row],
+      { visualization: { type: "empty" } },
+    );
+    const formatter =
+      view.type === "number" && "valueFormatter" in view
+        ? view.valueFormatter
+        : undefined;
+    expect(formatter?.(0.004, { style: "compact" }).main).toBe("0.004");
   });
 });
 

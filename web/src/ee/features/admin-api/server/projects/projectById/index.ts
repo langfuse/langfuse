@@ -79,23 +79,18 @@ export async function handleUpdateProject(
       }
     }
 
-    // Update the project with the new retention setting
-    const updatedProject = await prisma.project.update({
-      where: {
-        id: projectId,
-        orgId: scope.orgId,
-      },
+    const updatedProject = await new ProjectService(
+      prisma,
+      new ApiAuthService(prisma, redis),
+    ).update({
+      organizationId: scope.orgId,
+      projectId,
       data: {
         name,
         ...(retention !== undefined ? { retentionDays: retention } : {}),
         ...(metadata !== undefined ? { metadata: parsedMetadata } : {}),
       },
-      select: {
-        id: true,
-        name: true,
-        retentionDays: true,
-        metadata: true,
-      },
+      actor: { apiKeyId: scope.apiKeyId, orgId: scope.orgId, projectId },
     });
 
     return res.status(200).json({
