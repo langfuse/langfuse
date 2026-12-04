@@ -28,7 +28,7 @@ function requestAutomation(
   email: string | null,
   prisma?: PrismaClient,
   scopes: string[] = [],
-  automationScopes: string[] = ["automations:read", "automations:CUD"],
+  automationScopes: string[] = ["haloAutomations:read", "haloAutomations:CUD"],
 ) {
   return fetchRequestHandler({
     endpoint: "/api/trpc",
@@ -122,7 +122,7 @@ it("requires automation permissions on every endpoint", async () => {
       "staff@langfuse.com",
       undefined,
       [],
-      ["automations:read"],
+      ["haloAutomations:read"],
     );
     expect(response.status, `${path} ${JSON.stringify(input)}`).toBe(403);
   }

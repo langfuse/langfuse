@@ -18,7 +18,7 @@ const automation = {
 
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: ({ scope }: { scope: string }) => {
-    return scope === "automations:CUD" && canManage;
+    return scope === "haloAutomations:CUD" && canManage;
   },
 }));
 vi.mock("@/src/utils/api", () => ({

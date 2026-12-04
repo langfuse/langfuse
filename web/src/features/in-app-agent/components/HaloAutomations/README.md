@@ -3,12 +3,12 @@
 ## Owner map
 
 - `ConnectedHaloAutomations` chooses overview or detail from the URL; project
-  settings owns internal-feature, assistant-enabled, and `automations:read` gates.
+  settings owns internal-feature, assistant-enabled, and `haloAutomations:read` gates.
 - `ConnectedHaloAutomationOverview` owns list queries, lifecycle mutations, and
-  the `automations:CUD` gate for create and row actions. `HaloAutomationTable`
+  the `haloAutomations:CUD` gate for create and row actions. `HaloAutomationTable`
   owns local search and renders the supplied actions and detail links.
 - `ConnectedHaloAutomationDetail` owns the detail query, edit and manual-run
-  controls, and their `automations:CUD` gate. History and transcript remain
+  controls, and their `haloAutomations:CUD` gate. History and transcript remain
   readable without mutation access.
 - `ConnectedHaloAutomationDialog` connects create/save mutations to the
   prop-driven form, which owns its draft and trigger fields.

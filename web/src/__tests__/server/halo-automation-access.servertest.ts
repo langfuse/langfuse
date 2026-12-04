@@ -153,7 +153,7 @@ it("enforces project and capability access against persisted automations and tra
         }),
       });
     const input = { projectId: first.projectId, automationId: automation.id };
-    const scopes: Policy["actions"] = ["automations:read", "datasets:read"];
+    const scopes: Policy["actions"] = ["haloAutomations:read", "datasets:read"];
     const list = await request(
       "list",
       { projectId: first.projectId },
@@ -181,7 +181,7 @@ it("enforces project and capability access against persisted automations and tra
         await request(
           "transcript",
           transcriptInput,
-          ["automations:read"],
+          ["haloAutomations:read"],
           "GET",
         )
       ).status,
@@ -220,7 +220,7 @@ it("enforces project and capability access against persisted automations and tra
         await request(
           "lifecycle",
           resumeInput,
-          [...scopes, "automations:CUD"],
+          [...scopes, "haloAutomations:CUD"],
           "POST",
         )
       ).status,

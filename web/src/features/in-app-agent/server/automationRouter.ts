@@ -56,7 +56,7 @@ const readAutomationProcedure = haloAutomationProcedure
     throwIfNoProjectAccess({
       session: ctx.session,
       projectId: input.projectId,
-      scope: "automations:read",
+      scope: "haloAutomations:read",
     });
     return next();
   });
@@ -66,7 +66,7 @@ const writeAutomationProcedure = haloAutomationProcedure
     throwIfNoProjectAccess({
       session: ctx.session,
       projectId: input.projectId,
-      scope: "automations:CUD",
+      scope: "haloAutomations:CUD",
     });
     return next();
   });

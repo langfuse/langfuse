@@ -33,7 +33,7 @@ export function ConnectedHaloAutomationDetail({
   const utils = api.useUtils();
   const canManage = useHasProjectAccess({
     projectId,
-    scope: "automations:CUD",
+    scope: "haloAutomations:CUD",
   });
   const runNow = api.inAppAgent.automations.lifecycle.useMutation({
     onSuccess: () => utils.inAppAgent.automations.invalidate(),

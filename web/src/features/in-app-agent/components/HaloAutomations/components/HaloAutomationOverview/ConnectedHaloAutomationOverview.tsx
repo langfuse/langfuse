@@ -17,7 +17,7 @@ export function ConnectedHaloAutomationOverview({
   const utils = api.useUtils();
   const canManage = useHasProjectAccess({
     projectId,
-    scope: "automations:CUD",
+    scope: "haloAutomations:CUD",
   });
   const list = useHaloAutomationList({ projectId });
   const lifecycle = api.inAppAgent.automations.lifecycle.useMutation({

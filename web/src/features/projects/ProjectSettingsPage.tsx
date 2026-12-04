@@ -86,7 +86,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
   const hasInternalFeatures = useInternalFeaturesEnabled();
   const canReadAutomations = useHasProjectAccess({
     projectId: project?.id,
-    scope: "automations:read",
+    scope: "haloAutomations:read",
   });
   const showHaloAutomations =
     hasInternalFeatures &&
