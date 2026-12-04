@@ -231,7 +231,6 @@ export function EvaluatorGalleryDialog({
               ? projectEvaluators.error.message
               : undefined
           }
-          traceEvalsAvailable={traceEvalsAvailable}
         />
       </DialogContent>
     </Dialog>

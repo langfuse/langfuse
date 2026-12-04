@@ -47,7 +47,6 @@ export function EvaluatorGalleryView({
   isLoadingMoreProjectTemplates = false,
   onLoadMoreProjectTemplates,
   errorMessage,
-  traceEvalsAvailable = false,
 }: {
   search: string;
   onSearchChange: (search: string) => void;
@@ -65,7 +64,6 @@ export function EvaluatorGalleryView({
   isLoadingMoreProjectTemplates?: boolean;
   onLoadMoreProjectTemplates?: () => void;
   errorMessage?: string;
-  traceEvalsAvailable?: boolean;
 }) {
   const sidebarItems = gallerySidebarItems(navigationItems, sections);
   const resolvedSection =
@@ -173,7 +171,6 @@ export function EvaluatorGalleryView({
                             }
                       }
                       onSelectTemplate={onSelectTemplate}
-                      traceEvalsAvailable={traceEvalsAvailable}
                     />
                   ))
                 ) : (

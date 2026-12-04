@@ -2003,15 +2003,21 @@ Task text: {{task_text}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `// Update with the toolName values your agent must call.
+        sourceByLanguage: {
+          TYPESCRIPT: `// Update with the toolName values your agent must call.
 const REQUIRED_TOOLS = ["search_docs", "get_account"];
 
-function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
-  const calledTools = ctx.trace.threads
-    .flatMap((t) => t.messages)
-    .flatMap((m) => m.parts)
-    .filter((p) => p.type === "tool-call")
-    .map((p) => p.toolName);
+function evaluate(
+  ctx: EvaluationContext<"observation" | "trace">,
+): EvaluationResult {
+  const calledTools =
+    ctx.targetType === "trace"
+      ? ctx.trace.threads
+          .flatMap((t) => t.messages)
+          .flatMap((m) => m.parts)
+          .filter((p) => p.type === "tool-call")
+          .map((p) => p.toolName)
+      : ctx.observation.toolCalls.map((call) => call.name);
 
   const calledSet = new Set(calledTools);
   const missingTools = REQUIRED_TOOLS.filter((tool) => !calledSet.has(tool));
@@ -2035,19 +2041,23 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
     ],
   };
 }`,
-        sourceByLanguage: {
           PYTHON: `# Update with the toolName values your agent must call.
 REQUIRED_TOOLS = ["search_docs", "get_account"]
 
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  called_tools = [
-    part["toolName"]
-    for thread in ctx.trace.threads
-    for message in thread["messages"]
-    for part in message["parts"]
-    if part["type"] == "tool-call"
-  ]
+  if ctx.target_type == "trace" and ctx.trace is not None:
+    called_tools = [
+      part["toolName"]
+      for thread in ctx.trace.threads
+      for message in thread["messages"]
+      for part in message["parts"]
+      if part["type"] == "tool-call"
+    ]
+  elif ctx.observation is not None:
+    called_tools = [call.name for call in ctx.observation.tool_calls]
+  else:
+    called_tools = []
 
   called_set = set(called_tools)
   missing_tools = [tool for tool in REQUIRED_TOOLS if tool not in called_set]
@@ -2088,19 +2098,25 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `// Update with the expected toolName sequence. Consecutive retries are collapsed.
+        sourceByLanguage: {
+          TYPESCRIPT: `// Update with the expected toolName sequence. Consecutive retries are collapsed.
 const EXPECTED_TOOL_ORDER = [
   "lookup_user",
   "verify_identity",
   "issue_refund",
 ];
 
-function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
-  const calledTools = ctx.trace.threads
-    .flatMap((t) => t.messages)
-    .flatMap((m) => m.parts)
-    .filter((p) => p.type === "tool-call")
-    .map((p) => p.toolName);
+function evaluate(
+  ctx: EvaluationContext<"observation" | "trace">,
+): EvaluationResult {
+  const calledTools =
+    ctx.targetType === "trace"
+      ? ctx.trace.threads
+          .flatMap((t) => t.messages)
+          .flatMap((m) => m.parts)
+          .filter((p) => p.type === "tool-call")
+          .map((p) => p.toolName)
+      : ctx.observation.toolCalls.map((call) => call.name);
 
   // Collapse consecutive retries of the same tool.
   const collapsedCalls = calledTools.filter(
@@ -2132,25 +2148,27 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
     ],
   };
 }`,
-        sourceByLanguage: {
           PYTHON: `# Update with the expected toolName sequence. Consecutive retries are collapsed.
 EXPECTED_TOOL_ORDER = ["lookup_user", "verify_identity", "issue_refund"]
 
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  called_tools = [
-    part["toolName"]
-    for thread in ctx.trace.threads
-    for message in thread["messages"]
-    for part in message["parts"]
-    if part["type"] == "tool-call"
-  ]
+  if ctx.target_type == "trace" and ctx.trace is not None:
+    called_tools = [
+      part["toolName"]
+      for thread in ctx.trace.threads
+      for message in thread["messages"]
+      for part in message["parts"]
+      if part["type"] == "tool-call"
+    ]
+  elif ctx.observation is not None:
+    called_tools = [call.name for call in ctx.observation.tool_calls]
+  else:
+    called_tools = []
 
   # Collapse consecutive retries of the same tool.
   collapsed_calls = [
-    tool
-    for i, tool in enumerate(called_tools)
-    if i == 0 or tool != called_tools[i - 1]
+    tool for i, tool in enumerate(called_tools) if i == 0 or tool != called_tools[i - 1]
   ]
 
   matches = collapsed_calls == EXPECTED_TOOL_ORDER

@@ -751,7 +751,6 @@ function EvaluatorsPageContent({
         >
           {showOnboarding ? (
             <EvaluatorsEmptyState
-              projectId={projectId}
               onSelectTemplate={(template) => {
                 router.push(evaluatorCreateHref(projectId, template));
               }}

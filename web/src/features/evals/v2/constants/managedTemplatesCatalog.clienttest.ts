@@ -333,23 +333,32 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Required-tools code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source.replace(
-      'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      /function evaluate\(\s*ctx: EvaluationContext<"observation" \| "trace">,\s*\): EvaluationResult/,
       "function evaluate(ctx)",
     );
     const createEvaluator = new Function(
       `${javascript}\nreturn evaluate;`,
-    ) as () => (ctx: {
-      targetType: "trace";
-      trace: {
-        threads: Array<{
-          messages: Array<{
-            role: string;
-            parts: Array<{ type: string; toolName?: string }>;
-          }>;
-        }>;
-      };
-    }) => {
+    ) as () => (
+      ctx:
+        | {
+            targetType: "trace";
+            trace: {
+              threads: Array<{
+                messages: Array<{
+                  role: string;
+                  parts: Array<{ type: string; toolName?: string }>;
+                }>;
+              }>;
+            };
+          }
+        | {
+            targetType: "observation";
+            observation: {
+              toolCalls: Array<{ name: string }>;
+            };
+          },
+    ) => {
       scores: Array<{
         name: string;
         value: boolean;
@@ -418,6 +427,16 @@ describe("managed evaluator templates catalog", () => {
     expect(missingOne.scores[0]?.metadata?.missingTools).toEqual([
       "get_account",
     ]);
+
+    // Observation target falls back to observation.toolCalls instead of throwing.
+    const observationFallback = evaluate({
+      targetType: "observation",
+      observation: {
+        toolCalls: [{ name: "get_account" }, { name: "search_docs" }],
+      },
+    });
+    expect(observationFallback.scores[0]?.value).toBe(true);
+    expect(observationFallback.scores[0]?.metadata?.missingTools).toEqual([]);
   });
 
   it("tool-call-order checks expected order across trace threads and allows consecutive retries", () => {
@@ -430,23 +449,32 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Tool-call-order code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source.replace(
-      'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      /function evaluate\(\s*ctx: EvaluationContext<"observation" \| "trace">,\s*\): EvaluationResult/,
       "function evaluate(ctx)",
     );
     const createEvaluator = new Function(
       `${javascript}\nreturn evaluate;`,
-    ) as () => (ctx: {
-      targetType: "trace";
-      trace: {
-        threads: Array<{
-          messages: Array<{
-            role: string;
-            parts: Array<{ type: string; toolName?: string }>;
-          }>;
-        }>;
-      };
-    }) => {
+    ) as () => (
+      ctx:
+        | {
+            targetType: "trace";
+            trace: {
+              threads: Array<{
+                messages: Array<{
+                  role: string;
+                  parts: Array<{ type: string; toolName?: string }>;
+                }>;
+              }>;
+            };
+          }
+        | {
+            targetType: "observation";
+            observation: {
+              toolCalls: Array<{ name: string }>;
+            };
+          },
+    ) => {
       scores: Array<{
         name: string;
         value: boolean;
@@ -509,6 +537,25 @@ describe("managed evaluator templates catalog", () => {
       traceWithCalls(["lookup_user", "verify_identity"]),
     );
     expect(incomplete.scores[0]?.value).toBe(false);
+
+    // Observation target falls back to observation.toolCalls instead of throwing.
+    const observationFallback = evaluate({
+      targetType: "observation",
+      observation: {
+        toolCalls: [
+          { name: "lookup_user" },
+          { name: "verify_identity" },
+          { name: "verify_identity" },
+          { name: "issue_refund" },
+        ],
+      },
+    });
+    expect(observationFallback.scores[0]?.value).toBe(true);
+    expect(observationFallback.scores[0]?.metadata?.collapsedCalls).toEqual([
+      "lookup_user",
+      "verify_identity",
+      "issue_refund",
+    ]);
   });
 
   it("ships code evaluator templates that pass client validation in TypeScript and Python", async () => {

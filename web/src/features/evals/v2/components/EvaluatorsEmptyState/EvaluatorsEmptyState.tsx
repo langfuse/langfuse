@@ -1,4 +1,3 @@
-import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { EvaluatorsEmptyStateView } from "./components/EvaluatorsEmptyStateView/EvaluatorsEmptyStateView";
 import { prepareEvaluatorEmptyState } from "@/src/features/evals/v2/fns/templateGallery/prepareEvaluatorEmptyState";
@@ -6,16 +5,13 @@ import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGall
 import { getTemplateSelectionAnalyticsProperties } from "@/src/features/evals/v2/fns/templateGallery/getTemplateSelectionAnalyticsProperties";
 
 export function EvaluatorsEmptyState({
-  projectId,
   onSelectTemplate,
   onBrowseLibrary,
 }: {
-  projectId: string;
   onSelectTemplate: (template: GalleryTemplate) => void;
   onBrowseLibrary: () => void;
 }) {
   const capture = useEvalCapture();
-  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const emptyState = prepareEvaluatorEmptyState();
 
   const handleSelectTemplate = (template: GalleryTemplate) => {
@@ -41,7 +37,6 @@ export function EvaluatorsEmptyState({
       <EvaluatorsEmptyStateView
         startingPoints={emptyState.startingPoints}
         docsHref={emptyState.docsHref}
-        traceEvalsAvailable={traceEvalsAvailable}
         onSelectTemplate={handleSelectTemplate}
         onBrowseLibrary={() => {
           capture("evaluators:empty_state_browse_library");
