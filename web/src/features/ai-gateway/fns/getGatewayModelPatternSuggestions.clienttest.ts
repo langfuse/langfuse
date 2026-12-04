@@ -42,9 +42,83 @@ describe("getGatewayModelPatternSuggestions", () => {
       "azure:gpt-5",
     ]);
     expect(suggestedPatterns("gpt", ["-*mini"])).toEqual([
+      "*gpt*",
       "openai:gpt-5",
       "azure:gpt-5",
-      "*gpt*",
+    ]);
+  });
+
+  it("suggests wildcard and exclude syntaxes alongside models while typing", () => {
+    const anthropicModels: GatewayEnabledModels = {
+      connections: [{ name: "anthropic", isCatalogUnknown: false }],
+      models: [
+        {
+          slug: "anthropic:claude-opus-5-5",
+          model: "claude-opus-5-5",
+          provider: "ANTHROPIC",
+        },
+        {
+          slug: "anthropic:claude-opus-4-6",
+          model: "claude-opus-4-6",
+          provider: "ANTHROPIC",
+        },
+        {
+          slug: "anthropic:claude-sonnet-4-6",
+          model: "claude-sonnet-4-6",
+          provider: "ANTHROPIC",
+        },
+      ],
+    };
+
+    expect(
+      getGatewayModelPatternSuggestions("anthropic:", anthropicModels, [
+        "*",
+      ]).map((suggestion) => suggestion.pattern),
+    ).toEqual([
+      "anthropic:*",
+      "-anthropic:*",
+      "anthropic:claude-*",
+      "anthropic:claude-opus-5-5",
+      "anthropic:claude-opus-4-6",
+      "anthropic:claude-sonnet-4-6",
+    ]);
+
+    expect(
+      getGatewayModelPatternSuggestions(
+        "anthropic:claude-opus",
+        anthropicModels,
+        ["*"],
+      ).map((suggestion) => suggestion.pattern),
+    ).toEqual([
+      "anthropic:claude-opus*",
+      "-anthropic:claude-opus*",
+      "anthropic:claude-opus-5-5",
+      "anthropic:claude-opus-4-6",
+      "anthropic:claude-opus",
+    ]);
+
+    expect(
+      getGatewayModelPatternSuggestions("opus", anthropicModels, ["*"]).map(
+        (suggestion) => suggestion.pattern,
+      ),
+    ).toEqual([
+      "*opus*",
+      "-*opus*",
+      "anthropic:claude-opus-5-5",
+      "anthropic:claude-opus-4-6",
+    ]);
+
+    // Without an existing include pattern, exclude variants are only offered when `-` is typed.
+    expect(
+      getGatewayModelPatternSuggestions("anthropic:", anthropicModels, []).map(
+        (suggestion) => suggestion.pattern,
+      ),
+    ).toEqual([
+      "anthropic:*",
+      "anthropic:claude-*",
+      "anthropic:claude-opus-5-5",
+      "anthropic:claude-opus-4-6",
+      "anthropic:claude-sonnet-4-6",
     ]);
   });
 
@@ -145,7 +219,7 @@ describe("getGatewayModelPatternSuggestions", () => {
     ).toEqual([
       { kind: "all-models", pattern: null },
       { kind: "connection", pattern: "amazon-bedrock:*" },
-      { kind: "pattern", pattern: "*:*claude-*" },
+      { kind: "pattern", pattern: "*:us.anthropic.*" },
       {
         kind: "model",
         pattern: "amazon-bedrock:us.openai.gpt-5.4",
