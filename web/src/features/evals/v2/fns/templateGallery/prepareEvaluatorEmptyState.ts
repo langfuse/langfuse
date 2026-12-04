@@ -1,7 +1,6 @@
 import {
   EVALUATOR_EMPTY_STATE_DOCS_HREF,
   EVALUATOR_EMPTY_STATE_TEMPLATE_KEYS,
-  EVALUATOR_EMPTY_STATE_TRACE_TEMPLATE_KEYS,
 } from "@/src/features/evals/v2/constants/evaluatorEmptyState";
 import { managedEvaluatorTemplateService } from "@/src/features/evals/v2/fns/templateGallery/managedEvaluatorTemplateService";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
@@ -13,17 +12,9 @@ export type EvaluatorEmptyStateModel = {
   docsHref: string;
 };
 
-export function prepareEvaluatorEmptyState({
-  traceEvalsAvailable = false,
-}: {
-  traceEvalsAvailable?: boolean;
-} = {}): EvaluatorEmptyStateModel {
-  const keys = traceEvalsAvailable
-    ? EVALUATOR_EMPTY_STATE_TRACE_TEMPLATE_KEYS
-    : EVALUATOR_EMPTY_STATE_TEMPLATE_KEYS;
-
+export function prepareEvaluatorEmptyState(): EvaluatorEmptyStateModel {
   return {
-    startingPoints: keys.flatMap((key) => {
+    startingPoints: EVALUATOR_EMPTY_STATE_TEMPLATE_KEYS.flatMap((key) => {
       const template = managedEvaluatorTemplateService.get(key);
       return template ? [{ source: "managed" as const, ...template }] : [];
     }),
