@@ -268,8 +268,9 @@ export class IngestionService {
     // processToEvent can keep normalized input/output as objects so tool data
     // can be extracted before write time. EventRecordInsertType stores both
     // fields as strings, so stringify at this schema boundary.
-    const input = this.stringify(eventData.input);
-    const output = this.stringify(eventData.output);
+    // A lone surrogate can make JSONEachRow store the following newline as literal escape text.
+    const input = this.stringify(eventData.input)?.toWellFormed();
+    const output = this.stringify(eventData.output)?.toWellFormed();
     const modelParameters = parseEventModelParameters(
       eventData.modelParameters,
     );

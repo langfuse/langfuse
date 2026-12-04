@@ -103,6 +103,32 @@ describe("IngestionService unit tests", () => {
     );
   });
 
+  it("replaces lone surrogates in direct event payloads while preserving newlines and literal escapes", async () => {
+    const service = new IngestionService(
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    const row = await service.createEventRecord(
+      {
+        projectId: "project",
+        traceId: "trace",
+        spanId: "span",
+        startTimeISO: "2026-07-22T00:00:00Z",
+        endTimeISO: "2026-07-22T00:00:01Z",
+        metadata: {},
+        source: "otel",
+        input: "left\ud83d\nright",
+        output: "😀\\ud83d\\n\udfff\n",
+      },
+      "event.json",
+    );
+
+    expect(row.input).toBe("left\ufffd\nright");
+    expect(row.output).toBe("😀\\ud83d\\n\ufffd\n");
+  });
+
   describe("AI gateway attribution", () => {
     const createGatewayLikeEventRecord = (overrides: {
       ingestionApiKey: string;
