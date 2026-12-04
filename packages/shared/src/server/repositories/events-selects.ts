@@ -343,7 +343,7 @@ function traceAggregationSelectMap(eb: EventsExpressionBuilder) {
           [
             arrayExists(
               (x) => eb(x, "=", literal(level)),
-              groupArray(eb.ref("e.level")),
+              [groupArray(eb.ref("e.level"))],
             ),
             literal(level),
           ] as const,

@@ -210,8 +210,8 @@ const skillVersions = (skills: Expression<unknown[]>) =>
         literal("@"),
         toStringValue(tupleElement(skill, "skillVersion")),
       ),
-    skills,
-    "skill",
+    [skills],
+    { params: ["skill"] },
   );
 
 /** `e.<skills>.skillName` */
@@ -348,8 +348,8 @@ export const EVENTS_FIELD_LOWERINGS: Readonly<
           literal("/"),
           tupleElement(skill, "filePath"),
         ),
-      eb.ref("e.skills_resource_loaded"),
-      "skill",
+      [eb.ref("e.skills_resource_loaded")],
+      { params: ["skill"] },
     ),
   ),
   parentObservationId: text((eb) => eb.ref("e.parent_span_id"), {
