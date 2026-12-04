@@ -10,7 +10,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * model never sees (the worker strips result `_meta` from model output and
  * replay) but the persisted tool result keeps for the drawer.
  */
-export function readWidgetPayload(result: unknown): WidgetPayload | undefined {
+function readWidgetPayload(result: unknown): WidgetPayload | undefined {
   if (!isRecord(result) || result.isError === true || !isRecord(result._meta)) {
     return undefined;
   }
