@@ -6,6 +6,7 @@
  */
 
 import { randomUUID } from "crypto";
+import type { EditableWidgetDefinition } from "@langfuse/shared/dashboards";
 import { prisma, type Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -21,6 +22,28 @@ import type { ServerContext } from "@/src/features/mcp/types";
 import type { AuthorizationContext } from "@/src/features/auth/policy/types";
 import type { RegisteredTool } from "@/src/features/mcp/server/tools";
 import { authenticator } from "@/src/features/apiKey/authenticator";
+
+export const mcpWidgetDefinition = (
+  title: string,
+): Extract<EditableWidgetDefinition, { kind: "multiQuery" }> => ({
+  schemaVersion: 1,
+  kind: "multiQuery",
+  config: {
+    title,
+    description: "Created by MCP",
+    queries: [
+      {
+        id: "A",
+        label: "Observations",
+        view: "observations",
+        metrics: [{ id: "count", measure: "count", aggregation: "count" }],
+        dimensions: [],
+        filters: [],
+      },
+    ],
+    display: { chartType: "NUMBER" },
+  },
+});
 
 /**
  * Creates a complete MCP test setup including:
