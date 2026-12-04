@@ -36,6 +36,7 @@ import { env, v4WritesToLegacyTables } from "../../env";
 import { fetchEvalRules, type EvalRules } from "../evaluation/fetchEvalRules";
 import { encodeOtelLookups, type OtelLookupResult } from "./encodeOtelLookups";
 import type { RustOtelWrites } from "./otelWrites";
+import { dropEventOrRethrow } from "./eventRecordFailure";
 import {
   createEvalSchedulerDeps,
   scheduleEvals,
@@ -543,11 +544,14 @@ async function resolveLookups(
               skillsResourceLoaded: skillReferences.skills_resource_loaded,
             };
           } catch (error) {
-            traceException(error);
-            logger.error(
-              `Failed to create event record for project ${projectId} and observation ${request.spanId}`,
-              { error, fileKey },
-            );
+            // Rust drops every event that shares a failed request; the
+            // metric counts the request once.
+            dropEventOrRethrow(error, {
+              implementation: "rust",
+              projectId,
+              observationId: request.spanId,
+              fileKey,
+            });
             return { error: String(error) };
           }
         }),

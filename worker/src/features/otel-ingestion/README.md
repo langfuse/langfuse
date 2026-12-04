@@ -75,6 +75,15 @@ Raw ingress limits and byte-length telemetry remain pre-media measurements. Trac
 
 Native errors reject the job without falling back to TypeScript processing.
 
+## Event lookup failures
+
+Both direct paths resolve every event's prompt, model, pricing and skill lookups before any event is written or scheduled for evaluation. `eventRecordFailure.ts` decides what a failed lookup means:
+
+- Postgres, Redis or the network being unavailable or timing out rejects the job, so the queue retries the batch.
+- Any other failure, such as a value Postgres rejects or a timestamp that cannot be converted, comes from the event and would repeat on every attempt. It drops only that event, which is logged and counted in `langfuse.ingestion.otel.dropped_event` by `implementation` and `error_type`.
+
+An error the classifier does not recognize counts as the event's. On the Rust path, events that make the same lookup request share one result, so a failed request drops all of them and is counted once.
+
 ## Rust shadow run
 
 For projects whose direct writer is TypeScript, `LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE` (0 to 1, default 0) selects a share of batches that the Rust path processes as well, and the worker compares the two. The Rust run writes rows to `events_native_test` only. It uploads no media and makes no evaluation or trace-activity write.
