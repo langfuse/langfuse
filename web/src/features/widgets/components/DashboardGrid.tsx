@@ -1,6 +1,7 @@
-import { Responsive } from "react-grid-layout";
+import { Responsive, type Layout } from "react-grid-layout";
 import {
   contentSizedGridLayout,
+  contentSizedResizeRows,
   dashboardGridCompactType,
   persistedGridLayout,
 } from "../dashboardGridContentHeight";
@@ -162,6 +163,18 @@ export function DashboardGrid({
     };
   });
 
+  const holdContentSizedRows = (
+    _layout: Layout[],
+    startItem: Layout,
+    item: Layout,
+    placeholder: Layout,
+  ) => {
+    if (!contentSizedIds.has(item.i)) return;
+    const rows = contentSizedResizeRows(item, startItem.h);
+    item.h = rows;
+    placeholder.h = rows;
+  };
+
   const handleLayoutChange = (newLayout: any[]) => {
     // Safety checks: prevent layout changes on small screens and when editing is disabled
     // This prevents unintended saves during responsive transitions or on mobile devices
@@ -283,6 +296,7 @@ export function DashboardGrid({
           isDraggable={canEdit}
           isResizable={canEdit}
           compactType={dashboardGridCompactType}
+          onResize={holdContentSizedRows}
           onDragStop={handleLayoutChange} // Save immediately when drag stops
           onResizeStop={handleLayoutChange} // Save immediately when resize stops
           draggableHandle=".drag-handle"

@@ -5,6 +5,16 @@ export const dashboardGridCompactType = "vertical" as const;
 
 type GridItem = { i: string; x: number; y: number; w: number; h: number };
 
+const MIN_CARD_ROWS = 2;
+
+/** Rows of a content-sized row while it is resized: its text height at full width, an ordinary card once narrowed. */
+export function contentSizedResizeRows(
+  item: Pick<GridItem, "w" | "h">,
+  contentRows: number,
+): number {
+  return item.w === 12 ? contentRows : Math.max(MIN_CARD_ROWS, item.h);
+}
+
 /** Markdown uses measured pixels while charts retain their saved grid sizing. */
 export function contentSizedGridLayout(
   widgets: DashboardPlacement[],
@@ -68,7 +78,7 @@ export function persistedGridLayout(
       x_size: item.w,
       y_size: staysContentSized(item)
         ? widget.y_size
-        : Math.max(2, Math.round(item.h)),
+        : Math.max(MIN_CARD_ROWS, Math.round(item.h)),
     };
   });
 }
