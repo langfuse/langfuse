@@ -50,7 +50,7 @@ import {
   type WithFillNode,
 } from "./nodes";
 import { QueryCompileError, UnscopedRelationError } from "./errors";
-import { selectRelations } from "./relations";
+import { qualifierOf, selectRelations } from "./relations";
 import { DATETIME_MAX_SECONDS, TABLE_BIND_TYPES, lookupTable } from "./schema";
 import { assertTenancyStamped } from "./tenancy";
 import { cteName } from "./ctes";
@@ -319,14 +319,6 @@ function columnReference(
     };
   }
   return undefined;
-}
-
-/**
- * The leading name of a reference's table part: `t` for `t.col`, and `e` for
- * `e.skills_available.skillName`, whose table part is `e.skills_available`.
- */
-function qualifierOf(table: TableNode): string {
-  return table.table.schema?.name ?? table.table.identifier.name;
 }
 
 /** `asc` / `desc`, as Kysely builds the direction of `orderBy("t.x", "desc")`. */

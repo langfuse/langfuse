@@ -10,12 +10,13 @@ import {
 
 import { QueryCompileError, UnscopedRelationError } from "./errors";
 import { walkNodes } from "./nodes";
-import { selectRelations } from "./relations";
+import { relationName, selectRelations } from "./relations";
 import { REGISTRY_TABLES } from "./schema";
 
 /**
  * Rejects every CTE name and FROM/JOIN name that could mean two relations.
- * Runs before every pass but `SchemaReferencePlugin`, so the passes after it
+ * Runs before every pass but `SchemaReferencePlugin` and
+ * `RelationRenamePlugin`, so it checks the renamed names and the passes after it
  * can treat a registry name as its table and the compiler can type each CTE
  * read from the one body the name resolves to in scope. Rejected:
  * - a CTE named like a registry table (`with traces as (…)`), the logical
@@ -95,10 +96,9 @@ function assertReadsResolve(
   visible: ReadonlySet<string>,
 ): void {
   const names = new Set<string>();
-  for (const { table, alias } of selectRelations(node)) {
-    if (table) assertReadResolves(table, visible);
-    // The name a qualified column uses: `scores as s` → s, `traces` → traces.
-    const name = alias ?? table?.table.identifier.name;
+  for (const relation of selectRelations(node)) {
+    if (relation.table) assertReadResolves(relation.table, visible);
+    const name = relationName(relation);
     if (name === undefined) continue;
     if (names.has(name)) {
       throw new UnscopedRelationError(
