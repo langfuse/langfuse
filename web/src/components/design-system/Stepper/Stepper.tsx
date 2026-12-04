@@ -79,8 +79,9 @@ type StepperProps = {
   descriptionNoCapture?: boolean;
   /**
    * A control after the title; stays visible when collapsed and gets the rest
-   * of the header row. The title then takes a field label's width, so the
-   * control lines up with labelled rows.
+   * of the header row. On collapsible steps the title takes a field label's
+   * width and the control shrinks, so it lines up with labelled rows. On
+   * static steps the control keeps its width and the title wraps.
    */
   // TODO: typed API
   // eslint-disable-next-line @repo/no-node-slot-props -- one caller places a tabs toggle in the header
@@ -98,12 +99,15 @@ type StepperProps = {
       defaultOpen?: boolean;
       open?: boolean;
       onOpenChange?: (open: boolean) => void;
+      headingLevel?: never;
     }
   | {
       isCollapsible: false;
       defaultOpen?: never;
       open?: never;
       onOpenChange?: never;
+      /** Renders the title as a heading, for pages that list steps as sections. */
+      headingLevel?: 2 | 3 | 4;
     }
 );
 
@@ -125,6 +129,7 @@ export function Stepper({
   size = "default",
   status = "current",
   compactBottomSpacing = false,
+  headingLevel,
   isCollapsible = true,
   defaultOpen = true,
   open,
@@ -136,8 +141,11 @@ export function Stepper({
   const hasBody = Boolean(description) || Boolean(children);
   const titleClassName = cn(
     titleVariants({ size, status }),
-    headerEnd ? "min-w-16 shrink-0 text-left" : null,
+    headerEnd ? "min-w-16 text-left" : null,
+    headerEnd && isCollapsible ? "shrink-0" : null,
   );
+
+  const TitleTag = headingLevel ? (`h${headingLevel}` as const) : "span";
 
   const toggle = () => {
     const nextOpen = !expanded;
@@ -146,7 +154,7 @@ export function Stepper({
   };
 
   return (
-    <div className="group/step flex gap-1.5">
+    <div className={cn("group/step flex", isCollapsible ? "gap-1.5" : "gap-3")}>
       <div className="flex flex-col items-center">
         <div className={cn(markerVariants({ variant, size, status }))}>
           {status === "complete" ? (
@@ -187,7 +195,7 @@ export function Stepper({
               <span className={titleClassName}>{title}</span>
             </button>
           ) : (
-            <span className={titleClassName}>{title}</span>
+            <TitleTag className={titleClassName}>{title}</TitleTag>
           )}
           {tooltipText ? (
             <Tooltip label={tooltipText}>
@@ -204,7 +212,12 @@ export function Stepper({
             </Tooltip>
           ) : null}
           {headerEnd ? (
-            <div className="-my-1 ml-0.5 flex min-w-0 flex-1 items-center">
+            <div
+              className={cn(
+                "-my-1 ml-0.5 flex flex-1 items-center",
+                isCollapsible && "min-w-0",
+              )}
+            >
               {headerEnd}
             </div>
           ) : null}
