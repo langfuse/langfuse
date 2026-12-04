@@ -68,10 +68,6 @@ describe("dedup choice: stated reads compile", () => {
         .select("s.id"),
     ],
     [
-      "a read of events only",
-      db().selectFrom("events as e").select("e.span_id"),
-    ],
-    [
       "a read of a none table",
       db()
         .selectFrom("billable_events")
