@@ -14,6 +14,7 @@ import {
   ChbCheckoutActivationBanner,
   useChbCheckoutActivation,
 } from "./ChbCheckoutActivationBanner";
+import { ChbPlanChangeBanner, useChbPlanChange } from "./ChbPlanChangeBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
@@ -43,6 +44,7 @@ export const BillingSettings = () => {
     scheduledPlanSwitch,
   } = useBillingInformation();
   const chbCheckoutActivation = useChbCheckoutActivation();
+  const chbPlanChange = useChbPlanChange();
   const usage = api.cloudBilling.getUsage.useQuery(
     { orgId: organization?.id ?? "" },
     {
@@ -94,9 +96,13 @@ export const BillingSettings = () => {
         {chbCheckoutActivation && (
           <ChbCheckoutActivationBanner activation={chbCheckoutActivation} />
         )}
+        {chbPlanChange && <ChbPlanChangeBanner change={chbPlanChange} />}
         <BillingPlanCard
           showDiscount={showBillingDiscount}
-          isActivating={chbCheckoutActivation?.state === "activating"}
+          isActivating={
+            chbCheckoutActivation?.state === "activating" ||
+            chbPlanChange?.state === "activating"
+          }
         />
         {organization?.plan === "cloud:enterprise-trial" &&
           organization.cloudConfig?.enterpriseTrial && (
