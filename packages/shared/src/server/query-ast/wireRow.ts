@@ -1,4 +1,8 @@
-import { type Compilable, type InferResult } from "kysely";
+import {
+  type Compilable,
+  type InferResult,
+  type SelectQueryBuilder,
+} from "kysely";
 
 /**
  * Result-row types of AST queries as they arrive from ClickHouse, derived
@@ -58,8 +62,11 @@ type WireValue<T> = T extends Date
  * Cause, either of:
  * - a `scopedToEvents` helper passed directly, `.select(helper)`. Its
  *   `ReadsEvents` parameter defeats inference, and the row comes out as
- *   `never` for a plain select, an index signature under `$if`; in a CTE
- *   or subquery body, the outer row's columns come out `never`;
+ *   `never` for a plain select, an index signature under `$if`. In a CTE,
+ *   FROM or join subquery body it types that relation `never` in the
+ *   outer query, whatever the outer query selects; a `tsc` error on an
+ *   outer clause then shows the relation as `{ t: never }`. Not caught: a
+ *   scalar subquery in a select list, whose column comes out `null`;
  * - an alias that is a `string`, not a literal,
  *   `.select((eb) => eb.ref("e.span_id").as(alias))`: the row has no static
  *   keys.
@@ -71,21 +78,24 @@ type SelectHelperNeedsCallback_UseSelectEbToHelperEb = {
   wireRowError: "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
 };
 
-/** Keys of `R` whose column is typed `never`. */
-type NeverKeys<R> = {
-  [K in keyof R]-?: [R[K]] extends [never] ? K : never;
-}[keyof R];
+/** The relations a select `Q` can read: tables, views, CTEs, subqueries. */
+type QueryDb<Q> = Q extends SelectQueryBuilder<infer DB, any, any> ? DB : {};
+
+/** Names of relations in `DB` typed `never`. */
+type NeverRelations<DB> = {
+  [K in keyof DB]-?: [DB[K]] extends [never] ? K : never;
+}[keyof DB];
 
 /**
  * One result row of the AST select `Q` on the wire; `queryClickhouseAst`
  * types its rows with it. A select added under `$if` is an optional key.
+ * A `never` row has every key (`keyof never` is `string | number | symbol`),
+ * so the `string` check catches it too.
  */
 export type WireRow<Q extends Compilable<unknown>> = [
-  InferResult<Q>[number],
+  NeverRelations<QueryDb<Q>>,
 ] extends [never]
-  ? SelectHelperNeedsCallback_UseSelectEbToHelperEb
-  : string extends keyof InferResult<Q>[number]
+  ? string extends keyof InferResult<Q>[number]
     ? SelectHelperNeedsCallback_UseSelectEbToHelperEb
-    : [NeverKeys<InferResult<Q>[number]>] extends [never]
-      ? WireValue<InferResult<Q>[number]>
-      : SelectHelperNeedsCallback_UseSelectEbToHelperEb;
+    : WireValue<InferResult<Q>[number]>
+  : SelectHelperNeedsCallback_UseSelectEbToHelperEb;

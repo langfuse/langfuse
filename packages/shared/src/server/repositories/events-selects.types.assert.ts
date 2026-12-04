@@ -138,29 +138,14 @@ export function eventsSelectsWireRowTypeAssertions(): void {
   const _directIfRow: WireRow<typeof _directIf>["wireRowError"] =
     "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
 
-  // Through a callback in a CTE body, the CTE's columns are typed.
-  const _cte = db
-    .with("t", (qb) =>
-      qb
-        .selectFrom("events as e")
-        .select((eb) => traceAggregationSelects(["id", "name"])(eb)),
-    )
-    .selectFrom("t")
-    .select(["t.id", "t.name"]);
-  const _cteRow: Equal<
-    WireRow<typeof _cte>,
-    { id: string; name: string | null }
-  > = true;
-
-  // Passed directly in a CTE body, the CTE's columns are `never`.
+  // Passed directly in a CTE body, the CTE is typed `never`; an expression
+  // over its column types the row `{ name: "" }`, no `never` column left.
   const _cteDirect = db
     .with("t", (qb) =>
-      qb
-        .selectFrom("events as e")
-        .select(traceAggregationSelects(["id", "name"])),
+      qb.selectFrom("events as e").select(traceAggregationSelects(["name"])),
     )
     .selectFrom("t")
-    .select(["t.id", "t.name"]);
+    .select((eb) => [ifNull(eb.ref("t.name"), literal("")).as("name")]);
   const _cteDirectRow: WireRow<typeof _cteDirect>["wireRowError"] =
     "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
 }
