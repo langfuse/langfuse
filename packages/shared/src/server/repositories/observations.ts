@@ -77,39 +77,49 @@ import {
 } from "../clickhouse/queryOptions";
 
 /**
- * Checks if observation exists in clickhouse.
+ * Whether the legacy `observations` table holds an observation with this id.
+ * Takes the lookup bounds of {@link getObservationByIdFromObservationsTable}.
  *
- * @param {string} projectId - Project ID for the observation
- * @param {string} id - ID of the observation
- * @param {Date} startTime - Timestamp for time-based filtering, uses event payload or job timestamp
- * @returns {Promise<boolean>} - True if observation exists
- *
- * Notes:
- * • Filters with two days lookback window subject to startTime
- * • Used for validating observation references before eval job creation
+ * Reads only the filter columns: ClickHouse loads the marks of every column a
+ * query reads for each part it selects, and an id lookup without a time bound
+ * selects every part that holds the project's data.
  */
-export const checkObservationExists = async (
-  projectId: string,
-  id: string,
-  startTime: Date | undefined,
-): Promise<boolean> => {
+export const checkObservationExists = async ({
+  projectId,
+  id,
+  startTime,
+  startTimeLowerBound,
+}: {
+  projectId: string;
+  id: string;
+  /** Matches the observation's start time at minute resolution. */
+  startTime?: Date;
+  /** Skips observations that start more than the trace skew before it. */
+  startTimeLowerBound?: Date;
+}): Promise<boolean> => {
   const query = `
-    SELECT id, project_id
-    FROM observations o
+    SELECT 1 AS one
+    FROM observations
     WHERE project_id = {projectId: String}
     AND id = {id: String}
-    ${startTime ? `AND start_time >= {startTime: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
-    ORDER BY event_ts DESC
-    LIMIT 1 BY id, project_id
+    ${startTime ? `AND toStartOfMinute(start_time) = toStartOfMinute({startTime: DateTime64(3)})` : ""}
+    ${startTimeLowerBound ? `AND start_time >= {startTimeLowerBound: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
+    LIMIT 1
   `;
 
-  const rows = await queryClickhouse<{ id: string; project_id: string }>({
+  const rows = await queryClickhouse<{ one: number }>({
     query,
     params: {
       id,
       projectId,
       ...(startTime
         ? { startTime: convertDateToClickhouseDateTime(startTime) }
+        : {}),
+      ...(startTimeLowerBound
+        ? {
+            startTimeLowerBound:
+              convertDateToClickhouseDateTime(startTimeLowerBound),
+          }
         : {}),
     },
     tags: { projectId },
