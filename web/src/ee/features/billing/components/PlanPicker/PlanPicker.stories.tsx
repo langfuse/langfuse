@@ -104,6 +104,22 @@ export const CancelScheduled = meta.story({
   },
 });
 
+export const CancelOverScheduledSwitch = meta.story({
+  name: "(Test) Reactivating says it also removes a switch scheduled under the cancellation",
+  args: {
+    ...CancelScheduled.input.args,
+    subscription: {
+      ...Default.input.args.subscription,
+      pending: { kind: "cancel", switchTo: "cloud:core" },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText("This also removes the scheduled switch to Core."),
+    ).toBeVisible();
+  },
+});
+
 export const UpgradeOverScheduledCancel = meta.story({
   args: { ...CancelScheduled.input.args, pickedPlan: "cloud:enterprise" },
 });

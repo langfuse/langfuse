@@ -37,7 +37,7 @@ const pendingOf = (
     )?.mappedPlan;
     return hasPricingPlan(to) ? to : null;
   };
-  // A cancellation can sit on top of a scheduled switch; reactivating keeps the switch, so it travels along.
+  // A cancellation can sit on top of a Stripe schedule; reactivating releases both, so the picker names the switch too.
   if (billing.cancellation?.isCancelled)
     return billing.scheduledPlanSwitch
       ? { kind: "cancel", switchTo: switchTo() }

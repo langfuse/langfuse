@@ -13,7 +13,7 @@ export type PlanPickerSubscription = {
   trialPlanName: string | null;
   /**
    * A cancellation or a plan switch already scheduled for the period end. `to` is null for a switch to a product
-   * outside the five plans; `switchTo` is a switch scheduled under the cancellation, which reactivating keeps.
+   * outside the five plans; `switchTo` is a switch scheduled under the cancellation, which reactivating removes too.
    */
   pending:
     | { kind: "cancel"; switchTo?: CloudPlan | null }
