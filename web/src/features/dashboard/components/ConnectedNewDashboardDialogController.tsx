@@ -3,6 +3,7 @@ import { DialogController } from "@/src/components/design-system/DialogControlle
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useNewDashboardActions } from "@/src/features/dashboard/hooks/useNewDashboardActions";
+import { dashboardTemplates } from "@/src/features/dashboard/utils/dashboardTemplates";
 import { NewDashboardDialog } from "./NewDashboardDialog";
 
 /** Starts a dashboard without a name step: from a Halo prompt, a Langfuse-maintained dashboard, or blank. */
@@ -15,7 +16,7 @@ export function ConnectedNewDashboardDialogController({
 }) {
   const capture = usePostHogClientCapture();
   const { isAvailable, openAssistant, submit } = useInAppAiAgent();
-  const { templates, isPending, hasCreated, createBlank, createFromTemplate } =
+  const { isPending, hasCreated, createBlank, createFromTemplate } =
     useNewDashboardActions(projectId);
 
   return (
@@ -24,7 +25,7 @@ export function ConnectedNewDashboardDialogController({
       renderDialog={({ closeDialog }) => (
         <NewDashboardDialog
           halo={isAvailable ? { openAssistant, submit } : undefined}
-          templates={templates}
+          templates={dashboardTemplates}
           disabled={isPending || hasCreated}
           onHaloSubmitted={() => {
             capture("dashboard:new_dashboard_started", { source: "halo" });

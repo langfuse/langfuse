@@ -1,47 +1,18 @@
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
-import { LANGFUSE_HOME_DASHBOARD_ID } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import {
-  getNewDashboardName,
-  getTemplateDisplayName,
-} from "@/src/features/dashboard/utils/newDashboardName";
+import { getNewDashboardName } from "@/src/features/dashboard/utils/newDashboardName";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
-const MAX_TEMPLATES = 4;
-
-/** Templates to start a dashboard from, and the two ways to create one. A created dashboard opens right away. */
+/** Creates a dashboard, blank or from a template, and opens it. */
 export function useNewDashboardActions(projectId: string) {
   const router = useRouter();
   const utils = api.useUtils();
   const session = useSession();
   const capture = usePostHogClientCapture();
-  const hasCUDAccess = useHasProjectAccess({
-    projectId,
-    scope: "dashboards:CUD",
-  });
-  // Loaded with the page so the dialog opens with its templates in place.
-  const dashboards = api.dashboard.allDashboards.useQuery(
-    {
-      projectId,
-      page: 1,
-      limit: 500,
-      orderBy: { column: "updatedAt", order: "DESC" },
-    },
-    { enabled: Boolean(projectId) && hasCUDAccess },
-  );
-  const templates = (dashboards.data?.dashboards ?? [])
-    .filter(
-      (dashboard) =>
-        dashboard.owner === "LANGFUSE" &&
-        dashboard.id !== LANGFUSE_HOME_DASHBOARD_ID,
-    )
-    .slice(0, MAX_TEMPLATES)
-    .map(({ id, name }) => ({ id, name: getTemplateDisplayName(name) }));
 
   const openCreated = (source: "blank" | "template", dashboardId: string) => {
     capture("dashboard:new_dashboard_started", { source });
@@ -95,7 +66,6 @@ export function useNewDashboardActions(projectId: string) {
     0;
 
   return {
-    templates,
     isPending: createDashboard.isPending || cloneDashboard.isPending,
     hasCreated: createDashboard.isSuccess || cloneDashboard.isSuccess,
     createBlank: (onCreated: () => void) => {
