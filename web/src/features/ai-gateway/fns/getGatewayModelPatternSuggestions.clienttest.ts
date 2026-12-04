@@ -224,13 +224,18 @@ describe("getGatewayModelPatternSuggestions", () => {
       },
     ]);
 
-    // Bedrock-only orgs fall back to dot-namespace / inner-family wildcards that still match real models.
+    // Bedrock-only orgs keep the representative dotted prefix even if an ignored hyphenated model exists.
     expect(
       getGatewayModelPatternSuggestions(
         "",
         {
           connections: [{ name: "amazon-bedrock", isCatalogUnknown: false }],
           models: [
+            {
+              slug: "amazon-bedrock:text-embedding-v1",
+              model: "text-embedding-v1",
+              provider: "BEDROCK",
+            },
             {
               slug: "amazon-bedrock:us.anthropic.claude-sonnet-4-6-v1:0",
               model: "us.anthropic.claude-sonnet-4-6-v1:0",
@@ -258,6 +263,33 @@ describe("getGatewayModelPatternSuggestions", () => {
         kind: "model",
         pattern: "amazon-bedrock:us.openai.gpt-5.4",
         provider: "BEDROCK",
+      },
+    ]);
+
+    // Hyphenated vendor prefixes before `/` stay intact instead of splitting at the hyphen.
+    expect(
+      getGatewayModelPatternSuggestions(
+        "",
+        {
+          connections: [{ name: "openrouter", isCatalogUnknown: false }],
+          models: [
+            {
+              slug: "openrouter:meta-llama/llama-4-scout",
+              model: "meta-llama/llama-4-scout",
+              provider: "OPENROUTER",
+            },
+          ],
+        },
+        [],
+      ),
+    ).toEqual([
+      { kind: "all-models", pattern: null },
+      { kind: "connection", pattern: "openrouter:*" },
+      { kind: "pattern", pattern: "*:meta-llama/*" },
+      {
+        kind: "model",
+        pattern: "openrouter:meta-llama/llama-4-scout",
+        provider: "OPENROUTER",
       },
     ]);
   });

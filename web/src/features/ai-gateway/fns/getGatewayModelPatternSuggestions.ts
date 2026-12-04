@@ -13,7 +13,7 @@ const MAX_EMPTY_MODEL_EXAMPLES = 2;
 const DATED_MODEL_SUFFIX = /-\d{4}-\d{2}-\d{2}|-\d{8}(?:$|-)|-v\d+(?::\d+)?$/i;
 const IGNORED_EXAMPLE_MODEL =
   /^ft:|(?:^|[-_/:.])(embedding|moderation|whisper|tts|dall-e|babbage|davinci|audio|realtime|transcribe|search|image|video|sora)(?:$|[-_/:.])/i;
-const WILDCARD_PREFIX_RE = /^([^/-]+\/|[^./-]+-|[a-z0-9]+(?:\.[a-z0-9]+)*\.)/i;
+const WILDCARD_PREFIX_RE = /^([^/]+\/|[^./-]+-|[a-z0-9]+(?:\.[a-z0-9]+)*\.)/i;
 
 const toConnectionName = (slug: string) => slug.split(":")[0];
 
@@ -317,8 +317,17 @@ function pickWildcardPrefix(
   preferred: readonly GatewayEnabledModel[],
   fallback: readonly GatewayEnabledModel[] = [],
 ) {
+  const fromPreferred = firstWildcardPrefix(preferred);
+  if (fromPreferred !== null) return fromPreferred;
+  const nonIgnored = fallback.filter(
+    (model) => !IGNORED_EXAMPLE_MODEL.test(model.model),
+  );
+  return firstWildcardPrefix(nonIgnored) ?? firstWildcardPrefix(fallback);
+}
+
+function firstWildcardPrefix(models: readonly GatewayEnabledModel[]) {
   let dottedFallback: string | null = null;
-  for (const model of [...preferred, ...fallback]) {
+  for (const model of models) {
     const prefix = toWildcardPrefix(model.model);
     if (prefix === null) continue;
     if (!prefix.includes(".")) return prefix;
