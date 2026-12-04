@@ -288,6 +288,23 @@ export function MultiQueryEditor({
                 <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
               ) : null}
             </div>
+            <div className="min-w-0 flex-1">
+              <ChartTypePicker
+                field
+                align="end"
+                value={active.display.chartType}
+                onOpenChartType={() => track("multi_query_chart_type_opened")}
+                onValueChange={(chartType) => {
+                  changeTab({
+                    ...active,
+                    display: { ...active.display, chartType },
+                  });
+                  track("multi_query_chart_type_changed");
+                }}
+              />
+            </div>
+          </div>
+          <div className="shrink-0 pb-5">
             <TimeRangePicker
               timeRange={previewTimeRange ?? openedOn}
               onTimeRangeChange={(timeRange) => {
@@ -305,20 +322,6 @@ export function MultiQueryEditor({
                     }
                   : undefined
               }
-            />
-          </div>
-          <div className="shrink-0 pb-5">
-            <ChartTypePicker
-              field
-              value={active.display.chartType}
-              onOpenChartType={() => track("multi_query_chart_type_opened")}
-              onValueChange={(chartType) => {
-                changeTab({
-                  ...active,
-                  display: { ...active.display, chartType },
-                });
-                track("multi_query_chart_type_changed");
-              }}
             />
           </div>
           {plotUnits.length > 1 && (

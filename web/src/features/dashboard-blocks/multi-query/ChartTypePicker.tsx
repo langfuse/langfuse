@@ -42,12 +42,15 @@ export function ChartTypePicker({
   onValueChange,
   onOpenChartType,
   field = false,
+  align = "start",
 }: {
   value: MultiQueryTab["display"]["chartType"];
   onValueChange: (value: MultiQueryTab["display"]["chartType"]) => void;
   onOpenChartType?: () => void;
   /** List every chart type by name instead of a dropdown. */
   field?: boolean;
+  /** Where the one-row toggle sits in its row. */
+  align?: "start" | "end";
 }) {
   const selectedIndex = Math.max(
     0,
@@ -84,7 +87,12 @@ export function ChartTypePicker({
       if (option && option.value !== shown) onValueChange(option.value);
     };
     return (
-      <div className="@container flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <div
+        className={cn(
+          "@container flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2",
+          align === "end" && "justify-end",
+        )}
+      >
         {/* Keep every chart type accessible when the preview column is narrow. */}
         <div className="hidden @xl:block">
           <Tabs value={shown} onValueChange={select} activationMode="manual">
