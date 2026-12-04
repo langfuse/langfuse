@@ -76,7 +76,8 @@ export async function generateTopicText<T>(
 ): Promise<TopicTextResult & TopicTextUsageDetails> {
   // Reasoning we cannot turn off spends output tokens before the JSON starts.
   const params =
-    topicReasoning(requested.model) === undefined
+    topicReasoning(requested.model) === undefined ||
+    requested.model.modelParams?.reasoning_effort === "low"
       ? {
           ...requested,
           maxOutputTokens: Math.max(
@@ -422,9 +423,11 @@ function hasOpenAIRefusal(body: unknown): boolean {
   );
 }
 
-function topicReasoning(
+export function topicReasoning(
   model: TopicsModel,
 ): "none" | "minimal" | "low" | undefined {
+  if (model.modelParams?.reasoning_effort)
+    return model.modelParams.reasoning_effort;
   if (isFirstPartyOpenAI(model)) return openAIReasoning(model.model);
   const effort =
     model.adapter === LLMAdapter.OpenAI
