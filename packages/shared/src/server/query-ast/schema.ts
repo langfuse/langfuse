@@ -141,28 +141,34 @@ const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
  *    (`billable_events`, a plain MergeTree). No FINAL, no LIMIT BY.
  *  - `perRead` — a ReplacingMergeTree whose reads collapse versions
  *    differently per query. Every select reading it states its choice:
- *    `useFinal`, a LIMIT BY on a select reading only that table, or
+ *    `useFinal`, a `LIMIT 1 BY` over one of its `keys`, or
  *    `withoutDedup(tables, reason)`; `dedupChoice.ts` rejects a select that
- *    states none. The lowering pass leaves it unchanged.
+ *    states none. `keys` lists the row identities a LIMIT BY may collapse
+ *    on, as plain columns; tenancy pins `project_id`, so no key names it.
+ *    The lowering pass leaves it unchanged.
  *  - `limitBy` — the lowering pass attaches the legacy idiom
  *    `ORDER BY <version> DESC LIMIT 1 BY <key>`.
  *  - `final` — the `FROM <table> FINAL` idiom. Declaring it without an
  *    emitter is a compile error (fail-closed).
+ *
+ * `Col` limits `keys` to the table's column names; `defineTable` passes
+ * them, so a key naming an undeclared column fails tsc.
  */
-export type DedupSpec =
+export type DedupSpec<Col extends string = string> =
   | { strategy: "none" }
-  | { strategy: "perRead" }
+  | { strategy: "perRead"; keys: readonly (readonly Col[])[] }
   | { strategy: "limitBy"; key: readonly string[]; version: string }
   | { strategy: "final" };
 
 /**
  * One registry table. The `Dedup` parameter keeps each table's own strategy
  * in the registry's type (`{ strategy: "perRead" }`, not `DedupSpec`), so
- * {@link PerReadDedupTable} can pick the tables declared `perRead`.
+ * {@link PerReadDedupTable} can pick the tables declared `perRead`; its
+ * `keys` may name only the table's own columns.
  */
 function defineTable<
   const Cols extends Record<string, ChColumnType>,
-  Dedup extends DedupSpec,
+  Dedup extends DedupSpec<keyof Cols & string>,
 >(spec: {
   columns: Cols;
   /** Required, so registering a table decides who owns its dedup. */
@@ -319,10 +325,12 @@ const TABLE_REGISTRY = {
       event_ts: "DateTime64(3)",
       is_deleted: "UInt8",
     },
-    dedup: { strategy: "perRead" },
+    // `0001_traces`: ORDER BY (project_id, toDate(timestamp), id).
+    dedup: { strategy: "perRead", keys: [["id"]] },
   }),
   observations: defineTable({
     columns: {
+      id: "String",
       environment: "String",
       project_id: "String",
       start_time: "DateTime64(3)",
@@ -330,7 +338,8 @@ const TABLE_REGISTRY = {
       cost_details: "Map(String, Decimal(18,12))",
       usage_details: "Map(String, UInt64)",
     },
-    dedup: { strategy: "perRead" },
+    // `0002_observations`: ORDER BY (project_id, type, toDate(start_time), id).
+    dedup: { strategy: "perRead", keys: [["id"]] },
   }),
   events_core: defineTable({
     columns: EVENTS_COLUMNS,
@@ -387,7 +396,8 @@ const TABLE_REGISTRY = {
       evaluator_id: "String",
       evaluation_rule_id: "String",
     },
-    dedup: { strategy: "perRead" },
+    // `0003_scores`: ORDER BY (project_id, toDate(timestamp), name, id).
+    dedup: { strategy: "perRead", keys: [["id"]] },
   }),
   // Per read: definition reads take `LIMIT 1 BY project_id, id`; the naming
   // cost sum reads every row.
@@ -405,10 +415,12 @@ const TABLE_REGISTRY = {
       cost_details: "Map(String, Decimal(18,12))",
       metadata: "String",
     },
-    dedup: { strategy: "perRead" },
+    // `0059_finalize_topic_tables`: ORDER BY (project_id, toDate(created_at), id).
+    dedup: { strategy: "perRead", keys: [["id"]] },
   }),
   // Per read: the latest-summary key spans facet versions and is computed
-  // from trace_id or session_id; cost sums and counts read every row.
+  // from trace_id or session_id (`if(trace_id = '', session_id, '')`, no
+  // plain column, so no key); cost sums and counts read every row.
   topic_facet_summaries: defineTable({
     columns: {
       project_id: "String",
@@ -438,10 +450,19 @@ const TABLE_REGISTRY = {
       created_at: "DateTime64(3, 'UTC')",
       metadata: "String",
     },
-    dedup: { strategy: "perRead" },
+    dedup: {
+      strategy: "perRead",
+      keys: [
+        // The engine key (`0059_finalize_topic_tables`), less the hour.
+        ["facet_id", "facet_version", "unit_type", "unit_hash"],
+        // A trace's latest summary across facet versions.
+        ["facet_id", "trace_id"],
+      ],
+    },
   }),
   // Per read: each read keys the latest row differently (per source, per
-  // run and trace), never by the engine key, which includes origin.
+  // run and trace), never by the engine key, which includes origin (not
+  // modeled). The keys are those two identities.
   topic_assignments: defineTable({
     columns: {
       project_id: "String",
@@ -459,7 +480,13 @@ const TABLE_REGISTRY = {
       topic_id: "String",
       created_at: "DateTime64(3, 'UTC')",
     },
-    dedup: { strategy: "perRead" },
+    dedup: {
+      strategy: "perRead",
+      keys: [
+        ["facet_id", "clustering_run_id", "trace_id"],
+        ["facet_id", "rule_id", "trace_id"],
+      ],
+    },
   }),
   // Append-only billing ledger, one row per ingestion of a billable unit
   // (`0057_create_billable_events`, a plain MergeTree, so no versions to
@@ -572,7 +599,6 @@ export const UNMODELED_COLUMNS: Record<
 > = {
   traces: [],
   observations: [
-    "id",
     "type",
     "parent_observation_id",
     "end_time",

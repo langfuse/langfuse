@@ -38,6 +38,23 @@ describe("dedup choice: stated reads compile", () => {
         .select("s.id"),
     ],
     [
+      "a LIMIT 1 BY over the second key of a table, and another column",
+      db()
+        .selectFrom("topic_assignments")
+        .$call(
+          limitBy({
+            count: 1,
+            columns: (eb) => [
+              eb.ref("facet_id"),
+              eb.ref("rule_id"),
+              eb.ref("trace_id"),
+              eb.ref("environment"),
+            ],
+          }),
+        )
+        .select("trace_id"),
+    ],
+    [
       "two withoutDedup calls, merged",
       db()
         .selectFrom("traces as t")
@@ -88,7 +105,7 @@ describe("dedup choice: an unstated read throws", () => {
 
   it("names the alias and every fix", () => {
     expect(check(db().selectFrom("scores as s").select("s.id"))).toThrow(
-      /reads scores as s without stating its dedup.*useFinal\(\["scores"\]\).*LIMIT BY.*withoutDedup\(\["scores"\]/,
+      /reads scores as s without stating its dedup.*useFinal\(\["scores"\]\).*LIMIT 1 BY over \(id\).*withoutDedup\(\["scores"\]/,
     );
   });
 
@@ -134,6 +151,84 @@ describe("dedup choice: an unstated read throws", () => {
     ).toThrow(
       /reads scores as s without stating its dedup.*LIMIT BY does not count: this select reads more than scores/,
     );
+  });
+
+  // Each LIMIT BY returns old versions of a score (scores keys: (id)).
+  it.each([
+    [
+      "LIMIT 5 BY",
+      db()
+        .selectFrom("scores as s")
+        .$call(limitBy({ count: 5, columns: (eb) => [eb.ref("s.id")] }))
+        .select("s.id"),
+      /only LIMIT 1 BY keeps one version/,
+    ],
+    [
+      "a LIMIT BY after GROUP BY",
+      db()
+        .selectFrom("scores as s")
+        .groupBy("s.id")
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.id")] }))
+        .select("s.id"),
+      /grouped or DISTINCT output rows/,
+    ],
+    [
+      "a LIMIT BY after DISTINCT",
+      db()
+        .selectFrom("scores as s")
+        .distinct()
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.id")] }))
+        .select("s.id"),
+      /grouped or DISTINCT output rows/,
+    ],
+    [
+      "a LIMIT BY over no key",
+      db()
+        .selectFrom("scores as s")
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.name")] }))
+        .select("s.id"),
+      /its columns include no key of scores/,
+    ],
+    [
+      "a LIMIT BY after DISTINCT ON",
+      db()
+        .selectFrom("scores as s")
+        .distinctOn("s.id")
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.id")] }))
+        .select("s.id"),
+      /grouped or DISTINCT output rows/,
+    ],
+    [
+      "a LIMIT BY over part of a key",
+      db()
+        .selectFrom("topic_assignments")
+        .$call(
+          limitBy({
+            count: 1,
+            columns: (eb) => [eb.ref("facet_id"), eb.ref("trace_id")],
+          }),
+        )
+        .select("trace_id"),
+      /its columns include no key of topic_assignments/,
+    ],
+    [
+      "a LIMIT BY over the outer select's key column",
+      db()
+        .selectFrom("traces as t")
+        .$call(useFinal(["traces"]))
+        .where("t.id", "in", (eb) =>
+          eb
+            .selectFrom("scores as s")
+            .$call(
+              limitBy({ count: 1, columns: (inner) => [inner.ref("t.id")] }),
+            )
+            .select("s.trace_id"),
+        )
+        .select("t.id"),
+      /its columns include no key of scores/,
+    ],
+  ] as const)("%s", (_name, query, why) => {
+    expect(check(query)).toThrow(why);
   });
 
   it.each([

@@ -97,7 +97,7 @@ must carry the `.golden.test.ts` suffix to run there.
   - `none`: nothing to collapse. `events_core` and `events_full` (immutable at read time) and `billable_events` (a plain MergeTree). No LIMIT BY, no FINAL; `useFinal` on them throws.
   - `perRead`: a ReplacingMergeTree whose reads collapse versions differently per query: `traces`, `observations`, `scores` and the three topic tables. Every select that reads one states its choice, or the compile throws `QueryCompileError` naming the relation (`dedupChoice.ts`):
     - `$call(useFinal(["scores"]))`, FINAL on that table;
-    - a `$call(limitBy(...))` on a select whose only relation is that table (with a JOIN it does not count: the LIMIT BY would collapse the joined rows, not the table's versions);
+    - a `$call(limitBy({ count: 1, … }))` whose columns include one of the table's declared `keys` (`schema.ts`, e.g. `(id)` for `scores`; tenancy pins `project_id`), on a select that reads only that table and has no GROUP BY or DISTINCT. Any other LIMIT BY does not count: with a JOIN it collapses the joined rows, after GROUP BY or DISTINCT the output rows, and `LIMIT 5 BY` or a non-key column keeps several versions of a row;
     - `$call(withoutDedup(["scores"], "<why old versions are fine here>"))`, which emits nothing. The reason is required. Naming a table that is not `perRead`, one the select does not read, or one it reads with FINAL throws.
 
     The choice is per select: a subquery, CTE body or union operand that reads the table states its own. Within a select it is keyed by table name, not by alias: one `withoutDedup(["scores"], …)` covers both items of a self-join (`scores as a join scores as b`), and the two items cannot take different choices.

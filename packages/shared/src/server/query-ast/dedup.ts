@@ -6,8 +6,9 @@
  *
  *  - **none** — nothing to collapse (`events_core` / `events_full`,
  *    `billable_events`). Leave the query unchanged. No FINAL, no LIMIT BY.
- *  - **perRead** — the read owns its dedup (`useFinal`, `$call(limitBy)` on
- *    a select that reads only that table, or `withoutDedup`);
+ *  - **perRead** — the read owns its dedup (`useFinal`, a `LIMIT 1 BY` over
+ *    one of its keys on a select that reads only that table, or
+ *    `withoutDedup`);
  *    `dedupChoice.ts` has already rejected a select that states none. Leave
  *    the query unchanged.
  *  - **limitBy** — existing legacy idiom: `ORDER BY <version> DESC`

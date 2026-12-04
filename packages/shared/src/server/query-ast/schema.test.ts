@@ -108,7 +108,7 @@ describe("table registry derivation", () => {
       "topic_facet_summaries",
       "topic_assignments",
     ]) {
-      expect(DEDUP_SPECS[table]).toEqual({ strategy: "perRead" });
+      expect(DEDUP_SPECS[table]?.strategy).toBe("perRead");
     }
   });
 

@@ -1851,7 +1851,8 @@ class WithoutDedupPlugin implements KyselyPlugin {
  *
  * Every select reading a `perRead` table (`schema.ts`) states one of:
  * - `useFinal`;
- * - a LIMIT BY on a select that reads only that table;
+ * - a `LIMIT 1 BY` over one of its keys on a select that reads only that
+ *   table, with no GROUP BY or DISTINCT;
  * - this.
  *
  * `dedupChoice.ts` rejects an entry with:
