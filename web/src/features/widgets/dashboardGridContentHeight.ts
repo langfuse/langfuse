@@ -42,9 +42,12 @@ export function persistedGridLayout(
   layout: GridItem[],
   contentSizedIds: ReadonlySet<string>,
 ): DashboardPlacement[] {
+  // A content-sized row that was resized below full width becomes an ordinary card.
+  const staysContentSized = (item: GridItem) =>
+    contentSizedIds.has(item.i) && item.w === 12;
   const textRows = layout.flatMap((item) => {
     const widget = widgets.find((candidate) => candidate.id === item.i);
-    return contentSizedIds.has(item.i) && widget
+    return staysContentSized(item) && widget
       ? [{ item, savedRows: widget.y_size }]
       : [];
   });
@@ -63,7 +66,9 @@ export function persistedGridLayout(
       x: item.x,
       y: Math.max(0, Math.round(item.y + rowOffset)),
       x_size: item.w,
-      y_size: contentSizedIds.has(item.i) ? widget.y_size : Math.round(item.h),
+      y_size: staysContentSized(item)
+        ? widget.y_size
+        : Math.max(2, Math.round(item.h)),
     };
   });
 }

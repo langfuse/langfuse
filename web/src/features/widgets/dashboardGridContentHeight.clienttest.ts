@@ -118,5 +118,12 @@ describe("content-sized Markdown grid rows", () => {
     const saved = persistedGridLayout(placements, moved, new Set(["text"]));
     expect(saved.map((item) => item.y)).toEqual([6, 0, 0]);
     expect(saved[0]!.y_size).toBe(3);
+
+    const narrowed = moved.map((item) =>
+      item.i === "text" ? { ...item, w: 6, h: 4 } : item,
+    );
+    expect(
+      persistedGridLayout(placements, narrowed, new Set(["text"]))[0],
+    ).toMatchObject({ x_size: 6, y_size: 4 });
   });
 });

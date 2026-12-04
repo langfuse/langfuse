@@ -155,7 +155,7 @@ export function DashboardGrid({
         w.type === "preset" && w.presetId === "home-score-analytics"
           ? Math.max(w.y_size, contentRows)
           : measuredLayout[index]!.h,
-      isResizable: canEdit && !contentSizedIds.has(w.id),
+      isResizable: canEdit,
       isDraggable: canEdit && !isSmallScreen,
       minW: 2,
       minH: contentSizedIds.has(w.id) ? 0 : 2,
