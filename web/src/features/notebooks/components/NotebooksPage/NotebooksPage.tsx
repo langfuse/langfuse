@@ -1,5 +1,5 @@
 import Page from "@/src/components/layouts/Page";
-import { ConnectedNotebookTable } from "./ConnectedNotebookTable";
+import { ConnectedNotebookTable } from "./components/ConnectedNotebookTable/ConnectedNotebookTable";
 
 export default function NotebooksPage() {
   return (

@@ -1,5 +1,5 @@
 import { api } from "@/src/utils/api";
-import { type Snapshot } from "../NotebookBlocks/ConnectedNotebookBlocks";
+import { type Snapshot } from "../components/NotebookLiveBlock/ConnectedNotebookBlock";
 
 export function useNotebookChart(snapshot: Snapshot, blockId: string) {
   return api.notebooks.chart.useQuery(

@@ -2,13 +2,11 @@ import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type RouterInputs } from "@/src/utils/api";
 import { assertUnreachable } from "@/src/utils/types";
-import { type LiveNotebookBlock } from "./NotebookBlocks";
-import { NotebookChart } from "../NotebookChart";
-import { EvidenceEmbed } from "./components/EvidenceEmbed/EvidenceEmbed";
-import { EvidenceTable } from "./components/EvidenceTable/EvidenceTable";
-import { useNotebookLiveTable } from "../hooks/useNotebookLiveTable";
-import { useNotebookChart } from "../hooks/useNotebookChart";
-import { useNotebookEmbed } from "../hooks/useNotebookEmbed";
+import { type LiveNotebookBlock } from "../NotebookDetailPage/components/NotebookReader/components/NotebookDocument/components/NotebookBlock/NotebookBlock";
+import { NotebookLiveBlock } from "./NotebookLiveBlock";
+import { useNotebookLiveTable } from "../../hooks/useNotebookLiveTable";
+import { useNotebookChart } from "../../hooks/useNotebookChart";
+import { useNotebookEmbed } from "../../hooks/useNotebookEmbed";
 
 export type Snapshot = Pick<
   RouterInputs["notebooks"]["embed"],
@@ -25,14 +23,28 @@ function ConnectedLiveTable({
   block: Extract<LiveNotebookBlock, { schema: "table@1" }>;
 }) {
   const result = useNotebookLiveTable(snapshot, block.id);
-  if (snapshot.readPath === "v3") return <p>Observations unavailable.</p>;
-  if (result.isPending) return <p>Loading observations…</p>;
-  if (result.isError || !("source" in block.props))
-    return <p>Observations unavailable.</p>;
+  const state = ((): Extract<
+    ComponentProps<typeof NotebookLiveBlock>,
+    { kind: "table" }
+  >["state"] => {
+    if (
+      snapshot.readPath === "v3" ||
+      result.isError ||
+      !("source" in block.props)
+    )
+      return { type: "unavailable" };
+    if (result.isPending) return { type: "loading" };
+    return { type: "ready", rows: result.data };
+  })();
   return (
-    <EvidenceTable
-      columns={block.props.columns.map(({ label }) => label)}
-      rows={result.data}
+    <NotebookLiveBlock
+      kind="table"
+      columns={
+        "source" in block.props
+          ? block.props.columns.map(({ label }) => label)
+          : []
+      }
+      state={state}
     />
   );
 }
@@ -45,14 +57,17 @@ function ConnectedLiveChart({
   block: Extract<LiveNotebookBlock, { schema: "chart@1" }>;
 }) {
   const result = useNotebookChart(snapshot, block.id);
-  if (snapshot.readPath === "v3") return <p>Chart unavailable.</p>;
-  const state = ((): ComponentProps<typeof NotebookChart>["state"] => {
+  const state = ((): Extract<
+    ComponentProps<typeof NotebookLiveBlock>,
+    { kind: "chart" }
+  >["state"] => {
+    if (snapshot.readPath === "v3") return { type: "unavailable" };
     if (result.isSuccess) return { type: "ready", rows: result.data };
     if (result.isError)
       return { type: "error", onRetry: () => result.refetch() };
     return { type: "loading" };
   })();
-  return <NotebookChart block={block} state={state} />;
+  return <NotebookLiveBlock kind="chart" block={block} state={state} />;
 }
 
 function ConnectedEvidenceEmbed({
@@ -64,19 +79,25 @@ function ConnectedEvidenceEmbed({
 }) {
   const { target } = block.props;
   const result = useNotebookEmbed(snapshot, block.id);
-  if (result.isPending) return <p>Loading {target.kind}…</p>;
-  if (result.isError || result.data.length === 0)
-    return <p>{target.kind === "trace" ? "Trace" : "Session"} unavailable.</p>;
+  const state = ((): Extract<
+    ComponentProps<typeof NotebookLiveBlock>,
+    { kind: "embed" }
+  >["state"] => {
+    if (result.isPending) return { type: "loading" };
+    if (result.isError) return { type: "unavailable" };
+    return { type: "ready", entries: result.data };
+  })();
   return (
-    <EvidenceEmbed
+    <NotebookLiveBlock
+      kind="embed"
       projectId={snapshot.projectId}
       target={target}
-      entries={result.data}
+      state={state}
     />
   );
 }
 
-export function ConnectedNotebookBlocks({
+export function ConnectedNotebookBlock({
   block,
   snapshot,
 }: {

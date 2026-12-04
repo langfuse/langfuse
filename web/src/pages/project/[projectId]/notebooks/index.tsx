@@ -1,1 +1,1 @@
-export { default } from "@/src/features/notebooks/NotebooksPage";
+export { default } from "@/src/features/notebooks/components/NotebooksPage/NotebooksPage";

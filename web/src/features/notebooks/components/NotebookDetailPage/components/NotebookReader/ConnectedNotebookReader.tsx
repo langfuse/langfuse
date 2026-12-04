@@ -1,8 +1,8 @@
 import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { ConnectedNotebookBlocks } from "../NotebookBlocks/ConnectedNotebookBlocks";
-import { useNotebookReader } from "../hooks/useNotebookReader";
-import { useNotebookPublishControls } from "../hooks/useNotebookPublishControls";
+import { ConnectedNotebookBlock } from "../../../NotebookLiveBlock/ConnectedNotebookBlock";
+import { useNotebookReader } from "../../../../hooks/useNotebookReader";
+import { useNotebookPublishControls } from "../../../../hooks/useNotebookPublishControls";
 import { NotebookReader } from "./NotebookReader";
 
 export function ConnectedNotebookReader({
@@ -60,7 +60,7 @@ export function ConnectedNotebookReader({
       state={state}
       renderLiveBlock={(block) =>
         state.type === "ready" && state.document ? (
-          <ConnectedNotebookBlocks
+          <ConnectedNotebookBlock
             block={block}
             snapshot={{
               ...ref,

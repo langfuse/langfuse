@@ -2,13 +2,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpDown } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { type RouterOutputs } from "@/src/utils/api";
 import { NotebookProperties } from "../NotebookProperties/NotebookProperties";
 import { getNotebookProperties } from "../../fns/getNotebookProperties";
@@ -42,6 +36,13 @@ export function NotebookInbox({
       (key) => ({ key, label: key }),
     );
   const sortField = sortFields.find(({ key }) => key === sort.slice(1));
+  const sortOptions = [
+    { id: "", title: "Notebook order" },
+    ...sortFields.flatMap(({ key, label }) => [
+      { id: `+${key}`, title: `${label} ascending` },
+      { id: `-${key}`, title: `${label} descending` },
+    ]),
+  ];
   const sortedDocuments = sortField
     ? [...documents].sort((left, right) =>
         compareProperty(
@@ -59,28 +60,26 @@ export function NotebookInbox({
       <div className="bg-surface sticky top-0 z-10 flex items-center justify-between border-b px-3 py-2">
         <h2 className="text-muted-foreground text-xs font-bold">Documents</h2>
         {sortFields.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton icon={ArrowUpDown} label="Sort documents" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="ph-no-capture">
-              <DropdownMenuRadioGroup
-                value={sortField ? sort : ""}
-                onValueChange={setSort}
-              >
-                <DropdownMenuRadioItem value="">
-                  Notebook order
-                </DropdownMenuRadioItem>
-                {sortFields.flatMap(({ key, label }) => [
-                  <DropdownMenuRadioItem key={`+${key}`} value={`+${key}`}>
-                    {label} ascending
-                  </DropdownMenuRadioItem>,
-                  <DropdownMenuRadioItem key={`-${key}`} value={`-${key}`}>
-                    {label} descending
-                  </DropdownMenuRadioItem>,
-                ])}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
+          <DropdownMenu
+            ariaLabel="Sort documents"
+            placement="bottom-end"
+            noCapture
+            items={sortOptions.map(({ id, title }) => ({
+              id: id || "notebook-order",
+              title,
+              type: "checkbox",
+              checked: id === (sortField ? sort : ""),
+              closeOnCheckedChange: true,
+              onCheckedChange: () => setSort(id),
+            }))}
+          >
+            {({ getTriggerProps }) => (
+              <IconButton
+                icon={ArrowUpDown}
+                label="Sort documents"
+                {...getTriggerProps()}
+              />
+            )}
           </DropdownMenu>
         )}
       </div>

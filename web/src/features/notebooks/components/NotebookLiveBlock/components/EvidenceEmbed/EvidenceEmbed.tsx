@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { type RouterOutputs } from "@/src/utils/api";
-import { type NotebookBlock } from "../../../schema";
+import { type NotebookBlock } from "../../../../schema";
 
 export function EvidenceEmbed({
   projectId,

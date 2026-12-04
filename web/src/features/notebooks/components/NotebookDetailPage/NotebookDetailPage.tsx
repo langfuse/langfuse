@@ -3,8 +3,8 @@ import Page from "@/src/components/layouts/Page";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
-import { ConnectedNotebookReader } from "./NotebookReader/ConnectedNotebookReader";
-import { notebookDocumentId, notebookVersion } from "./schema";
+import { ConnectedNotebookReader } from "./components/NotebookReader/ConnectedNotebookReader";
+import { notebookDocumentId, notebookVersion } from "../../schema";
 
 export default function NotebookDetailPage() {
   const router = useRouter();

@@ -7,7 +7,7 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
-import { NotebookBlocks } from "../NotebookBlocks/NotebookBlocks";
+import { NotebookDocument } from "./components/NotebookDocument/NotebookDocument";
 import { NotebookInbox } from "./components/NotebookInbox/NotebookInbox";
 import { NotebookProperties } from "./components/NotebookProperties/NotebookProperties";
 import { getNotebookProperties } from "./fns/getNotebookProperties";
@@ -42,7 +42,7 @@ export function NotebookReader({
   notebookPath: string;
   revision?: number;
   state: ReaderState;
-  renderLiveBlock: ComponentProps<typeof NotebookBlocks>["renderLiveBlock"];
+  renderLiveBlock: ComponentProps<typeof NotebookDocument>["renderLiveBlock"];
   notebooksPath?: string;
 }) {
   const headerActions = state.type === "ready" && state.history.length > 0 && (
@@ -128,7 +128,7 @@ export function NotebookReader({
                       />
                     )}
                   </header>
-                  <NotebookBlocks
+                  <NotebookDocument
                     key={`${state.notebook.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
                     renderLiveBlock={renderLiveBlock}

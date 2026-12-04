@@ -1,7 +1,7 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
-import preview from "../../../../.storybook/preview";
-import { NotebookChart } from "../NotebookChart";
-import { type NotebookBlock } from "../schema";
+import preview from "../../../../../../../.storybook/preview";
+import { NotebookLiveBlock } from "../../../NotebookLiveBlock/NotebookLiveBlock";
+import { type NotebookBlock } from "../../../../schema";
 import { NotebookReader } from "./NotebookReader";
 
 const meta = preview.meta({
@@ -263,7 +263,8 @@ export const ToolLoopRootCause = meta.story({
       }}
       renderLiveBlock={(block) =>
         block.schema === "chart@1" && (
-          <NotebookChart
+          <NotebookLiveBlock
+            kind="chart"
             block={block}
             state={{
               type: "ready",
@@ -430,7 +431,8 @@ function IssueTrackerDemo() {
       }}
       renderLiveBlock={(block) =>
         block.schema === "chart@1" && (
-          <NotebookChart
+          <NotebookLiveBlock
+            kind="chart"
             block={block}
             state={{
               type: "ready",

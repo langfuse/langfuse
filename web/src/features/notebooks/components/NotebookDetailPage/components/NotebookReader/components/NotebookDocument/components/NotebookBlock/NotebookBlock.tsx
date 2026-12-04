@@ -1,20 +1,19 @@
 import { Fragment, createElement, type ReactNode } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { assertUnreachable } from "@/src/utils/types";
-import { decodeNotebookBlockLine } from "../fns/decodeNotebookBlockLine";
-import { EvidenceTable } from "./components/EvidenceTable/EvidenceTable";
+import { EvidenceTable } from "../../../../../../../EvidenceTable/EvidenceTable";
 import {
   storedNotebookBlockSchema,
-  type NotebookBlock,
+  type NotebookBlock as NotebookBlockDefinition,
   type NotebookTextNode,
-} from "../schema";
+} from "../../../../../../../../schema";
 
 export type LiveNotebookBlock = Extract<
-  NotebookBlock,
+  NotebookBlockDefinition,
   { schema: "chart@1" | "table@1" | "embed@1" }
 >;
 
-type RenderLiveBlock = (block: LiveNotebookBlock) => ReactNode;
+export type RenderLiveBlock = (block: LiveNotebookBlock) => ReactNode;
 
 function safeLink(href: string) {
   try {
@@ -91,7 +90,7 @@ function BlockContent({
   block,
   renderLiveBlock,
 }: {
-  block: Exclude<NotebookBlock, { schema: "row@1" }>;
+  block: Exclude<NotebookBlockDefinition, { schema: "row@1" }>;
   renderLiveBlock: RenderLiveBlock;
 }) {
   switch (block.schema) {
@@ -125,11 +124,15 @@ function BlockContent({
   return assertUnreachable(block);
 }
 
-function renderBlock(
-  value: unknown,
-  renderLiveBlock: RenderLiveBlock,
+export function NotebookBlock({
+  value,
+  renderLiveBlock,
   depth = 0,
-): ReactNode {
+}: {
+  value: unknown;
+  renderLiveBlock: RenderLiveBlock;
+  depth?: number;
+}) {
   if (depth > 64) return <p>Unsupported block.</p>;
   const id =
     typeof value === "object" &&
@@ -165,7 +168,11 @@ function renderBlock(
             className="flex min-w-0 grow basis-[min(100%,20rem)] flex-col"
             key={index}
           >
-            {renderBlock(child, renderLiveBlock, depth + 1)}
+            <NotebookBlock
+              value={child}
+              renderLiveBlock={renderLiveBlock}
+              depth={depth + 1}
+            />
           </div>
         ))}
       </section>
@@ -183,30 +190,5 @@ function renderBlock(
         <p>Unsupported block.</p>
       )}
     </section>
-  );
-}
-
-export function NotebookBlocks({
-  jsonl,
-  renderLiveBlock,
-}: {
-  jsonl: string;
-  renderLiveBlock: RenderLiveBlock;
-}) {
-  return (
-    <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6">
-      {jsonl.split("\n").map((line, index) => {
-        const decoded = decodeNotebookBlockLine(line);
-        if (decoded.kind === "empty") return null;
-        if (decoded.kind === "invalid") {
-          return <p key={index}>Unsupported block.</p>;
-        }
-        return (
-          <Fragment key={index}>
-            {renderBlock(decoded.value, renderLiveBlock)}
-          </Fragment>
-        );
-      })}
-    </div>
   );
 }
