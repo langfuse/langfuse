@@ -1,5 +1,4 @@
-import { useMemo, useState } from "react";
-import { useRouter } from "next/router";
+import { useMemo } from "react";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { RefreshCw } from "@langfuse/icons";
 import { TimeRangePicker } from "@/src/components/date-picker";
@@ -7,19 +6,15 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { type WidgetPayload } from "@/src/features/mcp/core/widget-payload";
-import {
-  DEFAULT_WIDGET_TIME_RANGE,
-  type WidgetTimeRange,
-} from "@/src/features/mcp/core/widget-time-ranges";
+import { type WidgetTimeRange } from "@/src/features/mcp/core/widget-time-ranges";
 import { RichWidgetChart } from "@/src/features/mcp/views/widget/RichWidgetChart";
 import {
   toPickerTimeRange,
   toWidgetTimeRange,
 } from "@/src/features/mcp/views/widget/timeRanges";
 import { toChartProps } from "@/src/features/mcp/views/widget/toChartProps";
-import { parseToolArguments } from "@/src/features/in-app-agent/widgets/widgetPayload";
+import { useInAppAgentWidgetRedraw } from "@/src/features/in-app-agent/widgets/useInAppAgentWidgetRedraw";
 import { DASHBOARD_AGGREGATION_OPTIONS } from "@/src/utils/date-range-utils";
-import { api } from "@/src/utils/api";
 
 const LOADING = { type: "loading", progress: { type: "spinner" } } as const;
 
@@ -52,50 +47,13 @@ export function InAppAgentWidgetCard({
   /** The call's arguments, as the drawer holds them: a JSON string. */
   toolArgs: string;
 }) {
-  const router = useRouter();
-  const projectId =
-    typeof router.query.projectId === "string"
-      ? router.query.projectId
-      : undefined;
-  const toolArguments = useMemo(() => parseToolArguments(toolArgs), [toolArgs]);
-
-  const [rerendered, setRerendered] = useState<WidgetPayload | null>(null);
-  const [pendingRange, setPendingRange] = useState<WidgetTimeRange | null>(
-    null,
-  );
-  const rerender = api.inAppAgent.renderWidget.useMutation();
-
-  const payload = rerendered ?? initialPayload;
-  const timeRange: WidgetTimeRange =
-    pendingRange ??
-    (typeof payload.timeRange === "object"
-      ? payload.timeRange
-      : { range: DEFAULT_WIDGET_TIME_RANGE });
-  const busy = rerender.isPending;
-  const canRerender = !!projectId && !!toolArguments;
-
-  const draw = (next: WidgetTimeRange) => {
-    if (!projectId || !toolArguments) {
-      return;
-    }
-    setPendingRange(next);
-    rerender.mutate(
-      { projectId, toolArguments, timeRange: next },
-      {
-        onSuccess: ({ widget }) => {
-          setRerendered(widget);
-        },
-        onSettled: () => {
-          setPendingRange(null);
-        },
-      },
-    );
-  };
+  const { payload, timeRange, busy, error, canRedraw, draw } =
+    useInAppAgentWidgetRedraw(initialPayload, toolArgs);
 
   return (
     // Chart rows are project data: keep them out of session replay.
     <div className="text-foreground ph-no-capture my-1.5 min-w-0">
-      {canRerender && payload.rich?.definition.kind !== "markdown" && (
+      {canRedraw && payload.rich?.definition.kind !== "markdown" && (
         <WidgetToolbar
           timeRange={timeRange}
           earliestTimestamp={payload.earliestTimestamp}
@@ -103,8 +61,8 @@ export function InAppAgentWidgetCard({
           onTimeRangeChange={draw}
         />
       )}
-      {rerender.error ? (
-        unavailableCard(rerender.error.message, () => {
+      {error ? (
+        unavailableCard(error, () => {
           draw(timeRange);
         })
       ) : (
