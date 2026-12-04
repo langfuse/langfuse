@@ -2413,6 +2413,29 @@ describe("llmApiKey.all RPC", () => {
     ]);
   });
 
+  it("lists and deletes an Azure connection whose stored secret no longer decrypts", async () => {
+    const connection = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: "azure-undecryptable",
+        adapter: LLMAdapter.Azure,
+        secretKey: "encrypted-with-a-rotated-key",
+        displaySecretKey: "...-key",
+        baseURL: "https://my-instance.openai.azure.com/openai/deployments",
+      },
+    });
+
+    const { data } = await caller.llmApiKey.all({ projectId });
+    expect(data).toEqual([
+      expect.objectContaining({ id: connection.id, authMethod: undefined }),
+    ]);
+
+    await caller.llmApiKey.delete({ projectId, id: connection.id });
+    expect(
+      await prisma.llmApiKeys.findUnique({ where: { id: connection.id } }),
+    ).toBeNull();
+  });
+
   it("re-exchanges an Azure service principal on every connection test instead of reusing cached tokens", async () => {
     const enterprise = appRouter.createCaller({
       ...createInnerTRPCContext({

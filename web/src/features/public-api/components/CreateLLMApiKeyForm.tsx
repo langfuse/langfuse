@@ -55,6 +55,7 @@ import { TypeSafeUpstreamCards } from "@/src/features/llm-api-key/components/Typ
 import { AnthropicModelFamilyCheckbox } from "@/src/features/llm-api-key/components/AnthropicModelFamilyCheckbox/AnthropicModelFamilyCheckbox";
 import { BedrockRoleSetupInstructions } from "@/src/features/llm-api-key/components/BedrockRoleSetupInstructions/BedrockRoleSetupInstructions";
 import { useBedrockIamRoleAuth } from "@/src/features/llm-api-key/useBedrockIamRoleAuth";
+import { AzureServicePrincipalFields } from "@/src/components/AzureServicePrincipalFields/AzureServicePrincipalFields";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
@@ -662,6 +663,18 @@ export function CreateLLMApiKeyForm({
     !hasAzureEntraIdEntitlement && !usesAzureServicePrincipal
       ? AZURE_ENTRA_ID_UNAVAILABLE_REASON
       : null;
+  const showsAzureServicePrincipal =
+    currentAdapter === LLMAdapter.Azure &&
+    currentAzureAuthMethod === AuthMethod.ServicePrincipal;
+  const setAzureServicePrincipalField = (
+    name: "azureTenantId" | "azureClientId" | "azureClientSecret",
+    value: string,
+  ) => {
+    form.setValue(name, value, {
+      shouldDirty: true,
+      shouldValidate: form.formState.isSubmitted,
+    });
+  };
   const isUsingDefaultAwsCredentialsForCurrentAuthMethod =
     currentAuthMethod === AuthMethod.AccessKeys &&
     existingKey?.authMethod === AuthMethod.DefaultCredentials;
@@ -1750,84 +1763,47 @@ export function CreateLLMApiKeyForm({
                       )}
                     />
                   )}
-                  {currentAdapter === LLMAdapter.Azure &&
-                  currentAzureAuthMethod === AuthMethod.ServicePrincipal ? (
-                    <div className="ph-no-capture flex flex-col gap-4">
-                      <p className="text-muted-foreground text-sm">
-                        Langfuse exchanges this Microsoft Entra ID app
-                        registration for short-lived bearer tokens. Grant the
-                        app the <code>Cognitive Services OpenAI User</code> role
-                        on the Azure OpenAI resource.
-                        {usesAzureServicePrincipal
-                          ? " Leave all fields empty to keep the current credentials, unless you change the base URL."
-                          : null}
-                      </p>
-                      <FormField
-                        control={form.control}
-                        name="azureTenantId"
-                        render={({ field, fieldState }) => (
-                          <FormItem>
-                            <FormLabel>Tenant ID</FormLabel>
-                            <FormControl>
-                              <DesignSystemInput
-                                {...field}
-                                error={Boolean(fieldState.error)}
-                                placeholder="Directory (tenant) ID"
-                                autoComplete="off"
-                                data-1p-ignore
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="azureClientId"
-                        render={({ field, fieldState }) => (
-                          <FormItem>
-                            <FormLabel>Client ID</FormLabel>
-                            <FormControl>
-                              <DesignSystemInput
-                                {...field}
-                                error={Boolean(fieldState.error)}
-                                placeholder="Application (client) ID"
-                                autoComplete="off"
-                                data-1p-ignore
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="azureClientSecret"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Client secret</FormLabel>
-                            <FormDescription>
-                              {isLangfuseCloud
-                                ? "Your credentials are stored encrypted on our servers."
-                                : "Your credentials are stored encrypted in your database."}
-                            </FormDescription>
-                            <FormControl>
-                              <PasswordInput
-                                {...field}
-                                placeholder={
-                                  usesAzureServicePrincipal
-                                    ? "Leave blank to keep current credentials"
-                                    : undefined
-                                }
-                                autoComplete="new-password"
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-                  ) : (
+                  {showsAzureServicePrincipal ? (
+                    <AzureServicePrincipalFields
+                      description={
+                        <>
+                          Langfuse exchanges this Microsoft Entra ID app
+                          registration for short-lived bearer tokens. Grant the
+                          app the <code>Cognitive Services OpenAI User</code>{" "}
+                          role on the Azure OpenAI resource.
+                          {usesAzureServicePrincipal
+                            ? " Leave all fields empty to keep the current credentials, unless you change the base URL."
+                            : null}
+                        </>
+                      }
+                      tenantId={form.watch("azureTenantId") ?? ""}
+                      tenantIdError={
+                        form.formState.errors.azureTenantId?.message
+                      }
+                      onTenantIdChange={(value) =>
+                        setAzureServicePrincipalField("azureTenantId", value)
+                      }
+                      clientId={form.watch("azureClientId") ?? ""}
+                      clientIdError={
+                        form.formState.errors.azureClientId?.message
+                      }
+                      onClientIdChange={(value) =>
+                        setAzureServicePrincipalField("azureClientId", value)
+                      }
+                      clientSecret={form.watch("azureClientSecret") ?? ""}
+                      clientSecretError={
+                        form.formState.errors.azureClientSecret?.message
+                      }
+                      onClientSecretChange={(value) =>
+                        setAzureServicePrincipalField(
+                          "azureClientSecret",
+                          value,
+                        )
+                      }
+                      hasSavedServicePrincipal={usesAzureServicePrincipal}
+                    />
+                  ) : null}
+                  {!showsAzureServicePrincipal ? (
                     <FormField
                       control={form.control}
                       name="secretKey"
@@ -1858,7 +1834,7 @@ export function CreateLLMApiKeyForm({
                         </FormItem>
                       )}
                     />
-                  )}
+                  ) : null}
                 </>
               )}
 

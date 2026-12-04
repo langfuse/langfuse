@@ -148,16 +148,32 @@ type TestLlmConnectionParams = Omit<
   externalId?: string | null;
 };
 
+/** A stored secret that no longer decrypts leaves the auth method unknown, so the connection stays listable and deletable. */
 function getConnectionAuthMethod(
   connection: LlmApiKeys,
 ): Pick<SafeLlmConnection, "authMethod"> {
-  if (connection.adapter === LLMAdapter.Bedrock) {
-    return { authMethod: getBedrockAuthMethod(decrypt(connection.secretKey)) };
+  if (
+    connection.adapter !== LLMAdapter.Bedrock &&
+    connection.adapter !== LLMAdapter.Azure
+  ) {
+    return {};
   }
-  if (connection.adapter === LLMAdapter.Azure) {
-    return { authMethod: getAzureAuthMethod(decrypt(connection.secretKey)) };
+  let secretKey: string;
+  try {
+    secretKey = decrypt(connection.secretKey);
+  } catch (error) {
+    logger.warn("Failed to decrypt stored LLM connection secret", {
+      connectionId: connection.id,
+      error,
+    });
+    return { authMethod: undefined };
   }
-  return {};
+  return {
+    authMethod:
+      connection.adapter === LLMAdapter.Bedrock
+        ? getBedrockAuthMethod(secretKey)
+        : getAzureAuthMethod(secretKey),
+  };
 }
 
 const toSafeConnection = (connection: LlmApiKeys): SafeLlmConnection => {
