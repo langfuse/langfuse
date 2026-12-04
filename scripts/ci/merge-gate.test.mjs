@@ -6,6 +6,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { evaluateGate, requiredJobs } from "./merge-gate.mjs";
+import {
+  firstGateFailure,
+  gateHasStarted,
+  watch,
+} from "./merge-queue-fail-fast.mjs";
 
 const successfulJobs = () =>
   Object.fromEntries(requiredJobs.map((name) => [name, { result: "success" }]));
@@ -201,4 +206,80 @@ test("a duplicate push cannot excuse a failed job or a failed tag check", () => 
     }),
     [],
   );
+});
+
+test("merge-queue fail-fast cancels only for jobs the gate needs", () => {
+  const job = (name, status, conclusion = null) => ({
+    name,
+    status,
+    conclusion,
+  });
+  const running = [
+    job("lint", "in_progress"),
+    job("tests-fips (worker)", "completed", "failure"),
+    job("merge-queue-fail-fast", "in_progress"),
+    job("tests-web (node24, pg15, mode, otel-worker-shadow=true)", "queued"),
+    job("all-ci-passed", "queued"),
+  ];
+  assert.equal(firstGateFailure(running), null);
+  assert.equal(gateHasStarted(running), false);
+
+  for (const name of [
+    "typecheck and native checks",
+    "tests-web (node24, pg15, mode-azure, otel-worker-shadow=false)",
+    "test-worker-llm-connections (node24, pg15)",
+    "llm-connections-filter",
+  ]) {
+    const failed = job(name, "completed", "failure");
+    assert.equal(firstGateFailure([...running, failed]), failed, name);
+  }
+  const timedOut = job("e2e-tests", "completed", "cancelled");
+  assert.equal(firstGateFailure([...running, timedOut]), timedOut);
+  assert.equal(
+    firstGateFailure([...running, job("lint", "completed", "skipped")]),
+    null,
+  );
+  assert.equal(
+    gateHasStarted([...running, job("all-ci-passed", "in_progress")]),
+    true,
+  );
+});
+
+test("merge-queue fail-fast stops when cancel requests keep failing", async () => {
+  const lint = { name: "lint", status: "completed", conclusion: "failure" };
+  for (const gateStatus of ["queued", "in_progress"]) {
+    let polls = 0;
+    let cancels = 0;
+    const api = async (path, method = "GET") => {
+      if (method === "POST") {
+        cancels++;
+        throw new Error("cancel: 500");
+      }
+      if (++polls > 20) throw new Error("watcher did not stop");
+      return {
+        jobs: [lint, { name: "all-ci-passed", status: gateStatus }],
+      };
+    };
+    await watch({ api, run: "/runs/1", sleep: async () => {} });
+    assert.ok(polls <= 5, `${gateStatus}: ${polls} polls`);
+    assert.ok(cancels <= 5, `${gateStatus}: ${cancels} cancels`);
+  }
+});
+
+test("merge-queue fail-fast stops on its own before the job timeout", async () => {
+  let clock = 0;
+  let polls = 0;
+  const api = async () => {
+    if (++polls > 1000) throw new Error("watcher did not stop");
+    return { jobs: [{ name: "e2e-tests", status: "in_progress" }] };
+  };
+  await watch({
+    api,
+    run: "/runs/1",
+    now: () => clock,
+    sleep: async () => {
+      clock += 10_000;
+    },
+  });
+  assert.equal(clock, 60 * 60_000);
 });
