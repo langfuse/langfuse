@@ -3918,14 +3918,15 @@ describe("MCP Read Tools", () => {
         async_insert: 0,
         optimize_on_insert: 0,
       });
-      await expect(
-        queryClickhouse<{ count: string }>({
-          query: `SELECT count() AS count FROM scores
+      const [storedVersions] = await queryClickhouse<{
+        count: string | number;
+      }>({
+        query: `SELECT count() AS count FROM scores
             WHERE project_id = {projectId: String} AND id = {id: String}`,
-          params: { projectId, id: original.id },
-          tags: { projectId },
-        }),
-      ).resolves.toEqual([{ count: "2" }]);
+        params: { projectId, id: original.id },
+        tags: { projectId },
+      });
+      expect(Number(storedVersions?.count)).toBe(2);
 
       await expect(
         handleListScores({ batchActionId: oldBatchId, limit: 1 }, context),
