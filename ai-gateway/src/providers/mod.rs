@@ -412,7 +412,10 @@ impl ProviderTransport {
             api_format,
             stall_timeout: self.limits.execution.stall_timeout,
         };
-        let (response, execution) = if streaming || !route.captures_generation() {
+        let (response, execution) = if streaming
+            || !route.captures_generation()
+            || !execution.capture.records_on_finish()
+        {
             execution
                 .send(upstream, headers_deadline, observation, started)
                 .await?
@@ -630,6 +633,15 @@ impl InFlight {
                     .await;
                 if let Err(Ok((response, mut execution))) = sender.send(sent) {
                     execution.capture.record_client_disconnect();
+                    // Response guardrails never ran on this output, so it is not recorded.
+                    if execution
+                        .context
+                        .response_guardrails()
+                        .iter()
+                        .any(Guardrail::is_active)
+                    {
+                        execution.capture.suppress_output();
+                    }
                     let body = execution.into_run(&response).relay_passthrough(response);
                     let mut body = body.into_body().into_data_stream();
                     while futures_util::StreamExt::next(&mut body).await.is_some() {}

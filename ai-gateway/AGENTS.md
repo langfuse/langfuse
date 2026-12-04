@@ -23,6 +23,4 @@
 
 ## Billing
 
-- Providers bill a forwarded request even when the client disconnects, so every
-  forwarded request must end in a recorded charge or an explicit
-  `gateway.spend.uncharged` reason, never a silent $0.
+- Providers bill a forwarded request even when the client disconnects, so every forwarded request must end in a recorded charge or an explicit `gateway.spend.uncharged` reason, never a silent $0.

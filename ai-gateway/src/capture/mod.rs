@@ -415,6 +415,11 @@ impl ExecutionCapture {
         self.suppress_output = true;
     }
 
+    /// Finishing delivers a generation or charges spend limits.
+    pub(crate) fn records_on_finish(&self) -> bool {
+        self.delivery.is_some() || self.spend_limits.is_some()
+    }
+
     /// The caller hung up before the response arrived, so an execution that still
     /// reads the response to its end is recorded as cancelled.
     pub(crate) fn record_client_disconnect(&mut self) {
