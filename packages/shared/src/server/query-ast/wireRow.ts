@@ -80,19 +80,53 @@ type WireValue<T> = T extends Date
  * - a join added under `$if`;
  * - a scalar subquery in a select list (its column types `null`).
  * A join `ON` over the `never` relation raises no error; later clauses and
- * row reads do. False positive: a CTE named like a registry table whose
- * column is a literal of another type (`with("scores", …literal("").as("value"))`)
- * makes the relation `never` and gets this row, with no helper involved; a
- * non-literal mismatch (`countAll<number>().as("id")`) stays typed.
+ * row reads do. A CTE named like a registry table whose column is a literal
+ * of another type (`with("scores", …literal("").as("value"))`) also makes the
+ * relation `never` and gets this row with no helper involved, but such a
+ * query never runs: `compileClickhouseQuery` rejects a CTE named like a
+ * registry table (`assertNameAllowed` in `ctes.ts`).
  */
 type SelectHelperNeedsCallback_UseSelectEbToHelperEb = {
   wireRowError: "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
 };
 
-/** The relations a select `Q` can read: tables, views, CTEs, subqueries. */
+/**
+ * The relations a select `Q` can read, with the row type of each.
+ *
+ * Kysely tracks them in the builder's first type parameter, `DB`: an object
+ * type from relation name to row type. It starts as the registry tables
+ * (`ClickHouseDatabase`), and every `with("t", …)` or subquery `.as("s")`
+ * adds its alias with the row its body selects.
+ *
+ * How: `Q extends SelectQueryBuilder<infer DB, any, any>` matches `Q`
+ * against the builder type, and `infer DB` captures what stands in the
+ * first slot. A `Q` that is no select builder gives `{}`, no relations.
+ *
+ *   db.with("t", (qb) => qb.selectFrom("events as e").select(helper))
+ *     .selectFrom("t")…
+ *   → ClickHouseDatabase & { t: never }
+ *     (`never`: the helper was passed directly, so the CTE row is `never`)
+ */
 type QueryDb<Q> = Q extends SelectQueryBuilder<infer DB, any, any> ? DB : {};
 
-/** Names of relations in `DB` typed `never`. */
+/**
+ * The names of the relations in `DB` whose row type is `never`, as a union;
+ * `never` when there is none.
+ *
+ * Two steps, on `DB = { traces: { id: string }; t: never }`:
+ * 1. Map every key of `DB` to its own name if its row is `never`, else to
+ *    `never`: `{ traces: never; t: "t" }`.
+ *    - `[DB[K]] extends [never]` is the usual "is it `never`" test; the
+ *      brackets stop TypeScript from distributing the test over `never`,
+ *      which would give `never` for exactly the relation sought, should this
+ *      test move into a generic helper.
+ *    - `-?` removes a `?` from each key. Without it an optional key stays
+ *      optional (`s?: never`), and step 2 reads it as `undefined`, which is
+ *      not `never`, so `WireRow` would flag a query that is fine.
+ * 2. `[keyof DB]` reads all the values at once and unions them. `never`
+ *    vanishes from a union, so only the names of `never` relations are left:
+ *    `"t"`.
+ */
 type NeverRelations<DB> = {
   [K in keyof DB]-?: [DB[K]] extends [never] ? K : never;
 }[keyof DB];
@@ -101,14 +135,28 @@ type NeverRelations<DB> = {
  * One result row of the AST select `Q` on the wire; `queryClickhouseAst`
  * types its rows with it. A select added under `$if` is an optional key.
  * A `never` row has every key (`keyof never` is `string | number | symbol`),
- * so the `string` check catches it too. That check reads the row, so it
- * stays outermost: for a row generic in a caller's type parameter it keeps
- * `WireRow` deferred, and declaration emit names it instead of inlining an
- * arm that `web` then fails to evaluate (TS2589).
+ * so the `string` check catches it too.
+ *
+ * Both error arms return the same row, but the order matters for a caller
+ * whose row depends on its own type parameter (`getSessionMetricsFromEvents`
+ * over `F`). The `string` check reads the row, which TypeScript cannot
+ * resolve until `F` is known, so it leaves the whole `WireRow<…>` unresolved
+ * and the emitted declaration names it. With the relation check first,
+ * TypeScript resolves that one early (the relations don't depend on `F`) and
+ * the declaration inlines the leftover `string extends keyof …` arm, which
+ * `web` then fails to evaluate (TS2589, "excessively deep").
  */
 export type WireRow<Q extends Compilable<unknown>> =
+  // Does the row have a `string` key? Yes for a `never` row (a helper passed
+  // directly to this select), the index signature `$if` makes of one, and a
+  // non-literal alias. Checked first, see above.
   string extends keyof InferResult<Q>[number]
     ? SelectHelperNeedsCallback_UseSelectEbToHelperEb
-    : [NeverRelations<QueryDb<Q>>] extends [never]
-      ? WireValue<InferResult<Q>[number]>
-      : SelectHelperNeedsCallback_UseSelectEbToHelperEb;
+    : // Only literal keys. Does any relation the query reads have a `never`
+      // row (a helper passed directly to a CTE or subquery body)?
+      [NeverRelations<QueryDb<Q>>] extends [never]
+      ? // None: the row is what ClickHouse sends, with `Date`s as strings.
+        WireValue<InferResult<Q>[number]>
+      : // Some: the row was built over a `never` relation, so its types are
+        // wrong even where they look fine (`{ name: "" }`).
+        SelectHelperNeedsCallback_UseSelectEbToHelperEb;
