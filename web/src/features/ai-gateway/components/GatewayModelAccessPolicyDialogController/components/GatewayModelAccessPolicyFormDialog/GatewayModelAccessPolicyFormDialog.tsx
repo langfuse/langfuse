@@ -8,8 +8,8 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
+import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
@@ -117,13 +117,6 @@ export function GatewayModelAccessPolicyFormDialog({
   const onlyPricedModels = form.watch("onlyPricedModels");
   const allowFastMode = form.watch("allowFastMode");
   const maxReasoningLevel = form.watch("maxReasoningLevel");
-
-  const handleOnlyPricedModelsChange = (checked: boolean) => {
-    form.setValue("onlyPricedModels", checked, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-  };
 
   const handleAllowFastModeChange = (checked: boolean) => {
     form.setValue("allowFastMode", checked, {
@@ -256,13 +249,34 @@ export function GatewayModelAccessPolicyFormDialog({
             ) : null}
           </div>
 
-          <PolicyToggleRow
+          <FormField
+            control={form.control}
+            name="onlyPricedModels"
             label="Only allow models with a price"
-            description="Require configured pricing to call a model."
-            tooltip="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
-            checked={onlyPricedModels}
-            onCheckedChange={handleOnlyPricedModelsChange}
-          />
+          >
+            {({
+              id,
+              inputDescribedById,
+              error,
+              name,
+              value,
+              onChange,
+              onBlur,
+              ref,
+            }) => (
+              <SwitchInput
+                id={id}
+                description="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
+                name={name}
+                checked={value}
+                onBlur={onBlur}
+                onCheckedChange={onChange}
+                ref={ref}
+                aria-describedby={inputDescribedById}
+                aria-invalid={Boolean(error)}
+              />
+            )}
+          </FormField>
 
           <RequestOptionsSection
             allowFastMode={allowFastMode}
@@ -297,16 +311,14 @@ export function GatewayModelAccessPolicyFormDialog({
   );
 }
 
-function PolicyToggleRow({
+function RequestOptionToggle({
   label,
   description,
-  tooltip,
   checked,
   onCheckedChange,
 }: {
   label: string;
   description: string;
-  tooltip?: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
 }) {
@@ -322,17 +334,12 @@ function PolicyToggleRow({
         aria-describedby={descriptionId}
       />
       <div className="flex min-w-0 flex-col gap-0.5">
-        <div className="flex items-center gap-1.5">
-          <label
-            htmlFor={id}
-            className="text-foreground cursor-pointer text-sm leading-5"
-          >
-            {label}
-          </label>
-          {tooltip ? (
-            <InfoHint label={`About ${label}`} content={tooltip} />
-          ) : null}
-        </div>
+        <label
+          htmlFor={id}
+          className="text-foreground cursor-pointer text-sm leading-5"
+        >
+          {label}
+        </label>
         <p
           id={descriptionId}
           className="text-muted-foreground text-xs leading-4"
@@ -363,14 +370,14 @@ function RequestOptionsSection({
     <div className="flex flex-col gap-3">
       <h3 className="text-foreground text-sm font-bold">Request options</h3>
 
-      <PolicyToggleRow
+      <RequestOptionToggle
         label="Allow fast mode"
         description="Lets eligible callers request provider fast modes."
         checked={allowFastMode}
         onCheckedChange={onAllowFastModeChange}
       />
 
-      <PolicyToggleRow
+      <RequestOptionToggle
         label="Limit maximum reasoning level"
         description="Off means no cap. A cap of “none” disables reasoning."
         checked={hasReasoningCap}

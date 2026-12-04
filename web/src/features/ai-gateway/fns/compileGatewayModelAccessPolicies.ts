@@ -145,15 +145,9 @@ export function compileGatewayModelAccessPolicies(
     );
     if (matching.length === 0) return UNRESTRICTED_REQUEST_OPTIONS;
 
-    // An unset cap (`null`) never bypasses an explicit cap on another matching policy.
-    const maxReasoningLevel = matching.reduce<GatewayReasoningLevel | null>(
-      (max, policy) => higherReasoningLevel(max, policy.maxReasoningLevel),
-      null,
-    );
-
     return {
       allowFastMode: matching.some((policy) => policy.allowFastMode),
-      maxReasoningLevel,
+      maxReasoningLevel: maxReasoningLevelOf(matching),
     };
   };
 
@@ -229,13 +223,20 @@ function compilePolicies(
   return compiled;
 }
 
-function higherReasoningLevel(
-  a: GatewayReasoningLevel | null,
-  b: GatewayReasoningLevel | null,
+function maxReasoningLevelOf(
+  policies: readonly { maxReasoningLevel: GatewayReasoningLevel | null }[],
 ): GatewayReasoningLevel | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return REASONING_LEVEL_RANK[b] > REASONING_LEVEL_RANK[a] ? b : a;
+  let highest: GatewayReasoningLevel = "none";
+  for (const policy of policies) {
+    if (policy.maxReasoningLevel === null) return null;
+    if (
+      REASONING_LEVEL_RANK[policy.maxReasoningLevel] >
+      REASONING_LEVEL_RANK[highest]
+    ) {
+      highest = policy.maxReasoningLevel;
+    }
+  }
+  return highest;
 }
 
 function policyMatchesSlug(policy: CompiledPolicy, lowerSlug: string) {

@@ -1301,7 +1301,7 @@ describe("GatewayResolveService", () => {
               allowedModels: ["*"],
               onlyPricedModels: false,
               allowFastMode: false,
-              maxReasoningLevel: "MEDIUM",
+              maxReasoningLevel: "LOW",
               assignments: [{ scope: "GROUP" }],
             },
             {
@@ -1309,7 +1309,7 @@ describe("GatewayResolveService", () => {
               allowedModels: ["openai-prod:*"],
               onlyPricedModels: false,
               allowFastMode: true,
-              maxReasoningLevel: null,
+              maxReasoningLevel: "MEDIUM",
               assignments: [{ scope: "GROUP" }],
             },
           ]),
