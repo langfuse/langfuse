@@ -217,7 +217,7 @@
     "@vitejs/plugin-react": "^4.7.0",
     "@vitest/browser-playwright": "4.1.12",
     "dependency-cruiser": "^18.1.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.0",
     "dotenv": "^16.6.1",
     "dotenv-cli": "^7.4.2",
     "dotenv-expand": "^10.0.0",
