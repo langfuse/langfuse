@@ -1,12 +1,15 @@
 import { useRef, useState } from "react";
 import { InlineNameField } from "@/src/features/dashboard-blocks/multi-query/InlineNameField";
 
-/** The dashboard name in the page header, renamed in place. Enter or leaving the field saves the trimmed name, Escape restores it, and a click selects it. Remount it when the saved name changes. */
-export function DashboardNameField({
+/** A header title renamed in place. Enter or leaving the field saves the trimmed name, Escape restores it, and a click selects it. Remount it when the saved name changes. */
+export function TitleRenameField({
   name,
+  label,
   onRename,
 }: {
   name: string;
+  /** Accessible name of the field. */
+  label: string;
   onRename: (name: string) => void;
 }) {
   const [draft, setDraft] = useState(name);
@@ -15,7 +18,7 @@ export function DashboardNameField({
   return (
     <InlineNameField
       size="lg"
-      label="Dashboard name"
+      label={label}
       placeholder={name}
       placeholderIsName
       value={draft}

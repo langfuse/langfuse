@@ -69,7 +69,6 @@ import {
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
 import { EditDialogDashboardContent } from "@/src/features/dashboard/components/EditDialogDashboardContent";
-import { DashboardNameField } from "@/src/features/dashboard/components/DashboardNameField";
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
@@ -1632,14 +1631,13 @@ function DashboardDetailView({
                         (dashboard.data?.owner === "LANGFUSE"
                           ? " (Langfuse Maintained)"
                           : ""),
-                      titleContent:
-                        hasCUDAccess && dashboard.data ? (
-                          <DashboardNameField
-                            key={dashboard.data.name}
-                            name={dashboard.data.name}
-                            onRename={renameDashboard}
-                          />
-                        ) : undefined,
+                      rename:
+                        hasCUDAccess && dashboard.data
+                          ? {
+                              label: "Dashboard name",
+                              onRename: renameDashboard,
+                            }
+                          : undefined,
                       breadcrumb: [
                         {
                           name: "Dashboards",
