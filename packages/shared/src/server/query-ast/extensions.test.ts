@@ -134,10 +134,11 @@ describe("schema-typed selection (condition 7)", () => {
   it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
     const qb = getClickhouseKysely()
       .selectFrom("topics as t")
+      .$call(withoutDedup(["topics"], "test fixture"))
       .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+      'Aggregate sum() is not compatible with column "metadata" (map on traces, map on scores, string on topics, string on topic_facet_summaries)',
     );
   });
 
