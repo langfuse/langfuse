@@ -318,7 +318,7 @@ function hasLeadingVersionDesc(
   );
 }
 
-function isDescending(item: OrderByItemNode): boolean {
+export function isDescending(item: OrderByItemNode): boolean {
   const direction = item.direction;
   if (!direction || !RawNode.is(direction)) return false;
   return direction.sqlFragments.join("").trim().toLowerCase() === "desc";

@@ -141,22 +141,28 @@ const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
  *    (`billable_events`, a plain MergeTree). No FINAL, no LIMIT BY.
  *  - `perRead` — a ReplacingMergeTree whose reads collapse versions
  *    differently per query. Every select reading it states its choice:
- *    `useFinal`, a `LIMIT 1 BY` over one of its `keys`, or
- *    `withoutDedup(tables, reason)`; `dedupChoice.ts` rejects a select that
- *    states none. `keys` lists the row identities a LIMIT BY may collapse
- *    on, as plain columns; tenancy pins `project_id`, so no key names it.
- *    The lowering pass leaves it unchanged.
+ *    `useFinal`, a `LIMIT 1 BY` over one of its `keys` under `ORDER BY
+ *    <version> DESC`, or `withoutDedup(tables, reason)`; `dedupChoice.ts`
+ *    rejects a select that states none. `keys` lists the row identities a
+ *    LIMIT BY may collapse on, as plain columns; tenancy pins `project_id`,
+ *    so no key names it. `version` is the engine's version column, the
+ *    first `ReplacingMergeTree(<version>, …)` argument. The lowering pass
+ *    leaves it unchanged.
  *  - `limitBy` — the lowering pass attaches the legacy idiom
  *    `ORDER BY <version> DESC LIMIT 1 BY <key>`.
  *  - `final` — the `FROM <table> FINAL` idiom. Declaring it without an
  *    emitter is a compile error (fail-closed).
  *
- * `Col` limits `keys` to the table's column names; `defineTable` passes
- * them, so a key naming an undeclared column fails tsc.
+ * `Col` limits `keys` and `version` to the table's column names;
+ * `defineTable` passes them, so naming an undeclared column fails tsc.
  */
 export type DedupSpec<Col extends string = string> =
   | { strategy: "none" }
-  | { strategy: "perRead"; keys: readonly (readonly Col[])[] }
+  | {
+      strategy: "perRead";
+      keys: readonly (readonly Col[])[];
+      version: Col;
+    }
   | { strategy: "limitBy"; key: readonly string[]; version: string }
   | { strategy: "final" };
 
@@ -325,8 +331,9 @@ const TABLE_REGISTRY = {
       event_ts: "DateTime64(3)",
       is_deleted: "UInt8",
     },
-    // `0001_traces`: ORDER BY (project_id, toDate(timestamp), id).
-    dedup: { strategy: "perRead", keys: [["id"]] },
+    // `0001_traces`: ReplacingMergeTree(event_ts, is_deleted),
+    // ORDER BY (project_id, toDate(timestamp), id).
+    dedup: { strategy: "perRead", keys: [["id"]], version: "event_ts" },
   }),
   observations: defineTable({
     columns: {
@@ -337,9 +344,11 @@ const TABLE_REGISTRY = {
       trace_id: "String",
       cost_details: "Map(String, Decimal(18,12))",
       usage_details: "Map(String, UInt64)",
+      event_ts: "DateTime64(3)",
     },
-    // `0002_observations`: ORDER BY (project_id, type, toDate(start_time), id).
-    dedup: { strategy: "perRead", keys: [["id"]] },
+    // `0002_observations`: ReplacingMergeTree(event_ts, is_deleted),
+    // ORDER BY (project_id, type, toDate(start_time), id).
+    dedup: { strategy: "perRead", keys: [["id"]], version: "event_ts" },
   }),
   events_core: defineTable({
     columns: EVENTS_COLUMNS,
@@ -396,8 +405,9 @@ const TABLE_REGISTRY = {
       evaluator_id: "String",
       evaluation_rule_id: "String",
     },
-    // `0003_scores`: ORDER BY (project_id, toDate(timestamp), name, id).
-    dedup: { strategy: "perRead", keys: [["id"]] },
+    // `0003_scores`: ReplacingMergeTree(event_ts, is_deleted),
+    // ORDER BY (project_id, toDate(timestamp), name, id).
+    dedup: { strategy: "perRead", keys: [["id"]], version: "event_ts" },
   }),
   // Per read: definition reads take `LIMIT 1 BY project_id, id`; the naming
   // cost sum reads every row.
@@ -415,8 +425,9 @@ const TABLE_REGISTRY = {
       cost_details: "Map(String, Decimal(18,12))",
       metadata: "String",
     },
-    // `0059_finalize_topic_tables`: ORDER BY (project_id, toDate(created_at), id).
-    dedup: { strategy: "perRead", keys: [["id"]] },
+    // `0059_finalize_topic_tables`: ReplacingMergeTree(created_at),
+    // ORDER BY (project_id, toDate(created_at), id).
+    dedup: { strategy: "perRead", keys: [["id"]], version: "created_at" },
   }),
   // Per read: the latest-summary key spans facet versions and is computed
   // from trace_id or session_id (`if(trace_id = '', session_id, '')`, no
@@ -458,6 +469,8 @@ const TABLE_REGISTRY = {
         // A trace's latest summary across facet versions.
         ["facet_id", "trace_id"],
       ],
+      // `0059_finalize_topic_tables`: ReplacingMergeTree(created_at).
+      version: "created_at",
     },
   }),
   // Per read: each read keys the latest row differently (per source, per
@@ -486,6 +499,8 @@ const TABLE_REGISTRY = {
         ["facet_id", "clustering_run_id", "trace_id"],
         ["facet_id", "rule_id", "trace_id"],
       ],
+      // `0059_finalize_topic_tables`: ReplacingMergeTree(created_at).
+      version: "created_at",
     },
   }),
   // Append-only billing ledger, one row per ingestion of a billable unit

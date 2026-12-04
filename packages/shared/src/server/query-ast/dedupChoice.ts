@@ -18,8 +18,9 @@ import {
   type ClickHouseSelectQueryNode,
   type LimitByNode,
 } from "./nodes";
+import { isDescending } from "./dedup";
 import { selectRelations, type Relation } from "./relations";
-import { DEDUP_SPECS } from "./schema";
+import { DEDUP_SPECS, type DedupSpec } from "./schema";
 
 /**
  * Makes every read of a `perRead` table (`schema.ts`: traces, observations,
@@ -29,8 +30,9 @@ import { DEDUP_SPECS } from "./schema";
  * states its choice by one of:
  * - FINAL (`useFinal`);
  * - a `LIMIT 1 BY` that collapses that table: the select reads only it (no
- *   JOIN), has no GROUP BY or DISTINCT, and the LIMIT BY columns include
- *   every column of one of its `keys` (`schema.ts`);
+ *   JOIN), has no GROUP BY or DISTINCT, its ORDER BY leads with the table's
+ *   `version` descending, and the LIMIT BY columns include every column of
+ *   one of its `keys` (`schema.ts`). The pass adds no ORDER BY;
  * - an entry in its select's `withoutDedup(tables, reason)`.
  *
  * Every select of the tree is checked on its own: CTE and view bodies, FROM,
@@ -79,27 +81,31 @@ function assertDedupStated(node: ClickHouseSelectQueryNode): void {
     if (table === undefined || spec?.strategy !== "perRead") continue;
     if (FinalTableNode.is(relation.node) || overridden.has(table)) continue;
     const limitByGap = node.limitBy
-      ? limitByCollapseGap(node, node.limitBy, relations, spec.keys)
+      ? limitByCollapseGap(node, node.limitBy, relations, spec)
       : undefined;
-    // `select … from scores limit 1 by id`: the LIMIT BY collapses scores.
+    // `select … from scores order by event_ts desc limit 1 by id`: the
+    // LIMIT BY collapses scores.
     if (node.limitBy && limitByGap === undefined) continue;
     throw new QueryCompileError(
-      unstatedMessage(table, relation.alias, spec.keys, limitByGap),
+      unstatedMessage(table, relation.alias, spec, limitByGap),
     );
   }
 }
+
+type PerReadSpec = Extract<DedupSpec, { strategy: "perRead" }>;
 
 /**
  * Why the select's LIMIT BY does not collapse its one table's versions, or
  * `undefined` when it does: `LIMIT 1 BY` on a select reading only that
  * table, with no GROUP BY or DISTINCT (a LIMIT BY there runs on output
- * rows), whose columns include every column of one declared key.
+ * rows), whose columns include every column of one declared key, under an
+ * ORDER BY that leads with the table's version column descending.
  */
 function limitByCollapseGap(
   node: ClickHouseSelectQueryNode,
   limitBy: LimitByNode,
   relations: Relation[],
-  keys: readonly (readonly string[])[],
+  { keys, version }: PerReadSpec,
 ): string | undefined {
   const [relation] = relations;
   const table = tableName(relation);
@@ -118,10 +124,19 @@ function limitByCollapseGap(
       return name === undefined ? [] : [name];
     }),
   );
-  if (keys.some((key) => key.every((column) => columns.has(column)))) {
-    return undefined;
+  if (!keys.some((key) => key.every((column) => columns.has(column)))) {
+    return `its columns include no key of ${table}`;
   }
-  return `its columns include no key of ${table}`;
+  // Without the version leading the sort, LIMIT 1 BY keeps an arbitrary version.
+  const first = node.orderBy?.items[0];
+  if (
+    first === undefined ||
+    columnOf(first.orderBy, relation) !== version ||
+    !isDescending(first)
+  ) {
+    return `its ORDER BY does not lead with ${version} DESC, so it keeps an arbitrary version per key`;
+  }
+  return undefined;
 }
 
 /** `(id)`, or `(a, b) or (c)` for a table with two keys. */
@@ -194,13 +209,13 @@ function tableName(relation: Relation): string | undefined {
 function unstatedMessage(
   table: string,
   alias: string | undefined,
-  keys: readonly (readonly string[])[],
+  { keys, version }: PerReadSpec,
   limitByGap: string | undefined,
 ): string {
   const item = alias ? `${table} as ${alias}` : table;
   return [
     `This select reads ${item} without stating its dedup. ${table} is a ReplacingMergeTree whose reads choose their dedup (perRead in schema.ts), so the read may return each row's old versions too.`,
     ...(limitByGap ? [`Its LIMIT BY does not count: ${limitByGap}.`] : []),
-    `State one on this select: .$call(useFinal(["${table}"])), a LIMIT 1 BY over ${keyList(keys)} on a select that reads only ${table} with no GROUP BY or DISTINCT, or .$call(withoutDedup(["${table}"], "<why old versions are fine here>")).`,
+    `State one on this select: .$call(useFinal(["${table}"])), ORDER BY ${version} DESC with a LIMIT 1 BY over ${keyList(keys)} on a select that reads only ${table} with no GROUP BY or DISTINCT, or .$call(withoutDedup(["${table}"], "<why old versions are fine here>")).`,
   ].join(" ");
 }

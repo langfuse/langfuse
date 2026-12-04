@@ -130,7 +130,7 @@ Decided: 2026-12-04
 
 **Context:** A scores read that forgot `useFinal` compiled and returned every row version. Tables without a registry dedup spec were left unchanged, so nothing told a forgotten FINAL from a deliberate read of all versions, and the registry did not say which tables keep versions at all.
 
-**Decision:** `dedup` is required in `defineTable`. A ReplacingMergeTree table whose reads collapse versions differently per query is `perRead`; every select reading it states FINAL, a LIMIT BY over that table alone, or `withoutDedup(tables, reason)` with a non-empty reason. The check adds no SQL: the choice is the caller's, and an override names its reason where it is made. The lowering pass leaves `perRead` tables as written.
+**Decision:** `dedup` is required in `defineTable`. A ReplacingMergeTree table whose reads collapse versions differently per query is `perRead`; every select reading it states FINAL, `ORDER BY <version> DESC LIMIT 1 BY <key>` over that table alone (the caller writes both; the check adds neither), or `withoutDedup(tables, reason)` with a non-empty reason. The check adds no SQL: the choice is the caller's, and an override names its reason where it is made. The lowering pass leaves `perRead` tables as written.
 
 **Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`. Moving dedup into the registry later (`limitBy`, `final`) stays possible per table.
 

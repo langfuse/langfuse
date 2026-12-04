@@ -34,6 +34,7 @@ describe("dedup choice: stated reads compile", () => {
       "a LIMIT BY on a select reading only that table",
       db()
         .selectFrom("scores as s")
+        .orderBy("s.event_ts", "desc")
         .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.id")] }))
         .select("s.id"),
     ],
@@ -41,6 +42,8 @@ describe("dedup choice: stated reads compile", () => {
       "a LIMIT 1 BY over the second key of a table, and another column",
       db()
         .selectFrom("topic_assignments")
+        .orderBy("created_at", "desc")
+        .orderBy("trace_id")
         .$call(
           limitBy({
             count: 1,
@@ -226,6 +229,33 @@ describe("dedup choice: an unstated read throws", () => {
         )
         .select("t.id"),
       /its columns include no key of scores/,
+    ],
+    [
+      "a LIMIT 1 BY over a key with no ORDER BY",
+      db()
+        .selectFrom("scores as s")
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.id")] }))
+        .select("s.id"),
+      /ORDER BY does not lead with event_ts DESC/,
+    ],
+    [
+      "a LIMIT 1 BY over a key under ORDER BY the version ascending",
+      db()
+        .selectFrom("scores as s")
+        .orderBy("s.event_ts", "asc")
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.id")] }))
+        .select("s.id"),
+      /ORDER BY does not lead with event_ts DESC/,
+    ],
+    [
+      "a LIMIT 1 BY over a key under ORDER BY another column first",
+      db()
+        .selectFrom("topics")
+        .orderBy("name", "desc")
+        .orderBy("created_at", "desc")
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("id")] }))
+        .select("id"),
+      /ORDER BY does not lead with created_at DESC/,
     ],
   ] as const)("%s", (_name, query, why) => {
     expect(check(query)).toThrow(why);
