@@ -1,13 +1,16 @@
 import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { api, type RouterInputs } from "@/src/utils/api";
+import { type RouterInputs } from "@/src/utils/api";
 import { assertUnreachable } from "@/src/utils/types";
-import { NotebookBlocks, type LiveNotebookBlock } from "./NotebookBlocks";
+import { type LiveNotebookBlock } from "./NotebookBlocks";
 import { NotebookChart } from "../NotebookChart";
 import { EvidenceEmbed } from "./components/EvidenceEmbed/EvidenceEmbed";
 import { EvidenceTable } from "./components/EvidenceTable/EvidenceTable";
+import { useNotebookLiveTable } from "../hooks/useNotebookLiveTable";
+import { useNotebookChart } from "../hooks/useNotebookChart";
+import { useNotebookEmbed } from "../hooks/useNotebookEmbed";
 
-type Snapshot = Pick<
+export type Snapshot = Pick<
   RouterInputs["notebooks"]["embed"],
   "projectId" | "notebookId" | "documentId" | "revision" | "expectedRevision"
 > & {
@@ -21,10 +24,7 @@ function ConnectedLiveTable({
   snapshot: Snapshot;
   block: Extract<LiveNotebookBlock, { schema: "table@1" }>;
 }) {
-  const result = api.notebooks.liveTable.useQuery(
-    { ...snapshot, blockId: block.id },
-    { enabled: snapshot.readPath === "v4", meta: { silentAllErrors: true } },
-  );
+  const result = useNotebookLiveTable(snapshot, block.id);
   if (snapshot.readPath === "v3") return <p>Observations unavailable.</p>;
   if (result.isPending) return <p>Loading observations…</p>;
   if (result.isError || !("source" in block.props))
@@ -44,10 +44,7 @@ function ConnectedLiveChart({
   snapshot: Snapshot;
   block: Extract<LiveNotebookBlock, { schema: "chart@1" }>;
 }) {
-  const result = api.notebooks.chart.useQuery(
-    { ...snapshot, blockId: block.id },
-    { enabled: snapshot.readPath === "v4", meta: { silentAllErrors: true } },
-  );
+  const result = useNotebookChart(snapshot, block.id);
   if (snapshot.readPath === "v3") return <p>Chart unavailable.</p>;
   const state = ((): ComponentProps<typeof NotebookChart>["state"] => {
     if (result.isSuccess) return { type: "ready", rows: result.data };
@@ -66,10 +63,7 @@ function ConnectedEvidenceEmbed({
   block: Extract<LiveNotebookBlock, { schema: "embed@1" }>;
 }) {
   const { target } = block.props;
-  const result = api.notebooks.embed.useQuery(
-    { ...snapshot, blockId: block.id },
-    { meta: { silentAllErrors: true } },
-  );
+  const result = useNotebookEmbed(snapshot, block.id);
   if (result.isPending) return <p>Loading {target.kind}…</p>;
   if (result.isError || result.data.length === 0)
     return <p>{target.kind === "trace" ? "Trace" : "Session"} unavailable.</p>;
@@ -83,24 +77,17 @@ function ConnectedEvidenceEmbed({
 }
 
 export function ConnectedNotebookBlocks({
-  jsonl,
+  block,
   snapshot,
 }: {
-  jsonl: string;
+  block: LiveNotebookBlock;
   snapshot: Snapshot;
 }) {
-  return (
-    <NotebookBlocks
-      jsonl={jsonl}
-      renderLiveBlock={(block) => {
-        if (block.schema === "chart@1")
-          return <ConnectedLiveChart snapshot={snapshot} block={block} />;
-        if (block.schema === "table@1")
-          return <ConnectedLiveTable snapshot={snapshot} block={block} />;
-        if (block.schema === "embed@1")
-          return <ConnectedEvidenceEmbed snapshot={snapshot} block={block} />;
-        return assertUnreachable(block);
-      }}
-    />
-  );
+  if (block.schema === "chart@1")
+    return <ConnectedLiveChart snapshot={snapshot} block={block} />;
+  if (block.schema === "table@1")
+    return <ConnectedLiveTable snapshot={snapshot} block={block} />;
+  if (block.schema === "embed@1")
+    return <ConnectedEvidenceEmbed snapshot={snapshot} block={block} />;
+  return assertUnreachable(block);
 }

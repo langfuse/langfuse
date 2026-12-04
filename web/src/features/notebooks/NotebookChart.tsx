@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
   type Visualization,
   VisualizationFrame,
@@ -11,17 +10,14 @@ import { useNotebookMetricVisualization } from "./useNotebookMetricVisualization
 type ChartState =
   | { type: "ready"; rows: Record<string, unknown>[] }
   | { type: "loading" }
-  | { type: "blocked"; message: string }
   | { type: "error"; onRetry: () => void };
 
 export function NotebookChart({
   block,
   state,
-  filters,
 }: {
   block: Extract<NotebookBlock, { schema: "chart@1" }>;
   state: ChartState;
-  filters?: readonly string[];
 }) {
   const { title, query, display } = block.props;
   const isBigNumber = display.kind === "big-number";
@@ -73,48 +69,39 @@ export function NotebookChart({
     }
     return (
       <div className={isBigNumber ? "h-16" : "h-64"}>
-        {state.type !== "blocked" && (
-          <VisualizationFrame
-            content={((): Visualization => {
-              if (state.type === "error") {
-                return {
-                  type: "error",
-                  message: "Could not load chart.",
-                  onRetry: state.onRetry,
-                };
-              }
-              if (state.type === "loading") {
-                return { type: "loading", progress: { type: "spinner" } };
-              }
-              if (state.type === "ready") return { type: "empty" };
-              return assertUnreachable(state);
-            })()}
-          />
-        )}
+        <VisualizationFrame
+          content={chartVisualization(state, { type: "empty" })}
+        />
       </div>
     );
   })();
 
   return (
-    <figure className="bg-background flex min-w-0 flex-1 flex-col gap-3 rounded-lg border">
+    <figure className="ph-no-capture bg-background flex min-w-0 flex-1 flex-col gap-3 rounded-lg border">
       <figcaption>
-        {filters !== undefined && (
-          <div className="bg-muted/40 flex h-10 items-center gap-2 overflow-x-auto rounded-t-lg border-b px-4 whitespace-nowrap">
-            <span className="text-muted-foreground shrink-0 text-xs font-medium">
-              {state.type === "blocked" ? state.message : "Chart filters"}
-            </span>
-            {filters.map((filter, index) => (
-              <Badge key={index} text={filter} size="sm" />
-            ))}
-          </div>
-        )}
-        <div className="px-4 pt-4 text-sm font-medium wrap-break-word">
+        <div className="px-4 pt-4 text-sm wrap-break-word">
           {title || "Chart"}
         </div>
       </figcaption>
       <div className="min-w-0 px-4 pb-4">{content}</div>
     </figure>
   );
+}
+
+function chartVisualization(
+  state: ChartState,
+  ready: Visualization,
+): Visualization {
+  if (state.type === "loading")
+    return { type: "loading", progress: { type: "spinner" } };
+  if (state.type === "error")
+    return {
+      type: "error",
+      message: "Could not load chart.",
+      onRetry: state.onRetry,
+    };
+  if (state.type === "ready") return ready;
+  return assertUnreachable(state);
 }
 
 function NotebookMetricChart({
@@ -133,21 +120,7 @@ function NotebookMetricChart({
         <p className="text-muted-foreground text-xs">{metric.label}</p>
       )}
       <div className="h-64">
-        {state.type !== "blocked" && (
-          <VisualizationFrame
-            content={
-              state.type === "loading"
-                ? { type: "loading", progress: { type: "spinner" } }
-                : state.type === "error"
-                  ? {
-                      type: "error",
-                      message: "Could not load chart.",
-                      onRetry: state.onRetry,
-                    }
-                  : content
-            }
-          />
-        )}
+        <VisualizationFrame content={chartVisualization(state, content)} />
       </div>
     </div>
   );

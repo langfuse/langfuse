@@ -1,7 +1,18 @@
-import Link from "next/link";
-import { type ReactNode } from "react";
+import { History } from "@langfuse/icons";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
+import { type ComponentProps } from "react";
+import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
+import { readingColumnClassName } from "@/src/components/layouts/reading-column";
 import { type RouterOutputs } from "@/src/utils/api";
+import { cn } from "@/src/utils/tailwind";
+import { NotebookBlocks } from "../NotebookBlocks/NotebookBlocks";
+import { NotebookInbox } from "./components/NotebookInbox/NotebookInbox";
+import { NotebookProperties } from "./components/NotebookProperties/NotebookProperties";
+import { getNotebookProperties } from "./fns/getNotebookProperties";
+import { NotebookPublishControls } from "./components/NotebookPublishControls/NotebookPublishControls";
+import { NotebookRevisionHistory } from "./components/NotebookRevisionHistory/NotebookRevisionHistory";
 
 type Notebook = RouterOutputs["notebooks"]["view"];
 type Revision = RouterOutputs["notebooks"]["history"][number];
@@ -15,123 +26,114 @@ type ReaderState =
         Notebook,
         "title" | "number" | "publishedAt" | "layout" | "documents"
       >;
-      history?: Pick<Revision, "number" | "publishedAt">[];
+      history: Revision[];
       refreshFailed?: boolean;
-      document?: { id: string; title: string; content: ReactNode };
-      publishControls?: ReactNode;
+      document?: { id: string; title: string; jsonl: string };
+      publishControls?: ComponentProps<typeof NotebookPublishControls>;
     };
 
 export function NotebookReader({
-  notebooksPath,
   notebookPath,
   revision,
   state,
+  renderLiveBlock,
+  notebooksPath,
 }: {
-  notebooksPath: string;
   notebookPath: string;
   revision?: number;
   state: ReaderState;
+  renderLiveBlock: ComponentProps<typeof NotebookBlocks>["renderLiveBlock"];
+  notebooksPath?: string;
 }) {
-  return (
-    <Page
-      withPadding
-      scrollable
-      headerProps={{
-        title: state.type === "ready" ? state.notebook.title : "Notebook",
-        breadcrumb: [{ name: "Notebooks", href: notebooksPath }],
-      }}
-    >
-      {state.type === "loading" && <p>Loading notebook…</p>}
+  const headerActions = state.type === "ready" && state.history.length > 0 && (
+    <Sheet>
+      <SheetTrigger asChild>
+        <IconButton icon={History} label="Revision history" />
+      </SheetTrigger>
+      <NotebookRevisionHistory
+        notebookPath={notebookPath}
+        revision={state.notebook.number}
+        history={state.history}
+        documentId={state.document?.id}
+      />
+    </Sheet>
+  );
+
+  const title = state.type === "ready" ? state.notebook.title : "Notebook";
+  const readingLayout =
+    state.type === "ready" && state.notebook.layout.kind === "default";
+  const propertyDisplay =
+    state.type === "ready" && state.notebook.layout.kind === "inbox"
+      ? state.notebook.layout.propertyDisplay
+      : undefined;
+  const documentProperties =
+    state.type === "ready" && state.notebook.layout.kind === "inbox"
+      ? state.notebook.documents.find(
+          ({ documentId }) => documentId === state.document?.id,
+        )?.properties
+      : undefined;
+  const properties = getNotebookProperties(documentProperties, propertyDisplay);
+  const content = (
+    <>
+      {state.type === "ready" && state.publishControls && (
+        <div className="flex justify-end border-b px-4 py-2">
+          <NotebookPublishControls {...state.publishControls} />
+        </div>
+      )}
+
+      {state.type === "loading" && (
+        <div
+          className="flex justify-center py-12"
+          role="status"
+          aria-label="Loading notebook"
+        >
+          <Spinner size="md" />
+        </div>
+      )}
       {(state.type === "unavailable" ||
         (state.type === "ready" && state.refreshFailed)) && (
         <p>Notebook or document unavailable.</p>
       )}
       {state.type === "ready" && (
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-          <div className="bg-muted/40 flex flex-wrap items-start gap-x-4 gap-y-3 rounded-lg border p-3 text-sm sm:p-4">
-            <span className="bg-background rounded-full border px-2.5 py-1 font-bold">
-              {state.notebook.publishedAt ? "Publication" : "Draft"}{" "}
-              {state.notebook.number}
-            </span>
-            {state.history && (
-              <details>
-                <summary className="text-muted-foreground hover:text-foreground cursor-pointer rounded px-1 py-1">
-                  Revision history
-                </summary>
-                <ul className="mt-2 space-y-0.5 border-l pl-2">
-                  {state.history.map(({ number, publishedAt }) => (
-                    <li key={number}>
-                      <Link
-                        className="hover:bg-muted block rounded px-2 py-1"
-                        href={
-                          publishedAt
-                            ? `${notebookPath}?revision=${number}`
-                            : notebookPath
-                        }
-                      >
-                        {publishedAt ? "Publication" : "Current draft"} {number}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {state.publishControls && (
-              <div className="min-w-0 basis-full lg:ml-auto lg:basis-auto">
-                {state.publishControls}
-              </div>
-            )}
-          </div>
-          <div className="flex flex-col items-start gap-6 md:flex-row">
+        <div className="flex min-h-0 w-full flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
             {state.notebook.layout.kind === "inbox" &&
               state.notebook.documents.length > 0 && (
-                <nav
-                  aria-label="Notebook documents"
-                  className="bg-muted/30 w-full shrink-0 space-y-1 rounded-lg border p-2 md:w-56"
-                >
-                  <h2 className="text-muted-foreground px-2 py-1 text-xs font-bold">
-                    Inbox
-                  </h2>
-                  {state.notebook.documents.map(
-                    ({ documentId, title, properties }) => (
-                      <Link
-                        key={documentId}
-                        href={`${notebookPath}/${encodeURIComponent(documentId)}${revision ? `?revision=${revision}` : ""}`}
-                        aria-current={
-                          documentId === state.document?.id ? "page" : undefined
-                        }
-                        className="hover:bg-muted aria-[current=page]:bg-background aria-[current=page]:border-l-primary block rounded-md border-l-2 border-transparent px-3 py-2 text-sm break-words"
-                      >
-                        <span className="font-bold">{title}</span>
-                        {properties &&
-                          typeof properties === "object" &&
-                          !Array.isArray(properties) && (
-                            <dl className="text-muted-foreground mt-1 text-xs">
-                              {Object.entries(properties).map(
-                                ([name, value]) => (
-                                  <div key={name}>
-                                    <dt className="inline">{name}: </dt>
-                                    <dd className="inline">
-                                      {typeof value === "string"
-                                        ? value
-                                        : JSON.stringify(value)}
-                                    </dd>
-                                  </div>
-                                ),
-                              )}
-                            </dl>
-                          )}
-                      </Link>
-                    ),
-                  )}
-                </nav>
+                <NotebookInbox
+                  layout={state.notebook.layout}
+                  documents={state.notebook.documents}
+                  documentId={state.document?.id}
+                  notebookPath={notebookPath}
+                  revision={revision}
+                />
               )}
             {state.document ? (
-              <article className="bg-card w-full min-w-0 flex-1 rounded-lg border p-4 break-words sm:p-6">
-                <h2 className="mb-5 border-b pb-4 text-xl font-bold">
-                  {state.document.title}
-                </h2>
-                <div className="max-w-4xl">{state.document.content}</div>
+              <article className="@container/notebook min-h-0 w-full min-w-0 flex-1 overflow-y-auto">
+                <div
+                  className={cn(
+                    state.notebook.layout.kind === "inbox"
+                      ? "mx-auto w-full max-w-5xl px-4 sm:px-6"
+                      : readingColumnClassName,
+                    "py-6 wrap-break-word",
+                  )}
+                >
+                  <header className="mb-6 space-y-3">
+                    <h2 className="text-xl font-bold wrap-break-word">
+                      {state.document.title}
+                    </h2>
+                    {properties.length > 0 && (
+                      <NotebookProperties
+                        entries={properties}
+                        placement="header"
+                      />
+                    )}
+                  </header>
+                  <NotebookBlocks
+                    key={`${state.notebook.number}:${state.document.id}`}
+                    jsonl={state.document.jsonl}
+                    renderLiveBlock={renderLiveBlock}
+                  />
+                </div>
               </article>
             ) : (
               <p className="text-muted-foreground w-full rounded-lg border border-dashed px-4 py-10 text-center text-sm">
@@ -141,6 +143,44 @@ export function NotebookReader({
           </div>
         </div>
       )}
-    </Page>
+    </>
+  );
+
+  return (
+    <div className="ph-no-capture contents">
+      {notebooksPath ? (
+        <Page
+          headerProps={{
+            title,
+            titleLayout: readingLayout ? "reading" : "full",
+            actionButtonsRight: headerActions,
+            mobileActionButtons: headerActions,
+            breadcrumb: [{ name: "Notebooks", href: notebooksPath }],
+          }}
+        >
+          {content}
+        </Page>
+      ) : (
+        <div className="flex h-dvh flex-col overflow-hidden">
+          <header className="bg-background sticky top-0 z-20 shrink-0 border-b">
+            <div
+              className={cn(
+                "flex min-h-11 items-center gap-2 px-4 py-1",
+                readingLayout && readingColumnClassName,
+              )}
+            >
+              <h1
+                className="min-w-0 truncate text-base font-bold"
+                title={title}
+              >
+                {title}
+              </h1>
+              <div className="ml-auto shrink-0">{headerActions}</div>
+            </div>
+          </header>
+          <main className="flex min-h-0 flex-1 flex-col">{content}</main>
+        </div>
+      )}
+    </div>
   );
 }

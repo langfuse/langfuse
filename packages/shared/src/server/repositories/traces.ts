@@ -261,6 +261,7 @@ export const getTracesBySessionId = async (
   projectId: string,
   sessionIds: string[],
   timestamp?: Date,
+  limit?: number,
 ) => {
   const query = `
     SELECT *
@@ -269,7 +270,8 @@ export const getTracesBySessionId = async (
     AND project_id = {projectId: String}
     ${timestamp ? `AND timestamp >= {timestamp: DateTime64(3)}` : ""}
     ORDER BY event_ts DESC
-    LIMIT 1 by id, project_id;
+    LIMIT 1 BY id, project_id
+    ${limit === undefined ? "" : "LIMIT {limit: UInt32}"}
   `;
   const records = await queryClickhouse<TraceRecordReadType>({
     query,
@@ -277,6 +279,7 @@ export const getTracesBySessionId = async (
       sessionIds,
       projectId,
       timestamp: timestamp ? convertDateToClickhouseDateTime(timestamp) : null,
+      ...(limit === undefined ? {} : { limit }),
     },
     tags: { projectId },
   });

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 
 export function NotebookPublishControls({
   notebookPath,
@@ -34,13 +34,15 @@ export function NotebookPublishControls({
         type="button"
         disabled={isPending}
         onClick={onValidate}
-      >
-        Validate draft
-      </Button>
+        text="Validate draft"
+      />
       {approval === "ready" && (
-        <Button type="button" disabled={isPending} onClick={onPublish}>
-          Approve and publish revision {revision}
-        </Button>
+        <Button
+          type="button"
+          disabled={isPending}
+          onClick={onPublish}
+          text={`Approve and publish revision ${revision}`}
+        />
       )}
       {approval === "stale" && (
         <Link href={notebookPath}>Open the latest draft to review it</Link>

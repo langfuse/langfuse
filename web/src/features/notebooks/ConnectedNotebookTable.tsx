@@ -14,16 +14,14 @@ export function ConnectedNotebookTable() {
   const projectId = useProjectIdFromURL() ?? "";
   const notebooks = api.notebooks.list.useQuery(
     { projectId },
-    {
-      enabled: Boolean(projectId),
-      meta: { silentAllErrors: true },
-    },
+    { enabled: Boolean(projectId), meta: { silentAllErrors: true } },
   );
   const columns = useMemo(
     () => [
       createLinkTableColumn<NotebookRow>({
         accessorKey: "title",
         header: "Title",
+        sensitive: true,
         getCell: (title, { row }) => ({
           type: "link",
           props: {

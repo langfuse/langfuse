@@ -158,14 +158,12 @@ export function canCallTool(
   context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
+  const principal = context.auth?.principal ?? context.inAppAgentPrincipal;
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||
     (canCallWithoutWriteApproval(tool.definition.name) &&
-      Boolean(
-        context.auth?.principal.kind === "apiKey" &&
-        context.auth.principal.isInAppAgentKey,
-      )) ||
+      Boolean(principal?.kind === "apiKey" && principal.isInAppAgentKey)) ||
     (inAppAgent.permissions === "tool-allowlist" &&
       inAppAgent.allowedToolNames.some((name) => name === tool.definition.name))
   );

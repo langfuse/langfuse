@@ -1,5 +1,7 @@
 import { Fragment, createElement, type ReactNode } from "react";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { assertUnreachable } from "@/src/utils/types";
+import { decodeNotebookBlockLine } from "../fns/decodeNotebookBlockLine";
 import { EvidenceTable } from "./components/EvidenceTable/EvidenceTable";
 import {
   storedNotebookBlockSchema,
@@ -69,7 +71,11 @@ function renderText(node: NotebookTextNode): ReactNode {
     case "hard_break":
       return <br />;
     case "image":
-      return node.attrs.alt ?? null;
+      return (
+        <span>
+          Image unsupported{node.attrs.alt ? `: ${node.attrs.alt}` : "."}
+        </span>
+      );
     case "blockquote":
       return <blockquote>{children}</blockquote>;
     case "bullet_list":
@@ -91,7 +97,7 @@ function BlockContent({
   switch (block.schema) {
     case "text@1":
       return (
-        <div className="prose dark:prose-invert max-w-none">
+        <div className="prose prose-sm dark:prose-invert max-w-none">
           {block.content.map((node, index) => (
             <Fragment key={index}>{renderText(node)}</Fragment>
           ))}
@@ -99,13 +105,12 @@ function BlockContent({
       );
     case "button@1":
       return (
-        <button
+        <Button
           type="button"
+          variant="outline"
           disabled
-          className="rounded border px-3 py-2 opacity-60"
-        >
-          {block.props.label}
-        </button>
+          text={block.props.label}
+        />
       );
     case "table@1":
       return "source" in block.props ? (
@@ -153,10 +158,13 @@ function renderBlock(
       <section
         id={id}
         ref={scrollToBlock}
-        className="flex scroll-mt-4 flex-col gap-4 lg:flex-row"
+        className="flex min-w-0 scroll-mt-20 flex-wrap items-stretch gap-4"
       >
         {row.map((child, index) => (
-          <div className="min-w-0 flex-1" key={index}>
+          <div
+            className="flex min-w-0 grow basis-[min(100%,20rem)] flex-col"
+            key={index}
+          >
             {renderBlock(child, renderLiveBlock, depth + 1)}
           </div>
         ))}
@@ -164,7 +172,11 @@ function renderBlock(
     );
   const parsed = storedNotebookBlockSchema.safeParse(value);
   return (
-    <section id={id} ref={scrollToBlock} className="scroll-mt-4">
+    <section
+      id={id}
+      ref={scrollToBlock}
+      className="flex min-w-0 flex-1 scroll-mt-20 flex-col"
+    >
       {parsed.success && parsed.data.schema !== "row@1" ? (
         <BlockContent block={parsed.data} renderLiveBlock={renderLiveBlock} />
       ) : (
@@ -182,17 +194,17 @@ export function NotebookBlocks({
   renderLiveBlock: RenderLiveBlock;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div className="ph-no-capture flex min-w-0 flex-1 flex-col gap-6">
       {jsonl.split("\n").map((line, index) => {
-        if (!line.trim()) return null;
-        let value: unknown;
-        try {
-          value = JSON.parse(line);
-        } catch {
+        const decoded = decodeNotebookBlockLine(line);
+        if (decoded.kind === "empty") return null;
+        if (decoded.kind === "invalid") {
           return <p key={index}>Unsupported block.</p>;
         }
         return (
-          <Fragment key={index}>{renderBlock(value, renderLiveBlock)}</Fragment>
+          <Fragment key={index}>
+            {renderBlock(decoded.value, renderLiveBlock)}
+          </Fragment>
         );
       })}
     </div>

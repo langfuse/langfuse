@@ -1,4 +1,5 @@
-import { type prisma } from "@langfuse/shared/src/db";
+import { InvalidRequestError, PayloadTooLargeError } from "@langfuse/shared";
+import { type NotebookRevision, type prisma } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { env } from "@/src/env.mjs";
@@ -8,6 +9,7 @@ import {
   createTRPCRouter,
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
+import { decodeNotebookBlockLine } from "../fns/decodeNotebookBlockLine";
 import {
   notebookDocumentId,
   notebookDocumentLabel,
@@ -15,6 +17,7 @@ import {
   notebookLayoutSchema,
   notebookVersion,
   storedNotebookBlockSchema,
+  type NotebookBlock,
 } from "../schema";
 import {
   publishNotebook,
@@ -54,6 +57,23 @@ const write = project.use(({ ctx, input, next }) => {
   return next();
 });
 
+const readEvidence = read.use(async ({ next }) => {
+  const result = await next();
+  if (result.ok) return result;
+  const cause = result.error.cause;
+  if (cause instanceof InvalidRequestError) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: cause.message, cause });
+  }
+  if (cause instanceof PayloadTooLargeError) {
+    throw new TRPCError({
+      code: "PAYLOAD_TOO_LARGE",
+      message: cause.message,
+      cause,
+    });
+  }
+  return result;
+});
+
 async function readNotebook(
   db: typeof prisma,
   input: z.infer<typeof viewInput>,
@@ -69,7 +89,14 @@ async function readNotebook(
             : { number: input.revision, publishedAt: { not: null } },
         orderBy: { number: "desc" },
         take: 1,
-        include: { documents: true },
+        select: {
+          number: true,
+          publishedAt: true,
+          layout: true,
+          documents: {
+            select: { documentId: true, title: true, properties: true },
+          },
+        },
       },
     },
   });
@@ -82,23 +109,32 @@ async function readNotebook(
     );
     return document ? [document] : [];
   });
-  const document = input.documentId
+  const selected = input.documentId
     ? visible.find(({ documentId }) => documentId === input.documentId)
     : visible[0];
-  if (!document && (input.documentId || layout.kind !== "inbox")) {
+  if (!selected && (input.documentId || layout.kind !== "inbox")) {
     throw new TRPCError({ code: "NOT_FOUND" });
   }
+  const document = selected
+    ? await db.notebookRevisionDocument.findUnique({
+        where: {
+          notebookId_revision_documentId: {
+            notebookId: input.notebookId,
+            revision: revision.number,
+            documentId: selected.documentId,
+          },
+          snapshot: { notebook: { projectId: input.projectId } },
+        },
+      })
+    : undefined;
+  if (selected && !document) throw new TRPCError({ code: "NOT_FOUND" });
   return {
     title: notebook.title,
     number: revision.number,
     publishedAt: revision.publishedAt,
     layout,
-    document,
-    documents: visible.map(({ documentId, title, properties }) => ({
-      documentId,
-      title,
-      properties,
-    })),
+    document: document ?? undefined,
+    documents: visible,
   };
 }
 
@@ -113,35 +149,27 @@ async function readBlock(
   if (notebook.number !== input.expectedRevision)
     throw new TRPCError({ code: "CONFLICT" });
   if (!notebook.document) throw new TRPCError({ code: "NOT_FOUND" });
-  const blocks: unknown[] = notebook.document.jsonl
-    .split("\n")
-    .flatMap((line) => {
-      try {
-        return [JSON.parse(line) as unknown];
-      } catch {
-        return [];
-      }
-    });
-  for (const candidate of blocks) {
-    if (typeof candidate !== "object" || candidate === null) continue;
-    if ("id" in candidate && candidate.id === input.blockId) {
-      const parsed = storedNotebookBlockSchema.safeParse(candidate);
-      if (parsed.success) return parsed.data;
-      break;
-    }
-    if (
-      "schema" in candidate &&
-      candidate.schema === "row@1" &&
-      "props" in candidate &&
-      typeof candidate.props === "object" &&
-      candidate.props !== null &&
-      "children" in candidate.props &&
-      Array.isArray(candidate.props.children)
-    ) {
-      blocks.push(...candidate.props.children);
-    }
+  for (const line of notebook.document.jsonl.split("\n")) {
+    const decoded = decodeNotebookBlockLine(line);
+    if (decoded.kind !== "decoded") continue;
+    const block = storedNotebookBlockSchema.safeParse(decoded.value).data;
+    if (!block) continue;
+    const match = findBlock(block, input.blockId);
+    if (match) return match;
   }
   throw new TRPCError({ code: "NOT_FOUND" });
+}
+
+function findBlock(
+  block: NotebookBlock,
+  id: string,
+): NotebookBlock | undefined {
+  if (block.id === id) return block;
+  if (block.schema !== "row@1") return undefined;
+  for (const child of block.props.children) {
+    const match = findBlock(child, id);
+    if (match) return match;
+  }
 }
 
 const blockInput = viewInput.extend({
@@ -163,17 +191,28 @@ export const notebookRouter = createTRPCRouter({
     .input(viewInput)
     .query(({ ctx, input }) => readNotebook(ctx.prisma, input)),
   history: read.input(ref).query(async ({ ctx, input }) => {
-    const revisions = await ctx.prisma.notebookRevision.findMany({
-      where: {
-        notebookId: input.notebookId,
-        notebook: { projectId: input.projectId },
-      },
-      orderBy: { number: "desc" },
-      select: { number: true, editedAt: true, publishedAt: true },
-    });
-    return revisions.filter(
-      ({ publishedAt }, index) => index === 0 || publishedAt !== null,
-    );
+    const revisions = await ctx.prisma.$queryRaw<
+      Pick<NotebookRevision, "number" | "editedAt" | "publishedAt" | "layout">[]
+    >`
+      SELECT r.number, r.edited_at AS "editedAt", r.published_at AS "publishedAt", r.layout
+      FROM notebook_revisions r
+      JOIN notebooks n ON n.id = r.notebook_id
+      WHERE n.id = ${input.notebookId} AND n.project_id = ${input.projectId}
+        AND (
+          r.published_at IS NOT NULL OR r.number = (
+            SELECT latest.number
+            FROM notebook_revisions latest
+            WHERE latest.notebook_id = n.id
+            ORDER BY latest.number DESC
+            LIMIT 1
+          )
+        )
+      ORDER BY r.number DESC
+      `;
+    return revisions.map(({ layout, ...revision }) => ({
+      ...revision,
+      documentIds: visibleDocuments(notebookLayoutSchema.parse(layout)),
+    }));
   }),
   draft: write.input(ref).query(({ input }) => readLatestDraft(input)),
   save: write
@@ -192,18 +231,13 @@ export const notebookRouter = createTRPCRouter({
         actor: { session: ctx.session },
       }),
     ),
-  validate: write.input(ref).mutation(({ input }) => validateNotebook(input)),
+  validate: read.input(ref).mutation(({ input }) => validateNotebook(input)),
   publish: write
-    .input(
-      ref.extend({
-        revision: notebookVersion,
-        fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-      }),
-    )
+    .input(ref.extend({ revision: notebookVersion }))
     .mutation(({ ctx, input }) =>
       publishNotebook({ ...input, actor: { session: ctx.session } }),
     ),
-  chart: read.input(blockInput).query(async ({ ctx, input }) => {
+  chart: readEvidence.input(blockInput).query(async ({ ctx, input }) => {
     throwIfNoProjectAccess({
       session: ctx.session,
       projectId: input.projectId,
@@ -222,7 +256,7 @@ export const notebookRouter = createTRPCRouter({
     return queryNotebookChart(input.projectId, block, org?.plan ?? null);
   }),
   liveTable: auditedQuery(
-    read.input(blockInput),
+    readEvidence.input(blockInput),
     { resourceType: "observation", action: "list" },
     async ({ ctx, input, audit }) => {
       throwIfNoProjectAccess({
@@ -252,7 +286,7 @@ export const notebookRouter = createTRPCRouter({
     },
   ),
   embed: auditedQuery(
-    read.input(blockInput),
+    readEvidence.input(blockInput),
     { resourceType: "trace", action: "read" },
     async ({ ctx, input, audit }) => {
       throwIfNoProjectAccess({

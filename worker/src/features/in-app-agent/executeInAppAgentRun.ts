@@ -363,7 +363,9 @@ export async function executeInAppAgentRun(params: {
     );
     const runOverride =
       allowedToolNames.length > 0
-        ? await createInAppAgentMcpRunOverride({ toolNames: allowedToolNames })
+        ? await createInAppAgentMcpRunOverride({
+            toolNames: allowedToolNames,
+          })
         : undefined;
 
     // ---- Sandbox (session created/resumed lazily per tool call). ----

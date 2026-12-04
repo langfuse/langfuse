@@ -4,9 +4,38 @@ import {
   createInAppAgentToolPolicy,
   getInAppAgentToolApprovalSource,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
+  getInAppAgentMcpAllowedToolNames,
+  withInAppAgentToolApproval,
 } from "./mcpPolicy";
 
 describe("createInAppAgentToolPolicy", () => {
+  it("allows readers to inspect notebooks and supports conversation grants for publication", () => {
+    const viewer = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "VIEWER" },
+    });
+    expect(viewer.available.has("get_notebook")).toBe(true);
+    expect(viewer.available.has("validate_notebook")).toBe(true);
+    expect(viewer.available.has("publish_notebook")).toBe(false);
+    const owner = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "OWNER" },
+    });
+    expect(owner.available.has("publish_notebook")).toBe(true);
+    expect(owner.autoApproved.has("publish_notebook")).toBe(false);
+    expect(getInAppAgentMcpAllowedToolNames(owner)).not.toContain(
+      "publish_notebook",
+    );
+    expect(
+      withInAppAgentToolApproval({ langfuse_publish_notebook: {} }, owner)
+        .langfuse_publish_notebook,
+    ).toEqual({ requireApproval: true });
+    const granted = createInAppAgentToolPolicy({
+      userAccess: { projectRole: "OWNER" },
+      alwaysAllowedTools: ["langfuse_publish_notebook"],
+    });
+    expect(getInAppAgentMcpAllowedToolNames(granted)).toContain(
+      "publish_notebook",
+    );
+  });
   it("lists experiments with promptExperiments:read", () => {
     expect(
       IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES.listExperiments.availability,

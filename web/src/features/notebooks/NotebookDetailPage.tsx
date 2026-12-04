@@ -38,6 +38,7 @@ export default function NotebookDetailPage() {
   }
   return (
     <ConnectedNotebookReader
+      key={`${projectId}:${notebookId}`}
       projectId={projectId}
       notebookId={notebookId}
       documentId={documentId}

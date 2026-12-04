@@ -1,3 +1,12 @@
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/src/components/ui/table";
+
 export function EvidenceTable({
   columns,
   rows,
@@ -6,30 +15,34 @@ export function EvidenceTable({
   rows: { id: string; cells: (string | number)[] }[];
 }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
-        <thead>
-          <tr>
+    <div className="ph-no-capture bg-background min-w-0 overflow-x-auto rounded-lg border">
+      <Table className="table-auto text-left">
+        <TableHeader>
+          <TableRow>
             {columns.map((column, index) => (
-              <th className="p-2" key={index}>
+              <TableHead scope="col" className="px-4 text-xs" key={index}>
                 {column}
-              </th>
+              </TableHead>
             ))}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map(({ id, cells }) => (
-            <tr className="border-t" key={id}>
+            <TableRow key={id}>
               {cells.map((cell, index) => (
-                <td className="p-2" key={index}>
+                <TableCell density="comfortable" className="px-4" key={index}>
                   {cell}
-                </td>
+                </TableCell>
               ))}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && <p>No observations found.</p>}
+        </TableBody>
+      </Table>
+      {rows.length === 0 && (
+        <p className="text-muted-foreground border-t p-4 text-center text-sm">
+          No observations found.
+        </p>
+      )}
     </div>
   );
 }

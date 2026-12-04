@@ -5,9 +5,12 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import {
+  inboxPropertyDisplay,
   notebookDocumentId,
   notebookDocumentLabel,
+  notebookDocumentSchema,
   notebookDraftSchema,
+  notebookLayoutSchema,
   notebookVersion,
 } from "@/src/features/notebooks/schema";
 import {
@@ -22,7 +25,7 @@ import { UserInputError } from "../../../core/errors";
 import type { ServerContext } from "../../../types";
 
 export function haloUser(context: ServerContext) {
-  const principal = context.auth?.principal;
+  const principal = context.auth?.principal ?? context.inAppAgentPrincipal;
   if (
     principal?.kind === "apiKey" &&
     principal.scope === "PROJECT" &&
@@ -41,13 +44,14 @@ function tool<Input, const Name extends string>(options: {
   description: string;
   schema: z.ZodType<Input>;
   readOnly?: boolean;
+  action?: "notebooks:read" | "notebooks:CUD";
   handler: (
     input: Input,
     context: ServerContext,
     userId: string,
   ) => Promise<unknown>;
 }) {
-  const action = options.readOnly ? "notebooks:read" : "notebooks:CUD";
+  const action = options.action ?? "notebooks:CUD";
   const [definition, handler] = defineTool({
     name: options.name,
     description: options.description,
@@ -87,15 +91,39 @@ export const notebookTools = [
   tool({
     name: "get_notebook",
     description:
-      "Read the latest revision, its layout, and the documents' JSONL and properties. Use the revision number as baseRevision when editing.",
+      "Read the complete latest draft, including hidden documents, JSONL, and properties. Use its revision number as baseRevision when editing.",
     schema: notebookRef,
     readOnly: true,
-    handler: (input, { projectId }) => readLatestDraft({ ...input, projectId }),
+    handler: async (input, { projectId }) => {
+      const revision = await readLatestDraft({ ...input, projectId });
+      const layout = notebookLayoutSchema.parse(revision.layout);
+      return {
+        notebookId: input.notebookId,
+        revision: revision.number,
+        publishedAt: revision.publishedAt,
+        layout:
+          layout.kind === "default"
+            ? layout
+            : {
+                kind: layout.kind,
+                documentIds: layout.documents,
+                propertyDisplay: layout.propertyDisplay,
+              },
+        documents: revision.documents.map(
+          ({ documentId, title, jsonl, properties }) => ({
+            documentId,
+            title,
+            jsonl,
+            properties,
+          }),
+        ),
+      };
+    },
   }),
   tool({
     name: "save_notebook_draft",
     description:
-      "Create or edit a notebook by saving a complete new draft revision. For a new notebook, provide title; to edit, provide notebookId and baseRevision. Layout default shows main. Inbox shows documents in documentIds order. Each JSONL line is a block with id, schema and props (text@1 also has content). Supported block schemas: text@1, chart@1, table@1, embed@1, row@1, and disabled button@1. Return the link for the user to review.",
+      "Create or edit a notebook by saving a complete new draft revision, including hidden documents. For a new notebook, provide title; to edit, provide notebookId and baseRevision (titles cannot be edited). Layout default shows main. Inbox shows documents in documentIds order and supports propertyDisplay. Each JSONL line is a block with id, schema and props (text@1 also has content). Supported block schemas: text@1, chart@1, table@1, embed@1, row@1, and disabled button@1. Return the link for the user to review.",
     schema: z.strictObject({
       notebookId: notebookDocumentId.optional(),
       title: notebookDocumentLabel.optional(),
@@ -103,22 +131,34 @@ export const notebookTools = [
       layout: z.strictObject({
         kind: z.enum(["default", "inbox"]),
         documentIds: z.array(notebookDocumentId).optional(),
+        propertyDisplay: z.array(inboxPropertyDisplay).optional(),
       }),
       documents: z.array(
-        z.strictObject({
-          documentId: notebookDocumentId,
-          title: notebookDocumentLabel,
+        notebookDocumentSchema.extend({
+          // MCP tool definitions cannot advertise the recursive JSON union.
           properties: z.record(z.string(), z.unknown()).optional(),
-          jsonl: z.string(),
         }),
       ),
     }),
     handler: async ({ layout, documents, ...input }, context, userId) => {
+      if (
+        layout.kind === "default" &&
+        (layout.documentIds !== undefined ||
+          layout.propertyDisplay !== undefined)
+      ) {
+        throw new UserInputError(
+          "Default layouts cannot specify documentIds or propertyDisplay.",
+        );
+      }
       const draft = notebookDraftSchema.parse({
         layout:
           layout.kind === "default"
             ? { kind: "default" }
-            : { kind: "inbox", documents: layout.documentIds },
+            : {
+                kind: "inbox",
+                documents: layout.documentIds,
+                propertyDisplay: layout.propertyDisplay,
+              },
         documents,
       });
       const result = await saveDraft({
@@ -136,8 +176,9 @@ export const notebookTools = [
   }),
   tool({
     name: "validate_notebook",
+    action: "notebooks:read",
     description:
-      "Validate the latest revision and return the revision number and fingerprint that must both be included in a request for approval to publish.",
+      "Validate the latest revision and return the revision number to include in a request for approval to publish.",
     schema: notebookRef,
     readOnly: true,
     handler: (input, { projectId }) =>
@@ -146,10 +187,9 @@ export const notebookTools = [
   tool({
     name: "publish_notebook",
     description:
-      "Request approval and publish the exact revision and fingerprint returned by validate_notebook. On conflict, revalidate and request fresh approval.",
+      "Publish the revision returned by validate_notebook. On conflict, revalidate and retry with the latest revision.",
     schema: notebookRef.extend({
       revision: notebookVersion,
-      fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
     }),
     handler: (input, context) =>
       publishNotebook({

@@ -1,18 +1,19 @@
-import { createHash } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { validateQuery } from "@langfuse/shared/query";
+import { compilePublicApiObservationsFilter } from "@langfuse/shared/src/server";
 import {
   auditLog,
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
-import { z } from "zod";
+import { type z } from "zod";
+import { decodeNotebookBlockLine } from "../fns/decodeNotebookBlockLine";
 import {
   MAIN_NOTEBOOK_DOCUMENT,
   MAX_NOTEBOOK_BLOCKS,
   MAX_NOTEBOOK_DOCUMENT_BYTES,
   MAX_NOTEBOOK_NESTING,
-  notebookDraftSchema,
+  type notebookDraftSchema,
   notebookLayoutSchema,
   storedNotebookBlockSchema,
 } from "../schema";
@@ -26,11 +27,14 @@ export function visibleDocuments(layout: Draft["layout"]) {
     : layout.documents;
 }
 
-export function validateDocument(jsonl: string) {
-  if (
-    jsonl.includes("\0") ||
-    Buffer.byteLength(jsonl) > MAX_NOTEBOOK_DOCUMENT_BYTES
-  ) {
+export function validateDocument(jsonl: string, projectId: string) {
+  if (jsonl.includes("\0")) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Document cannot contain NUL.",
+    });
+  }
+  if (Buffer.byteLength(jsonl) > MAX_NOTEBOOK_DOCUMENT_BYTES) {
     throw new TRPCError({
       code: "BAD_REQUEST",
       message: "Document is too large.",
@@ -52,13 +56,22 @@ export function validateDocument(jsonl: string) {
       const result = validateQuery(block.props.query, "v2");
       if (!result.valid) throw new Error(result.reason);
     }
+    if (block.schema === "table@1" && "source" in block.props) {
+      const { name, filters } = block.props.source.query;
+      compilePublicApiObservationsFilter({
+        projectId,
+        params: { name },
+        advancedFilters: filters,
+      });
+    }
   }
   for (const [index, line] of jsonl.split("\n").entries()) {
-    if (!line.trim()) continue;
     try {
-      const value: unknown = JSON.parse(line);
-      visit(value, 0);
-      checkIds(storedNotebookBlockSchema.parse(value));
+      const decoded = decodeNotebookBlockLine(line);
+      if (decoded.kind === "empty") continue;
+      if (decoded.kind === "invalid") throw decoded.error;
+      visit(decoded.value, 0);
+      checkIds(storedNotebookBlockSchema.parse(decoded.value));
     } catch (cause) {
       throw new TRPCError({
         code: "BAD_REQUEST",
@@ -69,17 +82,6 @@ export function validateDocument(jsonl: string) {
   }
 }
 
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    return `{${Object.entries(value)
-      .sort(([a], [b]) => (a < b ? -1 : a === b ? 0 : 1))
-      .map(([key, child]) => `${JSON.stringify(key)}:${canonical(child)}`)
-      .join(",")}}`;
-  }
-  return JSON.stringify(value);
-}
-
 const documents = { orderBy: { documentId: "asc" } } as const;
 
 async function lockNotebook(tx: Prisma.TransactionClient, ref: NotebookRef) {
@@ -87,18 +89,24 @@ async function lockNotebook(tx: Prisma.TransactionClient, ref: NotebookRef) {
     SELECT id FROM notebooks WHERE id = ${ref.notebookId}
     AND project_id = ${ref.projectId} FOR UPDATE
   `;
-  if (!rows.length) throw new TRPCError({ code: "NOT_FOUND" });
+  if (rows.length === 0) throw new TRPCError({ code: "NOT_FOUND" });
 }
 
-function latestRevision(tx: Prisma.TransactionClient, notebookId: string) {
+function latestRevisionNumber(tx: Prisma.TransactionClient, ref: NotebookRef) {
   return tx.notebookRevision.findFirstOrThrow({
-    where: { notebookId },
+    where: {
+      notebookId: ref.notebookId,
+      notebook: { projectId: ref.projectId },
+    },
     orderBy: { number: "desc" },
-    include: { documents },
+    select: { number: true },
   });
 }
 
-function fingerprint(revision: Awaited<ReturnType<typeof latestRevision>>) {
+function validatePublication(
+  revision: Awaited<ReturnType<typeof readLatestDraft>>,
+  projectId: string,
+) {
   const layout = notebookLayoutSchema.parse(revision.layout);
   const visible = new Set(visibleDocuments(layout));
   if (
@@ -110,17 +118,85 @@ function fingerprint(revision: Awaited<ReturnType<typeof latestRevision>>) {
       message: "All documents must be reachable before publication.",
     });
   }
-  revision.documents.forEach(({ jsonl }) => validateDocument(jsonl));
-  return createHash("sha256")
-    .update(
-      canonical({
-        notebookId: revision.notebookId,
-        number: revision.number,
-        layout,
-        documents: revision.documents,
-      }),
-    )
-    .digest("hex");
+  revision.documents.forEach(({ jsonl }) => validateDocument(jsonl, projectId));
+}
+
+function validateDocumentProperties(
+  properties: Draft["documents"][number]["properties"],
+) {
+  if (
+    Buffer.byteLength(JSON.stringify(properties)) > MAX_NOTEBOOK_DOCUMENT_BYTES
+  ) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Document properties are too large.",
+    });
+  }
+  // PostgreSQL JSONB cannot represent NUL in a key or string.
+  const values: unknown[] = [properties];
+  while (values.length > 0) {
+    const value = values.pop();
+    if (typeof value === "string" && value.includes("\0")) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "Document properties cannot contain NUL.",
+      });
+    }
+    if (value !== null && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) values.push(key, child);
+    }
+  }
+}
+
+function validateDraft(draft: Draft, projectId: string) {
+  const documentIds = new Set(
+    draft.documents.map(({ documentId }) => documentId),
+  );
+  if (visibleDocuments(draft.layout).some((id) => !documentIds.has(id))) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Layout references a missing document.",
+    });
+  }
+  for (const { jsonl, properties } of draft.documents) {
+    validateDocument(jsonl, projectId);
+    validateDocumentProperties(properties);
+  }
+}
+
+async function prepareExistingNotebookRevision(
+  tx: Prisma.TransactionClient,
+  ref: NotebookRef,
+  baseRevision: number | undefined,
+) {
+  await lockNotebook(tx, ref);
+  const latest = await latestRevisionNumber(tx, ref);
+  if (baseRevision !== latest.number) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "The notebook has changed. Reload before saving.",
+    });
+  }
+  await tx.notebook.update({
+    where: { id_projectId: { id: ref.notebookId, projectId: ref.projectId } },
+    data: { updatedAt: new Date() },
+  });
+  return { notebookId: ref.notebookId, number: latest.number + 1 };
+}
+
+async function prepareFirstNotebookRevision(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  title: string | undefined,
+) {
+  if (!title) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "A notebook title is required.",
+    });
+  }
+  const notebook = await tx.notebook.create({ data: { projectId, title } });
+  return { notebookId: notebook.id, number: 1 };
 }
 
 export async function saveDraft(input: {
@@ -132,70 +208,27 @@ export async function saveDraft(input: {
   actor: AuditLogActor;
   draft: Draft;
 }) {
-  input.draft.documents.forEach(({ jsonl, properties }) => {
-    validateDocument(jsonl);
-    const serialized = JSON.stringify(properties);
-    if (Buffer.byteLength(serialized) > MAX_NOTEBOOK_DOCUMENT_BYTES) {
-      throw new TRPCError({
-        code: "BAD_REQUEST",
-        message: "Document properties are too large.",
-      });
-    }
-    // PostgreSQL JSONB cannot represent NUL in a key or string.
-    const values: unknown[] = [properties];
-    while (values.length) {
-      const value = values.pop();
-      if (typeof value === "string" && value.includes("\0")) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "Document properties cannot contain NUL.",
-        });
-      }
-      if (value !== null && typeof value === "object") {
-        for (const [key, child] of Object.entries(value))
-          values.push(key, child);
-      }
-    }
-  });
-  if (
-    visibleDocuments(input.draft.layout).some(
-      (id) =>
-        !input.draft.documents.some(({ documentId }) => documentId === id),
-    )
-  ) {
+  if (input.notebookId && input.title !== undefined) {
     throw new TRPCError({
       code: "BAD_REQUEST",
-      message: "Layout references a missing document.",
+      message: "Notebook titles cannot be changed.",
     });
   }
+  if (!input.notebookId && input.baseRevision !== undefined) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "A base revision requires an existing notebook.",
+    });
+  }
+  validateDraft(input.draft, input.projectId);
   return prisma.$transaction(async (tx) => {
-    let notebookId = input.notebookId;
-    let number = 1;
-    if (notebookId) {
-      await lockNotebook(tx, { projectId: input.projectId, notebookId });
-      const latest = await latestRevision(tx, notebookId);
-      if (input.baseRevision !== latest.number) {
-        throw new TRPCError({
-          code: "CONFLICT",
-          message: "The notebook has changed. Reload before saving.",
-        });
-      }
-      number = latest.number + 1;
-      await tx.notebook.update({
-        where: { id: notebookId },
-        data: { updatedAt: new Date() },
-      });
-    } else {
-      if (!input.title)
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "A notebook title is required.",
-        });
-      const notebook = await tx.notebook.create({
-        data: { projectId: input.projectId, title: input.title },
-      });
-      notebookId = notebook.id;
-    }
+    const { notebookId, number } = input.notebookId
+      ? await prepareExistingNotebookRevision(
+          tx,
+          { projectId: input.projectId, notebookId: input.notebookId },
+          input.baseRevision,
+        )
+      : await prepareFirstNotebookRevision(tx, input.projectId, input.title);
     await tx.notebookRevision.create({
       data: {
         notebookId,
@@ -223,7 +256,8 @@ export async function saveDraft(input: {
 
 export async function validateNotebook(ref: NotebookRef) {
   const revision = await readLatestDraft(ref);
-  return { revision: revision.number, fingerprint: fingerprint(revision) };
+  validatePublication(revision, ref.projectId);
+  return { revision: revision.number };
 }
 
 export async function readLatestDraft(ref: NotebookRef) {
@@ -243,7 +277,6 @@ export async function readLatestDraft(ref: NotebookRef) {
 export async function publishNotebook(
   ref: NotebookRef & {
     revision: number;
-    fingerprint: string;
     actor: AuditLogActor;
   },
 ) {
@@ -252,6 +285,7 @@ export async function publishNotebook(
     const revision = await tx.notebookRevision.findUnique({
       where: {
         notebookId_number: { notebookId: ref.notebookId, number: ref.revision },
+        notebook: { projectId: ref.projectId },
       },
       include: { documents },
     });
@@ -261,23 +295,21 @@ export async function publishNotebook(
       url: `/project/${encodeURIComponent(ref.projectId)}/notebooks/${encodeURIComponent(ref.notebookId)}?revision=${revision.number}`,
     };
     if (revision.publishedAt) return result;
-    const latest = await latestRevision(tx, ref.notebookId);
-    if (
-      revision.number !== latest.number ||
-      fingerprint(revision) !== ref.fingerprint
-    ) {
+    const latest = await latestRevisionNumber(tx, ref);
+    if (revision.number !== latest.number) {
       throw new TRPCError({
         code: "CONFLICT",
-        message:
-          "The draft has changed. Validate it and request approval again.",
+        message: "The draft has changed. Validate it before publishing again.",
       });
     }
+    validatePublication(revision, ref.projectId);
     await tx.notebookRevision.update({
       where: {
         notebookId_number: {
           notebookId: ref.notebookId,
           number: revision.number,
         },
+        notebook: { projectId: ref.projectId },
       },
       data: { publishedAt: new Date() },
     });

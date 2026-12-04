@@ -19,10 +19,39 @@ export const notebookDocumentLabel = z
   .max(120)
   .refine((value) => !value.includes("\0"), "NUL characters are not allowed.");
 
+export const inboxPropertyDisplay = z.strictObject({
+  key: notebookDocumentLabel,
+  label: notebookDocumentLabel,
+  inboxAlign: z.enum(["start", "end"]).optional(),
+  options: z
+    .array(
+      z.strictObject({
+        value: notebookDocumentLabel,
+        tone: z.enum(["neutral", "info", "success", "warning", "danger"]),
+      }),
+    )
+    .max(32)
+    .refine(
+      (options) =>
+        new Set(options.map(({ value }) => value)).size === options.length,
+      "Property options must be unique.",
+    )
+    .optional(),
+});
+
 export const notebookLayoutSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("default") }),
   z.strictObject({
     kind: z.literal("inbox"),
+    propertyDisplay: z
+      .array(inboxPropertyDisplay)
+      .max(16)
+      .refine(
+        (fields) =>
+          new Set(fields.map(({ key }) => key)).size === fields.length,
+        "Property keys must be unique.",
+      )
+      .optional(),
     documents: z
       .array(notebookDocumentId)
       .max(MAX_NOTEBOOK_DOCUMENTS)
@@ -33,17 +62,34 @@ export const notebookLayoutSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+const documentProperties = z
+  .unknown()
+  .refine((value) => {
+    const pending = [{ value, depth: 0 }];
+    while (pending.length > 0) {
+      const entry = pending.pop();
+      if (!entry) break;
+      if (entry.depth > MAX_NOTEBOOK_NESTING) return false;
+      if (typeof entry.value !== "object" || entry.value === null) continue;
+      for (const child of Object.values(entry.value)) {
+        pending.push({ value: child, depth: entry.depth + 1 });
+      }
+    }
+    return true;
+  }, "Document properties are nested too deeply.")
+  .pipe(z.record(z.string(), z.json()));
+
+export const notebookDocumentSchema = z.strictObject({
+  documentId: notebookDocumentId,
+  title: notebookDocumentLabel,
+  properties: documentProperties.default({}),
+  jsonl: z.string().max(MAX_NOTEBOOK_DOCUMENT_BYTES),
+});
+
 export const notebookDraftSchema = z.strictObject({
   layout: notebookLayoutSchema,
   documents: z
-    .array(
-      z.strictObject({
-        documentId: notebookDocumentId,
-        title: notebookDocumentLabel,
-        properties: z.record(z.string(), z.json()).default({}),
-        jsonl: z.string().max(MAX_NOTEBOOK_DOCUMENT_BYTES),
-      }),
-    )
+    .array(notebookDocumentSchema)
     .min(1)
     .max(MAX_NOTEBOOK_DOCUMENTS)
     .refine(
@@ -235,40 +281,29 @@ const observationTableField = z.enum([
   "level",
   "startTime",
 ]);
-const liveTableProps = z
-  .strictObject({
-    source: z.strictObject({
-      kind: z.literal("query"),
-      query: z.strictObject({
-        schema: z.literal("observations@1"),
-        select: z.array(observationTableField).min(1).max(6),
-        lookbackHours: z.number().int().min(1).max(336),
-        limit: z.number().int().min(1).max(100),
-        name: z.string().min(1).max(256).optional(),
-        filters: eventsTableSingleFilterList.optional(),
-      }),
+const liveTableProps = z.strictObject({
+  source: z.strictObject({
+    kind: z.literal("query"),
+    query: z.strictObject({
+      schema: z.literal("observations@1"),
+      // Accepted for existing table@1 blocks; columns control the output.
+      select: z.array(observationTableField).min(1).max(6).optional(),
+      lookbackHours: z.number().int().min(1).max(336),
+      limit: z.number().int().min(1).max(100),
+      name: z.string().min(1).max(256).optional(),
+      filters: eventsTableSingleFilterList.optional(),
     }),
-    columns: z
-      .array(
-        z.strictObject({
-          field: observationTableField,
-          label: notebookDocumentLabel,
-        }),
-      )
-      .min(1)
-      .max(6),
-  })
-  .superRefine(({ source, columns }, ctx) => {
-    const fields = new Set(source.query.select);
-    columns.forEach(({ field }, index) => {
-      if (!fields.has(field))
-        ctx.addIssue({
-          code: "custom",
-          path: ["columns", index, "field"],
-          message: `${field} must be included in select.`,
-        });
-    });
-  });
+  }),
+  columns: z
+    .array(
+      z.strictObject({
+        field: observationTableField,
+        label: notebookDocumentLabel,
+      }),
+    )
+    .min(1)
+    .max(6),
+});
 
 const storedTableBlock = z.strictObject({
   id: notebookDocumentId,

@@ -22,6 +22,7 @@ type TableProps = Extract<NotebookBlock, { schema: "table@1" }>["props"];
 type LiveTableProps = Extract<TableProps, { source: unknown }>;
 
 const queryOptions = { clickhouseSettings: { max_execution_time: 25 } };
+const MAX_EMBED_ROWS = 50;
 
 export async function queryNotebookChart(
   projectId: string,
@@ -70,7 +71,8 @@ export async function queryNotebookTable({
   const from = new Date(now.getTime() - query.lookbackHours * 3_600_000);
   const { effectiveFromTimestamp } = clampToDataAccessDays({
     plan,
-    fromTimestamp: from.toISOString(),
+    fromTimestamp: from,
+    now,
   });
   if (effectiveFromTimestamp && effectiveFromTimestamp >= now) return [];
   const rows = await getObservationsV2FromEventsTableForPublicApi(
@@ -79,9 +81,22 @@ export async function queryNotebookTable({
       page: 0,
       limit: query.limit,
       name: query.name,
-      advancedFilters: query.filters,
-      fromStartTime: (effectiveFromTimestamp ?? from).toISOString(),
-      toStartTime: now.toISOString(),
+      // Advanced filters replace simple parameters on the same field.
+      advancedFilters: [
+        ...(query.filters ?? []),
+        {
+          column: "startTime",
+          type: "datetime",
+          operator: ">=",
+          value: effectiveFromTimestamp ?? from,
+        },
+        {
+          column: "startTime",
+          type: "datetime",
+          operator: "<",
+          value: now,
+        },
+      ],
       fields: ["core", "basic"],
     },
     queryOptions,
@@ -114,58 +129,83 @@ export async function queryNotebookEmbed({
   audit.refs([auditRef(target.kind, target.id)]);
   const { accessFloor } = clampToDataAccessDays({ plan });
   if (readPath === "v4" && env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy") {
-    const rows = await getObservationsV2FromEventsTableForPublicApi(
-      {
-        projectId,
-        ...(target.kind === "trace"
-          ? { traceId: target.id }
-          : { sessionId: target.id }),
-        page: 0,
-        limit: 50,
-        fromStartTime: accessFloor?.toISOString(),
-        fields: ["core", "basic", "io"],
-      },
-      queryOptions,
-    );
-    audit.refs(observationRefs(rows));
-    audit.count(rows.length);
-    return rows.map((row) => ({
-      id: row.id,
-      traceId: row.traceId,
-      name: row.name,
-      timestamp: row.startTime,
-      input: row.input,
-      output: row.output,
-    }));
+    return queryEventsEmbed(projectId, target, accessFloor, audit);
   }
-
   if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only") {
     audit.count(0);
     return [];
   }
-
   if (target.kind === "session") {
-    const traces = await getTracesBySessionId(
-      projectId,
-      [target.id],
-      accessFloor,
-    );
-    const returned = traces.slice(0, 50);
-    audit.refs(returned.map(({ id }) => auditRef("trace", id)));
-    audit.count(returned.length);
-    return returned.map((trace) => ({
-      id: trace.id,
-      traceId: trace.id,
-      name: trace.name,
-      timestamp: trace.timestamp,
-      input: trace.input,
-      output: trace.output,
-    }));
+    return queryLegacySessionEmbed(projectId, target.id, accessFloor, audit);
   }
+  return queryLegacyTraceEmbed(projectId, target.id, accessFloor, audit);
+}
 
+async function queryEventsEmbed(
+  projectId: string,
+  target: Extract<NotebookBlock, { schema: "embed@1" }>["props"]["target"],
+  accessFloor: Date | undefined,
+  audit: AccessAuditRecorder,
+) {
+  const rows = await getObservationsV2FromEventsTableForPublicApi(
+    {
+      projectId,
+      ...(target.kind === "trace"
+        ? { traceId: target.id }
+        : { sessionId: target.id }),
+      page: 0,
+      limit: MAX_EMBED_ROWS,
+      fromStartTime: accessFloor?.toISOString(),
+      fields: ["core", "basic", "io"],
+    },
+    queryOptions,
+  );
+  const returned = rows.slice(0, MAX_EMBED_ROWS);
+  audit.refs(observationRefs(returned));
+  audit.count(returned.length);
+  return returned.map((row) => ({
+    id: row.id,
+    traceId: row.traceId,
+    name: row.name,
+    timestamp: row.startTime,
+    input: row.input,
+    output: row.output,
+  }));
+}
+
+async function queryLegacySessionEmbed(
+  projectId: string,
+  sessionId: string,
+  accessFloor: Date | undefined,
+  audit: AccessAuditRecorder,
+) {
+  const traces = await getTracesBySessionId(
+    projectId,
+    [sessionId],
+    accessFloor,
+    MAX_EMBED_ROWS,
+  );
+  audit.refs(traces.map(({ id }) => auditRef("trace", id)));
+  audit.count(traces.length);
+  return traces.map((trace) => ({
+    id: trace.id,
+    traceId: trace.id,
+    name: trace.name,
+    timestamp: trace.timestamp,
+    input: trace.input,
+    output: trace.output,
+  }));
+}
+
+async function queryLegacyTraceEmbed(
+  projectId: string,
+  traceId: string,
+  accessFloor: Date | undefined,
+  audit: AccessAuditRecorder,
+) {
   const trace = await getTraceByIdFromTracesTable({
     projectId,
-    traceId: target.id,
+    traceId,
     fromTimestamp: accessFloor,
   });
   if (!trace || (accessFloor && trace.timestamp < accessFloor)) {
@@ -177,12 +217,11 @@ export async function queryNotebookEmbed({
     traceId: trace.id,
     timestamp: trace.timestamp,
     includeIO: true,
+    fromTimestamp: accessFloor,
+    limit: MAX_EMBED_ROWS - 1,
   });
-  const returned = observations
-    .filter(({ startTime }) => !accessFloor || startTime >= accessFloor)
-    .slice(0, 49);
-  audit.refs(observationRefs(returned));
-  audit.count(1 + returned.length);
+  audit.refs(observationRefs(observations));
+  audit.count(1 + observations.length);
   return [
     {
       id: trace.id,
@@ -192,7 +231,7 @@ export async function queryNotebookEmbed({
       input: trace.input,
       output: trace.output,
     },
-    ...returned.map((row) => ({
+    ...observations.map((row) => ({
       id: row.id,
       traceId: trace.id,
       name: row.name,
