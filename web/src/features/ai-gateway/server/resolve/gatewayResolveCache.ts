@@ -2,6 +2,7 @@ import {
   apiKeyCacheInvalidated,
   createGatewayResolveContextCacheKey,
   logger,
+  markCacheEntriesInvalidated,
   recordIncrement,
   redis as defaultRedis,
 } from "@langfuse/shared/src/server";
@@ -225,25 +226,13 @@ export class GatewayResolveCache {
     if (!this.enabled) return;
 
     try {
-      const marker = JSON.stringify(apiKeyCacheInvalidated);
       const keys = gatewayApiFormats.map((apiFormat) =>
         contextCacheKey(fastHashedSecretKey, apiFormat),
       );
-      const results = await Promise.allSettled(
-        keys.map((key) =>
-          this.redis!.set(key, marker, "EX", invalidatedEntryTtlSeconds),
-        ),
-      );
-      // a full Redis refuses SET but still accepts DEL
-      const unmarkedKeys = keys.filter(
-        (_, index) => results[index].status === "rejected",
-      );
-      await Promise.all(unmarkedKeys.map((key) => this.redis!.del(key)));
-      // DEL frees memory, so the marker may fit now
-      await Promise.allSettled(
-        unmarkedKeys.map((key) =>
-          this.redis!.set(key, marker, "EX", invalidatedEntryTtlSeconds),
-        ),
+      await markCacheEntriesInvalidated(
+        this.redis!,
+        keys,
+        invalidatedEntryTtlSeconds,
       );
     } catch (error) {
       logger.error("Error invalidating gateway resolve cache", error);

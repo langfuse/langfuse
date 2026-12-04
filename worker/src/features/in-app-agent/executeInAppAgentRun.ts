@@ -94,6 +94,7 @@ export function abortActiveInAppAgentRuns(): void {
 /** Thrown for claim-time revalidation failures; maps to FAILED (init_failed). */
 class InAppAgentRunInitError extends Error {}
 
+/** deleteInAppAgentMcpApiKey deletes a run's in-app agent key and invalidates its cache entries */
 async function deleteInAppAgentMcpApiKey(params: {
   projectId: string;
   apiKeyId: string;

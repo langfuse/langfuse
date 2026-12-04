@@ -30,7 +30,7 @@ type DeleteProjectParams = {
   organizationId: string;
   projectId: string;
   actor: AuditLogActor;
-  /** The authenticated caller, whom the project's revoked api keys are audited as. */
+  /** context is the caller the project's deleted api keys are audited as */
   context: Parameters<typeof deleteApiKeys>[0];
   /** Whether the actor holds `gateway:manage`, required to delete the gateway's ingestion project. */
   canManageGateway: boolean;

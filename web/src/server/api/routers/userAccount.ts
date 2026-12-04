@@ -233,7 +233,7 @@ export const userAccountRouter = createTRPCRouter({
           select: { orgId: true },
         });
 
-        await deleteApiKeys({ ...ctx.session, prisma: tx }, { userId: userId });
+        await deleteApiKeys({ ...ctx.session, prisma: tx }, { userId });
 
         // Delete the user (cascade will handle related records)
         await tx.sessionView.deleteMany({

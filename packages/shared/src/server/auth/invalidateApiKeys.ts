@@ -55,39 +55,51 @@ export async function invalidateCachedApiKeys(
 
   const identifier = apiKeys.map(({ publicKey }) => publicKey).join(", ");
   logger.info(`Invalidating API keys in redis for ${identifier}`);
-  const marker = JSON.stringify(apiKeyCacheInvalidated);
-  // each key may sit in a different cluster slot, so the writes stay separate
-  const results = await Promise.allSettled(
-    keysToInvalidate.map((key) =>
-      redisClient.set(key, marker, "EX", markerTtlSeconds),
-    ),
-  );
-  const failure = results.find((result) => result.status === "rejected");
-  if (!failure) return;
-
-  logger.error(
-    `Failed to mark API keys invalidated in redis for ${identifier}`,
-    {
-      error: failure.reason,
-    },
-  );
-  // a full Redis refuses SET but still accepts DEL
-  const unmarkedKeys = keysToInvalidate.filter(
-    (_, index) => results[index].status === "rejected",
-  );
   try {
-    await safeMultiDel(redisClient, unmarkedKeys);
-    // DEL frees memory, so the marker may fit now
-    await Promise.allSettled(
-      unmarkedKeys.map((key) =>
-        redisClient.set(key, marker, "EX", markerTtlSeconds),
-      ),
+    await markCacheEntriesInvalidated(
+      redisClient,
+      keysToInvalidate,
+      markerTtlSeconds,
     );
   } catch (error) {
     logger.error(`Failed to invalidate API keys in redis for ${identifier}`, {
       error,
     });
   }
+}
+
+/** markCacheEntriesInvalidated writes the invalidated marker over each cache key, deleting the keys Redis refuses it for */
+export async function markCacheEntriesInvalidated(
+  redisClient: Redis | Cluster,
+  keys: string[],
+  ttlSeconds: number,
+): Promise<void> {
+  const unmarkedKeys = await writeInvalidatedMarkers(
+    redisClient,
+    keys,
+    ttlSeconds,
+  );
+  if (unmarkedKeys.length === 0) return;
+
+  logger.warn(`Failed to mark ${unmarkedKeys.length} cache keys invalidated`);
+  // a full Redis refuses SET but still accepts DEL
+  await safeMultiDel(redisClient, unmarkedKeys);
+  // DEL frees memory, so the marker may fit now
+  await writeInvalidatedMarkers(redisClient, unmarkedKeys, ttlSeconds);
+}
+
+/** writeInvalidatedMarkers writes the invalidated marker over each key and returns the keys Redis refused it for */
+async function writeInvalidatedMarkers(
+  redisClient: Redis | Cluster,
+  keys: string[],
+  ttlSeconds: number,
+): Promise<string[]> {
+  const marker = JSON.stringify(apiKeyCacheInvalidated);
+  // each key may sit in a different cluster slot, so the writes stay separate
+  const results = await Promise.allSettled(
+    keys.map((key) => redisClient.set(key, marker, "EX", ttlSeconds)),
+  );
+  return keys.filter((_, index) => results[index].status === "rejected");
 }
 
 /** gatewayResolveCacheKeysForRows lists each key's gateway resolve cache entry for every API format */
