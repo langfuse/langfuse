@@ -4,7 +4,7 @@ import {
   EvalTemplateType,
   type EvalTemplate,
 } from "@langfuse/shared";
-import { AlertCircle, CheckIcon } from "@langfuse/icons";
+import { AlertCircle } from "@langfuse/icons";
 import {
   InputCommand,
   InputCommandEmpty,
@@ -15,7 +15,6 @@ import {
   InputCommandSeparator,
 } from "@/src/components/ui/input-command";
 import { useState } from "react";
-import { cn } from "@/src/utils/tailwind";
 import {
   Tooltip,
   TooltipContent,
@@ -103,7 +102,6 @@ const TemplatePreviewTooltipContent = ({
 interface EvaluatorSelectorProps {
   projectId: string;
   evalTemplates: EvalTemplate[];
-  selectedTemplateId?: string;
   showMissingProviderWarning?: boolean;
   onTemplateSelect: (
     templateId: string,
@@ -115,7 +113,6 @@ interface EvaluatorSelectorProps {
 export function EvaluatorSelector({
   projectId,
   evalTemplates,
-  selectedTemplateId,
   showMissingProviderWarning = true,
   onTemplateSelect,
 }: EvaluatorSelectorProps) {
@@ -183,9 +180,6 @@ export function EvaluatorSelector({
                         template.version,
                       );
                     }}
-                    className={cn(
-                      template.id === selectedTemplateId && "bg-secondary",
-                    )}
                   >
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -232,9 +226,6 @@ export function EvaluatorSelector({
                         </TooltipContent>
                       </Tooltip>
                     )}
-                    {template.id === selectedTemplateId && (
-                      <CheckIcon size="base" __rawClassName="ml-auto" />
-                    )}
                   </InputCommandItem>
                 );
               })}
@@ -259,9 +250,6 @@ export function EvaluatorSelector({
                       template.version,
                     );
                   }}
-                  className={cn(
-                    template.id === selectedTemplateId && "bg-secondary",
-                  )}
                 >
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -308,9 +296,6 @@ export function EvaluatorSelector({
                         </Link>
                       </TooltipContent>
                     </Tooltip>
-                  )}
-                  {template.id === selectedTemplateId && (
-                    <CheckIcon size="base" __rawClassName="ml-auto" />
                   )}
                 </InputCommandItem>
               );

@@ -1304,8 +1304,13 @@ export function tuple<T extends unknown[]>(
   return functionCall("tuple", values);
 }
 
-/** ClickHouse `arrayReverse(array)`. */
-function arrayReverse<T>(array: Expression<T[]>): ChExpression<T[]> {
+/**
+ * ClickHouse `arrayReverse(array)`: the array in reverse order, e.g.
+ * `arrayReverse(e.tags)`.
+ *
+ * @knipignore Part of the query compiler's helper surface for repository reads.
+ */
+export function arrayReverse<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arrayReverse", [array]);
 }
 

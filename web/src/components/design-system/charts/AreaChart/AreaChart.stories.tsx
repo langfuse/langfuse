@@ -99,7 +99,7 @@ function AreaChartDemo({
   }
   if (scenario === "narrowCategory") {
     return (
-      <div className="h-full w-[220px]">
+      <div className="h-full w-[160px]">
         <AreaChart
           data={Array.from({ length: 6 }, (_, index) => ({
             x: `Category ${index}`,
