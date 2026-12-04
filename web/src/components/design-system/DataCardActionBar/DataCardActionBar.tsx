@@ -32,7 +32,7 @@ export function DataCardActionBar({
   return (
     <div
       className={cn(
-        "text-muted-foreground flex h-5 shrink-0 items-center gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100",
+        "text-muted-foreground flex h-5 shrink-0 items-center gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100",
         noCapture && "ph-no-capture",
       )}
     >
@@ -48,7 +48,7 @@ export function DataCardActionBar({
             <IconButton
               label={label}
               icon={icon}
-              size="sm"
+              size="inline"
               disabled={disabled}
               {...getTriggerProps({ onClick })}
             />
@@ -65,7 +65,7 @@ export function DataCardActionBar({
             <IconButton
               label="Card actions"
               icon={MoreVerticalIcon}
-              size="sm"
+              size="inline"
               {...getTriggerProps()}
             />
           )}

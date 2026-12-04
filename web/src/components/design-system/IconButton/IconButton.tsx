@@ -26,6 +26,7 @@ const buttonVariants = cva(
       size: {
         xs: "size-4 rounded-sm",
         xsTouch: "size-4 rounded-sm pointer-coarse:size-8",
+        inline: "size-5 rounded-sm pointer-coarse:size-8",
         sm: "size-6",
         md: "size-8",
       },
@@ -46,8 +47,11 @@ type IconButtonProps = NativeButtonProps & {
   icon: IconComponent;
   label: string;
   ref?: Ref<HTMLButtonElement>;
-  /** `xsTouch` is `xs` that grows to a touch-sized target on coarse pointers. */
-  size?: "xs" | "xsTouch" | "sm" | "md";
+  /**
+   * `xsTouch` is `xs` that grows to a touch-sized target on coarse pointers.
+   * `inline` is as tall as a line of text and grows the same way.
+   */
+  size?: "xs" | "xsTouch" | "inline" | "sm" | "md";
   variant?:
     | "ghost"
     | "plain"
