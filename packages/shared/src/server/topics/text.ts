@@ -299,9 +299,9 @@ async function generateWithConnection<T>(
     connection: params.model.connection,
     internalEnvironment: LangfuseInternalTraceEnvironment.Topics,
     // Custom base URLs (gateways, proxies) also need max_completion_tokens for
-    // OpenAI reasoning models; the compatible adapter only sends max_tokens.
-    openAIChatProvider:
-      params.model.adapter === LLMAdapter.OpenAI ? "native" : undefined,
+    // OpenAI reasoning models; the compatible adapter only sends max_tokens, but
+    // parses the content-chunk arrays other reasoning models (e.g. Mistral) return.
+    openAIChatProvider: isOpenAIModel(params.model) ? "native" : undefined,
     // The static system prompt comes first so providers with automatic prefix
     // caching can reuse it across traces.
     messages: topicMessages(params),
@@ -455,6 +455,14 @@ function isFirstPartyOpenAI(model: TopicsModel): boolean {
 /** AI gateway model IDs are `<connection>:<provider model>`. */
 function providerModelId(model: TopicsModel): string {
   return model.model.slice(model.model.indexOf(":") + 1);
+}
+
+function isOpenAIModel(model: TopicsModel): boolean {
+  if (model.adapter !== LLMAdapter.OpenAI) return false;
+  return (
+    isFirstPartyOpenAI(model) ||
+    /^(?:openai\/)?(?:gpt-|chatgpt-|o\d+(?:-|$))/.test(providerModelId(model))
+  );
 }
 
 function isOpenAIReasoningModel(model: TopicsModel): boolean {
