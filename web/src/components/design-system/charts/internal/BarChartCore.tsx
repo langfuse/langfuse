@@ -11,6 +11,7 @@ import {
 } from "@/src/components/design-system/charts/constants";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
 import {
   ChartLegend,
   type ChartLegendItem,
@@ -114,6 +115,7 @@ function SingleBarChart({
         <ChartContainer>
           {({ width, height }) => (
             <CartesianLayout
+              measureYTickLabel={measureYTickLabelWidth}
               width={width}
               height={height}
               showXAxisLabels={!hideXAxisLabels}
@@ -475,6 +477,7 @@ function MultiSeriesBarChart({
         <ChartContainer>
           {({ width, height }) => (
             <CartesianLayout
+              measureYTickLabel={measureYTickLabelWidth}
               width={width}
               height={height}
               showXAxisLabels={!hideXAxisLabels}

@@ -10,6 +10,7 @@ import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
 import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
 
@@ -309,6 +310,7 @@ export function SeriesChartCore(
         <ChartContainer>
           {({ width, height }) => (
             <CartesianLayout
+              measureYTickLabel={measureYTickLabelWidth}
               width={width}
               height={height}
               showXAxisLabels={
