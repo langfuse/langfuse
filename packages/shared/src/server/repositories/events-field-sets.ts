@@ -314,31 +314,6 @@ export const FIELD_SETS = {
     "experimentItemExpectedOutput",
     "experimentItemMetadata",
   ],
-
-  // Experiment items field set
-  experimentItems: [
-    "id", // span_id (observation_id)
-    "traceId",
-    "input",
-    "output",
-    "startTime",
-    "level",
-
-    // Experiment metadata
-    "experimentId",
-    "experimentName",
-    "experimentDatasetId",
-
-    // Experiment item metadata
-    "experimentItemId",
-    "experimentItemRootSpanId",
-    "experimentItemVersion",
-    "experimentItemExpectedOutput",
-    "experimentItemMetadata",
-
-    // Event metadata
-    "metadata",
-  ],
 } as const satisfies Record<string, readonly EventsFieldKey[]>;
 
 export type FieldSetName = keyof typeof FIELD_SETS;
