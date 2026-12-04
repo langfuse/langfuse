@@ -21,7 +21,7 @@ import {
   partitionWidgetUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { toSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
-import type { ServerContext } from "@/src/features/mcp/types";
+import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import { getDashboardAuthoringUser } from "./authoringAccess";
 
 // MCP clients consume a plain object schema; the full kind-specific schema
@@ -100,7 +100,7 @@ export function toMcpWidget(widget: WidgetReadDomain) {
 
 export async function saveMcpWidget(
   input: z.infer<typeof widgetSaveInput>,
-  context: ServerContext,
+  context: AuthorizedServerContext,
   toolName:
     | "createDashboardWidget"
     | "updateDashboardWidget"
