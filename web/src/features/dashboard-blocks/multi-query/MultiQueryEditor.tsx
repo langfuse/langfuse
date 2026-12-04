@@ -97,7 +97,8 @@ export function MultiQueryEditor({
   );
   const pageTimeRange = useDashboardDateRange().timeRange;
   const lookbackLimit = useEntitlementLimit("data-access-days");
-  // Until a range is picked, the page's preset shows only when the editor was handed exactly that window.
+  // Until a range is picked, the page's preset shows only when the editor was handed that window.
+  // A preset's two ends are read from the clock separately, so its length can be off by a few milliseconds.
   const openedOn = (() => {
     if (!dateRange) return pageTimeRange;
     if (!("range" in pageTimeRange)) return dateRange;
@@ -105,8 +106,8 @@ export function MultiQueryEditor({
       dashboardDateRangeAggregationSettings[
         pageTimeRange.range as keyof typeof dashboardDateRangeAggregationSettings
       ]?.minutes;
-    return minutes &&
-      dateRange.to.getTime() - dateRange.from.getTime() === minutes * 60_000
+    const length = dateRange.to.getTime() - dateRange.from.getTime();
+    return minutes && Math.abs(length - minutes * 60_000) < 1000
       ? pageTimeRange
       : dateRange;
   })();

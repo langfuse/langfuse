@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { type z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -45,6 +45,9 @@ export function DashboardMarkdownEditor({
     name: "content",
   });
   const [tab, setTab] = useState("write");
+  // The preview takes the height the text field had, so the dialog keeps its size.
+  const writeBox = useRef<HTMLDivElement>(null);
+  const [writeHeight, setWriteHeight] = useState<number>();
   const formId = useId();
   return (
     <Dialog
@@ -80,7 +83,10 @@ export function DashboardMarkdownEditor({
             value={tab}
             onValueChange={(next) => {
               if (next === tab) return;
-              if (next === "preview") onPreview();
+              if (next === "preview") {
+                setWriteHeight(writeBox.current?.offsetHeight);
+                onPreview();
+              }
               setTab(next);
             }}
           >
@@ -90,22 +96,24 @@ export function DashboardMarkdownEditor({
             </Tabs.List>
             <Tabs.Content value="write">
               <div className="flex flex-col gap-2 pt-3">
-                <Textarea
-                  {...form.register("content")}
-                  aria-label="Markdown content"
-                  aria-describedby={
-                    form.formState.errors.content
-                      ? `${formId}-error`
-                      : undefined
-                  }
-                  aria-invalid={Boolean(form.formState.errors.content)}
-                  disabled={pending}
-                  maxLength={100_000}
-                  rows={14}
-                  placeholder={
-                    "## What changed\nAdd context, links, or a decision for your team."
-                  }
-                />
+                <div ref={writeBox} className="flex flex-col">
+                  <Textarea
+                    {...form.register("content")}
+                    aria-label="Markdown content"
+                    aria-describedby={
+                      form.formState.errors.content
+                        ? `${formId}-error`
+                        : undefined
+                    }
+                    aria-invalid={Boolean(form.formState.errors.content)}
+                    disabled={pending}
+                    maxLength={100_000}
+                    rows={14}
+                    placeholder={
+                      "## What changed\nAdd context, links, or a decision for your team."
+                    }
+                  />
+                </div>
                 {form.formState.errors.content && (
                   <p
                     id={`${formId}-error`}
@@ -119,7 +127,9 @@ export function DashboardMarkdownEditor({
             </Tabs.Content>
             <Tabs.Content value="preview">
               <div className="pt-3">
-                <DashboardMarkdown title="" content={content} />
+                <div style={{ height: writeHeight }}>
+                  <DashboardMarkdown title="" content={content} fillContainer />
+                </div>
               </div>
             </Tabs.Content>
           </Tabs>
