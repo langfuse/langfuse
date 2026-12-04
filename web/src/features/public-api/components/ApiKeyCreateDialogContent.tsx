@@ -55,7 +55,7 @@ export type ApiKeyCreateDialogContentProps =
     }
   | (DistributiveOmit<
       React.ComponentProps<typeof ApiKeyDetailContent>,
-      "showApiAndMcpTabs"
+      "showSetupTabs"
     > & {
       type: "detail";
     });
@@ -77,7 +77,7 @@ export function ApiKeyCreateDialogContent(
           <DialogTitle>API Keys</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <ApiKeyDetailContent {...detailProps} showApiAndMcpTabs={true} />
+          <ApiKeyDetailContent {...detailProps} showSetupTabs={true} />
         </DialogBody>
         <DialogFooter>
           <DialogClose asChild>

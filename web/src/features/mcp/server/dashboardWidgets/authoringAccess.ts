@@ -12,10 +12,12 @@ import type { ServerContext } from "@/src/features/mcp/types";
 /** Resolve the Halo principal from its server-issued key, never model input. */
 export async function getDashboardAuthoringUser(context: ServerContext) {
   if (!context.inAppAgent) return undefined;
+  const projectId = context.projectId;
+  if (!projectId) return undefined;
   const key = await prisma.apiKey.findFirst({
     where: {
       id: context.apiKeyId,
-      projectId: context.projectId,
+      projectId,
       isInAppAgentKey: true,
     },
     select: {
@@ -36,7 +38,7 @@ export async function getDashboardAuthoringUser(context: ServerContext) {
       orgId: context.orgId,
       userId: user.id,
       organization: {
-        projects: { some: { id: context.projectId, deletedAt: null } },
+        projects: { some: { id: projectId, deletedAt: null } },
       },
     },
     select: {
@@ -51,7 +53,7 @@ export async function getDashboardAuthoringUser(context: ServerContext) {
       { policies: [await getPoliciesForUser(prisma, user.id)] },
       OrganizationId(context.orgId),
       "dashboards:CUD",
-      ProjectId(context.projectId),
+      ProjectId(projectId),
     ).success
   )
     return undefined;
