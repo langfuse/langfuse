@@ -1,29 +1,29 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { assembleTranscript } from "@langfuse/shared/src/server/transcript/transcript";
+import {
+  extractTranscriptEvalVariables,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
+} from "@langfuse/shared";
+import {
+  assembleTranscriptContext,
+  MAX_OBSERVATIONS_PER_TRACE,
+  orderObservations,
+  serializeTraceTranscriptInputs,
+  type CodeEvalTraceThread,
+} from "@langfuse/shared/src/server";
+import type { TranscriptObservation } from "@langfuse/shared/src/server/transcript/types";
+import type { ToolResultPart } from "@langfuse/shared/src/utils/normalized-io";
 import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
 import { groupTranscriptMessages } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/groupTranscriptMessages";
 
 const mocks = vi.hoisted(() => ({
-  assemble: vi.fn(),
   observations: vi.fn(),
   root: vi.fn(),
 }));
-vi.mock("@langfuse/shared/src/server", async () => {
-  const { normalizeSpanIO } =
-    await import("@langfuse/shared/src/utils/normalized-io");
-  return {
-    MAX_OBSERVATIONS_PER_TRACE: 10000,
-    orderObservations: (observations: unknown[]) => observations,
-    assembleTranscriptContext: (observations: unknown[]) => {
-      const transcript = mocks.assemble(observations);
-      return transcript ? { transcript, executionIssues: [] } : null;
-    },
-    getObservationsForTraceFromEventsTable: mocks.observations,
-    getObservationByIdFromEventsTable: mocks.root,
-    normalizeIO: ({ io }: { io: Parameters<typeof normalizeSpanIO>[0] }) =>
-      normalizeSpanIO(io),
-  };
-});
+vi.mock(import("@langfuse/shared/src/server"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getObservationsForTraceFromEventsTable: mocks.observations,
+  getObservationByIdFromEventsTable: mocks.root,
+}));
 const traceSource = {
   projectId: "project",
   traceId: "trace",
@@ -36,11 +36,121 @@ const filteredToolSession = {
   filter: [{ column: "type", type: "string", operator: "=", value: "TOOL" }],
 } satisfies Parameters<typeof loadTraceTranscript>[0];
 beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.assemble.mockReset();
   mocks.observations.mockReset();
   mocks.root.mockReset();
 });
+
+const threadsMapping = [
+  {
+    templateVariable: "threads",
+    selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+  },
+];
+
+async function evaluateTrace(
+  observations: TranscriptObservation[],
+  mapping: Parameters<
+    typeof extractTranscriptEvalVariables
+  >[1] = threadsMapping,
+) {
+  mocks.observations.mockResolvedValue({
+    observations,
+    totalCount: observations.length,
+  });
+  const { transcript: preview } = await loadTraceTranscript({
+    ...traceSource,
+    context: "evaluation",
+  });
+  const worker = assembleTranscriptContext(orderObservations(observations));
+  const { json } = serializeTraceTranscriptInputs({
+    transcript: worker?.transcript ?? null,
+    executionIssues: worker?.executionIssues ?? [],
+    traceContext: {
+      sessionId: null,
+      traceTimestamp: trace.timestamp.toISOString(),
+      environment: "default",
+      traceName: null,
+    },
+  });
+  return {
+    preview,
+    worker,
+    previewVariables: extractTranscriptEvalVariables(preview?.threads, mapping),
+    workerVariables: extractTranscriptEvalVariables(
+      JSON.parse(json).transcript?.threads,
+      mapping,
+    ),
+  };
+}
+
+function toolMessages(
+  extracted: ReturnType<typeof extractTranscriptEvalVariables>,
+) {
+  if (!extracted.ok) throw new Error(extracted.error);
+  const threads = extracted.variables[0]?.value as CodeEvalTraceThread[];
+  return threads.flatMap(({ messages }) =>
+    messages.filter(
+      ({ role, parts }) =>
+        role === "tool" || parts.some(({ type }) => type === "tool-result"),
+    ),
+  );
+}
+
+function searchResultMessage(
+  toolCallId: string,
+  output: ToolResultPart["output"],
+  isError?: boolean,
+) {
+  return {
+    role: "tool",
+    parts: [
+      {
+        type: "tool-result",
+        toolCallId,
+        toolName: "search",
+        output,
+        ...(isError !== undefined && { isError }),
+      },
+    ],
+  };
+}
+
+const searchGeneration = {
+  id: "generation",
+  traceId: trace.traceId,
+  type: "GENERATION",
+  name: "generation",
+  parentObservationId: null,
+  startTime: new Date(0),
+  endTime: new Date(1),
+  input: [{ role: "user", content: "Run a tool" }],
+  output: {
+    role: "assistant",
+    tool_calls: [
+      {
+        id: "call-1",
+        type: "function",
+        function: { name: "search", arguments: "{}" },
+      },
+    ],
+  },
+  metadata: {},
+} satisfies TranscriptObservation;
+
+const searchTool = {
+  ...searchGeneration,
+  id: "tool",
+  type: "TOOL",
+  name: "search",
+  parentObservationId: searchGeneration.id,
+  startTime: new Date(2),
+  endTime: new Date(3),
+  input: {},
+  output: null,
+  level: "ERROR",
+  statusMessage: "Search unavailable",
+  metadata: { callID: "conflicting" },
+} satisfies TranscriptObservation;
 
 it("rejects unsupported position filters before fetching observations", async () => {
   const filter = [
@@ -62,71 +172,301 @@ it("rejects unsupported position filters before fetching observations", async ()
   expect(mocks.observations).not.toHaveBeenCalled();
 });
 
-it.each(
-  ["ERROR", "WARNING"].flatMap((level) =>
-    [null, "", []].map((output) => ({ level, output })),
-  ),
-)(
-  "retains tool status with empty output without metadata recovery: %j",
-  async ({ level, output }) => {
-    const generation = {
-      id: "generation",
-      traceId: "trace",
-      type: "GENERATION" as const,
-      name: "generation",
-      parentObservationId: null,
-      nestingLevel: 0,
-      startTime: new Date(0),
-      endTime: new Date(1),
-      input: [{ role: "user", content: "Run a tool" }],
-      output: {
-        role: "assistant",
-        tool_calls: [
-          {
-            id: "call-1",
-            type: "function",
-            function: { name: "search", arguments: "{}" },
-          },
-        ],
-      },
-      metadata: {},
-    };
-    const tool = {
-      ...generation,
-      id: "tool",
-      type: "TOOL" as const,
-      name: "search",
-      parentObservationId: generation.id,
-      startTime: new Date(2),
-      input: {},
+it.each([
+  ...(["ERROR", "WARNING"] as const).flatMap((level) =>
+    [null, "", []].map((output) => ({
+      level,
+      statusMessage: searchTool.statusMessage,
       output,
-      level,
-      statusMessage: "Search unavailable",
-      metadata: { callID: "conflicting" },
-    };
-    const observations = [generation, tool];
+    })),
+  ),
+  { level: "ERROR", statusMessage: null, output: null },
+  { level: "WARNING", statusMessage: null, output: null },
+  { level: "DEFAULT", statusMessage: searchTool.statusMessage, output: null },
+] as const)(
+  "retains tool status with empty output without metadata recovery: %j",
+  async ({ level, statusMessage, output }) => {
+    const tool = { ...searchTool, output, level, statusMessage };
+    const observations = [searchGeneration, tool];
     const snapshot = structuredClone(observations);
-    mocks.observations.mockResolvedValue({ observations, totalCount: 2 });
-    mocks.assemble.mockImplementation(assembleTranscript);
-    const result = await loadTraceTranscript(trace);
-    expect(
-      result.transcript?.threads[0]?.currentTurn.messages.find(
-        (message) => message.observationId === "tool",
+    const { worker, previewVariables, workerVariables } =
+      await evaluateTrace(observations);
+    for (const context of ["session", "other"] as const) {
+      const { transcript } = await loadTraceTranscript({
+        ...traceSource,
+        context,
+      });
+      const rows = groupTranscriptMessages(
+        transcript!.threads[0]!.currentTurn.messages,
+      );
+      expect(rows.filter(({ type }) => type === "tool")).toMatchObject([
+        {
+          message: { observationId: tool.id, level, statusMessage },
+          call: { toolCallId: "call-1" },
+          result: {
+            toolCallId: "call-1",
+            output: { type: "json", value: null },
+          },
+        },
+      ]);
+    }
+    expect(workerVariables).toStrictEqual(previewVariables);
+    expect(toolMessages(workerVariables)).toStrictEqual([
+      searchResultMessage(
+        "call-1",
+        { type: "json", value: null },
+        level === "ERROR",
       ),
-    ).toMatchObject({
+    ]);
+    expect(worker?.executionIssues).toEqual(
+      level === "ERROR" || (level === "WARNING" && statusMessage)
+        ? [
+            expect.objectContaining({
+              observationId: tool.id,
+              level,
+              statusMessage,
+            }),
+          ]
+        : [],
+    );
+    expect(observations).toEqual(snapshot);
+  },
+);
+
+const replayedSearchGeneration = {
+  ...searchGeneration,
+  id: "follow-up",
+  startTime: new Date(4),
+  endTime: new Date(5),
+  input: [
+    ...searchGeneration.input,
+    searchGeneration.output,
+    {
       role: "tool",
-      level,
-      statusMessage: tool.statusMessage,
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "search",
+          output: "Search timed out",
+          isError: true,
+        },
+      ],
+    },
+  ],
+  output: "Try again later",
+};
+
+it.each(["session", "other"] as const)(
+  "pairs a real tool result with its warning in %s messages",
+  async (context) => {
+    const tool = {
+      ...searchTool,
+      output: "Partial results",
+      level: "WARNING" as const,
+      statusMessage: "Results truncated",
+    };
+    const { previewVariables, workerVariables } = await evaluateTrace([
+      searchGeneration,
+      tool,
+    ]);
+    const { transcript } = await loadTraceTranscript({
+      ...traceSource,
+      context,
+    });
+    const rows = groupTranscriptMessages(
+      transcript!.threads[0]!.currentTurn.messages,
+    );
+    expect(rows.filter(({ type }) => type === "tool")).toEqual([
+      expect.objectContaining({
+        message: expect.objectContaining({
+          observationId: tool.id,
+          level: tool.level,
+          statusMessage: tool.statusMessage,
+        }),
+        call: expect.objectContaining({ toolCallId: "call-1" }),
+        result: expect.objectContaining({
+          toolCallId: "call-1",
+          output: { type: "text", value: tool.output },
+        }),
+      }),
+    ]);
+    expect(previewVariables).toStrictEqual(workerVariables);
+  },
+);
+
+it("keeps the original tool warning in Sessions when evaluations use a replayed result", async () => {
+  const tool = {
+    ...searchTool,
+    level: "WARNING" as const,
+    statusMessage: "Search returned a warning",
+  };
+  const { previewVariables, workerVariables } = await evaluateTrace([
+    searchGeneration,
+    tool,
+    replayedSearchGeneration,
+  ]);
+  const { transcript } = await loadTraceTranscript({
+    ...traceSource,
+    context: "session",
+  });
+  const rows = groupTranscriptMessages(
+    transcript!.threads[0]!.currentTurn.messages,
+  );
+  expect(rows.filter(({ type }) => type === "tool")).toEqual([
+    expect.objectContaining({
+      message: expect.objectContaining({
+        observationId: tool.id,
+        level: tool.level,
+        statusMessage: tool.statusMessage,
+      }),
+      result: expect.objectContaining({ isError: false }),
+    }),
+  ]);
+  expect(previewVariables).toStrictEqual(workerVariables);
+  expect(toolMessages(workerVariables)).toStrictEqual([
+    searchResultMessage(
+      "call-1",
+      { type: "text", value: "Search timed out" },
+      true,
+    ),
+  ]);
+});
+
+it.each([
+  {
+    toolOutput: null,
+    expectedOutput: { type: "text", value: "Search timed out" },
+    isError: true,
+  },
+  {
+    toolOutput: {
+      type: "tool-result",
+      toolCallId: "call-1",
+      toolName: "search",
+      output: null,
+      isError: false,
+    },
+    expectedOutput: { type: "json", value: null },
+    isError: false,
+  },
+] as const)(
+  "retains the highest-priority result when a generation replays a call: %j",
+  async ({ toolOutput, expectedOutput, isError }) => {
+    const { previewVariables, workerVariables } = await evaluateTrace([
+      searchGeneration,
+      { ...searchTool, output: toolOutput },
+      replayedSearchGeneration,
+    ]);
+    expect(previewVariables).toStrictEqual(workerVariables);
+    expect(toolMessages(workerVariables)).toStrictEqual([
+      searchResultMessage("call-1", expectedOutput, isError),
+    ]);
+  },
+);
+
+it("matches a status-only execution and a later result to separate same-name calls", async () => {
+  const firstCall = searchGeneration.output.tool_calls[0]!;
+  const generation = {
+    ...searchGeneration,
+    output: {
+      ...searchGeneration.output,
+      tool_calls: [firstCall, { ...firstCall, id: "call-2" }],
+    },
+  };
+  const { previewVariables, workerVariables } = await evaluateTrace([
+    generation,
+    searchTool,
+    {
+      ...searchTool,
+      id: "tool-2",
+      startTime: new Date(4),
+      endTime: new Date(5),
+      output: "Search succeeded",
+      level: "DEFAULT",
+      statusMessage: null,
+    },
+  ]);
+  expect(previewVariables).toStrictEqual(workerVariables);
+  expect(toolMessages(workerVariables)).toStrictEqual([
+    searchResultMessage("call-1", { type: "json", value: null }, true),
+    searchResultMessage("call-2", { type: "text", value: "Search succeeded" }),
+  ]);
+});
+
+it("keeps a recovered same-name result ahead of the next execution's placeholder", async () => {
+  const firstCall = searchGeneration.output.tool_calls[0]!;
+  const generation = {
+    ...searchGeneration,
+    output: {
+      ...searchGeneration.output,
+      tool_calls: [firstCall, { ...firstCall, id: "call-2" }],
+    },
+  };
+  const warning = { ...searchTool, level: "WARNING" as const };
+  const replay = {
+    ...replayedSearchGeneration,
+    startTime: new Date(6),
+    endTime: new Date(7),
+    input: [
+      ...generation.input,
+      generation.output,
+      { role: "tool", tool_call_id: "call-1", content: "RESULT A" },
+    ],
+  };
+  const { previewVariables, workerVariables } = await evaluateTrace(
+    [
+      generation,
+      warning,
+      {
+        ...warning,
+        id: "tool-2",
+        startTime: new Date(4),
+        endTime: new Date(5),
+      },
+      replay,
+    ],
+    [
+      ...threadsMapping,
+      {
+        templateVariable: "firstResult",
+        selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+        jsonSelector: "$[0].messages[2].parts[0].output.value",
+      },
+    ],
+  );
+  expect(previewVariables).toStrictEqual(workerVariables);
+  expect(workerVariables).toMatchObject({
+    ok: true,
+    variables: [expect.anything(), { var: "firstResult", value: "RESULT A" }],
+  });
+  expect(toolMessages(workerVariables)).toStrictEqual([
+    {
+      role: "tool",
       parts: [
         {
           type: "tool-result",
           toolCallId: "call-1",
-          output: { type: "json", value: null },
-          isError: level === "ERROR",
+          output: { type: "text", value: "RESULT A" },
         },
       ],
-    });
-    expect(observations).toEqual(snapshot);
+    },
+    searchResultMessage("call-2", { type: "json", value: null }, false),
+  ]);
+});
+
+it.each([
+  { level: "DEFAULT", name: "search", statusMessage: null },
+  { level: "ERROR", name: "unmatched", statusMessage: "Search unavailable" },
+] as const)(
+  "leaves calls without a matching result unresolved: %j",
+  async (tool) => {
+    const { previewVariables, workerVariables } = await evaluateTrace([
+      searchGeneration,
+      { ...searchTool, ...tool },
+    ]);
+    expect(previewVariables).toStrictEqual(workerVariables);
+    expect(toolMessages(workerVariables)).toEqual([]);
   },
 );
 
@@ -165,7 +505,6 @@ it("matches parallel same-name TOOL results by payload ID, not metadata", async 
   const observations = [generation, ...tools];
   const snapshot = structuredClone(observations);
   mocks.observations.mockResolvedValue({ observations, totalCount: 3 });
-  mocks.assemble.mockImplementation(assembleTranscript);
 
   const result = await loadTraceTranscript(trace);
   const messages = result.transcript!.threads[0]!.currentTurn.messages;
@@ -215,23 +554,42 @@ it.each(["callID", "toolCallId"])(
       },
     ];
     mocks.observations.mockResolvedValue({ observations, totalCount: 2 });
-    mocks.assemble.mockImplementation(assembleTranscript);
 
     const result = await loadTraceTranscript(trace);
-    expect(result.transcript).toEqual(assembleTranscript([generation]));
+    expect(result.transcript).toEqual(
+      assembleTranscriptContext(orderObservations([generation]))?.transcript,
+    );
   },
 );
 
 it.each([
-  { structureCount: 10000, contentCount: 1000, cutoff: false },
-  { structureCount: 10001, contentCount: 1000, cutoff: true },
-  { structureCount: 10000, contentCount: 1001, cutoff: true },
+  {
+    structureCount: MAX_OBSERVATIONS_PER_TRACE,
+    contentCount: 1000,
+    cutoff: false,
+  },
+  {
+    structureCount: MAX_OBSERVATIONS_PER_TRACE + 1,
+    contentCount: 1000,
+    cutoff: true,
+  },
+  {
+    structureCount: MAX_OBSERVATIONS_PER_TRACE,
+    contentCount: 1001,
+    cutoff: true,
+  },
 ])(
   "merges capped I/O with structure and reports cutoff: %j",
   async ({ structureCount, contentCount, cutoff }) => {
-    const span = { id: "span", type: "SPAN" };
-    const generation = { id: "generation", type: "GENERATION" };
-    const tool = { id: "tool", type: "TOOL" };
+    const span = {
+      ...searchGeneration,
+      id: "span",
+      type: "SPAN",
+      input: null,
+      output: null,
+    };
+    const generation = { ...span, id: "generation", type: "GENERATION" };
+    const tool = { ...searchTool, output: "Excluded tool output" };
     const generationWithContent = {
       ...generation,
       input: "question",
@@ -249,7 +607,13 @@ it.each([
 
     const result = await loadTraceTranscript(trace);
 
-    expect(mocks.assemble).toHaveBeenCalledWith([span, generationWithContent]);
+    expect(result.transcript?.threads[0]?.currentTurn).toMatchObject({
+      observations: [{ id: generation.id, traceId: trace.traceId }],
+      messages: [
+        { role: "user", parts: [{ type: "text", text: "question" }] },
+        { role: "assistant", parts: [{ type: "text", text: "answer" }] },
+      ],
+    });
     expect(result.cutoff).toBe(cutoff);
     expect(mocks.observations).toHaveBeenNthCalledWith(1, traceSource);
     expect(mocks.observations).toHaveBeenNthCalledWith(2, {
@@ -281,7 +645,6 @@ it.each([
       output: "Answer",
       metadata: {},
     };
-    mocks.assemble.mockReturnValue(null);
     mocks.observations.mockResolvedValue({
       observations: [root],
       totalCount: 1,
@@ -353,7 +716,6 @@ it("falls back to seeded JSON chat messages with an empty-string root parent", a
     output: JSON.stringify([{ role: "assistant", content: "Image analysis" }]),
     metadata: "{}",
   };
-  mocks.assemble.mockReturnValue(null);
   mocks.observations.mockResolvedValue({ observations: [root], totalCount: 1 });
   mocks.root.mockResolvedValue(root);
 
@@ -379,9 +741,10 @@ it("falls back to seeded JSON chat messages with an empty-string root parent", a
 });
 
 it("ignores session filters outside session context without fetching root I/O", async () => {
-  const original = { threads: [] };
-  mocks.assemble.mockReturnValue(original);
-  mocks.observations.mockResolvedValue({ observations: [], totalCount: 0 });
+  mocks.observations.mockResolvedValue({
+    observations: [searchGeneration],
+    totalCount: 1,
+  });
   // Exercise the runtime boundary even though typed callers cannot pass this combination.
   // @ts-expect-error Filters are only accepted in session context.
   const result = await loadTraceTranscript({
@@ -389,14 +752,17 @@ it("ignores session filters outside session context without fetching root I/O", 
     context: "other",
     fallbackToRootIO: true,
   });
-  expect(result.transcript).toBe(original);
+  expect(result.transcript).toEqual(
+    assembleTranscriptContext(orderObservations([searchGeneration]))
+      ?.transcript,
+  );
+  expect(mocks.observations).toHaveBeenCalledTimes(2);
   expect(mocks.root).not.toHaveBeenCalled();
 });
 
 it("leaves an empty transcript unchanged unless fallback is enabled", async () => {
-  mocks.assemble.mockReturnValue(null);
   mocks.observations.mockResolvedValue({
-    observations: [{ id: "root", parentObservationId: null }],
+    observations: [{ ...searchGeneration, id: "root", type: "SPAN" }],
     totalCount: 1,
   });
   expect((await loadTraceTranscript(trace)).transcript).toBeNull();
@@ -404,7 +770,6 @@ it("leaves an empty transcript unchanged unless fallback is enabled", async () =
 });
 
 it("leaves the transcript empty when no root was found", async () => {
-  mocks.assemble.mockReturnValue(null);
   mocks.observations.mockResolvedValue({ observations: [], totalCount: 0 });
   expect(
     (await loadTraceTranscript({ ...trace, fallbackToRootIO: true }))
@@ -414,11 +779,8 @@ it("leaves the transcript empty when no root was found", async () => {
 });
 
 it("leaves the transcript empty when the root has no input/output", async () => {
-  mocks.assemble.mockReturnValue(null);
   mocks.observations.mockResolvedValue({
-    observations: [
-      { id: "root", parentObservationId: null, startTime: new Date(0) },
-    ],
+    observations: [{ ...searchGeneration, id: "root", type: "SPAN" }],
     totalCount: 1,
   });
   mocks.root.mockResolvedValue({ input: null, output: null, metadata: {} });
@@ -468,7 +830,6 @@ it.each([true, false])(
       selectIOAndMetadata: true,
       limit: 1000,
     });
-    expect(mocks.assemble).not.toHaveBeenCalled();
     expect(mocks.root).not.toHaveBeenCalled();
     expect(result.cutoff).toBe(false);
     if (!hasMatches) {
@@ -537,7 +898,6 @@ it("loads and normalizes matching span I/O without assembly or ancestors", async
     selectIOAndMetadata: true,
     limit: 1000,
   });
-  expect(mocks.assemble).not.toHaveBeenCalled();
   expect(result.transcript?.threads).toEqual([
     {
       conversationHistory: [],
@@ -607,8 +967,6 @@ it.each([
     });
 
     const result = await loadTraceTranscript(filteredToolSession);
-
-    expect(mocks.assemble).not.toHaveBeenCalled();
     const messages = result.transcript!.threads[0]!.currentTurn.messages;
     expect(groupTranscriptMessages(messages)).toEqual([
       expect.objectContaining({
@@ -737,7 +1095,6 @@ it.each([null, ""])(
 );
 
 it("does not restore unmatched root I/O when no observations match", async () => {
-  mocks.assemble.mockReturnValue(null);
   mocks.observations.mockResolvedValue({ observations: [], totalCount: 0 });
   const result = await loadTraceTranscript({
     ...trace,
@@ -777,7 +1134,6 @@ it("bypasses assembly for trace-only filters and keeps each observation's full I
     selectIOAndMetadata: true,
     limit: 1000,
   });
-  expect(mocks.assemble).not.toHaveBeenCalled();
   expect(mocks.root).not.toHaveBeenCalled();
   expect(result.cutoff).toBe(true);
   expect(

@@ -78,6 +78,7 @@ export function assembleTranscript(
     append(thread, observation, input, output, toolCalls);
   }
 
+  toolCalls.attachStatuses();
   const transcript =
     threads.length > 0 ? { threads: threads.map(splitTurn) } : null;
   onTimings?.({
