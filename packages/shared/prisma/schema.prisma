@@ -204,6 +204,7 @@ model Project {
   LlmApiKeys                        LlmApiKeys[]
   PosthogIntegration                PosthogIntegration[]
   MixpanelIntegration               MixpanelIntegration[]
+  OtlpEnrichmentIntegration         OtlpEnrichmentIntegration?
   BlobStorageIntegration            BlobStorageIntegration[]
   ExternalMediaStorageIntegration   ExternalMediaStorageIntegration?
   webCalloutEndpoints               WebCalloutEndpoint[]
@@ -1846,6 +1847,33 @@ model PosthogIntegration {
   lastErrorAt DateTime? @map("last_error_at")
 
   @@map("posthog_integrations")
+}
+
+/// Export scores/cost as OTLP logs/metrics; optional hub-mode traces.
+model OtlpEnrichmentIntegration {
+  projectId         String    @id @map("project_id")
+  project           Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  enabled           Boolean   @default(false)
+  otlpEndpoint      String    @map("otlp_endpoint")
+  protocol          String    @default("http/protobuf")
+  exportScores      Boolean   @default(true) @map("export_scores")
+  exportCost        Boolean   @default(false) @map("export_cost")
+  signalLogs        Boolean   @default(true) @map("signal_logs")
+  signalMetrics     Boolean   @default(false) @map("signal_metrics")
+  /// Hub mode: re-export observation tree for evaluated traceId as OTLP /v1/traces.
+  /// Default false — leave OFF in collector fanout to avoid duplicate waterfalls.
+  signalTraces      Boolean   @default(false) @map("signal_traces")
+  filterEvalNames   String?   @map("filter_eval_names")
+  filterEnvironment String?   @map("filter_environment")
+  /// Optional collector auth headers as encrypted JSON object string.
+  encryptedHeaders  String?   @map("encrypted_headers")
+  lastExportAt      DateTime? @map("last_export_at")
+  lastError         String?   @map("last_error")
+  lastErrorAt       DateTime? @map("last_error_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@map("otlp_enrichment_integrations")
 }
 
 model MixpanelIntegration {

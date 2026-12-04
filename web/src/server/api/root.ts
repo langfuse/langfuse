@@ -25,6 +25,7 @@ import { evaluatorRouter } from "@/src/features/evals/v2/server/evaluators/evalu
 import { posthogIntegrationRouter } from "@/src/features/posthog-integration/posthog-integration-router";
 import { mixpanelIntegrationRouter } from "@/src/features/mixpanel-integration/mixpanel-integration-router";
 import { blobStorageIntegrationRouter } from "@/src/features/blobstorage-integration/blobstorage-integration-router";
+import { otlpEnrichmentRouter } from "@/src/features/otlp-enrichment/otlp-enrichment-router";
 import { externalMediaStorageRouter } from "@/src/ee/features/external-media-storage/server/router";
 import { llmApiKeyRouter } from "@/src/features/llm-api-key/server/router";
 import { organizationLlmApiKeyRouter } from "@/src/features/llm-api-key/server/organizationRouter";
@@ -117,6 +118,7 @@ export const appRouter = createTRPCRouter({
   posthogIntegration: posthogIntegrationRouter,
   mixpanelIntegration: mixpanelIntegrationRouter,
   blobStorageIntegration: blobStorageIntegrationRouter,
+  otlpEnrichment: otlpEnrichmentRouter,
   externalMediaStorage: externalMediaStorageRouter,
   llmApiKey: llmApiKeyRouter,
   organizationLlmApiKey: organizationLlmApiKeyRouter,

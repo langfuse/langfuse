@@ -334,6 +334,24 @@ const EnvSchema = z.object({
   LANGFUSE_MONITOR_SCHEDULER_ENABLED: z.enum(["true", "false"]).default("true"),
   LANGFUSE_MONITOR_SCHEDULERS: z.coerce.number().int().min(1).default(1),
 
+  // OTLP Exporter (scores/cost → logs/metrics; does not mutate app traces).
+  // Either LANGFUSE_OTLP_EXPORTER_ENABLED or LANGFUSE_OTLP_ENRICHMENT_ENABLED
+  // set to "true" enables the feature. Both unset defaults to enabled.
+  LANGFUSE_OTLP_ENRICHMENT_ENABLED: z.preprocess((val) => {
+    const enrichment =
+      typeof val === "string"
+        ? val
+        : process.env.LANGFUSE_OTLP_ENRICHMENT_ENABLED;
+    const exporter = process.env.LANGFUSE_OTLP_EXPORTER_ENABLED;
+    if (enrichment === "true" || exporter === "true") return "true";
+    if (enrichment === "false" || exporter === "false") return "false";
+    return "true";
+  }, z.enum(["true", "false"])),
+  /** Alias for LANGFUSE_OTLP_ENRICHMENT_ENABLED. */
+  LANGFUSE_OTLP_EXPORTER_ENABLED: z.enum(["true", "false"]).optional(),
+  // Optional bridge fallback; prefer direct OTLP to the per-project endpoint.
+  OTLP_ENRICHMENT_BRIDGE_URL: z.url().optional(),
+
   // Flags to toggle queue consumers on or off.
   QUEUE_CONSUMER_MONITOR_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
