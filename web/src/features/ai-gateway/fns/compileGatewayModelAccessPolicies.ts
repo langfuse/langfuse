@@ -133,46 +133,21 @@ export function compileGatewayModelAccessPolicies(
     modelSlug: string,
   ): GatewayPolicyRequestOptions => {
     const slug = modelSlug.toLowerCase();
-    calls += 1;
-    let matched = false;
-    let allowFastMode = false;
-    let maxReasoningRank = -1;
-    let maxReasoningLevel: GatewayReasoningLevel | null = null;
+    const matching = ensureCompiled().filter((policy) =>
+      policyMatchesSlug(policy, slug),
+    );
+    if (matching.length === 0) return UNRESTRICTED_REQUEST_OPTIONS;
 
-    const merge = (
-      policyAllowFastMode: boolean,
-      policyMaxReasoningLevel: GatewayReasoningLevel | null,
-    ) => {
-      matched = true;
-      if (policyAllowFastMode) allowFastMode = true;
-      if (policyMaxReasoningLevel !== null) {
-        const rank = REASONING_LEVEL_RANK[policyMaxReasoningLevel];
-        if (rank > maxReasoningRank) {
-          maxReasoningRank = rank;
-          maxReasoningLevel = policyMaxReasoningLevel;
-        }
-      }
+    // An unset cap (`null`) never bypasses an explicit cap on another matching policy.
+    const maxReasoningLevel = matching.reduce<GatewayReasoningLevel | null>(
+      (max, policy) => higherReasoningLevel(max, policy.maxReasoningLevel),
+      null,
+    );
+
+    return {
+      allowFastMode: matching.some((policy) => policy.allowFastMode),
+      maxReasoningLevel,
     };
-
-    if (calls === 1) {
-      for (const entry of policies) {
-        const patterns = "allowedModels" in entry ? entry.allowedModels : entry;
-        if (!rawPatternsMatchSlug(patterns, slug)) continue;
-        merge(
-          "allowedModels" in entry ? (entry.allowFastMode ?? true) : true,
-          "allowedModels" in entry ? (entry.maxReasoningLevel ?? null) : null,
-        );
-      }
-    } else {
-      for (const policy of ensureCompiled()) {
-        if (!policyMatchesSlug(policy, slug)) continue;
-        merge(policy.allowFastMode, policy.maxReasoningLevel);
-      }
-    }
-
-    return matched
-      ? { allowFastMode, maxReasoningLevel }
-      : UNRESTRICTED_REQUEST_OPTIONS;
   };
 
   return { matches, evaluate, resolveRequestOptions };
@@ -245,6 +220,15 @@ function compilePolicies(
     }
   }
   return compiled;
+}
+
+function higherReasoningLevel(
+  a: GatewayReasoningLevel | null,
+  b: GatewayReasoningLevel | null,
+): GatewayReasoningLevel | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return REASONING_LEVEL_RANK[b] > REASONING_LEVEL_RANK[a] ? b : a;
 }
 
 function policyMatchesSlug(policy: CompiledPolicy, lowerSlug: string) {
