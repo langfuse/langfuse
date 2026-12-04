@@ -6,9 +6,8 @@ import { describe, expect, it } from "vitest";
 const sharedRoot = resolve(__dirname, "../../../..");
 const serverBarrel = resolve(sharedRoot, "src/server/index.ts");
 
-// Libraries patched by web/src/observability.config.ts and
-// worker/src/instrumentation.ts. One loaded before sdk.start() stays
-// unpatched for the life of the process.
+// Libraries patched by the web and worker OpenTelemetry setup. One loaded
+// before sdk.start() stays unpatched for the life of the process.
 const instrumentedLibrary =
   /^(?:node:)?(?:https?|ioredis|bullmq|winston|express|undici)$|^@prisma\/client(?:\/|$)|^@aws-sdk\//;
 

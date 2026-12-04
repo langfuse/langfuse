@@ -460,7 +460,7 @@ const readSkillDescription = (skillName) => {
 };
 
 // Always-loaded guidance competes with the task for every agent's context, so
-// its size is capped in `.agents/config.json` rather than left to review.
+// its size is capped by `config.guidance.budgets` rather than left to review.
 const findBudgetViolations = () => {
   const budgets = config.guidance?.budgets;
   if (!budgets) {

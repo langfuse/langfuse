@@ -35,8 +35,8 @@ import { V4LegacyApiUsageQueue } from "./v4LegacyApiUsageQueue";
 import type { ShardedQueueName } from "./shardedQueues";
 
 // Sharded queues require a sharding key and are registered in SHARDED_QUEUES
-// (./shardedQueues.ts) instead of here. Use the queue class directly, for
-// example IngestionQueue.getInstance({ shardingKey }).
+// instead of here. Use the queue class directly, for example
+// IngestionQueue.getInstance({ shardingKey }).
 export function getQueue(
   queueName: Exclude<QueueName, ShardedQueueName>,
 ): Queue | null {
