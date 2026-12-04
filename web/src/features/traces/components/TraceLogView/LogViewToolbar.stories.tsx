@@ -24,14 +24,16 @@ export const NestedCopyOverlays = meta.story({
     await userEvent.hover(
       canvas.getByRole("button", { name: "Copy as JSON (cache only)" }),
     );
-    await expect(
-      await page.findByText("Copy as JSON (cache only)"),
-    ).toBeVisible();
-    const cacheDetails = within(await page.findByRole("dialog"));
-    await expect(cacheDetails.getByText("Cache-only mode")).toBeVisible();
-    await waitFor(() =>
-      expect(cacheDetails.getByText("5 of 10")).toBeVisible(),
-    );
+    await waitFor(async () => {
+      const tooltip = page.getByRole("tooltip", { hidden: true });
+      await expect(
+        within(tooltip).getByText("Copy as JSON (cache only)"),
+      ).toBeVisible();
+
+      const cacheDetails = within(page.getByRole("dialog"));
+      await expect(cacheDetails.getByText("Cache-only mode")).toBeVisible();
+      await expect(cacheDetails.getByText("5 of 10")).toBeVisible();
+    });
   },
 });
 
