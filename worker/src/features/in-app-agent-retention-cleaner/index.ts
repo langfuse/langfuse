@@ -1,10 +1,8 @@
 import { prisma, Prisma } from "@langfuse/shared/src/db";
 import {
-  invalidateCachedApiKeys,
   logger,
   recordGauge,
   recordIncrement,
-  redis,
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { isEnterpriseLicenseAvailable } from "@langfuse/shared/src/server/ee/licenseCheck";
@@ -84,14 +82,11 @@ export class InAppAgentRetentionCleaner extends PeriodicExclusiveRunner {
               runId: run.id,
               apiKeyId: run.mcpApiKeyId,
               deleteApiKey: async (id) => {
-                const [deleted] = await deleteApiKeys(prisma, {
+                await deleteApiKeys(prisma, {
                   id,
                   projectId: run.projectId,
                   isInAppAgentKey: true,
                 });
-                if (deleted) {
-                  await invalidateCachedApiKeys([deleted], redis);
-                }
               },
             });
             cleanedRuns++;

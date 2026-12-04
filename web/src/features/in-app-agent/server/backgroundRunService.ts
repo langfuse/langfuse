@@ -10,10 +10,8 @@ import {
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import {
   InAppAgentRunQueue,
-  invalidateCachedApiKeys,
   logger,
   QueueJobs,
-  redis,
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
@@ -73,14 +71,11 @@ export async function getBackgroundConversationSnapshot(params: {
     projectId: params.projectId,
     conversationId: params.conversationId,
     deleteApiKey: async (apiKeyId) => {
-      const [deleted] = await deleteApiKeys(params.prisma, {
+      await deleteApiKeys(params.prisma, {
         id: apiKeyId,
         projectId: params.projectId,
         isInAppAgentKey: true,
       });
-      if (deleted) {
-        await invalidateCachedApiKeys([deleted], redis);
-      }
     },
   });
 

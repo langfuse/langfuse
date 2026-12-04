@@ -3,10 +3,8 @@ import { prisma } from "@langfuse/shared/src/db";
 import {
   getLangfuseAIAwsProfile,
   getLangfuseAITraceSinkParams,
-  invalidateCachedApiKeys,
   logger,
   recordIncrement,
-  redis,
   traceException,
 } from "@langfuse/shared/src/server";
 import {
@@ -99,14 +97,11 @@ async function deleteInAppAgentMcpApiKey(params: {
   projectId: string;
   apiKeyId: string;
 }): Promise<void> {
-  const [deleted] = await deleteApiKeys(prisma, {
+  await deleteApiKeys(prisma, {
     id: params.apiKeyId,
     projectId: params.projectId,
     isInAppAgentKey: true,
   });
-  if (deleted) {
-    await invalidateCachedApiKeys([deleted], redis);
-  }
 }
 
 export async function executeInAppAgentRun(params: {

@@ -18,7 +18,8 @@ import {
   type UserId,
 } from "../../features/rbac/types";
 import { assignRole } from "../../features/rbac/roleAssignmentService";
-import { withTransaction } from "../utils/withTransaction";
+import { afterCommit, withTransaction } from "../utils/withTransaction";
+import { invalidateCachedApiKeys } from "./invalidateApiKeys";
 
 /** orgBoundApiKeyScopes are the scopes of keys that belong to an organization through their orgId. */
 export const orgBoundApiKeyScopes: ApiKeyScope[] = ["ORGANIZATION", "USER"];
@@ -296,7 +297,7 @@ function apiKeyRole({
   };
 }
 
-/** deleteApiKeys deletes the api keys the params select and returns them */
+/** deleteApiKeys deletes the api keys the params select, invalidates their cache entries once the delete commits, and returns them */
 export async function deleteApiKeys(
   prisma: PrismaClient | Prisma.TransactionClient,
   params: DeleteApiKeysParams,
@@ -331,6 +332,7 @@ export async function deleteApiKeys(
     await tx.apiKey.deleteMany({
       where: { id: { in: apiKeys.map((apiKey) => apiKey.id) } },
     });
+    afterCommit(tx, () => invalidateCachedApiKeys(apiKeys));
     return apiKeys;
   });
 }

@@ -1,11 +1,7 @@
 import { type Session } from "next-auth";
 
 import { type Prisma } from "@langfuse/shared/src/db";
-import {
-  afterCommit,
-  invalidateCachedApiKeys,
-  withTransaction,
-} from "@langfuse/shared/src/server";
+import { withTransaction } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
 import {
@@ -18,14 +14,13 @@ import { type PrismaContext } from "@/src/features/context/withPrisma";
 /** adminApiKeyId names the instance admin key in audit records */
 const adminApiKeyId = "ADMIN_API_KEY";
 
-/** deleteApiKeys deletes the api keys, audits each delete as the caller, and invalidates their cache entries once the deletes commit */
+/** deleteApiKeys deletes the api keys and audits each delete as the caller */
 export async function deleteApiKeys(
   ctx: ServerContext,
   params: DeleteApiKeyParams,
 ): Promise<DeletedApiKey[]> {
   return withTransaction(ctx.prisma, async (tx) => {
     const apiKeys = await deleteApiKeyRows(tx, params);
-    afterCommit(tx, () => invalidateDeletedApiKeys(apiKeys));
     for (const apiKey of apiKeys) {
       const orgId = apiKey.orgId ?? apiKey.project?.orgId;
       if (!orgId) continue;
@@ -61,12 +56,6 @@ async function deleteApiKeyRows(
     isInAppAgentKey: false,
     ...owner,
   });
-}
-
-/** invalidateDeletedApiKeys marks the deleted keys' cache entries invalidated */
-async function invalidateDeletedApiKeys(apiKeys: DeletedApiKey[]) {
-  if (apiKeys.length === 0) return;
-  await invalidateCachedApiKeys(apiKeys);
 }
 
 /** auditActor names the caller in the organization and project of one deleted key */
