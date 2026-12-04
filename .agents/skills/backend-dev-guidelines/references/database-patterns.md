@@ -189,7 +189,7 @@ Write a new ClickHouse read as a function in a shared repository (`packages/shar
 The `@repo/no-restricted-clickhouse-imports` rule enforces this. In `web/src`, `worker/src` and `packages/shared/src` it flags:
 
 - the legacy query builders (`queries/clickhouse-sql/*`): use the query AST;
-- the executor (`queryClickhouse*`, `commandClickhouse`, `clickhouseClient`, `ClickHouseClientManager`) outside the executor layer, shared repositories included.
+- the raw executor (`queryClickhouse`, `queryClickhouseStream`, `queryClickhouseStreamRawText`, `queryClickhouseExecRaw`, `queryClickhouseWithProgress`, `commandClickhouse`, `clickhouseClient`, `ClickHouseClientManager`) outside the executor layer, shared repositories included.
 
 `queryClickhouseAst` compiles the builder with `compileClickhouseQuery`, runs it, and types each row from the builder. The rule does not flag it, so a new AST read needs no lint disable. A new raw-SQL read imports the executor and so needs a disable, which needs explicit human approval; it is the exception.
 
