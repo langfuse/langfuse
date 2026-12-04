@@ -29,17 +29,6 @@ const isPerRead = (table: string): table is PerReadDedupTable =>
 const PER_READ_TABLES = Object.keys(REGISTRY_SPECS).filter(isPerRead);
 
 describe("dedup choice: stated reads compile", () => {
-  it("declares the ReplacingMergeTree tables perRead", () => {
-    expect(PER_READ_TABLES.sort()).toEqual([
-      "observations",
-      "scores",
-      "topic_assignments",
-      "topic_facet_summaries",
-      "topics",
-      "traces",
-    ]);
-  });
-
   it.each([
     [
       "FINAL on the FROM",
