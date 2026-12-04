@@ -7,7 +7,7 @@ import {
 
 import { TypeCompatibilityError } from "./errors";
 import { walkNodes } from "./nodes";
-import { COLUMN_DATA_TYPES } from "./schema";
+import { TABLE_DATA_TYPES } from "./schema";
 
 // Kysely already type-checks comparisons against the schema; `sum()` / `avg()`
 // do not constrain the argument column, so this pass catches those. Column data
@@ -18,6 +18,15 @@ const NUMERIC_AGGREGATES = new Set(["sum", "avg"]);
 /**
  * Runtime validation pass: numeric aggregates over non-numeric columns.
  * Walks every node object (including ClickHouse extra fields).
+ *
+ * The argument is matched by column name only, never resolved to its relation:
+ * `sum(t.metadata)` is rejected when any registry table types `metadata` as
+ * non-numeric. Per argument:
+ * - a registry-table column: exact, since no column name is numeric on one
+ *   table and non-numeric on another (`schema.test.ts` asserts it);
+ * - a CTE or subquery column named like a non-numeric registry column:
+ *   rejected even when numeric (`avg(x.metadata)` over `value AS metadata`);
+ * - a name no registry table declares: skipped.
  */
 export function validateTypeCompatibility(root: OperationNode): void {
   walkNodes(root, (node) => {
@@ -26,13 +35,21 @@ export function validateTypeCompatibility(root: OperationNode): void {
     for (const arg of node.aggregated) {
       const column = columnNameOf(arg);
       if (!column) continue;
-      const dataType = COLUMN_DATA_TYPES[column];
-      if (dataType && dataType !== "number") {
+      const nonNumeric = nonNumericTables(column);
+      if (nonNumeric.length > 0) {
         throw new TypeCompatibilityError(
-          `Aggregate ${node.func}() is not compatible with ${dataType} column "${column}"`,
+          `Aggregate ${node.func}() is not compatible with column "${column}" (${nonNumeric.join(", ")})`,
         );
       }
     }
+  });
+}
+
+/** Each table typing `column` non-numeric, as `<type> on <table>`: `["map on scores", "string on topics"]`. */
+function nonNumericTables(column: string): string[] {
+  return Object.entries(TABLE_DATA_TYPES).flatMap(([table, columns]) => {
+    const dataType = columns[column];
+    return dataType && dataType !== "number" ? [`${dataType} on ${table}`] : [];
   });
 }
 
