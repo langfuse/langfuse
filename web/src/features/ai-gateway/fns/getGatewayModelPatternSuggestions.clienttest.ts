@@ -130,6 +130,30 @@ describe("getGatewayModelPatternSuggestions", () => {
         (suggestion) => suggestion.pattern,
       ),
     ).toEqual(["anthropic:*"]);
+
+    // Typing an exact slug keeps the exact model first so Enter does not widen it to a wildcard.
+    expect(suggestedPatterns("openai:gpt-5", [])).toEqual([
+      "openai:gpt-5",
+      "openai:gpt-5*",
+      "openai:gpt-5-mini",
+    ]);
+    expect(suggestedPatterns("-openai:gpt-5", [])).toEqual([
+      "-openai:gpt-5",
+      "-openai:gpt-5*",
+      "-openai:gpt-5-mini",
+    ]);
+
+    // Exclude suggestions are omitted when current includes do not cover any matched model.
+    expect(
+      getGatewayModelPatternSuggestions("anthropic:", anthropicModels, [
+        "openai:*",
+      ]).map((suggestion) => suggestion.pattern),
+    ).not.toContain("-anthropic:*");
+    expect(
+      getGatewayModelPatternSuggestions("opus", anthropicModels, [
+        "openai:*",
+      ]).map((suggestion) => suggestion.pattern),
+    ).not.toContain("-*opus*");
   });
 
   it("builds empty-state wildcard and model examples from available org connections and models", () => {

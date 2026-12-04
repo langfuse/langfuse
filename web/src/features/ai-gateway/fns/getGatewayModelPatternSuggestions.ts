@@ -87,25 +87,42 @@ export function getGatewayModelPatternSuggestions(
   const matchingModels = suggestableModels.filter((model) =>
     model.slug.toLowerCase().includes(needle),
   );
+  const toModelSuggestion = (model: GatewayEnabledModel) => ({
+    kind: "model" as const,
+    pattern: `${prefix}${model.slug}`,
+    provider: model.provider,
+  });
+  const exactModels = matchingModels
+    .filter(
+      (model) =>
+        model.slug.toLowerCase() === needle ||
+        (!needle.includes(":") && model.model.toLowerCase() === needle),
+    )
+    .map(toModelSuggestion);
   const queryPatterns = hasWildcard
     ? []
     : buildTypedSyntaxSuggestions(
         term,
         prefix,
         connections,
+        suggestableModels,
         matchingModels,
-        !prefix && patterns.some((p) => !isGatewayModelExcludePattern(p)),
+        !prefix && patterns.some((p) => !isGatewayModelExcludePattern(p))
+          ? patterns
+          : null,
       );
   const models = matchingModels
     .slice(0, MAX_MODEL_SUGGESTIONS)
-    .map((model) => ({
-      kind: "model" as const,
-      pattern: `${prefix}${model.slug}`,
-      provider: model.provider,
-    }));
+    .map(toModelSuggestion);
 
   const matches = dedupeSuggestions(
-    [...allModelsMatch, ...connections, ...queryPatterns, ...models],
+    [
+      ...allModelsMatch,
+      ...connections,
+      ...exactModels,
+      ...queryPatterns,
+      ...models,
+    ],
     hasWildcard ? typedPattern : null,
   );
   if (term.endsWith(":") && matches.length > 0) return matches;
@@ -172,15 +189,21 @@ function buildTypedSyntaxSuggestions(
   term: string,
   prefix: string,
   connections: readonly { pattern: string }[],
+  suggestableModels: readonly GatewayEnabledModel[],
   matchingModels: readonly GatewayEnabledModel[],
-  includeExcludes: boolean,
+  activePatterns: readonly string[] | null,
 ): GatewayModelPatternSuggestion[] {
-  const suggestions: GatewayModelPatternSuggestion[] = includeExcludes
-    ? connections.map(({ pattern }) => ({
-        kind: "connection" as const,
-        pattern: `${EXCLUDE_PREFIX}${pattern}`,
-      }))
-    : [];
+  const suggestions: GatewayModelPatternSuggestion[] =
+    activePatterns === null
+      ? []
+      : connections
+          .filter(({ pattern }) =>
+            wouldExcludeAny(pattern, suggestableModels, activePatterns),
+          )
+          .map(({ pattern }) => ({
+            kind: "connection" as const,
+            pattern: `${EXCLUDE_PREFIX}${pattern}`,
+          }));
 
   const wildcard = buildTypedWildcard(
     term,
@@ -190,13 +213,40 @@ function buildTypedSyntaxSuggestions(
   if (wildcard === null) return suggestions;
 
   suggestions.push({ kind: "pattern", pattern: `${prefix}${wildcard}` });
-  if (includeExcludes && connections.length === 0) {
+  if (
+    activePatterns !== null &&
+    connections.length === 0 &&
+    wouldExcludeAny(wildcard, matchingModels, activePatterns)
+  ) {
     suggestions.push({
       kind: "pattern",
       pattern: `${EXCLUDE_PREFIX}${wildcard}`,
     });
   }
   return suggestions;
+}
+
+function wouldExcludeAny(
+  candidatePattern: string,
+  models: readonly GatewayEnabledModel[],
+  activePatterns: readonly string[],
+) {
+  const excludesListedModel = models.some(
+    (model) =>
+      matchesGatewayModelPatterns(activePatterns, model.slug) &&
+      matchesGatewayModelPatterns([candidatePattern], model.slug),
+  );
+  if (excludesListedModel) return true;
+  // Unknown-catalog connections have no listed models; check the connection wildcard itself.
+  if (!candidatePattern.endsWith(":*")) return false;
+  const connectionName = candidatePattern.slice(0, -2).toLowerCase();
+  const hasListedModels = models.some(
+    (model) => toConnectionName(model.slug).toLowerCase() === connectionName,
+  );
+  return (
+    !hasListedModels &&
+    matchesGatewayModelPatterns(activePatterns, candidatePattern)
+  );
 }
 
 function buildTypedWildcard(
