@@ -78,6 +78,7 @@ type WireValue<T> = T extends Date
  * - deeper nesting: a CTE inside a subquery, a `with` inside a CTE body, a
  *   subquery inside a subquery;
  * - a join added under `$if`;
+ * - a helper passed directly under `$if` inside that body;
  * - a scalar subquery in a select list (its column types `null`).
  * A join `ON` over the `never` relation raises no error; later clauses and
  * row reads do. A CTE named like a registry table whose column is a literal
