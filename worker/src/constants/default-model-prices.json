@@ -4657,7 +4657,7 @@
     "modelName": "claude-opus-4-8",
     "matchPattern": "(?i)^((anthropic\/)?claude-opus-4-8|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-opus-4-8(-v1(:0)?)?)$",
     "createdAt": "2026-05-28T00:00:00.000Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-04T00:00:00.000Z",
     "tokenizerConfig": null,
     "tokenizerId": "claude",
     "pricingTiers": [
@@ -4682,36 +4682,6 @@
           "cache_read_input_tokens": 0.5e-6,
           "input_cached_tokens": 0.5e-6,
           "input_cache_read": 0.5e-6
-        }
-      },
-      {
-        "id": "d157528f-9083-43be-ba65-2d281a8891db",
-        "name": "Fast mode",
-        "isDefault": false,
-        "priority": 1,
-        "conditions": [
-          {
-            "source": "model_parameters",
-            "key": "speed",
-            "operator": "in",
-            "values": ["fast"]
-          }
-        ],
-        "prices": {
-          "input": 10e-6,
-          "input_tokens": 10e-6,
-          "output": 50e-6,
-          "output_tokens": 50e-6,
-          "output_reasoning_tokens": 50e-6,
-          "output_reasoning": 50e-6,
-          "reasoning_tokens": 50e-6,
-          "cache_creation_input_tokens": 12.5e-6,
-          "input_cache_creation": 12.5e-6,
-          "input_cache_creation_5m": 12.5e-6,
-          "input_cache_creation_1h": 20e-6,
-          "cache_read_input_tokens": 1e-6,
-          "input_cached_tokens": 1e-6,
-          "input_cache_read": 1e-6
         }
       }
     ]
