@@ -40,6 +40,15 @@ export const VariantMatrix = meta.story({
           />
         )),
       )}
+      {(["default", "sm"] as const).map((size) => (
+        <Button
+          key={`outline-pressed-${size}`}
+          text={`outline pressed / ${size}`}
+          variant="outline"
+          size={size}
+          aria-pressed
+        />
+      ))}
     </div>
   ),
 });
@@ -129,6 +138,23 @@ export const KeepsItsWidthWhileLoading = meta.story({
     await expect(loading.getBoundingClientRect().width).toBe(
       idle.getBoundingClientRect().width,
     );
+  },
+});
+
+const onAnalyticsEvent = fn();
+
+export const TestLinkAnalytics = meta.story({
+  name: "(Test) Link Analytics",
+  args: {
+    href: "/docs",
+    text: "View docs",
+    onAnalyticsEvent,
+  },
+  play: async ({ canvasElement }) => {
+    onAnalyticsEvent.mockClear();
+    await userEvent.click(within(canvasElement).getByRole("link"));
+    await expect(onAnalyticsEvent).toHaveBeenCalledOnce();
+    await expect(onAnalyticsEvent).toHaveBeenCalledWith("click");
   },
 });
 

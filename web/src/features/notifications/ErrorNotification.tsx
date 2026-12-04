@@ -1,11 +1,10 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Button } from "@/src/components/ui/button";
 import {
   type ToastErrorAnalytics,
   getToastErrorProperties,
 } from "@/src/features/notifications/toastAnalytics";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { useSupportDrawer } from "@/src/features/support-chat";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
 import { useV4MigrationPanel } from "@/src/features/v4-migration/V4MigrationPanelProvider";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 import { AlertTriangle, Check, Copy, X } from "@langfuse/icons";
@@ -22,6 +21,23 @@ interface ErrorNotificationProps {
   traceId?: string;
   analytics: ToastErrorAnalytics;
 }
+
+const formatReportIssueMessage = (details: {
+  error: string;
+  description: string;
+  path?: string;
+  traceId?: string;
+}) => {
+  const lines = [
+    "I received the following error:",
+    "",
+    `Error: ${details.error}`,
+  ];
+  if (details.description) lines.push(`Description: ${details.description}`);
+  if (details.path) lines.push(`Path: ${details.path}`);
+  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
+  return `${lines.join("\n")}\n\n`;
+};
 
 export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
   error,
@@ -148,21 +164,4 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
       </button>
     </div>
   );
-};
-
-const formatReportIssueMessage = (details: {
-  error: string;
-  description: string;
-  path?: string;
-  traceId?: string;
-}) => {
-  const lines = [
-    "I received the following error:",
-    "",
-    `Error: ${details.error}`,
-  ];
-  if (details.description) lines.push(`Description: ${details.description}`);
-  if (details.path) lines.push(`Path: ${details.path}`);
-  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
-  return `${lines.join("\n")}\n\n`;
 };

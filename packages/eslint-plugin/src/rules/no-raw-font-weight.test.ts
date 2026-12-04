@@ -18,6 +18,7 @@ ruleTester.run("no-raw-font-weight", rule, {
   valid: [
     // The two allowed weights.
     `<div className="font-bold" />`,
+    `<div className="text-sm font-bold text-muted-foreground" />`,
     `<div className="text-sm font-normal" />`,
     `<div className="hover:font-bold dark:font-normal" />`,
     // Font-family utilities are not weights.
@@ -29,8 +30,25 @@ ruleTester.run("no-raw-font-weight", rule, {
     `const value = 42;`,
     // Weight name embedded in a longer token is not the utility itself.
     `<div className="peer/font-medium-picker" />`,
+    `<div style={{ fontWeight: "var(--font-weight-bold)" }} />`,
+    `const style = { "font-weight": "var(--font-weight-normal)" };`,
+    `const style = { fontWeight: weight };`,
+    `const style = { [fontWeight]: 600 };`,
+    `const style = { fontSize: 12 };`,
   ],
   invalid: [
+    {
+      code: `<div style={{ fontWeight: 600 }} />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `const style = { fontWeight: "bold" };`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `const style = { "font-weight": "500" };`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
     {
       code: `<div className="font-medium" />`,
       errors: [{ messageId: "unexpected", data: { utility: "font-medium" } }],
@@ -63,6 +81,11 @@ ruleTester.run("no-raw-font-weight", rule, {
       code: `<div className="font-black" />`,
       errors: [{ messageId: "unexpected", data: { utility: "font-black" } }],
     },
+    // Not a utility: the regular role is `font-normal`.
+    {
+      code: `<div className="font-regular" />`,
+      errors: [{ messageId: "unexpected", data: { utility: "font-regular" } }],
+    },
     // Arbitrary numeric weights.
     {
       code: `<div className="font-[550]" />`,
@@ -70,8 +93,8 @@ ruleTester.run("no-raw-font-weight", rule, {
     },
     // Variant-prefixed forms.
     {
-      code: `<div className="hover:font-medium" />`,
-      errors: [{ messageId: "unexpected", data: { utility: "font-medium" } }],
+      code: `<div className="hover:font-semibold" />`,
+      errors: [{ messageId: "unexpected", data: { utility: "font-semibold" } }],
     },
     {
       code: `<div className="dark:md:font-semibold" />`,
@@ -83,8 +106,8 @@ ruleTester.run("no-raw-font-weight", rule, {
     },
     // Important-marked forms.
     {
-      code: `<div className="!font-medium" />`,
-      errors: [{ messageId: "unexpected", data: { utility: "font-medium" } }],
+      code: `<div className="!font-semibold" />`,
+      errors: [{ messageId: "unexpected", data: { utility: "font-semibold" } }],
     },
     {
       code: `<div className="md:font-semibold!" />`,
@@ -92,8 +115,8 @@ ruleTester.run("no-raw-font-weight", rule, {
     },
     // Inside longer class strings, cn(...) calls, and template literals.
     {
-      code: `<div className="text-sm font-medium text-muted-foreground" />`,
-      errors: [{ messageId: "unexpected", data: { utility: "font-medium" } }],
+      code: `<div className="text-sm font-semibold text-muted-foreground" />`,
+      errors: [{ messageId: "unexpected", data: { utility: "font-semibold" } }],
     },
     {
       code: `const className = cn("flex font-semibold", className);`,

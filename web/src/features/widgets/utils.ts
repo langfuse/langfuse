@@ -9,10 +9,11 @@ import {
 } from "@langfuse/shared/query";
 import { formatMetric } from "@/src/features/widgets/chart-library/utils";
 import {
+  type FormatMetricOptions,
   type MetricFormatterFunction,
   type MissingBucketValue,
 } from "@/src/features/widgets/chart-library/chart-props";
-import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard";
+import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 
 // Shared widget chart configuration types
 export type WidgetChartConfig = {
@@ -262,7 +263,7 @@ export function shouldUseWidgetSSE({
 
 const widgetUnitLabels: Record<string, string> = {
   USD: "USD",
-  millisecond: "Duration",
+  milliseconds: "Duration",
   tokens: "Tokens",
   "tokens/s": "Tokens/s",
   traces: "Traces",
@@ -272,6 +273,7 @@ const widgetUnitLabels: Record<string, string> = {
   sessions: "Sessions",
   tools: "Tools",
   calls: "Calls",
+  units: "Billable units",
 };
 
 /**
@@ -289,6 +291,7 @@ export function getWidgetMetricPresentation(params: {
   metric: { measure: string; agg: string };
   view: string;
   version: ViewVersion;
+  usdPrecision?: FormatMetricOptions["usdPrecision"];
 }): {
   label: string;
   metricFormatter?: MetricFormatterFunction;
@@ -306,12 +309,17 @@ export function getWidgetMetricPresentation(params: {
   if (
     !usesCountStyleAggregation &&
     (measureDefinition?.unit === "USD" ||
-      measureDefinition?.unit === "millisecond")
+      measureDefinition?.unit === "milliseconds")
   ) {
+    const unit = measureDefinition.unit;
     return {
-      label: widgetUnitLabels[measureDefinition.unit],
+      label: widgetUnitLabels[unit],
       metricFormatter: (value, options) =>
-        formatMetric(value, { ...options, unit: measureDefinition.unit }),
+        formatMetric(value, {
+          ...options,
+          unit,
+          usdPrecision: params.usdPrecision,
+        }),
     };
   }
 

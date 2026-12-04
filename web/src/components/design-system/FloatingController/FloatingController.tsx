@@ -10,6 +10,7 @@ import {
   safePolygon,
   shift,
   size,
+  useClick,
   useDismiss,
   useFloating,
   useFocus,
@@ -20,7 +21,7 @@ import {
 } from "@floating-ui/react";
 import * as React from "react";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 
 function buildMiddleware({
@@ -130,12 +131,17 @@ function getContentProps({
   };
 }
 
+const DEFAULT_OPEN_DELAY_MS = 200;
+
 function FloatingController({
   children,
   renderContent,
   open,
   onOpenChange,
-  openDelay = 700,
+  interaction = "hover",
+  initialFocus = interaction === "click" ? 0 : -1,
+  returnFocus = true,
+  openDelay = DEFAULT_OPEN_DELAY_MS,
   closeDelay = 300,
   placement = "bottom",
   sideOffset = 4,
@@ -165,6 +171,13 @@ function FloatingController({
   ) => React.ReactElement;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  interaction?: "hover" | "click";
+  initialFocus?: React.ComponentProps<
+    typeof FloatingFocusManager
+  >["initialFocus"];
+  returnFocus?: React.ComponentProps<
+    typeof FloatingFocusManager
+  >["returnFocus"];
   openDelay?: number;
   closeDelay?: number;
   placement?: Placement;
@@ -201,17 +214,23 @@ function FloatingController({
     whileElementsMounted: autoUpdate,
   });
   const hover = useHover(context, {
-    enabled,
+    enabled: enabled && interaction === "hover",
     delay: { open: openDelay, close: closeDelay },
     handleClose: hoverableContent ? safePolygon() : undefined,
     move: false,
   });
-  const focus = useFocus(context, { enabled });
+  const focus = useFocus(context, {
+    enabled: enabled && interaction === "hover",
+  });
+  const click = useClick(context, {
+    enabled: enabled && interaction === "click",
+  });
   const dismiss = useDismiss(context);
   const role = useRole(context, { role: overlayRole });
   const { getFloatingProps, getReferenceProps } = useInteractions([
     hover,
     focus,
+    click,
     dismiss,
     role,
   ]);
@@ -220,11 +239,10 @@ function FloatingController({
   return (
     <>
       {children({
-        getTriggerProps: (triggerProps) =>
-          getReferenceProps({
-            ...triggerProps,
-            ref: getTriggerRef(triggerProps?.ref),
-          }),
+        getTriggerProps: (triggerProps) => ({
+          ...getReferenceProps(triggerProps),
+          ref: getTriggerRef(triggerProps?.ref),
+        }),
       })}
       {isOpen ? (
         <FloatingPortal root={layerContainer}>
@@ -232,7 +250,8 @@ function FloatingController({
             context={context}
             disabled={overlayRole === "tooltip"}
             modal={false}
-            initialFocus={-1}
+            initialFocus={initialFocus}
+            returnFocus={returnFocus}
           >
             {renderContent(
               getContentProps({

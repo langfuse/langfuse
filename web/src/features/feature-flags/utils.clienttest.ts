@@ -1,37 +1,44 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 import {
+  canAuthorDashboardBlocks,
   getContextualFeatureFlags,
   getFeaturePreviewOptOutFlag,
   parseFlags,
   parseFlagsWithOrganizationDefaults,
 } from "./utils";
 import { getOrganizationFeaturePreviewDefaults } from "./fns/getOrganizationFeaturePreviewDefaults";
-import { isFeaturePreviewAvailable } from "./available-flags";
 
 describe("parseFlags", () => {
-  it("makes Skill Management an opt-in preview that requires v4", () => {
-    const context = { email: "user@example.com", v4BetaEnabled: true };
+  it("defaults the unified preview on when v4 beta is available and honors opt-outs", () => {
+    const context = { v4BetaEnabled: true };
+    const optOut = getFeaturePreviewOptOutFlag("unifiedTraceSessionView");
+    expect(parseFlags([], context).unifiedTraceSessionView).toBe(true);
     expect(
-      isFeaturePreviewAvailable("skillManagement", { v4BetaEnabled: false }),
+      parseFlags([], { v4BetaEnabled: false }).unifiedTraceSessionView,
     ).toBe(false);
-    expect(isFeaturePreviewAvailable("skillManagement", context)).toBe(true);
-    expect(parseFlags([], context).skillManagement).toBe(false);
-    expect(parseFlags(["skillManagement"], context).skillManagement).toBe(true);
+    expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
     expect(
-      parseFlagsWithOrganizationDefaults([], ["skillManagement"], context)
-        .skillManagement,
-    ).toBe(true);
-    expect(
-      parseFlagsWithOrganizationDefaults(
-        [getFeaturePreviewOptOutFlag("skillManagement")],
-        ["skillManagement"],
-        context,
-      ).skillManagement,
+      parseFlagsWithOrganizationDefaults([], [optOut], context)
+        .unifiedTraceSessionView,
     ).toBe(false);
   });
+
+  it.each(["sessionViewV2", "sessionViewV2Timeline"] as const)(
+    "does not default the unified preview on after opting out of %s",
+    (flag) => {
+      const context = { v4BetaEnabled: true };
+      const optOut = getFeaturePreviewOptOutFlag(flag);
+      expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
+      expect(
+        parseFlagsWithOrganizationDefaults([], [optOut], context)
+          .unifiedTraceSessionView,
+      ).toBe(false);
+    },
+  );
 
   it.each([
     { flag: "sessionViewV2" as const, expectedView: false },
@@ -42,7 +49,7 @@ describe("parseFlags", () => {
       const flags = parseFlagsWithOrganizationDefaults(
         ["sessionViewV2", "sessionViewV2Timeline"],
         [getFeaturePreviewOptOutFlag(flag)],
-        { email: "user@example.com", v4BetaEnabled: true },
+        { v4BetaEnabled: true },
       );
       expect(flags.sessionViewV2).toBe(expectedView);
       expect(flags.sessionViewV2Timeline).toBe(false);
@@ -53,6 +60,7 @@ describe("parseFlags", () => {
     expect(getOrganizationFeaturePreviewDefaults([])).toEqual([
       "sessionViewV2",
       "sessionViewV2Timeline",
+      "unifiedTraceSessionView",
     ]);
     expect(
       getOrganizationFeaturePreviewDefaults([
@@ -66,39 +74,8 @@ describe("parseFlags", () => {
     ).toEqual([]);
   });
 
-  it("requires personal Topics opt-in and ignores team and organization defaults", () => {
-    const context = {
-      email: "team.member@langfuse.com",
-      v4BetaEnabled: true,
-    };
-    expect(
-      parseFlagsWithOrganizationDefaults([], ["langfuseTopics"], context)
-        .langfuseTopics,
-    ).toBe(false);
-    expect(parseFlags(["langfuseTopics"], context).langfuseTopics).toBe(true);
-  });
-
-  it("enables feature previews by default for Langfuse team members", () => {
-    const flags = parseFlags([], {
-      email: "team.member@langfuse.com",
-      v4BetaEnabled: true,
-    });
-
-    expect(flags.sessionViewV2).toBe(true);
-  });
-
-  it("enables feature previews by default for ClickHouse team members", () => {
-    const flags = parseFlags([], {
-      email: "team.member@clickhouse.com",
-      v4BetaEnabled: true,
-    });
-
-    expect(flags.sessionViewV2).toBe(true);
-  });
-
   it("enables both session previews by default for every user", () => {
     const flags = parseFlags([], {
-      email: "user@example.com",
       v4BetaEnabled: true,
     });
 
@@ -115,7 +92,7 @@ describe("parseFlags", () => {
         "feature-preview:sessionTimeline:disabled",
       ],
       ["modernSession", "sessionTimeline"],
-      { email: "user@example.com", v4BetaEnabled: true },
+      { v4BetaEnabled: true },
     );
 
     expect(flags.sessionViewV2).toBe(true);
@@ -124,7 +101,6 @@ describe("parseFlags", () => {
 
   it("does not default session previews on without the events-backed view", () => {
     const flags = parseFlags([], {
-      email: "user@example.com",
       v4BetaEnabled: false,
     });
 
@@ -135,7 +111,7 @@ describe("parseFlags", () => {
   it("honors a timeline opt-out without disabling the redesigned view", () => {
     const flags = parseFlags(
       [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
-      { email: "user@example.com", v4BetaEnabled: true },
+      { v4BetaEnabled: true },
     );
 
     expect(flags.sessionViewV2).toBe(true);
@@ -145,30 +121,21 @@ describe("parseFlags", () => {
   it("enables the gateway flag only for allowlisted organizations", () => {
     expect(
       parseFlags([], {
-        email: "user@example.com",
         v4BetaEnabled: true,
         aiGatewayEnabled: true,
       }).aiGateway,
     ).toBe(true);
     expect(
       parseFlags(["aiGateway"], {
-        email: "user@example.com",
-        v4BetaEnabled: true,
-      }).aiGateway,
-    ).toBe(false);
-    expect(
-      parseFlags(["aiGateway"], {
-        email: "team.member@langfuse.com",
         v4BetaEnabled: true,
       }).aiGateway,
     ).toBe(false);
   });
 
-  it("honors a Langfuse team member's explicit opt-out", () => {
+  it("keeps an explicit preview opt-out scoped to that preview", () => {
     const flags = parseFlags(
       [getFeaturePreviewOptOutFlag("sessionViewV2"), "templateFlag"],
       {
-        email: "team.member@langfuse.com",
         v4BetaEnabled: true,
       },
     );
@@ -186,7 +153,6 @@ describe("parseFlags", () => {
     const flags = parseFlags(
       ["sessionViewV2", getFeaturePreviewOptOutFlag("sessionViewV2")],
       {
-        email: "user@example.com",
         v4BetaEnabled: true,
       },
     );
@@ -198,7 +164,6 @@ describe("parseFlags", () => {
     const flags = parseFlags(
       ["sessionViewV2Timeline", getFeaturePreviewOptOutFlag("sessionViewV2")],
       {
-        email: "user@example.com",
         v4BetaEnabled: true,
       },
     );
@@ -208,32 +173,16 @@ describe("parseFlags", () => {
 
   it("applies organization defaults without overriding a global opt-out", () => {
     const enabled = parseFlagsWithOrganizationDefaults([], ["sessionViewV2"], {
-      email: "user@example.com",
       v4BetaEnabled: true,
     });
     const optedOut = parseFlagsWithOrganizationDefaults(
       [getFeaturePreviewOptOutFlag("sessionViewV2")],
       ["sessionViewV2"],
-      { email: "user@example.com", v4BetaEnabled: true },
+      { v4BetaEnabled: true },
     );
 
     expect(enabled.sessionViewV2).toBe(true);
     expect(optedOut.sessionViewV2).toBe(false);
-  });
-
-  it("enables organization-only previews exclusively through organization defaults", () => {
-    const personalOnly = parseFlags(["externalMediaStorage"], {
-      email: "user@example.com",
-      v4BetaEnabled: true,
-    });
-    const organizationEnabled = parseFlagsWithOrganizationDefaults(
-      ["feature-preview:externalMediaStorage:disabled"],
-      ["externalMediaStorage"],
-      { email: "user@example.com", v4BetaEnabled: true },
-    );
-
-    expect(personalOnly.externalMediaStorage).toBe(false);
-    expect(organizationEnabled.externalMediaStorage).toBe(true);
   });
 
   it("does not apply a Session Timeline organization default when Redesigned Session View is disabled", () => {
@@ -241,7 +190,6 @@ describe("parseFlags", () => {
       [getFeaturePreviewOptOutFlag("sessionViewV2")],
       ["sessionViewV2Timeline"],
       {
-        email: "user@example.com",
         v4BetaEnabled: true,
       },
     );
@@ -253,7 +201,6 @@ describe("parseFlags", () => {
     const personalFlags = parseFlags(
       [getFeaturePreviewOptOutFlag("sessionViewV2")],
       {
-        email: "user@example.com",
         v4BetaEnabled: true,
       },
     );
@@ -287,4 +234,58 @@ describe("parseFlags", () => {
         ?.sessionViewV2,
     ).toBe(true);
   });
+});
+
+it.each(["author@example.com", "author@langfuse.com", "author@clickhouse.com"])(
+  "requires a dashboard preview grant regardless of %s's email or Internal view",
+  (email) => {
+    const session = createSession({
+      user: { email, featureFlags: parseFlags([], { v4BetaEnabled: false }) },
+    });
+    expect(canAuthorDashboardBlocks(session)).toBe(false);
+    session.user.featureFlags.dashboardWidgets = true;
+    session.user.featureFlags.internalFeatures = false;
+    expect(canAuthorDashboardBlocks(session)).toBe(true);
+    session.user.featureFlags.dashboardWidgets = false;
+    expect(canAuthorDashboardBlocks(session)).toBe(false);
+    session.environment.enableExperimentalFeatures = true;
+    expect(canAuthorDashboardBlocks(session)).toBe(true);
+    expect(canAuthorDashboardBlocks(null)).toBe(false);
+  },
+);
+
+it("scopes dashboard preview defaults to the active organization and honors personal opt-out", () => {
+  const context = { v4BetaEnabled: false };
+  const personal = parseFlags([], context);
+  const session = createSession({
+    user: { email: "author@example.com", featureFlags: personal },
+    organizations: [
+      {
+        id: "org-a",
+        role: "OWNER",
+        featureFlags: parseFlagsWithOrganizationDefaults(
+          [],
+          ["dashboardWidgets"],
+          context,
+        ),
+        projects: [{ id: "project-a" }],
+      },
+      {
+        id: "org-b",
+        role: "OWNER",
+        featureFlags: personal,
+        projects: [{ id: "project-b" }],
+      },
+    ],
+  });
+  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(true);
+  expect(canAuthorDashboardBlocks(session, "project-b")).toBe(false);
+  expect(canAuthorDashboardBlocks(session)).toBe(false);
+  session.user.organizations[0].featureFlags =
+    parseFlagsWithOrganizationDefaults(
+      [getFeaturePreviewOptOutFlag("dashboardWidgets")],
+      ["dashboardWidgets"],
+      context,
+    );
+  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(false);
 });

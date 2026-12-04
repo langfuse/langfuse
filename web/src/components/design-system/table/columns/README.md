@@ -39,7 +39,7 @@ export function createExampleTableColumn<TData extends RowData>(
 ) {
   return createTableColumn<TData, string>({
     ...options,
-    loadingCell: <Skeleton className="h-4 w-1/2" />,
+    loadingCell: <SkeletonText length={16} />,
     renderCell: (value) => (value ? <Example value={value} /> : null),
   });
 }

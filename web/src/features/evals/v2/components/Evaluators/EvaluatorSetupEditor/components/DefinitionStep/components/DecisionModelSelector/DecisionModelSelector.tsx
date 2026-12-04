@@ -1,10 +1,10 @@
 import { useState } from "react";
 import {
+  DECISION_MODEL_CONNECTIONS_HINT,
   isAllowedDecisionModel,
-  isOpenAIDecisionModel,
-  OPENAI_DECISION_MODEL_IDS,
+  isTextAdapterDecisionModel,
+  unsupportedDecisionModelMessage,
 } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import { Button } from "@/src/components/ui/button";
 import { PopoverTrigger } from "@/src/components/ui/popover";
@@ -16,7 +16,7 @@ import {
   decisionModelsByProvider,
   preferredDecisionModel,
 } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api } from "@/src/utils/api";
 
 /**
@@ -25,16 +25,16 @@ import { api } from "@/src/utils/api";
  */
 export function DecisionModelSelector({
   projectId,
-  store,
   onConfigureProviders,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
   onConfigureProviders: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const selectedModel = useStore(store, (state) => state.selectedModel);
-  const selectModel = store.getState().actions.selectModel;
+  const selectedModel = useEvaluatorSetupStore((state) => state.selectedModel);
+  const selectModel = useEvaluatorSetupStore(
+    (state) => state.actions.selectModel,
+  );
   const connections = api.llmApiKey.effective.useQuery({
     projectId,
     includeDecisionModels: true,
@@ -47,7 +47,7 @@ export function DecisionModelSelector({
     (connection) => connection.provider === selectedModel?.provider,
   );
   // A saved TypeSafe version can outlive the connection's current list. An
-  // OpenAI model outside the decision-model list must not be offered again.
+  // OpenAI or Google model outside the decision-model list must not be offered again.
   const selectedIsAllowed =
     selectedModel != null &&
     (selectedConnection == null ||
@@ -64,10 +64,17 @@ export function DecisionModelSelector({
 
   const providerGroups = Array.from(modelsByProvider.entries()).sort(
     (left, right) =>
-      Number(right[1].some(isOpenAIDecisionModel)) -
-      Number(left[1].some(isOpenAIDecisionModel)),
+      Number(right[1].some(isTextAdapterDecisionModel)) -
+      Number(left[1].some(isTextAdapterDecisionModel)),
   );
-  const unsupported = selectedModel != null && !selectedIsAllowed;
+  const unsupportedMessage =
+    selectedModel != null && selectedConnection != null && !selectedIsAllowed
+      ? (unsupportedDecisionModelMessage(
+          selectedConnection.adapter,
+          selectedModel.model,
+        ) ??
+        `Connection "${selectedConnection.provider}" is not a decision-model connection. Use ${DECISION_MODEL_CONNECTIONS_HINT}.`)
+      : null;
   // Shown until the user picks a model. The store stays untouched.
   const displayedModel = selectedModel ?? preferredDecisionModel(rows);
 
@@ -76,9 +83,17 @@ export function DecisionModelSelector({
     providerGroups.length === 0 &&
     selectedModel == null
   ) {
+    const label = "Add an OpenAI, Google AI Studio or TypeSafe connection";
     return (
-      <Button type="button" variant="outline" onClick={onConfigureProviders}>
-        Add an OpenAI or TypeSafe connection
+      <Button
+        type="button"
+        variant="outline"
+        className="max-w-full min-w-0"
+        onClick={onConfigureProviders}
+      >
+        <span className="truncate" title={label}>
+          {label}
+        </span>
       </Button>
     );
   }
@@ -102,11 +117,8 @@ export function DecisionModelSelector({
           />
         </PopoverTrigger>
       </JudgeModelPicker>
-      {unsupported ? (
-        <p className="text-destructive text-xs">
-          {selectedModel.model} is not supported for decision models. Choose{" "}
-          {OPENAI_DECISION_MODEL_IDS.join(", ")}.
-        </p>
+      {unsupportedMessage ? (
+        <p className="text-destructive text-xs">{unsupportedMessage}</p>
       ) : null}
     </div>
   );

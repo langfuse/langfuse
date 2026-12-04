@@ -1,5 +1,7 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { z } from "zod";
+import { subHours } from "date-fns";
 import {
   ScoreDataTypeType,
   ScoreDomain,
@@ -10,6 +12,7 @@ import {
   LISTABLE_SCORE_TYPES,
   ListableScoreDataType,
   ScoreDataTypeEnum,
+  CORRECTION_SCORES_BILLABLE_FROM,
 } from "../../domain/scores";
 import {
   SCORE_EXPORT_CORE_FIELDS,
@@ -17,7 +20,8 @@ import {
   SCORE_EXPORT_GROUP_FIELDS,
   type ScoreExportFieldGroup,
 } from "../../domain/export-field-groups";
-import { InvalidRequestError, InternalServerError } from "../../errors";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { InternalServerError } from "../../errors/InternalServerError";
 import {
   eventsTableIsRootObservationSql,
   eventsTableTraceNameSql,
@@ -27,10 +31,14 @@ import type { APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas
 import type { ScoreFieldGroupV3 } from "../../features/scores/interfaces/api/v3/endpoints";
 import { filterAndValidateV3GetScoreList } from "../../features/scores/interfaces/api/v3/validation";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   type ClickhouseQueryOpts,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseExecRaw,
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   upsertClickhouse,
@@ -38,30 +46,41 @@ import {
   clickhouseCompliantRandomCharacters,
 } from "./clickhouse";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
-  orderByToClickhouseSql,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   NumberFilter,
-  scoreOnlyFiltersAreSeekEligible,
-} from "../queries";
+} from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { scoreOnlyFiltersAreSeekEligible } from "../queries/clickhouse-sql/score-seek-eligibility";
 import { FilterCondition, FilterState, TimeFilter } from "../../types";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   createFilterFromFilterState,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   getProjectIdDefaultFilter,
 } from "../queries/clickhouse-sql/factory";
 import { OrderByState } from "../../interfaces/orderBy";
+import { dashboardColumnDefinitions } from "../../tableDefinitions/mapDashboards";
 import {
-  dashboardColumnDefinitions,
   scoresTableUiColumnDefinitions,
   scoresTableUiColumnDefinitionsFromEvents,
-} from "../tableMappings";
+} from "../tableMappings/mapScoresTable";
 import {
   convertScoreAggregation,
   convertClickhouseScoreToDomain,
   ScoreAggregation,
 } from "./scores_converters";
-import { SCORE_TO_TRACE_OBSERVATIONS_INTERVAL } from "./constants";
+import {
+  SCORE_TO_TRACE_OBSERVATIONS_INTERVAL,
+  SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS,
+} from "./constants";
 import {
   convertDateToClickhouseDateTime,
   PreferredClickhouseService,
@@ -77,11 +96,14 @@ import { logger } from "../logger";
 import { prisma } from "../../db";
 import { scoresColumnsTableUiColumnDefinitions } from "../tableMappings/mapScoresColumnsTable";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsTraceMetadata,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsExperimentTraceIds,
 } from "../queries/clickhouse-sql/query-fragments";
 import { compileClickhouseQuery } from "../query-ast/compile";
-import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
+import { queryClickhouseAst } from "../query-ast/exec";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
   limitBy,
@@ -95,7 +117,7 @@ import { promptGenerationEvents } from "./prompt-events";
 import {
   findUiColumnMapping,
   matchesUiColumnMapping,
-} from "../../tableDefinitions";
+} from "../../tableDefinitions/types";
 
 const FILTER_OPTION_SCORE_NAME_LIMIT = 200;
 const FILTER_OPTION_CATEGORICAL_VALUE_LIMIT = 20;
@@ -431,19 +453,26 @@ export const getTraceScoresForDatasetRuns = async (
   }));
 };
 
-const experimentItemEventsQuery = (experimentIds: string[]) =>
+const experimentItemEventsQuery = (
+  experimentIds: string[],
+  experimentsStartTime: Date,
+) =>
   getClickhouseKysely()
     .selectFrom("events as e")
     .select(["e.project_id", "e.experiment_id", "e.trace_id"])
     .where("e.experiment_id", "in", experimentIds)
-    .where("e.experiment_id", "!=", literal(""));
+    .where("e.experiment_id", "!=", literal(""))
+    .where("e.start_time", ">=", experimentsStartTime);
 
 const scoresForExperimentItemsQuery = (
   experimentIds: string[],
+  experimentsStartTime: Date,
   skipDedup: boolean,
 ) =>
   getClickhouseKysely()
-    .selectFrom(experimentItemEventsQuery(experimentIds).as("e"))
+    .selectFrom(
+      experimentItemEventsQuery(experimentIds, experimentsStartTime).as("e"),
+    )
     .innerJoin("scores as s", (join) =>
       join
         .onRef("e.trace_id", "=", "s.trace_id")
@@ -481,6 +510,15 @@ const scoresForExperimentItemsQuery = (
       "in",
       AGGREGATABLE_SCORE_TYPES.map((t) => literal(t)),
     )
+    // A score can't predate the experiment it scores.
+    .where(
+      "s.timestamp",
+      ">=",
+      subHours(
+        experimentsStartTime,
+        SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS,
+      ),
+    )
     .orderBy("s.event_ts", "desc")
     .$call(
       limitBy({
@@ -493,9 +531,15 @@ const scoresForExperimentItemsQuery = (
       }),
     );
 
+/**
+ * Item-level scores of the given experiments. `experimentsStartTime` is their
+ * earliest start (see getExperimentsStartTime); it bounds both the events and
+ * the scores read.
+ */
 export const getScoresForExperimentItems = async (
   projectId: string,
   experimentIds: string[],
+  experimentsStartTime: Date,
 ): Promise<
   Array<
     ScoreByDataType<AggregatableScoreDataType> & {
@@ -506,25 +550,18 @@ export const getScoresForExperimentItems = async (
 > => {
   if (experimentIds.length === 0) return [];
 
-  const compiled = compileClickhouseQuery(
+  const rows = await queryClickhouseAst(
     scoresForExperimentItemsQuery(
       experimentIds,
+      experimentsStartTime,
       shouldSkipScoresDedup(projectId),
     ),
-    projectId,
+    {
+      projectId,
+      tags: { route: "scores.getScoresForExperimentItems" },
+      preferredClickhouseService: "EventsReadOnly",
+    },
   );
-
-  const rows = await queryClickhouse<
-    Omit<ScoreRecordReadType, "metadata"> & {
-      has_metadata: 0 | 1;
-      experiment_id: string;
-    }
-  >({
-    query: compiled.sql,
-    params: compiled.params,
-    tags: { projectId, route: "scores.getScoresForExperimentItems" },
-    preferredClickhouseService: "EventsReadOnly",
-  });
 
   const includeMetadataPayload = false;
   return rows.map((row) => ({
@@ -979,7 +1016,7 @@ export const getScoresGroupedByNameSourceType = async ({
   );
 
   let eventsCTE = "";
-  let eventsCTEParams: Record<string, unknown> = {};
+  const eventsCTEParams: Record<string, unknown> = {};
   const hasEventsFilters = eventFilterState.length > 0;
 
   let eventsFilterRes;
@@ -1632,7 +1669,17 @@ const getScoresUiGenericFromEvents = async <T>(props: {
   const tracesCTEParams: Record<string, unknown> = {};
 
   if (needsTracesCTE) {
-    const tracesEventsBuilder = eventsTraceMetadata(projectId);
+    // The trace lookup has no time bound of its own, so restrict it to traces
+    // of the scores in the window: only those can join below. Keeps it from
+    // reading the project's whole trace history.
+    const tracesEventsBuilder = eventsTraceMetadata(projectId).whereRaw(
+      `e.trace_id IN (
+        SELECT s.trace_id
+        FROM scores s
+        WHERE s.project_id = {projectId: String}
+        ${innerDatePruneQuery ? `AND ${innerDatePruneQuery}` : ""}
+      )`,
+    );
 
     if (traceFilterState.length > 0) {
       const cteTraceFilters = new FilterList(
@@ -2416,27 +2463,21 @@ export const getAggregatedScoresForPromptsFromEvents = async (
   fetchScoreRelation: "observation" | "trace",
   timeWindow: { fromTimestamp?: Date; toTimestamp?: Date } = {},
 ) => {
-  const { query, params } = buildAggregatedScoresForPromptsFromEventsQuery(
-    projectId,
-    promptIds,
-    fetchScoreRelation,
-    timeWindow,
-  );
-
-  const rows = await queryClickhouse<
-    ScoreAggregation & {
-      prompt_id: string;
-      has_metadata: 0 | 1;
-    }
-  >({
-    query,
-    params,
-    tags: {
+  const rows = await queryClickhouseAst(
+    aggregatedScoresForPromptsFromEventsQuery(
+      promptIds,
+      fetchScoreRelation,
+      timeWindow,
+      shouldSkipScoresDedup(projectId),
+    ),
+    {
       projectId,
-      route: "scores.getAggregatedScoresForPromptsFromEvents",
+      tags: {
+        route: "scores.getAggregatedScoresForPromptsFromEvents",
+      },
+      preferredClickhouseService: "EventsReadOnly",
     },
-    preferredClickhouseService: "EventsReadOnly",
-  });
+  );
 
   return rows.map((row) => ({
     ...convertScoreAggregation<ListableScoreDataType>(row),
@@ -2456,6 +2497,8 @@ export const getScoreCountsByProjectInCreationInterval = async ({
   projectId?: string;
   projectIds?: string[];
 }) => {
+  // Listable types stay a raw row count. CORRECTION rows created at or after
+  // the billing cutoff are included in the same count.
   const query = `
     SELECT
       project_id,
@@ -2465,7 +2508,13 @@ export const getScoreCountsByProjectInCreationInterval = async ({
     AND created_at < {end: DateTime64(3)}
     ${projectId ? "AND project_id = {projectId: String}" : ""}
     ${projectIds ? "AND project_id IN ({projectIds: Array(String)})" : ""}
-    AND data_type IN ({dataTypes: Array(String)})
+    AND (
+      data_type IN ({dataTypes: Array(String)})
+      OR (
+        data_type = 'CORRECTION'
+        AND created_at >= {correctionsFrom: DateTime64(3)}
+      )
+    )
     GROUP BY project_id
   `;
 
@@ -2475,6 +2524,9 @@ export const getScoreCountsByProjectInCreationInterval = async ({
       start: convertDateToClickhouseDateTime(start),
       end: convertDateToClickhouseDateTime(end),
       dataTypes: LISTABLE_SCORE_TYPES,
+      correctionsFrom: convertDateToClickhouseDateTime(
+        CORRECTION_SCORES_BILLABLE_FROM,
+      ),
       ...(projectId ? { projectId } : {}),
       ...(projectIds ? { projectIds } : {}),
     },
@@ -2751,6 +2803,12 @@ const buildAnalyticsScoreTraceAttributesFromEventsCte = (
   },
 });
 
+// Free-form score fields are cut to this many characters for analytics
+// exports. PostHog rejects events over 1MB after re-escaping them, so one
+// score with a runaway comment or metadata value would otherwise fail the
+// export for its whole window.
+const ANALYTICS_SCORE_FIELD_MAX_CHARS = 32_768;
+
 export const getScoresForAnalyticsIntegrations = async function* (
   projectId: string,
   projectName: string,
@@ -2785,9 +2843,9 @@ export const getScoresForAnalyticsIntegrations = async function* (
       s.timestamp as timestamp,
       s.name as name,
       s.value as value,
-      s.string_value as string_value,
+      substringUTF8(s.string_value, 1, {maxFieldChars: UInt32}) as string_value,
       s.data_type as data_type,
-      s.comment as comment,
+      substringUTF8(s.comment, 1, {maxFieldChars: UInt32}) as comment,
       s.environment as environment,
       s.trace_id as score_trace_id,
       s.session_id as score_session_id,
@@ -2798,7 +2856,7 @@ export const getScoresForAnalyticsIntegrations = async function* (
       t.user_id as trace_user_id,
       t.release as trace_release,
       t.tags as trace_tags,
-      s.metadata as metadata,
+      mapApply((k, v) -> (k, substringUTF8(v, 1, {maxFieldChars: UInt32})), s.metadata) as metadata,
       t.posthog_session_id as posthog_session_id,
       t.mixpanel_session_id as mixpanel_session_id
     FROM scores s ${shouldSkipScoresDedup(projectId) ? "" : "FINAL"}
@@ -2821,6 +2879,7 @@ export const getScoresForAnalyticsIntegrations = async function* (
       minTimestamp: convertDateToClickhouseDateTime(minTimestamp),
       maxTimestamp: convertDateToClickhouseDateTime(maxTimestamp),
       dataTypes: LISTABLE_SCORE_TYPES,
+      maxFieldChars: ANALYTICS_SCORE_FIELD_MAX_CHARS,
     },
     // Tagged explicitly: worker baggage isn't active during the deferred stream send.
     tags: { projectId, surface: "worker", route: "analytics_integration" },
@@ -2939,68 +2998,6 @@ export const getScoreMetadataById = async (
       parseMetadataCHRecordToDomain(row.metadata as Record<string, string>),
     )
     .shift();
-};
-
-/**
- * Get score counts grouped by project and day within a date range.
- *
- * Returns one row per project per day with the count of scores created on that day.
- * Uses half-open interval [startDate, endDate) for filtering based on timestamp.
- *
- * @param startDate - Start of date range (inclusive)
- * @param endDate - End of date range (exclusive)
- * @returns Array of { count, projectId, date } objects
- *
- * @example
- * // Get score counts for March 1-2, 2024
- * const counts = await getScoreCountsByProjectAndDay({
- *   startDate: new Date('2024-03-01T00:00:00Z'),
- *   endDate: new Date('2024-03-03T00:00:00Z')
- * });
- *
- * Note: Skips using FINAL (double counting risk) for faster and cheaper
- * queries against clickhouse. Generous 4x overcompensation before blocking allows
- * for usage aggregation to be meaningful.
- *
- */
-export const getScoreCountsByProjectAndDay = async ({
-  startDate,
-  endDate,
-}: {
-  startDate: Date;
-  endDate: Date;
-}) => {
-  const query = `
-    SELECT
-      count(*) as count,
-      project_id,
-      toDate(timestamp) as date
-    FROM scores
-    WHERE timestamp >= {startDate: DateTime64(3)}
-    AND timestamp < {endDate: DateTime64(3)}
-    AND data_type IN ({dataTypes: Array(String)})
-    GROUP BY project_id, toDate(timestamp)
-  `;
-
-  const rows = await queryClickhouse<{
-    count: string;
-    project_id: string;
-    date: string;
-  }>({
-    query,
-    params: {
-      startDate: convertDateToClickhouseDateTime(startDate),
-      endDate: convertDateToClickhouseDateTime(endDate),
-      dataTypes: LISTABLE_SCORE_TYPES,
-    },
-    clickhouseConfigs: { request_timeout: 120_000 },
-  });
-
-  return rows.map((row) => ({
-    count: Number(row.count),
-    projectId: row.project_id,
-    date: row.date,
-  }));
 };
 
 // ─── Cursor helpers (v3 pagination) ───────────────────────────────────────────
@@ -3667,7 +3664,7 @@ export async function listScoresV3ForPublicApi(
         scoreDomainToV3(convertClickhouseScoreToDomain(row), params.fields),
       );
     } catch (error) {
-      logger.error("v3 score row dropped from response: conversion error", {
+      logger.warn("v3 score row dropped from response: conversion error", {
         error,
         scoreId: row.id,
         projectId: params.projectId,
@@ -3676,7 +3673,7 @@ export async function listScoresV3ForPublicApi(
   }
   return {
     data: filterAndValidateV3GetScoreList(items, (error) => {
-      logger.error(
+      logger.warn(
         "v3 score row dropped from response: schema validation error",
         {
           issues: error.issues,

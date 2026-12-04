@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { EventType } from "@ag-ui/core";
 import { randomUUID } from "crypto";
 
@@ -13,9 +12,8 @@ import {
   InAppAgentRunQueue,
   logger,
   QueueJobs,
-  redis,
 } from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -73,11 +71,10 @@ export async function getBackgroundConversationSnapshot(params: {
     projectId: params.projectId,
     conversationId: params.conversationId,
     deleteApiKey: async (apiKeyId) => {
-      await deleteInAppAgentMcpApiKeyFromDb({
-        prisma: params.prisma,
+      await deleteApiKeys(params.prisma, {
         id: apiKeyId,
         projectId: params.projectId,
-        redis,
+        isInAppAgentKey: true,
       });
     },
   });
@@ -197,6 +194,7 @@ export async function startBackgroundRun(params: {
   message: string;
   context: AgUiContext;
   isV4Enabled: boolean;
+  topicsAvailable: boolean;
   model: string | undefined;
   aiTelemetryEnabled: boolean;
 }) {
@@ -251,7 +249,11 @@ export async function startBackgroundRun(params: {
     conversationId: conversation.id,
     triggeredByUserId: params.userId,
     model: params.model,
-    request: { kind: "userMessage", context },
+    request: {
+      kind: "userMessage",
+      context,
+      ...(params.topicsAvailable ? { topicsAvailable: true } : {}),
+    },
     runStartedEvent: {
       type: EventType.RUN_STARTED,
       threadId: conversation.id,

@@ -2,7 +2,7 @@ import { Button } from "@/src/components/ui/button";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { DatasetRunItemsByRunTable } from "@/src/features/datasets/components/DatasetRunItemsByRunTable";
 import { DeleteDatasetRunDialogController } from "@/src/features/datasets/components/DeleteDatasetRunDialogController";
-import { DetailPageNav } from "@/src/features/navigate-detail-pages";
+import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { api } from "@/src/utils/api";
 import { Columns3, MoreVertical, Trash } from "@langfuse/icons";
 import Link from "next/link";
@@ -16,12 +16,9 @@ import {
   SidePanelHeader,
   SidePanelTitle,
 } from "@/src/components/ui/side-panel";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { getDatasetBreadcrumb } from "@/src/features/datasets/utils/getDatasetBreadcrumb";
-import {
-  useExperimentAccess,
-  singleRunToExperimentsUrl,
-} from "@/src/features/experiments";
+import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
+import { singleRunToExperimentsUrl } from "@/src/features/experiments/utils/experimentUrlTranslation";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 
 function DatasetRunLegacy() {
@@ -136,7 +133,7 @@ function DatasetRunLegacy() {
           </SidePanelHeader>
           <SidePanelContent>
             {run.isPending ? (
-              <Skeleton className="h-full w-full" />
+              <div className="bg-skeleton h-full w-full rounded-md" />
             ) : (
               <>
                 {run.data?.datasetVersion && preparedDate && (
@@ -201,7 +198,7 @@ export default function DatasetRunPage() {
   }, [isExperimentsBetaActive, isInitializing, projectId, router, runId]);
 
   if (!router.isReady || isInitializing || isExperimentsBetaActive) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   return <DatasetRunLegacy />;

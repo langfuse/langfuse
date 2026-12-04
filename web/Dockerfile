@@ -4,18 +4,15 @@
 # FIPS provider (/usr/lib64/ossl-modules/fips.so). Upstream node images
 # statically bundle their own non-validated OpenSSL and bypass the platform
 # module entirely.
-# Cloud override: upstream Node 24.22.1 supplies full ICU and non-FIPS OpenSSL.
 # The defaults are Red Hat's public UBI9 images, so the build needs no
 # credentials. Iron Bank serves the same content from an authenticated registry
 # with DoD provenance and scan attestations. Release builds opt in by overriding
 # both args after `docker login registry1.dso.mil` (free P1 account plus a CLI
 # secret):
-#   --build-arg BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9:9.8
-#   --build-arg MICRO_BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.8
-ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.8
-ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.8
-
-FROM node:24.22.1-bookworm-slim@sha256:55fb5f5a527ea2c5c4a95f963e48ef90aa38c7b346054fdc8ee9957a2b55d205 AS node
+#   --build-arg BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9:9.9
+#   --build-arg MICRO_BASE_IMAGE=registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.9
+ARG BASE_IMAGE=registry.access.redhat.com/ubi9/ubi:9.9
+ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.9
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 
@@ -25,22 +22,15 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
 RUN dnf -y upgrade && \
-    dnf -y install --setopt=install_weak_deps=0 \
-    libstdc++ openssl-libs openssl-fips-provider openssl-fips-provider-so && \
+    dnf -y module enable nodejs:24 && \
+    dnf -y install --setopt=install_weak_deps=0 nodejs npm nodejs-full-i18n && \
     dnf clean all
-COPY --from=node /usr/local/bin/node /usr/bin/node
-COPY --from=node /usr/local/lib/node_modules/npm /usr/lib/node_modules/npm
-COPY --from=node /usr/local/include/node /usr/include/node
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/bin/npm && \
-    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/bin/npx
-ENV NODE_OPTIONS=--use-openssl-ca \
-    SSL_CERT_FILE=/etc/pki/tls/certs/ca-bundle.crt
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
 # pnpm is installed pinned via npm instead of corepack: the corepack shim would
 # fetch pnpm from an unpinned CDN on first use.
-RUN npm install -g turbo@2.11.9 pnpm@12.8.2
+RUN npm install -g turbo@2.11.9 pnpm@12.23.0
 # Pass --build-arg NODE_USE_ENV_PROXY=1 when building behind a proxy.
 ARG NODE_USE_ENV_PROXY
 
@@ -60,18 +50,21 @@ ARG GID=1001
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
 RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0 \
-    --setopt=tsflags=nodocs \
     --disableexcludes=all \
-    install libstdc++ openssl-libs openssl-fips-provider openssl-fips-provider-so \
-    bash coreutils-single sed \
+    module enable nodejs:24 && \
+    dnf -y --installroot /mnt/rootfs --releasever 9 \
+    --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
+    --disableexcludes=all \
+    install nodejs nodejs-full-i18n bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
     dnf --installroot /mnt/rootfs clean all && \
     rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
 
 # The nodejs RPM drags npm in as a dependency; the runtime image must carry
 # no package manager, so remove it from the rootfs (rpmdb stays consistent).
-COPY --from=node /usr/local/bin/node /mnt/rootfs/usr/bin/node
-COPY --from=node /usr/local/LICENSE /mnt/rootfs/usr/share/licenses/nodejs/LICENSE
+RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
+    rpm --root /mnt/rootfs -e --nodeps npm; \
+    fi
 
 # The FIPS crypto policy for OpenSSL ships as an opt-in config instead of
 # being activated system-wide, so installs without FIPS mode keep the default
@@ -85,17 +78,12 @@ RUN sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-po
     /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
     grep -q '/usr/share/crypto-policies/FIPS/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf
 
-# dumb-init is not packaged in UBI; install the pinned, checksum-verified
-# static release binary (preserves the semver-covered ENTRYPOINT contract).
-RUN set -eux; \
-    case "${TARGETARCH:-amd64}" in \
-    amd64) di_arch=x86_64; di_sha256=e874b55f3279ca41415d290c512a7ba9d08f98041b28ae7c2acb19a545f1c4df ;; \
-    arm64) di_arch=aarch64; di_sha256=b7d648f97154a99c539b63c55979cd29f005f88430fb383007fe3458340b795e ;; \
-    *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /mnt/rootfs/usr/bin/dumb-init "https://github.com/Yelp/dumb-init/releases/download/v1.2.5/dumb-init_1.2.5_${di_arch}"; \
-    echo "${di_sha256}  /mnt/rootfs/usr/bin/dumb-init" | sha256sum -c -; \
-    chmod 0755 /mnt/rootfs/usr/bin/dumb-init
+# Both images ship the same pinned upstream dumb-init binaries as PID 1.
+RUN --mount=type=bind,source=scripts/docker/dumb-init,target=/tmp/dumb-init \
+    cd /tmp/dumb-init && sha256sum --check SHA256SUMS && \
+    install -m 0755 "dumb-init-${TARGETARCH:-amd64}" /mnt/rootfs/usr/bin/dumb-init && \
+    install -d /mnt/rootfs/usr/share/licenses/dumb-init && \
+    install -m 0644 LICENSE-* /mnt/rootfs/usr/share/licenses/dumb-init/
 
 # The UBI EULA requires every image derived from UBI to include it unmodified.
 # The magic-byte check rejects an HTML error page served in its place.
@@ -115,12 +103,21 @@ COPY --from=rpm-installer /mnt/rootfs /
 # prisma CLI + optional dd-trace are npm-installed here and copied into the
 # package-manager-less runtime image.
 FROM --platform=${TARGETPLATFORM:-linux/amd64} build-base AS web-tools
-RUN npm install -g --prefix /opt/prisma-cli --no-package-lock --no-save prisma@6.19.3
+COPY scripts/docker/prune-node-modules.sh /usr/local/bin/prune-node-modules
+# entrypoint.sh only runs `prisma db execute` and `prisma migrate deploy`, which
+# need neither the client generator nor Studio. Keep @prisma/engines intact:
+# the CLI re-downloads any missing engine at startup, which fails as non-root
+# and without network access.
+RUN npm install -g --prefix /opt/prisma-cli --no-package-lock --no-save prisma@6.19.3 && \
+    rm -rf /opt/prisma-cli/lib/node_modules/prisma/prisma-client \
+    /opt/prisma-cli/lib/node_modules/prisma/build/public && \
+    prune-node-modules /opt/prisma-cli/lib/node_modules
 ARG NEXT_PUBLIC_LANGFUSE_CLOUD_REGION
 RUN mkdir -p /opt/dd/node_modules && \
     if [ -n "$NEXT_PUBLIC_LANGFUSE_CLOUD_REGION" ]; then \
-    cd /opt/dd && npm install --no-package-lock --no-save dd-trace@5.109.0; \
-    fi
+    cd /opt/dd && npm install --no-package-lock --no-save dd-trace@5.131.1; \
+    fi && \
+    prune-node-modules /opt/dd/node_modules
 
 FROM --platform=${BUILDPLATFORM} golang:1.26 AS migrate-builder
 ARG TARGETOS
@@ -139,6 +136,14 @@ ENV GOFIPS140=v1.0.0
 # eg.: https://github.com/golang-migrate/migrate/issues/1357
 RUN /usr/local/go/bin/go install -trimpath -tags 'clickhouse' -ldflags='-s -w' \
     github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1
+# The migrate CLI cannot send a ClickHouse access token. Migrations with
+# CLICKHOUSE_AUTH_MODE=jwt run through this wrapper around the same driver.
+# Its unit tests run here, for the build platform, because no CI job has a Go
+# toolchain.
+COPY packages/shared/clickhouse/jwt-migrate /src/clickhouse-jwt-migrate
+RUN cd /src/clickhouse-jwt-migrate && \
+    GOOS= GOARCH= /usr/local/go/bin/go test ./... && \
+    /usr/local/go/bin/go build -trimpath -ldflags='-s -w' -o /out/clickhouse-jwt-migrate .
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} build-base AS pruner
 
@@ -175,7 +180,6 @@ ARG NEXT_IGNORE_BUILD_ERRORS
 ENV NEXT_IGNORE_BUILD_ERRORS=$NEXT_IGNORE_BUILD_ERRORS
 
 # pass public variables in build step
-ARG NEXT_PUBLIC_PLAIN_APP_ID
 ARG NEXT_PUBLIC_LANGFUSE_CLOUD_REGION
 ENV NEXT_PUBLIC_LANGFUSE_CLOUD_REGION=$NEXT_PUBLIC_LANGFUSE_CLOUD_REGION
 ARG NEXT_PUBLIC_DEMO_ORG_ID
@@ -229,6 +233,9 @@ ENV SENTRY_RELEASE=$NEXT_PUBLIC_BUILD_ID
 # Copy source code of isolated subworkspace
 COPY --from=pruner /app/out/full/ .
 
+# The web tsconfig includes Vitest config, whose reporter lives outside the pruned workspace.
+COPY scripts/vitest/ci-reporter.ts ./scripts/vitest/ci-reporter.ts
+
 # Keep the documented direct golang-migrate recovery paths available in the
 # production image while maintaining canonical/ as the only authored tree.
 RUN set -eu; \
@@ -246,7 +253,13 @@ ENV NEXT_MANUAL_SIG_HANDLE true
 # set the CI flag to true to get CI specific logs
 ENV CI true
 
-RUN NODE_OPTIONS="${NODE_OPTIONS} --max-old-space-size-percentage=75" turbo run build --filter=web...
+RUN NODE_OPTIONS='--max-old-space-size-percentage=75' turbo run build --filter=web...
+
+# Next copies .next/server/pages into the standalone output wholesale, including
+# the *.nft.json build traces (~300MB) that server.js never reads.
+COPY scripts/docker/prune-node-modules.sh /usr/local/bin/prune-node-modules
+RUN find ./web/.next/standalone -type f -name '*.nft.json' -delete && \
+    prune-node-modules ./web/.next/standalone/node_modules
 
 # Production image, copy all the files and run next
 FROM --platform=${TARGETPLATFORM:-linux/amd64} runtime-base AS runner
@@ -282,6 +295,7 @@ COPY --from=web-tools /opt/prisma-cli /usr/local
 COPY --from=web-tools --chown=nextjs:nodejs /opt/dd/node_modules ./node_modules
 
 COPY --from=migrate-builder /out/migrate /usr/bin/migrate
+COPY --from=migrate-builder /out/clickhouse-jwt-migrate /usr/bin/clickhouse-jwt-migrate
 
 COPY --from=builder --chown=nextjs:nodejs /app/web/next.config.mjs .
 COPY --from=builder --chown=nextjs:nodejs /app/web/package.json .
@@ -306,6 +320,8 @@ USER ${UID}
 
 # Default port to 3000
 ENV PORT 3000
+# Next.js standalone server reads its keep-alive timeout from the environment.
+ENV KEEP_ALIVE_TIMEOUT 110000
 
 # Docker ENTRYPOINT (dumb-init) is covered by semantic versioning, not the entrypoint.sh itself
 # Reasoning: ENTRYPOINT is overridden by some self-hosted deployments, thus changing this is breaking
@@ -313,7 +329,7 @@ ENTRYPOINT ["dumb-init", "--", "./web/entrypoint.sh"]
 
 # startup command - use dd-trace if NEXT_PUBLIC_LANGFUSE_CLOUD_REGION is configured
 CMD if [ -n "$NEXT_PUBLIC_LANGFUSE_CLOUD_REGION" ]; then \
-    node --import dd-trace/initialize.mjs ./web/server.js --keepAliveTimeout 110000; \
+    exec node --import dd-trace/initialize.mjs ./web/server.js; \
     else \
-    node ./web/server.js --keepAliveTimeout 110000; \
+    exec node ./web/server.js; \
     fi

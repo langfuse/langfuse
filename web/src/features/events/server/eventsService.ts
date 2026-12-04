@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type z } from "zod";
 import {
   type FilterCondition,
@@ -23,13 +22,16 @@ import {
   getScoresForObservations,
   getScoresForTraces,
   logger,
-  traceException,
-  EVENTS_APPROX_TOTAL_COUNT_MARKER,
   type EventBatchIOResult,
-  type EventFilterOptionColumn,
+  type EventsToolData,
   type ClickhouseQueryOpts,
 } from "@langfuse/shared/src/server";
-import { aggregateScores } from "@/src/features/scores/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  EVENTS_APPROX_TOTAL_COUNT_MARKER,
+  type EventFilterOptionColumn,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
+import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 type TimeFilter = z.infer<typeof timeFilter>;
 
 const TRACE_SCORE_SCOPE_FILTER: FilterCondition[] = [
@@ -88,6 +90,8 @@ interface GetObservationsListBaseParams {
 interface GetObservationsListParams extends GetObservationsListBaseParams {
   orderBy: any;
   page: number;
+  /** Tool fields to return; defaults to `"none"`. */
+  toolData?: EventsToolData;
 }
 
 interface GetObservationsCursorListParams extends GetObservationsListBaseParams {
@@ -270,6 +274,7 @@ export async function getEventList(params: GetObservationsListParams) {
     limit: params.limit + 1,
     offset: (params.page - 1) * params.limit, // Page is 1-indexed (page 1 = offset 0)
     selectIOAndMetadata: false, // Exclude I/O for performance - fetched separately via batchIO endpoint
+    toolData: params.toolData,
     renderingProps: { truncated: true, shouldJsonParse: false },
   };
 
@@ -374,13 +379,15 @@ async function getEventListPage(
     scores,
     dataTypes: LISTABLE_SCORE_TYPES,
     includeHasMetadata: true,
-    onParseError: traceException,
+    onParseError: (error) =>
+      logger.warn("Invalid score omitted from response", { error }),
   });
   const validatedTraceScores = filterAndValidateDbScoreList({
     scores: traceScores,
     dataTypes: LISTABLE_SCORE_TYPES,
     includeHasMetadata: true,
-    onParseError: traceException,
+    onParseError: (error) =>
+      logger.warn("Invalid score omitted from response", { error }),
   });
 
   const scoresByObservationId = new Map<
@@ -485,8 +492,10 @@ const EVENT_FILTER_OPTIONS_NON_PARTICIPATING_COLUMNS = new Set([
   "output",
   "commentCount",
   "commentContent",
+  "topics",
 ]);
 
+/** @internal */
 export const partitionEventFilterOptionsFilter = (
   filter: FilterState = [],
 ): {

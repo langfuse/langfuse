@@ -8,6 +8,7 @@ import {
 } from "@/src/features/media/validation";
 import {
   type DatasetItemMediaField,
+  ForbiddenError,
   InternalServerError,
   isBaseError,
   LangfuseNotFoundError,
@@ -17,6 +18,7 @@ import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   declarePendingDatasetItemMedia,
   getMediaBucketPath,
+  getMediaDownloadUrl,
   getMediaId,
   getCurrentSpan,
   linkMediaToTraceOrObservation,
@@ -159,11 +161,17 @@ export async function getMedia(params: { projectId: string; mediaId: string }) {
   }
 
   const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
-  const url = await getMediaStorageServiceClient(media.bucketName).getSignedUrl(
-    media.bucketPath,
+  const url = await getMediaDownloadUrl({
+    storageService: getMediaStorageServiceClient(media.bucketName),
+    bucketPath: media.bucketPath,
+    contentType: media.contentType,
     ttlSeconds,
-    false,
-  );
+  });
+  if (!url) {
+    throw new ForbiddenError(
+      `Media of type ${media.contentType} cannot be downloaded from this storage provider`,
+    );
+  }
 
   return GetMediaResponseSchema.parse({
     mediaId,

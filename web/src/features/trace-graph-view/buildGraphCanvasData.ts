@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
+/* oxlint-disable prefer-const -- baseline before rule enablement */
 import {
   type GraphCanvasData,
   type GraphNodeData,

@@ -12,6 +12,7 @@ const scopeOrg = {
   rateLimitOverrides: [],
   projectIds: ["prj_1"],
   isIngestionSuspended: false,
+  accessAuditLogEnabled: false,
 };
 
 const apiKeyPrincipal = (
@@ -34,7 +35,6 @@ const apiKeyPrincipal = (
 
 const projectScope = {
   projectId: "prj_1",
-  accessLevel: "project",
   orgId: "org_1",
   organizationCreatedAt: "2026-09-16T00:00:00.000Z",
   plan: "oss",
@@ -43,6 +43,7 @@ const projectScope = {
   publicKey: "pk-lf-1",
   isIngestionSuspended: false,
   isInAppAgentKey: false,
+  accessAuditLogEnabled: false,
 };
 
 describe("toApiAccessScope", () => {
@@ -54,7 +55,6 @@ describe("toApiAccessScope", () => {
       }),
     ).toEqual({
       projectId: null,
-      accessLevel: "organization",
       orgId: "org_1",
       organizationCreatedAt: "2026-09-16T00:00:00.000Z",
       plan: "oss",
@@ -63,6 +63,7 @@ describe("toApiAccessScope", () => {
       publicKey: "pk-lf-1",
       isIngestionSuspended: false,
       isInAppAgentKey: false,
+      accessAuditLogEnabled: false,
     });
   });
 
@@ -75,15 +76,6 @@ describe("toApiAccessScope", () => {
     ).toEqual(projectScope);
   });
 
-  it("maps a public-key presentation to the scores access level", () => {
-    expect(
-      toApiAccessScope(apiKeyPrincipal("PROJECT", "publicKey"), {
-        orgId: "org_1",
-        projectId: "prj_1",
-      }).accessLevel,
-    ).toBe("scores");
-  });
-
   it("maps an admin principal onto the self-host admin scope", () => {
     expect(
       toApiAccessScope(
@@ -92,7 +84,6 @@ describe("toApiAccessScope", () => {
       ),
     ).toEqual({
       projectId: "prj_1",
-      accessLevel: "project",
       orgId: "org_1",
       plan: "oss",
       rateLimitOverrides: [],
@@ -100,6 +91,7 @@ describe("toApiAccessScope", () => {
       publicKey: "ADMIN_API_KEY",
       isIngestionSuspended: false,
       isInAppAgentKey: false,
+      accessAuditLogEnabled: null,
     });
   });
 

@@ -1,7 +1,6 @@
-/* eslint-disable @repo/no-style-props */
 import React, { useState } from "react";
 import { api } from "@/src/utils/api";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { type RouterOutput } from "@/src/utils/types";
 import TagManager from "@/src/features/tag/components/TagManager";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
@@ -12,7 +11,6 @@ type TagPromptDetailsPopoverProps = {
   projectId: string;
   promptName: string;
   includeCommentCounts: boolean;
-  className?: string;
 };
 
 export function TagPromptDetailsPopover({
@@ -21,7 +19,6 @@ export function TagPromptDetailsPopover({
   projectId,
   promptName,
   includeCommentCounts,
-  className,
 }: TagPromptDetailsPopoverProps) {
   const [isLoading, setIsLoading] = useState(false);
   const hasAccess = useHasProjectAccess({ projectId, scope: "objects:tag" });
@@ -89,7 +86,6 @@ export function TagPromptDetailsPopover({
       hasAccess={hasAccess}
       isLoading={isLoading}
       mutateTags={mutateTags}
-      className={className}
     />
   );
 }

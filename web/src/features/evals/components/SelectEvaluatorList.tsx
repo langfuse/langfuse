@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
@@ -15,9 +15,8 @@ import { Button } from "@/src/components/ui/button";
 import { Bot, Check, Code2 } from "@langfuse/icons";
 import { EvaluatorSelector } from "./EvaluatorSelector";
 import { EvalTemplateForm } from "./EvalTemplateForm";
-import { showSuccessToast } from "@/src/features/notifications";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { Card } from "@/src/components/ui/card";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   EvalTemplateSourceCodeLanguage,
   EvalTemplateType,
@@ -164,7 +163,7 @@ export function SelectEvaluatorList({ projectId }: SelectEvaluatorListProps) {
           <Card className="grid max-h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] overflow-y-auto p-3">
             <div className="flex min-h-0 flex-col overflow-hidden">
               {templates.isLoading ? (
-                <Skeleton className="h-full w-full" />
+                <div className="bg-skeleton h-full w-full rounded-md" />
               ) : templates.isError ? (
                 <div className="text-destructive py-8 text-center">
                   Error: {templates.error.message}

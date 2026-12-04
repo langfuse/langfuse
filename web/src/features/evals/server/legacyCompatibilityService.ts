@@ -2,6 +2,7 @@ import {
   CODE_EVAL_TEMPLATE_VARIABLES,
   EvalTargetObject,
   EvalTemplateType,
+  TopicsTargetObject,
   ForbiddenError,
   InvalidRequestError,
   getCodeEvalVariableMapping,
@@ -64,6 +65,7 @@ const LEGACY_TARGET_OBJECTS = [
 
 const visibleRuleWhere = {
   assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
+  targetObject: { not: TopicsTargetObject },
 } satisfies Prisma.EvaluationRuleWhereInput;
 
 async function assertNoBlockedBuiltInEvaluators(
@@ -659,6 +661,7 @@ const legacyConfigIdsQuery = (params: {
     JOIN "evaluators" e ON e."id" = a."evaluator_id"
     WHERE r."project_id" = ${params.projectId}
       AND e."type"::text <> ${EvalTemplateType.FACET}
+      AND r."target_object" <> ${TopicsTargetObject}
   ) jc
   WHERE TRUE
   ${params.targetCondition}
@@ -795,12 +798,13 @@ export class LegacyEvalCompatibilityService {
     ]);
 
     const ids = rows.map(({ id }) => id);
-    const rules = ids.length
-      ? await this.prisma.evaluationRule.findMany({
-          where: { id: { in: ids }, projectId: params.projectId },
-          include: ruleInclude,
-        })
-      : [];
+    const rules =
+      ids.length > 0
+        ? await this.prisma.evaluationRule.findMany({
+            where: { id: { in: ids }, projectId: params.projectId },
+            include: ruleInclude,
+          })
+        : [];
     const rulesById = new Map(rules.map((rule) => [rule.id, rule]));
 
     return {
@@ -877,7 +881,8 @@ export class LegacyEvalCompatibilityService {
       ? runnableManagedCatalog()
       : [];
     return evaluators.flatMap((evaluator) => {
-      if (catalog.length && findManagedOriginal(evaluator, catalog)) return [];
+      if (catalog.length > 0 && findManagedOriginal(evaluator, catalog))
+        return [];
       const template = toLegacyEvaluatorTemplate(evaluator);
       return template && isRunnableTemplate(template) ? [template] : [];
     });

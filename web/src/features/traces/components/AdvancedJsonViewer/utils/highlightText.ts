@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /**
  * Highlight text utilities for rendering search and comment highlights
  */

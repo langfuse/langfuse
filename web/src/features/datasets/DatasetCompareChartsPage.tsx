@@ -1,10 +1,8 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
-import {
-  MultiSelectKeyValues,
-  CompareViewAdapter,
-  getScoreDataTypeIcon,
-} from "@/src/features/scores";
+import { MultiSelectKeyValues } from "@/src/features/scores/components/MultiSelectKeyValues";
+import { CompareViewAdapter } from "@/src/features/scores/adapters/index";
+import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
 import { FlaskConical, List } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
@@ -14,21 +12,21 @@ import {
   DialogContent,
   DialogTrigger,
 } from "@/src/components/ui/dialog";
-import {
-  CreateExperimentsForm,
-  useExperimentAccess,
-  toExperimentsResultsUrl,
-} from "@/src/features/experiments";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { CreateExperimentsForm } from "@/src/features/experiments/components/CreateExperimentsForm";
+import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
+import { toExperimentsResultsUrl } from "@/src/features/experiments/utils/experimentUrlTranslation";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { DatasetAnalytics } from "@/src/features/datasets/components/DatasetAnalytics";
 import {
   RESOURCE_METRICS,
   isEmptyChart,
+} from "@/src/features/dashboard/lib/score-analytics-utils";
+import {
   compareViewChartDataToDataPoints,
   getCompareViewChartUnit,
-} from "@/src/features/dashboard";
-import { Chart } from "@/src/features/widgets";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+} from "@/src/features/dashboard/lib/chart-data-adapters";
+import { DatasetCompareChart } from "./components/DatasetCompareChart/DatasetCompareChart";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import Page from "@/src/components/layouts/Page";
 import { SubHeaderLabel } from "@/src/components/layouts/header";
 import {
@@ -40,12 +38,11 @@ import {
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useDatasetRunsCompare } from "@/src/features/datasets/hooks/useDatasetRunsCompare";
 import { useDatasetRunCompareChartData } from "@/src/features/datasets/hooks/useDatasetRunCompareChartData";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   DATASET_RUN_COMPARE_TABS,
   getDatasetRunCompareTabs,
-} from "@/src/features/navigation";
-import { NoDataOrLoading } from "@/src/components/NoDataOrLoading";
+} from "@/src/features/navigation/utils/dataset-run-compare-tabs";
+import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 
 function DatasetCompareChartsLegacy() {
   const router = useRouter();
@@ -194,23 +191,59 @@ function DatasetCompareChartsLegacy() {
             />
           </div>
           <div className="overflow-y-auto">
-            {Boolean(selectedMetrics.length) && Boolean(chartDataMap?.size) ? (
-              <div className="grid w-full grid-cols-2 gap-4 xl:grid-cols-3">
-                {selectedMetrics.map((key) => {
-                  if (isLoading) {
-                    return <Skeleton key={key} className="h-52 w-full" />;
-                  }
+            {Boolean(selectedMetrics.length > 0) &&
+              Boolean(chartDataMap?.size) && (
+                <div className="grid w-full grid-cols-2 gap-4 xl:grid-cols-3">
+                  {selectedMetrics.map((key) => {
+                    if (isLoading) {
+                      return (
+                        <div key={key} className="h-52 w-full">
+                          <VisualizationFrame
+                            content={{
+                              type: "loading",
+                              progress: { type: "spinner" },
+                            }}
+                          />
+                        </div>
+                      );
+                    }
 
-                  const adapter = new CompareViewAdapter(chartDataMap, key);
-                  const { chartData, chartLabels } = adapter.toChartData();
+                    const adapter = new CompareViewAdapter(chartDataMap, key);
+                    const { chartData, chartLabels } = adapter.toChartData();
 
-                  const scoreData = scoreKeyToData.get(key);
-                  const title = scoreData
-                    ? `${getScoreDataTypeIcon(scoreData.dataType)} ${scoreData.name} (${scoreData.source.toLowerCase()})`
-                    : (RESOURCE_METRICS.find((metric) => metric.key === key)
-                        ?.label ?? key);
+                    const scoreData = scoreKeyToData.get(key);
+                    const title = scoreData
+                      ? `${getScoreDataTypeIcon(scoreData.dataType)} ${scoreData.name} (${scoreData.source.toLowerCase()})`
+                      : (RESOURCE_METRICS.find((metric) => metric.key === key)
+                          ?.label ?? key);
 
-                  if (isEmptyChart({ data: chartData })) {
+                    if (isEmptyChart({ data: chartData })) {
+                      return (
+                        <div
+                          key={key}
+                          className="flex min-h-[200px] max-w-full min-w-0 flex-col gap-2"
+                        >
+                          <span className="shrink-0 text-sm font-bold">
+                            {title}
+                          </span>
+                          <div className="min-h-32 flex-1">
+                            <VisualizationFrame content={{ type: "empty" }} />
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    const dataPoints = compareViewChartDataToDataPoints(
+                      chartData,
+                      chartLabels,
+                      key,
+                    );
+
+                    const chartType =
+                      chartLabels.length === 1
+                        ? "LINE_TIME_SERIES"
+                        : "BAR_TIME_SERIES";
+
                     return (
                       <div
                         key={key}
@@ -219,60 +252,35 @@ function DatasetCompareChartsLegacy() {
                         <span className="shrink-0 text-sm font-bold">
                           {title}
                         </span>
-                        <NoDataOrLoading
-                          isLoading={false}
-                          className="min-h-32 flex-1"
-                        />
+                        <div className="min-h-[200px] min-w-0 flex-1">
+                          <DatasetCompareChart
+                            chartType={chartType}
+                            data={dataPoints}
+                            unit={getCompareViewChartUnit(key)}
+                            hideXAxisLabels
+                          />
+                        </div>
                       </div>
                     );
-                  }
-
-                  const dataPoints = compareViewChartDataToDataPoints(
-                    chartData,
-                    chartLabels,
-                    key,
-                  );
-
-                  const chartType =
-                    chartLabels.length === 1
-                      ? "LINE_TIME_SERIES"
-                      : "BAR_TIME_SERIES";
-
-                  return (
-                    <div
-                      key={key}
-                      className="flex min-h-[200px] max-w-full min-w-0 flex-col gap-2"
-                    >
-                      <span className="shrink-0 text-sm font-bold">
-                        {title}
-                      </span>
-                      <div className="min-h-[200px] min-w-0 flex-1">
-                        <Chart
-                          chartType={chartType}
-                          data={dataPoints}
-                          rowLimit={Math.max(dataPoints.length, 1)}
-                          chartConfig={{
-                            type: chartType,
-                            unit: getCompareViewChartUnit(key),
-                          }}
-                          // The x-axis is dataset-run names — long and cluttered;
-                          // show them on hover instead of on the axis.
-                          hideXAxisLabels
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : isLoading ? (
-              <Skeleton className="h-52 w-full" />
-            ) : (
-              <span className="text-muted-foreground -mt-2 text-sm">
-                {Boolean(chartDataMap?.size)
-                  ? "All charts hidden. Enable them in the Charts dropdown."
-                  : "Select more than one run to generate charts."}
-              </span>
-            )}
+                  })}
+                </div>
+              )}
+            {!(
+              Boolean(selectedMetrics.length > 0) && Boolean(chartDataMap?.size)
+            ) &&
+              isLoading && (
+                <div className="bg-skeleton h-52 w-full rounded-md" />
+              )}
+            {!(
+              Boolean(selectedMetrics.length > 0) && Boolean(chartDataMap?.size)
+            ) &&
+              !isLoading && (
+                <span className="text-muted-foreground -mt-2 text-sm">
+                  {Boolean(chartDataMap?.size)
+                    ? "All charts hidden. Enable them in the Charts dropdown."
+                    : "Select more than one run to generate charts."}
+                </span>
+              )}
           </div>
         </div>
         <SidePanel
@@ -330,7 +338,7 @@ export default function DatasetCompareChartsPage() {
   }, [isExperimentsBetaActive, isInitializing, projectId, router, runsQuery]);
 
   if (!router.isReady || isInitializing || isExperimentsBetaActive) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   return <DatasetCompareChartsLegacy />;

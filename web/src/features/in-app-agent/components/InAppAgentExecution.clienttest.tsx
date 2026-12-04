@@ -14,7 +14,7 @@ import {
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ControlledInAppAgentWindow } from "./ControlledInAppAgentWindow";
 import { InAppAiAgentProvider, useInAppAiAgent } from "./InAppAiAgentProvider";
 import styles from "./InAppAgentWindow.module.css";
@@ -121,7 +121,7 @@ const sessionMocks = vi.hoisted(() => ({
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
     data: {
-      user: { id: sessionMocks.userId, name: "Test User" },
+      user: { id: sessionMocks.userId, name: "Test User", organizations: [] },
       environment: { inAppAgentEnabled: sessionMocks.inAppAgentEnabled },
     },
   }),
@@ -142,6 +142,7 @@ vi.mock("@/src/features/projects/hooks", () => ({
   useQueryProjectOrOrganization: () => ({
     organization: { aiFeaturesEnabled: sessionMocks.aiFeaturesEnabled },
   }),
+  useProject: () => ({ project: null, organization: null }),
 }));
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
@@ -262,7 +263,7 @@ function renderExecutionUi({
 } = {}) {
   return render(
     <InAppAiAgentProvider defaultOpen={defaultOpen}>
-      <TooltipProvider>
+      <LayerProvider>
         {includeReopenButton ? <ReopenAssistantButton /> : null}
         <ControlledInAppAgentWindow
           isExpanded={false}
@@ -270,7 +271,7 @@ function renderExecutionUi({
           onExpandedChange={vi.fn()}
           showCloseButton={false}
         />
-      </TooltipProvider>
+      </LayerProvider>
     </InAppAiAgentProvider>,
   );
 }

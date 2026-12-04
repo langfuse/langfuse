@@ -15,7 +15,6 @@ import {
   DataTableControlsProvider,
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
@@ -25,16 +24,15 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
-import {
-  useColumnVisibility,
-  useColumnOrder,
-} from "@/src/features/column-visibility";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
+import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import {
   type UseSidebarFilterStateOptions,
   useSidebarFilterState,
-  transformFiltersForBackend,
-  sortOptionValues,
-} from "@/src/features/filters";
+} from "@/src/features/filters/hooks/useSidebarFilterState";
+
+import { transformFiltersForBackend } from "@/src/features/filters/lib/filter-transform";
+import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
 
 import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
@@ -58,29 +56,25 @@ import {
 
 import { isNumericDataType } from "@/src/features/scores/lib/helpers";
 import { ScoresSearchBar } from "@/src/features/scores/components/ScoresSearchBar";
-import {
-  getScoreChartTimeRange,
-  ScoresChartView,
-  ScoresOutlierStrip,
-  useScoresChartViewState,
-} from "@/src/features/scores-chart-view";
-import { useOrderByState } from "@/src/features/orderBy";
+import { getScoreChartTimeRange } from "@/src/features/scores-chart-view/fns/scoreChartConfig";
+import { ScoresChartView } from "@/src/features/scores-chart-view/components/ScoresChartView";
+import { ScoresOutlierStrip } from "@/src/features/scores-chart-view/components/ScoresOutlierStrip";
+import { useScoresChartViewState } from "@/src/features/scores-chart-view/hooks/useScoresChartViewState";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
 import { toAbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { api } from "@/src/utils/api";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 
 import type { RouterOutput } from "@/src/utils/types";
-import { TagList } from "@/src/features/tag";
+import { default as TagList } from "@/src/features/tag/components/TagList";
 import { cn } from "@/src/utils/tailwind";
 import { BatchExportTableButton } from "@/src/components/BatchExportTableButton";
-import { showSuccessToast } from "@/src/features/notifications";
-import {
-  TableActionMenu,
-  type TableAction,
-  useSelectAll,
-  TableSelectionManager,
-} from "@/src/features/table";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { TableActionMenu } from "@/src/features/table/components/TableActionMenu";
+import type { TableAction } from "@/src/features/table/types";
+import { useSelectAll } from "@/src/features/table/hooks/useSelectAll";
+import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import React, {
   type ReactNode,
   useState,
@@ -89,19 +83,19 @@ import React, {
   useMemo,
 } from "react";
 import type { RowSelectionState } from "@tanstack/react-table";
-import { useHasEntitlement } from "@/src/features/entitlements";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
-import { useReadPath } from "@/src/features/events";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
   ScoreTag,
   scoreLevelFromScore,
   type ScoreLevel,
 } from "@/src/components/ScoreTag";
-import { ViewModeToggle } from "@/src/features/chart-view";
+import { ViewModeToggle } from "@/src/features/chart-view/components/ViewModeToggle";
 
 export type ScoresTableRow = {
   id: string;
@@ -301,9 +295,7 @@ export default function ScoresTable({
     queryParams: ["observation", "display", "timestamp", "traceId"],
     tableName: scoresFilterConfig.tableName,
     isV4,
-    extractParamsValuesFromRow: (
-      row: ScoresTableRow,
-    ): Record<string, string> =>
+    extractParamsValuesFromRow: (row: ScoresTableRow): Record<string, string> =>
       row.observationId ? { observation: row.observationId } : {},
     expandConfig: {
       basePath: `/project/${projectId}/traces`,
@@ -381,6 +373,7 @@ export default function ScoresTable({
       utils.scores.all.invalidate();
       utils.scores.allFromEvents.invalidate();
       utils.scores.countAllFromEvents.invalidate();
+      utils.sessions.observationsForSessionFromEvents.invalidate({ projectId });
 
       if (traceId) {
         utils.traces.byIdWithObservationsAndScores.invalidate({
@@ -740,10 +733,10 @@ export default function ScoresTable({
       size: 250,
       enableHiding: true,
       defaultHidden: true,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         if (isV4 && !scoreMetrics.data) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
         const traceTags: string[] | undefined = row.getValue("traceTags");
         return (
@@ -935,15 +928,11 @@ export default function ScoresTable({
       defaultHidden: true,
       size: 150,
       variant: "avatar",
-      emptyValue: "",
       getUser: (author) => {
-        if (!author) return undefined;
+        if (!author?.userId) return undefined;
 
-        const { userId, name, image } = author;
-        return {
-          type: "user",
-          user: { id: userId, name, image },
-        };
+        const { name, image } = author;
+        return { type: "user", user: { name, image } };
       },
     }),
     createLinkTableColumn<ScoresTableRow>({
@@ -1187,10 +1176,12 @@ export default function ScoresTable({
       projectId={projectId}
       filterConfig={scoresFilterConfig}
       filterState={queryFilter.searchBarFilterState}
+      managedEnvironmentPolicy={queryFilter.managedEnvironmentPolicyConfig}
       setFilterState={setFiltersWrapper}
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
       inset={insetToolbar}
+      spacing="page"
     />
   );
 
@@ -1211,7 +1202,8 @@ export default function ScoresTable({
           search={insetToolbar ? null : scoresSearchBar}
           toolbar={
             <DataTableToolbar
-              className={insetToolbar ? "px-4 py-2" : undefined}
+              className={insetToolbar ? "px-4 py-2" : "px-3"}
+              rowClassName={insetToolbar ? undefined : "mt-1 mb-4"}
               tableName={TableViewPresetTableName.Scores}
               leadingControls={
                 insetToolbar ? (

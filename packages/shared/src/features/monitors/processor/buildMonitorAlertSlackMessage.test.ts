@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { describe, it, expect } from "vitest";
 
 import { type MonitorAlert } from "../types";
@@ -122,6 +121,19 @@ describe("buildMonitorAlertSlackMessage", () => {
     const blocks = attachments![0].blocks!;
     expect(blocks[1].text.text).toContain(
       "A filtered scores link is unavailable",
+    );
+    expect(linkText(attachments)).toBe(
+      `:arrow_right: *<${mockMonitorAlert.permalink}|View in Langfuse>*`,
+    );
+  });
+
+  it("adds no scores note to a billable-units alert, whose view has no data table", () => {
+    const { attachments } = buildMonitorAlertSlackMessage({
+      ...mockMonitorAlert,
+      view: "billable-units",
+    });
+    expect(attachments![0].blocks![1].text.text).not.toContain(
+      "scores link is unavailable",
     );
     expect(linkText(attachments)).toBe(
       `:arrow_right: *<${mockMonitorAlert.permalink}|View in Langfuse>*`,

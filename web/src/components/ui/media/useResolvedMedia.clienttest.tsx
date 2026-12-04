@@ -9,7 +9,7 @@ import { type PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useResolvedMedia } from "./useResolvedMedia";
-import { useMediaPeek } from "@/src/features/media";
+import { useMediaPeek } from "@/src/features/media/hooks/useMediaPeek";
 import { type RouterOutputs } from "@/src/utils/api";
 
 type MediaResponse = RouterOutputs["media"]["getById"];
@@ -179,6 +179,30 @@ describe("useResolvedMedia", () => {
 
     await act(async () => signing.resolve(refreshedMedia));
     await waitFor(() => expect(result.current.url).toBe(refreshedMedia.url));
+  });
+
+  it("reports a URL that expires while the peek stays open as an error, since nothing renews it", () => {
+    const { result, rerender } = renderMediaHook();
+    act(() => result.current.onOpenChange(true));
+
+    vi.setSystemTime(new Date("2026-10-22T09:01:00.000Z"));
+    rerender();
+
+    expect(result.current.status).toBe("error");
+    expect(getMedia).not.toHaveBeenCalled();
+  });
+
+  it("reports media the server returns without a URL as unavailable", () => {
+    queryClient.setQueryData(queryKey, { ...cachedMedia, url: null });
+    const { result } = renderMediaHook();
+
+    act(() => result.current.onOpenChange(true));
+    expect(result.current.status).toBe("unavailable");
+    expect(result.current.url).toBeUndefined();
+
+    reopenAt(result, "2026-10-22T09:00:50.000Z");
+    expect(result.current.status).toBe("unavailable");
+    expect(getMedia).not.toHaveBeenCalled();
   });
 
   it("retries a failed fetch on the next open", async () => {

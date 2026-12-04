@@ -3,7 +3,7 @@
 import { deriveComposerSegments } from "@/src/features/search-bar/lib/composer-segments";
 import { explainSegment } from "@/src/features/search-bar/lib/explain";
 import { FIELDS } from "@/src/features/search-bar/lib/fields";
-import { SESSIONS_FIELD_REGISTRY } from "@/src/features/filters";
+import { SESSIONS_FIELD_REGISTRY } from "@/src/features/filters/config/sessionsSearchRegistry";
 import { SCORES_FIELD_REGISTRY } from "@/src/features/scores/constants/scoresSearchRegistry";
 
 /** Explain the nth token of `query` as the tooltip reads it. */
@@ -81,6 +81,15 @@ describe("explainSegment", () => {
     // never reads as a quoted string.
     expect(explain("latency:=2")).toBe(explain("latency:2"));
     expect(explain("latency:=2")).toBe("Latency is 2 seconds.");
+  });
+
+  it("reads metadata equality on an unquoted number as numeric, on a quoted one as text", () => {
+    expect(explain("metadata.attempt:=2")).toBe(
+      'Metadata "attempt" equals 2 (number).',
+    );
+    expect(explain('metadata.attempt:="2"')).toBe(
+      'Metadata "attempt" is exactly "2".',
+    );
   });
 
   it("reads a negated comparison as its flipped operator, like the lowering", () => {

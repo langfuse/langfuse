@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import {
+  hasGroupKind,
   hasProjectKind,
   type Action,
   type Effect,
   type OrganizationId,
   type ProjectId,
   type ResourceId,
+  type RoleId,
   type TenantId,
 } from "@langfuse/shared/rbac";
 
@@ -16,59 +18,125 @@ import {
   type Decision,
 } from "@/src/features/auth/policy/types";
 
-/** wildcardProjectId is the project-kind wildcard an org role binds to; it matches every project of its tenant but is never a valid authorization target. */
+/** wildcardProjectId matches every project of a tenant. */
 const wildcardProjectId: ProjectId = "project/*";
 
-/** wildcardOrgId is the org-kind wildcard a cross-tenant role binds to; as a tenant it matches every tenant, and as a resource it matches every org target, but it is never a valid authorization target itself. */
+/** wildcardOrgId matches every tenant and every organization. */
 const wildcardOrgId: OrganizationId = "organization/*";
 
-/** authorize evaluates the tenant's policies for action on resource: with no matching grant, or any matching deny, it 403s; otherwise it succeeds. A policy on the organization/* tenant matches every tenant, and an organization/* resource matches every org target — the machinery the all-tenant admin role evaluates through. */
+/** authorize allows action on resource only when the context has policy sets and every one of them allows it. */
 export function authorize(
-  ctx: AuthorizationContext,
+  ctx: Pick<AuthorizationContext, "policies">,
   tenant: TenantId,
   action: Action,
   resource: ResourceId,
 ): Decision {
   if (hasWildcard(resource)) return forbiddenError();
+  if (ctx.policies.length === 0) return deniedError(action);
 
-  const policiesForResource = matchesResource(ctx, tenant, resource);
-  const grant = policiesForResource.filter(byAction(action));
-  if (grant.length === 0 || grant.some(byEffect("DENY"))) {
-    return forbiddenError(
-      `Access denied. The "${action}" permission is required to access this resource.`,
-    );
+  for (const policies of ctx.policies) {
+    if (!hasAccess(policies, tenant, action, resource)) {
+      return deniedError(action);
+    }
   }
   return { success: true };
 }
 
-/** matchesResource scopes the context to the resource's tenant, preferring an exact-resource match over the kind's wildcard: a project target falls back to project/*, an org target to organization/*. */
+/** rolesFor lists the roles whose policies govern resource in tenant, an exact resource match taking precedence over a wildcard. */
+export function rolesFor(
+  ctx: Pick<AuthorizationContext, "policies">,
+  tenant: TenantId,
+  resource: ResourceId,
+): RoleId[] {
+  const roleIds = ctx.policies.flatMap((policies) =>
+    matchesResource(policies, tenant, resource).map((policy) => policy.roleId),
+  );
+  return [...new Set(roleIds)];
+}
+
+/** hasAccess reports whether the policy set grants action on resource and denies none of it. */
+function hasAccess(
+  policies: Policy[],
+  tenant: TenantId,
+  action: Action,
+  resource: ResourceId,
+): boolean {
+  const access = matchesResource(policies, tenant, resource).filter(
+    byAction(action),
+  );
+  return access.length > 0 && !access.some(byEffect("DENY"));
+}
+
+/** matchesResource selects the tenant's policies for resource: the principal's own plus its groups'. */
 function matchesResource(
-  ctx: AuthorizationContext,
+  policies: Policy[],
   tenant: TenantId,
   resource: ResourceId,
 ): Policy[] {
-  const owning = ctx.policies.filter(byTenant(tenant));
-  const exact = owning.filter(byResource(resource));
-  if (exact.length > 0) return exact;
-  const wildcard = hasProjectKind(resource) ? wildcardProjectId : wildcardOrgId;
-  return owning.filter((p) => p.resources.includes(wildcard));
+  const tenantPolicies = policies.filter(byTenant(tenant));
+  return [
+    ...directlyAssignedPolicies(tenantPolicies, resource),
+    ...groupAssignedPolicies(tenantPolicies, resource),
+  ];
 }
 
-/** hasWildcard reports whether resource is a kind wildcard, never authorizable in itself. */
+/** directlyAssignedPolicies selects the principal's own policies for resource, an exact match overriding the wildcard ones. */
+function directlyAssignedPolicies(
+  policies: Policy[],
+  resource: ResourceId,
+): Policy[] {
+  const direct = policies.filter((p) => !isGroupPolicy(p));
+  const exactPolicies = direct.filter(namesResource(resource));
+  const wildcardPolicies = direct.filter(namesWildcardOf(resource));
+
+  const hasExactPolicy = exactPolicies.length > 0;
+  if (hasExactPolicy) return exactPolicies;
+  return wildcardPolicies;
+}
+
+/** groupAssignedPolicies selects every group policy for resource, exact and wildcard, so groups only add access. */
+function groupAssignedPolicies(
+  policies: Policy[],
+  resource: ResourceId,
+): Policy[] {
+  return policies
+    .filter(isGroupPolicy)
+    .filter(namesResourceOrWildcard(resource));
+}
+
+/** deniedError is the 403 naming the missing permission. */
+const deniedError = (action: Action): Decision =>
+  forbiddenError(
+    `Access denied. The "${action}" permission is required to access this resource.`,
+  );
+
+/** hasWildcard reports whether resource is a wildcard, which is never authorizable. */
 const hasWildcard = (resource: ResourceId): boolean =>
   resource === wildcardProjectId || resource === wildcardOrgId;
 
-/** byTenant matches a policy scoped to the resource's tenant, or to the organization/* wildcard tenant that spans every tenant. */
+/** byTenant matches a policy in tenant or in the wildcard tenant. */
 const byTenant = (tenant: TenantId) => (p: Policy) =>
   p.tenantId === tenant || p.tenantId === wildcardOrgId;
 
-/** byResource matches a policy listing the exact resource. */
-const byResource = (resource: ResourceId) => (p: Policy) =>
+/** namesResource matches a policy that lists resource itself. */
+const namesResource = (resource: ResourceId) => (p: Policy) =>
   p.resources.includes(resource);
 
-/** byAction matches a policy granting the action explicitly; actions are never wildcarded. */
+/** namesWildcardOf matches a policy that lists the wildcard of resource's kind, `project/*` or `organization/*`. */
+const namesWildcardOf = (resource: ResourceId) => (p: Policy) =>
+  p.resources.includes(
+    hasProjectKind(resource) ? wildcardProjectId : wildcardOrgId,
+  );
+
+/** namesResourceOrWildcard matches a policy that lists resource or its wildcard. */
+const namesResourceOrWildcard = (resource: ResourceId) => (p: Policy) =>
+  namesResource(resource)(p) || namesWildcardOf(resource)(p);
+
+/** isGroupPolicy matches a policy granted through a group. */
+const isGroupPolicy = (p: Policy) =>
+  !!p.principalId && hasGroupKind(p.principalId);
+
 const byAction = (action: Action) => (p: Policy) =>
   (p.actions as readonly string[]).includes(action);
 
-/** byEffect matches a policy of the given effect. */
 const byEffect = (effect: Effect) => (p: Policy) => p.effect === effect;

@@ -1,7 +1,6 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useForm } from "react-hook-form";
 import { type FilterState } from "@langfuse/shared";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Button } from "@/src/components/design-system/Button/Button";
 import {
   completeExperimentFilter,

@@ -1,18 +1,21 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { SavedWidgetEditor } from "./components/SavedWidgetEditor";
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
 import { api } from "@/src/utils/api";
-import { ConnectedWidgetForm } from "@/src/features/widgets";
+import { ConnectedWidgetForm } from "@/src/features/widgets/components/ConnectedWidgetForm";
 import { type WidgetSavePayload } from "@/src/features/widgets/components/widgetFormSchema";
-import { showSuccessToast, showErrorToast } from "@/src/features/notifications";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { type metricAggregations, type views } from "@langfuse/shared/query";
 import { type z } from "zod";
 import { SelectDashboardDialog } from "@/src/features/dashboard/components/SelectDashboardDialog";
 import { useState } from "react";
-import { useReadPath } from "@/src/features/events";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { getDefaultView } from "@/src/features/widgets/utils";
-import { NoDataOrLoading } from "@/src/components/NoDataOrLoading";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   asSingleQueryParam,
@@ -22,7 +25,22 @@ import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingF
 
 export default function NewWidgetPage() {
   const route = useReadyRouteParams(["projectId"]);
+  const router = useRouter();
+  const authoringEnabled = useCanAuthorDashboardWidgets(
+    route.ready ? route.params.projectId : undefined,
+  );
+  const canEdit = useHasProjectAccess({
+    projectId: route.ready ? route.params.projectId : undefined,
+    scope: "dashboards:CUD",
+  });
   if (!route.ready) return <RouteParamsPendingFallback />;
+  if (authoringEnabled && canEdit)
+    return (
+      <SavedWidgetEditor
+        projectId={route.params.projectId}
+        dashboardId={asSingleQueryParam(router.query.dashboardId)}
+      />
+    );
   return <NewWidgetView projectId={route.params.projectId} />;
 }
 
@@ -133,7 +151,9 @@ function NewWidgetView({ projectId }: { projectId: string }) {
           },
         }}
       >
-        <NoDataOrLoading isLoading />
+        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+          <div className="bg-skeleton h-full w-full rounded-md" />
+        </div>
       </Page>
     );
   }

@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
+/* eslint-disable @repo/no-length-as-boolean */
 import { compactEvents } from "@ag-ui/client";
 import { EventType } from "@ag-ui/core";
 
@@ -39,6 +39,8 @@ import {
   getInAppAgentSilentMcpOutputFilePath,
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
+  toModelVisibleMcpToolResult,
+  toModelVisibleMcpToolResultContent,
 } from "./toolResults";
 import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
@@ -302,8 +304,13 @@ export function createSandboxToolCallFileAccumulator(
       request: string;
     }
   >();
-  const files: Array<{ path: string; content: string }> = [];
+  const files: Array<{ path: string; content: string; mtimeMs: number }> = [];
   const completedToolCallIds = new Set<string>();
+
+  // Files arrive in completion order, but persisted results flushed together
+  // share one `createdAt`. Strictly increasing mtimes keep `ls -t` in order.
+  const nextMtimeMs = (completedAt: Date) =>
+    Math.max(completedAt.getTime(), (files.at(-1)?.mtimeMs ?? -Infinity) + 1);
 
   const processToolCall = (toolCall: CompletedInAppAgentMcpToolCall) => {
     if (completedToolCallIds.has(toolCall.toolCallId)) {
@@ -331,12 +338,14 @@ export function createSandboxToolCallFileAccumulator(
           request: draft
             ? parseSandboxToolCallValue(draft.request)
             : toolCall.request,
-          response: toolCall.response,
+          // The model reads these files, so they hold only what it may see.
+          response: toModelVisibleMcpToolResult(toolCall.response),
           error: toolCall.error,
         },
         null,
         2,
       ),
+      mtimeMs: nextMtimeMs(new Date()),
     });
   };
 
@@ -387,9 +396,11 @@ export function createSandboxToolCallFileAccumulator(
     const error = getString(event, "error") ?? null;
     // Unwrap once and classify the result we would archive, rather than parsing
     // the raw content here and again on the way into the file.
-    const response = parseSandboxToolCallValue(
-      getString(event, "content"),
-      getSandboxInAppAgentMcpToolResultContent,
+    const response = toModelVisibleMcpToolResult(
+      parseSandboxToolCallValue(
+        getString(event, "content"),
+        getSandboxInAppAgentMcpToolResultContent,
+      ),
     );
 
     drafts.delete(toolCallId);
@@ -410,6 +421,7 @@ export function createSandboxToolCallFileAccumulator(
         null,
         2,
       ),
+      mtimeMs: nextMtimeMs(createdAt),
     });
   };
 
@@ -617,8 +629,24 @@ function sanitizeConversationMessagesForReplay(
     messagesWithoutRedirectActions,
   );
   return stripAssistantRunIds(
-    dropEmptyAssistantMessages(messagesWithoutOrphanToolCalls),
+    dropEmptyAssistantMessages(
+      stripToolResultMeta(messagesWithoutOrphanToolCalls),
+    ),
   );
+}
+
+/** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */
+function stripToolResultMeta(
+  messages: readonly AgUiMessage[],
+): readonly AgUiMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "tool") {
+      return message;
+    }
+
+    const content = toModelVisibleMcpToolResultContent(message.content);
+    return content === message.content ? message : { ...message, content };
+  });
 }
 
 export function redactSilentToolMessages(messages: readonly AgUiMessage[]) {
@@ -740,6 +768,10 @@ export async function flushPendingRunEvents(params: {
 }
 
 export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
+  if (!isKnownEventType(event.type)) {
+    return null;
+  }
+
   if (event.type === EventType.RUN_STARTED) {
     const input = isRecord(event.input)
       ? {
@@ -854,6 +886,7 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
   if (event.type === EventType.REASONING_START) {
     return compactObject({
       type: event.type,
+      messageId: getString(event, "messageId"),
     });
   }
 
@@ -886,6 +919,7 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
   if (event.type === EventType.REASONING_END) {
     return compactObject({
       type: event.type,
+      messageId: getString(event, "messageId"),
     });
   }
 
@@ -917,16 +951,9 @@ export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
     event.type === EventType.STEP_FINISHED ||
     event.type === EventType.TOOL_CALL_CHUNK ||
     event.type === EventType.REASONING_ENCRYPTED_VALUE ||
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    event.type === EventType.THINKING_START ||
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    event.type === EventType.THINKING_END ||
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    event.type === EventType.THINKING_TEXT_MESSAGE_START ||
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    event.type === EventType.THINKING_TEXT_MESSAGE_CONTENT ||
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    event.type === EventType.THINKING_TEXT_MESSAGE_END
+    event.type === EventType.SUBAGENT_STARTED ||
+    event.type === EventType.SUBAGENT_FINISHED ||
+    event.type === EventType.SUBAGENT_ERROR
   ) {
     return null;
   }
@@ -1240,16 +1267,9 @@ export function createConversationMessageAccumulator(
       event.type === EventType.REASONING_START ||
       event.type === EventType.REASONING_END ||
       event.type === EventType.REASONING_ENCRYPTED_VALUE ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_START ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_END ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_START ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_CONTENT ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      event.type === EventType.THINKING_TEXT_MESSAGE_END
+      event.type === EventType.SUBAGENT_STARTED ||
+      event.type === EventType.SUBAGENT_FINISHED ||
+      event.type === EventType.SUBAGENT_ERROR
     ) {
       return false;
     }

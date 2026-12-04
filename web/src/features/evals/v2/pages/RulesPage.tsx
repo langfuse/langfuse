@@ -3,11 +3,15 @@ import { Plus } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
 import { Button } from "@/src/components/ui/button";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing";
+import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { RulesTable } from "@/src/features/evals/v2/components/Rules/RulesTable/RulesTable";
-import { useHasProjectAccess } from "@/src/features/rbac";
-import { EVALS_V2_TABS, getEvalsV2Tabs } from "@/src/features/navigation";
+import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import {
+  EVALS_V2_TABS,
+  getEvalsV2Tabs,
+} from "@/src/features/navigation/utils/evals-v2-tabs";
 import { V4MigrationUpdateRequiredBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
 
 export function RulesPage() {
@@ -22,6 +26,7 @@ export function RulesPage() {
     projectId,
     scope: "evaluationRule:CUD",
   });
+  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
 
   if (!hasReadAccess) return <SupportOrUpgradePage />;
 
@@ -31,8 +36,9 @@ export function RulesPage() {
         title: "Rules",
         titleBadges: <V4MigrationUpdateRequiredBadge />,
         help: {
-          description:
-            "Rules define which incoming observations reusable evaluators run on.",
+          description: traceEvalsAvailable
+            ? "Rules define which incoming observations or traces reusable evaluators run on."
+            : "Rules define which incoming observations reusable evaluators run on.",
         },
         actionButtonsRight: (
           <Button

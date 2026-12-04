@@ -14,14 +14,14 @@ import {
 } from "@/src/components/ui/form";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { useMemo, useState, useRef } from "react";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { CodeMirrorEditor } from "@/src/components/editor";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import {
   DatasetNameSchema,
   isValidJSONSchema,
   type Prisma,
 } from "@langfuse/shared";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useRouter } from "next/router";
 import { useUniqueNameValidation } from "@/src/hooks/useUniqueNameValidation";
 import { DialogBody, DialogFooter } from "@/src/components/ui/dialog";

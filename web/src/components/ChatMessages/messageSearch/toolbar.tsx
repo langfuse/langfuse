@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure, @typescript-eslint/no-use-before-define */
+/* eslint-disable @repo/no-style-props, @repo/component-file-structure */
 "use client";
 
 import {
@@ -14,7 +14,7 @@ import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { cn } from "@/src/utils/tailwind";
 
-import { useMessageSearch } from "./context";
+import { useMessageSearch } from "./MessageSearchProvider";
 
 export function MessageSearchToolbar({ className }: { className?: string }) {
   const {

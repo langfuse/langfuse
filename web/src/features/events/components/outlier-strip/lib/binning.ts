@@ -1,5 +1,6 @@
-/* eslint-disable no-nested-ternary */
+/* eslint-disable @repo/no-length-as-boolean */
 import { format } from "date-fns";
+import { type MeasureName } from "@langfuse/shared/query";
 import {
   compactNumberFormatter,
   latencyFormatter,
@@ -136,7 +137,7 @@ export type OutlierStripMetricDef = {
   /** First entry is the default. */
   aggregations: readonly AggregationDef[];
   /** The executeQuery measure name on the v2 observations view. */
-  measure: string;
+  measure: MeasureName<"observations", "v2">;
   /** Raw result value → plotted unit (e.g. latency ms → s). */
   fromRaw: (raw: number) => number;
   format: (value: number) => string;
@@ -162,6 +163,16 @@ const COMPOUND_DURATION_UNITS = [
   { label: "s", ms: 1_000 },
 ] as const;
 
+/** Adaptive USD fraction digits for outlier-strip cost labels and tooltips. */
+const usdMaxFractionDigits = (value: number): number => {
+  if (value < 1e-9) return 12;
+  if (value < 1e-6) return 9;
+  if (value < 0.001) return 6;
+  if (value < 0.1) return 4;
+  return 2;
+};
+
+/** @internal */
 export const formatCompoundDuration = (ms: number): string => {
   // Threshold on the SECOND-ROUNDED value: 59,998ms must take the compound
   // path ("1m") — the single-unit formatter's own rounding would print
@@ -213,20 +224,7 @@ export const OUTLIER_STRIP_METRICS: Record<
     // values the precision they need ("$0.0042"). Deeper tiers keep
     // micro-dollar Y TICKS honest — a 6-digit cap would label a 2e-7
     // gridline "$0".
-    format: (value) =>
-      usdFormatter(
-        value,
-        0,
-        value < 1e-9
-          ? 12
-          : value < 1e-6
-            ? 9
-            : value < 0.001
-              ? 6
-              : value < 0.1
-                ? 4
-                : 2,
-      ),
+    format: (value) => usdFormatter(value, 0, usdMaxFractionDigits(value)),
   },
   latency: {
     shortLabel: "Latency",
@@ -254,7 +252,7 @@ export const outlierStripResultColumn = (
  * registered aggregation option is fetched in the one shared scan.
  */
 export const outlierStripQueryMetrics = (): {
-  measure: string;
+  measure: MeasureName<"observations", "v2">;
   aggregation: AggregationDef["queryAggregation"];
 }[] =>
   Object.values(OUTLIER_STRIP_METRICS).flatMap((def) =>

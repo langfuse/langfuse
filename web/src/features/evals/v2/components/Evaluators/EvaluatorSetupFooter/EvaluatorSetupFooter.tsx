@@ -1,19 +1,15 @@
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import { getPromptMessagesValidationError } from "@/src/features/evals/v2/fns/promptMessages/hasInvalidSystemPromptMessage";
 import { getScoreOutputValidation } from "@/src/features/evals/v2/fns/scoreOutput/getScoreOutputValidation";
-import {
-  selectHasValidModel,
-  type EvaluatorSetupStore,
-} from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { selectHasValidModel } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { EvaluatorSetupFooterView } from "./EvaluatorSetupFooterView";
 
 export function EvaluatorSetupFooter({
-  store,
   initialSnapshot,
   isEditing,
   isSaving,
@@ -23,7 +19,6 @@ export function EvaluatorSetupFooter({
   onClose,
   onSave,
 }: {
-  store: EvaluatorSetupStore;
   initialSnapshot: string;
   isEditing: boolean;
   isSaving: boolean;
@@ -40,8 +35,7 @@ export function EvaluatorSetupFooter({
     scoreOutputReason,
     nameMissing,
     hasValidModel,
-  } = useStore(
-    store,
+  } = useEvaluatorSetupStore(
     useShallow((state) => {
       const draft = applyFallbackDecisionModel(state, fallbackDecisionModel);
       const { definition, mappings } = prepareEvaluatorDraft(draft);
@@ -114,7 +108,7 @@ export function EvaluatorSetupFooter({
   };
 
   if (isEditing) {
-    return <EvaluatorSetupFooterView mode="edit" {...sharedProps} />;
+    return <EvaluatorSetupFooterView {...sharedProps} />;
   }
 
   return (
@@ -128,12 +122,9 @@ export function EvaluatorSetupFooter({
     >
       {({ openDialog }) => (
         <EvaluatorSetupFooterView
-          mode="create"
           {...sharedProps}
           onSave={hasValidModel ? onSave : openDialog}
-        >
-          Next: attach a rule to run this evaluator on incoming observations.
-        </EvaluatorSetupFooterView>
+        />
       )}
     </ConfirmationDialogController>
   );

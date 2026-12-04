@@ -2,9 +2,10 @@ import {
   getValidAggregationsForMeasureType,
   viewsV2,
   viewDeclarations,
+  viewHasMetadata,
 } from "@langfuse/shared/query";
 import { filterOperators } from "@langfuse/shared";
-import { publicGranularities } from "@/src/features/public-api/server";
+import { publicGranularities } from "@/src/features/public-api/types/metrics";
 import { z } from "zod";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
@@ -96,12 +97,22 @@ export const [getMetricsSchemaTool, handleGetMetricsSchema] = defineTool({
                   filterType: "datetime" as const,
                   operators: filterOperators.datetime,
                 },
-                {
-                  column: "metadata",
-                  filterType: "stringObject" as const,
-                  operators: filterOperators.stringObject,
-                  requiresKey: true as const,
-                },
+                ...(!viewHasMetadata(view)
+                  ? []
+                  : [
+                      {
+                        column: "metadata",
+                        filterType: "stringObject" as const,
+                        operators: filterOperators.stringObject,
+                        requiresKey: true as const,
+                      },
+                      {
+                        column: "metadata",
+                        filterType: "numberObject" as const,
+                        operators: filterOperators.numberObject,
+                        requiresKey: true as const,
+                      },
+                    ]),
               ];
               const orderByFields = Object.keys(view.dimensions)
                 .concat(
@@ -157,5 +168,5 @@ export const [getMetricsSchemaTool, handleGetMetricsSchema] = defineTool({
       },
     });
   },
-  readOnlyHint: true,
+  annotations: { readOnlyHint: true },
 });

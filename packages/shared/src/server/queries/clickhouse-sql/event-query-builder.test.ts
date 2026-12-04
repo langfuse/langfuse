@@ -15,6 +15,7 @@ describe("EventsQueryBuilder public API v2 field groups", () => {
   ] as const)(
     "projects semantic root status for %s: %s",
     (fieldSet, selected) => {
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       const query = new EventsQueryBuilder({ projectId: "test-project" })
         .selectFieldSet(fieldSet)
         .buildWithParams().query;
@@ -43,6 +44,7 @@ describe("EventsQueryBuilder public API v2 field groups", () => {
     "emits identical SQL regardless of field-group order ($name)",
     ({ orderA, orderB }) => {
       const queryFor = (sets: typeof orderA | typeof orderB) =>
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new EventsQueryBuilder({ projectId: "test-project" })
           .selectFieldSet(...sets)
           .buildWithParams().query;
@@ -54,6 +56,7 @@ describe("EventsQueryBuilder public API v2 field groups", () => {
 
 describe("EventsAggregationQueryBuilder", () => {
   it("counts distinct non-synthetic observations per trace", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -69,6 +72,7 @@ describe("EventsAggregationQueryBuilder", () => {
   });
 
   it("promotes evaluator execution fields into the trace aggregation", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -86,6 +90,7 @@ describe("EventsAggregationQueryBuilder", () => {
 
 describe("EventsSessionAggregationQueryBuilder", () => {
   it("selects metadata arrays from the same deterministic latest observation", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -102,6 +107,7 @@ describe("EventsSessionAggregationQueryBuilder", () => {
   });
 
   it("omits metadata aggregation from the base field set", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -115,6 +121,7 @@ describe("EventsSessionAggregationQueryBuilder", () => {
   });
 
   it("selects only the session fields the caller lists", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -127,6 +134,7 @@ describe("EventsSessionAggregationQueryBuilder", () => {
   });
 
   it("selects tool aggregates only when requested", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new EventsSessionAggregationQueryBuilder({
       projectId: "test-project",
     })
@@ -145,6 +153,7 @@ describe("EventsSessionAggregationQueryBuilder", () => {
 
 describe("EventsQueryBuilder.selectIOWithSizeCap", () => {
   const build = () =>
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({ projectId: "test-project" })
       .selectFieldSet("base", "calculated", "metadata")
       .selectIOWithSizeCap(300_000, 4_000)
@@ -201,6 +210,7 @@ describe("EventsQueryBuilder.selectIOWithSizeCap", () => {
 
 describe("buildEventsFullTableSplitQuery", () => {
   const buildBase = () =>
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({ projectId: "test-project" })
       .selectFieldSet("core")
       .whereRaw("e.trace_id = {traceId: String}", { traceId: "trace-1" })
@@ -208,6 +218,7 @@ describe("buildEventsFullTableSplitQuery", () => {
       .limit(51, undefined);
 
   it("joins the io CTE with LEFT ANY JOIN (no row fan-out)", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = buildEventsFullTableSplitQuery({
       projectId: "test-project",
       baseBuilder: buildBase(),
@@ -229,6 +240,7 @@ describe("buildEventsFullTableSplitQuery", () => {
   });
 
   it("bounds the io lane to base's start_time range and keeps the semi-join", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = buildEventsFullTableSplitQuery({
       projectId: "test-project",
       baseBuilder: buildBase(),

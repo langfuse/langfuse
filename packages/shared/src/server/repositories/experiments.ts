@@ -1,38 +1,60 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { EXPERIMENT_IO_TRUNCATE_LENGTH } from "../../constants";
-import { matchesUiColumnMapping } from "../../tableDefinitions";
+import { matchesUiColumnMapping } from "../../tableDefinitions/types";
 import { env } from "../../env";
-import { type ScoreSourceType } from "../../domain";
+import type { ScoreSourceType } from "../../domain/scores";
 import { type OrderByState } from "../../interfaces/orderBy";
 import { type FilterState } from "../../types";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
-import { compileClickhouseQuery } from "../query-ast/compile";
+import { SCORE_TO_TRACE_OBSERVATIONS_INTERVAL } from "./constants";
+import { queryClickhouseAst } from "../query-ast/exec";
 import { getClickhouseKysely } from "../query-ast/dialect";
-import { avgIf, dateDiff, literal } from "../query-ast/extensions";
+import { avgIf, dateDiff, literal, sum } from "../query-ast/extensions";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
-  orderByToClickhouseSql,
-  CTEQueryBuilder,
-  CTEWithSchema,
-  EventsAggQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
-  extractTimeFilter,
-} from "../queries";
+} from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  CTEQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  CTEWithSchema,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  EventsAggQueryBuilder,
+} from "../queries/clickhouse-sql/event-query-builder";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { extractTimeFilter } from "../queries/clickhouse-sql/filter-utils";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildScoreRowsCTE,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildScoresCTE,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsExperimentsRootSpans,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsExperimentsForItems,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsExperiments,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsExperimentsAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsTracesScoresAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   experimentItemLevelsAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   scoreBooleansAggregation,
 } from "../queries/clickhouse-sql/query-fragments";
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "../repositories/clickhouse";
 import { experimentItemsTableNativeUiColumnDefinitions } from "../tableMappings/mapExperimentItemsTable";
@@ -66,12 +88,6 @@ export type ExperimentEventsDataReturnType = {
   error_count: number;
   prompts: Array<[string, number | null]>; // List of unique (prompt_name, prompt_version) tuples
   experiment_metadata: Record<string, string>; // Experiment metadata as key-value map
-};
-
-export type ExperimentMetricsReturnType = {
-  experiment_id: string;
-  total_cost: number | null;
-  latency_avg: number | null;
 };
 
 type DatasetExperimentMetricsReturnType = {
@@ -155,6 +171,7 @@ const experimentScoreCTE = (params: {
     return "trace_";
   })();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const joinedEventScores = new CTEQueryBuilder()
     .withCTE("event_keys", {
       ...params.eventKeysCTE,
@@ -192,6 +209,7 @@ const experimentScoreCTE = (params: {
     )
     .buildWithParams();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new CTEQueryBuilder()
     .withCTE("exp_scores", {
       ...joinedEventScores,
@@ -231,8 +249,10 @@ const experimentScoreCTE = (params: {
 const experimentItemScoreCTE = (params: {
   projectId: string;
   startTimeFrom?: string | null;
+  startTimeLookbackIntervals?: readonly string[];
   itemRootsCTE: CTEWithSchema;
 }) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const joinedItemScores = new CTEQueryBuilder()
     .withCTE("item_roots", {
       ...params.itemRootsCTE,
@@ -241,6 +261,7 @@ const experimentItemScoreCTE = (params: {
       ...buildScoresCTE({
         projectId: params.projectId,
         startTimeFrom: params.startTimeFrom,
+        startTimeLookbackIntervals: params.startTimeLookbackIntervals,
         level: "any",
       }),
     })
@@ -272,6 +293,7 @@ const experimentItemScoreCTE = (params: {
     )
     .buildWithParams();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new CTEQueryBuilder()
     .withCTE("item_scores", {
       ...joinedItemScores,
@@ -358,7 +380,7 @@ export const getExperimentMetricsFromEvents = async (props: {
     .selectFrom("events as e")
     .select((eb) => [
       "e.experiment_id as experiment_id",
-      eb.fn.sum("e.total_cost").as("total_cost"),
+      sum(eb.ref("e.total_cost")).as("total_cost"),
       avgIf(
         dateDiff("millisecond", eb.ref("e.start_time"), eb.ref("e.end_time")),
         eb.and([
@@ -370,20 +392,47 @@ export const getExperimentMetricsFromEvents = async (props: {
     .where("e.experiment_id", "in", experimentIds)
     .where("e.experiment_id", "!=", literal(""))
     .groupBy(["e.project_id", "e.experiment_id"]);
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-
-  const res = await queryClickhouse<ExperimentMetricsReturnType>({
-    query,
-    params,
-    tags: { projectId },
+  const res = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
   return res.map((row) => ({
     id: row.experiment_id,
-    totalCost: row.total_cost !== null ? Number(row.total_cost) : null,
-    latencyAvg: row.latency_avg !== null ? Number(row.latency_avg) : null,
+    totalCost: row.total_cost,
+    latencyAvg: row.latency_avg,
   }));
+};
+
+/**
+ * Earliest start time across the given experiments, or undefined when none
+ * has events. A score can't predate the experiment it scores, so this bounds
+ * experiment score lookups.
+ */
+export const getExperimentsStartTime = async (props: {
+  projectId: string;
+  experimentIds: string[];
+}): Promise<Date | undefined> => {
+  if (props.experimentIds.length === 0) return undefined;
+
+  const builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select((eb) =>
+      eb.fn<string | null>("minOrNull", ["e.start_time"]).as("start_time"),
+    )
+    .where("e.experiment_id", "in", props.experimentIds)
+    .where("e.experiment_id", "!=", literal(""));
+  const [row] = await queryClickhouseAst(builder, {
+    projectId: props.projectId,
+    tags: {
+      route: "experiments.getExperimentsStartTime",
+    },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+  return row?.start_time
+    ? parseClickhouseUTCDateTimeFormat(row.start_time)
+    : undefined;
 };
 
 export type FetchExperimentsFromEventsProps = {
@@ -607,6 +656,12 @@ type ExperimentItemInput = {
      */
     requireBaselinePresence?: boolean;
   };
+  /**
+   * Earliest start of the experiments in play. Score filters ignore scores
+   * older than this minus the usual score lookback, matching the score
+   * lookups that display them.
+   */
+  experimentsStartTime?: Date;
 };
 
 /**
@@ -614,16 +669,31 @@ type ExperimentItemInput = {
  * Counts items that match the intersection criteria across experiments.
  */
 export const getExperimentItemsCountFromEvents = async (
-  props: ExperimentItemInput,
+  props: Omit<ExperimentItemInput, "experimentsStartTime">,
 ): Promise<number> => {
   const { projectId, config } = props;
+
+  // The start time only bounds score filters; skip the lookup without them.
+  const { hasAgnosticScoreFilters, hasTraceScoreFilters } =
+    buildQualificationPlan(props);
+  let experimentsStartTime: Date | undefined;
+  if (hasAgnosticScoreFilters || hasTraceScoreFilters) {
+    const experimentIds = props.compExperimentIds.slice();
+    if (props.baseExperimentId) experimentIds.unshift(props.baseExperimentId);
+    experimentsStartTime = await getExperimentsStartTime({
+      projectId,
+      experimentIds,
+    });
+  }
 
   const qualifiedItems = getExperimentItemsFromEventsGeneric({
     ...props,
     config,
+    experimentsStartTime,
     select: "count",
   });
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new CTEQueryBuilder()
     .withCTE("qualified_items", {
       ...qualifiedItems,
@@ -732,6 +802,7 @@ const buildScoreFilterOptionsQuery = (params: {
 
   // Compose the full query using CTEQueryBuilder
   // Excludes CORRECTION scores by whitelisting allowed data types
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new CTEQueryBuilder()
     .withCTE("experiment_events", {
       ...experimentEventsCTE,
@@ -1156,6 +1227,7 @@ const getExperimentItemsFromEventsGeneric = (params: {
   config?: {
     requireBaselinePresence?: boolean;
   };
+  experimentsStartTime?: Date;
   limit?: number;
   offset?: number;
 }) => {
@@ -1166,6 +1238,7 @@ const getExperimentItemsFromEventsGeneric = (params: {
     compExperimentIds,
     filterByExperiment,
     config,
+    experimentsStartTime,
     limit,
     offset,
   } = params;
@@ -1197,6 +1270,7 @@ const getExperimentItemsFromEventsGeneric = (params: {
     .limitBy("e.project_id", "e.span_id")
     .buildWithParams();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId,
     groupByColumn: "e.experiment_item_id",
@@ -1211,6 +1285,12 @@ const getExperimentItemsFromEventsGeneric = (params: {
         "item_scores_agg",
         experimentItemScoreCTE({
           projectId,
+          // Same value as the trace-score CTE below: both bind the
+          // `startTimeFrom` param, and the later CTE's value wins.
+          startTimeFrom: experimentsStartTime
+            ? convertDateToClickhouseDateTime(experimentsStartTime)
+            : undefined,
+          startTimeLookbackIntervals: [SCORE_TO_TRACE_OBSERVATIONS_INTERVAL],
           itemRootsCTE: {
             ...itemRoots,
             schema: ["project_id", "root_span_id", "trace_id"],
@@ -1227,9 +1307,11 @@ const getExperimentItemsFromEventsGeneric = (params: {
     .when(hasTraceScoreFilters, (b) =>
       b.withCTE(
         "trace_scores_agg",
-        // Optionally add timestamp >= oldest_selected_experiment_start as a coarse partition prune
         eventsTracesScoresAggregation({
           projectId,
+          startTimeFrom: experimentsStartTime
+            ? convertDateToClickhouseDateTime(experimentsStartTime)
+            : undefined,
           hasScoreAggregationFilters: true,
         }),
       ),
@@ -1291,6 +1373,7 @@ export const getExperimentItemsFromEvents = async (
     limit,
     offset,
     config,
+    experimentsStartTime,
   } = props;
 
   // ========== QUERY 1: Get filtered item_ids using intersection logic ==========
@@ -1302,6 +1385,7 @@ export const getExperimentItemsFromEvents = async (
       compExperimentIds,
       filterByExperiment,
       config,
+      experimentsStartTime,
       limit,
       offset,
     });
@@ -1420,6 +1504,9 @@ export const getExperimentItemsFromEvents = async (
  */
 export type ExperimentOutputData = {
   experimentId: string;
+  /** The run's root span and its trace. */
+  observationId: string;
+  traceId: string;
   output: string | null;
 };
 
@@ -1492,6 +1579,8 @@ export const getExperimentItemsBatchIO = async (props: {
       "leftUTF8(e.experiment_item_expected_output, {truncateLength: UInt32}) as expected_output",
       "e.experiment_item_id as item_id",
       "e.experiment_id as experiment_id",
+      "e.span_id as observation_id",
+      "e.trace_id as trace_id",
     )
     // We must deterministically return the latest row for each experiment_item_id, experiment_id pair until we model repetitions (LFE-8965)
     .orderByColumns([{ column: "e.start_time", direction: "DESC" }])
@@ -1502,6 +1591,8 @@ export const getExperimentItemsBatchIO = async (props: {
   const rows = await queryClickhouse<{
     item_id: string;
     experiment_id: string;
+    observation_id: string;
+    trace_id: string;
     input: string | null;
     output: string | null;
     expected_output: string | null;
@@ -1564,6 +1655,8 @@ export const getExperimentItemsBatchIO = async (props: {
     // Collect output from all experiments
     item.outputs.push({
       experimentId: row.experiment_id,
+      observationId: row.observation_id,
+      traceId: row.trace_id,
       output: row.output,
     });
   }
@@ -1588,6 +1681,7 @@ export const getExperimentItemsBatchIO = async (props: {
 export const getExperimentNamesFromEvents = async (props: {
   projectId: string;
 }) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: props.projectId,
     // Grouped by experiment id: two runs sharing a name are two runs, not one

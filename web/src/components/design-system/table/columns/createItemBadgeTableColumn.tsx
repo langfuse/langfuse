@@ -2,7 +2,6 @@
 import { type RowData } from "@tanstack/react-table";
 
 import { ItemBadge, type LangfuseItemType } from "@/src/components/ItemBadge";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -13,7 +12,7 @@ export function createItemBadgeTableColumn<TData extends RowData>(
 ) {
   return createTableColumn<TData, LangfuseItemType>({
     ...options,
-    loadingCell: <Skeleton className="h-5 w-6 shrink-0 rounded-md" />,
+    loadingCell: <div className="bg-skeleton h-5 w-6 shrink-0 rounded-md" />,
     renderCell: (value) =>
       value ? (
         <div className="flex items-center gap-1">

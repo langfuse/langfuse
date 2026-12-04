@@ -19,12 +19,29 @@ const STORY_EXTENSIONS = "@(js|jsx|mjs|ts|tsx)";
 // explicit story titles are rejected by the title plugin.
 const STORY_TITLE_GROUPS: StoryTitleGroup[] = [
   {
+    directory: "src/components/design-system/charts",
+    titlePrefix: "Design/Components/Charts",
+  },
+  {
+    directory: "src/components/design-system/fields",
+    titlePrefix: "Design/Components/Fields",
+  },
+  {
     directory: "src/components/design-system/table/columns",
     titlePrefix: "Design/Components/Table/Columns",
   },
   {
     directory: "src/components/design-system/table/components",
     titlePrefix: "Design/Components/Table/Cells",
+  },
+  {
+    directory:
+      "src/features/ai-gateway/components/GatewayGuardrailDialogController",
+    titlePrefix: "Features/AI Gateway/Guardrails",
+  },
+  {
+    directory: "src/features/ai-gateway/components/GatewayGuardrailsPage",
+    titlePrefix: "Features/AI Gateway/Guardrails",
   },
   {
     directory: "src/features/ai-gateway/components",
@@ -39,6 +56,10 @@ const STORY_TITLE_GROUPS: StoryTitleGroup[] = [
     titlePrefix: "Features/In-App Agent",
   },
   {
+    directory: "src/features/monitors/automations",
+    titlePrefix: "Features/Monitors",
+  },
+  {
     directory: "src/features/traces/components",
     titlePrefix: "Features/Traces",
   },
@@ -48,6 +69,9 @@ const DESIGN_REFERENCE_STORIES = [
   "ThemeTokens/Typography",
   "ThemeTokens/Layout",
   "ThemeTokens/Charts",
+  "ControlHeights",
+  // Hidden backing stories for the Field Overview docs page (`tags: ["!dev"]`).
+  "Fields",
 ] as const;
 
 /**
@@ -137,6 +161,11 @@ const config: StorybookConfig = {
   // pulled in transitively by the table stories). Pointing at the source makes
   // Storybook resolve named exports exactly like the app does.
   viteFinal: async (viteConfig) => {
+    viteConfig.build = {
+      ...viteConfig.build,
+      sourcemap: false,
+    };
+
     // Linked workspace packages are not prebundled by default. Bundle the icon
     // barrels so each browser worker does not request thousands of modules.
     viteConfig.optimizeDeps = {
@@ -219,6 +248,11 @@ const config: StorybookConfig = {
           replacement: replacement as string,
         }));
     viteConfig.resolve.alias = [
+      // Story importers are excluded from the production tsconfig.
+      {
+        find: /^@\//,
+        replacement: fileURLToPath(new URL("../", import.meta.url)),
+      },
       // The package also exposes a few named subpath exports (e.g.
       // `@langfuse/shared/query`, imported transitively via the chart-library's
       // PivotTable → widgets/utils). Those aren't under `src/`, so the two rules
@@ -230,6 +264,10 @@ const config: StorybookConfig = {
       {
         find: /^@langfuse\/shared\/query$/,
         replacement: `${sharedSrc}/features/query`,
+      },
+      {
+        find: /^@langfuse\/shared\/dashboards$/,
+        replacement: `${sharedSrc}/features/dashboards`,
       },
       // Client-safe role catalog, imported by the RBAC role-select UI and its
       // stories. No `/rbac/server` rule: a story pulling server-only code

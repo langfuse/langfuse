@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
+import { QueryParamProvider } from "use-query-params";
+import { WindowHistoryAdapter } from "use-query-params/adapters/window";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { api } from "@/src/utils/api";
 import { LlmApiKeyList } from "./LlmApiKeyList";
 
@@ -15,19 +16,23 @@ const organizationQueryResult = vi.hoisted(() => ({
 vi.mock("@/src/components/layouts/header", () => ({
   default: () => null,
 }));
-vi.mock("@/src/components/ui/InfoTooltip/InfoTooltip", () => ({
-  InfoTooltip: ({ children, label }: PropsWithChildren<{ label: string }>) => (
-    <span aria-label={label}>{children}</span>
+vi.mock("@/src/components/design-system/InfoHint/InfoHint", () => ({
+  InfoHint: ({ content, label }: { content: string; label: string }) => (
+    <span aria-label={label}>{content}</span>
   ),
 }));
-vi.mock("@/src/features/rbac", () => ({
+vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => true,
   useHasOrganizationAccess: () => true,
 }));
-vi.mock("@/src/features/posthog-analytics", () => ({
+vi.mock("@/src/features/rbac/utils/checkOrganizationAccess", () => ({
+  useHasProjectAccess: () => true,
+  useHasOrganizationAccess: () => true,
+}));
+vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => vi.fn(),
 }));
-vi.mock("@/src/ee/features/ui-customization", () => ({
+vi.mock("@/src/ee/features/ui-customization/useUiCustomization", () => ({
   useUiCustomization: () => undefined,
 }));
 vi.mock("./CreateLLMApiKeyDialog", () => ({
@@ -71,9 +76,9 @@ vi.mock("@/src/utils/api", () => ({
 
 function TestProvider({ children }: PropsWithChildren) {
   return (
-    <TooltipProvider>
+    <QueryParamProvider adapter={WindowHistoryAdapter}>
       <LayerProvider>{children}</LayerProvider>
-    </TooltipProvider>
+    </QueryParamProvider>
   );
 }
 

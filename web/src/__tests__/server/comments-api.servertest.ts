@@ -9,6 +9,7 @@ import {
   PostCommentsV1Response,
 } from "@/src/features/public-api/types/comments";
 import { prisma } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import { z } from "zod";
 import {
   createObservationsCh,
@@ -42,15 +43,14 @@ beforeAll(async () => {
   });
   orgMemberUserId = user.id;
 
-  await prisma.organizationMembership.create({
-    data: { orgId: project.orgId, userId: orgMemberUserId, role: "MEMBER" },
+  await createOrgMembership(prisma, {
+    orgId: project.orgId,
+    userId: orgMemberUserId,
+    role: "MEMBER",
   });
 });
 
 afterAll(async () => {
-  await prisma.organizationMembership.deleteMany({
-    where: { userId: orgMemberUserId },
-  });
   await prisma.user.delete({ where: { id: orgMemberUserId } });
 });
 
@@ -219,6 +219,63 @@ describe("Create and get comments", () => {
       content: "wrong-hint observation comment",
     });
   });
+
+  // While legacy tables are written, either table alone can hold an
+  // observation: events lag on the propagation path, and some rows only
+  // ever reach the events tables.
+  it.each([
+    {
+      table: "events",
+      seed: (id: string, start_time: Date) =>
+        createEventsCh([
+          createEvent({
+            id,
+            span_id: id,
+            project_id: seedProjectId,
+            start_time,
+            type: "GENERATION",
+          }),
+        ]),
+    },
+    {
+      table: "observations",
+      seed: (id: string, start_time: Date) =>
+        createObservationsCh([
+          createObservation({
+            id,
+            project_id: seedProjectId,
+            start_time,
+            type: "GENERATION",
+          }),
+        ]),
+    },
+  ])(
+    "should create an observation comment when only the $table table holds the observation",
+    async ({ seed }) => {
+      const observationId = randomUUID();
+      await seed(observationId, new Date("2024-05-15T12:00:00.000Z"));
+
+      const commentResponse = await makeZodVerifiedAPICall(
+        PostCommentsV1Response,
+        "POST",
+        "/api/public/comments",
+        {
+          content: "single-table observation comment",
+          objectId: observationId,
+          objectType: "OBSERVATION",
+          projectId: seedProjectId,
+        },
+      );
+
+      const comment = await prisma.comment.findUnique({
+        where: { id: commentResponse.body.id, projectId: seedProjectId },
+      });
+      expect(comment).toMatchObject({
+        objectId: observationId,
+        objectType: "OBSERVATION",
+      });
+    },
+  );
 
   it("should fail to create comment if reference object does not exist", async () => {
     expect.assertions(2); // Ensure that we confirm two things
@@ -576,16 +633,15 @@ describe("POST /api/public/comments authorUserId scoping", () => {
     });
     otherOrgUserId = otherOrgUser.id;
 
-    await prisma.organizationMembership.create({
-      data: { orgId: otherOrgId, userId: otherOrgUserId, role: "MEMBER" },
+    await createOrgMembership(prisma, {
+      orgId: otherOrgId,
+      userId: otherOrgUserId,
+      role: "MEMBER",
     });
   });
 
   afterAll(async () => {
     await prisma.comment.deleteMany({ where: { projectId, objectId } });
-    await prisma.organizationMembership.deleteMany({
-      where: { userId: otherOrgUserId },
-    });
     await prisma.organization.delete({ where: { id: otherOrgId } });
     await prisma.user.delete({ where: { id: otherOrgUserId } });
   });

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import {
@@ -12,7 +11,6 @@ import { BracesIcon, MessageCircleMore, Copy, Check } from "@langfuse/icons";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { api } from "@/src/utils/api";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import React from "react";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { Button } from "@/src/components/ui/button";
@@ -225,7 +223,7 @@ function AggregateScoreMetadataPeek({
           {metadataLoaded ? (
             <JSONView codeClassName="rounded-md!" json={metadata} />
           ) : (
-            <Skeleton className="h-12 w-full" />
+            <div className="bg-skeleton h-12 w-full rounded-md" />
           )}
         </div>
       }

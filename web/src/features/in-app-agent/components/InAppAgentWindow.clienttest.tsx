@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { ScanSearch } from "@langfuse/icons";
 import { InAppAgentRunStatus } from "@langfuse/shared/in-app-agent";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   InAppAgentWindow,
@@ -54,7 +53,9 @@ const controlledAgent = vi.hoisted(() => ({
     submitFeedback: vi.fn(),
   },
 }));
-const sessionUser = vi.hoisted(() => ({ admin: false }));
+const sessionEnvironment = vi.hoisted(() => ({
+  enableExperimentalFeatures: false,
+}));
 const telemetryProjectQuery = vi.hoisted(() => ({
   value: {
     data: { projectId: "ai-features-project" } as
@@ -68,8 +69,8 @@ const telemetryProjectQuery = vi.hoisted(() => ({
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
     data: {
-      user: { ...sessionUser, featureFlags: {}, organizations: [] },
-      environment: { enableExperimentalFeatures: false },
+      user: { featureFlags: {}, organizations: [] },
+      environment: { ...sessionEnvironment },
     },
   }),
 }));
@@ -149,9 +150,9 @@ function windowElement(
   };
 
   return (
-    <TooltipProvider>
+    <LayerProvider>
       <InAppAgentWindow {...props} />
-    </TooltipProvider>
+    </LayerProvider>
   );
 }
 
@@ -338,14 +339,14 @@ describe("ControlledInAppAgentWindow composer", () => {
     controlledAgent.value.pendingToolApprovals = [];
     controlledAgent.value.submit = onSubmit;
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ControlledInAppAgentWindow
           isExpanded={false}
           onClose={vi.fn()}
           onDeleteConversation={vi.fn()}
           onExpandedChange={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     const input = screen.getByRole("textbox", {
@@ -372,14 +373,14 @@ describe("ControlledInAppAgentWindow composer", () => {
     controlledAgent.value.submit = vi.fn();
 
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ControlledInAppAgentWindow
           isExpanded={false}
           onClose={vi.fn()}
           onDeleteConversation={vi.fn()}
           onExpandedChange={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
@@ -410,14 +411,14 @@ describe("ControlledInAppAgentWindow stop", () => {
     };
 
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ControlledInAppAgentWindow
           isExpanded={false}
           onClose={vi.fn()}
           onDeleteConversation={vi.fn()}
           onExpandedChange={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Stop run" }));
@@ -447,7 +448,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
   });
 
   afterEach(() => {
-    sessionUser.admin = false;
+    sessionEnvironment.enableExperimentalFeatures = false;
     controlledAgent.value.selectedConversationId = undefined;
     controlledAgent.value.isSelectedConversationPersisted = false;
     telemetryProjectQuery.value = {
@@ -460,14 +461,12 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
   function renderControlledWindow() {
     return render(
       <LayerProvider>
-        <TooltipProvider>
-          <ControlledInAppAgentWindow
-            isExpanded={false}
-            onClose={vi.fn()}
-            onDeleteConversation={vi.fn()}
-            onExpandedChange={vi.fn()}
-          />
-        </TooltipProvider>
+        <ControlledInAppAgentWindow
+          isExpanded={false}
+          onClose={vi.fn()}
+          onDeleteConversation={vi.fn()}
+          onExpandedChange={vi.fn()}
+        />
       </LayerProvider>,
     );
   }
@@ -482,7 +481,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
     ).not.toBeInTheDocument();
     external.unmount();
 
-    sessionUser.admin = true;
+    sessionEnvironment.enableExperimentalFeatures = true;
     controlledAgent.value.isSelectedConversationPersisted = false;
     const unpersisted = renderControlledWindow();
 
@@ -513,7 +512,7 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
   });
 
   it("keeps the open-session action inert when the telemetry lookup fails", async () => {
-    sessionUser.admin = true;
+    sessionEnvironment.enableExperimentalFeatures = true;
     controlledAgent.value.selectedConversationId = "aconv_1";
     controlledAgent.value.isSelectedConversationPersisted = true;
     telemetryProjectQuery.value = {

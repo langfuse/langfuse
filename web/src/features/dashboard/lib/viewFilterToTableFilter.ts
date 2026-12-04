@@ -1,5 +1,5 @@
 import { type FilterState } from "@langfuse/shared";
-import { type views } from "@langfuse/shared/query";
+import { isNumericMetadataFilter, type views } from "@langfuse/shared/query";
 import { type z } from "zod";
 
 /**
@@ -69,6 +69,8 @@ const V3_SCORE_VIEW_DIMENSION_TO_TABLE_COL: TableColumnMap = {
 };
 
 const VIEW_DIMENSION_TO_TABLE_COL_V3: Record<ViewName, TableColumnMap> = {
+  // No data table lists billing ledger rows.
+  "billable-units": {},
   // traces view -> traces table
   traces: {
     name: "traceName",
@@ -118,6 +120,7 @@ const V4_SCORE_VIEW_DIMENSION_TO_TABLE_COL: TableColumnMap = {
 // V4 routes are backed by EventsTable. Define only their differences from the
 // legacy table mappings so compatibility decisions remain explicit.
 const VIEW_DIMENSION_TO_TABLE_COL_V4: Record<ViewName, TableColumnMap> = {
+  "billable-units": {},
   traces: {
     ...VIEW_DIMENSION_TO_TABLE_COL_V3.traces,
     id: "traceId",
@@ -241,13 +244,20 @@ export function classifyViewFiltersForTable(
   const columnMap =
     (tableVersion === "v4"
       ? VIEW_DIMENSION_TO_TABLE_COL_V4
-      : VIEW_DIMENSION_TO_TABLE_COL_V3)[view] ?? {};
+      : VIEW_DIMENSION_TO_TABLE_COL_V3
+    )[view] ?? {};
   const applicable: FilterState = [];
   const notApplicable = new Map<string, string>();
 
   for (const filter of filters) {
     const tableColId = columnMap[filter.column];
-    if (tableColId) {
+    // The v3 tables drop numeric metadata filters on load; report them here.
+    if (tableVersion === "v3" && isNumericMetadataFilter(filter)) {
+      notApplicable.set(
+        "metadata (numeric)",
+        "Numeric metadata filters are only available on the v4 events table.",
+      );
+    } else if (tableColId) {
       applicable.push({ ...filter, column: tableColId });
     } else if (!notApplicable.has(filter.column)) {
       notApplicable.set(

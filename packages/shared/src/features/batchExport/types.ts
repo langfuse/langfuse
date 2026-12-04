@@ -3,6 +3,10 @@ import z from "zod";
 import { BatchExport } from "@prisma/client";
 
 import { singleFilterList } from "../../interfaces/filters";
+import {
+  isTopicFilter,
+  TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE,
+} from "../../topics";
 import { orderBy } from "../../interfaces/orderBy";
 import { BatchTableNames } from "../../interfaces/tableNames";
 import {
@@ -84,6 +88,14 @@ export const BatchExportQuerySchema = z
       });
     }
 
+    if ((query.filter ?? []).some(isTopicFilter)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["filter"],
+        message: TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE,
+      });
+    }
+
     if (query.tableName === BatchTableNames.Datasets) {
       ctx.addIssue({
         code: "custom",
@@ -95,12 +107,31 @@ export const BatchExportQuerySchema = z
 
 export type BatchExportQueryType = z.infer<typeof BatchExportQuerySchema>;
 
-export const CreateBatchExportSchema = z.object({
-  projectId: z.string(),
-  name: z.string(),
-  query: BatchExportQuerySchema,
-  format: z.enum(BatchExportFileFormat),
-});
+/** Shown when an events export carries a `positionInTrace` filter. */
+export const POSITION_IN_TRACE_EXPORT_MESSAGE =
+  "The 'Position in trace' filter is not supported for exports. Remove it and export again.";
+
+export const CreateBatchExportSchema = z
+  .object({
+    projectId: z.string(),
+    name: z.string(),
+    query: BatchExportQuerySchema,
+    format: z.enum(BatchExportFileFormat),
+  })
+  // Only on create: the worker parses stored jobs with BatchExportQuerySchema
+  // and rejects this filter in the events export builder, with this message.
+  .superRefine(({ query }, ctx) => {
+    if (
+      query.tableName === BatchTableNames.Events &&
+      (query.filter ?? []).some((leaf) => leaf.type === "positionInTrace")
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["query", "filter"],
+        message: POSITION_IN_TRACE_EXPORT_MESSAGE,
+      });
+    }
+  });
 
 export const BatchExportSchema = z.object({
   id: z.string(),

@@ -17,7 +17,11 @@ import {
   toObservedOptions,
   type ObservedOptions,
 } from "@/src/features/search-bar/lib/observed-options";
-import { createFieldRegistry, EVENTS_FIELD_REGISTRY } from "./fields";
+import {
+  createFieldRegistry,
+  EVENTS_FIELD_REGISTRY,
+  fieldRegistryFromColumns,
+} from "./fields";
 import { validateQuery } from "./validate";
 
 const OBSERVED: ObservedOptions = {
@@ -584,6 +588,66 @@ describe("planInputCompletions", () => {
     ]);
   });
 
+  it("offers metadata match operators equality first", () => {
+    const ops = plan("metadata.region:e", 17)?.sections.find(
+      (s) => s.title === SECTION_MATCH_OPS,
+    );
+    expect(
+      ops?.options.map((o) => [o.label, "detail" in o ? o.detail : undefined]),
+    ).toEqual([
+      ["=e", "equals"],
+      ["e*", "starts with"],
+      ["*e*", "contains"],
+      ["*e", "ends with"],
+    ]);
+  });
+
+  it("keeps a picked negative metadata number numeric, as typed", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "-1" }] };
+    const p = plan("metadata.attempt:", 17, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const exact = plan("metadata.attempt:-1", 19, { observed })
+      ?.sections.find((s) => s.title === SECTION_MATCH_OPS)
+      ?.options.find((o) => o.id === "vop:exact");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      "metadata.attempt:",
+      p!,
+    );
+    expect(picked.next).toBe("metadata.attempt:-1 ");
+    expect(exact && "insert" in exact && exact.insert).toBe("=-1");
+  });
+
+  it("keeps a quoted metadata number quoted when a suggestion is picked", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "12" }] };
+    const text = 'metadata.attempt:"1';
+    const p = plan(text, text.length, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      text,
+      p!,
+    );
+    const exact = plan('metadata.attempt:"2"', 20, { observed })
+      ?.sections.find((s) => s.title === SECTION_MATCH_OPS)
+      ?.options.find((o) => o.id === "vop:exact");
+    expect(picked.next).toBe('metadata.attempt:"12" ');
+    expect(exact && "insert" in exact && exact.insert).toBe('="2"');
+  });
+
+  it("keeps a quoted metadata number quoted when picked inside a group", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "12" }] };
+    const text = 'metadata.attempt:("1';
+    const p = plan(text, text.length, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      text,
+      p!,
+    );
+    expect(picked.next).toBe('metadata.attempt:("12"');
+  });
+
   it("offers scoped full-text rewrites for free text, default scope first", () => {
     const p = plan("refund", 6);
     const opts = flattenOptions(p);
@@ -817,6 +881,66 @@ describe("planInputCompletions", () => {
     expect(
       metaOpts.find((o) => "fieldId" in o && o.fieldId === 'metadata."my key"'),
     ).toBeDefined();
+  });
+
+  it("promotes keyed option keys into top-level field completions when enabled", () => {
+    const promotedRegistry = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      keyedOptionNamespaces: { topics: "topics" },
+      promoteKeyedOptionKeys: true,
+    });
+    const observed = {
+      ...OBSERVED,
+      topics: [
+        { value: "Sentiment", type: "4 topics" },
+        { value: "User Intent", type: "6 topics" },
+      ],
+    };
+    const emptyOpts = flattenOptions(
+      planInputCompletions(
+        {
+          input: "",
+          caret: 0,
+          observed,
+          recents: [],
+          currentQueryText: "",
+        },
+        promotedRegistry,
+      ),
+    );
+    expect(emptyOpts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "field",
+          label: "topics.Sentiment",
+          fieldId: "topics.Sentiment",
+          detail: "4 topics",
+        }),
+        expect.objectContaining({
+          kind: "field",
+          label: "topics.User Intent",
+          fieldId: 'topics."User Intent"',
+          detail: "6 topics",
+        }),
+      ]),
+    );
+    const typedOpts = flattenOptions(
+      planInputCompletions(
+        {
+          input: "sent",
+          caret: 4,
+          observed,
+          recents: [],
+          currentQueryText: "sent",
+        },
+        promotedRegistry,
+      ),
+    );
+    expect(typedOpts[0]).toMatchObject({
+      kind: "field",
+      label: "topics.Sentiment",
+      fieldId: "topics.Sentiment",
+    });
   });
 
   it("quotes a spaced score name in the numeric compare-op example", () => {
@@ -1113,6 +1237,115 @@ describe("planInputCompletions", () => {
       expect(r.caret).toBe("toolNames:mcp ".length);
       expect(r.keepOpen).toBe(true);
     });
+
+    it("suggests closed enum values from typed text before options load", () => {
+      // Observation type and level are closed enums, so `generation` must
+      // offer type:GENERATION even when the facet has not loaded (or the
+      // project has no generations yet). Plural and prefix forms count.
+      for (const typed of ["generation", "gen", "generations"]) {
+        const p = plan(typed, typed.length, { observed: undefined });
+        const labels =
+          p?.sections
+            .find((section) => section.title === SECTION_MATCHING_FILTERS)
+            ?.options.map((option) => option.label) ?? [];
+        expect(labels, typed).toContain("type:GENERATION");
+        expect(p?.loading, typed).toBe(false);
+      }
+
+      const errors = plan("errors", 6, { observed: undefined });
+      expect(flattenOptions(errors).map((option) => option.label)).toContain(
+        "level:ERROR",
+      );
+
+      const picked = plan("generation", 10, { observed: undefined });
+      const option = flattenOptions(picked).find(
+        (candidate) => candidate.label === "type:GENERATION",
+      );
+      expect(option).toBeDefined();
+      const applied = applyPick(
+        option as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+        "generation",
+        picked!,
+      );
+      expect(applied.next).toBe("type:GENERATION ");
+
+      // A value that is not a closed enum stays a loading row until the
+      // facet arrives, rather than an empty "no suggestions" popover.
+      const pending = plan("production", 10, { observed: undefined });
+      expect(pending?.loading).toBe(true);
+      expect(
+        pending?.sections.find(
+          (section) => section.title === SECTION_MATCHING_FILTERS,
+        ),
+      ).toBeUndefined();
+      const loaded = plan("productions", 11);
+      expect(
+        loaded?.sections
+          .find((section) => section.title === SECTION_MATCHING_FILTERS)
+          ?.options.map((option) => option.label),
+      ).toContain("environment:production");
+
+      // The same catalog is copied from a view's static column options, so
+      // a filter bar with no free-text lane (evaluator rule filters) offers
+      // the value too.
+      const registry = fieldRegistryFromColumns(
+        [
+          {
+            name: "Type",
+            id: "type",
+            type: "stringOptions",
+            internal: "type",
+            options: [{ value: "GENERATION" }, { value: "SPAN" }],
+          },
+          {
+            name: "Environment",
+            id: "environment",
+            type: "stringOptions",
+            internal: "environment",
+            options: [],
+          },
+        ],
+        { id: "evaluationRules", allowFreeText: false },
+      );
+      const fromColumns = planInputCompletions(
+        {
+          input: "generations",
+          caret: "generations".length,
+          observed: undefined,
+          recents: [],
+          currentQueryText: "generations",
+        },
+        registry,
+      );
+      expect(
+        flattenOptions(fromColumns).map((option) => option.label),
+      ).toContain("type:GENERATION");
+      expect(fromColumns?.loading).toBe(false);
+    });
+
+    it("ranks an observed value ahead of an unseen closed-enum value", () => {
+      // `type:G` prefix-matches both the rows that exist (GENERATION) and
+      // closed-enum values that do not (GUARDRAIL). Enter highlights the
+      // first value, so the observed one has to lead.
+      const p = plan("type:G", "type:G".length, {
+        observed: { type: [{ value: "GENERATION", count: 4 }] },
+      });
+      expect(p?.autoHighlight).toBe(true);
+      expect(flattenOptions(p)[0]).toMatchObject({
+        kind: "value",
+        value: "GENERATION",
+      });
+    });
+
+    it("settles a failed facet load instead of leaving a loading row", () => {
+      // A query that is no longer pending and returned no payload is settled
+      // empty, not still loading. A bare word must not spin forever.
+      expect(toObservedOptions(undefined, true)).toBeUndefined();
+      const settled = toObservedOptions(undefined, false);
+      expect(settled).toEqual({});
+      const p = plan("production", "production".length, { observed: settled });
+      expect(p?.loading).toBe(false);
+    });
   });
 });
 
@@ -1120,6 +1353,44 @@ describe("applyPick", () => {
   // Narrowing helper: applyPick only handles span-local options here.
   const spanLocal = (o: CompletionOption | undefined) =>
     o as Exclude<CompletionOption, { kind: "recent" | "preset" }>;
+
+  it("replaces only the active value in a large incomplete group", () => {
+    const values = Array.from(
+      { length: 600 },
+      (_, index) => `value-${String(index).padStart(3, "0")}`,
+    );
+    const query = `name:(${values.join(" OR ")}`;
+    const activeValue = values[300]!;
+    const from = query.indexOf(activeValue);
+    const to = from + activeValue.length;
+    const replacement = `${activeValue}-replacement`;
+    const completion = plan(query, to, {
+      observed: { name: [{ value: replacement }] },
+    });
+    expect(completion).toMatchObject({ from, to, keepOpenOnPick: true });
+    const option = flattenOptions(completion).find(
+      (candidate) =>
+        candidate.kind === "value" && candidate.value === replacement,
+    );
+    expect(option).toBeDefined();
+    const result = applyPick(spanLocal(option), query, completion!);
+    expect(result.next).toBe(
+      query.slice(0, from) + replacement + query.slice(to),
+    );
+  });
+
+  it("preserves values and companions while completing a replacement key prefix", () => {
+    const query = ':("first value" OR second OR third) level:ERROR';
+    const completion = plan(query, 0);
+    const prefix = flattenOptions(completion).find(
+      (option) => option.kind === "field" && option.fieldId === "metadata.",
+    );
+    expect(prefix).toBeDefined();
+    const result = applyPick(spanLocal(prefix), query, completion!);
+    expect(result.next).toBe(`metadata.${query}`);
+    expect(result.caret).toBe("metadata.".length);
+    expect(result.keepOpen).toBe(true);
+  });
 
   it("keeps the caret INSIDE the block after picking a numeric operator", () => {
     // LFE-10501 BUG A. Picking `>` for a numeric field must not append a

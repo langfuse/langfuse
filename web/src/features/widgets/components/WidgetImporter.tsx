@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import React, { useRef } from "react";
 import { Upload } from "@langfuse/icons";
 
@@ -6,8 +5,9 @@ import { type ViewVersion } from "@langfuse/shared/query";
 import { type TimeFilter, ObservationLevelDomain } from "@langfuse/shared";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { Button } from "@/src/components/ui/button";
-import { normalizeSingleValueOptions } from "@/src/features/filters";
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { normalizeSingleValueOptions } from "@/src/features/filters/lib/filter-transform";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   importWidgetFile,
   type ImportedWidgetFormSnapshot,
@@ -18,6 +18,18 @@ import {
 const observationLevelOptions = ObservationLevelDomain.options.map((value) => ({
   value,
 }));
+
+/** getDateRangeFilter builds a bounded time filter for a column from a date range. */
+const getDateRangeFilter = (
+  column: "timestamp" | "startTime",
+  dateRange?: { from: Date; to: Date },
+): TimeFilter[] | undefined =>
+  dateRange
+    ? [
+        { column, type: "datetime", operator: ">=", value: dateRange.from },
+        { column, type: "datetime", operator: "<=", value: dateRange.to },
+      ]
+    : undefined;
 
 /** WidgetImporter loads a widget JSON export into a form snapshot, owning the file trigger, its v1 option queries, and all toasts. */
 export const WidgetImporter = ({
@@ -220,16 +232,5 @@ async function runImport(params: {
   }
 }
 
-/** getDateRangeFilter builds a bounded time filter for a column from a date range. */
-const getDateRangeFilter = (
-  column: "timestamp" | "startTime",
-  dateRange?: { from: Date; to: Date },
-): TimeFilter[] | undefined =>
-  dateRange
-    ? [
-        { column, type: "datetime", operator: ">=", value: dateRange.from },
-        { column, type: "datetime", operator: "<=", value: dateRange.to },
-      ]
-    : undefined;
-
+/** @internal */
 export const __test = { buildImportOptionSets, runImport };

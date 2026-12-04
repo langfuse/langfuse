@@ -2,8 +2,13 @@ import { type CaptureResult, type CaptureOptions } from "posthog-js";
 import { usePostHog } from "posthog-js/react";
 import { useCallback } from "react";
 import type { AnnotationEventMap } from "@/src/features/scores/lib/annotationAnalytics";
-import type { EvalOnboardingEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type {
+  EvalOnboardingEventMap,
+  EvalTargetEventMap,
+} from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
+import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
+import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
 import type {
   ToastInteractionEventProperties,
   ToastShownEventProperties,
@@ -18,7 +23,6 @@ type ToastEventMap = {
 };
 
 // resource:action, only use snake_case
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Used via typeof
 const events = {
   table: [
     "filter_builder_open",
@@ -236,8 +240,12 @@ const events = {
     "gallery_creation_source_select",
     "empty_state_template_select",
     "empty_state_browse_library",
-    "empty_state_detect_topics",
     "alert_create_clicked",
+    "setup_feedback_click",
+    "setup_feedback_dismiss",
+    "test_target_changed",
+    "trace_sample_unavailable",
+    "trace_sample_docs_click",
   ],
   evaluation_rules: [
     "create",
@@ -247,6 +255,7 @@ const events = {
     "attach_evaluator",
     "detach_evaluator",
     "filter_reused",
+    "target_mismatch_shown",
   ],
   // Evaluator creation funnel (gallery -> setup page -> saved dialog). Props
   // are typed in EvalOnboardingEventMap: metadata only, never search text,
@@ -292,6 +301,8 @@ const events = {
     "save_to_prompt_version_button_click",
   ],
   dashboard: [
+    "block_interaction",
+    "widget_conversion",
     "view",
     "widget_saved",
     "clone_dashboard",
@@ -407,6 +418,16 @@ const events = {
     "signup_survey_submitted",
   ],
   user_settings: ["theme_changed", "feature_preview_toggled"],
+  // Member invite funnel; submits are the two *_settings:send_membership_invitation.
+  members: ["invite_dialog_open", "invite_upgrade_click"],
+  // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
+  public_share: [
+    "dialog_open",
+    "dialog_confirm",
+    "dialog_cancel",
+    "invite_instead_click",
+    "link_copied",
+  ],
   project_settings: [
     "project_delete",
     "rename_form_submit",
@@ -436,9 +457,11 @@ const events = {
     "delete_organization",
     "ai_features_toggle",
     "ai_telemetry_toggle",
+    "public_sharing_toggle",
     "feature_flag_default_toggled",
     "personal_feature_previews_opened",
     "user_feature_flag_toggled",
+    "enterprise_trial_redeemed",
   ],
   help_popup: ["opened", "href_clicked"],
   navigate_detail_pages: ["button_click_prev_or_next"],
@@ -448,11 +471,24 @@ const events = {
     "message_sent",
     "community_hours_click",
   ], // also used on landing page for consistency
+  // Typed in features/topics/topicsAnalytics.ts. Metadata only, and every
+  // event carries projectId and orgId.
   topics: [
+    "page_viewed",
+    "setup_flow_opened",
+    "setup_flow_step_completed",
+    "setup_flow_error",
+    "setup_flow_finished",
+    "map_viewed",
+    "map_created",
+    "map_refreshed",
+    "snapshot_started",
+    "map_selected",
+    "topic_selected",
     "results_view_select",
-    "setup_opened",
-    "setup_step_saved",
-    "setup_started",
+    "cost_estimate_started",
+    "stripe_toggle",
+    "feedback_open",
   ],
   in_app_agent: [
     "activity_opened",
@@ -474,16 +510,41 @@ const events = {
     "provider_credential_deleted",
     "team_invite_sent",
     "api_key_created",
+    "api_key_updated",
     "api_key_revoked",
     "api_key_secret_copied",
     "api_key_secret_revealed",
     "model_access_changed",
     "model_name_copied",
+    "custom_model_added",
+    "custom_model_removed",
+    "budget_saved",
+    "budget_removed",
+    "budget_reset",
     "agent_setup_instructions_viewed",
     "agent_setup_instructions_copied",
+    "guardrail_created",
+    "guardrail_updated",
+    "guardrail_targets_updated",
+    "guardrail_deleted",
   ],
   cmd_k_menu: ["opened", "search_entered", "navigated"],
+  // Sidebar presentation, using state flags and static sources.
+  app_shell: ["sidebar_pin_toggled", "sidebar_expansion_toggled"],
   spend_alert: ["created", "updated", "deleted"],
+  billing_coupon: ["submitted"],
+  // Who asks for help from the billing page. Props are the plan, the billing
+  // provider and which control was used.
+  billing_page: ["contact_support_clicked"],
+  // Launch surfaces answer "which entry point and state lead people into
+  // gateway setup or key creation?" Props are state enums and counts only.
+  ai_gateway_launch: [
+    "banner_cta_clicked",
+    "banner_dismissed",
+    "dialog_setup_clicked",
+    "dialog_get_key_clicked",
+    "dialog_learn_more_clicked",
+  ],
   sidebar: [
     "book_a_call_clicked",
     "v4_beta_toggled",
@@ -507,8 +568,13 @@ const events = {
     "status_row_clicked",
     "update_required_badge_clicked",
     "migrate_evals_with_agent_clicked",
-    "overview_banner_status_clicked",
-    "overview_banner_docs_clicked",
+    // Legacy v3 strip in the top-banner stack. Both carry
+    // { severity, actionNeededCount, variant }; cta_clicked also carries `cta`.
+    // `variant` is deadline, delayed (November 23), or december (December 31).
+    "top_banner_shown",
+    "top_banner_cta_clicked",
+    // Opt-out users on the legacy-UI top strip → migration status page.
+    "legacy_ui_banner_status_clicked",
     "panel_docs_link_clicked",
     "create_project_keys_clicked",
     "panel_opened",
@@ -545,12 +611,17 @@ const events = {
 
 // type that represents all possible event names, e.g. "trace:delete"
 type EventName = {
-  [Resource in keyof typeof events]: `${Resource}:${(typeof events)[Resource][number]}`;
+  [
+    Resource in keyof typeof events
+  ]: `${Resource}:${(typeof events)[Resource][number]}`;
 }[keyof typeof events];
 
 type TypedEventMap = AnnotationEventMap &
   EvalOnboardingEventMap &
+  EvalTargetEventMap &
   AiGatewayEventMap &
+  TopicsEventMap &
+  MembersEventMap &
   ToastEventMap;
 
 type EventProperties = TypedEventMap & {

@@ -1,8 +1,6 @@
-/* eslint-disable @repo/no-style-props */
 import { useMemo, useLayoutEffect, useState, useRef } from "react";
 import { type HeatmapCell } from "@/src/features/score-analytics/lib/heatmap-utils";
 import { HeatmapCellComponent } from "./HeatmapCell";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { cn } from "@/src/utils/tailwind";
 
@@ -21,11 +19,8 @@ export interface HeatmapProps {
   yAxisLabel?: string;
 
   // Styling
-  cellClassName?: string;
   cellHeight?: number; // Dynamic cell height in pixels
-  width?: number | string;
   height?: number | string;
-  className?: string;
 
   // Colors
   getColor: (cell: HeatmapCell) => string; // Function to compute cell color
@@ -35,13 +30,6 @@ export interface HeatmapProps {
 
   // Tooltip
   renderTooltip?: (cell: HeatmapCell) => React.ReactNode;
-
-  // Interaction (optional)
-  onCellClick?: (cell: HeatmapCell) => void;
-  onCellHover?: (cell: HeatmapCell | null) => void;
-
-  // Accessibility
-  ariaLabel?: string;
 }
 
 export function Heatmap({
@@ -52,17 +40,11 @@ export function Heatmap({
   colLabels,
   xAxisLabel,
   yAxisLabel,
-  cellClassName,
   cellHeight: cellHeightProp,
-  width = "100%",
   height,
-  className,
   getColor,
   showValues = true,
   renderTooltip,
-  onCellClick,
-  onCellHover,
-  ariaLabel = "Score comparison heatmap",
 }: HeatmapProps) {
   // Create a 2D lookup map for fast cell access
   const cellMap = useMemo(() => {
@@ -133,216 +115,207 @@ export function Heatmap({
   }, [rowLabels, isDivisionPointMode]);
 
   return (
-    <TooltipProvider delayDuration={0}>
-      <div
-        className={cn("flex w-full flex-1 flex-col gap-4", className)}
-        style={{ width, height }}
-        role="img"
-        aria-label={ariaLabel}
-      >
-        <div className="flex flex-1 items-stretch justify-center gap-1 sm:gap-2">
-          {/* Y-axis label (vertical) */}
-          {yAxisLabel && (
-            <div className="flex items-center justify-center">
-              <span
-                className="text-muted-foreground text-xs font-normal"
-                style={{
-                  writingMode: "vertical-rl",
-                  transform: "rotate(180deg)",
-                }}
-              >
-                {yAxisLabel}
-              </span>
-            </div>
-          )}
-          {/* Row labels */}
-          {rowLabels && rowLabels.length > 0 && (
-            <div
-              ref={rowLabelsRef}
-              className={cn(
-                "text-muted-foreground pr-1 text-right text-[10px] sm:pr-2 sm:text-xs",
-                isDivisionPointMode
-                  ? "flex flex-col justify-between self-stretch"
-                  : "grid gap-1",
-              )}
+    <div
+      className="flex w-full flex-1 flex-col gap-4"
+      style={{ width: "100%", height }}
+      role="img"
+      aria-label="Score comparison heatmap"
+    >
+      <div className="flex flex-1 items-stretch justify-center gap-1 sm:gap-2">
+        {/* Y-axis label (vertical) */}
+        {yAxisLabel && (
+          <div className="flex items-center justify-center">
+            <span
+              className="text-muted-foreground text-xs font-normal"
               style={{
-                width: `${rowLabelsWidth}px`,
-                ...(isDivisionPointMode
-                  ? {}
-                  : { gridTemplateRows: `repeat(${rows}, ${cellHeight})` }),
+                writingMode: "vertical-rl",
+                transform: "rotate(180deg)",
               }}
             >
-              {rowLabels.map((label, idx) => {
-                // Apply adaptive thinning for division points
-                const shouldShow =
-                  !isDivisionPointMode || idx % labelStep === 0;
-                if (!shouldShow) {
-                  return <div key={idx} className="h-0" />;
-                }
-
-                // Y-axis: truncate if > 8 chars, show first 5 + "..."
-                const shouldTruncate =
-                  !isDivisionPointMode && label.length > maxYLabelLength;
-                const truncated = shouldTruncate
-                  ? label.slice(0, 5) + "..."
-                  : label;
-
-                return (
-                  <div
-                    key={idx}
-                    className={cn(
-                      "flex justify-end",
-                      isDivisionPointMode ? "items-start" : "items-center",
-                    )}
-                  >
-                    {shouldTruncate ? (
-                      <HoverCard
-                        placement="left"
-                        content={
-                          <div className="w-auto p-3">
-                            <div className="space-y-1">
-                              <p className="font-bold">{label}</p>
-                            </div>
-                          </div>
-                        }
-                      >
-                        {({ getTriggerProps }) => (
-                          <span
-                            className="cursor-help text-right"
-                            tabIndex={0}
-                            {...getTriggerProps()}
-                          >
-                            {truncated}
-                          </span>
-                        )}
-                      </HoverCard>
-                    ) : (
-                      <span>{label}</span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {/* Grid */}
+              {yAxisLabel}
+            </span>
+          </div>
+        )}
+        {/* Row labels */}
+        {rowLabels && rowLabels.length > 0 && (
           <div
-            className="grid w-full flex-1 gap-0.5"
+            ref={rowLabelsRef}
+            className={cn(
+              "text-muted-foreground pr-1 text-right text-[10px] sm:pr-2 sm:text-xs",
+              isDivisionPointMode
+                ? "flex flex-col justify-between self-stretch"
+                : "grid gap-1",
+            )}
             style={{
-              gridTemplateColumns: `repeat(${cols}, ${cellWidth})`,
-              gridTemplateRows: `repeat(${rows}, ${cellHeight})`,
-              height: height || "auto",
+              width: `${rowLabelsWidth}px`,
+              ...(isDivisionPointMode
+                ? {}
+                : { gridTemplateRows: `repeat(${rows}, ${cellHeight})` }),
             }}
-            role="grid"
           >
-            {Array.from({ length: rows * cols }).map((_, idx) => {
-              const row = Math.floor(idx / cols);
-              const col = idx % cols;
-              const cell = cellMap.get(`${row}-${col}`);
+            {rowLabels.map((label, idx) => {
+              // Apply adaptive thinning for division points
+              const shouldShow = !isDivisionPointMode || idx % labelStep === 0;
+              if (!shouldShow) {
+                return <div key={idx} className="h-0" />;
+              }
+
+              // Y-axis: truncate if > 8 chars, show first 5 + "..."
+              const shouldTruncate =
+                !isDivisionPointMode && label.length > maxYLabelLength;
+              const truncated = shouldTruncate
+                ? label.slice(0, 5) + "..."
+                : label;
 
               return (
-                <HeatmapCellComponent
+                <div
                   key={idx}
-                  cell={cell}
-                  color={cell ? getColor(cell) : undefined}
-                  onHover={onCellHover}
-                  onClick={onCellClick}
-                  renderTooltip={renderTooltip}
-                  cellClassName={cellClassName}
-                  showValues={showValues}
-                />
+                  className={cn(
+                    "flex justify-end",
+                    isDivisionPointMode ? "items-start" : "items-center",
+                  )}
+                >
+                  {shouldTruncate ? (
+                    <HoverCard
+                      placement="left"
+                      content={
+                        <div className="w-auto p-3">
+                          <div className="space-y-1">
+                            <p className="font-bold">{label}</p>
+                          </div>
+                        </div>
+                      }
+                    >
+                      {({ getTriggerProps }) => (
+                        <span
+                          className="cursor-help text-right"
+                          tabIndex={0}
+                          {...getTriggerProps()}
+                        >
+                          {truncated}
+                        </span>
+                      )}
+                    </HoverCard>
+                  ) : (
+                    <span>{label}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Grid */}
+        <div
+          className="grid w-full flex-1 gap-0.5"
+          style={{
+            gridTemplateColumns: `repeat(${cols}, ${cellWidth})`,
+            gridTemplateRows: `repeat(${rows}, ${cellHeight})`,
+            height: height || "auto",
+          }}
+          role="grid"
+        >
+          {Array.from({ length: rows * cols }).map((_, idx) => {
+            const row = Math.floor(idx / cols);
+            const col = idx % cols;
+            const cell = cellMap.get(`${row}-${col}`);
+
+            return (
+              <HeatmapCellComponent
+                key={idx}
+                cell={cell}
+                color={cell ? getColor(cell) : undefined}
+                renderTooltip={renderTooltip}
+                showValues={showValues}
+              />
+            );
+          })}
+        </div>
+
+        {/* Spacer for alignment when row labels exist */}
+        {rowLabels && rowLabels.length > 0 && <div className="w-0 sm:w-2" />}
+      </div>
+
+      {/* Column labels */}
+      {colLabels && colLabels.length > 0 && (
+        <div className="flex items-start gap-2 sm:gap-4">
+          {/* Spacer for row labels */}
+          {rowLabels && rowLabels.length > 0 && (
+            <div style={{ width: `${rowLabelsWidth}px` }} />
+          )}
+
+          <div
+            className={cn(
+              "text-muted-foreground w-full flex-1 text-center text-[10px] sm:text-xs",
+              isDivisionPointMode ? "flex justify-between" : "grid gap-1",
+            )}
+            style={
+              isDivisionPointMode
+                ? undefined
+                : { gridTemplateColumns: `repeat(${cols}, ${cellWidth})` }
+            }
+          >
+            {colLabels.map((label, idx) => {
+              // Apply adaptive thinning for division points
+              const shouldShow = !isDivisionPointMode || idx % labelStep === 0;
+              if (!shouldShow) {
+                return <div key={idx} className="w-0" />;
+              }
+
+              // X-axis: dynamic truncation based on number of columns
+              const shouldTruncate =
+                !isDivisionPointMode && label.length > maxXLabelLength;
+              const truncated = shouldTruncate
+                ? label.slice(0, maxXLabelLength - 3) + "..."
+                : label;
+
+              return (
+                <div
+                  key={idx}
+                  className={cn(
+                    "flex justify-center",
+                    isDivisionPointMode ? "items-start" : "items-center",
+                  )}
+                >
+                  {shouldTruncate ? (
+                    <HoverCard
+                      content={
+                        <div className="w-auto p-3">
+                          <div className="space-y-1">
+                            <p className="text-xs">{label}</p>
+                          </div>
+                        </div>
+                      }
+                    >
+                      {({ getTriggerProps }) => (
+                        <span
+                          className="cursor-help"
+                          tabIndex={0}
+                          {...getTriggerProps()}
+                        >
+                          {truncated}
+                        </span>
+                      )}
+                    </HoverCard>
+                  ) : (
+                    <span>{label}</span>
+                  )}
+                </div>
               );
             })}
           </div>
 
-          {/* Spacer for alignment when row labels exist */}
+          {/* Spacer for alignment */}
           {rowLabels && rowLabels.length > 0 && <div className="w-0 sm:w-2" />}
         </div>
+      )}
 
-        {/* Column labels */}
-        {colLabels && colLabels.length > 0 && (
-          <div className="flex items-start gap-2 sm:gap-4">
-            {/* Spacer for row labels */}
-            {rowLabels && rowLabels.length > 0 && (
-              <div style={{ width: `${rowLabelsWidth}px` }} />
-            )}
-
-            <div
-              className={cn(
-                "text-muted-foreground w-full flex-1 text-center text-[10px] sm:text-xs",
-                isDivisionPointMode ? "flex justify-between" : "grid gap-1",
-              )}
-              style={
-                isDivisionPointMode
-                  ? undefined
-                  : { gridTemplateColumns: `repeat(${cols}, ${cellWidth})` }
-              }
-            >
-              {colLabels.map((label, idx) => {
-                // Apply adaptive thinning for division points
-                const shouldShow =
-                  !isDivisionPointMode || idx % labelStep === 0;
-                if (!shouldShow) {
-                  return <div key={idx} className="w-0" />;
-                }
-
-                // X-axis: dynamic truncation based on number of columns
-                const shouldTruncate =
-                  !isDivisionPointMode && label.length > maxXLabelLength;
-                const truncated = shouldTruncate
-                  ? label.slice(0, maxXLabelLength - 3) + "..."
-                  : label;
-
-                return (
-                  <div
-                    key={idx}
-                    className={cn(
-                      "flex justify-center",
-                      isDivisionPointMode ? "items-start" : "items-center",
-                    )}
-                  >
-                    {shouldTruncate ? (
-                      <HoverCard
-                        content={
-                          <div className="w-auto p-3">
-                            <div className="space-y-1">
-                              <p className="text-xs">{label}</p>
-                            </div>
-                          </div>
-                        }
-                      >
-                        {({ getTriggerProps }) => (
-                          <span
-                            className="cursor-help"
-                            tabIndex={0}
-                            {...getTriggerProps()}
-                          >
-                            {truncated}
-                          </span>
-                        )}
-                      </HoverCard>
-                    ) : (
-                      <span>{label}</span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Spacer for alignment */}
-            {rowLabels && rowLabels.length > 0 && (
-              <div className="w-0 sm:w-2" />
-            )}
-          </div>
-        )}
-
-        {/* X-axis label */}
-        {xAxisLabel && (
-          <div className="text-muted-foreground text-center text-xs font-normal">
-            {xAxisLabel}
-          </div>
-        )}
-      </div>
-    </TooltipProvider>
+      {/* X-axis label */}
+      {xAxisLabel && (
+        <div className="text-muted-foreground text-center text-xs font-normal">
+          {xAxisLabel}
+        </div>
+      )}
+    </div>
   );
 }

@@ -9,7 +9,7 @@ import { EVALUATOR_GALLERY_PROJECT_SECTION_KEY } from "@/src/features/evals/v2/c
 const RECOMMENDED_TEMPLATE_ORDER = [
   "topic-decision-model",
   "topic-classifier",
-  "out-of-scope-request",
+  "conversation-signals",
   "quality-criterion",
 ] as const;
 
@@ -100,7 +100,7 @@ export function prepareEvaluatorGallery({
   const sections: GallerySection[] = [
     ...managedCatalog.categories.flatMap((category) => {
       const templates = managedByCategory.get(category.key) ?? [];
-      return templates.length
+      return templates.length > 0
         ? [
             {
               key: category.key,

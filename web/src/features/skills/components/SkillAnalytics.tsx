@@ -1,6 +1,4 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useState } from "react";
-import { PaginationBar } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkillLinkedTraces } from "./SkillLinkedTraces";
 import { Filter, RefreshCw } from "@langfuse/icons";
 import {
@@ -11,7 +9,12 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { StatusMessage } from "@/src/components/design-system/StatusMessage/StatusMessage";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+  useDefaultLayout,
+} from "@/src/components/ui/resizable";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
@@ -28,6 +31,8 @@ type FileUsage = {
   path: string;
   loads: number;
 };
+
+const PANEL_IDS = ["files", "observations"];
 
 export function SkillAnalytics(props: SkillAnalyticsProps) {
   const { timeRange, setTimeRange } = useTableDateRange(props.projectId);
@@ -51,8 +56,12 @@ function SkillAnalyticsDashboard({
   paths,
   timeRange,
 }: SkillAnalyticsProps & { timeRange: TimeRange }) {
-  const [filePage, setFilePage] = useState(0);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
+  const { defaultLayout, onLayoutChanged } = useDefaultLayout({
+    id: "skill-usage-split",
+    panelIds: PANEL_IDS,
+    storage: "local",
+  });
   const { available, loaded, files, handleRefresh } = useSkillAnalytics({
     projectId,
     skillId,
@@ -71,14 +80,10 @@ function SkillAnalyticsDashboard({
     })
     .toSorted((a, b) => b.loads - a.loads || a.path.localeCompare(b.path));
   const error = available.error ?? loaded.error ?? files.error;
-  const pageIndex = Math.min(
-    filePage,
-    Math.max(0, Math.ceil(fileRows.length / 10) - 1),
-  );
   const fileTableData = prepareFileTableData(
     files.isPending,
     files.error,
-    fileRows.slice(pageIndex * 10, (pageIndex + 1) * 10),
+    fileRows,
   );
   return (
     <>
@@ -94,7 +99,7 @@ function SkillAnalyticsDashboard({
           }
         />
       </PageHeaderControlsPortal>
-      <div className="flex flex-col gap-3 p-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
         {error ? (
           <StatusMessage
             level="ERROR"
@@ -102,7 +107,7 @@ function SkillAnalyticsDashboard({
             message={`Could not load some metrics: ${error.message}. Use Refresh metrics to retry.`}
           />
         ) : null}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid shrink-0 grid-cols-1 gap-3 sm:grid-cols-2">
           <Metric
             label="Available"
             value={
@@ -122,62 +127,81 @@ function SkillAnalyticsDashboard({
             description="Observations loading one or more files"
           />
         </div>
-        <section className="flex flex-col gap-2 rounded-lg border pt-2">
-          <div className="px-3">
-            <h3 className="text-sm font-bold">File usage</h3>
-          </div>
-          <div className="ph-no-capture overflow-auto [&_tbody>tr]:h-8 [&_tbody>tr>td:not([colspan])]:py-1 [&_tbody>tr>td:not([colspan])>div]:h-6">
-            <Table<FileUsage>
-              tableName="Skill file usage"
-              columns={[
-                createTextTableColumn<FileUsage>({
-                  accessorKey: "path",
-                  header: "File",
-                  size: 320,
-                  trailingAction: {
-                    type: "custom",
-                    icon: Filter,
-                    label: "Filter observations by this file",
-                    onClick: ({ row }) => setSelectedFile(row.original.path),
-                  },
-                }),
-                createNumberTableColumn<FileUsage>({
-                  accessorKey: "loads",
-                  header: "Loads",
-                  size: 110,
-                  formatter: formatCount,
-                }),
-              ]}
-              data={fileTableData}
-              onRowClick={(file) => setSelectedFile(file.path)}
-              loadingRowCount={Math.min(paths.length, 10)}
+        {/* min-h-96 fits both panels' minimum sizes; shorter screens scroll the tab instead. */}
+        <ResizablePanelGroup
+          orientation="vertical"
+          defaultLayout={defaultLayout}
+          onLayoutChanged={onLayoutChanged}
+          className="min-h-96 flex-1"
+        >
+          <ResizablePanel
+            id="files"
+            defaultSize="14rem"
+            minSize="7rem"
+            className="flex flex-col"
+          >
+            <section className="flex min-h-0 flex-1 flex-col gap-2 rounded-lg border pt-2">
+              <div className="shrink-0 px-3">
+                <h3 className="text-sm font-bold">File usage</h3>
+              </div>
+              <div className="ph-no-capture flex min-h-0 flex-1 flex-col overflow-hidden [&_tbody>tr]:h-8 [&_tbody>tr>td:not([colspan])]:py-1 [&_tbody>tr>td:not([colspan])>div]:h-6">
+                <Table<FileUsage>
+                  tableName="Skill file usage"
+                  columns={[
+                    createTextTableColumn<FileUsage>({
+                      accessorKey: "path",
+                      header: "File",
+                      size: 320,
+                      trailingAction: {
+                        type: "custom",
+                        icon: Filter,
+                        label: "Filter observations by this file",
+                        onClick: ({ row }) =>
+                          setSelectedFile(row.original.path),
+                      },
+                    }),
+                    createNumberTableColumn<FileUsage>({
+                      accessorKey: "loads",
+                      header: "Loads",
+                      size: 110,
+                      formatter: formatCount,
+                    }),
+                  ]}
+                  data={fileTableData}
+                  onRowClick={(file) => setSelectedFile(file.path)}
+                  loadingRowCount={Math.min(paths.length, 10)}
+                />
+              </div>
+            </section>
+          </ResizablePanel>
+          <ResizableHandle
+            variant="gap"
+            withHandle="hover"
+            className="my-1.5"
+            aria-label="Resize file usage and observations"
+          />
+          <ResizablePanel
+            id="observations"
+            minSize="15rem"
+            className="flex flex-col"
+          >
+            <SkillLinkedTraces
+              projectId={projectId}
+              name={name}
+              version={version}
+              timeRange={timeRange}
+              fileFilter={
+                selectedFile !== null
+                  ? {
+                      skillId,
+                      path: selectedFile,
+                      onClear: () => setSelectedFile(null),
+                    }
+                  : undefined
+              }
             />
-          </div>
-          {fileRows.length > 10 ? (
-            <PaginationBar
-              mode="offset"
-              totalCount={fileRows.length}
-              state={{ pageIndex, pageSize: 10 }}
-              pageSizeOptions={[10]}
-              onChange={(state) => setFilePage(state.pageIndex)}
-            />
-          ) : null}
-        </section>
-        <SkillLinkedTraces
-          projectId={projectId}
-          name={name}
-          version={version}
-          timeRange={timeRange}
-          fileFilter={
-            selectedFile !== null
-              ? {
-                  skillId,
-                  path: selectedFile,
-                  onClear: () => setSelectedFile(null),
-                }
-              : undefined
-          }
-        />
+          </ResizablePanel>
+        </ResizablePanelGroup>
       </div>
     </>
   );
@@ -200,7 +224,7 @@ function Metric({
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm">{label}</p>
         {loading ? (
-          <Skeleton className="h-6 w-12" />
+          <div className="bg-skeleton h-6 w-12 rounded-md" />
         ) : (
           <p className="text-lg font-bold tabular-nums">{displayValue}</p>
         )}
