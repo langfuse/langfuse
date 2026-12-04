@@ -223,6 +223,20 @@ describe("multi-query ordinary query composition", () => {
       ["day2", "a", null, "percent"],
     ]);
     expect(computed.series.map((s) => s.label)).toEqual(["a", "b"]);
+    const visibleQueryPending = applyMultiQueryFormulas(
+      {
+        ...tab,
+        queries: [
+          ...tab.queries,
+          { ...tab.queries[0]!, id: "c", hidden: false },
+        ],
+      },
+      result,
+    );
+    expect(visibleQueryPending.series.map((s) => s.label)).toEqual([
+      "Error rate · a",
+      "Error rate · b",
+    ]);
     const emptyDenominator = applyMultiQueryFormulas(
       {
         ...tab,
