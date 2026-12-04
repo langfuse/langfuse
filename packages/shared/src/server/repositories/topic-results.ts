@@ -966,13 +966,12 @@ export async function getTopicResultCounts(input: {
       : Promise.resolve([]),
   ]);
   return input.facets.map(({ facetId, runId, ruleId, skipSummaryCounts }) => {
-    const summaryRows = skipSummaryCounts
-      ? []
-      : ruleId
-        ? scopedSummaries.filter(
-            (row) => row.facet_id === facetId && row.rule_id === ruleId,
-          )
-        : unscopedSummaries.filter((row) => row.facet_id === facetId);
+    const scopedRows = ruleId
+      ? scopedSummaries.filter(
+          (row) => row.facet_id === facetId && row.rule_id === ruleId,
+        )
+      : unscopedSummaries.filter((row) => row.facet_id === facetId);
+    const summaryRows = skipSummaryCounts ? [] : scopedRows;
     const summary = summaryRows.find((row) => Number(row.is_facet_total) === 1);
     const labelCounts = summaryRows
       .filter(
