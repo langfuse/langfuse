@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import {
   multiQueryConfigSaveSchema,
@@ -14,11 +14,14 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { WidgetDateRangeInput } from "@/src/features/widgets/components/WidgetDateRangeInput";
+import { TimeRangePicker } from "@/src/components/date-picker";
+import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
+  DASHBOARD_AGGREGATION_OPTIONS,
   dashboardDateRangeAggregationSettings,
-  type DashboardDateRangeOptions,
+  toAbsoluteTimeRange,
+  type TimeRange,
 } from "@/src/utils/date-range-utils";
 import { buildMultiQueryPlan, createMultiQueryTab } from "./multiQueryModel";
 import { MultiQueryResultView } from "./MultiQueryResultView";
@@ -86,25 +89,30 @@ export function MultiQueryEditor({
   // What is checked, previewed and saved. The inputs keep editing `active`.
   const checked = numberFormatForUnitFormulas(active, readPath);
   // The preview has its own range. The page keeps the one it had.
-  const [previewRange, setPreviewRange] = useState<{
-    option: DashboardDateRangeOptions;
-    range: { from: Date; to: Date };
-  }>();
+  const [previewTimeRange, setPreviewTimeRange] = useState<TimeRange>();
+  const previewRange = useMemo(
+    () =>
+      (previewTimeRange && toAbsoluteTimeRange(previewTimeRange)) ?? undefined,
+    [previewTimeRange],
+  );
   const pageTimeRange = useDashboardDateRange().timeRange;
-  const pageOption = (() => {
-    if (!dateRange || !("range" in pageTimeRange)) return "custom";
-    const option =
-      pageTimeRange.range as keyof typeof dashboardDateRangeAggregationSettings;
-    const minutes = dashboardDateRangeAggregationSettings[option]?.minutes;
-    // Shown as a preset only when the editor was handed exactly that window.
+  const lookbackLimit = useEntitlementLimit("data-access-days");
+  // Until a range is picked, the page's preset shows only when the editor was handed exactly that window.
+  const openedOn = (() => {
+    if (!dateRange) return pageTimeRange;
+    if (!("range" in pageTimeRange)) return dateRange;
+    const minutes =
+      dashboardDateRangeAggregationSettings[
+        pageTimeRange.range as keyof typeof dashboardDateRangeAggregationSettings
+      ]?.minutes;
     return minutes &&
       dateRange.to.getTime() - dateRange.from.getTime() === minutes * 60_000
-      ? option
-      : "custom";
+      ? pageTimeRange
+      : dateRange;
   })();
   const context = {
     projectId,
-    dateRange: previewRange?.range ?? dateRange,
+    dateRange: previewRange ?? dateRange,
     filterState,
     readPath,
   };
@@ -279,17 +287,24 @@ export function MultiQueryEditor({
                 <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
               ) : null}
             </div>
-            <div className="w-72 min-w-0">
-              <WidgetDateRangeInput
-                dateRange={runtime.dateRange}
-                selectedOption={previewRange?.option ?? pageOption}
-                setDateRangeAndOption={(option, range) => {
-                  if (!range) return;
-                  setPreviewRange({ option, range });
-                  track("multi_query_preview_range_changed");
-                }}
-              />
-            </div>
+            <TimeRangePicker
+              timeRange={previewTimeRange ?? openedOn}
+              onTimeRangeChange={(timeRange) => {
+                setPreviewTimeRange(timeRange);
+                track("multi_query_preview_range_changed");
+              }}
+              timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
+              className="my-0"
+              disabled={
+                lookbackLimit
+                  ? {
+                      before: new Date(
+                        Date.now() - lookbackLimit * 24 * 60 * 60 * 1000,
+                      ),
+                    }
+                  : undefined
+              }
+            />
           </div>
           <div className="shrink-0">
             <ChartTypePicker
