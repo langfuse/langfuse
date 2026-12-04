@@ -152,37 +152,33 @@ function getConnectionAuthMethod(
   connection: LlmApiKeys,
 ): Pick<SafeLlmConnection, "authMethod"> {
   if (connection.adapter === LLMAdapter.Bedrock) {
-    const secretKey = decryptStoredSecret(connection);
-    return {
-      authMethod:
-        secretKey === undefined ? undefined : getBedrockAuthMethod(secretKey),
-    };
+    return { authMethod: getBedrockAuthMethod(decrypt(connection.secretKey)) };
   }
   if (connection.adapter === LLMAdapter.Azure) {
-    const secretKey = decryptStoredSecret(connection);
-    return {
-      authMethod:
-        secretKey === undefined ? undefined : getAzureAuthMethod(secretKey),
-    };
+    return { authMethod: getStoredAzureAuthMethod(connection) };
   }
   return {};
 }
 
 /**
- * A secret that no longer decrypts leaves the auth method unknown, so the
- * connection stays listable and deletable. The edit form keeps the stored
- * ciphertext for an unknown method unless new credentials are entered.
+ * An Azure secret that no longer decrypts leaves the auth method unknown, so
+ * the connection stays listable and deletable. The form then edits it as an
+ * API-key connection, which keeps the stored ciphertext unless a new key is entered.
  */
-function decryptStoredSecret(connection: LlmApiKeys): string | undefined {
+function getStoredAzureAuthMethod(
+  connection: LlmApiKeys,
+): AzureAuthMethod | undefined {
+  let secretKey: string;
   try {
-    return decrypt(connection.secretKey);
+    secretKey = decrypt(connection.secretKey);
   } catch (error) {
-    logger.warn("Failed to decrypt stored LLM connection secret", {
+    logger.warn("Failed to decrypt stored Azure LLM connection secret", {
       connectionId: connection.id,
       error,
     });
     return undefined;
   }
+  return getAzureAuthMethod(secretKey);
 }
 
 const toSafeConnection = (connection: LlmApiKeys): SafeLlmConnection => {

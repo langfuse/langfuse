@@ -1,4 +1,5 @@
 import { createAzure } from "@ai-sdk/azure";
+import { AuthenticationError } from "@azure/identity";
 import { APICallError, type EmbeddingModel, type LanguageModel } from "ai";
 
 import {
@@ -86,19 +87,33 @@ function parseAzureConnectionCredential(
 }
 
 /**
- * Surfaces a failed token exchange like a provider auth failure: rejected
- * credentials as a non-retryable 401, outages as retryable.
+ * Surfaces a failed token exchange like a provider auth failure: credentials
+ * Entra rejected as a non-retryable 401, everything else as retryable.
+ * `@azure/identity` also wraps network failures and timeouts as credential
+ * errors, so only an `AuthenticationError` counts as a rejection here.
  */
 function toAzureEntraApiCallError(error: unknown, tenantId: string): unknown {
   if (!(error instanceof AzureEntraTokenExchangeError)) return error;
+  const isRejectedCredential =
+    error.isCredentialError && error.cause instanceof AuthenticationError;
   return new APICallError({
     message: `Microsoft Entra ID token exchange failed: ${error.message}`,
     url: `https://login.microsoftonline.com/${tenantId}`,
     requestBodyValues: undefined,
-    statusCode: error.isCredentialError ? 401 : (error.status ?? undefined),
-    isRetryable: !error.isCredentialError,
+    statusCode: getTokenExchangeStatusCode(error, isRejectedCredential),
+    isRetryable: !isRejectedCredential,
     cause: error,
   });
+}
+
+function getTokenExchangeStatusCode(
+  error: AzureEntraTokenExchangeError,
+  isRejectedCredential: boolean,
+): number | undefined {
+  if (isRejectedCredential) return 401;
+  // A credential error without an Entra response carries a synthetic 401.
+  if (error.isCredentialError) return undefined;
+  return error.status ?? undefined;
 }
 
 function createAzureProvider(params: {

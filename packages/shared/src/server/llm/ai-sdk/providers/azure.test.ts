@@ -1,3 +1,7 @@
+import {
+  AuthenticationError,
+  CredentialUnavailableError,
+} from "@azure/identity";
 import { APICallError, generateText } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -133,10 +137,31 @@ describe("buildAzureModel with a service principal", () => {
     expect(requestHeaders?.has("api-key")).toBe(false);
   });
 
-  it("reports rejected credentials as a non-retryable 401", async () => {
-    vi.mocked(getAzureEntraAccessToken).mockRejectedValue(
-      new AzureEntraTokenExchangeError("invalid_client", 401, true),
-    );
+  it.each([
+    {
+      name: "credentials Entra rejected as a non-retryable 401",
+      exchangeError: new AzureEntraTokenExchangeError(
+        "invalid_client",
+        400,
+        true,
+        { cause: new AuthenticationError(400, { error: "invalid_client" }) },
+      ),
+      expected: { statusCode: 401, isRetryable: false },
+    },
+    {
+      name: "a token exchange that never reached Entra as retryable",
+      exchangeError: new AzureEntraTokenExchangeError(
+        "network_error",
+        401,
+        true,
+        {
+          cause: new CredentialUnavailableError("network_error"),
+        },
+      ),
+      expected: { statusCode: undefined, isRetryable: true },
+    },
+  ])("reports $name", async ({ exchangeError, expected }) => {
+    vi.mocked(getAzureEntraAccessToken).mockRejectedValue(exchangeError);
 
     const error = await generateText({
       model: buildAzureModel({
@@ -150,6 +175,6 @@ describe("buildAzureModel with a service principal", () => {
     }).catch((caught: unknown) => caught);
 
     expect(APICallError.isInstance(error)).toBe(true);
-    expect(error).toMatchObject({ statusCode: 401, isRetryable: false });
+    expect(error).toMatchObject(expected);
   });
 });

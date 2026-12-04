@@ -56,6 +56,7 @@ import { AnthropicModelFamilyCheckbox } from "@/src/features/llm-api-key/compone
 import { BedrockRoleSetupInstructions } from "@/src/features/llm-api-key/components/BedrockRoleSetupInstructions/BedrockRoleSetupInstructions";
 import { useBedrockIamRoleAuth } from "@/src/features/llm-api-key/useBedrockIamRoleAuth";
 import { AzureServicePrincipalFields } from "@/src/components/AzureServicePrincipalFields/AzureServicePrincipalFields";
+import { parseAzureDisplayClientId } from "@/src/features/ai-gateway/fns/parseAzureDisplayClientId";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
@@ -220,22 +221,6 @@ const createFormSchema = (params: {
 
       if (authMethod === AuthMethod.AccessKeys) {
         if (isUpdatingCurrentAuthMethod && !hasAnyAccessKeys) {
-          return;
-        }
-
-        // Blank keys would mean default credentials, so an unreadable stored
-        // secret must be replaced explicitly instead.
-        if (
-          params.mode === "update" &&
-          params.existingAuthMethod === undefined &&
-          !hasAnyAccessKeys
-        ) {
-          ctx.addIssue({
-            code: "custom",
-            message:
-              "The stored credentials can't be read. Enter new AWS access keys.",
-            path: ["awsAccessKeyId"],
-          });
           return;
         }
 
@@ -714,6 +699,132 @@ export function CreateLLMApiKeyForm({
     control: form.control,
     name: "extraHeaders",
   });
+
+  const azureServicePrincipalTabDisabled = azureEntraIdDisabledReason
+    ? { disabledReason: azureEntraIdDisabledReason }
+    : false;
+  const azureServicePrincipalTabIcon = azureEntraIdDisabledReason
+    ? Lock
+    : undefined;
+  const keepAzureCredentialsHint = usesAzureServicePrincipal
+    ? " Leave all fields empty to keep the current credentials, unless you change the base URL."
+    : null;
+  const savedAzureClientId =
+    usesAzureServicePrincipal && existingKey
+      ? parseAzureDisplayClientId(existingKey.displaySecretKey)
+      : undefined;
+  const apiKeyLabel =
+    currentAdapter === LLMAdapter.TypeSafe
+      ? currentTypeSafeUpstream.apiKeyLabel
+      : "API Key";
+  const secretKeyPlaceholder =
+    mode === "update" ? existingKey?.displaySecretKey : undefined;
+  const secretKeyStorageDescription = isLangfuseCloud
+    ? "Your API keys are stored encrypted on our servers."
+    : "Your API keys are stored encrypted in your database.";
+
+  const renderSecretKeyField = () => (
+    <FormField
+      control={form.control}
+      name="secretKey"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>{apiKeyLabel}</FormLabel>
+          <FormDescription>{secretKeyStorageDescription}</FormDescription>
+          <FormControl>
+            <PasswordInput
+              {...field}
+              placeholder={secretKeyPlaceholder}
+              autoComplete="off"
+            />
+          </FormControl>
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
+  const renderAzureAuthMethodField = () => (
+    <FormField
+      control={form.control}
+      name="azureAuthMethod"
+      render={({ field }) => (
+        <FormItem>
+          <FormLabel>Authentication method</FormLabel>
+          <FormDescription>
+            Select how Langfuse should authenticate to Azure.
+          </FormDescription>
+          <FormControl>
+            <div className="w-full">
+              <Tabs
+                value={field.value}
+                onValueChange={(value) =>
+                  field.onChange(value as AzureAuthMethod)
+                }
+              >
+                <Tabs.List variant="inset" layout="full" gap="sm" size="md">
+                  <Tabs.Trigger value={AuthMethod.ApiKey} label="API key" />
+                  <Tabs.Trigger
+                    value={AuthMethod.ServicePrincipal}
+                    label="Service principal"
+                    disabled={azureServicePrincipalTabDisabled}
+                    icon={azureServicePrincipalTabIcon}
+                  />
+                </Tabs.List>
+              </Tabs>
+            </div>
+          </FormControl>
+          {azureEntraIdDisabledReason ? (
+            <FormDescription>{azureEntraIdDisabledReason}</FormDescription>
+          ) : null}
+          <FormMessage />
+        </FormItem>
+      )}
+    />
+  );
+
+  const renderAzureServicePrincipalFields = () => (
+    <AzureServicePrincipalFields
+      description={
+        <>
+          Langfuse exchanges this Microsoft Entra ID app registration for
+          short-lived bearer tokens. Grant the app the{" "}
+          <code>Cognitive Services OpenAI User</code> role on the Azure OpenAI
+          resource.
+          {keepAzureCredentialsHint}
+        </>
+      }
+      tenantId={form.watch("azureTenantId") ?? ""}
+      tenantIdError={form.formState.errors.azureTenantId?.message}
+      onTenantIdChange={(value) =>
+        setAzureServicePrincipalField("azureTenantId", value)
+      }
+      clientId={form.watch("azureClientId") ?? ""}
+      clientIdError={form.formState.errors.azureClientId?.message}
+      onClientIdChange={(value) =>
+        setAzureServicePrincipalField("azureClientId", value)
+      }
+      clientSecret={form.watch("azureClientSecret") ?? ""}
+      clientSecretError={form.formState.errors.azureClientSecret?.message}
+      onClientSecretChange={(value) =>
+        setAzureServicePrincipalField("azureClientSecret", value)
+      }
+      hasSavedServicePrincipal={usesAzureServicePrincipal}
+      savedServicePrincipalClientId={savedAzureClientId}
+    />
+  );
+
+  const renderSecretKeyCredentialFields = () => {
+    if (currentAdapter !== LLMAdapter.Azure) return renderSecretKeyField();
+    return (
+      <>
+        {renderAzureAuthMethodField()}
+        {showsAzureServicePrincipal
+          ? renderAzureServicePrincipalFields()
+          : renderSecretKeyField()}
+      </>
+    );
+  };
 
   const renderCustomModelsField = () => (
     <FormField
@@ -1719,139 +1830,7 @@ export function CreateLLMApiKeyForm({
                     )}
                 </>
               ) : (
-                <>
-                  {currentAdapter === LLMAdapter.Azure && (
-                    <FormField
-                      control={form.control}
-                      name="azureAuthMethod"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Authentication method</FormLabel>
-                          <FormDescription>
-                            Select how Langfuse should authenticate to Azure.
-                          </FormDescription>
-                          <FormControl>
-                            <div className="w-full">
-                              <Tabs
-                                value={field.value}
-                                onValueChange={(value) =>
-                                  field.onChange(value as AzureAuthMethod)
-                                }
-                              >
-                                <Tabs.List
-                                  variant="inset"
-                                  layout="full"
-                                  gap="sm"
-                                  size="md"
-                                >
-                                  <Tabs.Trigger
-                                    value={AuthMethod.ApiKey}
-                                    label="API key"
-                                  />
-                                  <Tabs.Trigger
-                                    value={AuthMethod.ServicePrincipal}
-                                    label="Service principal"
-                                    disabled={
-                                      azureEntraIdDisabledReason
-                                        ? {
-                                            disabledReason:
-                                              azureEntraIdDisabledReason,
-                                          }
-                                        : false
-                                    }
-                                    icon={
-                                      azureEntraIdDisabledReason
-                                        ? Lock
-                                        : undefined
-                                    }
-                                  />
-                                </Tabs.List>
-                              </Tabs>
-                            </div>
-                          </FormControl>
-                          {azureEntraIdDisabledReason ? (
-                            <FormDescription>
-                              {azureEntraIdDisabledReason}
-                            </FormDescription>
-                          ) : null}
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  )}
-                  {showsAzureServicePrincipal ? (
-                    <AzureServicePrincipalFields
-                      description={
-                        <>
-                          Langfuse exchanges this Microsoft Entra ID app
-                          registration for short-lived bearer tokens. Grant the
-                          app the <code>Cognitive Services OpenAI User</code>{" "}
-                          role on the Azure OpenAI resource.
-                          {usesAzureServicePrincipal
-                            ? " Leave all fields empty to keep the current credentials, unless you change the base URL."
-                            : null}
-                        </>
-                      }
-                      tenantId={form.watch("azureTenantId") ?? ""}
-                      tenantIdError={
-                        form.formState.errors.azureTenantId?.message
-                      }
-                      onTenantIdChange={(value) =>
-                        setAzureServicePrincipalField("azureTenantId", value)
-                      }
-                      clientId={form.watch("azureClientId") ?? ""}
-                      clientIdError={
-                        form.formState.errors.azureClientId?.message
-                      }
-                      onClientIdChange={(value) =>
-                        setAzureServicePrincipalField("azureClientId", value)
-                      }
-                      clientSecret={form.watch("azureClientSecret") ?? ""}
-                      clientSecretError={
-                        form.formState.errors.azureClientSecret?.message
-                      }
-                      onClientSecretChange={(value) =>
-                        setAzureServicePrincipalField(
-                          "azureClientSecret",
-                          value,
-                        )
-                      }
-                      hasSavedServicePrincipal={usesAzureServicePrincipal}
-                    />
-                  ) : null}
-                  {!showsAzureServicePrincipal ? (
-                    <FormField
-                      control={form.control}
-                      name="secretKey"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>
-                            {currentAdapter === LLMAdapter.TypeSafe
-                              ? currentTypeSafeUpstream.apiKeyLabel
-                              : "API Key"}
-                          </FormLabel>
-                          <FormDescription>
-                            {isLangfuseCloud
-                              ? "Your API keys are stored encrypted on our servers."
-                              : "Your API keys are stored encrypted in your database."}
-                          </FormDescription>
-                          <FormControl>
-                            <PasswordInput
-                              {...field}
-                              placeholder={
-                                mode === "update"
-                                  ? existingKey?.displaySecretKey
-                                  : undefined
-                              }
-                              autoComplete="off"
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  ) : null}
-                </>
+                renderSecretKeyCredentialFields()
               )}
 
               {/* Azure Base URL - Always required for Azure */}
