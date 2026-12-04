@@ -31,11 +31,13 @@ import {
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   arrayDistinct,
+  arrayEnumerateUniq,
   arrayExists,
   arrayJoinElements,
   arrayLength,
   arrayMap,
   arrayReverse,
+  assumeNotNull,
   avgIf,
   cityHash64,
   count,
@@ -597,6 +599,39 @@ describe("tupleElement", () => {
     );
     expect(() => tupleElement(literal("x"), "skillName")).toThrow(
       QueryCompileError,
+    );
+  });
+});
+
+describe("arrayEnumerateUniq", () => {
+  it("compiles through the function guard", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayEnumerateUniq(eb.ref("e.tags")).as("occurrence")]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayEnumerateUniq(e.tags) as occurrence from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
+describe("assumeNotNull", () => {
+  it("compiles through the function guard inside a lambda", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap(
+          (skill) =>
+            assumeNotNull(
+              tupleElement<string | null>(skill, "langfuseSkillId"),
+            ),
+          eb.ref("e.skills_available"),
+        ).as("skill_ids"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayMap(v -> assumeNotNull(v.langfuseSkillId), e.skills_available) as skill_ids" +
+        " from events_core as e where e.project_id = {p1:String}",
     );
   });
 });
