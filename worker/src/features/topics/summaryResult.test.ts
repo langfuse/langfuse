@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { TopicRun, TopicSummary } from "@langfuse/shared/topics";
 import { topicAssignmentRows } from "./assignments";
-import { buildTopicSummaryRequest } from "./llm/models";
-import { topicSummaryOutputError } from "./summaryResult";
+import {
+  buildTopicSummaryRequest,
+  topicSummaryOutputError,
+} from "@langfuse/shared/topics/server";
 
 describe("categorical label summarization and embedding helpers", () => {
   it("adds a scalar label enum only for facets with categorical outputDefinition", () => {

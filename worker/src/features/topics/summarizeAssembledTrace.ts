@@ -1,4 +1,7 @@
-import type { TopicsModels } from "@langfuse/shared/topics/server";
+import {
+  topicSummaryOutputError,
+  type TopicsModels,
+} from "@langfuse/shared/topics/server";
 import {
   DEFAULT_TOPIC_FACETS,
   stripLeadingTopicLabel,
@@ -37,7 +40,6 @@ import { TopicsProviderUnavailable } from "./provider-error";
 import {
   mergeTopicModelUsage,
   splitTopicModelUsage,
-  topicSummaryOutputError,
   type TopicModelUsage,
 } from "./summaryResult";
 
