@@ -1,4 +1,9 @@
 import { Responsive } from "react-grid-layout";
+import {
+  contentSizedGridLayout,
+  dashboardGridCompactType,
+  persistedGridLayout,
+} from "../dashboardGridContentHeight";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import {
@@ -12,44 +17,13 @@ import {
 } from "../components/PresetDashboardWidget";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type FilterState } from "@langfuse/shared";
-import { useState, useEffect, useRef, useCallback } from "react";
-import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
+import { useState, useEffect, useCallback } from "react";
+import { useDashboardGridWidth } from "@/src/features/widgets/hooks/useDashboardGridWidth";
+import { type PresetSelection } from "@/src/features/dashboard/components/home-preset-registry";
+import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardChartSyncProvider";
 
+export type WidgetDuplicateSurface = "grid_menu" | "grid_toolbar";
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
-
-/**
- * Container width, measured once immediately and then with a trailing
- * debounce. WidthProvider re-renders the whole grid (and every chart in it)
- * on each resize frame; measuring ourselves keeps continuous window resizes
- * from burning CPU — the layout snaps once, when the resize settles.
- */
-function useDebouncedContainerWidth(delayMs: number) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
-
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element) return;
-
-    setWidth(element.getBoundingClientRect().width);
-
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const observer = new ResizeObserver(() => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        setWidth(element.getBoundingClientRect().width);
-      }, delayMs);
-    });
-    observer.observe(element);
-
-    return () => {
-      clearTimeout(timeout);
-      observer.disconnect();
-    };
-  }, [delayMs]);
-
-  return { containerRef, width };
-}
 
 // Hook to detect screen size
 function useMediaQuery(query: string) {
@@ -57,13 +31,10 @@ function useMediaQuery(query: string) {
 
   useEffect(() => {
     const media = window.matchMedia(query);
-    if (media.matches !== matches) {
-      setMatches(media.matches);
-    }
-    const listener = () => setMatches(media.matches);
-    media.addEventListener("change", listener);
-    return () => media.removeEventListener("change", listener);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const syncMatches = () => setMatches(media.matches);
+    syncMatches();
+    media.addEventListener("change", syncMatches);
+    return () => media.removeEventListener("change", syncMatches);
   }, [query]);
 
   return matches;
@@ -83,8 +54,10 @@ export function DashboardGrid({
   getWidgetSchedulerId,
   onLockedEditAttempt,
   readOnly,
+  duplicateSurface = "grid_menu",
   onDuplicateWidget,
   onDuplicatePreset,
+  onEditPreset,
 }: {
   widgets: DashboardPlacement[];
   onChange: (widgets: DashboardPlacement[]) => void;
@@ -107,41 +80,46 @@ export function DashboardGrid({
   onLockedEditAttempt?: () => void;
   /** Pure viewing surface (e.g. Home): tiles render no edit affordances. */
   readOnly?: boolean;
+  duplicateSurface?: WidgetDuplicateSurface;
   /** Clone a tile's widget next to it (editable dashboards only). */
   onDuplicateWidget?: (
     anchor: WidgetPlacement,
     widget: WidgetExportSource,
+    surface: WidgetDuplicateSurface,
   ) => void;
   /** Duplicate a preset card next to it (editable dashboards only). */
-  onDuplicatePreset?: (anchor: PresetPlacement) => void;
+  onDuplicatePreset?: (
+    anchor: PresetPlacement,
+    surface: WidgetDuplicateSurface,
+    selection: PresetSelection,
+  ) => void;
+  onEditPreset?: (
+    placement: PresetPlacement,
+    selection: PresetSelection,
+  ) => void;
 }) {
-  const [activeChartKey, setActiveChartKey] = useState<string>();
-  const chartSync: ChartProps["sync"] = {
-    activeKey: activeChartKey,
-    onActiveKeyChange: setActiveChartKey,
-  };
-  const { containerRef, width } = useDebouncedContainerWidth(200);
+  const chartSync = useDashboardChartSync();
   const [contentHeights, setContentHeights] = useState<Record<string, number>>(
     {},
   );
   const handleContentHeightChange = useCallback(
-    (placementId: string, height: number) => {
+    (placementId: string, height: number | null) => {
       setContentHeights((current) => {
+        if (height === null) {
+          if (!(placementId in current)) return current;
+          const next = { ...current };
+          delete next[placementId];
+          return next;
+        }
         if (current[placementId] === height) return current;
         return { ...current, [placementId]: height };
       });
     },
     [],
   );
-  // Rows stay 16:9-proportional to column width, with a floor so tiles keep a
-  // usable height on narrow screens — below the floor, widget content (chart
-  // floors, table rows) no longer fits and tiles scroll internally; the grid
-  // grows vertically instead. (LFE-10813)
-  const MIN_ROW_HEIGHT = 58;
   // Matches the page padding (p-3) around the grid.
   const GRID_GAP = 12;
-  const rowHeight =
-    width !== null ? Math.max(MIN_ROW_HEIGHT, ((width / 12) * 9) / 16) : 150;
+  const { ref: containerRef, width, rowHeight } = useDashboardGridWidth();
 
   // Detect if screen is medium or smaller (below 1024px). Exact complement of
   // Tailwind's `lg:` breakpoint: widget content uses `lg:` variants for its
@@ -149,25 +127,38 @@ export function DashboardGrid({
   // stacked layout must never overlap them. (LFE-10813)
   const isSmallScreen = useMediaQuery("(max-width: 1023.98px)");
 
-  // Convert WidgetPlacement to react-grid-layout format
-  const layout = widgets.map((w) => {
+  const contentSizedIds = new Set(
+    widgets
+      .filter(
+        (widget) =>
+          widget.type === "widget" &&
+          widget.x_size === 12 &&
+          contentHeights[widget.id],
+      )
+      .map((widget) => widget.id),
+  );
+  const measuredLayout = contentSizedGridLayout(
+    widgets,
+    contentHeights,
+    rowHeight,
+    GRID_GAP,
+  );
+  const layout = widgets.map((w, index) => {
     const contentHeight = contentHeights[w.id];
     const contentRows = contentHeight
       ? Math.ceil((contentHeight + GRID_GAP) / (rowHeight + GRID_GAP))
       : 0;
 
     return {
-      i: w.id,
-      x: w.x,
-      y: w.y,
-      w: w.x_size,
+      ...measuredLayout[index]!,
       h:
         w.type === "preset" && w.presetId === "home-score-analytics"
           ? Math.max(w.y_size, contentRows)
-          : w.y_size,
-      isDraggable: canEdit && !isSmallScreen, // Disable dragging on small screens
+          : measuredLayout[index]!.h,
+      isResizable: canEdit && !contentSizedIds.has(w.id),
+      isDraggable: canEdit && !isSmallScreen,
       minW: 2,
-      minH: 2,
+      minH: contentSizedIds.has(w.id) ? 0 : 2,
     };
   });
 
@@ -179,19 +170,11 @@ export function DashboardGrid({
     // Additional safety: ensure the layout change is meaningful
     if (!newLayout || newLayout.length === 0) return;
 
-    // Update widget positions based on the new layout
-    const updatedWidgets = widgets.map((w) => {
-      const layoutItem = newLayout.find((item) => item.i === w.id);
-      if (!layoutItem) return w;
-
-      return {
-        ...w,
-        x: layoutItem.x,
-        y: layoutItem.y,
-        x_size: layoutItem.w,
-        y_size: layoutItem.h,
-      };
-    });
+    const updatedWidgets = persistedGridLayout(
+      widgets,
+      newLayout,
+      contentSizedIds,
+    );
 
     onChange(updatedWidgets);
   };
@@ -214,7 +197,14 @@ export function DashboardGrid({
         schedulerId={getWidgetSchedulerId?.(widget.id)}
         onLockedEditAttempt={onLockedEditAttempt}
         readOnly={readOnly}
-        onDuplicatePreset={onDuplicatePreset}
+        onEditPreset={onEditPreset}
+        showDuplicateButton={duplicateSurface === "grid_toolbar"}
+        onDuplicatePreset={
+          onDuplicatePreset
+            ? (anchor, selection) =>
+                onDuplicatePreset(anchor, duplicateSurface, selection)
+            : undefined
+        }
         heightBehavior={
           widget.presetId === "home-score-analytics"
             ? {
@@ -226,6 +216,7 @@ export function DashboardGrid({
       />
     ) : (
       <DashboardWidget
+        onContentHeightChange={handleContentHeightChange}
         dashboardId={dashboardId}
         chartSync={chartSync}
         projectId={projectId}
@@ -238,7 +229,13 @@ export function DashboardGrid({
         schedulerId={getWidgetSchedulerId?.(widget.id)}
         onLockedEditAttempt={onLockedEditAttempt}
         readOnly={readOnly}
-        onDuplicateWidget={onDuplicateWidget}
+        showDuplicateButton={duplicateSurface === "grid_toolbar"}
+        onDuplicateWidget={
+          onDuplicateWidget
+            ? (anchor, widget) =>
+                onDuplicateWidget(anchor, widget, duplicateSurface)
+            : undefined
+        }
       />
     );
 
@@ -258,7 +255,10 @@ export function DashboardGrid({
               // space they get); presets size to their content like the
               // stacked bespoke Home did.
               style={{
-                height: widget.type === "preset" ? "auto" : "300px",
+                height:
+                  widget.type === "preset" || contentSizedIds.has(widget.id)
+                    ? "auto"
+                    : "300px",
               }}
             >
               {renderPlacement(widget)}
@@ -268,9 +268,9 @@ export function DashboardGrid({
     );
   }
 
-  // Render grid layout for larger screens
+  // Desktop grid. Small screens render the stacked layout above.
   return (
-    <div ref={containerRef}>
+    <div ref={containerRef} className="w-full min-w-0">
       {width !== null && (
         <Responsive
           className="layout"
@@ -282,6 +282,7 @@ export function DashboardGrid({
           rowHeight={rowHeight}
           isDraggable={canEdit}
           isResizable={canEdit}
+          compactType={dashboardGridCompactType}
           onDragStop={handleLayoutChange} // Save immediately when drag stops
           onResizeStop={handleLayoutChange} // Save immediately when resize stops
           draggableHandle=".drag-handle"

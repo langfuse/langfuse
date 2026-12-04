@@ -1,4 +1,4 @@
-import { ForbiddenError } from "@langfuse/shared";
+import { ForbiddenError, hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { ProjectService } from "@/src/features/projects/server/projectService";
 import { type NextApiRequest, type NextApiResponse } from "next";
@@ -10,9 +10,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { projectRetentionSchema } from "@/src/features/auth/lib/projectRetentionSchema";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server/hasEntitlement";
 import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { shadowAuthorize } from "@/src/features/public-api/server/shadowAuth";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 export async function handleUpdateProject(
@@ -118,20 +117,19 @@ export async function handleDeleteProject(
   res: NextApiResponse,
   projectId: string,
   scope: ApiAccessScope,
-  ctx?: AuthorizationContext,
+  ctx: AuthorizationContext,
 ) {
   try {
-    const gatewayManageDecision = shadowAuthorize({
+    const canManageGateway = hasAccess({
       ctx,
       action: "gateway:manage",
-      resource: { orgId: scope.orgId },
-      legacyDecision: { success: true, scope },
+      orgId: scope.orgId,
     });
     await new ProjectService(prisma, new ApiAuthService(prisma, redis)).delete({
       organizationId: scope.orgId,
       projectId,
       actor: { apiKeyId: scope.apiKeyId, orgId: scope.orgId, projectId },
-      canManageGateway: gatewayManageDecision.success,
+      canManageGateway,
     });
 
     return res.status(202).json({

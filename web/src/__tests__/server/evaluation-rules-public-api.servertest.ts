@@ -18,7 +18,7 @@ import {
   ListEvaluationRulesResponse,
 } from "@/src/features/public-api/types/evaluation/evaluationRules";
 import { Evaluator } from "@/src/features/public-api/types/evaluation/evaluators";
-import { PublicApiError } from "@/src/features/public-api/types/public-api-errors";
+import { PublicApiError } from "./public-api-errors";
 
 const createLegacyRule = (projectId: string, name: string) =>
   prisma.evaluationRule.create({
@@ -343,7 +343,8 @@ describe("stable evaluation rules public API", () => {
     expect(rule.status).toBe(400);
     expect(PublicApiError.parse(rule.body)).toMatchObject({
       code: "invalid_request",
-      message: "Missing mappings for evaluator variables: input",
+      message:
+        'Evaluator "LLM evaluator without default mapping": Missing mappings for evaluator variables: input',
     });
   });
 

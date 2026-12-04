@@ -21,7 +21,7 @@ import {
 } from "@floating-ui/react";
 import * as React from "react";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 
 function buildMiddleware({
@@ -131,14 +131,17 @@ function getContentProps({
   };
 }
 
+const DEFAULT_OPEN_DELAY_MS = 200;
+
 function FloatingController({
   children,
   renderContent,
   open,
   onOpenChange,
   interaction = "hover",
+  initialFocus = interaction === "click" ? 0 : -1,
   returnFocus = true,
-  openDelay = 700,
+  openDelay = DEFAULT_OPEN_DELAY_MS,
   closeDelay = 300,
   placement = "bottom",
   sideOffset = 4,
@@ -169,6 +172,9 @@ function FloatingController({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   interaction?: "hover" | "click";
+  initialFocus?: React.ComponentProps<
+    typeof FloatingFocusManager
+  >["initialFocus"];
   returnFocus?: React.ComponentProps<
     typeof FloatingFocusManager
   >["returnFocus"];
@@ -244,7 +250,7 @@ function FloatingController({
             context={context}
             disabled={overlayRole === "tooltip"}
             modal={false}
-            initialFocus={interaction === "click" ? 0 : -1}
+            initialFocus={initialFocus}
             returnFocus={returnFocus}
           >
             {renderContent(

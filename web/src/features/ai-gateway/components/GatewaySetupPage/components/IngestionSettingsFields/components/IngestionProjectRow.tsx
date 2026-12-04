@@ -1,7 +1,7 @@
 import type { ChangeEvent } from "react";
 
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import type {
   GatewayIngestionSettings,
   GatewayProject,
@@ -76,11 +76,13 @@ export function IngestionProjectRow({
           />
         </div>
       ) : (
-        <div className="ph-no-capture w-fit">
+        <div className="ph-no-capture w-fit max-w-full min-w-0">
           <SelectInput
             aria-label="Ingestion project"
             placeholder="Select a project"
             search={{ placeholder: "Search projects" }}
+            dropdownWidth="wide"
+            noCapture
             value={settings.existingProjectId ?? ""}
             options={projectOptions}
             onValueChange={handleProjectChange}

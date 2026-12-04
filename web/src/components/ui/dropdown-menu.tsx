@@ -9,7 +9,7 @@ import { DropdownIndicator } from "@/src/components/design-system/DropdownIndica
 import Link from "next/link";
 
 import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
@@ -17,17 +17,6 @@ const DropdownMenu = DropdownMenuPrimitive.Root;
 const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 
 const DropdownMenuGroup = DropdownMenuPrimitive.Group;
-
-// Route the portal into the `popover` overlay layer (above `modal`). null
-// until mounted → falls back to <body>, SSR-parity. Layer order, not z-index,
-// stacks it. An explicit `container` prop still overrides the default.
-const DropdownMenuPortal = ({
-  ...props
-}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Portal>) => {
-  const container = useLayerContainer("popover");
-  return <DropdownMenuPrimitive.Portal container={container} {...props} />;
-};
-DropdownMenuPortal.displayName = "DropdownMenuPortal";
 
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
 
@@ -618,7 +607,6 @@ export {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuGroup,
-  DropdownMenuPortal,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,

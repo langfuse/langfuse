@@ -1,3 +1,4 @@
+import { widgetDefinitionSchema } from "@langfuse/shared/dashboards";
 import { z } from "zod";
 import {
   getValidAggregationsForMeasureType,
@@ -35,8 +36,9 @@ const widgetMetricSchema = MetricSchema.extend({
  * is the version of that envelope — bump it when the export shape changes
  * incompatibly. Distinct from the widget's own `minVersion`, which is the
  * query-engine (v1/v2) version.
+ * @internal
  */
-export const WIDGET_FILE_FORMAT_VERSION = 1;
+export const WIDGET_FILE_FORMAT_VERSION = 2;
 
 const widgetImportBaseSchema = z
   .object({
@@ -51,6 +53,7 @@ const widgetImportBaseSchema = z
     chartType: dashboardWidgetChartTypeSchema,
     chartConfig: ChartConfigSchema,
     minVersion: z.number().int().optional(),
+    definition: widgetDefinitionSchema.nullish(),
   })
   .loose();
 
@@ -75,6 +78,16 @@ const widgetImportSchema = widgetImportBaseSchema.superRefine((widget, ctx) => {
 });
 
 export type WidgetImport = z.infer<typeof widgetImportSchema>;
+
+/** Check the complete batch before creating any imported widget rows. */
+export function getWidgetImportAccessError(
+  widgets: readonly Pick<WidgetImport, "definition">[],
+  authoringEnabled: boolean,
+): string | undefined {
+  if (!authoringEnabled && widgets.some((widget) => widget.definition))
+    return "Enable the New dashboards feature preview to edit this widget.";
+  return undefined;
+}
 
 /**
  * True when a parsed JSON payload carries the Langfuse widget envelope.
@@ -130,6 +143,7 @@ export type ImportedWidgetResult = {
   removedFilters: boolean;
 };
 
+/** @internal */
 export function buildWidgetImportAllowedValues(
   options: WidgetImportOptionSets,
   parsedJson: unknown,
@@ -194,6 +208,7 @@ export type WidgetExportSource = Pick<
   | "chartType"
   | "chartConfig"
   | "minVersion"
+  | "definition"
 >;
 
 /**
@@ -204,7 +219,7 @@ export type WidgetExportSource = Pick<
 export function buildWidgetExport(widget: WidgetExportSource) {
   return {
     $langfuseWidget: true as const,
-    version: WIDGET_FILE_FORMAT_VERSION,
+    version: widget.definition ? WIDGET_FILE_FORMAT_VERSION : 1,
     name: widget.name,
     description: widget.description,
     view: widget.view,
@@ -214,6 +229,7 @@ export function buildWidgetExport(widget: WidgetExportSource) {
     chartType: widget.chartType,
     chartConfig: widget.chartConfig,
     minVersion: widget.minVersion,
+    ...(widget.definition ? { definition: widget.definition } : {}),
   };
 }
 
@@ -328,6 +344,7 @@ function normalizeImportedWidget(params: {
   };
 }
 
+/** @internal */
 export function parseAndNormalizeImportedWidget(params: {
   parsedJson: unknown;
   allowedValuesByColumn: Map<string, Set<string>>;
@@ -337,6 +354,9 @@ export function parseAndNormalizeImportedWidget(params: {
   removedFilters: boolean;
 } {
   const parsed = widgetImportSchema.parse(params.parsedJson);
+  if (parsed.definition) {
+    return { widget: parsed, removedValues: false, removedFilters: false };
+  }
   const normalized = normalizeImportedWidget({
     widget: parsed,
     allowedValuesByColumn: params.allowedValuesByColumn,
@@ -468,6 +488,10 @@ export function parseImportedWidgetJson(params: {
   optionSets?: WidgetImportOptionSets;
   isV4: boolean;
 }): { widget: WidgetImport; removedValues: boolean; removedFilters: boolean } {
+  const candidate = widgetImportSchema.parse(params.parsedJson);
+  if (candidate.definition) {
+    return { widget: candidate, removedValues: false, removedFilters: false };
+  }
   const allowedValuesByColumn = params.optionSets
     ? buildWidgetImportAllowedValues(params.optionSets, params.parsedJson)
     : new Map<string, Set<string>>();
@@ -516,6 +540,12 @@ export async function importWidgetFile(params: {
     optionSets: params.optionSets,
     isV4: params.isV4,
   });
+
+  if (widget.definition) {
+    throw new Error(
+      "Open this widget with the new widget editor to preserve its complete definition.",
+    );
+  }
 
   return {
     snapshot: toImportedWidgetFormSnapshot(widget),
@@ -581,6 +611,9 @@ export function parsePastedWidget(
  * duplicated widget as a new project-owned widget.
  */
 export function toWidgetCreateFields(widget: WidgetExportSource) {
+  if (widget.definition) {
+    throw new Error("Save this widget using its complete definition.");
+  }
   return {
     name: widget.name,
     description: widget.description,

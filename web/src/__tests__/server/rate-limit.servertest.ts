@@ -1,3 +1,4 @@
+/* oxlint-disable radix -- baseline before rule enablement */
 import {
   createHttpHeaderFromRateLimit,
   RATE_LIMIT_REDIS_KEY_PREFIX,
@@ -17,7 +18,7 @@ import {
 // fixtures minimal without changing them at runtime.
 type TestApiAccessScope = Pick<
   ApiAccessScope,
-  "orgId" | "plan" | "projectId" | "accessLevel" | "rateLimitOverrides"
+  "orgId" | "plan" | "projectId" | "rateLimitOverrides"
 >;
 
 const asScope = (scope: TestApiAccessScope): ApiAccessScope =>
@@ -71,7 +72,6 @@ describe("RateLimitService", () => {
         orgId: orgId,
         plan: "cloud:hobby" as const,
         projectId,
-        accessLevel: "project" as const,
         rateLimitOverrides: [],
       }),
       consumedPoints: 1,
@@ -93,7 +93,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [],
     };
 
@@ -131,7 +130,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [],
     };
 
@@ -160,7 +158,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         { resource: "public-api" as const, points: 100, durationInSec: 2 },
       ],
@@ -210,7 +207,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         { resource: "public-api" as const, points: 5, durationInSec: 60 },
       ],
@@ -253,7 +249,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         { resource: "public-api" as const, points: 5, durationInSec: 10 },
       ],
@@ -282,7 +277,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         { resource: "public-api" as const, points: 5, durationInSec: 10 },
       ],
@@ -304,7 +298,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         { resource: "ingestion" as const, points: null, durationInSec: null },
       ],
@@ -325,7 +318,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "oss" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [],
     };
 
@@ -345,7 +337,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [],
     };
 
@@ -387,7 +378,6 @@ describe("RateLimitService", () => {
         orgId: orgId,
         plan: testCase.plan,
         projectId,
-        accessLevel: "project" as const,
         rateLimitOverrides: [],
       };
 
@@ -406,6 +396,44 @@ describe("RateLimitService", () => {
         isFirstInDuration: true,
       });
       expect(result?.isRateLimited()).toBe(false);
+    }
+  });
+
+  it("should allow 5 coupon redemptions per minute on every cloud plan", async () => {
+    const plans = [
+      "cloud:hobby",
+      "cloud:core",
+      "cloud:pro",
+      "cloud:team",
+      "cloud:enterprise",
+    ] as const;
+
+    const rateLimitService = RateLimitService.getInstance(redis as Redis);
+
+    for (const plan of plans) {
+      await redis.del(
+        `${RATE_LIMIT_REDIS_KEY_PREFIX}:coupon-redemption:${orgId}`,
+      );
+      const scope = asScope({
+        orgId,
+        plan,
+        projectId: null,
+        rateLimitOverrides: [],
+      });
+
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        const result = await rateLimitService.rateLimitRequest(
+          scope,
+          "coupon-redemption",
+        );
+        expect(result.isRateLimited()).toBe(false);
+      }
+      const sixth = await rateLimitService.rateLimitRequest(
+        scope,
+        "coupon-redemption",
+      );
+      expect(sixth.isRateLimited()).toBe(true);
+      expect(sixth.res?.msBeforeNext).toBeLessThanOrEqual(60_000);
     }
   });
 
@@ -432,7 +460,6 @@ describe("RateLimitService", () => {
         orgId: orgId,
         plan: testCase.plan,
         projectId,
-        accessLevel: "project" as const,
         rateLimitOverrides: [],
       };
 
@@ -482,7 +509,6 @@ describe("RateLimitService", () => {
         orgId: orgId,
         plan: "cloud:hobby" as const,
         projectId,
-        accessLevel: "project" as const,
         rateLimitOverrides: [
           {
             resource: testCase.resource,
@@ -520,7 +546,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         { resource: "public-api-legacy" as const, points, durationInSec: 60 },
       ],
@@ -562,7 +587,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         { resource: "public-api-legacy" as const, points, durationInSec },
       ],
@@ -617,7 +641,6 @@ describe("RateLimitService", () => {
         orgId: org,
         plan: "cloud:hobby" as const,
         projectId,
-        accessLevel: "project" as const,
         rateLimitOverrides: [
           {
             resource: "public-api-legacy" as const,
@@ -679,7 +702,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [
         {
           resource: "public-api-legacy" as const,
@@ -743,7 +765,6 @@ describe("RateLimitService", () => {
         orgId: orgId,
         plan: testCase.plan,
         projectId,
-        accessLevel: "project" as const,
         rateLimitOverrides: [],
       };
 
@@ -799,7 +820,6 @@ describe("RateLimitService", () => {
         orgId,
         plan: testCase.plan,
         projectId,
-        accessLevel: "organization",
         rateLimitOverrides: [],
       });
 
@@ -851,7 +871,6 @@ describe("RateLimitService", () => {
       orgId: orgId,
       plan: "cloud:hobby" as const,
       projectId,
-      accessLevel: "project" as const,
       rateLimitOverrides: [],
     };
 

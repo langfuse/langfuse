@@ -51,7 +51,11 @@ vi.mock(
 import { EvaluatorBlockReason, prisma, Role } from "@langfuse/shared/src/db";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { LLMAdapter, SkillVersionSchema } from "@langfuse/shared";
+import {
+  LLMAdapter,
+  PROMPT_LABELS_MAX_COUNT,
+  SkillVersionSchema,
+} from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
 import { handleUpdateSkillTags } from "@/src/features/mcp/server/skills/tools/updateSkillTags";
 import { handleGetSkill } from "@/src/features/mcp/server/skills/tools/getSkill";
@@ -87,21 +91,16 @@ import {
   handleUpdateEvaluator,
 } from "@/src/features/mcp/server/evals/tools/updateEvaluator";
 import {
+  McpEvaluatorInput,
+  McpUpdateEvaluatorInput,
+} from "@/src/features/mcp/server/evals/tools/evaluatorInput";
+import {
   createEvaluationRuleTool,
   handleCreateEvaluationRule,
 } from "@/src/features/mcp/server/evals/tools/createEvaluationRule";
-import {
-  updateEvaluationRuleTool,
-  handleUpdateEvaluationRule,
-} from "@/src/features/mcp/server/evals/tools/updateEvaluationRule";
-import {
-  deleteEvaluationRuleTool,
-  handleDeleteEvaluationRule,
-} from "@/src/features/mcp/server/evals/tools/deleteEvaluationRule";
-import {
-  deleteEvaluatorTool,
-  handleDeleteEvaluator,
-} from "@/src/features/mcp/server/evals/tools/deleteEvaluator";
+import { handleUpdateEvaluationRule } from "@/src/features/mcp/server/evals/tools/updateEvaluationRule";
+import { handleDeleteEvaluationRule } from "@/src/features/mcp/server/evals/tools/deleteEvaluationRule";
+import { handleDeleteEvaluator } from "@/src/features/mcp/server/evals/tools/deleteEvaluator";
 import {
   handleTestEvaluator,
   testEvaluatorTool,
@@ -115,17 +114,13 @@ import {
 import { externalMediaStorageFeature } from "@/src/ee/features/external-media-storage/server/mcp";
 import { evalsFeature } from "@/src/features/mcp/server/evals";
 import { handleGetEvaluationRule } from "@/src/features/mcp/server/evals/tools/getEvaluationRule";
-import {
-  handleRunBatchEvaluation,
-  runBatchEvaluationTool,
-} from "@/src/features/mcp/server/evals/tools/runBatchEvaluation";
+import { handleRunBatchEvaluation } from "@/src/features/mcp/server/evals/tools/runBatchEvaluation";
 import { env } from "@/src/env.mjs";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { encrypt } from "@langfuse/shared/encryption";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import {
   createApiKey,
   createBasicAuthHeader,
@@ -136,7 +131,6 @@ import {
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
-import "@/src/features/mcp/server/bootstrap";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import {
@@ -149,16 +143,13 @@ import {
 } from "@/src/features/mcp/server/evals/tools/defaultEvaluationModel";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import {
-  attachEvaluatorToEvaluationRuleTool,
-  detachEvaluatorFromEvaluationRuleTool,
   handleAttachEvaluatorToEvaluationRule,
   handleDetachEvaluatorFromEvaluationRule,
 } from "@/src/features/mcp/server/evals/tools/manageEvaluationRuleEvaluators";
+import { handleCreateDashboardWidget } from "@/src/features/mcp/server/dashboardWidgets/tools/createDashboardWidget";
 import {
-  createDashboardWidgetTool,
-  handleCreateDashboardWidget,
-} from "@/src/features/mcp/server/dashboardWidgets/tools/createDashboardWidget";
-import {
+  createDashboardTool,
+  updateDashboardTool,
   handleAddDashboardPlacement,
   handleCreateDashboard,
   handleDeleteDashboard,
@@ -170,6 +161,7 @@ import {
   handleUpdateDashboard,
   handleUpdateDashboardWidget,
 } from "@/src/features/mcp/server/dashboardWidgets/tools/dashboardCrud";
+import { DashboardSchema } from "@/src/features/public-api/types/unstable-dashboards";
 
 const createScoreConfig = async (projectId: string) =>
   prisma.scoreConfig.create({
@@ -543,10 +535,12 @@ describe("MCP Write Tools", () => {
       };
       const testEvaluatorSpy = vi
         .spyOn(EvaluatorService.prototype, "testEvaluator")
-        .mockResolvedValue(unifiedResult);
+        .mockResolvedValue({
+          ...unifiedResult,
+          variables: [{ var: "input", value: "sample input" }],
+        });
 
       try {
-        verifyToolAnnotations(testEvaluatorTool, { expensiveHint: true });
         expect(testEvaluatorTool.annotations?.readOnlyHint).not.toBe(true);
         expect(testEvaluatorTool.annotations?.destructiveHint).not.toBe(true);
         expect(testEvaluatorTool.inputSchema.properties).toEqual(
@@ -712,6 +706,25 @@ describe("MCP Write Tools", () => {
       }
     });
 
+    it("documents required evaluator inputs with an example that validates", () => {
+      for (const [tool, schema] of [
+        [createEvaluatorTool, McpEvaluatorInput],
+        [updateEvaluatorTool, McpUpdateEvaluatorInput],
+      ] as const) {
+        const properties = tool.inputSchema.properties as Record<
+          string,
+          { description?: string }
+        >;
+        for (const field of tool.inputSchema.required ?? []) {
+          expect(properties[field]?.description, field).toBeTruthy();
+        }
+
+        const example = tool.description.match(/Example[^{]*(\{.*\})\.$/)?.[1];
+        expect(example, tool.name).toBeDefined();
+        expect(schema.safeParse(JSON.parse(example!)).error).toBeUndefined();
+      }
+    });
+
     it("creates and versions an evaluator by stable id", async () => {
       const setup = await createMcpTestSetup();
       verifyToolAnnotations(createEvaluatorTool, { destructiveHint: true });
@@ -786,12 +799,6 @@ describe("MCP Write Tools", () => {
   });
 
   describe("createEvaluationRule tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(createEvaluationRuleTool, {
-        destructiveHint: true,
-      });
-    });
-
     it("addresses project evaluators by stable id", () => {
       const properties = createEvaluationRuleTool.inputSchema.properties;
 
@@ -1000,12 +1007,6 @@ describe("MCP Write Tools", () => {
   });
 
   describe("updateEvaluationRule tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(updateEvaluationRuleTool, {
-        destructiveHint: true,
-      });
-    });
-
     it("should update an evaluation rule and audit the write", async () => {
       const setup = await createMcpTestSetup();
       const { projectId, apiKeyId } = setup;
@@ -1030,15 +1031,6 @@ describe("MCP Write Tools", () => {
   });
 
   describe("evaluation rule evaluator assignment tools", () => {
-    it("should have destructiveHint annotations", () => {
-      verifyToolAnnotations(attachEvaluatorToEvaluationRuleTool, {
-        destructiveHint: true,
-      });
-      verifyToolAnnotations(detachEvaluatorFromEvaluationRuleTool, {
-        destructiveHint: true,
-      });
-    });
-
     it("attaches and detaches a stable evaluator and audits both writes", async () => {
       const setup = await createMcpTestSetup();
       const { rule } = await createLlmEvaluationRuleForMcpWriteTest(setup);
@@ -1088,12 +1080,6 @@ describe("MCP Write Tools", () => {
   });
 
   describe("deleteEvaluationRule tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(deleteEvaluationRuleTool, {
-        destructiveHint: true,
-      });
-    });
-
     it("should delete an evaluation rule and audit the write", async () => {
       const setup = await createMcpTestSetup();
       const { projectId, apiKeyId } = setup;
@@ -1139,7 +1125,6 @@ describe("MCP Write Tools", () => {
     });
 
     it("queues an evaluator v2 batch action attributed to the API key", async () => {
-      verifyToolAnnotations(runBatchEvaluationTool, { expensiveHint: true });
       const setup = await createMcpTestSetup();
       const { projectId, apiKeyId } = setup;
       const evaluator = await createStableLlmEvaluatorForMcpWriteTest(setup);
@@ -1271,12 +1256,6 @@ describe("MCP Write Tools", () => {
   });
 
   describe("deleteEvaluator tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(deleteEvaluatorTool, {
-        destructiveHint: true,
-      });
-    });
-
     it("should delete an evaluator and audit the write", async () => {
       const setup = await createMcpTestSetup();
       const { projectId, apiKeyId } = setup;
@@ -1514,14 +1493,10 @@ describe("MCP Write Tools", () => {
     it("should deny setting and deleting the default model to a key without evalDefaultModel:CUD", async () => {
       const mutableEnv = env as unknown as {
         LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "true" | "false";
-        API_AUTH_MIGRATION: typeof env.API_AUTH_MIGRATION;
       };
       const originalPreviewOptIn =
         mutableEnv.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN;
-      const originalAuthMode = mutableEnv.API_AUTH_MIGRATION;
       mutableEnv.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN = "true";
-      // Shadow and legacy modes report denials without enforcing them.
-      mutableEnv.API_AUTH_MIGRATION = "enforce";
 
       const setup = await createMcpTestSetup();
       const { projectId, orgId } = setup;
@@ -1573,7 +1548,7 @@ describe("MCP Write Tools", () => {
         select: { id: true },
       });
 
-      const server = createMcpServer({
+      const server = await createMcpServer({
         ...setup.context,
         apiKeyId: viewerKeyId,
         publicKey: viewerKey.publicKey,
@@ -1615,7 +1590,6 @@ describe("MCP Write Tools", () => {
         await client.close();
         mutableEnv.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN =
           originalPreviewOptIn;
-        mutableEnv.API_AUTH_MIGRATION = originalAuthMode;
       }
 
       expect(llmServerRequests).toBe(requestsBefore);
@@ -1667,12 +1641,6 @@ describe("MCP Write Tools", () => {
   });
 
   describe("createDashboardWidget tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(createDashboardWidgetTool, {
-        destructiveHint: true,
-      });
-    });
-
     it("should create a dashboard widget and audit the write", async () => {
       const setup = await createMcpTestSetup();
       const { projectId, apiKeyId } = setup;
@@ -1772,18 +1740,41 @@ describe("MCP Write Tools", () => {
       ).resolves.toMatchObject({ id: created.id, name: newName });
 
       const dashboard = (await handleCreateDashboard(
-        { name: `mcp-dashboard-${nanoid()}`, description: "" },
+        {
+          name: `mcp-dashboard-${nanoid()}`,
+          description: "",
+          definition: { widgets: [] },
+        },
         setup.context,
       )) as { id: string };
 
+      const edit = {
+        dashboardId: dashboard.id,
+        name: "MCP dashboard updated",
+        definition: { widgets: [] },
+      };
+      for (const [tool, input] of [
+        [createDashboardTool, { name: edit.name, definition: edit.definition }],
+        [updateDashboardTool, edit],
+      ] as const) {
+        const schema: ReturnType<typeof z.toJSONSchema> = JSON.parse(
+          JSON.stringify(tool.inputSchema),
+        );
+        const fields = z.fromJSONSchema(schema);
+        expect(fields.safeParse(input).success).toBe(true);
+        expect(
+          fields.safeParse({
+            ...input,
+            definition: { widgets: [], blocks: [] },
+          }).success,
+        ).toBe(false);
+      }
       await expect(
-        handleUpdateDashboard(
-          { dashboardId: dashboard.id, name: "MCP dashboard updated" },
-          setup.context,
-        ),
+        handleUpdateDashboard(edit, setup.context),
       ).resolves.toMatchObject({
         id: dashboard.id,
         name: "MCP dashboard updated",
+        definition: { widgets: [] },
       });
 
       const added = (await handleAddDashboardPlacement(
@@ -1799,6 +1790,26 @@ describe("MCP Write Tools", () => {
         y: 0,
         width: 6,
         height: 6,
+      });
+
+      const snapshot = (await handleGetDashboard(
+        { dashboardId: dashboard.id },
+        setup.context,
+      )) as { definition: unknown };
+      const definition = DashboardSchema.shape.definition.parse(
+        snapshot.definition,
+      );
+      const resized = { ...definition.widgets[0], height: 3 };
+      await expect(
+        handleUpdateDashboard(
+          {
+            dashboardId: dashboard.id,
+            definition: { ...definition, widgets: [resized] },
+          },
+          setup.context,
+        ),
+      ).resolves.toMatchObject({
+        definition: { widgets: [resized] },
       });
 
       await expect(
@@ -1915,6 +1926,29 @@ describe("MCP Write Tools", () => {
   });
 
   describe("createTextPrompt tool", () => {
+    it("counts the latest label toward the label limit", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `create-label-limit-${nanoid()}`;
+
+      await expect(
+        handleCreateTextPrompt(
+          {
+            name: promptName,
+            prompt: "Test",
+            labels: Array.from(
+              { length: PROMPT_LABELS_MAX_COUNT },
+              (_, i) => `label-${i}`,
+            ),
+          },
+          context,
+        ),
+      ).rejects.toThrow(/at most/);
+
+      expect(
+        await prisma.prompt.count({ where: { projectId, name: promptName } }),
+      ).toBe(0);
+    });
+
     it("should create a simple text prompt", async () => {
       const { context } = await createMcpTestSetup();
       const promptName = `text-prompt-${nanoid()}`;
@@ -2568,6 +2602,62 @@ describe("MCP Write Tools", () => {
       expect(result.labels).toContain("latest");
       expect(result.labels).toContain("stable");
       expect(result.labels).toContain("staging");
+    });
+
+    it("rejects additions that push a version past the label limit", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `label-limit-${nanoid()}`;
+      const existingLabels = Array.from(
+        { length: PROMPT_LABELS_MAX_COUNT },
+        (_, i) => `label-${i}`,
+      );
+
+      const prompt = await createPromptInDb({
+        name: promptName,
+        prompt: "Test",
+        projectId,
+        labels: existingLabels,
+        version: 1,
+      });
+
+      await expect(
+        handleUpdatePromptLabels(
+          { name: promptName, version: 1, newLabels: ["one-too-many"] },
+          context,
+        ),
+      ).rejects.toThrow(/at most/);
+
+      const stored = await prisma.prompt.findUniqueOrThrow({
+        where: { id: prompt.id },
+      });
+      expect(stored.labels).toHaveLength(PROMPT_LABELS_MAX_COUNT);
+    });
+
+    it("lets a version stored above the label limit shrink", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `label-shrink-${nanoid()}`;
+      const existingLabels = Array.from(
+        { length: PROMPT_LABELS_MAX_COUNT + 5 },
+        (_, i) => `label-${i}`,
+      );
+
+      const prompt = await createPromptInDb({
+        name: promptName,
+        prompt: "Test",
+        projectId,
+        labels: existingLabels,
+        version: 1,
+      });
+
+      await handleUpdatePromptLabels(
+        { name: promptName, version: 1, removeLabels: ["label-0"] },
+        context,
+      );
+
+      const stored = await prisma.prompt.findUniqueOrThrow({
+        where: { id: prompt.id },
+      });
+      expect(stored.labels).toHaveLength(PROMPT_LABELS_MAX_COUNT + 4);
     });
 
     it("should throw error for non-existent prompt", async () => {

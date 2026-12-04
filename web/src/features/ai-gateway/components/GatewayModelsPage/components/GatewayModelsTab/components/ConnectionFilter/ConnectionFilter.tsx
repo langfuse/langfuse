@@ -10,7 +10,7 @@ export type ConnectionFilterProps = Pick<
 
 export function ConnectionFilter(props: ConnectionFilterProps) {
   return (
-    <div className="w-56 max-w-full">
+    <div className="w-56 max-w-full shrink-0">
       <ConnectionSelect
         {...props}
         aria-label="Connection"

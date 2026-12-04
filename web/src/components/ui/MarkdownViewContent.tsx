@@ -95,6 +95,7 @@ const transformListItemChildren = (children: ReactNode) =>
  * Only root-relative paths are rewritten — absolute URLs (with a scheme),
  * protocol-relative (`//`), hash (`#`), search (`?`), and `./`/`../` refs are
  * left untouched (Next's `<Link>` did not prepend the base path to those either).
+ * @internal
  */
 export const prependBasePathToInternalHref = (
   href: string,
@@ -262,6 +263,11 @@ const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
     : defaultUrlTransform(url);
 };
 
+// In a muted view (`group/markdown` with `data-muted`) headings keep the foreground colour. Their margin
+// replaces the 8px `space-y-2` margin of the block they sit in, so text sits 6px under them.
+const mutedHeading =
+  "group-data-muted/markdown:text-foreground group-data-muted/markdown:not-last:mb-1.5";
+
 // Module-level so custom-element types stay stable across parent re-renders.
 // Inline renderers (especially `pre`, which wraps fenced `code`) are a new
 // component type every render and remount CodeBlock, dropping local state.
@@ -340,22 +346,34 @@ const markdownComponents: NonNullable<Options["components"]> = {
     return <pre className="py-2">{children}</pre>;
   },
   h1({ children }) {
-    return <h1 className="text-2xl font-bold">{children}</h1>;
+    return (
+      <h1 className={cn("text-2xl font-bold", mutedHeading)}>{children}</h1>
+    );
   },
   h2({ children }) {
-    return <h2 className="text-xl font-bold">{children}</h2>;
+    return (
+      <h2 className={cn("text-xl font-bold", mutedHeading)}>{children}</h2>
+    );
   },
   h3({ children }) {
-    return <h3 className="text-lg font-bold">{children}</h3>;
+    return (
+      <h3 className={cn("text-lg font-bold", mutedHeading)}>{children}</h3>
+    );
   },
   h4({ children }) {
-    return <h4 className="text-base font-bold">{children}</h4>;
+    return (
+      <h4 className={cn("text-base font-bold", mutedHeading)}>{children}</h4>
+    );
   },
   h5({ children }) {
-    return <h5 className="text-base font-bold">{children}</h5>;
+    return (
+      <h5 className={cn("text-base font-bold", mutedHeading)}>{children}</h5>
+    );
   },
   h6({ children }) {
-    return <h6 className="text-xs font-bold">{children}</h6>;
+    return (
+      <h6 className={cn("text-xs font-bold", mutedHeading)}>{children}</h6>
+    );
   },
   code: MarkdownCode,
   blockquote({ children }) {
@@ -405,13 +423,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
   },
 };
 
-function MarkdownRenderer({
-  markdown,
-  className,
-}: {
-  markdown: string;
-  className?: string;
-}) {
+function MarkdownRenderer({ markdown }: { markdown: string }) {
   const promptReferenceProjectId = usePromptReferenceProjectId();
   const characterLimit = useMarkdownRenderCharacterLimit();
 
@@ -426,7 +438,7 @@ function MarkdownRenderer({
 
   if (tooLargeOrDeep) {
     return (
-      <div className={cn("space-y-2 overflow-x-auto text-sm", className)}>
+      <div className="space-y-2 overflow-x-auto text-sm">
         <div className="text-muted-foreground flex items-center gap-1 text-xs">
           <Info size="sm" />
           Content is too large or deeply nested to render as markdown.
@@ -444,12 +456,7 @@ function MarkdownRenderer({
   try {
     // If parsing succeeds, render with ReactMarkdown
     return (
-      <div
-        className={cn(
-          "space-y-2 overflow-x-auto text-sm wrap-break-word",
-          className,
-        )}
-      >
+      <div className="space-y-2 overflow-x-auto text-sm wrap-break-word">
         <MemoizedReactMarkdown
           remarkPlugins={
             promptReferenceProjectId
@@ -477,7 +484,14 @@ function MarkdownRenderer({
     );
   }
 }
-export function MarkdownViewContent({ state }: { state: MarkdownViewState }) {
+export function MarkdownViewContent({
+  state,
+  muted = false,
+}: {
+  state: MarkdownViewState;
+  /** Body text in the muted colour, headings in the foreground colour, text closer under a heading. */
+  muted?: boolean;
+}) {
   const {
     markdown,
     audio,
@@ -486,7 +500,13 @@ export function MarkdownViewContent({ state }: { state: MarkdownViewState }) {
     remainingMedia,
   } = state;
   return (
-    <div className="text-foreground-secondary grid grid-flow-row gap-2">
+    <div
+      data-muted={muted || undefined}
+      className={cn(
+        "group/markdown grid grid-flow-row gap-2",
+        muted ? "text-muted-foreground" : "text-foreground-secondary",
+      )}
+    >
       {typeof markdown === "string" ? (
         // plain string
         standaloneMediaDescriptor?.kind === "s3" ? (

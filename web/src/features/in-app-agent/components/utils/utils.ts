@@ -54,6 +54,8 @@ export function getInAppAgentToolDisplayName(toolName: string): string {
 const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   addDashboardPlacement: "Adding widget to dashboard",
   bash: "Running command",
+  batchCreateAnnotationQueueItems: "Adding to annotation queue",
+  batchCreateScores: "Creating scores",
   batchUpsertDatasetItems: "Saving dataset items",
   configureExternalMediaStorage: "Configuring external media storage",
   createAnnotationQueueAssignment: "Assigning annotation queue",
@@ -67,6 +69,7 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   deleteExternalMediaStorage: "Deleting external media storage",
   edit: "Editing file",
   getDashboardWidget: "Inspecting widget",
+  getDashboardWidgetGuide: "Reading widget guide",
   getExternalMediaStorage: "Inspecting external media storage",
   getHealth: "Checking health",
   getMetricsSchema: "Checking metrics",
@@ -87,7 +90,9 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   proposeRedirect: "Opening page",
   queryMetrics: "Checking metrics",
   read: "Reading file",
+  renderWidget: "Charting metrics",
   runBatchEvaluation: "Running batch evaluation",
+  saveDashboardWidget: "Saving widget",
   setDefaultEvaluationModel: "Setting default evaluation model",
   submitFeedback: "Submitting user feedback",
   testEvaluator: "Testing evaluator",
@@ -186,6 +191,7 @@ function getAutoInAppAgentToolProgressLabel(strippedName: string): string {
     .join(" ");
 }
 
+/** @internal */
 export function getInAppAgentToolProgressLabelResolution(toolName: string): {
   source: "docs" | "skill" | "override" | "auto";
   label: string;
@@ -210,6 +216,7 @@ export function getInAppAgentToolProgressLabelResolution(toolName: string): {
   };
 }
 
+/** @internal */
 export function getInAppAgentToolProgressLabel(toolName: string): string {
   return getInAppAgentToolProgressLabelResolution(toolName).label;
 }

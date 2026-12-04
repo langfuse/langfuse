@@ -1,3 +1,5 @@
+// Golden SQL for score aggregations read for experiment items and prompts.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockQueryClickhouse = vi.hoisted(() => vi.fn().mockResolvedValue([]));
@@ -15,7 +17,7 @@ vi.mock("./clickhouse", () => ({
 
 // Break the query-options -> server-barrel import cycle that otherwise fails
 // module initialization when the graph is entered from this repository file.
-vi.mock("../queries/clickhouse-sql/query-options", () => ({
+vi.mock("../clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -25,7 +27,7 @@ import {
   formatSql,
   layoutSql,
   normalizeParams,
-} from "./goldenHarness";
+} from "./__tests__/goldenHarness";
 import {
   getAggregatedScoresForPromptsFromEvents,
   getScoresForExperimentItems,
@@ -67,7 +69,11 @@ describeWithClickhouse("golden: scores.getScoresForExperimentItems", () => {
   });
 
   it("experimentIds set", async () => {
-    await getScoresForExperimentItems(FIXED_PROJECT_ID, FIXED_EXPERIMENT_IDS);
+    await getScoresForExperimentItems(
+      FIXED_PROJECT_ID,
+      FIXED_EXPERIMENT_IDS,
+      FIXED_FROM_TIMESTAMP,
+    );
 
     expect(snapshotCapturedQuery()).toMatchSnapshot();
   });

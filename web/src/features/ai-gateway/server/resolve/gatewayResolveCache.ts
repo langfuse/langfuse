@@ -12,8 +12,10 @@ import { env } from "@/src/env.mjs";
 // in the provider services, which invalidate this cache, and the resulting
 // import cycle leaves these schemas undefined at module init.
 import {
+  GatewayCachedGuardrailsSchema,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
+  GatewayResolveSpendLimitsSchema,
   gatewayApiFormats,
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
@@ -41,6 +43,28 @@ export const CachedResolveContext = z.object({
    * of allowing every model.
    */
   keyAllowedModels: z.array(z.string()).nullable(),
+  /**
+   * Model access policies matching this key; null allows every model.
+   * Required so pre-deploy cache entries reload instead of bypassing policies.
+   */
+  modelAccessPolicies: z
+    .array(
+      z.object({
+        allowedModels: z.array(z.string()),
+        onlyPricedModels: z.boolean(),
+      }),
+    )
+    .nullable(),
+  /**
+   * Required, so entries cached before spend limits existed are refetched
+   * instead of letting the key spend without its limits.
+   */
+  spendLimits: GatewayResolveSpendLimitsSchema,
+  /**
+   * Required, so entries cached before guardrails existed are refetched
+   * instead of letting the key skip its guardrails.
+   */
+  guardrails: GatewayCachedGuardrailsSchema,
   ingestionProjectId: z.string().nullable(),
   ingestionMode: z.enum(["NONE", "USAGE", "FULL"]).nullable(),
   plan: z.custom<Plan>((value) => plans.includes(value as Plan)),
@@ -51,7 +75,7 @@ export const CachedResolveContext = z.object({
       name: z.string(),
       provider: z.enum(gatewayProviders),
       encryptedCredential: z.string(),
-      allowedModels: z.array(z.string()).nullable(),
+      externalId: z.string().nullable().default(null),
       config: GatewayProviderConfigSchema.nullable().default(null),
       baseURL: z.string().nullable().default(null),
       /** Still encrypted; decrypted only when a request resolves to this connection. */

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import {
   type ComponentProps,
   useCallback,
@@ -13,9 +14,8 @@ import { useShallow } from "zustand/react/shallow";
 import {
   Download,
   ChevronDown,
-  ExternalLink,
+  SquareArrowOutUpRight,
   Loader2,
-  MessageSquare,
   Pencil,
   Sparkles,
   TriangleAlert,
@@ -486,7 +486,7 @@ export function SkillEditor({
               type: "item",
               id: "api",
               title: "API",
-              icon: ExternalLink,
+              icon: SquareArrowOutUpRight,
               href: "https://api.reference.langfuse.com/#tag/skills",
               linkTarget: "_blank",
             },
@@ -990,7 +990,7 @@ function SkillEditMenu(
     halo: { skillName: string; version: number };
   },
 ) {
-  const { isRunning, editSkill, improveSkill } = useSkillHaloActions();
+  const { isRunning, improveSkill } = useSkillHaloActions();
   const { skillName, version } = props.halo;
   const haloBusy = isRunning
     ? { reason: "Halo is still working on another request." }
@@ -1005,18 +1005,6 @@ function SkillEditMenu(
           title: props.hasDraft ? "Resume draft" : "Edit manually",
           icon: Pencil,
           onClick: props.onEditManually,
-        },
-        {
-          type: "item",
-          id: "edit-with-halo",
-          title: "Edit with Halo",
-          tooltip: "Tell Halo what to change.",
-          icon: MessageSquare,
-          disabled: haloBusy,
-          onClick: () => {
-            props.onBeforeHalo?.();
-            return editSkill(skillName, version);
-          },
         },
         {
           type: "item",

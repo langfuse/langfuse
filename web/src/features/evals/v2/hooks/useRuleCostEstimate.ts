@@ -1,10 +1,9 @@
 /* eslint-disable no-nested-ternary */
-import { EvalTemplateType } from "@langfuse/shared";
+import { EvalTemplateType, TopicsTargetObject } from "@langfuse/shared";
 import { useEffect, useRef, useState } from "react";
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
-import type { RuleSetupStore } from "@/src/features/evals/v2/types/rules";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { api } from "@/src/utils/api";
 
 export type RuleCostEstimate = {
@@ -28,16 +27,14 @@ type EstimateState = {
 
 export function useRuleCostEstimate({
   projectId,
-  store,
   matchingObservations: matchingObservationsOverride,
 }: {
   projectId: string;
-  store: RuleSetupStore;
   matchingObservations?: number;
 }) {
-  const { filter, sampling, assignments } = useStore(
-    store,
+  const { filter, sampling, assignments, targetObject } = useRuleSetupStore(
     useShallow((state) => ({
+      targetObject: state.targetObject,
       filter: state.filter,
       sampling: state.sampling,
       assignments: state.assignments,
@@ -64,6 +61,15 @@ export function useRuleCostEstimate({
       setState(nextState);
     };
     const currentRequestId = ++requestId.current;
+    // Trace rules have no cost estimate yet.
+    if (targetObject === TopicsTargetObject) {
+      updateState({
+        status: "idle",
+        estimates: [],
+        estimatingEvaluatorIds: [],
+      });
+      return;
+    }
     const filterSignature = JSON.stringify(filter);
     const filterChanged = previousFilter.current !== filterSignature;
     previousFilter.current = filterSignature;
@@ -192,7 +198,7 @@ export function useRuleCostEstimate({
     }, ESTIMATE_DEBOUNCE_MS);
 
     return () => window.clearTimeout(timeout);
-  }, [assignments, estimateCost, filter, projectId]);
+  }, [assignments, estimateCost, filter, projectId, targetObject]);
 
   return {
     ...state,

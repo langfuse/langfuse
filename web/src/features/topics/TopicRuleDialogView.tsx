@@ -1,13 +1,14 @@
+import type { ReactNode } from "react";
 import type { FilterState } from "@langfuse/shared";
 import type { TopicFacet } from "@langfuse/shared/topics";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import type { TopicTraceFilterModel } from "./useTopicTraceFilter";
 import { TopicSliceFields } from "./TopicSliceFields";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
 
-/** The Edit scan dialog without data fetching; stories render it directly. */
+/** The Edit map dialog without data fetching; stories render it directly. */
 export function TopicRuleDialogView({
   projectId,
   facets,
@@ -21,9 +22,11 @@ export function TopicRuleDialogView({
   onFacetIdsChange,
   paused,
   onPausedChange,
+  topicsOff,
   samplingPercent,
   onSamplingPercentChange,
   dailyTraces,
+  costEstimateField,
   canSave,
   saving,
   saveError,
@@ -31,7 +34,7 @@ export function TopicRuleDialogView({
 }: TopicRuleDialogViewProps) {
   return (
     <Dialog
-      title="Edit scan"
+      title="Edit map"
       size="md"
       actions={[
         {
@@ -46,7 +49,7 @@ export function TopicRuleDialogView({
         <div className="ph-no-capture flex flex-col gap-6">
           <TopicSliceFields.Section label="Name">
             <Input
-              aria-label="Scan name"
+              aria-label="Map name"
               value={ruleName}
               maxLength={100}
               onChange={(event) => onNameChange(event.target.value)}
@@ -63,18 +66,20 @@ export function TopicRuleDialogView({
             onFiltersChange={onFilterChange}
             model={traceFilter}
           />
-          <TopicSliceFields.AutoAnalyze
+          <TopicSliceFields.LiveUpdates
             on={!paused}
             onChange={(on) => onPausedChange(!on)}
+            topicsOff={topicsOff}
           >
             <TopicSliceFields.Sampling
               value={samplingPercent}
               onChange={onSamplingPercentChange}
               dailyTraces={dailyTraces}
-              tooltip="Share of new matching traces this scan analyzes."
+              tooltip="Share of new matching traces this map analyzes."
             />
-          </TopicSliceFields.AutoAnalyze>
-          {filterError && filter.length ? (
+          </TopicSliceFields.LiveUpdates>
+          {paused ? null : costEstimateField}
+          {filterError && filter.length > 0 ? (
             <TopicsErrorMessage message={filterError} />
           ) : null}
           {saveError ? <TopicsErrorMessage message={saveError} /> : null}
@@ -97,10 +102,13 @@ type TopicRuleDialogViewProps = {
   onFacetIdsChange: (facetIds: string[]) => void;
   paused: boolean;
   onPausedChange: (paused: boolean) => void;
+  /** Project-wide Topics processing is off, so live updates are locked. */
+  topicsOff: boolean;
   samplingPercent: number;
   onSamplingPercentChange: (percent: number) => void;
   /** Matching traces per day over the last week; null while unknown. */
   dailyTraces: number | null;
+  costEstimateField: ReactNode;
   canSave: boolean;
   saving: boolean;
   saveError: string | null;

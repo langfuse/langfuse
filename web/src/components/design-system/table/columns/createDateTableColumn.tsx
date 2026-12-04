@@ -1,10 +1,7 @@
-/* eslint-disable boundaries/dependencies */
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { formatDistanceToNow } from "date-fns";
-import type { ReactNode } from "react";
-
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -23,11 +20,11 @@ export function createDateTableColumn<TData extends RowData>({
   ) => Date | { type: "loading" } | undefined;
   mode?: "absolute" | "relative";
   emptyValue?: string;
-  getPrefix?: (value: Date) => ReactNode;
+  getPrefix?: (value: Date) => string | null;
 }) {
   return createTableColumn<TData, Date>({
     ...options,
-    loadingCell: <Skeleton className="h-4 w-1/2" />,
+    loadingCell: <SkeletonText length={16} />,
     renderCell: (value, context) => {
       const resolvedValue = getValue ? getValue(value, context) : value;
 
@@ -38,7 +35,7 @@ export function createDateTableColumn<TData extends RowData>({
       }
 
       if (!(resolvedValue instanceof Date)) {
-        return <Skeleton className="h-4 w-1/2" />;
+        return <SkeletonText length={16} />;
       }
 
       const preparedDate = buildLocalIsoDatePresentation({

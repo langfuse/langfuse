@@ -17,7 +17,6 @@ import { DataTableControls } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -200,7 +199,7 @@ export function MonitorsTable() {
       size: 100,
       minSize: 100,
       maxSize: 100,
-      loadingCell: <Skeleton className="h-6 w-20 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-6 w-20 shrink-0 rounded-sm" />,
       cell: ({ row }) => (
         <MonitorSeverityBadge severity={row.original.severity} />
       ),
@@ -570,6 +569,7 @@ const buildStatusToggleUpdate = (monitor: Monitor): UpdateMonitor => ({
   status: monitor.status === "PAUSED" ? "ACTIVE" : "PAUSED",
 });
 
+/** @internal */
 export const __test = {
   filterStateToListMonitorFilter,
   buildStatusToggleUpdate,

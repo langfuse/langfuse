@@ -1,3 +1,4 @@
+/* eslint-disable @repo/export-rules */
 import { format } from "date-fns";
 import {
   OUTLIER_STRIP_STEP_LADDER_SECONDS,
@@ -25,14 +26,18 @@ import {
 // Query metrics
 // ---------------------------------------------------------------------------
 
-type ScoreOutlierQueryMetric = {
-  measure: string;
+/** One executeQuery metric of the score strip; `M` is the metric's measure, e.g. `"count"` for the count metric. */
+type ScoreOutlierQueryMetric<M extends string> = {
+  measure: M;
   aggregation: "count" | "avg" | "min" | "max";
 };
 
-const queryMetricsFor = (
-  metric: ScoreOutlierMetricKey,
-): ScoreOutlierQueryMetric[] => {
+/** The executeQuery metrics of strip metric `K`, typed with its literal measure (`"count"` for `count`). */
+const queryMetricsFor = <K extends ScoreOutlierMetricKey>(
+  metric: K,
+): ScoreOutlierQueryMetric<
+  (typeof SCORE_OUTLIER_STRIP_METRICS)[K]["measure"]
+>[] => {
   const def = SCORE_OUTLIER_STRIP_METRICS[metric];
   return def.aggregations.map((agg) => ({
     measure: def.measure,
@@ -41,14 +46,15 @@ const queryMetricsFor = (
 };
 
 /** "Count" mode's executeQuery `metrics`, against the count-only `scores-listable-count` view. */
-export const scoreOutlierCountQueryMetrics = (): ScoreOutlierQueryMetric[] =>
-  queryMetricsFor("count");
+export const scoreOutlierCountQueryMetrics =
+  (): ScoreOutlierQueryMetric<"count">[] => queryMetricsFor("count");
 
 /** "Value" mode's executeQuery `metrics`, against the unchanged `scores-numeric` view. */
-export const scoreOutlierValueQueryMetrics = (): ScoreOutlierQueryMetric[] =>
-  queryMetricsFor("value");
+export const scoreOutlierValueQueryMetrics =
+  (): ScoreOutlierQueryMetric<"value">[] => queryMetricsFor("value");
 
 /** Resolves an aggregation option, falling back to the metric's default. */
+/** @internal */
 export const resolveScoreOutlierAggregation = (
   metric: ScoreOutlierMetricKey,
   aggregation: string | undefined,

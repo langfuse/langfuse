@@ -1,23 +1,29 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { v4 as uuidv4 } from "uuid";
 import {
   createOrgProjectAndApiKey,
   DashboardService,
 } from "@langfuse/shared/src/server";
 import { DashboardWidgetViews, prisma } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
+  LANGFUSE_HOME_DASHBOARD,
   LANGFUSE_HOME_DASHBOARD_DEFINITION,
   LANGFUSE_HOME_DASHBOARD_ID,
 } from "@langfuse/shared";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type { Session } from "next-auth";
+import {
+  curatedDashboardWidgets,
+  selectCuratedDashboard,
+} from "@langfuse/shared/dashboards";
 import { requiresV2 } from "@langfuse/shared/query";
 import {
   mapLegacyUiTableFilterToView,
   mapWidgetUiTableFilterToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("dashboard widget minVersion", () => {
   let projectId: string;
@@ -39,12 +45,10 @@ describe("dashboard widget minVersion", () => {
     });
     userId = user.id;
 
-    await prisma.organizationMembership.create({
-      data: {
-        orgId,
-        userId: user.id,
-        role: "OWNER",
-      },
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: user.id,
+      role: "OWNER",
     });
   });
 
@@ -52,42 +56,31 @@ describe("dashboard widget minVersion", () => {
     sharedEnv.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
   });
 
-  function makeCaller(v4BetaEnabled = false) {
-    const session: Session = {
-      expires: "1",
+  function makeCaller(v4BetaEnabled = false, dashboardPreview?: boolean) {
+    const session: Session = createSession({
       user: {
         id: userId,
-        canCreateOrganizations: true,
         name: "Test User",
-        organizations: [
-          {
-            id: orgId,
-            name: "Test Organization",
-            role: "OWNER",
-            plan: "cloud:hobby",
-            cloudConfig: undefined,
-            metadata: {},
-            aiFeaturesEnabled: false,
-            aiTelemetryEnabled: true,
-            projects: [
-              {
-                id: projectId,
-                role: "ADMIN",
-                retentionDays: 30,
-                deletedAt: null,
-                name: "Test Project",
-                hasTraces: true,
-                metadata: {},
-                createdAt: new Date().toISOString(),
-              },
-            ],
-          },
-        ],
-        featureFlags: testFeatureFlags(),
         v4BetaEnabled,
+        ...(dashboardPreview !== undefined
+          ? {
+              email: "dashboard-review@example.com",
+              featureFlags: {
+                ...createSession().user.featureFlags,
+                dashboardWidgets: dashboardPreview,
+              },
+            }
+          : {}),
       },
-      environment: {} as any,
-    };
+      organizations: [
+        {
+          id: orgId,
+          role: "OWNER",
+          aiTelemetryEnabled: true,
+          projects: [{ id: projectId, role: "ADMIN", hasTraces: true }],
+        },
+      ],
+    });
     const ctx = createInnerTRPCContext({ session, headers: {} });
     return appRouter.createCaller({ ...ctx, prisma });
   }
@@ -368,12 +361,14 @@ describe("dashboard widget minVersion", () => {
         userId,
       );
 
-      const newWidgetId = await DashboardService.copyWidgetToProject({
-        sourceWidgetId: sourceWidget.id,
+      const { widgetId: newWidgetId } = await makeCaller(
+        false,
+        false,
+      ).dashboardWidgets.copyToProject({
+        widgetId: sourceWidget.id,
         projectId,
         dashboardId: dashboard.id,
         placementId,
-        userId: userId,
       });
 
       const copiedWidget = await DashboardService.getWidget(
@@ -384,6 +379,152 @@ describe("dashboard widget minVersion", () => {
       expect(copiedWidget).not.toBeNull();
       expect(copiedWidget!.minVersion).toBe(2);
       expect(copiedWidget!.owner).toBe("PROJECT");
+    });
+
+    it("only lets enabled authors copy managed rich widgets", async () => {
+      const definition = {
+        schemaVersion: 1,
+        kind: "markdown",
+        config: { title: "", content: "## Project context" },
+      };
+      const source = await prisma.dashboardWidget.create({
+        data: { ...baseWidgetInput, projectId: null, definition, revision: 1 },
+      });
+      const layout = {
+        widgets: [
+          {
+            type: "widget" as const,
+            id: "managed-placement",
+            widgetId: source.id,
+            x: 0,
+            y: 0,
+            x_size: 12,
+            y_size: 2,
+          },
+        ],
+      };
+      const dashboard = await prisma.dashboard.create({
+        data: {
+          projectId,
+          name: "Managed rich widget",
+          description: "",
+          definition: layout,
+        },
+      });
+      const input = {
+        widgetId: source.id,
+        projectId,
+        dashboardId: dashboard.id,
+        placementId: "managed-placement",
+      };
+      try {
+        const count = await prisma.dashboardWidget.count({
+          where: { projectId },
+        });
+        await expect(
+          makeCaller(false, false).dashboardWidgets.copyToProject(input),
+        ).rejects.toThrow(
+          "Enable the New dashboards feature preview to edit this widget.",
+        );
+        expect(
+          await prisma.dashboardWidget.count({ where: { projectId } }),
+        ).toBe(count);
+        expect(
+          (
+            await prisma.dashboard.findUniqueOrThrow({
+              where: { id: dashboard.id },
+            })
+          ).definition,
+        ).toEqual(layout);
+
+        const { widgetId } = await makeCaller(
+          false,
+          true,
+        ).dashboardWidgets.copyToProject(input);
+        expect(
+          await prisma.dashboardWidget.findUniqueOrThrow({
+            where: { id: widgetId },
+          }),
+        ).toMatchObject({ projectId, definition, revision: 1 });
+        expect(
+          (
+            await prisma.dashboard.findUniqueOrThrow({
+              where: { id: dashboard.id },
+            })
+          ).definition,
+        ).toEqual({
+          widgets: [{ ...layout.widgets[0], widgetId }],
+        });
+      } finally {
+        await prisma.dashboard.delete({ where: { id: dashboard.id } });
+        await prisma.dashboardWidget.delete({ where: { id: source.id } });
+      }
+    });
+
+    it("rejects copying unreadable managed widgets without changing the dashboard or creating a copy", async () => {
+      const definition = {
+        schemaVersion: 99,
+        kind: "future",
+        config: { content: "Preserve this" },
+      };
+      const source = await prisma.dashboardWidget.create({
+        data: { ...baseWidgetInput, projectId: null, definition, revision: 1 },
+      });
+      const layout = {
+        widgets: [
+          {
+            type: "widget" as const,
+            id: "managed-placement",
+            widgetId: source.id,
+            x: 0,
+            y: 0,
+            x_size: 6,
+            y_size: 4,
+          },
+        ],
+      };
+      const dashboard = await prisma.dashboard.create({
+        data: {
+          projectId,
+          name: "Unreadable managed widget",
+          description: "",
+          definition: layout,
+        },
+      });
+      try {
+        const count = await prisma.dashboardWidget.count({
+          where: { projectId },
+        });
+        await expect(
+          DashboardService.copyWidgetToProject({
+            sourceWidgetId: source.id,
+            projectId,
+            dashboardId: dashboard.id,
+            placementId: "managed-placement",
+            canAuthorDashboardBlocks: true,
+          }),
+        ).rejects.toMatchObject({ name: "LangfuseConflictError" });
+        expect(
+          await prisma.dashboardWidget.count({ where: { projectId } }),
+        ).toBe(count);
+        expect(
+          (
+            await prisma.dashboard.findUniqueOrThrow({
+              where: { id: dashboard.id },
+            })
+          ).definition,
+        ).toEqual(layout);
+        expect(
+          (
+            await prisma.dashboardWidget.findUniqueOrThrow({
+              where: { id: source.id },
+            })
+          ).definition,
+        ).toEqual(definition);
+      } finally {
+        await prisma.dashboard.delete({ where: { id: dashboard.id } });
+        await prisma.dashboardWidget.delete({ where: { id: source.id } });
+      }
     });
 
     it("should round-trip preset placements in the dashboard definition", async () => {
@@ -469,6 +610,323 @@ describe("dashboard widget minVersion", () => {
       expect(res.dashboard?.owner).toBe("LANGFUSE");
     });
 
+    it("reads managed content from code and freezes cloned widgets without changing the flag-off experience", async () => {
+      const external = makeCaller(false, false);
+      const internal = makeCaller(false, true);
+      const oldView = await external.dashboard.getHomeDashboard({ projectId });
+      const newLayout = selectCuratedDashboard(
+        { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+        true,
+      ).definition;
+      const neededIds = new Set(
+        newLayout.widgets.flatMap((item) =>
+          item.type === "widget" ? [item.widgetId] : [],
+        ),
+      );
+      const managedRowsBefore = await prisma.dashboardWidget.findMany({
+        where: { id: { in: [...neededIds] }, projectId: null },
+        orderBy: { id: "asc" },
+      });
+      const newView = await internal.dashboard.getHomeDashboard({ projectId });
+      expect(oldView.dashboard?.definition).toEqual(
+        LANGFUSE_HOME_DASHBOARD_DEFINITION,
+      );
+      expect(newView.dashboard?.id).toBe(oldView.dashboard?.id);
+      expect(newView.dashboard?.definition).toEqual(newLayout);
+      for (const id of neededIds) {
+        expect(await DashboardService.getWidget(id, projectId)).toMatchObject({
+          id,
+          owner: "LANGFUSE",
+          definition: curatedDashboardWidgets.find((widget) => widget.id === id)
+            ?.definition,
+        });
+      }
+      const cloneIds: string[] = [];
+      const copiedWidgetIds: string[] = [];
+      try {
+        const oldClone = await external.dashboard.cloneDashboard({
+          projectId,
+          dashboardId: LANGFUSE_HOME_DASHBOARD_ID,
+        });
+        cloneIds.push(oldClone.id);
+        const newClone = await internal.dashboard.cloneDashboard({
+          projectId,
+          dashboardId: LANGFUSE_HOME_DASHBOARD_ID,
+        });
+        cloneIds.push(newClone.id);
+        copiedWidgetIds.push(
+          ...newClone.definition.widgets.flatMap((placement) =>
+            placement.type === "widget" && !neededIds.has(placement.widgetId)
+              ? [placement.widgetId]
+              : [],
+          ),
+        );
+        expect(oldClone.definition).toEqual(oldView.dashboard?.definition);
+        expect(newClone.definition.widgets).toHaveLength(
+          newLayout.widgets.length,
+        );
+        for (const sourcePlacement of newLayout.widgets) {
+          if (sourcePlacement.type !== "widget")
+            throw new Error("Expected chart placement");
+          const copy = newClone.definition.widgets.find(
+            (placement) => placement.id === sourcePlacement.id,
+          );
+          if (copy?.type !== "widget")
+            throw new Error("Expected copied placement");
+          expect(copy).toEqual({ ...sourcePlacement, widgetId: copy.widgetId });
+          expect(copy.widgetId).not.toBe(sourcePlacement.widgetId);
+          expect(
+            await DashboardService.getWidget(copy.widgetId, projectId),
+          ).toMatchObject({
+            projectId,
+            owner: "PROJECT",
+            revision: 1,
+            definition: curatedDashboardWidgets.find(
+              (widget) => widget.id === sourcePlacement.widgetId,
+            )?.definition,
+          });
+        }
+        const oldCloneForStaff = await internal.dashboard.getDashboard({
+          projectId,
+          dashboardId: oldClone.id,
+        });
+        const newCloneForReader = await external.dashboard.getDashboard({
+          projectId,
+          dashboardId: newClone.id,
+        });
+        expect(oldCloneForStaff.definition).toEqual(oldClone.definition);
+        expect(newCloneForReader.definition).toEqual(newClone.definition);
+        expect(
+          (
+            await external.dashboard.getDashboard({
+              projectId,
+              dashboardId: LANGFUSE_HOME_DASHBOARD_ID,
+            })
+          ).definition,
+        ).toEqual(oldView.dashboard?.definition);
+        expect(
+          await prisma.dashboardWidget.findMany({
+            where: { id: { in: [...neededIds] }, projectId: null },
+            orderBy: { id: "asc" },
+          }),
+        ).toEqual(managedRowsBefore);
+      } finally {
+        await prisma.dashboard.deleteMany({
+          where: { id: { in: cloneIds }, projectId },
+        });
+        await prisma.dashboardWidget.deleteMany({
+          where: { id: { in: copiedWidgetIds }, projectId },
+        });
+      }
+    });
+
+    it("edits code-catalog references even when managed database rows are missing or stale", async () => {
+      const original = curatedDashboardWidgets.find(
+        (widget) => widget.definition.kind === "markdown",
+      );
+      if (!original || original.definition.kind !== "markdown")
+        throw new Error("Expected Markdown template");
+      const template = {
+        ...original,
+        definition: original.definition,
+        id: `test-curated-${uuidv4()}`,
+      };
+      const dashboard = await DashboardService.createDashboard(
+        projectId,
+        "Saved catalog reference",
+        "",
+        userId,
+        {
+          widgets: [
+            {
+              id: "section",
+              type: "widget",
+              widgetId: template.id,
+              x: 0,
+              y: 0,
+              x_size: 12,
+              y_size: 2,
+            },
+          ],
+        },
+      );
+      let copiedWidgetId: string | undefined;
+      curatedDashboardWidgets.push(template);
+      try {
+        expect(
+          await prisma.dashboardWidget.findUnique({
+            where: { id: template.id },
+          }),
+        ).toBeNull();
+        const source = await DashboardService.getWidget(template.id, projectId);
+        if (!source || source.invalid)
+          throw new Error(
+            "Expected code-catalog widget without a database row",
+          );
+        expect(source.definition).toEqual(template.definition);
+        await prisma.dashboardWidget.create({
+          data: {
+            ...baseWidgetInput,
+            id: template.id,
+            projectId: null,
+            definition: {
+              version: 1,
+              kind: "markdown",
+              config: { content: "Stale content" },
+            },
+            revision: 1,
+          },
+        });
+        expect(
+          (await DashboardService.getWidget(template.id, projectId))
+            ?.definition,
+        ).toEqual(template.definition);
+        const definition = {
+          ...template.definition,
+          config: {
+            ...template.definition.config,
+            content: "## Project notes",
+          },
+        };
+        const input = {
+          projectId,
+          dashboardId: dashboard.id,
+          replacePlacementId: "section",
+          managedSource: {
+            widgetId: template.id,
+            revision: source.revision ?? 0,
+          },
+          definition,
+        };
+        const countBefore = await prisma.dashboardWidget.count({
+          where: { projectId },
+        });
+        await expect(
+          makeCaller(false, true).dashboardWidgets.saveDefinition({
+            ...input,
+            managedSource: {
+              ...input.managedSource,
+              revision: input.managedSource.revision + 1,
+            },
+          }),
+        ).rejects.toThrow("managed widget changed");
+        expect(
+          await prisma.dashboardWidget.count({ where: { projectId } }),
+        ).toBe(countBefore);
+        const saved = await makeCaller(
+          false,
+          true,
+        ).dashboardWidgets.saveDefinition(input);
+        copiedWidgetId = saved.widget.id;
+        expect(saved.widget).toMatchObject({
+          projectId,
+          owner: "PROJECT",
+          definition,
+        });
+        expect(
+          (await DashboardService.getDashboard(dashboard.id, projectId))
+            ?.definition,
+        ).toEqual({
+          widgets: [
+            { ...dashboard.definition.widgets[0], widgetId: copiedWidgetId },
+          ],
+        });
+        expect(
+          await DashboardService.getWidget(template.id, projectId),
+        ).toMatchObject({
+          owner: "LANGFUSE",
+          definition: template.definition,
+        });
+      } finally {
+        curatedDashboardWidgets.splice(
+          curatedDashboardWidgets.indexOf(template),
+          1,
+        );
+        await prisma.dashboard.delete({
+          where: { id: dashboard.id, projectId },
+        });
+        await prisma.dashboardWidget.deleteMany({
+          where: {
+            OR: [
+              { id: template.id, projectId: null },
+              ...(copiedWidgetId ? [{ id: copiedWidgetId, projectId }] : []),
+            ],
+          },
+        });
+      }
+    });
+
+    it("blocks flag-off clone overrides from introducing catalog widgets but preserves existing references", async () => {
+      const external = makeCaller(false, false);
+      const placement = {
+        type: "widget" as const,
+        id: "section",
+        widgetId: curatedDashboardWidgets[0].id,
+        x: 0,
+        y: 0,
+        x_size: 12,
+        y_size: 2,
+      };
+      const source = await DashboardService.createDashboard(
+        projectId,
+        "Existing catalog reference",
+        "",
+        userId,
+        {
+          widgets: [placement],
+        },
+      );
+      const cloneIds: string[] = [];
+      const widgetIds: string[] = [];
+      try {
+        const clone = await external.dashboard.cloneDashboard({
+          projectId,
+          dashboardId: source.id,
+          definition: { widgets: [{ ...placement, y: 2 }] },
+        });
+        cloneIds.push(clone.id);
+        widgetIds.push(
+          ...clone.definition.widgets.flatMap((item) =>
+            item.type === "widget" ? [item.widgetId] : [],
+          ),
+        );
+        expect(clone.definition.widgets[0]).toMatchObject({
+          id: placement.id,
+          y: 2,
+        });
+        const cloneCount = await prisma.dashboard.count({
+          where: { projectId },
+        });
+        await expect(
+          external.dashboard
+            .cloneDashboard({
+              projectId,
+              dashboardId: LANGFUSE_HOME_DASHBOARD_ID,
+              definition: { widgets: [placement] },
+            })
+            .then((unexpected) => {
+              cloneIds.push(unexpected.id);
+              widgetIds.push(
+                ...unexpected.definition.widgets.flatMap((item) =>
+                  item.type === "widget" ? [item.widgetId] : [],
+                ),
+              );
+              return unexpected;
+            }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        expect(await prisma.dashboard.count({ where: { projectId } })).toBe(
+          cloneCount,
+        );
+      } finally {
+        await prisma.dashboard.deleteMany({
+          where: { projectId, id: { in: [source.id, ...cloneIds] } },
+        });
+        await prisma.dashboardWidget.deleteMany({
+          where: { projectId, id: { in: widgetIds } },
+        });
+      }
+    });
+
     it("resolves a set pointer and clears back to the default", async () => {
       const caller = makeCaller();
       const dashboard = await DashboardService.createDashboard(
@@ -486,11 +944,38 @@ describe("dashboard widget minVersion", () => {
       expect(res.homeDashboardId).toBe(dashboard.id);
       expect(res.dashboard?.id).toBe(dashboard.id);
       expect(res.dashboard?.owner).toBe("PROJECT");
+      expect(res.dashboard?.definition.widgets).toEqual([]);
+
+      const { widget } = await DashboardService.saveWidgetDefinition(
+        projectId,
+        {
+          dashboardId: dashboard.id,
+          definition: {
+            schemaVersion: 1,
+            kind: "markdown",
+            config: { title: "Notes", content: "Read by everyone" },
+          },
+        },
+      );
+      const detail = await caller.dashboard.getDashboard({
+        projectId,
+        dashboardId: dashboard.id,
+      });
+      expect(detail.definition.widgets).toContainEqual(
+        expect.objectContaining({ type: "widget", widgetId: widget.id }),
+      );
+      const homeWithNote = await caller.dashboard.getHomeDashboard({
+        projectId,
+      });
+      expect(homeWithNote.dashboard?.definition).toEqual(detail.definition);
 
       await caller.dashboard.setHomeDashboard({ projectId, dashboardId: null });
       const cleared = await caller.dashboard.getHomeDashboard({ projectId });
       expect(cleared.homeDashboardId).toBeNull();
       expect(cleared.dashboard?.id).toBe(LANGFUSE_HOME_DASHBOARD_ID);
+      expect(cleared.dashboard?.definition).toEqual(
+        LANGFUSE_HOME_DASHBOARD_DEFINITION,
+      );
     });
 
     it("rejects pointing at a nonexistent dashboard", async () => {
@@ -524,6 +1009,50 @@ describe("dashboard widget minVersion", () => {
       expect(res.homeDashboardId).toBeNull();
       expect(res.dashboard?.id).toBe(LANGFUSE_HOME_DASHBOARD_ID);
     });
+
+    it.each(["project", "managed"] as const)(
+      "preserves the %s dashboard's filters when cloning",
+      async (owner) => {
+        const filters = [
+          {
+            type: "string",
+            column: "environment",
+            operator: "=",
+            value: "staging",
+          },
+        ];
+        const caller = makeCaller();
+        const source = await prisma.dashboard.create({
+          data: {
+            projectId: owner === "project" ? projectId : null,
+            name: "Filtered template",
+            description: "",
+            definition: { widgets: [] },
+            filters,
+          },
+        });
+        const fixtureIds = [source.id];
+        try {
+          const clone = await caller.dashboard.cloneDashboard({
+            projectId,
+            dashboardId: source.id,
+            ...(owner === "managed" && {
+              definition: { widgets: [] },
+              setAsHome: true,
+            }),
+          });
+          fixtureIds.push(clone.id);
+          expect(clone.filters).toEqual(filters);
+          await expect(
+            caller.dashboard.getDashboard({ projectId, dashboardId: clone.id }),
+          ).resolves.toMatchObject({ filters });
+        } finally {
+          await prisma.dashboard.deleteMany({
+            where: { id: { in: fixtureIds } },
+          });
+        }
+      },
+    );
 
     it("numbers clone names when copies already exist", async () => {
       const caller = makeCaller();

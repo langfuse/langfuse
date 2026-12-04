@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Card } from "@/src/components/ui/card";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import {
@@ -13,6 +12,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
 import {
+  AnnotationScoreSaveError,
   createAnnotationQueueRun,
   type AnnotationQueueRun,
   type QueueRunDependencies,
@@ -65,7 +65,8 @@ type QueuePageProps = {
 export function AnnotationQueueItemPage(props: QueuePageProps) {
   const router = useRouter();
   const { status } = useSession();
-  if (!router.isReady) return <Skeleton className="h-full w-full" />;
+  if (!router.isReady)
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   const singleItem = router.query.singleItem === "true";
   return (
     <AnnotationQueueRunLoader
@@ -153,7 +154,8 @@ function AnnotationQueueRunLoader({
     refetchOnReconnect: false,
     meta: { toastOperation: "annotation_queue.load" },
   });
-  if (bootstrap.isPending) return <Skeleton className="h-full w-full" />;
+  if (bootstrap.isPending)
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   if (bootstrap.isError) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
@@ -204,7 +206,11 @@ function AnnotationQueueRunContent({
     { projectId, itemId: itemId as string },
     { enabled: !!itemId, refetchOnMount: false },
   );
-  const { configs, isLoading: queueConfigsLoading } = useAnnotationQueueData({
+  const {
+    configs,
+    queueData,
+    isLoading: queueConfigsLoading,
+  } = useAnnotationQueueData({
     annotationQueueId,
     projectId,
   });
@@ -233,10 +239,13 @@ function AnnotationQueueRunContent({
   const handleComplete = useCallback(() => {
     // Numeric and text scores save on blur, which Mark Completed and
     // Cmd/Ctrl+Enter already trigger. A comment draft stays on this item's
-    // annotation form until Save Changes, so write it before completion
-    // unmounts the row.
-    commentFlushRef.current?.flushPendingComments();
-    return run.actions.complete(dependencies);
+    // annotation form until Save Changes, so write it and wait for that
+    // score's saves before completion unmounts the row.
+    return run.actions.complete(dependencies, async () => {
+      const failed =
+        (await commentFlushRef.current?.flushPendingComments()) ?? [];
+      if (failed.length > 0) throw new AnnotationScoreSaveError(failed);
+    });
   }, [run, dependencies]);
 
   // Brief highlight on the button when its shortcut fires.
@@ -260,7 +269,7 @@ function AnnotationQueueRunContent({
   const [showShortcuts, setShowShortcuts] = useState(false);
 
   useEffect(() => {
-    if (isSingleItem) return; // single-item view has no queue navigation
+    if (isSingleItem) return; // process-queue shortcuts stay on the run controls
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (!hasAccess) return;
@@ -383,7 +392,7 @@ function AnnotationQueueRunContent({
     queueConfigsLoading ||
     objectData.isLoading
   ) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   if (!relevantItem && !(itemId && seenItemIds.includes(itemId))) {
@@ -434,10 +443,12 @@ function AnnotationQueueRunContent({
       case AnnotationQueueObjectType.SESSION:
         return (
           <SessionAnnotationProcessor
+            key={`${projectId}:${relevantItem.objectId}`}
             item={relevantItem}
             data={objectData.data}
             configs={configs}
             projectId={projectId}
+            sessionViewConfig={queueData.data?.sessionViewConfig}
             commentFlushRef={commentFlushRef}
           />
         );

@@ -6,8 +6,8 @@ import {
   type TopicRule,
 } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
-import { suggestTopicRuleName } from "./topic-maps";
 import { TOPIC_SETUP_BACKFILL_DAYS } from "./topic-setup-flow";
+import { TopicCostEstimate } from "./TopicCostEstimate";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
 import { TopicRuleDialogView } from "./TopicRuleDialogView";
 
@@ -19,7 +19,7 @@ type TopicRuleForm = {
   paused: boolean;
 };
 
-/** Edits a live run: filter, questions, auto-analyze, sample rate and name. */
+/** Edits a map: filter, facets, live updates, sample rate and name. */
 export function TopicRuleDialog({
   projectId,
   facets,
@@ -48,6 +48,8 @@ export function TopicRuleDialog({
     filters: filter,
     onFiltersChange: (next) => form.setValue("filter", next),
   });
+  const topicsOff =
+    api.topics.modelSettings.useQuery({ projectId }).data?.enabled === false;
   const utils = api.useUtils();
   const setEnabled = api.topics.setRuleEnabled.useMutation({
     onSuccess: () => utils.topics.maps.invalidate({ projectId }),
@@ -57,7 +59,6 @@ export function TopicRuleDialog({
     onSuccess: () =>
       Promise.all([
         utils.topics.maps.invalidate({ projectId }),
-        utils.topics.rules.invalidate({ projectId }),
         utils.topics.currentResults.invalidate({ projectId }),
         utils.topics.traces.invalidate({ projectId }),
       ]),
@@ -75,7 +76,7 @@ export function TopicRuleDialog({
     await save.mutateAsync({
       projectId,
       id: rule.id,
-      name: values.name.trim() || suggestTopicRuleName(values.filter),
+      name: values.name.trim(),
       filter: values.filter,
       facetIds: values.facetIds,
       sampling: values.samplingPercent / 100,
@@ -103,10 +104,24 @@ export function TopicRuleDialog({
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
       paused={paused}
       onPausedChange={(next) => form.setValue("paused", next)}
+      topicsOff={topicsOff}
       samplingPercent={samplingPercent}
       onSamplingPercentChange={(next) => form.setValue("samplingPercent", next)}
       dailyTraces={dailyTraces}
-      canSave={traceFilter.ready && facetIds.length > 0}
+      costEstimateField={
+        <TopicCostEstimate
+          projectId={projectId}
+          filter={filter}
+          facetIds={filterError ? [] : facetIds}
+          samplingPercent={samplingPercent}
+          dailyTraces={dailyTraces}
+          backfillTraces={null}
+          source="edit_map"
+        />
+      }
+      canSave={
+        name.trim().length > 0 && traceFilter.ready && facetIds.length > 0
+      }
       saving={save.isPending || setEnabled.isPending}
       saveError={(save.error ?? setEnabled.error)?.message ?? null}
       onSave={() => {

@@ -32,7 +32,7 @@ export async function saveOrgMembership(
     await replaceOrgRole(tx, membership);
     return membership;
   });
-  await invalidateCachedUserApiKeys(prisma, { orgId, userId });
+  await invalidateCachedUserApiKeys(prisma, { orgId, userIds: [userId] });
   return membership;
 }
 
@@ -49,7 +49,7 @@ export async function updateOrgMembership(
     await replaceOrgRole(tx, membership);
     return membership;
   });
-  await invalidateCachedUserApiKeys(prisma, { orgId, userId });
+  await invalidateCachedUserApiKeys(prisma, { orgId, userIds: [userId] });
   return membership;
 }
 
@@ -91,6 +91,10 @@ export async function deleteOrgMembership(
   return await withTransaction(prisma, async (tx) => {
     const membership = await tx.organizationMembership.delete({
       where: { orgId_userId: { orgId, userId } },
+    });
+    // A user budget caps the member's gateway keys here, which leave with the membership.
+    await tx.gatewaySpendLimit.deleteMany({
+      where: { organizationId: orgId, userId, scope: "USER" },
     });
     await revokeRolesForPrincipal(tx, {
       tenantId: OrganizationId(orgId),

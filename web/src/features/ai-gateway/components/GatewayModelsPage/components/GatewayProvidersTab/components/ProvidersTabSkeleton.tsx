@@ -1,4 +1,3 @@
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { GatewayProviderCardGrid } from "./GatewayProviderCardGrid";
 
 export function ProvidersTabSkeleton() {
@@ -7,11 +6,11 @@ export function ProvidersTabSkeleton() {
       className="flex flex-col gap-4"
       data-testid="gateway-providers-loading"
     >
-      <Skeleton className="h-7 w-56" />
+      <div className="bg-skeleton h-7 w-56 rounded-md" />
       <GatewayProviderCardGrid>
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-40 w-full" />
-        <Skeleton className="h-40 w-full" />
+        <div className="bg-skeleton h-40 w-full rounded-md" />
+        <div className="bg-skeleton h-40 w-full rounded-md" />
+        <div className="bg-skeleton h-40 w-full rounded-md" />
       </GatewayProviderCardGrid>
     </div>
   );

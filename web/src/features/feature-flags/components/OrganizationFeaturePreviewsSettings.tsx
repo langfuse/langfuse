@@ -16,11 +16,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/src/components/ui/alert-dialog";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Card } from "@/src/components/ui/card";
 import {
   featurePreviewFlags,
   featurePreviewLabels,
+  isFeaturePreviewAvailable,
   defaultOnFeaturePreviewFlags,
   type FeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
@@ -32,6 +33,11 @@ import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+
+// Organization administrators manage preferences independently of each user's read path.
+const visiblePreviewFlags = featurePreviewFlags.filter((flag) =>
+  isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
+);
 
 type ProposedChange = {
   flag: FeaturePreviewFlag;
@@ -82,6 +88,12 @@ export function OrganizationFeaturePreviewsSettings({
         utils.members.allFromOrg.invalidate(),
         session.update(),
       ]);
+      if (variables.flag === "dashboardWidgets") {
+        await Promise.all([
+          utils.dashboard.invalidate(),
+          utils.dashboardWidgets.invalidate(),
+        ]);
+      }
       showSuccessToast({
         operation: "organization_feature_preview.update",
         title: "Feature preview default updated",
@@ -102,10 +114,9 @@ export function OrganizationFeaturePreviewsSettings({
 
   if (defaultsQuery.isError) {
     return (
-      <Alert variant="destructive">
-        <Alert.Title>Feature previews unavailable</Alert.Title>
-        <Alert.Description>{defaultsQuery.error.message}</Alert.Description>
-      </Alert>
+      <Banner variant="error" title="Feature previews unavailable">
+        {defaultsQuery.error.message}
+      </Banner>
     );
   }
 
@@ -125,20 +136,15 @@ export function OrganizationFeaturePreviewsSettings({
       </div>
 
       {experimentalFeaturesEnabled ? (
-        <Alert>
-          <Alert.Title>
-            Experimental features enabled deployment-wide
-          </Alert.Title>
-          <Alert.Description>
-            Every preview on this page is enabled by the env variable
-            LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=true. Per-user opt-outs do not
-            disable these previews.
-          </Alert.Description>
-        </Alert>
+        <Banner title="Experimental features enabled deployment-wide">
+          Every preview on this page is enabled by the env variable
+          LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES=true. Per-user opt-outs do not
+          disable these previews.
+        </Banner>
       ) : null}
 
       <div className="flex flex-col gap-3">
-        {featurePreviewFlags.map((flag) => {
+        {visiblePreviewFlags.map((flag) => {
           const selected = selectedDefaults.has(flag);
           const enabledForAdmin =
             session.data?.user?.featureFlags[flag] === true;
@@ -210,14 +216,11 @@ export function OrganizationFeaturePreviewsSettings({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {proposedChange?.enabled ? (
-            <Alert>
-              <Alert.Title>Already enabled for you</Alert.Title>
-              <Alert.Description>
-                This preview is already enabled in your personal Feature Preview
-                settings. Make sure you have tested it before enabling it for
-                the organization.
-              </Alert.Description>
-            </Alert>
+            <Banner title="Already enabled for you">
+              This preview is already enabled in your personal Feature Preview
+              settings. Make sure you have tested it before enabling it for the
+              organization.
+            </Banner>
           ) : null}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={updateDefault.isPending}>

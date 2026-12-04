@@ -12,7 +12,7 @@ import {
   TEXT_BASE64,
   TEXT_DATA_URI,
   providerMediaCases,
-} from "./MediaPayloadProcessor.fixtures";
+} from "./__tests__/MediaPayloadProcessor.fixtures";
 
 const MEDIA_REFERENCE = `@@@langfuseMedia:type=image/png|id=${MEDIA_ID}|source=base64_data_uri@@@`;
 
@@ -108,6 +108,132 @@ describe("transformMediaPayload", () => {
       Buffer.byteLength(`${dataUri} between ${dataUri}`, "utf8"),
     );
   });
+
+  it.each(["\n", "\r\n", " \n"])(
+    "keeps base64 wrapped onto the next line inline (line break %j)",
+    async (lineBreak) => {
+      const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+      // One transparent pixel, wrapped inside its image data.
+      const firstLine =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhf";
+      const rest = "DwAChwGA60e6kgAAAABJRU5ErkJggg==";
+      const params = {
+        processCandidate,
+        onInvalidCandidate: vi.fn(),
+        onIgnoredCandidate: vi.fn(),
+        onDetectionPath: vi.fn(),
+      };
+      // The second break leaves a last line that is not a whole base64 group.
+      const png = firstLine + rest;
+      for (const split of [firstLine.length, png.length - 6]) {
+        const wrapped = `see data:image/png;base64,${png.slice(0, split)}${lineBreak}${png.slice(split)} end`;
+
+        expect((await transformMediaPayload(wrapped, params)).value).toBe(
+          wrapped,
+        );
+      }
+      expect(processCandidate).not.toHaveBeenCalled();
+
+      // A caption on the next line does not continue the media, and neither
+      // does anything after base64 that ended in padding.
+      for (const caption of [
+        "the end",
+        "width=100",
+        "/home/user/projects/app/out.png",
+      ]) {
+        const captioned = `see data:image/png;base64,${firstLine}${rest}${lineBreak}${caption}`;
+        expect((await transformMediaPayload(captioned, params)).value).toBe(
+          `see ${MEDIA_REFERENCE}${lineBreak}${caption}`,
+        );
+      }
+    },
+  );
+
+  it("keeps base64 inline when a short unpadded line follows it", async () => {
+    const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+    const params = {
+      processCandidate,
+      onInvalidCandidate: vi.fn(),
+      onIgnoredCandidate: vi.fn(),
+      onDetectionPath: vi.fn(),
+    };
+    // One pixel. Each prefix of it is a cut-off file.
+    const gif = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs";
+
+    for (let split = 1; split < gif.length; split += 1) {
+      const wrapped = `data:image/gif;base64,${gif.slice(0, split)}\n${gif.slice(split)}`;
+      for (const payload of [wrapped, JSON.stringify({ image: wrapped })]) {
+        expect((await transformMediaPayload(payload, params)).value).toBe(
+          payload,
+        );
+      }
+    }
+    expect(processCandidate).not.toHaveBeenCalled();
+
+    // The same image ends where its line does when no base64 follows.
+    for (const after of ["", "\n", "\n(one pixel)"]) {
+      expect(
+        (
+          await transformMediaPayload(
+            `data:image/gif;base64,${gif}${after}`,
+            params,
+          )
+        ).value,
+      ).toBe(`${MEDIA_REFERENCE}${after}`);
+    }
+  });
+
+  it("keeps an image data URI under 16 bytes inline", async () => {
+    const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+    const onIgnoredCandidate = vi.fn();
+    const params = {
+      processCandidate,
+      onInvalidCandidate: vi.fn(),
+      onIgnoredCandidate,
+      onDetectionPath: vi.fn(),
+    };
+    const placeholder = `see data:image/png;base64,${Buffer.alloc(15).toString("base64")} end`;
+
+    expect((await transformMediaPayload(placeholder, params)).value).toBe(
+      placeholder,
+    );
+    expect(processCandidate).not.toHaveBeenCalled();
+    expect(onIgnoredCandidate).toHaveBeenCalledWith(
+      "data_uri",
+      "placeholder_image",
+    );
+
+    // The size floor applies to images only.
+    expect(
+      (await transformMediaPayload("data:text/plain;base64,aGk", params)).value,
+    ).toBe(MEDIA_REFERENCE);
+    expect(processCandidate).toHaveBeenCalledOnce();
+  });
+
+  it.each([true, false])(
+    "processes inline media between references (upload succeeds: %s)",
+    async (uploadSucceeds) => {
+      const value = `${MEDIA_REFERENCE} caption ${DATA_URI} ${MEDIA_REFERENCE}`;
+      const processCandidate = vi
+        .fn()
+        .mockResolvedValue(uploadSucceeds ? MEDIA_REFERENCE : undefined);
+
+      const transformed = await transformMediaPayload(value, {
+        processCandidate,
+        onInvalidCandidate: vi.fn(),
+        onIgnoredCandidate: vi.fn(),
+        onDetectionPath: vi.fn(),
+      });
+
+      expect(processCandidate).toHaveBeenCalledOnce();
+      expect(processCandidate).toHaveBeenCalledWith(
+        expect.objectContaining({ encodedData: PNG_BASE64 }),
+      );
+      expect(transformed.value).toBe(
+        uploadSucceeds ? value.replace(DATA_URI, MEDIA_REFERENCE) : value,
+      );
+    },
+  );
 
   it.each(DATA_URI_PUNCTUATIONS)(
     "processes an embedded Data URI followed by %s",

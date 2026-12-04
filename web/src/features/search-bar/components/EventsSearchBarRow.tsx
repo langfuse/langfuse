@@ -29,12 +29,15 @@ import {
   type FieldRegistry,
 } from "@/src/features/search-bar/lib/fields";
 import { ComposerWithPreview } from "@/src/features/search-bar/components/ComposerWithPreview";
-import { type QueryInput } from "@/src/components/design-system/QueryInput/QueryInput";
+import { type QueryInput } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { SearchBarAiPrompt } from "@/src/features/search-bar/components/SearchBarAiPrompt";
+import { HiddenFiltersHint } from "@/src/features/search-bar/components/HiddenFiltersHint";
 import { SearchBarStoreProvider } from "@/src/features/search-bar/store/SearchBarStoreProvider";
 import type { SearchBarStore } from "@/src/features/search-bar/store/searchBarStore";
 import type { SearchCommit } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import type { QueryPresetSection } from "@/src/features/search-bar/lib/completions";
+import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
+import type { FilterNode } from "@/src/features/search-bar/lib/ast";
 
 type EventsSearchBarRowProps = Omit<
   React.ComponentProps<typeof EventsSearchBarRowContent>,
@@ -68,7 +71,9 @@ function EventsSearchBarRowContent({
   isV4 = true,
   store,
   commit,
+  hiddenFilters,
   observed,
+  managedEnvironmentPolicy,
   erroredColumns,
   fieldReason,
   freeTextReason,
@@ -85,14 +90,17 @@ function EventsSearchBarRowContent({
 }: {
   aiFeaturesEnabled: boolean;
   inputId?: string;
-  spacing?: "table" | "flush";
+  spacing?: "table" | "page" | "flush";
   projectId?: string;
   /** Table this bar filters — threaded to AI-prompt analytics (LFE-10781). */
   tableName: string;
   isV4?: boolean;
   store: SearchBarStore;
   commit: SearchCommit;
+  /** Applied filters the bar cannot show (`useEventsSearchBar().hiddenFilters`). */
+  hiddenFilters: FilterState;
   observed: ObservedOptions | undefined;
+  managedEnvironmentPolicy?: ManagedEnvironmentPolicyConfig;
   /** Columns whose lazy fetch terminally errored — value-stage loading settles to
    *  empty (per column) instead of pinning, matching the sidebar's settled-error
    *  state, without blocking other columns. */
@@ -100,7 +108,10 @@ function EventsSearchBarRowContent({
   /** Given a filter token's field, the reason it is not applied on the current
    *  surface (e.g. the chart view can't filter on it) — dims the pill + hover.
    *  Undefined leaves all filters active. */
-  fieldReason?: (field: string) => string | null;
+  fieldReason?: (
+    field: string,
+    filter?: Pick<FilterNode, "op" | "quoted" | "values">,
+  ) => string | null;
   /** Reason free-text tokens are not applied on the current surface, or null. */
   freeTextReason?: string | null;
   /**
@@ -166,11 +177,13 @@ function EventsSearchBarRowContent({
       className={cn(
         "min-w-0",
         spacing === "table" && "px-2 pt-2 pb-1",
+        spacing === "page" && "px-3 pt-2 pb-1",
         className,
       )}
     >
       {aiOpen && aiAvailable && aiRegistryId && projectId ? (
         <SearchBarAiPrompt
+          key={`${projectId}:${tableName}:${registry.id}`}
           projectId={projectId}
           tableName={tableName}
           isV4={isV4}
@@ -178,26 +191,43 @@ function EventsSearchBarRowContent({
           dataContext={aiDataContext}
           scoreNames={aiScoreNames}
           registryId={aiRegistryId}
+          registry={registry}
           size={size}
           onApply={onApplyFilters}
           onExit={() => setAiOpen(false)}
         />
       ) : (
         <SearchBarStoreProvider store={store} commit={commit}>
-          <ComposerWithPreview
-            inputId={inputId}
-            projectId={projectId}
-            observed={observed}
-            erroredColumns={erroredColumns}
-            fieldReason={fieldReason}
-            freeTextReason={freeTextReason}
-            onActivateAi={aiAvailable ? activateAi : undefined}
-            onRequestColumns={onRequestColumns}
-            presetSections={presetSections}
-            onQueryPresetPick={onQueryPresetPick}
-            registry={registry}
-            size={size}
-          />
+          <div className="flex min-w-0 items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <ComposerWithPreview
+                inputId={inputId}
+                projectId={projectId}
+                observed={observed}
+                managedEnvironmentPolicy={managedEnvironmentPolicy}
+                erroredColumns={erroredColumns}
+                fieldReason={fieldReason}
+                freeTextReason={freeTextReason}
+                onActivateAi={aiAvailable ? activateAi : undefined}
+                onRequestColumns={onRequestColumns}
+                presetSections={presetSections}
+                onQueryPresetPick={onQueryPresetPick}
+                registry={registry}
+                size={size}
+              />
+            </div>
+            {hiddenFilters.length > 0 && (
+              // Centred on the bar's first line, whose height follows `size`.
+              <div
+                className={cn(
+                  "flex shrink-0 items-center",
+                  size === "large" ? "h-9" : "h-8",
+                )}
+              >
+                <HiddenFiltersHint filters={hiddenFilters} />
+              </div>
+            )}
+          </div>
         </SearchBarStoreProvider>
       )}
     </div>

@@ -12,6 +12,8 @@ import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {
   isInternalFeaturePreviewFlag,
+  isFeaturePreviewFlag,
+  isFeaturePreviewAvailable,
   personalFeaturePreviewFlags,
   INTERNAL_FEATURE_FLAG,
 } from "@/src/features/feature-flags/available-flags";
@@ -170,7 +172,10 @@ export const userAccountRouter = createTRPCRouter({
 
       const canEnableFeaturePreviews =
         Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
-        ctx.session.user.v4BetaEnabled === true;
+        (isFeaturePreviewFlag(input.flag) &&
+          isFeaturePreviewAvailable(input.flag, {
+            v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
+          }));
 
       if (
         input.enabled &&
@@ -232,6 +237,9 @@ export const userAccountRouter = createTRPCRouter({
         const revokedKeys = await deleteUserBoundApiKeys(tx, { userId });
 
         // Delete the user (cascade will handle related records)
+        await tx.sessionView.deleteMany({
+          where: { createdBy: userId, ownership: "PRIVATE" },
+        });
         await tx.user.delete({
           where: { id: userId },
         });

@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Slider } from "@/src/components/ui/Slider";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SectionHeader/SectionHeader";
@@ -35,7 +35,7 @@ type TopicFacetOption = {
   description: string;
 };
 
-/** The questions a scan answers, one row each with its description. */
+/** The facets a map answers, one row each with its description. */
 function TopicFacetChecklist({
   facets,
   selectedIds,
@@ -49,7 +49,12 @@ function TopicFacetChecklist({
 }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-bold">What to look for</h3>
+      <h3 className="text-sm font-bold">
+        Facets{" "}
+        <span className="text-muted-foreground font-normal">
+          · What to look for
+        </span>
+      </h3>
       <div className="divide-y rounded-md border">
         {facets.map((facet) => (
           <div
@@ -155,41 +160,56 @@ function TopicSamplingField({
   );
 }
 
-/** The Auto-analyze switch that makes a scan live; `children` (the sample rate) show while on. */
-function TopicAutoAnalyzeField({
+function liveUpdatesDescription(on: boolean, topicsOff: boolean) {
+  if (topicsOff)
+    return on
+      ? "Topics is off for this project. This map resumes when you turn Topics back on in Settings."
+      : "Topics is off for this project. Turn Topics on in Settings to change live updates.";
+  return on
+    ? "Analyzes new matching traces as they arrive and refits nightly."
+    : "Paused. The map keeps its current topics; new traces aren’t analyzed.";
+}
+
+/** Whether a map takes new traces: on is LIVE, off pauses it; `children` (the sample rate) show while on. */
+function TopicLiveUpdatesField({
   on,
   onChange,
-  disabledReason,
+  topicsOff = false,
   children,
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
-  /** Why the scan can't be live, e.g. the project's live scan limit. */
-  disabledReason?: string;
+  /** Project-wide Topics processing is off: every map shows paused and locked. */
+  topicsOff?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
+  const live = on && !topicsOff;
+  const description = liveUpdatesDescription(on, topicsOff);
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <span className="flex items-center gap-2">
             <label htmlFor={id} className="text-sm leading-none font-bold">
-              Auto-analyze
+              Live updates
             </label>
-            {on ? <Badge text="LIVE" size="sm" color="success" /> : null}
+            {live ? (
+              <Badge text="LIVE" size="sm" color="success" />
+            ) : (
+              <Badge text="PAUSED" size="sm" color="filled" />
+            )}
           </span>
-          <p className="text-muted-foreground text-sm">
-            {disabledReason ?? "Analyze new matching traces as they arrive."}
-          </p>
+          <p className="text-muted-foreground text-sm">{description}</p>
         </div>
         <Switch
           id={id}
-          checked={on}
-          disabled={Boolean(disabledReason)}
+          checked={live}
+          disabled={topicsOff}
           onCheckedChange={onChange}
         />
       </div>
+      {/* The sample rate stays editable while Topics is off, so a map can resume at a new rate. */}
       {on ? children : null}
     </section>
   );
@@ -200,5 +220,5 @@ export const TopicSliceFields = Object.assign(TopicDialogSection, {
   Section: TopicDialogSection,
   Facets: TopicFacetChecklist,
   Sampling: TopicSamplingField,
-  AutoAnalyze: TopicAutoAnalyzeField,
+  LiveUpdates: TopicLiveUpdatesField,
 });

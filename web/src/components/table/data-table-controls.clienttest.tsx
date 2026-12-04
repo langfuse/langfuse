@@ -3,6 +3,7 @@ import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { eventsTableCols, type FilterState } from "@langfuse/shared";
 import { useStore } from "zustand";
 import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   CategoricalFacet,
   DataTableControls,
@@ -815,10 +816,9 @@ describe("DataTableControls facet ordering", () => {
       <TooltipProvider>
         <DataTableControls queryFilter={{ ...queryFilter([]), clearAll }} />
       </TooltipProvider>,
+      { wrapper: LayerProvider },
     );
-    fireEvent.keyDown(screen.getByRole("button", { name: "Filter options" }), {
-      key: "Enter",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
     const clear = screen.getByRole("menuitem", { name: "Clear all filters" });
     expect(clear).not.toHaveAttribute("aria-disabled", "true");
     fireEvent.click(clear);
@@ -835,17 +835,14 @@ describe("DataTableControls facet ordering", () => {
           ])}
         />
       </TooltipProvider>,
+      { wrapper: LayerProvider },
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
 
     // An in-list interaction that changes no promotion leaves its attribution
     // outstanding — Clear all must not inherit it and keep Beta pinned.
     fireEvent.pointerDown(screen.getByText("Beta"));
-    // Radix opens the menu on pointer-down, which jsdom doesn't synthesize
-    // reliably; the keyboard path opens it without PointerEvent support.
-    fireEvent.keyDown(screen.getByRole("button", { name: "Filter options" }), {
-      key: "Enter",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
     fireEvent.click(
       screen.getByRole("menuitem", { name: "Clear all filters" }),
     );

@@ -1,4 +1,3 @@
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { GatewayOverviewSetupLayout } from "@/src/features/ai-gateway/components/GatewayOverviewPage/components/GatewayOverviewSetupLayout/GatewayOverviewSetupLayout";
 import { getGatewaySetupHeroProviders } from "@/src/features/ai-gateway/components/GatewayOverviewPage/fns/getGatewaySetupHeroProviders";
 import { ConnectedGatewaySetupGuide } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ConnectedGatewaySetupGuide";
@@ -23,7 +22,7 @@ export function GatewayOverviewSetup(props: GatewayOverviewSetupProps) {
   if (gatewayConfig.status === "pending") {
     return (
       <div className="p-3">
-        <Skeleton className="h-64 w-full" />
+        <div className="bg-skeleton h-64 w-full rounded-md" />
       </div>
     );
   }

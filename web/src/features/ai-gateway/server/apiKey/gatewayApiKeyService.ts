@@ -5,12 +5,13 @@ import {
   LangfuseNotFoundError,
   type OrderByState,
 } from "@langfuse/shared";
-import { Prisma, type PrismaClient, type Role } from "@langfuse/shared/src/db";
+import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import {
   createApiKey,
   deleteApiKeyFromDb,
   orgBoundApiKeyScopes,
 } from "@langfuse/shared/src/server/auth/apiKeys";
+import { getGatewayApiKeysLastUsedAtFromEvents } from "@langfuse/shared/src/server";
 import {
   OrganizationId,
   type OrganizationScope,
@@ -19,7 +20,6 @@ import {
 } from "@langfuse/shared/rbac";
 import type { Cluster, Redis } from "ioredis";
 
-import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -27,9 +27,9 @@ import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gatewa
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { GATEWAY_API_KEY_LAST_USED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayApiKeyLastUsed";
 import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
+import { GATEWAY_ROLE } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { GatewayConfigRepository } from "@/src/features/ai-gateway/server/config/gatewayConfigRepository";
 import { GatewayApiKeyRepository } from "./gatewayApiKeyRepository";
-import { getGatewayApiKeysLastUsedAt } from "./gatewayApiKeyLastUsedRepository";
 
 type GatewayApiKeyIssuedAs = "user" | "serviceAccount";
 
@@ -50,6 +50,8 @@ export class GatewayApiKeyService {
     organizationId: string;
     ownerUserId?: string;
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     orderBy?: OrderByState;
     page: number;
     limit: number;
@@ -87,7 +89,7 @@ export class GatewayApiKeyService {
     );
     return {
       isTracked: true,
-      apiKeys: await getGatewayApiKeysLastUsedAt({
+      apiKeys: await getGatewayApiKeysLastUsedAtFromEvents({
         projectId: project.id,
         apiKeyIds,
         since,
@@ -106,16 +108,16 @@ export class GatewayApiKeyService {
     issuedAs: GatewayApiKeyIssuedAs;
     session: OrgAuthedContext["session"];
   }) {
+    assertCreatorCanInvokeGateway(params);
     const key = await this.prisma.$transaction(
       async (tx) => {
-        await assertCreatorCanInvokeGateway(tx, params);
         const key = await createApiKey(tx, {
           tenant: OrganizationId(params.organizationId),
           scope:
             params.issuedAs === "serviceAccount"
               ? OrganizationId(params.organizationId)
               : UserId(params.session.user.id),
-          role: SystemRoleId("AI_GATEWAY"),
+          role: SystemRoleId(GATEWAY_ROLE),
           createdBy: UserId(params.session.user.id),
           name: params.name,
           expiresAt: params.expiresAt,
@@ -247,41 +249,27 @@ export class GatewayApiKeyService {
   }
 }
 
-/**
- * Service-account keys survive membership changes, so only gateway managers may
- * issue them. Legacy public API auth ignores key roles and accepts a gateway key
- * as an organization admin key, so outside enforce they also need the right to
- * create organization API keys.
- */
+/** gatewayApiKeyCreatorScopes lists the scopes a creator needs: service-account keys survive membership changes, so only gateway managers may issue them. */
 export function gatewayApiKeyCreatorScopes(
   issuedAs: GatewayApiKeyIssuedAs,
 ): OrganizationScope[] {
   if (issuedAs === "user") return ["gateway:invoke"];
-  return env.API_AUTH_MIGRATION === "enforce"
-    ? ["gateway:manage"]
-    : ["gateway:manage", "organization:CRUD_apiKeys"];
+  return ["gateway:manage"];
 }
 
-/** assertCreatorCanInvokeGateway share-locks the creator's membership so removal and demotion order after the key insert. */
-async function assertCreatorCanInvokeGateway(
-  tx: Prisma.TransactionClient,
-  params: {
-    organizationId: string;
-    issuedAs: GatewayApiKeyIssuedAs;
-    session: OrgAuthedContext["session"];
-  },
-) {
-  const [membership] = await tx.$queryRaw<{ role: Role }[]>`
-    SELECT role FROM organization_memberships
-    WHERE org_id = ${params.organizationId}
-      AND user_id = ${params.session.user.id}
-    FOR SHARE
-  `;
-  const allowed =
-    membership !== undefined &&
-    gatewayApiKeyCreatorScopes(params.issuedAs).every((scope) =>
-      hasOrganizationAccess({ role: membership.role, scope }),
-    );
+/** assertCreatorCanInvokeGateway checks that the session grants every scope the key's issuer needs. */
+function assertCreatorCanInvokeGateway(params: {
+  organizationId: string;
+  issuedAs: GatewayApiKeyIssuedAs;
+  session: OrgAuthedContext["session"];
+}) {
+  const allowed = gatewayApiKeyCreatorScopes(params.issuedAs).every((scope) =>
+    hasOrganizationAccess({
+      session: params.session,
+      organizationId: params.organizationId,
+      scope,
+    }),
+  );
   if (!allowed) {
     throw new ForbiddenError(
       params.issuedAs === "serviceAccount"

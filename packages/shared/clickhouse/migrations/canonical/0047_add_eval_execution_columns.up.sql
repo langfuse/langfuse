@@ -1,37 +1,37 @@
 -- Existing parts resolve these columns through DEFAULT expressions. Skip indexes are added without materializing historical parts to keep this migration metadata-only.
 ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluator_id String DEFAULT arrayElement(metadata_values, indexOf(metadata_names, 'evaluator_id')) AFTER metadata_values
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluation_rule_id String DEFAULT if(notEmpty(arrayElement(metadata_values, indexOf(metadata_names, 'evaluation_rule_id'))), arrayElement(metadata_values, indexOf(metadata_names, 'evaluation_rule_id')), arrayElement(metadata_values, indexOf(metadata_names, 'job_configuration_id'))) AFTER evaluator_id
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluator_execution_is_test Bool DEFAULT has(metadata_names, 'evaluator_test') AND arrayElement(metadata_values, indexOf(metadata_names, 'evaluator_test')) = 'true' AFTER evaluation_rule_id
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluator_id String DEFAULT arrayElement(metadata_values, indexOf(metadata_names, 'evaluator_id')) AFTER metadata_values
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluation_rule_id String DEFAULT if(notEmpty(arrayElement(metadata_values, indexOf(metadata_names, 'evaluation_rule_id'))), arrayElement(metadata_values, indexOf(metadata_names, 'evaluation_rule_id')), arrayElement(metadata_values, indexOf(metadata_names, 'job_configuration_id'))) AFTER evaluator_id
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluator_execution_is_test Bool DEFAULT has(metadata_names, 'evaluator_test') AND arrayElement(metadata_values, indexOf(metadata_names, 'evaluator_test')) = 'true' AFTER evaluation_rule_id
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD INDEX IF NOT EXISTS idx_evaluator_id evaluator_id TYPE bloom_filter(0.01) GRANULARITY 1
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD INDEX IF NOT EXISTS idx_evaluation_rule_id evaluation_rule_id TYPE bloom_filter(0.01) GRANULARITY 1
   SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
 ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluator_id String DEFAULT metadata['evaluator_id'] AFTER metadata
- {CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
+  SETTINGS alter_sync = 2;
 ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS evaluation_rule_id String DEFAULT if(notEmpty(metadata['evaluation_rule_id']), metadata['evaluation_rule_id'], metadata['job_configuration_id']) AFTER evaluator_id
- {CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
+  SETTINGS alter_sync = 2;
 ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD INDEX IF NOT EXISTS idx_evaluator_id evaluator_id TYPE bloom_filter(0.001) GRANULARITY 1
- {CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
+  SETTINGS alter_sync = 2;
 ALTER TABLE scores {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD INDEX IF NOT EXISTS idx_evaluation_rule_id evaluation_rule_id TYPE bloom_filter(0.001) GRANULARITY 1
  {CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};

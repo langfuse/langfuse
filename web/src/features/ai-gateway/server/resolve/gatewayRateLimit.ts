@@ -36,7 +36,6 @@ export async function enforceGatewayRateLimits({
   const scope = {
     orgId: context.organizationId,
     projectId: context.ingestionProjectId,
-    accessLevel: "organization" as const,
     plan: context.plan,
     rateLimitOverrides: context.rateLimitOverrides,
     apiKeyId: context.apiKeyId,

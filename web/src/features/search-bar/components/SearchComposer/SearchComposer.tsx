@@ -4,15 +4,17 @@ import {
   QueryInput,
   useQueryInputController,
   type QueryCompletionPlan,
-} from "@/src/components/design-system/QueryInput/QueryInput";
+} from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import {
   useSearchBarStore,
   useSearchBarStoreApi,
   useSearchBarCommit,
 } from "../../store/SearchBarStoreProvider";
 import { draftsSemanticallyEqual } from "../../store/searchBarStore";
+import { validateQuery } from "../../lib/validate";
 import { deriveQueryTokens } from "../../lib/fns/deriveQueryTokens";
 import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "../../lib/fields";
+import type { FilterNode, Span } from "../../lib/ast";
 import { getRecentSearches } from "../../lib/recent-searches";
 import {
   scoreTypeContextFromObserved,
@@ -30,6 +32,20 @@ import {
   SCORE_LEVEL_LABELS,
 } from "@/src/components/ScoreTag";
 import { composerPlaceholder } from "../presentation";
+import { FilterValuesPopover } from "./FilterValuesPopover";
+import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
+import { PopoverController } from "@/src/components/ui/popover";
+import {
+  applyTokenFacetAction,
+  createTokenFacetState,
+  type TokenFacetState,
+} from "../../lib/fns/tokenFacet";
+
+type ValuePickerState = {
+  state: TokenFacetState;
+  tokenFrom: number | null;
+  virtualRef: React.RefObject<{ getBoundingClientRect: () => DOMRect }>;
+};
 
 const completionIcons = {
   recent: "history",
@@ -44,6 +60,7 @@ export function SearchComposer({
   inputId,
   projectId,
   observed,
+  managedEnvironmentPolicy,
   erroredColumns,
   onActivateAi,
   onRequestColumns,
@@ -58,12 +75,16 @@ export function SearchComposer({
   projectId?: string;
   size?: React.ComponentProps<typeof QueryInput>["size"];
   observed: ObservedOptions | undefined;
+  managedEnvironmentPolicy?: ManagedEnvironmentPolicyConfig;
   erroredColumns?: ReadonlySet<string>;
   onActivateAi?: () => void;
   onRequestColumns?: (columns: readonly string[]) => void;
   presetSections?: QueryPresetSection[];
   onQueryPresetPick?: (presetId: string) => void;
-  fieldReason?: (field: string) => string | null;
+  fieldReason?: (
+    field: string,
+    filter?: Pick<FilterNode, "op" | "quoted" | "values">,
+  ) => string | null;
   freeTextReason?: string | null;
   registry?: FieldRegistry;
 }) {
@@ -92,6 +113,16 @@ export function SearchComposer({
   });
 
   const controller = useQueryInputController();
+  const valuePickerId = React.useId();
+  const [valuePicker, setValuePicker] = React.useState<ValuePickerState | null>(
+    null,
+  );
+  const valuePickerFocusRef = React.useRef<{
+    trigger: HTMLButtonElement;
+    editor: HTMLElement | null;
+    from: number | null;
+  } | null>(null);
+  const restoreValuePickerFocusRef = React.useRef(false);
   const { autocompleteOpen, selectionSnapshot } = controller;
   const { start, end } = selectionSnapshot;
   const plan = React.useMemo(() => {
@@ -139,40 +170,222 @@ export function SearchComposer({
     onQueryPresetPick,
   });
 
+  function focusValuePicker(event: Event) {
+    const target = document
+      .getElementById(valuePickerId)
+      ?.querySelector<HTMLElement>('input, [role="checkbox"]');
+    if (target !== null && target !== undefined) {
+      event.preventDefault();
+      target.focus();
+    }
+  }
+
+  function restoreValuePickerFocus(event: Event) {
+    event.preventDefault();
+    if (restoreValuePickerFocusRef.current) {
+      const focus = valuePickerFocusRef.current;
+      const currentToken = tokens.find(
+        (token) => token.from === focus?.from && token.collection !== undefined,
+      );
+      let currentTrigger = focus?.trigger.isConnected ? focus.trigger : null;
+      if (currentTrigger === null && currentToken !== undefined)
+        currentTrigger =
+          focus?.editor?.querySelector<HTMLButtonElement>(
+            `[data-segment-id="${CSS.escape(currentToken.id)}"] [data-query-collection]`,
+          ) ?? null;
+      (currentTrigger ?? focus?.editor)?.focus();
+      controller.setAutocompleteOpen(false);
+    }
+    restoreValuePickerFocusRef.current = false;
+  }
+
+  function applyValuePickerEdit(
+    previousQuery: string,
+    nextState: TokenFacetState,
+  ) {
+    if (
+      !draftsSemanticallyEqual(
+        store.getState().draft,
+        previousQuery,
+        scoreTypes,
+        registry,
+      )
+    )
+      return false;
+    store.getState().actions.setDraft(nextState.query);
+    if (commit("facet") === null) return false;
+    if (valuePickerFocusRef.current !== null)
+      valuePickerFocusRef.current.from =
+        nextState.expression === null ? null : nextState.span.from;
+    setValuePicker((current) =>
+      current === null
+        ? null
+        : {
+            ...current,
+            state: nextState,
+            tokenFrom:
+              nextState.expression === null ? null : nextState.span.from,
+          },
+    );
+    return true;
+  }
+
+  function openValuePicker(
+    token: Span,
+    anchor: HTMLButtonElement,
+    openPopover: () => void,
+    valueToToggle?: string,
+  ) {
+    const initialState = createTokenFacetState(
+      store.getState().draft,
+      token,
+      registry,
+    );
+    if (initialState === null) return;
+    const rect = anchor.getBoundingClientRect();
+    const reference = anchor.closest<HTMLElement>('[role="search"]') ?? anchor;
+    valuePickerFocusRef.current = {
+      trigger: anchor,
+      editor: reference.querySelector<HTMLElement>('[contenteditable="true"]'),
+      from: token.from,
+    };
+    restoreValuePickerFocusRef.current = false;
+    const nextState =
+      valueToToggle === undefined
+        ? initialState
+        : applyTokenFacetAction(
+            initialState,
+            [],
+            { kind: "toggle", value: valueToToggle },
+            registry,
+            managedEnvironmentPolicy,
+          );
+    const state =
+      nextState === initialState ||
+      (validateQuery(nextState.query, scoreTypes, registry).valid &&
+        applyValuePickerEdit(initialState.query, nextState))
+        ? nextState
+        : initialState;
+    const base = reference.getBoundingClientRect();
+    const leftOffset = rect.left - base.left;
+    const topOffset = rect.top - base.top;
+    setValuePicker({
+      state,
+      tokenFrom: state.expression === null ? null : state.span.from,
+      virtualRef: {
+        current: {
+          getBoundingClientRect: () => {
+            if (anchor.isConnected) return anchor.getBoundingClientRect();
+            const current = reference.getBoundingClientRect();
+            return new DOMRect(
+              current.left + leftOffset,
+              current.top + topOffset,
+              rect.width,
+              rect.height,
+            );
+          },
+        },
+      },
+    });
+    const field = registry.resolveField(initialState.template.key);
+    if (
+      field?.type === "field" &&
+      (field.field.syncMode === "exactOption" ||
+        field.field.syncMode === "arrayOption")
+    ) {
+      onRequestColumns?.([field.field.id]);
+    }
+    controller.setAutocompleteOpen(false);
+    openPopover();
+  }
+
   return (
-    <QueryInput
-      inputId={inputId}
-      label="Search"
-      size={size}
-      value={draft}
-      diagnostics={showDiagnostics ? diagnostics : []}
-      tokens={tokens}
-      placeholder={composerPlaceholder(registry)}
-      action={
-        onActivateAi
-          ? {
-              label: "Ask AI",
-              title: "Ask AI to build or refine filters",
-              onClick: onActivateAi,
+    <PopoverController
+      contentId={valuePickerId}
+      ariaLabel="Edit filter values"
+      align="start"
+      contentClassName="w-80 max-w-[calc(100vw-24px)] p-0 py-2"
+      disabled={false}
+      modal={false}
+      onOpenAutoFocus={focusValuePicker}
+      onEscapeKeyDown={() => {
+        restoreValuePickerFocusRef.current = true;
+      }}
+      onCloseAutoFocus={restoreValuePickerFocus}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) setValuePicker(null);
+      }}
+      renderContent={({ closePopover }) =>
+        valuePicker !== null ? (
+          <FilterValuesPopover
+            state={valuePicker.state}
+            registry={registry}
+            scoreTypes={scoreTypes}
+            observed={observed}
+            managedEnvironmentPolicy={managedEnvironmentPolicy}
+            canRequestValues={onRequestColumns !== undefined}
+            erroredColumns={erroredColumns}
+            onClose={() => {
+              restoreValuePickerFocusRef.current = true;
+              closePopover();
+            }}
+            onApply={applyValuePickerEdit}
+          />
+        ) : null
+      }
+    >
+      {({ openPopover, Anchor, isOpen }) => (
+        <>
+          {valuePicker !== null ? (
+            <Anchor virtualRef={valuePicker.virtualRef} />
+          ) : null}
+          <QueryInput
+            inputId={inputId}
+            label="Search"
+            size={size}
+            value={draft}
+            diagnostics={showDiagnostics ? diagnostics : []}
+            tokens={tokens}
+            placeholder={composerPlaceholder(registry)}
+            action={
+              onActivateAi
+                ? {
+                    label: "Ask AI",
+                    title: "Ask AI to build or refine filters",
+                    onClick: onActivateAi,
+                  }
+                : undefined
             }
-          : undefined
-      }
-      onValueChange={(value) => store.getState().actions.setDraft(value)}
-      onCommit={(value, reason) => {
-        const state = store.getState();
-        if (value !== state.draft) state.actions.setDraft(value);
-        return commit(reason);
-      }}
-      onRemoveToken={(token) => {
-        store.getState().actions.removeChipSpan(token.from, token.to);
-        if (store.getState().draftValid) commit("pick");
-      }}
-      areEquivalent={(left, right) =>
-        draftsSemanticallyEqual(left, right, scoreTypes, registry)
-      }
-      controller={controller}
-      completions={completions}
-    />
+            onValueChange={(value) => store.getState().actions.setDraft(value)}
+            onCommit={(value, reason) => {
+              const state = store.getState();
+              if (value !== state.draft) state.actions.setDraft(value);
+              return commit(reason);
+            }}
+            onRemoveToken={(token) => {
+              store.getState().actions.removeChipSpan(token.from, token.to);
+              if (store.getState().draftValid) commit("pick");
+            }}
+            areEquivalent={(left, right) =>
+              draftsSemanticallyEqual(left, right, scoreTypes, registry)
+            }
+            controller={controller}
+            completions={completions}
+            tokenEditor={
+              isOpen && valuePicker !== null && valuePicker.tokenFrom !== null
+                ? {
+                    from: valuePicker.tokenFrom,
+                    popupId: valuePickerId,
+                  }
+                : undefined
+            }
+            onEditToken={(token, anchor, valueToToggle) =>
+              openValuePicker(token, anchor, openPopover, valueToToggle)
+            }
+          />
+        </>
+      )}
+    </PopoverController>
   );
 }
 

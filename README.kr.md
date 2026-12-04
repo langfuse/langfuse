@@ -74,6 +74,8 @@ Langfuse는 **에이전트 평가와 관측성**을 위한 **오픈 소스 AI �
 
 - [AI 관측성](https://langfuse.com/docs/observability/overview): 앱에 계측(instrumentation)을 추가하고 Langfuse로 trace를 수집하여 LLM 호출과 검색, 임베딩, 에이전트 동작 등 앱의 기타 관련 로직을 추적하세요. 복잡한 로그와 사용자 세션을 확인하고 디버깅할 수 있습니다. OpenTelemetry를 기반으로 합니다. 인터랙티브 [데모](https://langfuse.com/docs/demo)에서 실제 동작을 확인해 보세요.
 
+- [Topics](https://langfuse.com/docs/observability/features/topics)(베타): 프로덕션 trace를 Intent, Sentiment, Outcome, Issues 관점에서 이름 붙은 토픽으로 지속적으로 클러스터링하여, 모든 trace를 직접 읽지 않고도 에이전트가 어떻게 사용되고 어디서 문제가 발생하는지 파악할 수 있습니다. UI에서 라이브 맵과 일회성 스냅샷을 탐색하거나 API, MCP, CLI를 통해 토픽을 조회하세요. 자세한 내용은 [Introducing Topics](https://langfuse.com/blog/introducing-topics)에서 확인할 수 있습니다.
+
 - [프롬프트 관리](https://langfuse.com/docs/prompt-management/overview): 프롬프트를 중앙에서 관리하고 버전 관리하며 협업으로 개선할 수 있도록 도와줍니다. 서버와 클라이언트 측의 강력한 캐싱 덕분에 애플리케이션에 지연(latency)을 추가하지 않고도 프롬프트를 반복 개선할 수 있습니다. [LLM 플레이그라운드](https://langfuse.com/docs/prompt-management/features/playground)에서 프롬프트와 모델 설정을 테스트할 수 있으며, trace에서 좋지 않은 결과를 발견하면 바로 플레이그라운드로 이동해 개선할 수 있습니다.
 
 - [스킬 관리](https://langfuse.com/docs/skill-management/overview)(베타): 에이전트 스킬에 버전 관리와 라벨을 제공합니다. 스킬은 작업 지침이 담긴 `SKILL.md`와 선택적인 보조 파일로 구성됩니다. 애플리케이션 코드를 변경하지 않고 버전을 승격하거나 롤백할 수 있으며, 스킬 버전을 해당 스킬이 생성한 trace와 연결할 수 있습니다.

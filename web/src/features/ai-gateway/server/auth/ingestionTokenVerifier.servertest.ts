@@ -311,7 +311,6 @@ describe("verifyGatewayIngestionAuthorization", () => {
         projectId: "project-1",
         orgId: "org-1",
         publicKey: expect.stringMatching(/^gateway:/),
-        accessLevel: "project",
       },
     });
     expect(db.project.findFirst).toHaveBeenCalledWith(

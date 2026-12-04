@@ -30,17 +30,23 @@ export function generateCustomerRoleExternalId() {
   return `lf-${randomBytes(16).toString("hex")}`;
 }
 
-function needsRefresh(credentials: TemporaryCredentials) {
+function needsRefresh(
+  credentials: TemporaryCredentials,
+  refreshMarginMs = REFRESH_MARGIN_MS,
+) {
   return (
     credentials.expiration !== undefined &&
-    credentials.expiration.getTime() - Date.now() < REFRESH_MARGIN_MS
+    credentials.expiration.getTime() - Date.now() < refreshMarginMs
   );
 }
 
-function isTooCloseToExpiry(credentials: TemporaryCredentials) {
+function isTooCloseToExpiry(
+  credentials: TemporaryCredentials,
+  minRemainingMs = MIN_REMAINING_MS,
+) {
   return (
     credentials.expiration !== undefined &&
-    credentials.expiration.getTime() - Date.now() < MIN_REMAINING_MS
+    credentials.expiration.getTime() - Date.now() < minRemainingMs
   );
 }
 
@@ -110,12 +116,13 @@ export function createSessionCache() {
     key: string,
     version: string,
     assume: () => Promise<TemporaryCredentials>,
+    options?: { refreshMarginMs?: number; minRemainingMs?: number },
   ) => {
     const entry = entries.get(key);
     const current = entry?.version === version ? entry : undefined;
-    const valid = getValidCredentials(current);
+    const valid = getValidCredentials(current, options?.minRemainingMs);
 
-    if (valid && !needsRefresh(valid)) return valid;
+    if (valid && !needsRefresh(valid, options?.refreshMarginMs)) return valid;
     if (current?.inFlight) return valid ?? current.inFlight;
     if (isBackingOff(current)) {
       if (valid) return valid;
@@ -128,8 +135,12 @@ export function createSessionCache() {
   };
 }
 
-function getValidCredentials(entry: CacheEntry | undefined) {
-  return entry?.credentials && !isTooCloseToExpiry(entry.credentials)
+function getValidCredentials(
+  entry: CacheEntry | undefined,
+  minRemainingMs = MIN_REMAINING_MS,
+) {
+  return entry?.credentials &&
+    !isTooCloseToExpiry(entry.credentials, minRemainingMs)
     ? entry.credentials
     : undefined;
 }
@@ -172,8 +183,8 @@ function getCrossAccountRoleCredentials(crossAccountRoleArn: string) {
 }
 
 // STS only accepts these characters in session names and source identities.
-function sessionName(projectId: string) {
-  return `langfuse-${projectId}`.replace(/[^\w+=,.@-]/g, "-").slice(0, 64);
+function sessionName(owner: string) {
+  return `langfuse-${owner}`.replace(/[^\w+=,.@-]/g, "-").slice(0, 64);
 }
 
 function sessionTagValue(value: string) {
@@ -196,47 +207,60 @@ export function getCustomerRoleCredentialsProvider({
   projectId,
   orgId,
   sessionPolicy,
+  refreshMarginMs,
+  minRemainingMs,
 }: {
   crossAccountRoleArn: string;
   cacheKey: string;
   version: string;
   roleArn: string;
   externalId: string;
-  projectId: string;
+  /** Absent for organization-level sessions, which carry only the org tag. */
+  projectId?: string;
   orgId: string;
   sessionPolicy: string;
+  refreshMarginMs?: number;
+  minRemainingMs?: number;
 }) {
+  const sessionOwner = projectId ?? `org-${orgId}`;
   const params = (externalId: string) => ({
     RoleArn: roleArn,
     ExternalId: externalId,
-    RoleSessionName: sessionName(projectId),
-    SourceIdentity: sessionName(projectId),
+    RoleSessionName: sessionName(sessionOwner),
+    SourceIdentity: sessionName(sessionOwner),
     DurationSeconds: SESSION_DURATION_SECONDS,
     Policy: sessionPolicy,
     Tags: [
-      { Key: "langfuse-project-id", Value: sessionTagValue(projectId) },
+      ...(projectId
+        ? [{ Key: "langfuse-project-id", Value: sessionTagValue(projectId) }]
+        : []),
       { Key: "langfuse-org-id", Value: sessionTagValue(orgId) },
     ],
   });
 
   return () =>
-    customerRoleSessions(cacheKey, version, async () => {
-      await verifyRoleRequiresExternalId(
-        crossAccountRoleArn,
-        params(generateCustomerRoleExternalId()),
-      );
-      return fromTemporaryCredentials({
-        masterCredentials: () =>
-          getCrossAccountRoleCredentials(crossAccountRoleArn),
-        params: params(externalId),
-        clientConfig: STS_CLIENT_CONFIG,
-      })().catch((error: unknown) => {
-        throw toCustomerRoleAssumeError(error);
-      });
-    });
+    customerRoleSessions(
+      cacheKey,
+      version,
+      async () => {
+        await verifyRoleRequiresExternalId(
+          crossAccountRoleArn,
+          params(generateCustomerRoleExternalId()),
+        );
+        return fromTemporaryCredentials({
+          masterCredentials: () =>
+            getCrossAccountRoleCredentials(crossAccountRoleArn),
+          params: params(externalId),
+          clientConfig: STS_CLIENT_CONFIG,
+        })().catch((error: unknown) => {
+          throw toCustomerRoleAssumeError(error);
+        });
+      },
+      { refreshMarginMs, minRemainingMs },
+    );
 }
 
-function isAccessDeniedError(error: unknown): error is Error {
+export function isAccessDeniedError(error: unknown): error is Error {
   return (
     error instanceof Error &&
     (error.name === "AccessDenied" || error.name === "AccessDeniedException")

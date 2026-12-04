@@ -19,9 +19,9 @@ Ordinary feature flags respect preferences regardless of admin status. The deplo
 
 Internal view is available to users with an account email ending exactly in `@langfuse.com` or `@clickhouse.com` (case-insensitive, no subdomains), and deployments with experimental features enabled. Eligible users can switch view modes through their account menu, including on self-hosted deployments without Fast (Preview). Authenticated users can always opt out of Internal view. Email eligibility grants access to internal surfaces only; it does not change project membership or RBAC permissions.
 
-`langfuseTopics` is an internal personal preview, excluded from organization defaults and member management. Its toggle is visible only in Internal view or with an existing personal grant; Internal view shows it as enabled and disables editing. In External view, an existing grant can be disabled but cannot be restored without Internal view. Feature access also requires the [Topics access gate](../topics/topicsAccess.ts).
-
 Internal personal previews are registered in `internalFeaturePreviewFlags`; the personal modal and self-toggle mutation use `personalFeaturePreviewFlags`. Keep `featurePreviewFlags` limited to previews organizations may manage.
+
+New dashboards (`dashboardWidgets`) is a public, default-off feature preview on both read paths and on Cloud and self-hosted installations. Customers and employees use the same personal toggle or organization defaults; Internal view does not enable it. The deployment-wide experimental-features override applies as it does to other ordinary previews. Authoring still requires project edit permission. Anyone with dashboard read access can view saved widgets. Managed dashboards select their classic or new code-defined layout using the effective preview flag for the active project; customer-owned copies keep their stored layout. Halo resolves the same preview from its key creator's current personal and organization preferences and rechecks edit policies before offering or executing authoring tools.
 
 Unified Trace and Session View uses the same Internal view or existing personal grant access for its preview toggle. It remains an explicit opt-in, including in Internal view and experimental deployments, and requires the events-backed read path.
 

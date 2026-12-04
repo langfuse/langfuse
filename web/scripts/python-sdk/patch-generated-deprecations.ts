@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";

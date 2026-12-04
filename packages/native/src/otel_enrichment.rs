@@ -15,7 +15,6 @@ use crate::otel::types::{EnrichmentResult, OwnedEvent};
 use crate::otel::value::{Number, Value};
 use indexmap::IndexMap;
 use regress::{Flags, Regex};
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
 /// Compile each (pattern, case-sensitivity) pair once per batch, including failures.
@@ -122,13 +121,30 @@ fn has_provided_costs(event: &OwnedEvent) -> bool {
         .any(|value| !value.is_null())
 }
 
+/// Omit oversized counts before bucket arithmetic and pricing so one bad value
+/// cannot corrupt other counts or make UInt64 conversion reject the batch.
+pub(crate) fn check_usage_upper_bound(value: f64) -> Option<f64> {
+    // Converting u64::MAX to f64 rounds up to 2^64, the first unrepresentable count.
+    if value >= u64::MAX as f64 {
+        metrics::counter!(
+            "langfuse.ingestion.usage_details.validation_failure",
+            "reason" => "uint64_overflow", "write_path" => "events"
+        )
+        .increment(1);
+        return None;
+    }
+    Some(value)
+}
+
 /// Convert usage to finite, non-negative numbers before tier matching. Numeric strings
 /// such as "100" become 100, following TypeScript's `normalizeProvidedUsageDetails`.
 fn normalize_usage(values: &IndexMap<String, Value>) -> IndexMap<String, Value> {
     values
         .iter()
         .filter_map(|(key, value)| {
-            let number = number(value).filter(|number| number.is_finite() && *number >= 0.0)?;
+            let number = number(value)
+                .filter(|number| number.is_finite() && *number >= 0.0)
+                .and_then(check_usage_upper_bound)?;
             Some((key.clone(), number_value(number)))
         })
         .collect()
@@ -148,7 +164,9 @@ fn add_usage_total(mut usage: IndexMap<String, Value>) -> IndexMap<String, Value
         }
     } else if !usage.is_empty() {
         let total = usage.values().filter_map(number).sum::<f64>();
-        usage.insert("total".to_owned(), number_value(total));
+        if let Some(total) = check_usage_upper_bound(total) {
+            usage.insert("total".to_owned(), number_value(total));
+        }
     }
     usage
 }
@@ -220,10 +238,14 @@ fn number(value: &Value) -> Option<f64> {
     }
 }
 
-fn number_value(value: f64) -> Value {
-    if value.is_finite() && value.fract() == 0.0 && value >= 0.0 {
-        if let Ok(integer) = u64::try_from(value as u128) {
-            return Value::Number(Number::from(integer));
+pub(crate) fn number_value(value: f64) -> Value {
+    if value.is_finite() && value.fract() == 0.0 {
+        if value >= 0.0 {
+            if let Ok(integer) = u64::try_from(value as u128) {
+                return Value::Number(Number::from(integer));
+            }
+        } else if value >= i64::MIN as f64 {
+            return Value::Number(Number::from(value as i64));
         }
     }
     Number::from_f64(value).map_or(Value::Null, Value::Number)
@@ -398,6 +420,20 @@ fn pricing_object_attributes(object: &crate::otel::value::Object) -> BTreeMap<St
         .collect()
 }
 
+/// Round the exact decimal product once, as JavaScript does when converting it to a Number.
+fn cost_as_f64(cost: Decimal) -> f64 {
+    let mut buffer = itoa::Buffer::new();
+    let digits = buffer.format(cost.mantissa().unsigned_abs());
+    let exponent = -(cost.scale() as i32);
+    let value: f64 =
+        minimal_lexical::parse_float(digits.as_bytes().iter(), std::iter::empty(), exponent);
+    if cost.is_sign_negative() {
+        -value
+    } else {
+        value
+    }
+}
+
 fn compute_costs(usage: &IndexMap<String, Value>, tier: Option<&Value>) -> BTreeMap<String, Value> {
     let mut costs = BTreeMap::new();
     let mut total = 0.0;
@@ -438,7 +474,7 @@ fn compute_costs(usage: &IndexMap<String, Value>, tier: Option<&Value>) -> BTree
         ) else {
             continue;
         };
-        let Some(cost) = price.checked_mul(units).and_then(|cost| cost.to_f64()) else {
+        let Some(cost) = price.checked_mul(units).map(cost_as_f64) else {
             continue;
         };
         if cost.is_finite() {
@@ -547,22 +583,29 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_usage_and_adds_total() {
-        let event = OwnedEvent {
-            provided_usage_details: IndexMap::from([
-                ("input".into(), json!("2")),
-                ("output".into(), json!(3)),
-            ]),
-            ..OwnedEvent::default()
-        };
-        let result = enrich(
-            &event,
-            &json!({"model": null, "pricingTiers": []}),
-            &mut PricingRegexCache::default(),
-        );
-        assert_eq!(result.usage_details["input"], json!(2));
-        assert_eq!(result.usage_details["output"], json!(3));
-        assert_eq!(result.usage_details["total"], json!(5));
+    fn normalizes_usage_and_adds_a_representable_total() {
+        let huge = u64::MAX as f64;
+        for (provided_usage_details, expected) in [
+            (
+                IndexMap::from([("input".into(), json!("2")), ("output".into(), json!(3))]),
+                json!({"input": 2, "output": 3, "total": 5}),
+            ),
+            (
+                IndexMap::from([
+                    ("input".into(), json!(huge / 2.0)),
+                    ("output".into(), json!(huge / 2.0)),
+                    ("oversized".into(), json!(huge)),
+                ]),
+                json!({"input": huge / 2.0, "output": huge / 2.0}),
+            ),
+        ] {
+            let event = OwnedEvent {
+                provided_usage_details,
+                ..OwnedEvent::default()
+            };
+            let result = enrich(&event, &Value::Null, &mut PricingRegexCache::default());
+            assert_eq!(json!(result.usage_details), expected);
+        }
     }
 
     #[test]
@@ -635,6 +678,44 @@ mod tests {
         });
         let result = enrich(&event, &lookup, &mut PricingRegexCache::default());
         assert_eq!(result.usage_pricing_tier_id.as_deref(), Some("eu"));
+    }
+
+    #[test]
+    fn numeric_cost_conversion_matches_decimal_parsing_at_rounding_boundaries() {
+        // Odd 54-bit significands lie halfway between adjacent f64s. Moving the
+        // decimal mantissa by one tests both sides of the tie, including ties to even.
+        let max_mantissa = (1i128 << 96) - 1;
+        for scale in 0..=Decimal::MAX_SCALE {
+            let mut magnitudes = vec![0, 1, (1 << 53) - 1, 1 << 53, max_mantissa];
+            for odd in [(1i128 << 53) + 1, (1 << 53) + 3] {
+                let midpoint = odd * 5i128.pow(scale);
+                if midpoint < max_mantissa {
+                    magnitudes.extend([midpoint - 1, midpoint, midpoint + 1]);
+                }
+            }
+            for magnitude in magnitudes {
+                for negative in [false, true] {
+                    let mut cost = Decimal::from_i128_with_scale(magnitude, scale);
+                    cost.set_sign_negative(negative);
+                    let expected = cost.array_string().as_ref().parse::<f64>().unwrap();
+                    assert_eq!(cost_as_f64(cost).to_bits(), expected.to_bits(), "{cost}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn computed_cost_matches_javascript_below_a_storage_boundary() {
+        let usage = IndexMap::from([("input".into(), json!(96))]);
+        let tier = json!({
+            "prices": [{"usageType": "input", "price": "0.000000056399999999999995"}]
+        });
+        let costs = compute_costs(&usage, Some(&tier));
+
+        // decimal.js rounds the product to this Number, which stores as 0.000005414399.
+        let expected = json!(0.000005414399999999999);
+        assert_eq!(costs["input"], expected);
+        assert_eq!(costs["total"], expected);
     }
 
     #[test]

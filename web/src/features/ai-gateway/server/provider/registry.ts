@@ -1,5 +1,17 @@
 import { z } from "zod/v4";
 import {
+  PricingTierAttributeConditionSchema,
+  PricingTierUsageConditionSchema,
+} from "@langfuse/shared";
+import {
+  alibabaCloudOrigin,
+  GatewayAlibabaCloudConfigSchema,
+} from "@/src/features/ai-gateway/server/provider/alibabaCloud";
+import {
+  getGatewayAzureAccessToken,
+  isGatewayAzureEntraCredential,
+} from "@/src/features/ai-gateway/server/provider/azure";
+import {
   bedrockRuntimeOrigin,
   decodeBedrockApiKey,
   GatewayBedrockConfigSchema,
@@ -28,6 +40,7 @@ export const gatewayProviders = [
   "AZURE",
   "GOOGLE_AI_STUDIO",
   "VERTEX",
+  "ALIBABA_CLOUD",
 ] as const;
 
 export type GatewayApiFormat = (typeof gatewayApiFormats)[number];
@@ -38,10 +51,12 @@ const metadataValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 export const GatewayMetadataSchema = z.record(z.string(), metadataValueSchema);
 export type GatewayMetadata = z.infer<typeof GatewayMetadataSchema>;
 
-// Bedrock keeps its region and Vertex AI its location; other providers have no config.
+// Bedrock keeps its region, Vertex AI its location, and Alibaba Cloud its
+// region and optional workspace ID; other providers have no config.
 export const GatewayProviderConfigSchema = z.union([
   GatewayBedrockConfigSchema,
   GatewayVertexConfigSchema,
+  GatewayAlibabaCloudConfigSchema,
 ]);
 export type GatewayProviderConfig = z.infer<typeof GatewayProviderConfigSchema>;
 
@@ -55,8 +70,248 @@ const gatewayProviderIds = [
   "azure",
   "google_ai_studio",
   "vertex",
+  "alibaba_cloud",
 ] as const;
 export type GatewayProviderId = (typeof gatewayProviderIds)[number];
+
+/** Also the cached shape, so resolve passes the request's limits through unchanged. */
+export const GatewayResolveSpendLimitsSchema = z.array(
+  z
+    .object({
+      id: z.string(),
+      // Resolve returns only the limits that apply to the request. A gateway
+      // older than `group` or `organization` rejects it, so deploy the gateway first.
+      scope: z.enum(["api_key", "user", "group", "organization"]),
+      interval: z.enum(["daily", "weekly", "monthly", "total"]),
+      limit_usd: z.number(),
+      // Unix milliseconds; part of the gateway's usage counter key.
+      counting_started_at: z.number().int().nonnegative(),
+      // Unix milliseconds; set on a default limit when its key or user is younger
+      // than the default. No spend can predate it, so the gateway skips restoring
+      // a counter that is missing because it was never written.
+      active_since: z.number().int().nonnegative().optional(),
+      // Usage percentages that trigger email alerts, in ascending order.
+      alert_thresholds: z.array(z.number().int().min(1).max(100)),
+    })
+    .strict(),
+);
+
+const GatewayResolveGuardrailActionSchema = z.enum([
+  "block",
+  "log",
+  "redact",
+  "enforce",
+]);
+export type GatewayResolveGuardrailAction = z.infer<
+  typeof GatewayResolveGuardrailActionSchema
+>;
+
+const GatewayResolveGuardrailScopeSchema = z.enum([
+  "last_turn",
+  "entire_input",
+]);
+
+const GatewayCachedGuardrailScopeSchema = z.enum([
+  "last_turn",
+  "entire_input",
+  "output",
+  "last_turn_and_output",
+  "entire_input_and_output",
+]);
+export type GatewayCachedGuardrailScope = z.infer<
+  typeof GatewayCachedGuardrailScopeSchema
+>;
+
+const GatewayRegexResolveGuardrailSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    type: z.literal("regex"),
+    action: GatewayResolveGuardrailActionSchema,
+    scope: GatewayResolveGuardrailScopeSchema.optional(),
+    // Regex patterns; the guardrail matches when any of them does.
+    patterns: z.array(z.string()),
+    redaction_label: z.string().min(1).optional(),
+  })
+  .strict();
+
+const GatewayFailClosedResolveGuardrailSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    type: z.literal("fail_closed"),
+    action: GatewayResolveGuardrailActionSchema,
+    scope: GatewayResolveGuardrailScopeSchema.optional(),
+    // Sent empty so gateways predating external guardrails decode and skip it.
+    patterns: z.tuple([]),
+  })
+  .strict();
+
+const GatewayRegexCachedGuardrailSchema =
+  GatewayRegexResolveGuardrailSchema.extend({
+    scope: GatewayCachedGuardrailScopeSchema.optional(),
+  }).strict();
+
+const GatewayFailClosedCachedGuardrailSchema =
+  GatewayFailClosedResolveGuardrailSchema.extend({
+    scope: GatewayCachedGuardrailScopeSchema.optional(),
+  }).strict();
+
+const GatewayResolveAwsSigV4AuthSchema = z
+  .object({
+    type: z.literal("aws-sigv4"),
+    access_key_id: z.string(),
+    secret_access_key: z.string(),
+    session_token: z.string().optional(),
+    region: z.string(),
+    service: z.literal("bedrock"),
+  })
+  .strict();
+
+const GatewayDecisionModelWireQuestionSchema = z
+  .object({
+    name: z.string().min(1),
+    instructions: z.string().min(1),
+    threshold: z.number().min(0).max(1),
+  })
+  .strict();
+
+/**
+ * Cached shape in Redis: external guardrail credentials stay encrypted until
+ * `/resolve` builds the response, matching provider connections.
+ */
+export const GatewayCachedGuardrailsSchema = z.array(
+  z.discriminatedUnion("type", [
+    GatewayRegexCachedGuardrailSchema,
+    GatewayFailClosedCachedGuardrailSchema,
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("bedrock"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        guardrail_id: z.string(),
+        guardrail_version: z.string(),
+        region: z.string(),
+        encrypted_credential: z.string(),
+        encrypted_external_id: z.string().nullable().optional(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("openai_moderation"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        region: z.string(),
+        encrypted_credential: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("lakera"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        region: z.string(),
+        project_id: z.string().optional(),
+        encrypted_credential: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("decision_model"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        provider: z.enum(gatewayProviderIds),
+        base_url: z.url(),
+        model: z.string(),
+        questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
+        encrypted_credential: z.string(),
+        encrypted_extra_headers: z.string().nullable().optional(),
+      })
+      .strict(),
+  ]),
+);
+export type GatewayCachedGuardrails = z.infer<
+  typeof GatewayCachedGuardrailsSchema
+>;
+
+/** Wire shape sent from `/resolve` to `ai-gateway`. */
+const GatewayResolveGuardrailsSchema = z.array(
+  z.discriminatedUnion("type", [
+    GatewayRegexResolveGuardrailSchema,
+    GatewayFailClosedResolveGuardrailSchema,
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("bedrock"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        guardrail_id: z.string(),
+        guardrail_version: z.string(),
+        region: z.string(),
+        api_key: z.string().optional(),
+        auth: GatewayResolveAwsSigV4AuthSchema.optional(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("openai_moderation"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        region: z.string(),
+        api_key: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("lakera"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        region: z.string(),
+        project_id: z.string().optional(),
+        api_key: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("decision_model"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        provider: z.enum(gatewayProviderIds),
+        base_url: z.url(),
+        model: z.string(),
+        questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
+        api_key: z.string(),
+        extra_headers: z.record(z.string(), z.string()).optional(),
+      })
+      .strict(),
+  ]),
+);
+export type GatewayResolveGuardrails = z.infer<
+  typeof GatewayResolveGuardrailsSchema
+>;
 
 export const GatewayResolveResponseSchema = z
   .object({
@@ -79,6 +334,7 @@ export const GatewayResolveResponseSchema = z
               value: z.string(),
             })
             .strict(),
+          GatewayResolveAwsSigV4AuthSchema,
         ]),
       })
       .strict(),
@@ -105,6 +361,53 @@ export const GatewayResolveResponseSchema = z
         access_token: z.string(),
         token_type: z.literal("Bearer"),
         expires_at: z.number().int().positive(),
+      })
+      .strict()
+      .nullable(),
+    // Empty in "none" mode, where spend is not recorded.
+    spend_limits: GatewayResolveSpendLimitsSchema,
+    // Checked by the gateway on requests in every ingestion mode. A gateway
+    // without guardrail support ignores this field, so deploy the gateway first.
+    guardrails: GatewayResolveGuardrailsSchema,
+    // Checked by the gateway on provider responses. Sent separately from
+    // `guardrails` so gateways predating response guardrails ignore it instead
+    // of evaluating output-only guardrails on incoming requests.
+    response_guardrails: GatewayResolveGuardrailsSchema,
+    // Prices of the model the request is priced with; null without spend
+    // limits or when no model in the ingestion project matches.
+    pricing: z
+      .object({
+        model_id: z.string(),
+        tiers: z.array(
+          z
+            .object({
+              id: z.string(),
+              name: z.string(),
+              is_default: z.boolean(),
+              priority: z.number().int(),
+              conditions: z.array(
+                z.union([
+                  z
+                    .object({
+                      usage_detail_pattern: z.string(),
+                      operator: PricingTierUsageConditionSchema.shape.operator,
+                      value: z.number(),
+                      case_sensitive: z.boolean(),
+                    })
+                    .strict(),
+                  z
+                    .object({
+                      source: PricingTierAttributeConditionSchema.shape.source,
+                      key: z.string(),
+                      values: z.array(z.string()),
+                    })
+                    .strict(),
+                ]),
+              ),
+              prices: z.record(z.string(), z.number()),
+            })
+            .strict(),
+        ),
       })
       .strict()
       .nullable(),
@@ -145,7 +448,7 @@ type ProviderDefinition = {
 
 type HostedGatewayProviderName = Exclude<
   GatewayProviderName,
-  "BEDROCK" | "AZURE" | "VERTEX"
+  "BEDROCK" | "AZURE" | "VERTEX" | "ALIBABA_CLOUD"
 >;
 type GatewayUpstream = Pick<ProviderDefinition, "baseUrl" | "authType">;
 
@@ -237,20 +540,20 @@ export function providerSupportsApiFormat(
       apiFormat !== "openai.decisions" && apiFormat !== "openai.embeddings"
     );
   }
-  if (provider === "AZURE") return apiFormat !== "openai.decisions";
+  if (provider === "AZURE" || provider === "ALIBABA_CLOUD") {
+    return apiFormat !== "openai.decisions";
+  }
   if (provider === "VERTEX") return apiFormat === "openai.chat-completions";
   return PROVIDER_REGISTRY[provider].apiFormats.includes(apiFormat);
 }
 
-// Bedrock and Azure serve each supported API format natively under its own path
-// and auth header, Bedrock on its regional runtime and Azure on the origin of
-// the resource stored as the connection's base URL. Vertex AI serves Chat
-// Completions on an OpenAI-compatible endpoint of the key's project in the
-// connection's location.
-// Throws if a Bedrock or Vertex AI connection has no valid config or an Azure
-// connection has no endpoint. OpenAI, Anthropic and OpenRouter connections may
-// override the official base URL; xAI, Vercel and Google AI Studio never store
-// one.
+// Bedrock, Azure and Alibaba Cloud serve each supported API format natively
+// under its own path and auth header. Vertex AI serves Chat Completions on an
+// OpenAI-compatible endpoint of the key's project in the connection's location.
+// Throws if a Bedrock, Vertex AI or Alibaba Cloud connection has no valid
+// config or an Azure connection has no endpoint. OpenAI, Anthropic and
+// OpenRouter connections may override the official base URL; other providers
+// never store one.
 export function getGatewayUpstream(params: {
   provider: GatewayProviderName;
   apiFormat: GatewayApiFormat;
@@ -261,10 +564,17 @@ export function getGatewayUpstream(params: {
 }): GatewayUpstream {
   if (params.provider === "AZURE") {
     if (!params.baseURL) throw new Error("Azure connection has no endpoint.");
-    return getPerFormatUpstream(
-      new URL(params.baseURL).origin,
-      params.apiFormat,
-    );
+    const origin = new URL(params.baseURL).origin;
+    if (isGatewayAzureEntraCredential(params.credential)) {
+      return {
+        baseUrl:
+          params.apiFormat === "anthropic.messages"
+            ? `${origin}/anthropic/v1`
+            : `${origin}/openai/v1`,
+        authType: "bearer",
+      };
+    }
+    return getPerFormatUpstream(origin, params.apiFormat);
   }
   if (params.provider === "VERTEX") {
     return {
@@ -274,6 +584,15 @@ export function getGatewayUpstream(params: {
       }),
       authType: "bearer",
     };
+  }
+  if (params.provider === "ALIBABA_CLOUD") {
+    const origin = alibabaCloudOrigin(
+      GatewayAlibabaCloudConfigSchema.parse(params.config),
+    );
+    if (params.apiFormat === "anthropic.messages") {
+      return { baseUrl: `${origin}/apps/anthropic/v1`, authType: "x-api-key" };
+    }
+    return { baseUrl: `${origin}/compatible-mode/v1`, authType: "bearer" };
   }
   if (params.provider !== "BEDROCK") {
     const { baseUrl, authType } = PROVIDER_REGISTRY[params.provider];
@@ -296,16 +615,23 @@ function getPerFormatUpstream(
   return { baseUrl: `${origin}/openai/v1`, authType: "bearer" };
 }
 
-/** The secret sent upstream for a decrypted stored credential. Vertex AI keys are exchanged for an access token. */
+/** The secret sent upstream for a decrypted stored credential. Vertex AI and Azure Entra ID credentials are exchanged for an access token. */
 export async function getGatewayUpstreamSecret(params: {
   provider: GatewayProviderName;
   credential: string;
+  baseURL?: string | null;
 }): Promise<string> {
   if (params.provider === "BEDROCK") {
     return decodeBedrockApiKey(params.credential);
   }
   if (params.provider === "VERTEX") {
     return getVertexAccessToken(params.credential);
+  }
+  if (params.provider === "AZURE") {
+    return getGatewayAzureAccessToken({
+      credential: params.credential,
+      baseURL: params.baseURL ?? null,
+    });
   }
   return params.credential;
 }

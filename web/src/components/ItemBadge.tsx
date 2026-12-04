@@ -135,13 +135,7 @@ const tileVariants = cva("", {
 });
 
 /** The type icon on a filled square in the type's colour; anchors headers. */
-export function ItemTypeTile({
-  type,
-  className,
-}: {
-  type: LangfuseItemType;
-  className?: string;
-}) {
+export function ItemTypeTile({ type }: { type: LangfuseItemType }) {
   const Icon = iconMap[type] || ListTree;
   const { displayLabel } = getItemTypeLabels(type);
   return (
@@ -153,7 +147,6 @@ export function ItemTypeTile({
           className={cn(
             "inline-flex size-6 shrink-0 items-center justify-center rounded-sm",
             tileVariants({ type }),
-            className,
           )}
           {...getTriggerProps()}
         >
@@ -175,7 +168,7 @@ export function renderFilterIcon(value: string): React.ReactNode {
  * `"DATASET_RUN"` -> `{ label: "Dataset_run", displayLabel: "Dataset run" }`.
  * `label` titles the element, `displayLabel` is what the user reads.
  */
-export function getItemTypeLabels(type: LangfuseItemType) {
+function getItemTypeLabels(type: LangfuseItemType) {
   const label =
     String(type).charAt(0).toUpperCase() + String(type).slice(1).toLowerCase();
   return { label, displayLabel: label.replace(/_/g, " ") };

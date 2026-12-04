@@ -94,15 +94,7 @@ const parseAbsoluteUrl = (href: string): URL | null => {
 
 // Uses client-side navigation for links within the current project
 // and opens all other links in a new tab.
-function SmartLink({
-  children,
-  className,
-  href,
-}: {
-  children: ReactNode;
-  className?: string;
-  href?: string;
-}) {
+function SmartLink({ children, href }: { children: ReactNode; href?: string }) {
   const safeHref = getSafeLinkUrl(href);
   const currentProjectId = useProjectIdFromURL();
 
@@ -128,10 +120,7 @@ function SmartLink({
           parsedUrl.origin === currentOrigin))
     ) {
       return (
-        <Link
-          href={`${pathname}${parsedUrl.search}${parsedUrl.hash}`}
-          className={className}
-        >
+        <Link href={`${pathname}${parsedUrl.search}${parsedUrl.hash}`}>
           {children}
         </Link>
       );
@@ -141,12 +130,7 @@ function SmartLink({
   }
 
   return (
-    <a
-      href={safeHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={className}
-    >
+    <a href={safeHref} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   );
@@ -898,8 +882,34 @@ function MessageText({
       className={cn(styles.Streamdown, isCompact && styles.compact)}
     >
       <Streamdown
+        disallowedElements={[
+          "source",
+          "iframe",
+          "video",
+          "audio",
+          "object",
+          "embed",
+          "svg",
+        ]}
         // Remove all default classNames so that tailwind's prose styling can be applied without conflicts
         components={{
+          img: ({ src, alt, title }) => {
+            // Never forward srcSet or other model-controlled fetching attributes.
+            if (typeof src !== "string") {
+              return alt ?? null;
+            }
+            const isRasterDataUrl =
+              /^data:image\/(?:png|jpeg|gif|webp);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/i.test(
+                src,
+              );
+            const isBlobUrl =
+              /^blob:(?:https?:\/\/[^/]+|null)\/[0-9a-f-]{36}$/i.test(src) &&
+              URL.canParse(src);
+            if (!isRasterDataUrl && !isBlobUrl) {
+              return alt ?? null;
+            }
+            return <img src={src} alt={alt ?? ""} title={title} />;
+          },
           h1: ({ children }) => <h1>{children}</h1>,
           h2: ({ children }) => <h2>{children}</h2>,
           h3: ({ children }) => <h3>{children}</h3>,
@@ -1231,11 +1241,9 @@ function TableCopyButton({
 }
 
 function ThinkingIndicator({
-  className,
   label = "Thinking...",
   isCompact = false,
 }: {
-  className?: string;
   label?: string;
   isCompact?: boolean;
 }) {
@@ -1244,7 +1252,6 @@ function ThinkingIndicator({
       className={cn(
         "flex items-center",
         isCompact ? "gap-1.5 text-[0.775rem]" : "gap-2 text-sm",
-        className,
       )}
     >
       <Loader2 size={isCompact ? "sm" : "base"} __rawClassName="animate-spin" />
