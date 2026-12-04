@@ -81,8 +81,11 @@ const pendingNoteOf = (
     case "none":
     case "scheduled":
     case "checkout":
-    case "keep":
     case "reactivate":
+      return pending?.kind === "cancel" && pending.switchTo !== undefined
+        ? `The scheduled ${scheduledName({ kind: "switch", to: pending.switchTo })} stays in place.`
+        : null;
+    case "keep":
     case "payment-method-required":
       return null;
   }

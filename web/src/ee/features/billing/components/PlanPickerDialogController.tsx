@@ -30,13 +30,20 @@ type Billing = ReturnType<typeof useBillingInformation>;
 const pendingOf = (
   billing: Pick<Billing, "cancellation" | "scheduledPlanSwitch">,
 ): PlanPickerSubscription["pending"] => {
-  if (billing.cancellation?.isCancelled) return { kind: "cancel" };
+  const switchTo = () => {
+    const to = stripeProducts.find(
+      (product) =>
+        product.stripeProductId === billing.scheduledPlanSwitch?.newPlanId,
+    )?.mappedPlan;
+    return hasPricingPlan(to) ? to : null;
+  };
+  // A cancellation can sit on top of a scheduled switch; reactivating keeps the switch, so it travels along.
+  if (billing.cancellation?.isCancelled)
+    return billing.scheduledPlanSwitch
+      ? { kind: "cancel", switchTo: switchTo() }
+      : { kind: "cancel" };
   if (!billing.scheduledPlanSwitch) return null;
-  const to = stripeProducts.find(
-    (product) =>
-      product.stripeProductId === billing.scheduledPlanSwitch?.newPlanId,
-  )?.mappedPlan;
-  return { kind: "switch", to: hasPricingPlan(to) ? to : null };
+  return { kind: "switch", to: switchTo() };
 };
 
 /**
