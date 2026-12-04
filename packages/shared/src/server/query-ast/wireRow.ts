@@ -117,10 +117,9 @@ type QueryDb<Q> = Q extends SelectQueryBuilder<infer DB, any, any> ? DB : {};
  * Two steps, on `DB = { traces: { id: string }; t: never }`:
  * 1. Map every key of `DB` to its own name if its row is `never`, else to
  *    `never`: `{ traces: never; t: "t" }`.
- *    - `[DB[K]] extends [never]` is the usual "is it `never`" test; the
- *      brackets stop TypeScript from distributing the test over `never`,
- *      which would give `never` for exactly the relation sought, should this
- *      test move into a generic helper.
+ *    - `[DB[K]] extends [never]` is the usual "is it `never`" test, written
+ *      in the non-distributive form that also holds for a naked type
+ *      parameter.
  *    - `-?` removes a `?` from each key. Without it an optional key stays
  *      optional (`s?: never`), and step 2 reads it as `undefined`, which is
  *      not `never`, so `WireRow` would flag a query that is fine.
