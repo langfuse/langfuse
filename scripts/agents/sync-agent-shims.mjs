@@ -346,25 +346,30 @@ const findNestedSkillAgentsFiles = (startDirectory) => {
     "dist",
     "build",
     "generated",
-    ".git",
-    ".next",
-    ".turbo",
+    "target",
   ]);
 
-  const walk = (directory, insideSkills) => {
+  const walk = (directory, insideAgents, insideAgentSkills) => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       if (entry.isSymbolicLink()) continue;
       const child = resolve(directory, entry.name);
       if (entry.isDirectory()) {
         if (skipDirs.has(entry.name)) continue;
-        walk(child, insideSkills || entry.name === "skills");
-      } else if (insideSkills && entry.name === "AGENTS.md") {
+        // Skip dot-directories (e.g. `.git`, `.claude/worktrees`, `.next`)
+        // except `.agents`, where repo/package skill bundles live.
+        if (entry.name.startsWith(".") && entry.name !== ".agents") continue;
+        walk(
+          child,
+          entry.name === ".agents",
+          insideAgentSkills || (insideAgents && entry.name === "skills"),
+        );
+      } else if (insideAgentSkills && entry.name === "AGENTS.md") {
         forbidden.push(child);
       }
     }
   };
 
-  walk(startDirectory, false);
+  walk(startDirectory, false, false);
   return forbidden.sort((left, right) => left.localeCompare(right));
 };
 

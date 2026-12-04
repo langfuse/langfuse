@@ -72,6 +72,11 @@ test("nested guidance paths, skill AGENTS.md bans, and tracker-id checks run onl
     "web/.agents/skills/vendor/AGENTS.md",
     "Read `scripts/agents/vendor.mjs`.\n",
   );
+  write(
+    ".claude/worktrees/old-branch/web/.agents/skills/vendor/AGENTS.md",
+    "# Ignored worktree\n",
+  );
+  write("web/src/features/skills/AGENTS.md", "# Product feature guide\n");
   write("web/AGENTS.md", "See LFE-12345 for context.\n");
   assertSuccess(run());
   assertSuccess(run("--check"));
@@ -86,6 +91,8 @@ test("nested guidance paths, skill AGENTS.md bans, and tracker-id checks run onl
     result.stderr,
     /Forbidden AGENTS\.md inside skills directory: web\/\.agents\/skills\/vendor\/AGENTS\.md/,
   );
+  assert.doesNotMatch(result.stderr, /\.claude\/worktrees/);
+  assert.doesNotMatch(result.stderr, /web\/src\/features\/skills\/AGENTS\.md/);
   assert.match(
     result.stderr,
     /Internal tracker reference "LFE-12345" in web\/AGENTS\.md/,

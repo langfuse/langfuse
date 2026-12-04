@@ -8,6 +8,12 @@ const nextAuthValueImport = {
     "next-auth is a devDependency of @langfuse/shared, so `pnpm deploy --prod` leaves it out of the worker image. Use `import type`; a value import crashes the worker at startup.",
 };
 
+const passHarnessImport = {
+  regex: "(^|/)passHarness(\\.[cm]?[jt]s)?$",
+  message:
+    "passHarness is test-only: it skips compiler passes and stamps the tree as tenancy-scoped, so SQL rendered through it can read other projects' rows.",
+};
+
 const sharedDependencyDirectionImports = [
   {
     regex: "^(@langfuse/ee|web|worker)(/|$)",
@@ -85,11 +91,7 @@ const config: OxlintConfig = {
             patterns: [
               nextAuthValueImport,
               ...sharedDependencyDirectionImports,
-              {
-                regex: "(^|/)passHarness(\\.[cm]?[jt]s)?$",
-                message:
-                  "passHarness is test-only: it skips compiler passes and stamps the tree as tenancy-scoped, so SQL rendered through it can read other projects' rows.",
-              },
+              passHarnessImport,
             ],
           },
         ],
@@ -132,6 +134,7 @@ const config: OxlintConfig = {
             patterns: [
               nextAuthValueImport,
               ...sharedDependencyDirectionImports,
+              passHarnessImport,
               ...clientSafeSubpathRestrictions,
             ],
           },
@@ -148,6 +151,7 @@ const config: OxlintConfig = {
             patterns: [
               nextAuthValueImport,
               ...sharedDependencyDirectionImports,
+              passHarnessImport,
               {
                 regex:
                   "^(\\.\\./\\.\\.(/index)?|@langfuse/shared/src/server(/index)?)$",
