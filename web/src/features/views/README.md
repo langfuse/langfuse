@@ -23,7 +23,9 @@ Templates (`{{agent}}`) only fill string values from the page parameter.
 
 ## Editing
 
-`?mode=edit` opens the editor. **Layout** edits the grid. **Data map** shows three lanes, API requests, transforms, and widgets, with the edges between them. The inspector shows the exact procedure call a request sends and a preview of its rows.
+`?mode=edit` opens the editor. **Layout** edits the grid. **Page settings** opens a separate sidebar for the path, parameter, filter bar, and tabs. Widgets, API requests, and transforms open in dialogs. **Apply changes** updates the view draft; **Cancel** discards that dialog's edits. **Save changes** saves the entire view.
+
+**Data map** shows three lanes: API requests, transforms, and widgets, with the connections between them. Open a widget and choose its **Data source** to connect it to a request or transform. **New API request** inside the widget dialog creates a request and connects that widget automatically. Requests show their exact procedure call and result rows. Drafts may contain disconnected widgets so authors can connect them one at a time; the final save validates the entire view.
 
 A view can be set as the project home; `/project/<id>` then renders it.
 

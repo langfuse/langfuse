@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from "react";
 import { PlusIcon, TrashIcon } from "@langfuse/icons";
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import { Table } from "@/src/components/design-system/table/Table";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
@@ -19,17 +19,11 @@ import {
   type ViewRequest,
   type ViewTransform,
 } from "@/src/features/views/definition/schema";
-import {
-  BLOCK_CATALOG,
-  METRIC_FIELDS,
-  REQUEST_CATALOG,
-  TRANSFORM_CATALOG,
-} from "@/src/features/views/catalog";
+import { METRIC_FIELDS, REQUEST_CATALOG } from "@/src/features/views/catalog";
 import { type Cell } from "@/src/features/views/data/table";
 import { type DataNodeState } from "@/src/features/views/data/useViewData";
 import { useViewRuntime } from "@/src/features/views/runtime";
 import { Field, columnOptions } from "@/src/features/views/editor/Field";
-import { LANES } from "@/src/features/views/editor/DataMap";
 
 const NONE = "__none";
 
@@ -82,41 +76,6 @@ function Section({
       </div>
       {children}
     </section>
-  );
-}
-
-function InspectorHeader({
-  lane,
-  kind,
-  description,
-  onRemove,
-  removeLabel,
-}: {
-  lane: keyof typeof LANES;
-  kind: string;
-  description: string;
-  onRemove?: () => void;
-  removeLabel: string;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-2">
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex items-center gap-2">
-          <Badge text={LANES[lane].badge} color={LANES[lane].color} />
-          <span className="text-sm font-bold">{kind}</span>
-        </div>
-        <p className="text-muted-foreground text-xs">{description}</p>
-      </div>
-      {onRemove ? (
-        <IconButton
-          label={removeLabel}
-          icon={TrashIcon}
-          variant="ghost"
-          size="md"
-          onClick={onRemove}
-        />
-      ) : null}
-    </div>
   );
 }
 
@@ -385,45 +344,85 @@ function ColumnListEditor({
 function BlockInspector({
   block,
   onChange,
-  onRemove,
+  onCreateRequest,
+  onEditSource,
 }: {
   block: ViewBlock;
   onChange: (block: ViewBlock) => void;
-  onRemove: () => void;
+  onCreateRequest: (kind: ViewRequest["kind"]) => void;
+  onEditSource: (id: string) => void;
 }) {
   const { page, nodes } = useViewRuntime();
-  const entry = BLOCK_CATALOG[block.kind];
   const input = "input" in block ? nodes.get(block.input) : undefined;
   const columns = input?.table.columns.map((column) => column.key) ?? [];
-  const dataOptions = [...page.requests, ...page.transforms].map((node) => ({
-    value: node.id,
-    label: `${node.label} (${node.id})`,
-  }));
+  const dataOptions = [
+    ...page.requests.map((node) => ({
+      value: node.id,
+      label: `${node.label} · API request`,
+    })),
+    ...page.transforms.map((node) => ({
+      value: node.id,
+      label: `${node.label} · Transform`,
+    })),
+  ];
 
   return (
     <div className="flex flex-col gap-4">
-      <InspectorHeader
-        lane="widget"
-        kind={entry.label}
-        description={entry.description}
-        onRemove={onRemove}
-        removeLabel="Remove block"
-      />
+      {"input" in block ? (
+        <Section
+          title="Data source"
+          description="Connect this widget to an API request or a transform. Its result provides the columns below."
+        >
+          <Field.Select
+            label="Data source"
+            value={block.input || NONE}
+            options={[
+              { value: NONE, label: "Choose a data source" },
+              ...dataOptions,
+            ]}
+            onChange={(value) =>
+              onChange({ ...block, input: value === NONE ? "" : value })
+            }
+          />
+          <DropdownMenu
+            items={Object.entries(REQUEST_CATALOG).map(([kind, request]) => ({
+              id: kind,
+              type: "item" as const,
+              title: request.label,
+              description: request.description,
+              onClick: () => onCreateRequest(kind as ViewRequest["kind"]),
+            }))}
+          >
+            {({ getTriggerProps }) => (
+              <Button
+                text="New API request"
+                icon={PlusIcon}
+                variant="outline"
+                disabled={
+                  page.requests.length >= VIEW_LIMITS.maxRequestsPerPage
+                }
+                {...getTriggerProps()}
+              />
+            )}
+          </DropdownMenu>
+          {block.input ? (
+            <Button
+              text="Edit data source"
+              variant="text"
+              disabled={
+                !dataOptions.some((option) => option.value === block.input)
+              }
+              onClick={() => onEditSource(block.input)}
+            />
+          ) : null}
+        </Section>
+      ) : null}
       <Section title="Content">
         <Field
           label="Title"
           value={block.title}
           onChange={(title) => onChange({ ...block, title })}
         />
-        {"input" in block ? (
-          <Field.Select
-            label="Reads data"
-            description="A request or transform on this page."
-            value={block.input}
-            options={dataOptions}
-            onChange={(value) => onChange({ ...block, input: value })}
-          />
-        ) : null}
       </Section>
 
       {block.kind === "chart" ? (
@@ -563,7 +562,7 @@ function BlockInspector({
       ) : null}
 
       {"input" in block ? (
-        <Section title="Data it receives">
+        <Section title="Source preview">
           <DataPreview node={input} />
         </Section>
       ) : null}
@@ -703,24 +702,14 @@ function MetricsFields({
 function RequestInspector({
   request,
   onChange,
-  onRemove,
 }: {
   request: ViewRequest;
   onChange: (request: ViewRequest) => void;
-  onRemove: () => void;
 }) {
   const { nodes } = useViewRuntime();
   const node = nodes.get(request.id);
-  const entry = REQUEST_CATALOG[request.kind];
   return (
     <div className="flex flex-col gap-4">
-      <InspectorHeader
-        lane="request"
-        kind={entry.label}
-        description={`${entry.description} Runs ${entry.procedure} with your permissions; the project always comes from the URL.`}
-        onRemove={onRemove}
-        removeLabel="Remove request"
-      />
       <Section title="Request">
         <Field
           label="Label"
@@ -792,34 +781,29 @@ function RequestInspector({
 function TransformInspector({
   transform,
   onChange,
-  onRemove,
 }: {
   transform: ViewTransform;
   onChange: (transform: ViewTransform) => void;
-  onRemove: () => void;
 }) {
   const { page, nodes } = useViewRuntime();
   const node = nodes.get(transform.id);
-  const entry = TRANSFORM_CATALOG[transform.kind];
   const position = page.transforms.findIndex(
     (item) => item.id === transform.id,
   );
   const earlier = [
-    ...page.requests,
-    ...page.transforms.slice(0, Math.max(0, position)),
-  ].map((item) => ({ value: item.id, label: `${item.label} (${item.id})` }));
+    ...page.requests.map((item) => ({
+      value: item.id,
+      label: `${item.label} · API request`,
+    })),
+    ...page.transforms
+      .slice(0, Math.max(0, position))
+      .map((item) => ({ value: item.id, label: `${item.label} · Transform` })),
+  ];
   const columnsOf = (id: string) =>
     nodes.get(id)?.table.columns.map((column) => column.key) ?? [];
 
   return (
     <div className="flex flex-col gap-4">
-      <InspectorHeader
-        lane="transform"
-        kind={entry.label}
-        description={`${entry.description} Runs in the browser on data already loaded.`}
-        onRemove={onRemove}
-        removeLabel="Remove transform"
-      />
       <Section title="Transform">
         <Field
           label="Label"
@@ -850,9 +834,12 @@ function TransformInspector({
         </Section>
       ) : (
         <>
-          <Section title="Input">
+          <Section
+            title="Data source"
+            description="Choose an API request or an earlier transform."
+          >
             <Field.Select
-              label="Reads"
+              label="Data source"
               value={transform.input}
               options={earlier}
               onChange={(input) => onChange({ ...transform, input })}

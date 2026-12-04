@@ -1,4 +1,5 @@
 import { Settings2Icon, TrashIcon } from "@langfuse/icons";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
@@ -10,6 +11,7 @@ import {
 import { useViewRuntime } from "@/src/features/views/runtime";
 import { BlockView } from "@/src/features/views/blocks/BlockView";
 import { ViewGrid } from "@/src/features/views/page/ViewGrid";
+import { BLOCK_CATALOG } from "@/src/features/views/catalog";
 
 export type PageEditing = {
   selectedBlockId: string | null;
@@ -38,19 +40,11 @@ function TabGrid({ tab, editing }: { tab: ViewTab; editing?: PageEditing }) {
     editing
       ? {
           draggable: true,
-          buttons: [
-            {
-              id: "configure",
-              label: "Configure block",
-              icon: Settings2Icon,
-              onClick: () => editing.onSelectBlock(block.id),
-            },
-          ],
           menu: [
             {
               type: "item",
               id: "remove",
-              title: "Remove block",
+              title: "Remove widget",
               icon: TrashIcon,
               variant: "destructive",
               onClick: () => editing.onRemoveBlock(tab.id, block.id),
@@ -62,7 +56,7 @@ function TabGrid({ tab, editing }: { tab: ViewTab; editing?: PageEditing }) {
   if (tab.blocks.length === 0)
     return (
       <div className="text-muted-foreground flex min-h-40 items-center justify-center rounded-lg border border-dashed text-sm">
-        {editing ? "Add a block to this tab." : "This tab is empty."}
+        {editing ? "Add a widget to this tab." : "This tab is empty."}
       </div>
     );
 
@@ -72,9 +66,33 @@ function TabGrid({ tab, editing }: { tab: ViewTab; editing?: PageEditing }) {
       editable={Boolean(editing)}
       selectedId={editing?.selectedBlockId}
       onLayoutChange={(blocks) => editing?.onBlocksChange(tab.id, blocks)}
-      renderBlock={(block) => (
-        <BlockView block={block} actions={actionsFor(block)} />
-      )}
+      renderBlock={(block) =>
+        editing ? (
+          <div
+            role="group"
+            aria-label={`Widget: ${block.title || BLOCK_CATALOG[block.kind].label}`}
+            className="flex h-full min-h-0 flex-col gap-2"
+          >
+            <div className="flex shrink-0 items-center justify-between gap-2">
+              <span className="text-muted-foreground text-xs">
+                {BLOCK_CATALOG[block.kind].label} widget
+              </span>
+              <Button
+                text="Edit widget"
+                icon={Settings2Icon}
+                size="sm"
+                variant="outline"
+                onClick={() => editing.onSelectBlock(block.id)}
+              />
+            </div>
+            <div className="min-h-0 flex-1">
+              <BlockView block={block} actions={actionsFor(block)} />
+            </div>
+          </div>
+        ) : (
+          <BlockView block={block} />
+        )
+      }
     />
   );
 }

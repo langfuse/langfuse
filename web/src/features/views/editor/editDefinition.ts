@@ -196,6 +196,23 @@ export function newRequest(
   };
 }
 
+/** Adds a request while configuring a widget's data source. */
+export function addRequestForBlock(
+  page: ViewPage,
+  blockId: string,
+  kind: ViewRequest["kind"],
+): { page: ViewPage; request: ViewRequest } {
+  const request = newRequest(page, kind);
+  return {
+    page: updateBlock(
+      { ...page, requests: [...page.requests, request] },
+      blockId,
+      (block) => ("input" in block ? { ...block, input: request.id } : block),
+    ),
+    request,
+  };
+}
+
 export function newTransform(
   page: ViewPage,
   kind: ViewTransform["kind"],

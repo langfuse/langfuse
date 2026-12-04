@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { PlusIcon } from "@langfuse/icons";
+import { PencilIcon, PlusIcon } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
@@ -22,7 +22,7 @@ export type MapSelection =
   | { type: "block"; id: string }
   | null;
 
-export const LANES = {
+const LANES = {
   request: { title: "API requests", badge: "Request", color: "blue" },
   transform: { title: "Transforms", badge: "Transform", color: "amber" },
   widget: { title: "Widgets", badge: "Widget", color: "green" },
@@ -64,6 +64,7 @@ function MapCard({
     <button
       type="button"
       data-map-id={id}
+      aria-label={`Edit ${lane === "widget" ? "widget" : lane}: ${title}`}
       onClick={onSelect}
       className={cn(
         "bg-background hover:bg-muted/50 focus-visible:ring-ring relative flex w-full min-w-0 flex-col gap-1.5 rounded-lg border p-3 text-left shadow-xs transition-colors focus-visible:ring-2 focus-visible:outline-none",
@@ -95,6 +96,10 @@ function MapCard({
         title={status}
       >
         {status}
+      </span>
+      <span className="text-foreground-secondary flex items-center gap-1 text-xs">
+        <PencilIcon size="sm" color="tertiary" aria-hidden />
+        Edit {lane === "widget" ? "widget" : lane}
       </span>
     </button>
   );
@@ -130,24 +135,26 @@ function widgetSummary(
   if ("input" in block) {
     const input = nodes.get(block.input);
     return {
-      detail: `reads ${block.input}`,
+      detail: input
+        ? `Source: ${input.label}`
+        : "Choose a data source to connect",
       status: statusText(input),
       error: input?.status === "error",
     };
   }
   if (block.kind === "eventsTable")
     return {
-      detail: "runs events.all itself",
+      detail: "Built-in observation data",
       status: "Product table",
       error: false,
     };
   if (block.kind === "trace")
     return {
-      detail: `fetches trace ${block.traceId}`,
+      detail: `Trace: ${block.traceId}`,
       status: "Product trace view",
       error: false,
     };
-  return { detail: "static text", status: "Ready", error: false };
+  return { detail: "No data source needed", status: "Ready", error: false };
 }
 
 function inputsOf(transform: ViewTransform) {
@@ -337,7 +344,9 @@ export function DataMap({
                 lane="transform"
                 title={transform.label}
                 kind={TRANSFORM_CATALOG[transform.kind].label}
-                detail={`reads ${inputsOf(transform).join(", ")}`}
+                detail={`From: ${inputsOf(transform)
+                  .map((id) => nodes.get(id)?.label ?? id)
+                  .join(", ")}`}
                 status={statusText(node)}
                 error={node?.status === "error"}
                 selected={isSelected("node", transform.id)}

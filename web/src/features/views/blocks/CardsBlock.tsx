@@ -25,7 +25,7 @@ export function CardsBlock({
   return (
     <section
       aria-label={block.title || "Cards"}
-      className="group flex h-full min-h-0 flex-col gap-2"
+      className="group @container flex h-full min-h-0 flex-col gap-2"
     >
       {block.title || actions ? (
         <div className="flex min-w-0 items-center justify-between gap-2">
@@ -38,7 +38,7 @@ export function CardsBlock({
       {status || !node ? (
         <BlockFrame.Status {...(status ?? { status: "missing" })} />
       ) : (
-        <ul className="grid min-h-0 grid-cols-1 gap-3 overflow-auto sm:grid-cols-2 xl:grid-cols-3">
+        <ul className="grid min-h-0 grid-cols-1 gap-3 overflow-auto @sm:grid-cols-2 @3xl:grid-cols-3">
           {node.table.rows.map((row, index) => {
             const title = String(row[block.titleColumn] ?? "—");
             const link = block.link;
