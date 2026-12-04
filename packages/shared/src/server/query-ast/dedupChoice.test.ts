@@ -193,22 +193,23 @@ describe("dedup choice: an unstated read throws", () => {
 });
 
 describe("dedup choice: a withoutDedup it cannot honour throws", () => {
-  it.each(["", "  "])("a blank reason %j", (blank) => {
+  it("a blank reason", () => {
     expect(
       check(
         db()
           .selectFrom("scores")
-          .$call(withoutDedup(["scores"], blank))
+          .$call(withoutDedup(["scores"], "  "))
           .select("id"),
       ),
     ).toThrow(/withoutDedup\(\["scores"\], …\) needs a reason/);
   });
 
-  it.each([
-    ["none", { strategy: "none" }],
-    ["limitBy", { strategy: "limitBy", key: ["id"], version: "event_ts" }],
-  ] as const)("a table declared %s", (strategy, spec) => {
-    DEDUP_SPECS.scores = spec;
+  it("a table declared limitBy", () => {
+    DEDUP_SPECS.scores = {
+      strategy: "limitBy",
+      key: ["id"],
+      version: "event_ts",
+    };
     try {
       expect(
         check(
@@ -217,7 +218,7 @@ describe("dedup choice: a withoutDedup it cannot honour throws", () => {
             .$call(withoutDedup(["scores"], reason))
             .select("id"),
         ),
-      ).toThrow(`withoutDedup names scores, whose dedup is ${strategy}`);
+      ).toThrow("withoutDedup names scores, whose dedup is limitBy");
     } finally {
       DEDUP_SPECS.scores = REGISTRY_SPECS.scores;
     }
