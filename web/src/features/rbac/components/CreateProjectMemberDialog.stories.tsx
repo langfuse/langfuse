@@ -12,8 +12,8 @@ type InviteMembers = ComponentProps<
 >["inviteMembers"];
 
 const defaultArgs = {
-  project: undefined,
   organizationName: "Acme",
+  project: undefined,
   hasOnlySingleProjectAccess: false,
   hasProjectRoleEntitlement: false,
   canManageOrgOwnership: true,
@@ -125,6 +125,33 @@ export const SingleProjectAccess = meta.story({
     project: { id: "project-1", name: "Support assistant" },
     hasOnlySingleProjectAccess: true,
     hasProjectRoleEntitlement: true,
+  },
+});
+
+export const DefaultsToProjectRole = meta.story({
+  name: "(Test) Uses the default role for project-only invites",
+  args: {
+    ...defaultArgs,
+    project: { id: "project-1", name: "Support assistant" },
+    hasOnlySingleProjectAccess: true,
+    hasProjectRoleEntitlement: true,
+    defaultOrgRole: "VIEWER",
+    inviteMembers: fn<InviteMembers>(async ({ emails }) => ({
+      invited: emails,
+      added: [],
+      addedToProject: [],
+      failed: [],
+    })),
+  },
+  play: async ({ args, canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.paste("ada@example.com");
+    await userEvent.click(body.getByRole("button", { name: "Send invites" }));
+    await expect(args.inviteMembers).toHaveBeenCalledWith({
+      emails: ["ada@example.com"],
+      orgRole: "NONE",
+      projectRole: "VIEWER",
+    });
   },
 });
 
@@ -265,10 +292,12 @@ export const InvitesPastedEmails = meta.story({
   play: async ({ args, canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
 
-    // The input has focus on open, so the list is pasted without a click.
-    await expect(
-      body.getByRole("textbox", { name: "Email addresses" }),
-    ).toHaveFocus();
+    // Opening the dialog should focus the email field even with a role picker.
+    await waitFor(() =>
+      expect(
+        body.getByRole("textbox", { name: "Email addresses" }),
+      ).toHaveFocus(),
+    );
     // An email client's To: line, a repeat in another case included.
     await userEvent.paste(
       "Ada Lovelace <ada@example.com>; grace@example.com, alan@example.com\nADA@example.com, edsger@example.com",
@@ -358,6 +387,9 @@ export const KeepsOnlyFailedEmails = meta.story({
     await expect(
       body.getByTitle("alan@example.com (already a member)"),
     ).toBeInTheDocument();
+    await expect(body.getByRole("alert")).toHaveTextContent(
+      "Your 5 Hobby seats are taken.",
+    );
     await expect(
       body.getByTitle("edsger@example.com (no seat left on your plan)"),
     ).toBeInTheDocument();
@@ -470,23 +502,30 @@ export const SendsEditedResult = meta.story({
   name: "(Test) Sends the list again once a failed chip is edited",
   args: {
     ...defaultArgs,
-    inviteMembers: fn<InviteMembers>(async () => ({
-      invited: [],
-      added: [],
-      addedToProject: [],
-      failed: [
-        { email: "grace@example.com", reason: "pending_invite" },
-        { email: "alan@example.com", reason: "already_member" },
-      ],
-    })),
+    inviteMembers: fn<InviteMembers>(async ({ emails }) =>
+      emails.length === 3
+        ? {
+            invited: ["ada@example.com"],
+            added: [],
+            addedToProject: [],
+            failed: [
+              { email: "grace@example.com", reason: "pending_invite" },
+              { email: "alan@example.com", reason: "already_member" },
+            ],
+          }
+        : { invited: emails, added: [], addedToProject: [], failed: [] },
+    ),
+    onAllInvited: fn(),
   },
-  play: async ({ canvasElement }) => {
+  play: async ({ args, canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
 
-    await userEvent.paste("grace@example.com, alan@example.com");
+    await userEvent.paste(
+      "ada@example.com, grace@example.com, alan@example.com",
+    );
     await userEvent.click(body.getByRole("button", { name: "Send invites" }));
     await expect(
-      await body.findByText("No invites sent. 2 weren't sent."),
+      await body.findByText("1 invite sent. 2 weren't sent."),
     ).toBeInTheDocument();
     await userEvent.click(
       body.getByRole("button", { name: "Remove alan@example.com" }),
@@ -498,6 +537,50 @@ export const SendsEditedResult = meta.story({
     await expect(
       body.getByRole("textbox", { name: "Email addresses" }),
     ).toHaveFocus();
+    await userEvent.click(body.getByRole("button", { name: "Send invites" }));
+    await waitFor(() =>
+      expect(args.onAllInvited).toHaveBeenCalledWith({
+        invited: ["ada@example.com", "grace@example.com"],
+        added: [],
+        addedToProject: [],
+        failed: [],
+      }),
+    );
+  },
+});
+
+const inviteWithRequestError = fn<InviteMembers>();
+
+export const ClearsRequestErrorOnRetry = meta.story({
+  name: "(Test) Keeps the address and clears the request alert after retry",
+  args: {
+    ...defaultArgs,
+    inviteMembers: inviteWithRequestError,
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const message = "The members could not be invited.";
+    inviteWithRequestError
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValueOnce({
+        invited: [],
+        added: [],
+        addedToProject: [],
+        failed: [{ email: "ada@example.com", reason: "pending_invite" }],
+      });
+
+    await userEvent.paste("ada@example.com");
+    await userEvent.click(body.getByRole("button", { name: "Send invites" }));
+    await expect(await body.findByRole("alert")).toHaveTextContent(message);
+    await expect(body.getByText("ada@example.com")).toBeInTheDocument();
+    await expect(
+      body.getByRole("textbox", { name: "Email addresses" }),
+    ).not.toHaveAttribute("aria-invalid", "true");
+    await userEvent.click(body.getByRole("button", { name: "Send invites" }));
+    await expect(
+      await body.findByText("(already invited)"),
+    ).toBeInTheDocument();
+    await expect(body.queryByRole("alert")).not.toBeInTheDocument();
   },
 });
 

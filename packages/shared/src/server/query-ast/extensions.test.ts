@@ -15,6 +15,7 @@ import {
   compileClickhouseCondition,
   compileClickhouseQuery,
   compilerPasses,
+  mergeClickhouseParams,
   renderClickhouseExpression,
   renderClickhouseSelections,
 } from "./compile";
@@ -30,13 +31,18 @@ import {
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   arrayDistinct,
+  arrayEnumerateUniq,
   arrayExists,
   arrayJoinElements,
   arrayLength,
   arrayMap,
+  arrayReverse,
+  assumeNotNull,
+  avgIf,
   cityHash64,
   count,
   cube,
+  dateDiff,
   countIf,
   firstMetadataValue,
   grouping,
@@ -58,6 +64,7 @@ import {
   quantile,
   rollup,
   startsWith,
+  sum,
   templateAggregate,
   toDate,
   toFloat64,
@@ -371,6 +378,19 @@ describe("leftUTF8", () => {
   });
 });
 
+describe("arrayReverse", () => {
+  it("compiles to a call on the array column", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayReverse(eb.ref("e.tags")).as("tags")]);
+
+    const { sql: compiled } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayReverse(e.tags) as tags from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
 describe("tupleArrayField", () => {
   it("reads a named tuple element as a subcolumn and stays on events_core", () => {
     const qb = getClickhouseKysely()
@@ -583,6 +603,39 @@ describe("tupleElement", () => {
   });
 });
 
+describe("arrayEnumerateUniq", () => {
+  it("compiles through the function guard", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayEnumerateUniq(eb.ref("e.tags")).as("occurrence")]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayEnumerateUniq(e.tags) as occurrence from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
+describe("assumeNotNull", () => {
+  it("compiles through the function guard inside a lambda", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap(
+          (skill) =>
+            assumeNotNull(
+              tupleElement<string | null>(skill, "langfuseSkillId"),
+            ),
+          eb.ref("e.skills_available"),
+        ).as("skill_ids"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayMap(v -> assumeNotNull(v.langfuseSkillId), e.skills_available) as skill_ids" +
+        " from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
 describe("three-part references", () => {
   const events = () => getClickhouseKysely().selectFrom("events as e");
 
@@ -657,6 +710,28 @@ describe("compiler passes in production", () => {
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+});
+
+describe("mergeClickhouseParams", () => {
+  it("merges equal bindings and throws on a name bound to two values", () => {
+    expect(
+      mergeClickhouseParams(
+        { st_1: ["a"], projectId: "proj" },
+        { sti_1: "s", projectId: "proj" },
+        { st_1: ["a"] },
+      ),
+    ).toEqual({ st_1: ["a"], sti_1: "s", projectId: "proj" });
+    expect(() =>
+      mergeClickhouseParams({ p1: "proj", p2: "s" }, { p1: "proj", p2: "t" }),
+    ).toThrow(/Parameter "p2" is bound to two different values/);
+    const proto = (value: string) => JSON.parse(`{"__proto__": "${value}"}`);
+    expect(Object.keys(mergeClickhouseParams(proto("a")))).toEqual([
+      "__proto__",
+    ]);
+    expect(() => mergeClickhouseParams(proto("a"), proto("b"))).toThrow(
+      /Parameter "__proto__" is bound to two different values/,
+    );
   });
 });
 
@@ -936,15 +1011,41 @@ describe("64-bit results", () => {
     expectTypeOf(arrayLength(eb.ref("e.tags")).expressionType).toEqualTypeOf<
       number | undefined
     >();
-    expectTypeOf(
-      medianExact(eb.ref("e.total_cost")).expressionType,
-    ).toEqualTypeOf<number | undefined>();
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
   });
 
-  it("types a template count or sum as number and any as its value", () => {
+  it("types a result over a Nullable date as nullable", () => {
+    const latency = dateDiff(
+      "millisecond",
+      eb.ref("e.start_time"),
+      eb.ref("e.end_time"),
+    );
+    expectTypeOf(latency.expressionType).toEqualTypeOf<
+      number | null | undefined
+    >();
+    expectTypeOf(
+      avgIf(eb.ref("e.total_cost"), isError).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+  });
+
+  it("types a median or quantile as nullable: NaN over no rows arrives as null", () => {
+    expectTypeOf(
+      medianExact(eb.ref("e.total_cost")).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+    expectTypeOf(
+      quantile(0.5, eb.ref("e.total_cost")).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+  });
+
+  it("types sum as its value, a template count or sum as number, any as its value", () => {
+    expectTypeOf(sum(eb.ref("e.total_cost")).expressionType).toEqualTypeOf<
+      number | undefined
+    >();
+    expectTypeOf(sum(eb.ref("e.prompt_version")).expressionType).toEqualTypeOf<
+      number | null | undefined
+    >();
     expectTypeOf(
       templateAggregate("count", eb.ref("e.name")).expressionType,
     ).toEqualTypeOf<number | undefined>();

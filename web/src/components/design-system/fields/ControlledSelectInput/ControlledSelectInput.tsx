@@ -8,7 +8,7 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import type { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
 import type { InputControl } from "../internal/InputControl/InputControl";
 import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { cn } from "@/src/utils/tailwind";
 import { assertUnreachable } from "@/src/utils/types";
@@ -38,7 +38,6 @@ export function ControlledSelectInput<V extends string>({
   dropdownWidth = "trigger",
   emptyMessage = "No options available.",
   error,
-  muted,
   prefix,
   clearAction,
   ref,
@@ -82,7 +81,6 @@ export function ControlledSelectInput<V extends string>({
   align?: "start" | "center" | "end";
   dropdownWidth?: "trigger" | "wide";
   error?: boolean;
-  muted?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const container = useLayerContainer("popover");
@@ -214,7 +212,7 @@ export function ControlledSelectInput<V extends string>({
               title={value?.label}
               className={cn(
                 "min-w-0 flex-1 truncate text-left",
-                (muted || !value) && "text-muted-foreground",
+                !value && "text-muted-foreground",
               )}
             >
               {value?.label ?? placeholder}

@@ -2,23 +2,12 @@ import { useController, type Control } from "react-hook-form";
 
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyModelsField/components/AllowedModelsPreview/AllowedModelsPreview";
-import { ModelPatternsInput } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyModelsField/components/ModelPatternsInput/ModelPatternsInput";
+import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
+import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import type { EditableGatewayApiKeyFields } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/types/editableGatewayApiKeyFieldsSchema";
+import { GATEWAY_MODEL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayModelPatternHelp";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
-
-const PATTERN_HELP = [
-  { type: "text", text: "Use " },
-  { type: "code", text: "*" },
-  { type: "text", text: " as a wildcard, e.g. " },
-  { type: "code", text: "openai:gpt-5*" },
-  { type: "text", text: ". Start with " },
-  { type: "code", text: "-" },
-  { type: "text", text: " to exclude, e.g. " },
-  { type: "code", text: "-*opus*" },
-  { type: "text", text: "." },
-] as const;
 
 type GatewayApiKeyModelsFieldProps<
   TFieldValues extends EditableGatewayApiKeyFields,
@@ -38,9 +27,13 @@ export function GatewayApiKeyModelsField<
     name: "modelPatterns",
   });
   const patterns = field.value;
-  const allowedModels = enabledModels?.models.filter((model) =>
-    matchesGatewayModelPatterns(patterns, model.slug),
-  );
+  const allowedSlugs = enabledModels
+    ? new Set(
+        enabledModels.models
+          .filter((model) => matchesGatewayModelPatterns(patterns, model.slug))
+          .map((model) => model.slug),
+      )
+    : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
       .filter((connection) => connection.isCatalogUnknown)
@@ -51,15 +44,15 @@ export function GatewayApiKeyModelsField<
       <CustomTooltip
         content={
           <span>
-            Limits which models this key can call. Models an admin disables stay
-            blocked.
+            Limits which models this key can call. Models blocked by access
+            policies stay blocked.
           </span>
         }
       >
         {({ getTriggerProps }) => (
           <FormField
             label="Models"
-            description={PATTERN_HELP}
+            description={GATEWAY_MODEL_PATTERN_HELP}
             registerLabelTooltip={getTriggerProps}
           >
             {(formField) => (
@@ -79,12 +72,13 @@ export function GatewayApiKeyModelsField<
       </CustomTooltip>
       {patterns.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          Allowed models: all enabled models, including ones added later
+          Allowed models: all models allowed by your access policies
         </p>
       ) : null}
-      {patterns.length > 0 && allowedModels ? (
+      {patterns.length > 0 && enabledModels && allowedSlugs ? (
         <AllowedModelsPreview
-          models={allowedModels}
+          models={enabledModels.models}
+          allowedSlugs={allowedSlugs}
           unknownCatalogConnectionNames={unknownCatalogConnectionNames}
         />
       ) : null}

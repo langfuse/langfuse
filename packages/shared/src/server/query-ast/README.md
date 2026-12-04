@@ -1,6 +1,6 @@
 # query-ast (server)
 
-Server-only half of the query-builder AST module: the Kysely-based ClickHouse compiler, validation passes, physical registry, execution context, and exec integration, behind the `@langfuse/shared/src/server` export boundary. The client-safe half (predicate AST, `FilterState` codec, semantic source registry) lives under `packages/shared/src/query-ast/`.
+Server-only half of the query-builder AST module: the Kysely-based ClickHouse compiler, validation passes, physical registry, execution context, and exec integration. It is internal to `packages/shared`: neither the `@langfuse/shared/src/server` barrel nor the package exports reach it (only `query-ast/schema` is exported), so web and worker reach AST reads through shared repository functions. The client-safe half (predicate AST, `FilterState` codec, semantic source registry) lives under `packages/shared/src/query-ast/`.
 
 This folder is a compile-only ClickHouse dialect on Kysely 0.29: real `OperationNode`s for ARRAY JOIN, LIMIT BY, FINAL, and metadata map subscripts; a mandatory tenancy injection pass keyed on one `projectId`; per-table dedup lowering from the registry; schema-typed selection; virtual views as WITH CTEs; catalog parity.
 
@@ -12,6 +12,7 @@ changing how it emits SQL.
 
 - `compile.ts` — the one supported entry point,
   `compileClickhouseQuery(query, projectId)`.
+- `exec.ts` — `queryClickhouseAst(query, { projectId, … })`: compiles a select, runs it through `queryClickhouse` and types its rows from the builder (`WireRow`).
 - `schemaReferences.ts` — the first pass: rejects three-part column
   references (`a.b.c`), so later passes read a qualifier as its relation.
 - `ctes.ts` — the second pass: rejects CTE and FROM/JOIN names that could
@@ -64,11 +65,8 @@ must carry the `.golden.test.ts` suffix to run there.
 
 ## Using it
 
-- **Compile only through `compileClickhouseQuery(query, projectId)`.** It is
-  the one supported path from a builder to `{ sql, params }`; the repository
-  layer hands that to `queryClickhouse`. `projectId` is required — omitting it
-  is a compile-time type error and an empty one throws. There is no
-  multi-project scope: a query reads one project.
+- **Compile only through `compileClickhouseQuery(query, projectId)`.** It is the one supported path from a builder to `{ sql, params }`; a read runs it through `queryClickhouseAst` (see below). `projectId` is required — omitting it is a compile-time type error and an empty one throws. There is no multi-project scope: a query reads one project.
+- **Name a compile's placeholders only when its SQL is spliced.** `paramPrefix`, the optional third argument, defaults to `p` (`p1`, `p2`, …); a query compiled on its own keeps it. Pass a prefix of its own only when the compiled SQL is spliced into SQL that is not on the AST and binds its own parameters (`getSessionTracesFromEvents`), and merge the params of the spliced parts with `mergeClickhouseParams`, which throws when one name is bound to two values. One AST query numbers all of its placeholders once. A prefix is a plain identifier that does not end in a digit: `p` and `p1` would both name `p11` (the 11th of `p`, the 1st of `p1`).
 - **Never filter `project_id` yourself.** The compile step injects
   `project_id = {projectId}` into every tenanted relation, so call sites pass
   only `projectId` (see `../repositories/environments.ts`).
@@ -109,11 +107,8 @@ must carry the `.golden.test.ts` suffix to run there.
   list, wrap each item: `eb("data_type", "in", TYPES.map((t) => literal(t)))`
   renders `data_type in ('A', 'B')`. A list that mixes `literal(...)` items
   with bound values is rejected.
-- **Registry types are logical, not wire types.** `DateTime64` is `Date` and
-  `UInt64` is `number` so binds type-check, but query results arrive as raw
-  JSON (dates as strings). Type rows with a read schema and convert them; do
-  not type results with the builder's `InferResult`.
-- **Build shared expressions from the calling query's expression builder.** A reusable events expression or select list is wrapped in `scopedToEvents((eb) => …)` from `../repositories/events-selects.ts`, then passed as `.select(traceAggregationSelects(TRACE_AGGREGATION_FIELDS))` or called inside `.where((eb) => …)` with the query's own `eb`. Keyed select lists (`traceAggregationSelects`, `sessionAggregationSelects`, `eventsRowFieldSelects`) take the fields to select: pick only what the query reads, because one selected `input`, `output` or metadata value routes a logical `events` relation, CTE bodies included, to `events_full`. That only type-checks in a query that reads a full events row as `e`, alone or beside joined relations (`events as e left join scores_agg as s`), never a narrower `e`. Columns inside such a helper are written `e.…`, so an alias of the same name in the calling query can't shadow them, and under a join the "Qualify every column" rule above rejects any column left bare. A helper typed `ExpressionBuilder<{ e: … }, "e">` checks the alias and the columns its type names, but not joins or the rest of the row: fine for a fixed small column set (`observationIoSelects` over `{ e: IoColumns }`), not a substitute for `scopedToEvents`. A module-level constant built from a detached `expressionBuilder()` loses the check entirely: helper results don't carry their table scope in their type, and Kysely's `select()` / `where()` accept any expression. A query that adds its joins conditionally builds with a detached builder typed over every relation it may join: `scoresExpressionBuilder()` in `../../features/query/server/scoresRegistry.ts` for the v2 score views, and `expressionBuilder<ObservationsDb, "e" | "scores">()` for the observations view's `countScores` measure. It type-checks a ref to a relation the query did not join. The compiler rejects that ref in any clause. In a query over one relation, `q.x` also compiles when `q` is a registry column of that relation (`metadata.keys`); a column the registry does not model must be added to it first. The compiler does not check `x`: `scores.nope` compiles, and only ClickHouse rejects the query.
+- **Run a read with `queryClickhouseAst(builder, { projectId, tags, … })`**, never `compileClickhouseQuery` plus `queryClickhouse<T>` with a hand-written row type. It compiles the builder and types each row `WireRow<typeof builder>`, inferred, so the type can't come from another builder. Registry types are logical (`DateTime64` is `Date`, so binds type-check); `WireRow` is the builder's `InferResult` with every `Date` turned into the `string` JSON sends, at any depth. Integers, `UInt64` and `count()` included, are numbers on the wire. Convert dates in the converter (`parseClickhouseUTCDateTimeFormat`). Pass a select helper through a callback, `.select((eb) => helper(eb))`: passed directly, a `scopedToEvents` helper types the row `never`, and `WireRow` turns that into a row whose only key names this fix.
+- **Build shared expressions from the calling query's expression builder.** A reusable events expression or select list is wrapped in `scopedToEvents((eb) => …)` from `../repositories/events-selects.ts`, then called with the query's own `eb` in a select, `.select((eb) => traceAggregationSelects(TRACE_AGGREGATION_FIELDS)(eb))` (the callback keeps the row typed, see `WireRow` above), or inside `.where((eb) => …)` with the query's own `eb`. Keyed select lists (`traceAggregationSelects`, `sessionAggregationSelects`, `eventsRowFieldSelects`) take the fields to select: pick only what the query reads, because one selected `input`, `output` or metadata value routes a logical `events` relation, CTE bodies included, to `events_full`. That only type-checks in a query that reads a full events row as `e`, alone or beside joined relations (`events as e left join scores_agg as s`), never a narrower `e`. Columns inside such a helper are written `e.…`, so an alias of the same name in the calling query can't shadow them, and under a join the "Qualify every column" rule above rejects any column left bare. A helper typed `ExpressionBuilder<{ e: … }, "e">` checks the alias and the columns its type names, but not joins or the rest of the row: fine for a fixed small column set (`observationIoSelects` over `{ e: IoColumns }`), not a substitute for `scopedToEvents`. A module-level constant built from a detached `expressionBuilder()` loses the check entirely: helper results don't carry their table scope in their type, and Kysely's `select()` / `where()` accept any expression. A query that adds its joins conditionally builds with a detached builder typed over every relation it may join: `scoresExpressionBuilder()` in `../../features/query/server/scoresRegistry.ts` for the v2 score views, and `expressionBuilder<ObservationsDb, "e" | "scores">()` for the observations view's `countScores` measure. It type-checks a ref to a relation the query did not join. The compiler rejects that ref in any clause. In a query over one relation, `q.x` also compiles when `q` is a registry column of that relation (`metadata.keys`); a column the registry does not model must be added to it first. The compiler does not check `x`: `scores.nope` compiles, and only ClickHouse rejects the query.
 - **Helpers take columns as expressions.** A helper parameter that names a
   column is an `Expression<T>` the caller builds (`eb.ref("e.col")`), never a
   column-name string, so the calling query's builder checks the column. Don't
@@ -238,6 +233,49 @@ db.selectFrom("events as e").select((eb) => [
 
 Arguments ClickHouse requires to be constants are inlined, never bound: pass `literal(...)` for the `formatDateTime` format, and `typedNull` takes its type as a fixed string. Value arguments such as the `mapValue` key are ordinary expressions; a JS value there goes through `literal(...)` (inlined) or a bound parameter like any other.
 
+## Migrating from the legacy builders
+
+The SQL-text builders in the `clickhouse-sql` query module and the dashboard SQL-text path are legacy. This table maps each one to what replaces it.
+
+| Legacy                                                                                                                                                                                                                                                                                 | AST replacement                                                                                                       | Status                                                                                                         | `@deprecated` |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------- |
+| Filter classes (`StringFilter`, `NumberFilter`, `DateTimeFilter`, `StringOptionsFilter`, `CategoryOptionsFilter`, `StringObjectFilter`, `ArrayOptionsFilter`, `NullFilter`, `NumberObjectFilter`, `BooleanObjectFilter`, `BooleanFilter`), `FilterList`, `createFilterFromFilterState` | `fromFilterState` + `lowerEventsPredicate` inside the query                                                           | partial: events only; `traces`, `observations` and `scores` have none yet                                      | no            |
+| `eventSearchCondition`, `clickhouseSearchCondition`                                                                                                                                                                                                                                    | `lowerEventsSearch`                                                                                                   | partial: events only                                                                                           | no            |
+| `buildEventsFullTableSplitQuery`                                                                                                                                                                                                                                                       | select from the logical `events` table; the compiler routes it to `events_core` or `events_full` (`eventsRouting.ts`) | replaced                                                                                                       | yes           |
+| `filtersRequireEventsFull`                                                                                                                                                                                                                                                             | the same routing (`eventsRouting.ts`)                                                                                 | replaced                                                                                                       | not yet       |
+| `EventsQueryBuilder`                                                                                                                                                                                                                                                                   | `getClickhouseKysely().selectFrom("events as e")` + `eventsRowFieldSelects` + `compileClickhouseQuery`                | replaced                                                                                                       | yes           |
+| `EventsAggregationQueryBuilder`                                                                                                                                                                                                                                                        | `traceAggregationSelects`                                                                                             | replaced                                                                                                       | yes           |
+| `EventsSessionAggregationQueryBuilder`                                                                                                                                                                                                                                                 | `sessionAggregationSelects`                                                                                           | replaced                                                                                                       | yes           |
+| `EventsAggQueryBuilder`                                                                                                                                                                                                                                                                | `.groupBy()` on `selectFrom("events as e")`                                                                           | replaced                                                                                                       | yes           |
+| `CTEQueryBuilder`                                                                                                                                                                                                                                                                      | Kysely `.with()`, or `defineView` + `fromView`                                                                        | replaced                                                                                                       | yes           |
+| `ExperimentsAggregationQueryBuilder`                                                                                                                                                                                                                                                   | none (`experimentAggregationSelects` in `events-selects.ts` is not exported)                                          | none yet                                                                                                       | no            |
+| `orderByToClickhouseSql`                                                                                                                                                                                                                                                               | none                                                                                                                  | none yet                                                                                                       | no            |
+| `buildSqlText`                                                                                                                                                                                                                                                                         | an `AstView` (`defineAstView`)                                                                                        | replaced for new views; the v1 `traces`, `observations` and scores views read the legacy tables and stay on it | yes           |
+
+**Filter events by a `FilterState`** (`fromFilterState` returns `{ predicate, search? }`; each part lowers inside a `.where` with the query's own `eb`; `eventsRowFieldSelects` takes camelCase field keys):
+
+```ts
+const { predicate, search } = fromFilterState({
+  filter,
+  searchQuery,
+  searchType,
+});
+const query = getClickhouseKysely()
+  .selectFrom("events as e")
+  .select(
+    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"])),
+  )
+  .where((eb) => lowerEventsPredicate(eb, predicate))
+  .$if(search !== undefined, (qb) =>
+    qb.where((eb) => lowerEventsSearch(eb, search!)),
+  );
+const { sql, params } = compileClickhouseQuery(query, projectId);
+```
+
+Everything else in the `clickhouse-sql` module has no AST replacement yet, and `@repo/no-restricted-clickhouse-imports` rejects new imports of it.
+
+A symbol carries `@deprecated` only when every kind of new code it serves has an AST replacement (the last column); symbols without a full replacement stay unmarked, and `@repo/no-restricted-clickhouse-imports` is what stops new value imports of them. For a marked symbol the IDE strikes through its uses and `typescript/no-deprecated` warns on new ones, except a use on a line that already carries a disable and a use through a type alias, which stay silent. Each existing use carries `// oxlint-disable-next-line typescript/no-deprecated`; once a migration removes the use, `reportUnusedDisableDirectives` flags the leftover comment, so the list of disables shrinks with the migration. To mark another symbol once its replacement is complete, add the same disable at each of its existing uses.
+
 ## Developing the dialect
 
 Several patterns here are deliberately unusual. This is the guide for anyone
@@ -272,12 +310,7 @@ not patched.
 
 ### Kysely never runs — it only compiles
 
-`getClickhouseKysely()` returns a `Kysely` instance wired to a `DummyDriver`
-with SQLite adapter/introspector stand-ins (`dialect.ts`). Nothing ever
-connects or executes. The only supported output path is
-`compileClickhouseQuery(query, projectId)` → `{ sql, params }`, which the
-repository layer hands to `queryClickhouse`. Do **not** call `.execute()` / `.compile()`
-directly: the compiler refuses any tree that did not go through the tenancy pass.
+`getClickhouseKysely()` returns a `Kysely` instance wired to a `DummyDriver` with SQLite adapter/introspector stand-ins (`dialect.ts`). Nothing ever connects or executes. The only supported output path is `compileClickhouseQuery(query, projectId)` → `{ sql, params }`, which `queryClickhouseAst` hands to `queryClickhouse`. Do **not** call `.execute()` / `.compile()` directly: the compiler refuses any tree that did not go through the tenancy pass.
 
 ### Tenancy injection — how the choke point works
 
@@ -310,7 +343,7 @@ and it is where tenancy is enforced:
    `final` remains fail-closed on the auto-lowering pass; callers opt in
    with `$call(useFinal(["scores"]))`. FINAL on a table that declares
    `limitBy` throws: the registry already picks the latest version, so drop
-   the `useFinal`. The pass restamps the rewritten root.
+   the `useFinal`. The pass restamps the rewritten root only when its input root carries the tenancy stamp.
 4. `ClickHouseQueryCompiler` refuses to emit SQL unless that identity stamp is
    present, so `qb.compile()` without the plugin also fails. Value binds take
    their ClickHouse type from the compared column's registry entry when one is

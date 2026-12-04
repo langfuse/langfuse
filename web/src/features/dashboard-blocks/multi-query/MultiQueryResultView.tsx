@@ -5,6 +5,7 @@ import {
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
 import { useMemo, useState } from "react";
+import { cn } from "@/src/utils/tailwind";
 import { groupedMetricTable } from "./multiQueryTable";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { PaginationBar } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -16,6 +17,7 @@ import { usePreparedWidgetChart } from "@/src/features/widgets/components/usePre
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
+import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
 
 const unitLabel = (unit: string | undefined) =>
@@ -229,9 +231,16 @@ export function MultiQueryResultView({
       };
     return undefined;
   })();
+  // The card title already says it when the metric has the same name.
+  const numberName =
+    !content &&
+    config.display.chartType === "NUMBER" &&
+    visibleSeries[0]?.label !== config.label
+      ? visibleSeries[0]?.label
+      : undefined;
   return (
     <div
-      className="ph-no-capture flex min-h-0 flex-1 flex-col"
+      className="ph-no-capture flex min-h-0 flex-1 flex-col pb-4"
       aria-label={config.label}
     >
       {result.failures.length > 0 && result.status !== "error" ? (
@@ -257,15 +266,13 @@ export function MultiQueryResultView({
           Loading the remaining queries…
         </p>
       ) : null}
-      {runtime.plan && runtime.plan.warnings.length > 0 ? (
-        <details className="text-muted-foreground shrink-0 px-4 py-1 text-xs">
-          <summary className="cursor-pointer">Filter scope</summary>
-          {runtime.plan.warnings.map((warning, index) => (
-            <p key={index}>{warning}</p>
-          ))}
-        </details>
-      ) : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-hidden px-4",
+          // Digits sit low in their line box: the shift centres them by eye.
+          config.display.chartType === "NUMBER" && "-translate-y-2.5",
+        )}
+      >
         {content ? (
           <VisualizationFrame content={content} />
         ) : (
@@ -278,29 +285,33 @@ export function MultiQueryResultView({
           />
         )}
       </div>
-      {!content && config.display.chartType === "NUMBER" && (
-        <p className="text-muted-foreground shrink-0 px-4 pb-2 text-center text-sm">
-          {visibleSeries[0]?.label}
+      {numberName ? (
+        <p className="text-muted-foreground shrink-0 px-4 text-center text-sm">
+          {numberName}
         </p>
-      )}
+      ) : null}
       {canToggle && (
-        <SeriesLegend
-          series={result.series}
-          hidden={hidden}
-          onToggle={(id) => {
-            runtime.toggleSeries(id);
-            captureView("multi_query_legend_toggled");
-          }}
-        />
+        <div className="shrink-0 px-4 pt-4">
+          <SeriesLegend
+            series={result.series}
+            hidden={hidden}
+            onToggle={(id) => {
+              runtime.toggleSeries(id);
+              captureView("multi_query_legend_toggled");
+            }}
+          />
+        </div>
       )}
       {showTable && tableCount > page.pageSize ? (
-        <PaginationBar
-          mode="offset"
-          totalCount={tableCount}
-          state={{ ...page, pageIndex }}
-          onChange={setPage}
-          pageSizeOptions={[25, 50, 100]}
-        />
+        <div className="shrink-0 px-4 pt-4">
+          <PaginationBar
+            mode="offset"
+            totalCount={tableCount}
+            state={{ ...page, pageIndex }}
+            onChange={setPage}
+            pageSizeOptions={[25, 50, 100]}
+          />
+        </div>
       ) : null}
     </div>
   );
@@ -341,7 +352,11 @@ function MultiQueryUnitChart({
       config.display.chartType !== "NUMBER",
     data,
     config: colors,
-    metricFormatter: multiQueryFormatter(unit),
+    metricFormatter: multiQueryFormatter(
+      unit,
+      // One formatter serves the whole chart, so a query plotted beside a formula keeps its precision.
+      series.every((item) => isFormulaSeriesId(item.id)),
+    ),
     missingValue: chartData.missingValue,
     legendPosition: "none",
     zeroBaseline: true,

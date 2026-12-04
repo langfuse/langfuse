@@ -6,7 +6,7 @@ import {
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { bindUtcDateTimeParam } from "../../clickhouse/client";
 import { clickhouseCompliantRandomCharacters } from "../../repositories/clickhouse";
-import { encodeBooleanScoreEntry } from "../../repositories/events-score-predicate";
+import { encodeBooleanScoreEntry } from "../../repositories/events-score-aggregates";
 import { clickhouseAsciiLower } from "../../utils/searchText";
 import { escapeSqlLikePattern } from "../../utils/sqlLike";
 import {

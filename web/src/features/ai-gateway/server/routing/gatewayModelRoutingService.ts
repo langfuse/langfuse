@@ -1,4 +1,10 @@
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
+import {
+  compileGatewayModelAccessPolicies,
+  type GatewayModelAccessPolicyMatcher,
+  type GatewayModelAccessPolicyMatcherInput,
+} from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 
@@ -9,6 +15,11 @@ export class GatewayModelRoutingService {
     apiFormat?: GatewayApiFormat,
     /** The calling key's model patterns; implicit routing skips connections they deny. */
     keyAllowedModels: readonly string[] | null = null,
+    /** Matched model access policies (or pre-compiled matcher); implicit routing prefers directly allowed connections. */
+    policyPatterns:
+      | GatewayModelAccessPolicyMatcher
+      | readonly GatewayModelAccessPolicyMatcherInput[]
+      | null = null,
   ): { connection: Connection | null; providerModel: string } | null {
     const modelSlug = parseGatewayModelSlug(model);
     const explicitConnection = modelSlug
@@ -30,6 +41,7 @@ export class GatewayModelRoutingService {
           connections,
           "OPENAI",
           keyAllowedModels,
+          policyPatterns,
         ),
         providerModel: model,
       };
@@ -61,10 +73,21 @@ export class GatewayModelRoutingService {
         connections,
         provider,
         keyAllowedModels,
+        policyPatterns,
       ),
       providerModel: model,
     };
   }
+}
+
+function toPolicyMatcher(
+  input:
+    | GatewayModelAccessPolicyMatcher
+    | readonly GatewayModelAccessPolicyMatcherInput[]
+    | null,
+): GatewayModelAccessPolicyMatcher {
+  if (input !== null && "evaluate" in input) return input;
+  return compileGatewayModelAccessPolicies(input);
 }
 
 function findImplicitConnection<Connection extends GatewayRouteConnection>(
@@ -72,21 +95,26 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
   connections: readonly Connection[],
   provider: "OPENAI" | "ANTHROPIC",
   keyAllowedModels: readonly string[] | null,
+  policyPatterns:
+    | GatewayModelAccessPolicyMatcher
+    | readonly GatewayModelAccessPolicyMatcherInput[]
+    | null,
 ) {
   let firstProviderConnection: Connection | null = null;
+  let firstNeedsPriceConnection: Connection | null = null;
+  const policyMatcher = toPolicyMatcher(policyPatterns);
   for (const connection of connections) {
     if (connection.provider !== provider) continue;
     if (!firstProviderConnection) firstProviderConnection = connection;
-    if (
-      isGatewayModelAllowed(connection.allowedModels, model, {
-        connectionName: connection.name,
-        allowedModels: keyAllowedModels,
-      })
-    ) {
-      return connection;
+    const slug = formatGatewayModelSlug(connection.name, model);
+    if (!matchesGatewayModelPatterns(keyAllowedModels, slug)) continue;
+    const verdict = policyMatcher.evaluate(slug);
+    if (verdict === "allowed") return connection;
+    if (verdict === "needs_price" && !firstNeedsPriceConnection) {
+      firstNeedsPriceConnection = connection;
     }
   }
-  return firstProviderConnection;
+  return firstNeedsPriceConnection ?? firstProviderConnection;
 }
 
 function parseGatewayModelSlug(model: string) {
@@ -106,5 +134,4 @@ function parseGatewayModelSlug(model: string) {
 type GatewayRouteConnection = {
   name: string;
   provider: string;
-  allowedModels: Set<string> | readonly string[] | null;
 };

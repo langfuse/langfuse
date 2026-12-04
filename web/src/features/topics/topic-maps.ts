@@ -1,3 +1,4 @@
+import { formatDistanceStrict } from "date-fns";
 import type { FilterState } from "@langfuse/shared";
 import type { TopicFacet, TopicFacetRef } from "@langfuse/shared/topics";
 import type { RouterOutputs } from "@/src/utils/api";
@@ -132,22 +133,55 @@ export function filterCountLabel(filter: FilterState) {
   return `${filter.length} ${filter.length === 1 ? "filter" : "filters"}`;
 }
 
-/** "Updated 2h ago" or "Updated 27d ago" for a rule map. */
+/** "Clusters processed 2h ago" or "Clusters processed 27d ago" for a rule map. */
 export function topicRuleFreshness(
   rule: Pick<TopicRuleMap, "enabled" | "lastRefitAt">,
   now: number,
 ) {
   if (rule.enabled === false) return "Paused · map frozen";
   if (!rule.lastRefitAt) return "First clustering pending";
-  return `Updated ${formatCompactRelativeTime(new Date(rule.lastRefitAt), now)}`;
+  return `Clusters processed ${formatCompactRelativeTime(new Date(rule.lastRefitAt), now)}`;
 }
 
+const dateTimeFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+const clockFormat = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+
 /**
- * "in about 5 hours": nightly refits recur daily at about the same time, so the
- * next one is estimated as the last refit plus whole days.
+ * The hover text behind a rule map's freshness: when its traces were last
+ * clustered, and the time of day its nightly refit runs.
  */
-export function topicNextRefitLabel(lastRefitAt: string, now: number) {
-  let at = Date.parse(lastRefitAt);
+export function topicRuleFreshnessDetail(
+  rule: Pick<TopicRuleMap, "enabled" | "lastRefitAt" | "dailyRefitAt">,
+  now: number,
+) {
+  const lines: string[] = [];
+  if (rule.lastRefitAt) {
+    const at = new Date(rule.lastRefitAt);
+    const ago = formatDistanceStrict(at, now, {
+      addSuffix: true,
+      roundingMethod: "floor",
+    });
+    lines.push(`Traces were clustered ${ago} (${dateTimeFormat.format(at)}).`);
+  }
+  if (rule.enabled !== false)
+    lines.push(
+      `Clusters are processed at about ${clockFormat.format(new Date(rule.dailyRefitAt))} every day.`,
+    );
+  return lines.join("\n");
+}
+
+/** "in about 5 hours": the next nightly refit, one day after the latest slot. */
+export function topicNextRefitLabel(dailyRefitAt: string, now: number) {
+  let at = Date.parse(dailyRefitAt);
   while (at <= now) at += 86_400_000;
   const hours = Math.round((at - now) / 3_600_000);
   if (hours < 1) return "in under an hour";

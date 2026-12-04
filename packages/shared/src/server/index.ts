@@ -259,14 +259,13 @@ export { type FullObservationsWithScores } from "./queries/createGenerationsQuer
 export { type FullEventsObservation } from "./queries/createGenerationsQuery";
 export { type FullEventsObservations } from "./queries/createGenerationsQuery";
 export { type ObservationPriceFields } from "./queries/createGenerationsQuery";
-export { encodeBooleanScoreEntry } from "./repositories/events-score-predicate";
+export { encodeBooleanScoreEntry } from "./repositories/events-score-aggregates";
 export { metadataFilterCanPruneEventsFull } from "./clickhouse/eventsFullPruning";
 export { type ClickhouseOperator } from "./clickhouse/clickhouseOperator";
 export { metadataFilterIsEventsCoreSafe } from "./clickhouse/eventsCoreTruncation";
 export { FTS_MATCH_OPERATOR } from "../interfaces/filters";
 export { hasFtsSearchToken } from "./utils/searchText";
 export { postgresSearchCondition } from "./queries/postgres-sql/search";
-export { normalizeSessionCounts } from "./clickhouse/sessionCounts";
 export { OBSERVATION_FIELD_GROUP_FIELD_NAMES } from "./repositories/events-field-sets";
 export { type SessionEventsField } from "./repositories/events-selects";
 export { type SessionEventsMetricsRow } from "./repositories/events-selects";
@@ -626,7 +625,6 @@ export { type AgnosticScoreFilterOptions } from "./repositories/experiments";
 export { type ScoreColumnDefinition } from "./repositories/experiments";
 export { type ScoreNameLevels } from "./repositories/experiments";
 export { type ExperimentEventsDataReturnType } from "./repositories/experiments";
-export { type ExperimentMetricsReturnType } from "./repositories/experiments";
 export { getDatasetExperimentMetricsFromEvents } from "./repositories/experiments";
 export { getExperimentsCountFromEvents } from "./repositories/experiments";
 export { getExperimentsFromEvents } from "./repositories/experiments";
@@ -694,6 +692,7 @@ export {
   type TopicAssignmentStatus,
   type TopicResultCondition,
   type TopicResultCursor,
+  type TopicResultSummaryScope,
   type TopicSummaryRow,
   type TopicSummaryState,
 } from "./repositories/topic-results";

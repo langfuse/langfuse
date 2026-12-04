@@ -24,6 +24,8 @@ export type CategoricalFilterSelectProps = {
   operator?: "any of" | "all of" | "none of";
   onOperatorChange?: (operator: "any of" | "all of" | "none of") => void;
   tableName?: string;
+  /** Rows sit 4px from the host's edge, as in a menu. The default suits the filter sidebar. */
+  compact?: boolean;
 };
 
 // Values shown per facet before "Show more values" gates the rest.
@@ -48,6 +50,7 @@ export function CategoricalFilterSelect({
   operator,
   onOperatorChange,
   tableName = "data",
+  compact = false,
 }: CategoricalFilterSelectProps) {
   const id = useId();
   // "Show more values" reveals the next PORTION (it does what it says — not
@@ -131,6 +134,7 @@ export function CategoricalFilterSelect({
           onChange(newValues);
         }}
         onLabelClick={onOnlyChange ? () => onOnlyChange(option) : undefined}
+        compact={compact}
         onFocusChange={(focused) =>
           setFocusedOptions(focused ? visibleOptions : null)
         }
@@ -141,7 +145,7 @@ export function CategoricalFilterSelect({
 
   return (
     <div
-      className="ph-no-capture px-3"
+      className={cn("ph-no-capture", compact ? "px-1" : "px-3")}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented ||
@@ -184,7 +188,7 @@ export function CategoricalFilterSelect({
     >
       {/* Array columns support any-of, all-of, and exclusion matching. */}
       {onOperatorChange && (
-        <div className="mb-2">
+        <div className={cn("mb-2", compact && "px-2")}>
           <Tabs
             value={operator ?? "any of"}
             onValueChange={(newOperator) =>
@@ -244,7 +248,7 @@ export function CategoricalFilterSelect({
         <>
           {/* Search box for many options */}
           {hasMoreOptions && (
-            <div className="mb-2">
+            <div className={cn("mb-2", compact && "px-2")}>
               <SearchInput
                 ref={searchRef}
                 placeholder="Filter values"
@@ -332,7 +336,7 @@ interface FilterValueCheckboxProps {
   onLabelClick?: () => void; // For "only this" behavior
   onFocusChange: (focused: boolean) => void;
   totalSelected?: number;
-  disabled?: boolean;
+  compact?: boolean;
 }
 
 function FilterValueCheckbox({
@@ -346,8 +350,8 @@ function FilterValueCheckbox({
   onCheckedChange,
   onLabelClick,
   onFocusChange,
+  compact = false,
   totalSelected,
-  disabled = false,
 }: FilterValueCheckboxProps) {
   // Show "All" when clicking would reverse selection (only one item selected)
   const labelText = checked && totalSelected === 1 ? "All" : "Only";
@@ -369,7 +373,7 @@ function FilterValueCheckbox({
         {displayLabel}
       </span>
       {suffix ? <span className="shrink-0 pl-1">{suffix}</span> : null}
-      {onLabelClick && !disabled && (
+      {onLabelClick && (
         <span className="text-muted-foreground hidden shrink-0 pl-1 text-xs whitespace-nowrap group-hover/label:block group-focus-visible/label:block">
           {labelText}
         </span>
@@ -384,10 +388,7 @@ function FilterValueCheckbox({
 
   return (
     <div
-      className={cn(
-        "relative flex items-center",
-        disabled && "cursor-not-allowed opacity-50",
-      )}
+      className="relative flex items-center"
       onFocus={() => onFocusChange(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget))
@@ -395,20 +396,21 @@ function FilterValueCheckbox({
       }}
     >
       {/* One hover tint for the whole row, same inset as the header box above. */}
-      <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md pr-2 pl-1 transition-colors">
+      <div
+        className={cn(
+          "hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md transition-colors",
+          compact ? "px-1" : "pr-2 pl-1",
+        )}
+      >
         <label
           htmlFor={id}
-          className={cn(
-            "flex size-6 shrink-0 cursor-pointer items-center justify-center",
-            disabled && "cursor-not-allowed",
-          )}
+          className="flex size-6 shrink-0 cursor-pointer items-center justify-center"
         >
           <Checkbox
             id={id}
             aria-label={displayLabel}
             checked={checked}
             onCheckedChange={onCheckedChange}
-            disabled={disabled}
           />
         </label>
 
@@ -416,7 +418,6 @@ function FilterValueCheckbox({
           <button
             type="button"
             className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-0.5 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
-            disabled={disabled}
             aria-label={
               labelText === "All"
                 ? "Select all values"

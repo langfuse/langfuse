@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { useMemo, useLayoutEffect, useState, useRef } from "react";
 import { type HeatmapCell } from "@/src/features/score-analytics/lib/heatmap-utils";
 import { HeatmapCellComponent } from "./HeatmapCell";
@@ -21,11 +20,8 @@ export interface HeatmapProps {
   yAxisLabel?: string;
 
   // Styling
-  cellClassName?: string;
   cellHeight?: number; // Dynamic cell height in pixels
-  width?: number | string;
   height?: number | string;
-  className?: string;
 
   // Colors
   getColor: (cell: HeatmapCell) => string; // Function to compute cell color
@@ -35,13 +31,6 @@ export interface HeatmapProps {
 
   // Tooltip
   renderTooltip?: (cell: HeatmapCell) => React.ReactNode;
-
-  // Interaction (optional)
-  onCellClick?: (cell: HeatmapCell) => void;
-  onCellHover?: (cell: HeatmapCell | null) => void;
-
-  // Accessibility
-  ariaLabel?: string;
 }
 
 export function Heatmap({
@@ -52,17 +41,11 @@ export function Heatmap({
   colLabels,
   xAxisLabel,
   yAxisLabel,
-  cellClassName,
   cellHeight: cellHeightProp,
-  width = "100%",
   height,
-  className,
   getColor,
   showValues = true,
   renderTooltip,
-  onCellClick,
-  onCellHover,
-  ariaLabel = "Score comparison heatmap",
 }: HeatmapProps) {
   // Create a 2D lookup map for fast cell access
   const cellMap = useMemo(() => {
@@ -135,10 +118,10 @@ export function Heatmap({
   return (
     <TooltipProvider delayDuration={0}>
       <div
-        className={cn("flex w-full flex-1 flex-col gap-4", className)}
-        style={{ width, height }}
+        className="flex w-full flex-1 flex-col gap-4"
+        style={{ width: "100%", height }}
         role="img"
-        aria-label={ariaLabel}
+        aria-label="Score comparison heatmap"
       >
         <div className="flex flex-1 items-stretch justify-center gap-1 sm:gap-2">
           {/* Y-axis label (vertical) */}
@@ -245,10 +228,7 @@ export function Heatmap({
                   key={idx}
                   cell={cell}
                   color={cell ? getColor(cell) : undefined}
-                  onHover={onCellHover}
-                  onClick={onCellClick}
                   renderTooltip={renderTooltip}
-                  cellClassName={cellClassName}
                   showValues={showValues}
                 />
               );

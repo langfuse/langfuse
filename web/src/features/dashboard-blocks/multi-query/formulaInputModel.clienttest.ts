@@ -122,3 +122,11 @@ it("describes a metric by its query name when the query has one", () => {
   expect(detail("Search")).toBe("Checkout errors");
   expect(detail("Search errors")).toBe("Count");
 });
+
+it("offers only metrics in an empty field and syntax once an expression starts", () => {
+  const sections = (marked: string) => [
+    ...new Set(suggestions(marked).options.map((option) => option.section)),
+  ];
+  expect(sections("|")).toEqual(["Metrics"]);
+  expect(sections("B + |")).toEqual(["Metrics", "Grouping", "Operators"]);
+});

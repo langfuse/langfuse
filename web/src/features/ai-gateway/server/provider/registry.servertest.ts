@@ -330,6 +330,7 @@ describe("AI gateway provider registry", () => {
     const prisma = {
       gatewayAiConnection: {
         findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
         create: vi.fn().mockImplementation(async ({ data }) => {
           createdRows.push(data);
           return {
@@ -350,12 +351,19 @@ describe("AI gateway provider registry", () => {
           };
         }),
       },
+      gatewayModelAccessPolicy: {
+        count: vi.fn().mockResolvedValue(0),
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockResolvedValue({ id: "pol-default" }),
+      },
+      $executeRaw: vi.fn().mockResolvedValue(1),
       auditLog: {
         create: vi.fn().mockResolvedValue({
           id: "audit-1",
           createdAt: new Date(0),
         }),
       },
+      $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
     } as unknown as PrismaClient;
 
     const service = new GatewayProviderService(prisma);
@@ -539,6 +547,7 @@ describe("AI gateway provider registry", () => {
     const context = {
       organizationId: "org-1",
       keyAllowedModels: null,
+      modelAccessPolicies: null,
     } as GatewayApiKeyAuthContext;
 
     const messages = await service.list({
@@ -600,6 +609,7 @@ describe("AI gateway provider registry", () => {
           context: {
             organizationId: "org-1",
             keyAllowedModels: null,
+            modelAccessPolicies: null,
           } as GatewayApiKeyAuthContext,
           apiFormat: "openai.responses",
         }),

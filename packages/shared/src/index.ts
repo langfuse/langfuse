@@ -319,6 +319,7 @@ export { CORRECTION_SCORES_BILLABLE_FROM } from "./domain/scores";
 export { type ListableScoreDataType } from "./domain/scores";
 export { type ListableScore } from "./domain/scores";
 export { TableViewPresetTableName } from "./domain/table-view-presets";
+export { METADATA_COLUMN_ID_PREFIX } from "./domain/table-view-presets";
 export {
   SessionViewConfigSchema,
   type SessionViewConfig,
