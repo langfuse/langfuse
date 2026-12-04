@@ -296,31 +296,14 @@ function apiKeyRole({
   };
 }
 
-/** deleteApiKey deletes the api key with id when it belongs to the given project or organization, and returns it or null */
-export async function deleteApiKey(
-  prisma: PrismaClient | Prisma.TransactionClient,
-  params: DeleteApiKeyParams,
-): Promise<DeletedApiKey | null> {
-  const [apiKey] = await deleteMatchingApiKeys(prisma, params);
-  return apiKey ?? null;
-}
-
-/** deleteApiKeys deletes every api key matching params and returns them */
+/** deleteApiKeys deletes the api keys the params select and returns them */
 export async function deleteApiKeys(
   prisma: PrismaClient | Prisma.TransactionClient,
   params: DeleteApiKeysParams,
-): Promise<DeletedApiKey[]> {
-  return deleteMatchingApiKeys(prisma, apiKeysWhere(params));
-}
-
-/** deleteMatchingApiKeys deletes the api keys matching where and returns them */
-async function deleteMatchingApiKeys(
-  prisma: PrismaClient | Prisma.TransactionClient,
-  where: Prisma.ApiKeyWhereInput,
 ) {
   return withTransaction(prisma, async (tx) => {
     const apiKeys = await tx.apiKey.findMany({
-      where,
+      where: toWhere(params),
       // every field an audit record may hold; hashedSecretKey stays out
       select: {
         id: true,
@@ -352,23 +335,19 @@ async function deleteMatchingApiKeys(
   });
 }
 
-/** apiKeysWhere filters the api keys the params select */
-function apiKeysWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
+/** toWhere filters the api keys the params select */
+function toWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
   if (!("projectIds" in params)) return params;
   return { projectId: { in: params.projectIds } };
 }
 
-/** DeleteApiKeyParams names an api key and the project or organization it must belong to */
-type DeleteApiKeyParams = { id: string; isInAppAgentKey?: boolean } & (
-  | { projectId: string }
-  | { orgId: string }
-);
-
-/** DeleteApiKeysParams selects the api keys of one project, of several projects, or of a user, optionally in one organization */
+/** DeleteApiKeysParams selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
 type DeleteApiKeysParams =
+  // a delete by id names the project or organization the key must belong to
+  | ({ id: string; isInAppAgentKey?: boolean } & (
+      | { projectId: string }
+      | { orgId: string }
+    ))
   | { projectId: string }
   | { projectIds: string[] }
   | { userId: string; orgId?: string };
-
-/** DeletedApiKey is the non-secret snapshot of a deleted api key */
-type DeletedApiKey = Awaited<ReturnType<typeof deleteMatchingApiKeys>>[number];

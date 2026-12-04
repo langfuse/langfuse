@@ -40,7 +40,7 @@ vi.mock("@langfuse/shared/src/server/ee/licenseCheck", () => ({
   isEnterpriseLicenseAvailable: mocks.licensed,
 }));
 vi.mock("@langfuse/shared/src/server/auth/apiKeys", () => ({
-  deleteApiKey: mocks.deleteKey,
+  deleteApiKeys: mocks.deleteKey,
 }));
 vi.mock("../../utils/RedisLock", () => ({
   RedisLock: class {
@@ -70,7 +70,7 @@ describe("InAppAgentRetentionCleaner", () => {
     ]);
     mocks.execute.mockResolvedValue(1);
     mocks.updateRuns.mockResolvedValue({ count: 1 });
-    mocks.deleteKey.mockResolvedValue(undefined);
+    mocks.deleteKey.mockResolvedValue([]);
   });
 
   it("does not inspect or delete data without a license", async () => {
@@ -122,7 +122,7 @@ describe("InAppAgentRetentionCleaner", () => {
     mocks.query.mockResolvedValueOnce([
       { id: "conversation", projectId: "project" },
     ]);
-    mocks.deleteKey.mockResolvedValue(undefined);
+    mocks.deleteKey.mockResolvedValue([]);
     mocks.execute.mockResolvedValue(1);
     expect(await cleaner.processBatch()).toBe(0);
     expect(mocks.updateRuns).toHaveBeenCalledOnce();

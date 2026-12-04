@@ -15,7 +15,7 @@ import {
   QueueJobs,
   redis,
 } from "@langfuse/shared/src/server";
-import { deleteApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -73,7 +73,7 @@ export async function getBackgroundConversationSnapshot(params: {
     projectId: params.projectId,
     conversationId: params.conversationId,
     deleteApiKey: async (apiKeyId) => {
-      const deleted = await deleteApiKey(params.prisma, {
+      const [deleted] = await deleteApiKeys(params.prisma, {
         id: apiKeyId,
         projectId: params.projectId,
         isInAppAgentKey: true,

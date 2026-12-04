@@ -11,7 +11,7 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   createApiKey,
-  deleteApiKey,
+  deleteApiKeys,
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   OrganizationId,
@@ -99,7 +99,7 @@ async function deleteInAppAgentMcpApiKey(params: {
   projectId: string;
   apiKeyId: string;
 }): Promise<void> {
-  const deleted = await deleteApiKey(prisma, {
+  const [deleted] = await deleteApiKeys(prisma, {
     id: params.apiKeyId,
     projectId: params.projectId,
     isInAppAgentKey: true,

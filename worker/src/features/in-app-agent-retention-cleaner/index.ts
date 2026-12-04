@@ -6,7 +6,7 @@ import {
   recordIncrement,
   redis,
 } from "@langfuse/shared/src/server";
-import { deleteApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { isEnterpriseLicenseAvailable } from "@langfuse/shared/src/server/ee/licenseCheck";
 import { cleanupRunMcpApiKey } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import { PeriodicExclusiveRunner } from "../../utils/PeriodicExclusiveRunner";
@@ -84,7 +84,7 @@ export class InAppAgentRetentionCleaner extends PeriodicExclusiveRunner {
               runId: run.id,
               apiKeyId: run.mcpApiKeyId,
               deleteApiKey: async (id) => {
-                const deleted = await deleteApiKey(prisma, {
+                const [deleted] = await deleteApiKeys(prisma, {
                   id,
                   projectId: run.projectId,
                   isInAppAgentKey: true,

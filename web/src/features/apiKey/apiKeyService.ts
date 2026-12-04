@@ -56,13 +56,11 @@ async function deleteApiKeyRows(
   if (!("apiKeyId" in params))
     return apiKeyRepository.deleteApiKeys(tx, params);
   const { apiKeyId, ...owner } = params;
-  const apiKey = await apiKeyRepository.deleteApiKey(tx, {
+  return apiKeyRepository.deleteApiKeys(tx, {
     id: apiKeyId,
     isInAppAgentKey: false,
     ...owner,
   });
-  if (!apiKey) return [];
-  return [apiKey];
 }
 
 /** invalidateDeletedApiKeys marks the deleted keys' cache entries invalidated */

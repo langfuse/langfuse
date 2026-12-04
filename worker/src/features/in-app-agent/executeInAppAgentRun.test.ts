@@ -198,12 +198,12 @@ vi.mock("@langfuse/shared/src/server/auth/apiKeys", async (importOriginal) => {
 
   return {
     ...actual,
-    deleteApiKey: async (...args: Parameters<typeof actual.deleteApiKey>) => {
+    deleteApiKeys: async (...args: Parameters<typeof actual.deleteApiKeys>) => {
       scenarioRef.apiKeyDeleteCalls += 1;
       if (scenarioRef.failApiKeyDelete) {
         throw new Error("simulated api key delete failure");
       }
-      return actual.deleteApiKey(...args);
+      return actual.deleteApiKeys(...args);
     },
   };
 });

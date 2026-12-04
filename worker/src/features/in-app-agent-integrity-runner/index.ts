@@ -5,7 +5,7 @@ import {
   recordGauge,
   redis,
 } from "@langfuse/shared/src/server";
-import { deleteApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   IN_APP_AGENT_UNSETTLED_RUN_STATUSES,
   InAppAgentRunErrorCode,
@@ -143,7 +143,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
           projectId,
           conversationId,
           deleteApiKey: async (apiKeyId) => {
-            const deleted = await deleteApiKey(prisma, {
+            const [deleted] = await deleteApiKeys(prisma, {
               id: apiKeyId,
               projectId,
               isInAppAgentKey: true,
