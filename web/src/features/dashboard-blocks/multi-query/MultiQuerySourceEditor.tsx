@@ -1,3 +1,4 @@
+import { type ReactNode } from "react";
 import { CopyPlusIcon, EyeIcon, EyeOff, TrashIcon } from "@langfuse/icons";
 import {
   getViewDeclaration,
@@ -34,6 +35,7 @@ export function MultiQuerySourceEditor({
   source,
   index,
   context,
+  lastRow,
   onChange,
   onDuplicate,
   onRemove,
@@ -42,6 +44,8 @@ export function MultiQuerySourceEditor({
   source: MultiQuerySource;
   index: number;
   context: MultiQueryWidgetContext;
+  /** A row under Group by. */
+  lastRow?: ReactNode;
   onChange: (source: MultiQuerySource) => void;
   onDuplicate: (() => void) | undefined;
   onRemove: (() => void) | undefined;
@@ -389,6 +393,7 @@ export function MultiQuerySourceEditor({
             )}
           </div>
         </EditorFieldRow>
+        {lastRow}
       </div>
     </section>
   );

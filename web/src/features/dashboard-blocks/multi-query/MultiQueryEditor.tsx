@@ -20,7 +20,6 @@ import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
 import { ChartEditorDialog } from "./ChartEditorDialog";
 import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
-import { MultiQueryRowLimit } from "./MultiQueryRowLimit";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
 import {
   incompatibleTabUnits,
@@ -213,9 +212,6 @@ export function MultiQueryEditor({
             onInvalidChange={changeInvalid}
             track={track}
           />
-          {["PIVOT_TABLE", "VERTICAL_BAR", "HORIZONTAL_BAR", "PIE"].includes(
-            active.display.chartType,
-          ) && <MultiQueryRowLimit tab={active} onChange={changeTab} />}
           <div
             className={
               active.display.chartType === "HISTOGRAM" ||

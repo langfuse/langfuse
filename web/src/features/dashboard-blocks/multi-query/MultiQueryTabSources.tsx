@@ -6,6 +6,7 @@ import { BracesIcon, PlusIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { MultiQuerySourceEditor } from "./MultiQuerySourceEditor";
 import { MultiQueryFormulaEditor } from "./MultiQueryFormulaEditor";
+import { MultiQueryRowLimit } from "./MultiQueryRowLimit";
 import { createMultiQueryTab } from "./multiQueryModel";
 import {
   hideFormulaSourcesOnUnitClash,
@@ -32,6 +33,12 @@ export function MultiQueryTabSources({
 }) {
   const formulas = tab.formulas ?? [];
   const ids = [...tab.queries, ...formulas];
+  const hasRowLimit = [
+    "PIVOT_TABLE",
+    "VERTICAL_BAR",
+    "HORIZONTAL_BAR",
+    "PIE",
+  ].includes(tab.display.chartType);
   const addSource = (source?: MultiQueryTab["queries"][number]) => {
     const id = nextEditorId("series_", ids);
     const query = source
@@ -76,6 +83,12 @@ export function MultiQueryTabSources({
           source={source}
           index={index}
           context={context}
+          lastRow={
+            // One limit for the whole chart, shown once.
+            index === 0 && hasRowLimit ? (
+              <MultiQueryRowLimit tab={tab} onChange={onChange} />
+            ) : undefined
+          }
           onHasInvalidFiltersChange={(invalid) =>
             onInvalidChange(source.id, invalid)
           }
