@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "../llm/types";
 import { logger } from "../logger";
 import {
+  checkUnsetTopicModelParams,
   getEnabledTopicsModels,
   prepareTopicsModelSettings,
   reconcileTopicsConnectionsForProject,
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   current: vi.fn(),
   update: vi.fn(),
   upsert: vi.fn(),
+  updateMany: vi.fn(),
   transaction: vi.fn(),
   invalidate: vi.fn(),
   hasEmbeddings: vi.fn(),
@@ -41,6 +43,7 @@ vi.mock("../../db", () => {
       findUnique: mocks.current,
       update: mocks.update,
       upsert: mocks.upsert,
+      updateMany: mocks.updateMany,
     },
   };
   return {
@@ -416,6 +419,52 @@ describe("getEnabledTopicsModels", () => {
       model: "text-embedding-3-small",
       dimensions: 512,
       connection: { projectId: "complete" },
+    });
+  });
+});
+
+describe("checkUnsetTopicModelParams", () => {
+  it("stores what the check finds for slots saved before params existed", async () => {
+    const mistral = {
+      provider: "mistral",
+      adapter: LLMAdapter.OpenAI,
+      model: "mistral-large-latest",
+      connection: {
+        secretKey: "encrypted",
+        baseURL: "https://api.eu.mistral.ai/v1/",
+        config: { useResponsesApi: false },
+      },
+    };
+    mocks.generateText.mockImplementation(async ({ model }) => {
+      if (model.modelParams.reasoning_effort === "none")
+        throw new APICallError({
+          message: "reasoning_effort none is not supported",
+          url: "https://api.eu.mistral.ai/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 400,
+        });
+      return {
+        output: {
+          summary: "Sign in",
+          status: "applicable",
+          name: "Access",
+          description: "Sign-in help",
+        },
+      };
+    });
+
+    const models = await checkUnsetTopicModelParams({
+      projectId: "project",
+      enabled: true,
+      summary: { ...mistral, slot: "summary" },
+      embedding: { ...mistral, slot: "embedding", dimensions: 1024 },
+      clustering: { ...mistral, slot: "clustering", modelParams: {} },
+    });
+
+    expect(models.summary.modelParams).toEqual({ reasoning_effort: "low" });
+    expect(mocks.updateMany).toHaveBeenCalledOnce();
+    expect(mocks.updateMany.mock.calls[0][0].data).toEqual({
+      summaryModelParams: { reasoning_effort: "low" },
     });
   });
 });

@@ -8,6 +8,7 @@ import {
   type TraceTranscriptData,
 } from "@langfuse/shared/src/server";
 import {
+  checkUnsetTopicModelParams,
   getEnabledTopicsModels,
   readTopicExecution,
   isValidTopicSummary,
@@ -76,11 +77,14 @@ function projectSettings(projectId: string): Promise<ProjectSettings> {
     // A rule paused after its traces were enqueued summarizes nothing more.
     listTopicRules(projectId, { activeOnly: true }),
     listTopicFacets(projectId),
-  ]).then(([models, rules, facets]) => ({
-    models: models.get(projectId),
-    rules,
-    facets,
-  }));
+  ]).then(async ([models, rules, facets]) => {
+    const project = models.get(projectId);
+    return {
+      models: project && (await checkUnsetTopicModelParams(project)),
+      rules,
+      facets,
+    };
+  });
   settingsCache.set(projectId, { settings, expiresAt: now + SETTINGS_TTL_MS });
   settings.catch(() => settingsCache.delete(projectId));
   return settings;
