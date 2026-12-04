@@ -259,26 +259,29 @@ export function buildConversationDisplayItems(
 function getWidgetItems(
   turnMessages: InAppAgentWindowMessage[],
 ): ConversationDisplayItem[] {
-  return turnMessages.flatMap((message) =>
-    message.content.type === "toolGroup"
-      ? message.content.tools.flatMap((tool, index) => {
-          const payload =
-            tool.name === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME &&
-            tool.status === "succeeded"
-              ? readWidgetPayloadFromToolResult(tool.result)
-              : undefined;
-          return payload
-            ? [
-                {
-                  type: "widget" as const,
-                  key: `${message.id}-widget-${index}`,
-                  payload,
-                },
-              ]
-            : [];
-        })
-      : [],
-  );
+  const items: ConversationDisplayItem[] = [];
+  for (const message of turnMessages) {
+    if (message.content.type !== "toolGroup") {
+      continue;
+    }
+    message.content.tools.forEach((tool, index) => {
+      if (
+        tool.name !== IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME ||
+        tool.status !== "succeeded"
+      ) {
+        return;
+      }
+      const payload = readWidgetPayloadFromToolResult(tool.result);
+      if (payload) {
+        items.push({
+          type: "widget",
+          key: `${message.id}-widget-${index}`,
+          payload,
+        });
+      }
+    });
+  }
+  return items;
 }
 
 /**

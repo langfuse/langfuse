@@ -260,31 +260,32 @@ const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
 /**
  * Keeps MCP result `_meta` (UI-only data such as `renderWidget`'s chart rows)
  * away from the model; `execute` still returns it for the persisted result.
- * Mutates the tools like `withOptionalSilentMcpOutput`, which wraps after it.
+ * Returns wrapped copies; the input tools are left as they are.
  */
 export function withModelHiddenMcpResultMeta<TTool>(
   tools: Record<string, TTool>,
 ): Record<string, TTool> {
-  for (const tool of Object.values(tools)) {
-    if (!hasCallableExecute(tool)) {
-      continue;
-    }
+  return Object.fromEntries(
+    Object.entries(tools).map(([toolName, tool]) => {
+      if (!hasCallableExecute(tool)) {
+        return [toolName, tool];
+      }
 
-    const mcpTool = tool as unknown as McpToolWithModelOutput;
-    const previousToModelOutput = mcpTool.toModelOutput?.bind(mcpTool);
-    mcpTool.toModelOutput = (output) => {
-      const visibleOutput = toModelVisibleMcpToolResult(output);
-      const modelOutput = previousToModelOutput
-        ? previousToModelOutput(visibleOutput)
-        : visibleOutput;
-      // A tool's own toModelOutput may be async; Mastra awaits either.
-      return isPromiseLike(modelOutput)
-        ? Promise.resolve(modelOutput).then(toAiSdkToolModelOutput)
-        : toAiSdkToolModelOutput(modelOutput);
-    };
-  }
-
-  return tools;
+      const mcpTool = tool as unknown as McpToolWithModelOutput;
+      const previousToModelOutput = mcpTool.toModelOutput?.bind(mcpTool);
+      const toModelOutput = (output: unknown) => {
+        const visibleOutput = toModelVisibleMcpToolResult(output);
+        const modelOutput = previousToModelOutput
+          ? previousToModelOutput(visibleOutput)
+          : visibleOutput;
+        // A tool's own toModelOutput may be async; Mastra awaits either.
+        return isPromiseLike(modelOutput)
+          ? Promise.resolve(modelOutput).then(toAiSdkToolModelOutput)
+          : toAiSdkToolModelOutput(modelOutput);
+      };
+      return [toolName, { ...tool, toModelOutput } as TTool];
+    }),
+  );
 }
 
 export function getToolCallId(context: unknown) {

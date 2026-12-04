@@ -63,7 +63,7 @@ export function RichWidgetChart({
             }),
           isV4: true,
           validationError: null,
-          refresh: onRefresh ?? (() => {}),
+          refresh: onRefresh,
           hasVisibleMetrics:
             tab.queries.some(
               (source) =>
