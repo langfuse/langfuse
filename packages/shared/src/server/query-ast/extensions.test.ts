@@ -37,6 +37,7 @@ import {
   arrayLength,
   arrayMap,
   arrayReverse,
+  arraySize,
   assumeNotNull,
   avgIf,
   cast,
@@ -468,6 +469,37 @@ describe("tupleArrayField", () => {
         .select((eb) => [tupleArrayField(column(eb), "skillName").as("names")]);
     expect(build).toThrow(QueryCompileError);
     expect(build).toThrow(`, got ${passed}.`);
+  });
+});
+
+describe("arraySize", () => {
+  it("compares the size0 subcolumn of an array column to a typed bind", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topic_facet_summaries as s")
+      .select("s.trace_id")
+      .where((eb) =>
+        eb(
+          arraySize(eb.ref("s.embedding")),
+          "=",
+          typedValue<number>(1536, "UInt32"),
+        ),
+      );
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select s.trace_id from topic_facet_summaries as s where s.project_id = {p1:String} and s.embedding.size0 = {p2:UInt32}",
+    );
+    expect(params).toEqual({ p1: projectId, p2: 1536 });
+  });
+
+  it("rejects an unqualified column: only a qualified column has subcolumns", () => {
+    expect(() =>
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select((eb) => [arraySize(eb.ref("embedding")).as("n")]),
+    ).toThrow(
+      'arraySize reads a subcolumn of a qualified column: pass eb.ref("<alias>.<column>"), got embedding.',
+    );
   });
 });
 

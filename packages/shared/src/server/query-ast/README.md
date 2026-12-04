@@ -21,7 +21,7 @@ changing how it emits SQL.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the runtime column-type map (`COLUMN_DATA_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect.
-- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
+- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
 - `views.ts` / `dedup.ts` — virtual views as CTEs and per-table dedup lowering.
 - `__tests__/fixtures/catalog.ts` — test-only catalog of builder queries exercising the
   dialect's expressivity.
@@ -99,7 +99,7 @@ must carry the `.golden.test.ts` suffix to run there.
   used on traces / observations / scores. `$call(limitBy(...))` remains for
   explicit non-version LIMIT BY. Auto-lowering does not declare scores as
   `{ strategy: "final" }`; callers opt in with `$call(useFinal(["scores"]))`.
-- **Value binds take their ClickHouse type from the compared column** in the table registry (`scores.value > 1` emits `{p:Float64}`, not inferred `{p:Int64}`). A `sql.ref` column is typed the same way, and a column tuple (`refTuple`, `tupleIn`) per position. Same-value binds still intern to one placeholder. A value compared to a column the compiler can't type throws `QueryCompileError`: a subcolumn or tuple element of a column (`metadata.a`), a table outside the registry (or a CTE that reads one), and an unqualified column that a relation outside the registry may provide. Bind the value with `typedValue(...)`, qualify the column with the alias of a registry relation, or add the table to the registry. A SELECT alias takes the type of the column it names, also through another alias; a computed alias, an ARRAY JOIN alias, or a column no relation has, binds by value. A `*` over a join types a shared column name from the leftmost relation, as ClickHouse does.
+- **Value binds take their ClickHouse type from the compared column** in the table registry (`scores.value > 1` emits `{p:Float64}`, not inferred `{p:Int64}`). A `sql.ref` column is typed the same way, and a column tuple (`refTuple`, `tupleIn`) per position. Same-value binds still intern to one placeholder. A value compared to a column the compiler can't type throws `QueryCompileError`: a subcolumn or tuple element of a column (`metadata.a`), a table outside the registry (or a CTE that reads one), and an unqualified column that a relation outside the registry may provide. Bind the value with `typedValue(...)`, qualify the column with the alias of a registry relation, or add the table to the registry. An `Enum8` column binds a caller's value name as `String` (a name the enum lacks matches no row; a numeric string matches the value with that number), and its TS type is the union of its value names, parsed from the registry spelling. A SELECT alias takes the type of the column it names, also through another alias; a computed alias, an ARRAY JOIN alias, or a column no relation has, binds by value. A `*` over a join types a shared column name from the leftmost relation, as ClickHouse does.
 - **Bind dates as JS `Date`**, never as pre-formatted strings. The compiler sends a `Date` as the UTC wall-clock string ingestion writes (`toClickhouseDateTime`), so binds match stored rows whatever the server timezone. Use `toDate` / `toStartOfMinute` from `extensions.ts` for date-truncated comparisons. Against a `DateTime` column (`billable_events.ingested_at`) a `Date`, alone or in an `in` list, binds in whole seconds, and one with a sub-second part or outside 1970 to 2106 throws `QueryCompileError`: round or clamp the bound first, as `ingestedAtCondition` does. A `Date` in `typedValue(...)` or a tuple goes to the client as is.
 - **Inline code constants with `literal(...)`, bind everything else.**
   `eb("level", "=", literal("ERROR"))` renders `level = 'ERROR'`; a value that
@@ -336,6 +336,23 @@ db.selectFrom("events as e").select((eb) => [
 // select e.skills_available.skillName as names from events_core as e …
 ```
 
+**Count the elements of an array column without reading them** (`arraySize` — the `size0` subcolumn, same qualified-column rule). A plain number compared to it binds by value (`Int64`), so pass the bind type with `typedValue`; the example binds `UInt32`, as the Topics reads bind embedding dimensions:
+
+<!-- region: array-size -->
+
+```ts
+db.selectFrom("topic_facet_summaries as s")
+  .select("s.trace_id")
+  .where((eb) =>
+    eb(
+      arraySize(eb.ref("s.embedding")),
+      "=",
+      typedValue<number>(dims, "UInt32"),
+    ),
+  );
+// … where s.project_id = {p1:String} and s.embedding.size0 = {p2:UInt32}
+```
+
 Arguments ClickHouse requires to be constants are inlined, never bound: pass `literal(...)` for the `formatDateTime` format, `cast` takes its target type as a string, checked by character at the call (`Enum8('a' = 1)`, `JSON(max_dynamic_paths=10)` and names containing `identifier` throw; unbalanced parentheses and unknown names fail only in ClickHouse), and `typedNull` as a fixed string. Value arguments such as the `mapValue` key are ordinary expressions; a JS value there goes through `literal(...)` (inlined) or a bound parameter like any other.
 
 ## Migrating from the legacy builders
@@ -408,7 +425,7 @@ preserve it:
 | parametric agg     | `quantile` / `histogram` build a `ParametricAggregateNode`: `quantile(0.95)(x)`, the parameters inlined constants. Its name is an `IdentifierNode`, checked like any identifier. No plugin.                                                                                                                                                                                                                          | no    |
 | FINAL              | Plugin wraps a FROM/JOIN table expression in `FinalTableNode`. Compiler emits `final` after that expression (`scores as s final`). `$call(useFinal(["scores"]))`. Tables declared `dedup: none` throw; so does FINAL on a `limitBy` table at compile (drop the `useFinal`).                                                                                                                                          | no    |
 | metadata subscript | Helper builds an `ArrayIndexNode` over the `metadataMap` `FunctionNode`, indexed by a string key expression (a bound value or a `literal(...)`). Transformer + compiler special-case the node. No plugin.                                                                                                                                                                                                            | no    |
-| tuple subcolumn    | `tupleArrayField` builds a `TupleSubcolumnNode` over the `q.col` `ReferenceNode` and the field name. Compiler emits `q.col.field`. Transformer walks `q.col` as an ordinary reference, so every pass counts it as a read of `col` (routing, tenancy, physical-name checks). No plugin.                                                                                                                               | no    |
+| tuple subcolumn    | `tupleArrayField` builds a `TupleSubcolumnNode` over the `q.col` `ReferenceNode` and the field name; `arraySize` builds one with the field `size0`. Compiler emits `q.col.field`. Transformer walks `q.col` as an ordinary reference, so every pass counts it as a read of `col` (routing, tenancy, physical-name checks). No plugin.                                                                                | no    |
 | GROUPING SETS      | `groupingSets` builds a `GroupingSetsNode` over the key expressions of each set; `rollup` / `cube` build one with `form: "rollup"` / `"cube"` over one key list. Compiler emits `grouping sets ((a, b), (a))`, `rollup(a, b)` or `cube(a, b)`, and throws unless it is the one GROUP BY item. Transformer walks every key, so every pass reads it like a plain GROUP BY key; dedup still sees a GROUP BY. No plugin. | no    |
 | Virtual view       | Plugin rewrites `selectFrom(viewName)` into a WITH CTE. Outer types only expose the view's selected columns.                                                                                                                                                                                                                                                                                                         | no    |
 

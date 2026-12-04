@@ -1088,6 +1088,26 @@ export function tupleArrayField<R, K extends keyof R & string>(
   return new ExpressionWrapper(tupleSubcolumn(node, field));
 }
 
+/**
+ * Element count of an array column, read from its `size0` subcolumn without
+ * loading the elements ({@link arrayLength} reads them).
+ *
+ * - `q.embedding` → `q.embedding.size0`.
+ * - `column` must be a qualified column reference (`eb.ref("q.col")`);
+ *   anything else throws.
+ * - A plain number compared to it binds by value (`{p:Int64}`): the registry
+ *   has no type for it, though ClickHouse types it `UInt64`. Pass
+ *   `typedValue(n, "UInt32")` to bind as the Topics reads bind embedding
+ *   dimensions.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function arraySize(column: Expression<unknown[]>): ChExpression<number> {
+  const node = column.toOperationNode();
+  assertQualifiedColumn(node, "arraySize");
+  return new ExpressionWrapper(tupleSubcolumn(node, "size0"));
+}
+
 /** `q.col.field` over the qualified column reference `q.col`. */
 function tupleSubcolumn(column: ReferenceNode, field: string): OperationNode {
   return asOperationNode(
