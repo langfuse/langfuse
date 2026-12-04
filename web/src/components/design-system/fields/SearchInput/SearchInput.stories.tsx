@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import {
   DropdownMenuRadioGroup,
@@ -123,5 +123,35 @@ export const TestClearsTheValue = meta.story({
     // The field keeps focus so the next query can be typed straight away,
     // even though the button that was clicked has gone.
     await expect(input).toHaveFocus();
+  },
+});
+
+const onOuterKeyDown = fn();
+
+export const TestEscapeClearsFirst = meta.story({
+  name: "(Test) Escape Clears Before Outer Handlers",
+  args: {
+    value: "Prompt name",
+  },
+  render: (args) => (
+    <div onKeyDown={onOuterKeyDown}>
+      <InteractiveSearchInput {...args} />
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const input = within(canvasElement).getByRole("searchbox");
+    await userEvent.click(input);
+    // Escape during IME composition cancels the candidate, not the query.
+    await fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    await expect(input).toHaveValue("Prompt name");
+    onOuterKeyDown.mockClear();
+    await userEvent.keyboard("{Escape}");
+    await expect(input).toHaveValue("");
+    await expect(args.onChange).toHaveBeenCalledWith("");
+    // A typed query takes the first Escape; handlers around the field get
+    // the next one.
+    await expect(onOuterKeyDown).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await expect(onOuterKeyDown).toHaveBeenCalledTimes(1);
   },
 });
