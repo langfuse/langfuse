@@ -62,7 +62,7 @@ function cableId(cable: PatchConnection) {
   return `${cable.sourceId}>${cable.targetId}:${cable.port}`;
 }
 
-function positionOf(
+function modulePosition(
   node: PatcherCanvasNode,
   positions: Record<string, PatcherPoint>,
   store: PatcherCanvasStore,
@@ -90,7 +90,7 @@ function CableLayer({
   const selected = useStore(store, (state) => state.selectedCable);
   const sourceId = useStore(store, (state) => state.sourceId);
   const source = nodes.find((node) => node.id === sourceId);
-  const start = source ? positionOf(source, positions, store) : null;
+  const start = source ? modulePosition(source, positions, store) : null;
   return (
     <svg
       className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
@@ -102,8 +102,8 @@ function CableLayer({
         if (!from || !to) return null;
         const inlet = to.inputs.findIndex((input) => input.port === cable.port);
         if (inlet < 0) return null;
-        const a = positionOf(from, positions, store);
-        const b = positionOf(to, positions, store);
+        const a = modulePosition(from, positions, store);
+        const b = modulePosition(to, positions, store);
         const path = cablePath(
           { x: a.x + MODULE_WIDTH, y: a.y + PORT_Y },
           { x: b.x, y: b.y + PORT_Y + inlet * PORT_GAP },
