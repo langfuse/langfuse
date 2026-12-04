@@ -113,16 +113,18 @@ export class GatewayModelAccessPolicyService {
     },
   ) {
     const repo = new GatewayModelAccessPolicyRepository(tx);
+    await repo.lockOrganizationForPolicySeed(params.organizationId);
     const policies = await repo.findAllWithAssignmentsCount(
       params.organizationId,
     );
 
     if (params.existingConnectionCount === 0 && policies.length === 0) {
-      await repo.seedDefaultPolicyIfAbsent({
+      await repo.create({
         organizationId: params.organizationId,
         name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
-        allowedModels: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
+        allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
         onlyPricedModels: true,
+        assignments: [{ scope: "ORGANIZATION" }],
         createdBy: params.userId,
       });
       return;
@@ -211,6 +213,7 @@ export class GatewayModelAccessPolicyService {
 
     const created = await this.writePolicy(async (tx) => {
       const repo = new GatewayModelAccessPolicyRepository(tx);
+      await repo.lockOrganizationForPolicySeed(params.organizationId);
       const existingCount = await repo.countByOrganization(
         params.organizationId,
       );
