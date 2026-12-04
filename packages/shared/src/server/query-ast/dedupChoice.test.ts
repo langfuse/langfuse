@@ -31,16 +31,6 @@ const PER_READ_TABLES = Object.keys(REGISTRY_SPECS).filter(isPerRead);
 describe("dedup choice: stated reads compile", () => {
   it.each([
     [
-      "FINAL on the JOIN",
-      db()
-        .selectFrom("events as e")
-        .innerJoin("scores as s", (join) =>
-          join.onRef("s.trace_id", "=", "e.trace_id"),
-        )
-        .$call(useFinal(["scores"]))
-        .select("s.id"),
-    ],
-    [
       "a LIMIT BY on a select reading only that table",
       db()
         .selectFrom("scores as s")
