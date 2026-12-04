@@ -103,11 +103,11 @@ describe("IngestionService unit tests", () => {
     );
   });
 
-  it("replaces lone surrogates in direct event payloads while preserving newlines and literal escapes", async () => {
+  it("normalizes inline input and output after field overflow", async () => {
     const service = new IngestionService(
       {} as any,
       {} as any,
-      {} as any,
+      { addToQueue: vi.fn() } as any,
       {} as any,
     );
     const row = await service.createEventRecord(
@@ -125,8 +125,12 @@ describe("IngestionService unit tests", () => {
       "event.json",
     );
 
-    expect(row.input).toBe("left\ufffd\nright");
-    expect(row.output).toBe("😀\\ud83d\\n\ufffd\n");
+    const persisted = await service.writeEventRecord(row);
+    expect(mocks.applyObservationFieldOverflow).toHaveBeenCalledWith(
+      expect.objectContaining({ input: "left\ud83d\nright" }),
+    );
+    expect(persisted.input).toBe("left\ufffd\nright");
+    expect(persisted.output).toBe("😀\\ud83d\\n\ufffd\n");
   });
 
   describe("AI gateway attribution", () => {

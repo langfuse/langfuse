@@ -268,9 +268,8 @@ export class IngestionService {
     // processToEvent can keep normalized input/output as objects so tool data
     // can be extracted before write time. EventRecordInsertType stores both
     // fields as strings, so stringify at this schema boundary.
-    // A lone surrogate can make JSONEachRow store the following newline as literal escape text.
-    const input = this.stringify(eventData.input)?.toWellFormed();
-    const output = this.stringify(eventData.output)?.toWellFormed();
+    const input = this.stringify(eventData.input);
+    const output = this.stringify(eventData.output);
     const modelParameters = parseEventModelParameters(
       eventData.modelParameters,
     );
@@ -498,6 +497,16 @@ export class IngestionService {
   ): Promise<EventRecordInsertType> {
     const { event_bytes: _eventBytes, ...persistedRecord } =
       await applyObservationFieldOverflow(eventRecord);
+
+    // JSONEachRow can preserve a lone surrogate and the next newline as literal
+    // escape text. Overflow already encodes uploaded fields as UTF-8, so only
+    // normalize the strings that will actually reach ClickHouse.
+    if (typeof persistedRecord.input === "string") {
+      persistedRecord.input = persistedRecord.input.toWellFormed();
+    }
+    if (typeof persistedRecord.output === "string") {
+      persistedRecord.output = persistedRecord.output.toWellFormed();
+    }
 
     const recordToInsert = clickhouseComputesEventBytes()
       ? persistedRecord
