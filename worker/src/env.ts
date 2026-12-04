@@ -127,8 +127,11 @@ const EnvSchema = z.object({
     .positive()
     .default(24),
   BATCH_EXPORT_S3_PART_SIZE_MIB: z.coerce.number().min(5).max(100).default(10),
-  // Projects whose events CSV/JSON/JSONL exports ClickHouse formats (no comments column).
-  LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS: projectIdListOrAll,
+  // ClickHouse formats events CSV/JSON/JSONL exports (no comments column) for
+  // all projects except these, which keep the JS format with comments.
+  // "*" turns it off for all projects.
+  LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS:
+    projectIdListOrAll,
   LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT: z.coerce
     .number()
     .positive()

@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
     LANGFUSE_S3_BATCH_EXPORT_PREFIX: "",
     BATCH_EXPORT_DOWNLOAD_LINK_EXPIRATION_HOURS: 24,
     BATCH_EXPORT_S3_PART_SIZE_MIB: 20,
-    LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS: [] as string[],
+    LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS:
+      [] as string[],
   },
   applyCommentFilters: vi.fn(),
   findBatchExport: vi.fn(),
@@ -109,7 +110,7 @@ beforeEach(() => {
     filterState: [],
     hasNoMatches: false,
   });
-  mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS = [];
+  mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS = [];
 });
 
 describe("ClickHouse-formatted batch export selection", () => {
@@ -140,31 +141,38 @@ describe("ClickHouse-formatted batch export selection", () => {
 
   it.each([
     {
-      name: "events of a listed project use the ClickHouse file",
-      projectIds: [PROJECT_ID],
+      name: "events use the ClickHouse file by default",
+      projectIds: [],
       tableName: BatchExportTableName.Events,
       uploaded: "clickhouse-events\n",
     },
     {
-      name: 'events with the flag "*" use the ClickHouse file',
-      projectIds: ["*"],
-      tableName: BatchExportTableName.Events,
-      uploaded: "clickhouse-events\n",
-    },
-    {
-      name: "events of an unlisted project use the JS format",
+      name: "events of an unlisted project use the ClickHouse file",
       projectIds: ["other-project"],
+      tableName: BatchExportTableName.Events,
+      uploaded: "clickhouse-events\n",
+    },
+    {
+      name: "events of a listed project use the JS format",
+      projectIds: [PROJECT_ID],
       tableName: BatchExportTableName.Events,
       uploaded: "js-events\n",
     },
     {
-      name: 'traces with the flag "*" use the JS format',
+      name: 'events with the flag "*" use the JS format',
       projectIds: ["*"],
+      tableName: BatchExportTableName.Events,
+      uploaded: "js-events\n",
+    },
+    {
+      name: "traces use the JS format by default",
+      projectIds: [],
       tableName: BatchExportTableName.Traces,
       uploaded: "js-traces\n",
     },
   ])("$name", async ({ projectIds, tableName, uploaded }) => {
-    mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS = projectIds;
+    mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS =
+      projectIds;
     seedQueuedExport(tableName);
 
     await runExport();
@@ -175,9 +183,6 @@ describe("ClickHouse-formatted batch export selection", () => {
 
 describe("ClickHouse-formatted batch export upload", () => {
   beforeEach(() => {
-    mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS = [
-      PROJECT_ID,
-    ];
     seedQueuedExport(BatchExportTableName.Events);
   });
 

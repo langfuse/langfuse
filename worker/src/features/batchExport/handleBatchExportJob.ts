@@ -48,15 +48,15 @@ const BATCH_EXPORT_CLICKHOUSE_SERVICE: PreferredClickhouseService = "ReadOnly";
 
 /**
  * Whether ClickHouse writes this export's file: an events export of a project
- * in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS`.
+ * not in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS`.
  */
 const isClickhouseFormattedExport = (
   projectId: string,
   tableName: string,
 ): boolean =>
   tableName === BatchExportTableName.Events &&
-  isProjectSelected(
-    env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS,
+  !isProjectSelected(
+    env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS,
     projectId,
   );
 
