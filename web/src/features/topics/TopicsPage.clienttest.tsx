@@ -261,6 +261,7 @@ vi.mock("@/src/utils/api", () => ({
                   enabled: true,
                   updatedAt: "2026-11-01T00:00:00Z",
                   lastRefitAt: "2026-11-01T00:00:00Z",
+                  dailyRefitAt: "2026-11-01T04:10:00Z",
                   refresh: { running: false, availableAt: null },
                   ...rule,
                 })),
@@ -401,7 +402,8 @@ beforeEach(() => {
     blockedAt: null,
     blockMessage: null,
   };
-  state.rules = [];
+  // A live map, so the results show; without any map the page offers a new one.
+  state.rules = [{ facetIds: [] }];
   state.queryMapCosts.mockReset().mockResolvedValue({});
   state.setQueryParams.mockImplementation(
     ({ dateRange }: { dateRange: string }) => {
@@ -646,6 +648,7 @@ it.each([
         enabled: true,
         updatedAt: "2026-11-01T00:00:00Z",
         lastRefitAt: "2026-11-01T00:00:00Z",
+        dailyRefitAt: "2026-11-01T04:10:00Z",
         refresh: { availableAt: null, running: false },
       },
     ],
@@ -674,6 +677,24 @@ it("offers creating maps in the menu while onboarding hides the map picker", asy
   expect(items.map((item) => item.textContent)).toEqual([
     "New live mapTurn on Topics in Settings to create live maps.",
     "New snapshotTurn on Topics in Settings to create snapshots.",
+    "History",
+    "Settings",
+  ]);
+});
+
+it("offers a new live map after the project's last map is deleted", async () => {
+  withSummaries();
+  // Topics stays on and keeps its facets and summaries without any map.
+  state.settings = { ...state.settings, enabled: true };
+  state.rules = [];
+  renderTopicsPage();
+  expect(screen.queryByTestId("current-topics")).toBeNull();
+  expect(screen.getByRole("button", { name: "New live map" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
+  const items = await screen.findAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "New live map",
+    "New snapshot",
     "History",
     "Settings",
   ]);

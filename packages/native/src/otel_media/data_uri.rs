@@ -129,14 +129,13 @@ fn is_placeholder_image(content_type: &str, encoded: &str) -> bool {
         && encoded.trim_end_matches('=').len() * 3 / 4 < SMALLEST_IMAGE_BYTES
 }
 
-/// Whether the base64 of a Data URI wraps onto the next line, given its `encoded`
-/// payload and the text `after` it: the URI's line ends there, and the next line
-/// starts with a long base64 run or a shorter one that padding completes. Such a URI
-/// is one line of a larger attachment. A line break counts whether it is a character
-/// or still written as a JSON escape. Padding ends base64, so a padded payload never
-/// wraps.
+/// Whether the base64 of a Data URI may wrap onto the next line, given its `encoded`
+/// payload and the text `after` it: the URI's line ends there and the next line starts
+/// with a base64 character. Such a URI may be one line of a larger attachment, so it
+/// stays inline even when the next line is ordinary text. A line break counts whether
+/// it is a character or still written as a JSON escape. Padding ends base64, so a
+/// padded payload never wraps.
 fn wraps_onto_next_line(encoded: &[u8], after: &[u8]) -> bool {
-    const LONG_RUN: usize = 20;
     if encoded.ends_with(b"=") {
         return false;
     }
@@ -158,26 +157,9 @@ fn wraps_onto_next_line(encoded: &[u8], after: &[u8]) -> bool {
             None => break,
         }
     }
-    let run = next_line
-        .iter()
-        .take(LONG_RUN)
-        .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
-        .count();
-    if run == LONG_RUN {
-        return true;
-    }
-    // A shorter run is the last line when its padding completes the final base64
-    // group, counted from the start of the payload.
-    let padding = next_line[run..]
-        .iter()
-        .take_while(|&&byte| byte == b'=')
-        .count();
-    run > 0
-        && matches!(padding, 1 | 2)
-        && (encoded.len() + run + padding).is_multiple_of(4)
-        && !next_line
-            .get(run + padding)
-            .is_some_and(|&byte| is_base64_character(byte))
+    next_line
+        .first()
+        .is_some_and(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
 }
 
 /// The letter and length of a JSON whitespace escape (`\n`, `\r` or `\t`) that starts
