@@ -29,7 +29,7 @@ import {
 import { assertValidFtsMatchFilter, isFtsEventsTable } from "./fts";
 import {
   EVENTS_FIELD_LOWERINGS,
-  eventsFieldSql,
+  eventsLoweringSql,
   type ScalarFieldLowering,
 } from "../../repositories/events-predicate-fields";
 
@@ -256,10 +256,10 @@ let loweringBySql: Map<string, ScalarFieldLowering> | undefined;
 const eventsFieldLoweringBySql = () => {
   if (!loweringBySql) {
     loweringBySql = new Map(
-      Object.entries(EVENTS_FIELD_LOWERINGS).flatMap(([id, lowering]) =>
+      Object.values(EVENTS_FIELD_LOWERINGS).flatMap((lowering) =>
         lowering.kind === "metadata"
           ? []
-          : [[eventsFieldSql(id), lowering] as const],
+          : [[eventsLoweringSql(lowering), lowering] as const],
       ),
     );
   }
