@@ -81,7 +81,7 @@ service:
 
         Provide only the top-level fields to change. Metadata-only changes do not create a version. Evaluator type cannot change.
 
-        Definition fields are flattened into the request. To replace a definition, include `type` and every definition field for that type. Definition fields are replaced as a complete unit rather than merged. For LLM-as-a-judge evaluators, omitting or setting `modelConfig` to `null` selects the project's default evaluation model. Decision-model evaluators always require `modelConfig`.
+        Definition fields are flattened into the request. To replace a definition, include `type` and every required definition field for that type. Each provided definition field replaces its current value as a whole rather than being merged. For LLM-as-a-judge evaluators, omitting `modelConfig` or `variableMapping` keeps its current value; set `modelConfig` to `null` to use the project's default evaluation model, or `variableMapping` to `null` to remove the default mapping. Decision-model evaluators always require `modelConfig` and `variableMapping`.
 
         Replacing a definition automatically returns an evaluator paused by an invalid or missing model configuration to `active`, while preserving its id and evaluation-rule assignments. Pauses caused by provider authentication, billing, connectivity, account state, or an unknown legacy reason remain paused until the explicit reactivation check succeeds.
       method: PATCH
@@ -644,10 +644,10 @@ types:
         docs: Complete replacement user prompt string or an ordered list of chat messages.
       modelConfig:
         type: optional<nullable<EvaluatorModelConfig>>
-        docs: Explicit model configuration. Set to `null` or omit to use the project's default evaluation model.
+        docs: Explicit model configuration. Omit to keep the current model configuration, or set to `null` to use the project's default evaluation model.
       variableMapping:
         type: optional<nullable<list<evals.PromptVariableMappingInput>>>
-        docs: Complete replacement default variable mapping, or `null` when no default is configured.
+        docs: Complete replacement default variable mapping. Omit to keep the current mapping, or set to `null` to remove the default. A stored mapping the API cannot accept, for example one using an unsupported column or JSONPath, is removed when omitted. When the new prompt uses different variables, provide an updated mapping or `null`.
       outputDefinition:
         type: evals.EvaluatorOutputDefinition
         docs: Complete replacement output schema. Do not include an internal persistence version.
