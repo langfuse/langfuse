@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Readable } from "node:stream";
 import { type StorageService } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
@@ -9,6 +10,7 @@ import {
 } from "@langfuse/shared";
 import {
   coreDataTableExports,
+  fetchPromptCoreDataPage,
   mapDashboardToCoreDataRow,
   mapDashboardWidgetToCoreDataRow,
   mapDatasetToCoreDataRow,
@@ -25,7 +27,6 @@ import {
   mapOrganizationToCoreDataRow,
   mapProjectToCoreDataRow,
   mapPromptProtectedLabelToCoreDataRow,
-  mapPromptToCoreDataRow,
   mapScoreConfigToCoreDataRow,
   mapSkillToCoreDataRow,
   mapTopicConfigToCoreDataRow,
@@ -247,7 +248,6 @@ describe("coreDataTableExports", () => {
     prisma.mixpanelIntegration,
     prisma.ssoConfig,
     prisma.verifiedDomain,
-    prisma.prompt,
     prisma.evaluator,
     prisma.evaluatorVersion,
     prisma.evaluationRule,
@@ -290,9 +290,11 @@ describe("coreDataTableExports", () => {
     for (const delegate of delegates) {
       vi.spyOn(delegate, "findMany").mockResolvedValue([]);
     }
+    vi.spyOn(prisma, "$queryRaw").mockResolvedValue([]);
 
     const uploadedFiles: string[] = [];
     const s3Client = {
+      listFiles: vi.fn(async () => []),
       uploadFileBuffered: vi.fn(
         async ({ fileName, data }: { fileName: string; data: Readable }) => {
           uploadedFiles.push(fileName);
@@ -329,6 +331,7 @@ describe("coreDataTableExports", () => {
           "inAppAgentConversations",
           "inAppAgentRuns",
           "skills",
+          "prompts",
           "promptProtectedLabels",
           "topicConfigs",
           "topicClusteringRuns",
@@ -826,26 +829,6 @@ describe("mapProjectToCoreDataRow", () => {
 });
 
 describe("label and tag counts", () => {
-  it("exports prompt labels as a count and a production flag", () => {
-    expect(
-      mapPromptToCoreDataRow({
-        id: "prompt-1",
-        labels: [PRODUCTION_LABEL, "staging"],
-      }),
-    ).toStrictEqual({
-      id: "prompt-1",
-      labelCount: 2,
-      hasProductionLabel: true,
-    });
-    expect(
-      mapPromptToCoreDataRow({ id: "prompt-2", labels: [] }),
-    ).toStrictEqual({
-      id: "prompt-2",
-      labelCount: 0,
-      hasProductionLabel: false,
-    });
-  });
-
   it("exports skill labels and tags as counts", () => {
     expect(
       mapSkillToCoreDataRow({
@@ -1110,5 +1093,87 @@ describe("mapTopicConfigToCoreDataRow", () => {
       embeddingModel: "__invalid__",
       clusteringModel: null,
     });
+  });
+});
+
+describe("fetchPromptCoreDataPage", () => {
+  const projectId = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
+  // Alphanumeric ids keep the rows adjacent under any collation, so a page
+  // starting right after the bare prefix returns exactly these prompts.
+  const idPrefix = `cdtest${randomUUID().replaceAll("-", "")}`;
+
+  beforeAll(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await prisma.prompt.deleteMany({
+      where: { id: { startsWith: idPrefix } },
+    });
+  });
+
+  it("computes prompt metrics in Postgres without exporting the content", async () => {
+    await prisma.prompt.createMany({
+      data: [
+        {
+          id: `${idPrefix}a`,
+          projectId,
+          name: `${idPrefix}-text`,
+          version: 1,
+          createdBy: "test",
+          type: "text",
+          prompt: "Hello {{name}}",
+          tags: ["support", "beta"],
+          labels: [PRODUCTION_LABEL, "staging"],
+          config: { model: "gpt-4o", temperature: 0 },
+          commitMessage: "customer commit message",
+        },
+        {
+          id: `${idPrefix}b`,
+          projectId,
+          name: `${idPrefix}-chat`,
+          version: 1,
+          createdBy: "test",
+          type: "chat",
+          prompt: [{ role: "system", content: "Be brief." }],
+        },
+      ],
+    });
+    const rows = await fetchPromptCoreDataPage({
+      lastRow: { id: idPrefix },
+      take: 2,
+    });
+    const exported = JSON.parse(JSON.stringify(rows));
+
+    expect(exported).toMatchObject([
+      {
+        id: `${idPrefix}a`,
+        type: "text",
+        tagCount: 2,
+        hasCommitMessage: true,
+        commitMessageChars: "customer commit message".length,
+        configChars: JSON.stringify({ model: "gpt-4o", temperature: 0 }).length,
+        labelCount: 2,
+        hasProductionLabel: true,
+      },
+      {
+        id: `${idPrefix}b`,
+        type: "chat",
+        tagCount: 0,
+        hasCommitMessage: false,
+        commitMessageChars: null,
+        configChars: "{}".length,
+        labelCount: 0,
+        hasProductionLabel: false,
+      },
+    ]);
+    for (const row of exported) {
+      expect(row.storedPromptBytes).toBeGreaterThan(0);
+      expect(row).not.toHaveProperty("prompt");
+      expect(row).not.toHaveProperty("labels");
+      expect(row).not.toHaveProperty("tags");
+      expect(row).not.toHaveProperty("config");
+      expect(row).not.toHaveProperty("commitMessage");
+    }
   });
 });

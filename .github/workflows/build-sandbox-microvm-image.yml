@@ -16,6 +16,11 @@ on:
           - prod-us
           - prod-hipaa
           - prod-jp
+      ref:
+        description: "Branch, tag, or SHA to build — keep 'Use workflow from' on main and enter your branch here (blank = main; non-main on prod-* needs Repo Admin)"
+        required: false
+        type: string
+        default: ""
   push:
     branches:
       - main
@@ -30,8 +35,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve-ref:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Resolve deploy ref
+        id: resolve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TARGET_REF: ${{ inputs.ref || '' }}
+        with:
+          script: |
+            const rawRef = (process.env.TARGET_REF || "").trim();
+            if (rawRef === "") {
+              core.setOutput("sha", context.sha);
+              return;
+            }
+            const apiRef =
+              rawRef === "main"
+                ? "refs/heads/main"
+                : rawRef === "production"
+                  ? "refs/heads/production"
+                  : rawRef;
+            const { data: sha } = await github.rest.repos.getCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: apiRef,
+              mediaType: { format: "sha" },
+            });
+            core.setOutput("sha", String(sha).trim());
+
   build:
     name: Build & Publish (${{ matrix.environment }})
+    needs: [resolve-ref]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 60
     environment: ${{ matrix.environment }}
@@ -50,9 +89,82 @@ jobs:
       BASE_IMAGE_ARN: arn:aws:lambda:${{ vars.AWS_REGION }}:aws:microvm-image:al2023-1
       BASE_IMAGE_VERSION: "0"
     steps:
+      - name: Authorize deploy ref
+        id: authorize
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_ENVIRONMENT: ${{ matrix.environment }}
+          TARGET_REF: ${{ inputs.ref || '' }}
+          TARGET_SHA: ${{ needs.resolve-ref.outputs.sha }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        with:
+          script: |
+            const environment = (process.env.DEPLOY_ENVIRONMENT || "").trim();
+            const rawRef = (process.env.TARGET_REF || "").trim();
+            const resolvedSha = (process.env.TARGET_SHA || "").trim() || context.sha;
+            const triggeringActor = (process.env.TRIGGERING_ACTOR || "").trim();
+            const isNonProdEnv = environment === "staging" || environment === "preview";
+            const isProtectedWorkflowRef =
+              context.ref === "refs/heads/main" ||
+              context.ref === "refs/heads/production";
+            const isMainRef = rawRef === "main" || rawRef === "refs/heads/main";
+            const isProdRef = rawRef === "production" || rawRef === "refs/heads/production";
+            const isProtectedTargetRef = rawRef === "" || isMainRef || isProdRef;
+
+            if (!/^[0-9a-f]{40}$/i.test(resolvedSha)) {
+              core.setFailed(`Invalid commit SHA '${resolvedSha}'.`);
+              return;
+            }
+
+            if (!isNonProdEnv) {
+              if (!isProtectedWorkflowRef) {
+                core.setFailed(
+                  `Publishing MicroVM image to '${environment}' is only allowed from workflows running on 'main' or 'production' (got '${context.ref}'). Dispatch from 'main' and pass the branch in the 'ref' input instead.`
+                );
+                return;
+              }
+
+              let requiresAdmin = !isProtectedTargetRef;
+              if (!requiresAdmin && resolvedSha !== context.sha) {
+                const allowedBase = isProdRef ? "refs/heads/production" : "refs/heads/main";
+                const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  basehead: `${allowedBase}...${resolvedSha}`,
+                });
+                if (cmp.status !== "identical" && cmp.status !== "behind") {
+                  requiresAdmin = true;
+                }
+              }
+
+              if (requiresAdmin) {
+                if (!triggeringActor) {
+                  core.setFailed("Could not determine triggering actor for break-glass build authorization.");
+                  return;
+                }
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  username: triggeringActor,
+                });
+                if (data.permission !== "admin") {
+                  core.setFailed(
+                    `Publishing non-main/production ref '${rawRef || resolvedSha}' to '${environment}' requires temporary Repository Admin access (actor '${triggeringActor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
+                  );
+                  return;
+                }
+                core.notice(
+                  `Break-glass MicroVM build authorized: admin '${triggeringActor}' building '${rawRef || resolvedSha}' (${resolvedSha}) for '${environment}'.`
+                );
+              }
+            }
+
+            core.setOutput("sha", resolvedSha);
+
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.authorize.outputs.sha }}
           persist-credentials: false
 
       - name: Setup pnpm

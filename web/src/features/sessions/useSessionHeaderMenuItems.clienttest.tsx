@@ -3,13 +3,13 @@ import { vi } from "vitest";
 
 import { useSessionHeaderMenuItems } from "@/src/features/sessions/useSessionHeaderMenuItems";
 
-const { mockUseInternalFeaturesEnabled, copy, getShareUrl } = vi.hoisted(
-  () => ({
+const { mockUseInternalFeaturesEnabled, copy, getShareUrl, publish } =
+  vi.hoisted(() => ({
     mockUseInternalFeaturesEnabled: vi.fn(),
     copy: vi.fn(),
     getShareUrl: vi.fn(() => "https://example.com"),
-  }),
-);
+    publish: { sharingDisabledReason: null as string | null },
+  }));
 
 vi.mock(
   "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled",
@@ -27,6 +27,7 @@ vi.mock("@/src/components/usePublishObject", () => ({
   usePublishObject: () => ({
     hasAccess: true,
     isPending: false,
+    sharingDisabledReason: publish.sharingDisabledReason,
     toggle: vi.fn(() => Promise.resolve()),
   }),
 }));
@@ -47,12 +48,14 @@ describe("useSessionHeaderMenuItems", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUseInternalFeaturesEnabled.mockReturnValue(false);
+    publish.sharingDisabledReason = null;
   });
 
   it("copies the session URL override rather than the surrounding trace URL", () => {
     const shareUrl = "/project/project-id/sessions/session-id";
     const { result } = renderHook(() =>
       useSessionHeaderMenuItems({
+        openShareDialog: vi.fn(),
         projectId: "project-id",
         sessionId: "session-id",
         isPublic: true,
@@ -65,12 +68,33 @@ describe("useSessionHeaderMenuItems", () => {
     expect(getShareUrl).toHaveBeenCalledWith(shareUrl);
   });
 
+  it("keeps Unshare available for a public session while sharing is disabled", () => {
+    publish.sharingDisabledReason =
+      "Public sharing is disabled for this organization.";
+    const { result } = renderHook(() =>
+      useSessionHeaderMenuItems({
+        openShareDialog: vi.fn(),
+        projectId: "project-id",
+        sessionId: "session-id",
+        isPublic: true,
+      }),
+    );
+    const ids = result.current.map((item) => item.id);
+    expect(ids).not.toContain("copy-share-link");
+    expect(ids).not.toContain("share");
+    expect(result.current.find((item) => item.id === "unshare")).toMatchObject({
+      type: "item",
+      disabled: undefined,
+    });
+  });
+
   it.each(["events_full", "events_core"])(
     "copies all session rows from %s with escaped identifiers",
     async (table) => {
       mockUseInternalFeaturesEnabled.mockReturnValue(true);
       const { result } = renderHook(() =>
         useSessionHeaderMenuItems({
+          openShareDialog: vi.fn(),
           projectId: "project'\\id",
           sessionId: "session'\\id",
           isPublic: false,
@@ -110,6 +134,7 @@ describe("useSessionHeaderMenuItems", () => {
   it("hides query copying without internal features", () => {
     const { result } = renderHook(() =>
       useSessionHeaderMenuItems({
+        openShareDialog: vi.fn(),
         projectId: "project-id",
         sessionId: "session-id",
         isPublic: false,
@@ -133,6 +158,7 @@ describe("useSessionHeaderMenuItems", () => {
 
     const { result } = renderHook(() =>
       useSessionHeaderMenuItems({
+        openShareDialog: vi.fn(),
         projectId: "project-id",
         sessionId: "session-id",
         isPublic: false,
@@ -158,6 +184,7 @@ describe("useSessionHeaderMenuItems", () => {
 
     const { result } = renderHook(() =>
       useSessionHeaderMenuItems({
+        openShareDialog: vi.fn(),
         projectId: "project-id",
         sessionId: "session-id",
         isPublic: false,
@@ -183,6 +210,7 @@ describe("useSessionHeaderMenuItems", () => {
   it("hides the Display submenu when no display settings are provided", () => {
     const { result } = renderHook(() =>
       useSessionHeaderMenuItems({
+        openShareDialog: vi.fn(),
         projectId: "project-id",
         sessionId: "session-id",
         isPublic: false,

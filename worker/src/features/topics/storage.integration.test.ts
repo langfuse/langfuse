@@ -29,7 +29,7 @@ import {
   saveTopicRule,
   saveTopicRuleAndModels,
   createTopicExecution,
-  readTopicExecutionSummary,
+  readTopicExecution,
   writeTopicExecution,
   createTopicRun,
   getPublishedTopicRun,
@@ -67,7 +67,7 @@ function exampleSummary(projectId: string): TopicSummary {
     usageDetails: {},
     providedCostDetails: {},
     costDetails: {},
-    processedAt: "2026-09-01T00:00:00.000Z",
+    createdAt: "2026-09-01T00:00:00.000Z",
     metadata: {},
   };
 }
@@ -401,6 +401,7 @@ describe("Topics eval-backed configuration", () => {
         embeddingDimensions: 256,
       },
       exploratory: false,
+      analysis: { label: "Replay", filter: [], seed: "seed" },
     };
     await expect(
       createTopicRun({
@@ -426,13 +427,13 @@ describe("Topics eval-backed configuration", () => {
     ]);
     expect(replay.id).toBe(first.id);
     expect(replay.facets[0]?.runId).toBe(first.facets[0]?.runId);
-    const progress = (await readTopicExecutionSummary(projectId, first.id))!;
+    const progress = (await readTopicExecution(projectId, first.id))!;
     await writeTopicExecution({
       ...progress,
       status: "running",
       phase: "clustering",
     });
-    expect(await readTopicExecutionSummary(projectId, first.id)).toMatchObject({
+    expect(await readTopicExecution(projectId, first.id)).toMatchObject({
       input,
       status: "running",
       phase: "clustering",
@@ -557,44 +558,57 @@ describe("Topics eval-backed configuration", () => {
     ).toEqual({});
   });
 
-  it("never serves an analysis, even as the facet's newest snapshot", async () => {
+  it("never serves an analysis, even as the facet's newest run", async () => {
     const facet = await createTopicFacet({
       projectId,
       name: "Analysis serving",
       description: "",
       prompt: "Describe analysis serving.",
     });
-    const update: TopicExecutionInput = {
+    const rule = await saveTopicRule({
       projectId,
-      requestId: randomUUID(),
-      operation: "update",
-      facets: [{ facetId: facet.id, version: 1 }],
-      timeRange: { from: new Date("2026-09-01"), to: new Date("2026-10-01") },
-      embeddingConfig: {
-        embeddingModel: "eu.cohere.embed-v4:0",
-        embeddingDimensions: 256,
-      },
-      exploratory: false,
-    };
-    const complete = async (input: TopicExecutionInput) => {
-      const execution = await createTopicExecution(input, undefined, "user");
-      const run = (await getTopicRun(projectId, execution.facets[0]!.runId!))!;
-      await saveTopicRun({
-        ...run,
-        status: "completed",
-        finishedAt: new Date().toISOString(),
-      });
-      return run.id;
-    };
-    const snapshot = await complete(update);
-    await complete({
-      ...update,
-      requestId: randomUUID(),
-      analysis: { label: "Checkout", filter: [], seed: "seed" },
+      filter: [],
+      facetIds: [facet.id],
     });
-    expect((await getPublishedTopicRun(projectId, facet.id))?.id).toBe(
-      snapshot,
+    const map = await createTopicRun({
+      projectId,
+      facetId: facet.id,
+      facetVersion: 1,
+      config: {},
+      ruleId: rule.id,
+    });
+    await saveTopicRun({
+      ...map,
+      status: "completed",
+      finishedAt: new Date().toISOString(),
+    });
+    const execution = await createTopicExecution(
+      {
+        projectId,
+        requestId: randomUUID(),
+        operation: "update",
+        facets: [{ facetId: facet.id, version: 1 }],
+        timeRange: { from: new Date("2026-09-01"), to: new Date("2026-10-01") },
+        embeddingConfig: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          embeddingDimensions: 256,
+        },
+        exploratory: false,
+        analysis: { label: "Checkout", filter: [], seed: "seed" },
+      },
+      undefined,
+      "user",
     );
+    const analysis = (await getTopicRun(
+      projectId,
+      execution.facets[0]!.runId!,
+    ))!;
+    await saveTopicRun({
+      ...analysis,
+      status: "completed",
+      finishedAt: new Date().toISOString(),
+    });
+    expect((await getPublishedTopicRun(projectId, facet.id))?.id).toBe(map.id);
   });
 });
 
@@ -659,12 +673,12 @@ describe("Topics definition persistence", () => {
   it("counts billable summaries processed in the telemetry interval", async () => {
     const start = new Date("2026-09-01T00:00:00.000Z");
     const end = new Date("2026-09-02T00:00:00.000Z");
-    const row = (processedAt: string, state: TopicSummary["state"]) => ({
+    const row = (createdAt: string, state: TopicSummary["state"]) => ({
       ...summary,
       projectId: telemetryProjectId,
       traceId: randomUUID(),
       state,
-      processedAt,
+      createdAt,
     });
     await writeTopicSummaries([
       row(start.toISOString(), "complete"),
@@ -690,7 +704,7 @@ describe("Topics definition persistence", () => {
       ...summary,
       summary: "latest",
       sessionId: "parent-session",
-      processedAt: "2026-10-01T00:00:00.000Z",
+      createdAt: "2026-10-01T00:00:00.000Z",
     };
     await writeTopicSummaries([summary, latest]);
     const assignment: TopicAssignment = {
@@ -702,7 +716,7 @@ describe("Topics definition persistence", () => {
       environment: "default",
       traceName: "trace",
       unitStartTime: summary.unitStartTime,
-      summaryProcessedAt: summary.processedAt,
+      summaryProcessedAt: summary.createdAt,
       runId: "published",
       topicId: null,
       topicVersionId: null,
@@ -710,25 +724,25 @@ describe("Topics definition persistence", () => {
       runnerUpDistance: null,
       origin: "initial",
       coordinates: [1, 2],
-      assignedAt: "2026-09-01T00:00:00.000Z",
+      createdAt: "2026-09-01T00:00:00.000Z",
     };
     await writeTopicAssignments([
       assignment,
       {
         ...assignment,
         sessionId: "parent-session",
-        assignedAt: "2026-10-01T00:00:00.000Z",
+        createdAt: "2026-10-01T00:00:00.000Z",
       },
       {
         ...assignment,
         origin: "online",
         coordinates: null,
-        assignedAt: "2026-10-02T00:00:00.000Z",
+        createdAt: "2026-10-02T00:00:00.000Z",
       },
       {
         ...assignment,
         runId: "unpublished",
-        assignedAt: "2026-10-03T00:00:00.000Z",
+        createdAt: "2026-10-03T00:00:00.000Z",
       },
     ]);
     const summaries = await clickhouseClient().query({
@@ -807,7 +821,7 @@ describe("Topics definition persistence", () => {
       {
         ...latest,
         projectId: otherProjectId,
-        processedAt: "2026-10-04T00:00:00.000Z",
+        createdAt: "2026-10-04T00:00:00.000Z",
       },
       { ...latest, facetId: "other-facet", facetVersion: 2 },
     ]);
@@ -820,7 +834,7 @@ describe("Topics definition persistence", () => {
       state: summary.state,
       summary: summary.summary,
       unitStartTime: summary.unitStartTime,
-      processedAt: summary.processedAt,
+      createdAt: summary.createdAt,
     };
     for (const version of [1, undefined])
       expect(
@@ -830,14 +844,14 @@ describe("Topics definition persistence", () => {
           ...displaySummary,
           summary: latest.summary,
           sessionId: latest.sessionId,
-          processedAt: latest.processedAt,
+          createdAt: latest.createdAt,
         },
       ]);
 
     const moved: TopicSummary = {
       ...summary,
       unitStartTime: "2026-09-01T00:00:00.000Z",
-      processedAt: "2026-10-02T00:00:00.000Z",
+      createdAt: "2026-10-02T00:00:00.000Z",
       state: "not_applicable",
       summary: "",
       embedding: [],
@@ -871,7 +885,7 @@ describe("Topics definition persistence", () => {
     const newerVersion = {
       ...summary,
       facetVersion: 2,
-      processedAt: "2026-09-30T00:00:00.000Z",
+      createdAt: "2026-09-30T00:00:00.000Z",
     };
     await writeTopicSummaries([newerVersion]);
     expect(
@@ -880,7 +894,7 @@ describe("Topics definition persistence", () => {
       {
         ...displaySummary,
         facetVersion: newerVersion.facetVersion,
-        processedAt: newerVersion.processedAt,
+        createdAt: newerVersion.createdAt,
       },
     ]);
     expect(
@@ -900,7 +914,7 @@ describe("Topics definition persistence", () => {
         {
           ...displaySummary,
           facetVersion: newerVersion.facetVersion,
-          processedAt: newerVersion.processedAt,
+          createdAt: newerVersion.createdAt,
         },
       ],
       [],
@@ -927,7 +941,7 @@ describe("Topics definition persistence", () => {
       {
         ...displaySummary,
         unitStartTime: moved.unitStartTime,
-        processedAt: moved.processedAt,
+        createdAt: moved.createdAt,
         state: moved.state,
         summary: moved.summary,
       },
@@ -1029,7 +1043,7 @@ describe("Topics definition persistence", () => {
       {
         ...live,
         executionId: "priced",
-        processedAt: "2026-08-01T00:00:00.000Z",
+        createdAt: "2026-08-01T00:00:00.000Z",
         unitStartTime: "2026-07-01T00:00:00.000Z",
       },
       // Editing the facet causes a separate model call; both versions retain their owner.
@@ -1040,7 +1054,7 @@ describe("Topics definition persistence", () => {
         facetVersion: 2,
         ruleIds: ["previous-map"],
         unitStartTime: "2026-07-01T00:00:00.000Z",
-        processedAt: "2026-08-01T00:00:00.000Z",
+        createdAt: "2026-08-01T00:00:00.000Z",
       },
       {
         ...live,
@@ -1091,7 +1105,7 @@ describe("Topics definition persistence", () => {
     });
   });
 
-  it("round-trips Float64 geometry and normalized source references through ClickHouse", async () => {
+  it("round-trips every definition field, Float64 geometry and normalized source references through ClickHouse", async () => {
     const topic: TopicDefinition = {
       projectId,
       topicVersionId: randomUUID(),
@@ -1120,7 +1134,18 @@ describe("Topics definition persistence", () => {
           sessionId: "source/請求書",
         },
       ],
-      metadata: { effectiveMemberCount: 15, lineage: [], source: "請求書" },
+      // An undefined metadata value reads back as an absent key.
+      metadata: {
+        effectiveMemberCount: 15,
+        lineage: [],
+        source: "請求書",
+        namingSampled: undefined,
+      },
+      costDetails: {
+        input: 0.000123456789,
+        output: 0.5,
+        total: 0.500123456789,
+      },
     };
     const other: TopicDefinition = {
       ...topic,
@@ -1132,6 +1157,7 @@ describe("Topics definition persistence", () => {
       labels: [],
       representativeSummaries: [],
       metadata: {},
+      costDetails: undefined,
     };
 
     await writeTopicDefinitions([
@@ -1191,7 +1217,7 @@ describe("Topics definition persistence", () => {
       environment: "default",
       traceName: "trace",
       unitStartTime: summary.unitStartTime,
-      summaryProcessedAt: summary.processedAt,
+      summaryProcessedAt: summary.createdAt,
       runId: "serving",
       ruleId: "rule",
       topicId,
@@ -1200,13 +1226,13 @@ describe("Topics definition persistence", () => {
       runnerUpDistance: null,
       origin: "online",
       coordinates: null,
-      assignedAt: "2026-09-01T00:00:00.000Z",
+      createdAt: "2026-09-01T00:00:00.000Z",
       ...overrides,
     });
     await writeTopicAssignments([
       assign(current, "match"),
       assign(reassigned, "match"),
-      assign(reassigned, "other", { assignedAt: "2026-09-03T00:00:00.000Z" }),
+      assign(reassigned, "other", { createdAt: "2026-09-03T00:00:00.000Z" }),
       // An analysis's assignment never serves.
       assign(retired, "match", { runId: "analysis", ruleId: null }),
       // The column keeps a placement from the rule's earlier map; the filter does not.
@@ -1217,7 +1243,7 @@ describe("Topics definition persistence", () => {
       assign(current, "", {
         runId: "unfinished",
         topicVersionId: "",
-        assignedAt: "2026-09-05T00:00:00.000Z",
+        createdAt: "2026-09-05T00:00:00.000Z",
       }),
     ]);
     const timeRange = {
@@ -1271,5 +1297,84 @@ describe("Topics definition persistence", () => {
         .map(({ traceId }) => traceId)
         .sort(),
     ).toEqual([current, reassigned].sort());
+
+    // When matching against the latest summary, stale assignments after reprocessing
+    // (non-applicable summary or newer summary whose assignment failed) do not match.
+    const [becameNotApplicable, failedAssignment] = [
+      randomUUID(),
+      randomUUID(),
+    ];
+    await writeTopicSummaries([
+      { ...summary, projectId: otherProjectId, traceId: becameNotApplicable },
+      { ...summary, projectId: otherProjectId, traceId: failedAssignment },
+      {
+        ...summary,
+        projectId: otherProjectId,
+        traceId: becameNotApplicable,
+        state: "not_applicable",
+        summary: "",
+        embedding: [],
+        createdAt: "2026-09-02T00:00:00.000Z",
+      },
+      {
+        ...summary,
+        projectId: otherProjectId,
+        traceId: failedAssignment,
+        summary: "Updated summary whose assignment write failed",
+        createdAt: "2026-09-02T00:00:00.000Z",
+      },
+    ]);
+    await writeTopicAssignments([
+      assign(becameNotApplicable, "match"),
+      assign(failedAssignment, "match"),
+    ]);
+
+    const strictPositive = currentTopicTraceIdsCondition("crossFacet0", {
+      projectId: otherProjectId,
+      facetId: summary.facetId,
+      topicIds: ["match"],
+      publishedRunIds: ["serving"],
+      timeRange,
+      negated: false,
+      requireLatestSummary: true,
+    });
+    const strictPositiveRows = await clickhouseClient().query({
+      query: `SELECT DISTINCT e.trace_id AS traceId FROM topic_facet_summaries AS e
+        WHERE e.project_id = {projectId:String} AND ${strictPositive.query}`,
+      query_params: { projectId: otherProjectId, ...strictPositive.params },
+      format: "JSONEachRow",
+    });
+    expect(
+      ((await strictPositiveRows.json()) as { traceId: string }[]).map(
+        ({ traceId }) => traceId,
+      ),
+    ).toEqual([current]);
+
+    const strictNegative = currentTopicTraceIdsCondition("crossFacet1", {
+      projectId: otherProjectId,
+      facetId: summary.facetId,
+      topicIds: ["match"],
+      publishedRunIds: ["serving"],
+      timeRange,
+      negated: true,
+      requireLatestSummary: true,
+    });
+    const strictNegativeRows = await clickhouseClient().query({
+      query: `SELECT DISTINCT e.trace_id AS traceId FROM topic_facet_summaries AS e
+        WHERE e.project_id = {projectId:String}
+          AND e.trace_id IN {checkIds:Array(String)}
+          AND ${strictNegative.query}`,
+      query_params: {
+        projectId: otherProjectId,
+        checkIds: [current, becameNotApplicable, failedAssignment],
+        ...strictNegative.params,
+      },
+      format: "JSONEachRow",
+    });
+    expect(
+      ((await strictNegativeRows.json()) as { traceId: string }[])
+        .map(({ traceId }) => traceId)
+        .sort(),
+    ).toEqual([becameNotApplicable, failedAssignment].sort());
   });
 });

@@ -1,13 +1,13 @@
+import { FilterIcon, X } from "@langfuse/icons";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { DatasetAggregateTableCell } from "@/src/features/datasets/components/DatasetAggregateTableCell";
 import { type DatasetCompareRunRowData } from "@/src/features/datasets/components/DatasetCompareRunsTable";
-import { PopoverFilterBuilder } from "@/src/features/filters/components/filter-builder";
+import { FilterBuilderDropdown } from "@/src/components/design-system/FilterBuilderDropdown/FilterBuilderDropdown";
+import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import { type ColumnDefinition, type FilterState } from "@langfuse/shared";
 import { type EnrichedDatasetRunItem } from "@langfuse/shared/src/server";
-import { type Row } from "@tanstack/react-table";
+import { type HeaderContext, type Row } from "@tanstack/react-table";
 import React, { useEffect, useRef, useState } from "react";
-import { useDebounce } from "@/src/hooks/useDebounce";
 import type { ScoreColumn } from "@/src/features/scores/types";
 import { Toggle } from "@/src/components/design-system/Toggle/Toggle";
 import { useRouter } from "next/router";
@@ -102,25 +102,47 @@ function BaselineToggle({ runId }: { runId: string }) {
   );
 }
 
+function RenderRunAggregateHeader({
+  column,
+}: HeaderContext<DatasetCompareRunRowData, unknown>) {
+  // TanStack's header context loses the metadata type set alongside this renderer.
+  const meta = column.columnDef.meta as RunAggregateColumnMeta;
+  return <RunAggregateHeader {...meta.runAggregateHeader} />;
+}
+
+type RunAggregateColumnMeta = {
+  runAggregateHeader: RunAggregateHeaderProps;
+};
+
+type RunAggregateHeaderProps = {
+  runId: string;
+  runName: string;
+  columns: ColumnDefinition[];
+  updateRunFilters: (runId: string, filters: FilterState) => void;
+  getFiltersForRun: (runId: string) => FilterState;
+};
+
 function RunAggregateHeader({
   runId,
   runName,
   columns,
   updateRunFilters,
   getFiltersForRun,
-}: {
-  runId: string;
-  runName: string;
-  columns: ColumnDefinition[];
-  updateRunFilters: (runId: string, filters: FilterState) => void;
-  getFiltersForRun: (runId: string) => FilterState;
-}) {
-  // Debounce updateRunFilters with 500ms delay to prevent immediate table re-renders
-  const debouncedUpdateRunFilters = useDebounce(
-    (runId: string, filters: FilterState) => updateRunFilters(runId, filters),
-    500,
-    false, // Don't execute first call immediately
+}: RunAggregateHeaderProps) {
+  const filters = getFiltersForRun(runId);
+  const onFilterAnalyticsEvent = useFilterBuilderAnalytics(
+    "dataset-runs-compare",
+    false,
   );
+  const scoreColumns = columns.flatMap<
+    React.ComponentProps<typeof FilterBuilderDropdown>["columns"][number]
+  >((column) => {
+    if (column.type === "categoryOptions") return [column];
+    if (column.type === "numberObject" || column.type === "booleanObject") {
+      return [{ ...column, type: column.type }];
+    }
+    return [];
+  });
 
   return (
     <div className="flex w-full flex-row items-center gap-1">
@@ -128,18 +150,48 @@ function RunAggregateHeader({
         {runName}
       </span>
       <div className="flex w-fit shrink-0 gap-1">
-        <PopoverFilterBuilder
-          buttonType="icon"
-          columns={columns}
-          filterState={getFiltersForRun(runId)}
-          onChange={(filters: FilterState) =>
-            debouncedUpdateRunFilters(runId, filters)
-          }
-          // Analytics (LFE-10781): per-run filtering in the dataset-run compare
-          // view — a v3/legacy surface (not the v4 events table).
-          tableName="dataset-runs-compare"
-          isV4={false}
-        />
+        <FilterBuilderDropdown
+          columns={scoreColumns}
+          value={filters}
+          onChange={(nextFilters) => updateRunFilters(runId, nextFilters)}
+          onAnalyticsEvent={onFilterAnalyticsEvent}
+        >
+          {({ getTriggerProps, clear }) => {
+            const count = filters.length;
+            const label = `Filter ${runName}`;
+            const clearLabel = `Clear filters for ${runName}`;
+            return (
+              <>
+                <button
+                  {...getTriggerProps()}
+                  type="button"
+                  aria-label={count > 0 ? `${label} (${count} applied)` : label}
+                  className="hover:bg-accent focus-visible:ring-ring relative grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
+                >
+                  <FilterIcon size="base" color="default" />
+                  {count > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="bg-input absolute top-0 -right-1 rounded-sm px-1 text-xs"
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+                {count > 0 && (
+                  <button
+                    type="button"
+                    aria-label={clearLabel}
+                    className="hover:bg-accent focus-visible:ring-ring grid size-6 cursor-pointer place-items-center self-center rounded-sm focus-visible:ring-2"
+                    onClick={clear}
+                  >
+                    <X size="sm" color="default" />
+                  </button>
+                )}
+              </>
+            );
+          }}
+        </FilterBuilderDropdown>
         <BaselineToggle runId={runId} />
       </div>
     </div>
@@ -182,15 +234,16 @@ export const constructDatasetRunAggregateColumns = ({
     return {
       id,
       accessorKey: id,
-      header: () => (
-        <RunAggregateHeader
-          runId={id}
-          runName={name}
-          columns={datasetColumns}
-          updateRunFilters={updateRunFilters}
-          getFiltersForRun={getFiltersForRun}
-        />
-      ),
+      header: RenderRunAggregateHeader,
+      meta: {
+        runAggregateHeader: {
+          runId: id,
+          runName: name,
+          columns: datasetColumns,
+          updateRunFilters,
+          getFiltersForRun,
+        },
+      } satisfies RunAggregateColumnMeta,
       size: 250,
       cell: ({ row }: { row: Row<DatasetCompareRunRowData> }) => {
         const runData: Record<string, EnrichedDatasetRunItem> =
@@ -201,9 +254,11 @@ export const constructDatasetRunAggregateColumns = ({
           isDataLoading ||
           (createdAt && createdAt.getTime() + 20000 > Date.now())
         )
-          return <Skeleton className="h-full min-h-0 w-full" />;
+          return (
+            <div className="bg-skeleton h-full min-h-0 w-full rounded-md" />
+          );
 
-        if (!Boolean(Object.keys(runData).length)) return null;
+        if (!Boolean(Object.keys(runData).length > 0)) return null;
         if (!runData.hasOwnProperty(id)) return null;
 
         const value: EnrichedDatasetRunItem | undefined = runData[id];
@@ -230,6 +285,8 @@ export const getDatasetRunAggregateColumnProps = (isLoading: boolean) => ({
   id: "runs",
   isFixedPosition: true,
   cell: () => {
-    return isLoading ? <Skeleton className="h-3 w-1/2" /> : null;
+    return isLoading ? (
+      <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+    ) : null;
   },
 });

@@ -1,94 +1,87 @@
 ---
 name: pnpm-upgrade-package
 description: >-
-  Upgrade pnpm workspace dependencies to target/latest versions:
-  direct/transitive bumps, release-age checks, temporary overrides,
-  minimumReleaseAgeExclude, lockfile verification.
+  Upgrade Langfuse workspace dependencies or pnpm itself. Use for release-age
+  and trust checks, dependency ranges, scoped overrides, and package manager pins.
 ---
 
-# PNPM Upgrade Package
+# Upgrade a pnpm package
 
-Use this skill for interactive dependency bumps in Langfuse.
+Ask for the package or target when missing. An explicit request for `latest`
+selects the registry's `latest` dist-tag. From the repo root, run the helper
+once to inspect the target, workspace references, overrides, patches, release
+times, and highest stable version that clears the age policy.
 
-## Read Order
+```sh
+node .agents/skills/pnpm-upgrade-package/scripts/check-release-age-window.mjs <package> [targetVersion]
+```
 
-- Use this `SKILL.md` for the end-to-end workflow.
-- Run the main helper once at the start of the upgrade:
-  `node .agents/skills/pnpm-upgrade-package/scripts/check-release-age-window.mjs <package> [targetVersion]`
+## Choose the update
 
-## Apply This Skill
+- For a human choosing upgrades in a terminal, use
+  `pnpm update --interactive --latest --long`. The Trust column reflects
+  `trustPolicy: no-downgrade`; the URL column links the package's homepage or
+  repository. For an already selected target, use the explicit version.
+- For transitive updates or overrides, start with
+  `pnpm why -r --ranges <package>` to see each direct parent's declared range.
+  Use `pnpm why -r <package>` to trace the full dependency tree when needed.
+- When the parent already allows the target, refresh the lockfile. Otherwise
+  check `pnpm view <parent>@latest dependencies peerDependencies optionalDependencies --json`.
+  Prefer upgrading the parent when its range admits a fixed version. If the
+  latest parent still pins an affected range, use a parent-scoped override
+  only for a fix within the parent's declared major. Explain the upstream
+  constraint. Ask before taking on a major migration.
+- Limit an override to its intended dependency group when appropriate, e.g.
+  `"@prisma/client>prisma:peer": "-"`. For catalog dependencies, keep
+  `catalog:` in the package manifests and inspect the catalog entry's diff.
+- If a temporary override is needed to resolve an already-compatible version,
+  remove it and reinstall. Retain it only if the requested version drifts.
 
-- Ask for the package name if the user did not provide one.
-- Ask for the target version if the user did not provide one.
-- Run the main helper once as the first analysis step and use that single
-  output for scope, exclusion decisions, and the final bump.
-- If the target package is not directly declared anywhere, run
-  `pnpm why -r <package>` to find which direct dependency brings it in, then
-  inspect whether the current top-level parent already allows the requested
-  transitive version via its dependency range.
-- If the current parent range already covers the requested transitive version,
-  prefer a lockfile refresh / reinstall path over bumping the parent manifest.
-- If the current parent range does not cover the requested transitive version,
-  upgrade that parent dependency instead of adding the target package directly
-  unless the user explicitly wants that.
-- Probe the parent once at `@latest`:
-  `pnpm view <parent>@latest dependencies peerDependencies optionalDependencies --json`.
-  If that range resolves to any non-vulnerable version of the target, even one
-  newer than the lowest fix, upgrade the parent instead of pinning the exact
-  lowest fix. If the latest parent still pins a vulnerable range, do not walk
-  intermediate parent versions: add a scoped `overrides` entry in
-  `pnpm-workspace.yaml` only when the fixed version stays within the major the
-  parent declares, otherwise treat it as a major migration and stop. In the
-  final response, state that the parent pins the vulnerable range so the
-  reviewer knows the override is a workaround.
-- If pnpm will not move an already-allowed transitive version, a scoped
-  `overrides` entry in `pnpm-workspace.yaml` may be used as a temporary
-  resolution tool. Before finishing, prove whether the override is still
-  required: remove it, run `pnpm install`, and inspect the generated diff.
-  If the target version remains without the override, do not keep the override;
-  keep or restore it only when pnpm reverts or drifts from the requested version
-  without it.
-- Never manually edit `pnpm-lock.yaml`; regenerate lockfile changes with
-  `pnpm` commands only. If a lockfile-only refresh causes unrelated churn,
-  adjust the pnpm command and rerun instead of patching the lockfile by hand.
-- Rely on the workspace's `autoDedupe` during writable installs; skip a separate
-  dedupe run or check. Keep generated changes scoped to the requested upgrade.
-- Resolve the registry latest version, but do not silently upgrade to latest
-  unless the user asked for latest.
-- Compare the target version with the latest version installable under the
-  current `minimumReleaseAge` window.
-- Before generating lockfile changes, run
-  `pnpm install --dry-run --ignore-scripts` to catch resolver and policy
-  failures without writing `pnpm-lock.yaml` or `node_modules`.
-- Inspect any dry-run "would make changes" output as baseline resolver drift
-  before deciding which write command is safe.
-- Ask before adding `minimumReleaseAgeExclude` entries for the target package,
-  exact dependency companions from `dependencies` or `optionalDependencies`, or
-  locally installed exact peer dependencies.
-- Finish with `pnpm why -r <package>` to confirm that only the intended version
-  remains in the workspace.
-- In the final response, include a copy-pasteable human commit command using
-  the resolved package name and target version. Use a branch-safe package slug
-  for scoped packages, but keep the exact package name in the commit message:
-  `git switch -C deps/bump-<package-slug>-to-<version> && git commit -m "chore(deps): bump <package> to <version>" --no-verify`
+## Apply and verify a dependency update
 
-## Quick Commands
+1. Run `pnpm install --dry-run --ignore-scripts` to see baseline resolver drift.
+   The helper checks publish times. pnpm verifies the trust policy and the full
+   dependency graph.
+2. To replay a past release-age or trust decision, set
+   `PNPM_CONFIG_REFERENCE_TIME` to the original RFC 3339 timestamp for the
+   helper and the pnpm command in that shell. It anchors both
+   `minimumReleaseAge` and `trustPolicyIgnoreAfter`. Use the current clock for
+   ordinary updates.
+3. For an audit fix, run `pnpm audit --fix --no-add-release-age-exclusions`.
+   Ask before adding exceptions unless the task already authorizes them.
+   Include the exact target, required exact companions, and any exact peers
+   installed in the workspace when they need an exception.
+4. Use `pnpm -w up <package>@<version>`, `pnpm --filter <project> up <package>@<version>`,
+   or `pnpm -r up <package>@<version>` according to the intended scope.
+   `--latest` can update the override governing a selected dependency.
+   Review the override diff and any warning naming an override pnpm could not
+   update. On a full resolution, investigate unused-override warnings.
+5. Let pnpm generate the lockfile and `autoDedupe` handle compatible versions.
+   Check the diff for unrelated churn and adjust the command if needed.
+   Run `pnpm why -r <package>` to verify the versions actually installed.
 
-- Analysis pass:
-  `node .agents/skills/pnpm-upgrade-package/scripts/check-release-age-window.mjs <package> <targetVersion>`
-- Transitive provenance / final graph verification:
-  `pnpm why -r <package>`
-- Inspect a current parent manifest on the registry:
-  `pnpm view <parent>@<installedVersion> dependencies peerDependencies optionalDependencies --json`
-- Preflight resolver/policy check:
-  `pnpm install --dry-run --ignore-scripts`
-- Bump in the root workspace:
-  `pnpm -w up <package>@<version>`
-- Bump in one workspace:
-  `pnpm --filter web up <package>@<version>`
-- Bump everywhere that should move together:
-  `pnpm -r up <package>@<version>`
-- Verify temporary override removal:
-  remove the override, then run `pnpm install` and inspect the generated diff
-- Human commit helper:
-  `git switch -C deps/bump-<package-slug>-to-<version> && git commit -m "chore(deps): bump <package> to <version>" --no-verify`
+## Upgrade pnpm itself
+
+Run `PNPM_CONFIG_PM_ON_FAIL=warn pnpm outdated pnpm` for the project pin.
+The workspace's `pmOnFail: ignore` omits pnpm from the ordinary report.
+An outdated package gives exit code 1 and a version table. Resolve the target
+with the helper and run `pnpm self-update <version>` at the workspace root.
+Current pnpm under Corepack updates the project's `engines.pnpm` and
+`devEngines.packageManager.version` and leaves the global launcher alone.
+Verify both root pins. If an older runner rejects self-update, edit both exact
+pins in `package.json` using the existing format.
+
+Update the explicit `pnpm@<version>` pins in `web/Dockerfile`,
+`worker/Dockerfile`, `.devcontainer/Dockerfile`, and `.cursor/Dockerfile`.
+Check `pnpm --version` and run `pnpm install --frozen-lockfile` with the new
+toolchain. Investigate frozen-install errors before regenerating any lockfile.
+
+## Handoff
+
+Report the target, applicable exceptions or retained overrides, and verification.
+Include a human commit command with the resolved package and version. Use a
+branch-safe slug for scoped packages and the exact name in the commit message.
+
+```sh
+git switch -c deps/bump-<package-slug>-to-<version> && git commit -m "chore(deps): bump <package> to <version>" --no-verify
+```

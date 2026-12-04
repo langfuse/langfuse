@@ -35,7 +35,6 @@ function makeRecord(
     type: "GENERATION",
     environment: "default",
     metadata: {},
-    is_deleted: 0,
     created_at: "2024-01-01T00:00:00.000Z",
     updated_at: "2024-01-01T00:00:00.000Z",
     start_time: "2024-01-01T00:00:00.000Z",

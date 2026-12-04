@@ -17,7 +17,8 @@ import type {
   ToolAnnotations,
   ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
-import type { ApiAction } from "@/src/features/public-api/server/enforceAuth";
+import type { ProjectAction } from "@langfuse/shared/rbac";
+import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import type { ServerContext } from "../types";
 import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
 
@@ -62,7 +63,7 @@ export interface DefineToolOptions<TInput, TName extends string = string> {
   handler: ToolHandler<TInput>;
 
   /** Action the caller must hold to run this tool. */
-  action: ApiAction;
+  action: ProjectAction | typeof __dangerouslySkipAuthz;
 
   /**
    * MCP tool annotations (a display title and behavior hints such as
@@ -100,7 +101,7 @@ interface DefineAuditedToolOptions<
 export interface ToolDefinition<TName extends string = string> {
   name: TName;
   description: string;
-  action: ApiAction;
+  action: ProjectAction | typeof __dangerouslySkipAuthz;
   inputSchema: Tool["inputSchema"];
   annotations?: ToolAnnotations;
   _meta?: ReturnType<typeof toMcpAppToolMeta>;
@@ -180,7 +181,7 @@ export function defineTool<TInput, const TName extends string>(
 
   // Convert base Zod schema to JSON Schema using Zod v4's native method
   const jsonSchema = z.toJSONSchema(baseSchema, {
-    target: "draft-7", // MCP uses JSON Schema draft-7
+    target: "draft-2020-12", // MCP's default JSON Schema dialect
     unrepresentable: "any", // Fallback for unsupported types
   });
 

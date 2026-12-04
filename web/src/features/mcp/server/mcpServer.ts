@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Keep the MCP low-level Server API for now; migration to McpServer needs endpoint-level coverage. */
 /**
  * MCP Server Instance
  *
@@ -13,19 +12,19 @@
  */
 
 import {
-  Server,
+  McpServer,
   ProtocolError,
   ProtocolErrorCode,
   isInputRequiredResult,
+  type ClientCapabilities,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
-import { shadowAuthorize } from "@/src/features/public-api/server/shadowAuth";
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import { checkAccess } from "@/src/features/rbac/utils/checkAccess";
 import { formatErrorForUser } from "../core/error-formatting";
 import type { ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
 import { canCallTool, getEnabledTool, getEnabledTools } from "./tools";
-import { registerSkillResources } from "./skills/resources";
-import { registerResources } from "./resources";
 import {
   clientMayRenderApps,
   isAppTool,
@@ -34,16 +33,19 @@ import {
 } from "../core/mcp-app";
 import { contextWithLangfuseProps, logger } from "@langfuse/shared/src/server";
 import { context as otelContext } from "@opentelemetry/api";
+import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
+import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
 
 const MCP_SERVER_NAME = "langfuse";
 
 // This MCP server is self-describing. Clients should dynamically inspect available tools and schemas.
 // Tool availability and schemas may evolve over time, including the addition, removal, or modification of tools and fields.
 // Clients are expected to tolerate schema changes and refresh capabilities dynamically.
-const MCP_SERVER_VERSION = "0.3.0-unstable";
+const MCP_SERVER_VERSION = "0.4.0-unstable";
 const MCP_SERVER_INSTRUCTIONS = [
   "Use this server for project-scoped Langfuse data and actions such as prompts, datasets, scores, comments, metrics, observations etc.",
   "Inspect the available tools and their schemas dynamically; do not assume a fixed tool list.",
+  "Dashboard widget writes accept only the current definition contract (schemaVersion, kind, config), not classic view/metrics/chartType bodies. Read getDashboardWidgetGuide before authoring: it includes Markdown sections, named formula-only comparisons using filtered queries when a breakdown is restricted, and backend query limits. Re-read tool schemas after a validation error rather than repeating an old request format.",
   "For conceptual Langfuse product guidance, SDK/API documentation, instrumentation help, or prompt-migration guidance, prefer the Langfuse docs MCP server or installed Langfuse agent skills when they are available.",
   "Discover bundled Langfuse skills with skills/list, retrieve metadata with skills/get, and read skill files with resources/read.",
 ];
@@ -65,48 +67,70 @@ export const getMcpServerInstructions = (): string =>
  * Tools come from the feature modules listed in `tools.ts`.
  *
  * @param context - Server context from authenticated request (captured in closures)
+ * @param clientCapabilities - Capabilities the request declared, if any;
+ *   decides whether MCP App tools and their resources are offered
  * @returns Configured MCP Server instance
  *
  * @example
  * // In API route:
- * const server = createMcpServer(context);
+ * const server = await createMcpServer(context);
  * await server.connect(transport);
  * // ... handle request ...
  * // Server discarded after request
  */
-export function createMcpServer(context: ServerContext): Server {
-  const server = new Server(
+export async function createMcpServer(
+  context: ServerContext,
+  clientCapabilities?: ClientCapabilities,
+): Promise<McpServer> {
+  const server = new McpServer(
     {
       name: MCP_SERVER_NAME,
       version: MCP_SERVER_VERSION,
     },
     {
       capabilities: {
-        tools: {},
-        resources: {},
-        extensions: {
-          "io.modelcontextprotocol/skills": {},
-          ...MCP_APPS_EXTENSION,
-        },
+        // Each request gets a fresh instance and nothing publishes change
+        // events, so no list-changed notification is ever sent. Advertising
+        // them would have 2026-07-28 clients hold a subscriptions/listen
+        // response open until they disconnect.
+        tools: { listChanged: false },
+        resources: { listChanged: false },
+        extensions: MCP_APPS_EXTENSION,
       },
       instructions: getMcpServerInstructions(),
-      // 2025-era requests get JSON responses, which cannot carry the SDK's
-      // server-to-client prompts, so tools never ask for input there.
+      // A stateless 2025-era request carries no client capabilities (those
+      // are only declared in `initialize`), so there is nothing to check a
+      // server-to-client prompt against; tools never ask for input there.
       inputRequired: { legacyShim: false },
     },
   );
 
-  registerSkillResources(server);
-  registerResources(server);
+  const skillCatalog = await langfuseSkills;
+  skillCatalog.attach(server);
+  if (clientMayRenderApps(clientCapabilities)) {
+    registerWidgetAppResource(server);
+  }
+
+  // Tools keep their own handlers on the underlying low-level server.
+  server.server.registerCapabilities({ tools: {} });
 
   // ListTools handler - dynamically load from registry
-  server.setRequestHandler("tools/list", async (_request, ctx) => {
+  server.server.setRequestHandler("tools/list", async () => {
+    // Protocol fields only: `action` is for the server's permission check.
     const definitions = (await getEnabledTools(context)).map(
-      (tool) => tool.definition,
+      ({ definition }) => ({
+        name: definition.name,
+        description: definition.description,
+        inputSchema: definition.inputSchema,
+        annotations: definition.annotations,
+        _meta: definition._meta,
+      }),
     );
-    const tools = clientMayRenderApps(ctx)
-      ? definitions
-      : definitions.filter((definition) => !isAppTool(definition));
+    // The in-app agent renders app tool results natively from their `_meta`.
+    const tools =
+      context.inAppAgent || clientMayRenderApps(clientCapabilities)
+        ? definitions
+        : definitions.filter((definition) => !isAppTool(definition));
 
     logger.debug("MCP ListTools", {
       projectId: context.projectId,
@@ -118,7 +142,7 @@ export function createMcpServer(context: ServerContext): Server {
   });
 
   // CallTool handler - route to registered tool handlers
-  server.setRequestHandler("tools/call", async (request, ctx) => {
+  server.server.setRequestHandler("tools/call", async (request, ctx) => {
     const { name, arguments: args } = request.params;
 
     logger.debug("MCP CallTool", {
@@ -186,19 +210,16 @@ export function createMcpServer(context: ServerContext): Server {
   return server;
 }
 
-/** assertToolAuthorized reports enforce-mode denials as MCP errors. */
+/** assertToolAuthorized reports policy denials as MCP errors. */
 function assertToolAuthorized(
   definition: ToolDefinition,
   context: ServerContext,
 ): void {
-  const decision = shadowAuthorize({
+  if (definition.action === __dangerouslySkipAuthz) return;
+  const decision = checkAccess({
     ctx: context.auth,
     action: definition.action,
-    resource: { projectId: context.projectId },
-    legacyDecision: {
-      success: true,
-      scope: { accessLevel: context.accessLevel },
-    },
+    projectId: context.projectId,
   });
   if (!decision.success) {
     const { code, message } = formatErrorForUser(decision.error);

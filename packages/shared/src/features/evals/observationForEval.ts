@@ -8,6 +8,7 @@ import {
   evalFilterFields,
   type ObservationEvalFilterColumnInternal,
 } from "./filterFields";
+import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "./traceTranscriptEval";
 
 const flexibleUsageCostSchema = z.record(
   z.string(),
@@ -25,7 +26,11 @@ export const observationForEvalSchema = z.object({
   type: z.string(),
   name: z.string(),
   environment: z.string().default(DEFAULT_TRACE_ENVIRONMENT),
-  version: z.string().nullish(),
+  // OTLP permits numeric or boolean version attributes; coerce scalars to string
+  version: z
+    .union([z.string(), z.number(), z.boolean()])
+    .transform(String)
+    .nullish(),
   level: z.string().default(ObservationLevel.DEFAULT),
   status_message: z.string().nullish(),
 
@@ -322,6 +327,17 @@ export function getCodeEvalVariableMapping() {
   }));
 }
 
+/** Trace code evaluators read one variable, the transcript's `threads`. */
+export function getTraceCodeEvalVariableMapping() {
+  return [
+    {
+      templateVariable: TRACE_TRANSCRIPT_EVAL_COLUMN,
+      selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+      jsonSelector: null,
+    },
+  ];
+}
+
 export const eventTargetEvalVariableColumns: (ObservationEvalVariableColumn & {
   id: CodeEvalTemplateVariable;
 })[] = [
@@ -391,6 +407,7 @@ export {
 export {
   observationEvalFilterColumns,
   eventsEvalFilterColumns,
+  eventFilterDefinition,
   observationEvalFilterColsWithOptions,
   type ObservationEvalOptions,
 } from "./spanFilters";

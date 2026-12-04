@@ -1,6 +1,6 @@
 /* eslint-disable @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 // Langfuse Cloud only
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { nanoid } from "nanoid";
@@ -24,16 +24,28 @@ import {
 } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import { ActionButton } from "@/src/components/ActionButton";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { useBillingInformation } from "@/src/ee/features/billing/components/useBillingInformation";
+import {
+  useBillingInformation,
+  useRefreshChbBillingState,
+} from "@/src/ee/features/billing/components/useBillingInformation";
 import { api } from "@/src/utils/api";
+import {
+  planDialogSourceFromQuery,
+  withoutPlanDialogParams,
+} from "@/src/ee/features/billing/utils/planDialogLink";
 import { StripeCancellationButton } from "./StripeCancellationButton";
 import { StripeSwitchPlanButton } from "./StripeSwitchPlanButton";
 import { StripeKeepPlanButton } from "./StripeKeepPlanButton";
 
 export const BillingSwitchPlanDialog = ({
   disabled = false,
+  label = "Change plan",
+  variant = "default",
 }: {
   disabled?: boolean;
+  /** The trigger's text; the dialog is the same either way. */
+  label?: string;
+  variant?: "default" | "secondary" | "ghost";
 }) => {
   const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
   const [_opId, setOpId] = useState<string | null>(null);
@@ -46,8 +58,52 @@ export const BillingSwitchPlanDialog = ({
     isLegacySubscription,
     hasValidPaymentMethod,
     currentProductId,
+    isLoading,
   } = useBillingInformation();
   const capture = usePostHogClientCapture();
+  const refreshChbBillingState = useRefreshChbBillingState(organization?.id);
+
+  // A link can ask for the dialog (?plans=open). It opens once billing has loaded, so the card
+  // around this trigger has settled. The link is used up at open: its parameters leave the
+  // address then, so a reload or a later close cannot open the dialog again.
+  const [isOpen, setIsOpen] = useState(false);
+  const linkSource =
+    router.isReady && !isLoading && !disabled
+      ? planDialogSourceFromQuery(router.query)
+      : null;
+  const plan = organization?.plan ?? null;
+  const openedForLink = useRef<string | null>(null);
+  useEffect(() => {
+    if (linkSource === null) {
+      openedForLink.current = null;
+      return;
+    }
+    if (openedForLink.current === linkSource) return;
+    openedForLink.current = linkSource;
+    setIsOpen(true);
+    capture("project_settings:pricing_dialog_opened", {
+      source: linkSource,
+      plan,
+    });
+    router.replace(
+      {
+        pathname: router.pathname,
+        query: withoutPlanDialogParams(router.query),
+        hash: window.location.hash,
+      },
+      undefined,
+      { shallow: true },
+    );
+  }, [linkSource, plan, capture, router]);
+
+  const onOpenChange = (open: boolean) => {
+    setIsOpen(open);
+    if (!open) return;
+    capture("project_settings:pricing_dialog_opened", {
+      source: "billing_page",
+      plan,
+    });
+  };
 
   const mutCreateCheckoutSession =
     api.cloudBilling.createStripeCheckoutSession.useMutation({
@@ -59,6 +115,18 @@ export const BillingSwitchPlanDialog = ({
       onError: (error) => {
         setProcessingPlanId(null);
         setOpId(null);
+        if (error.data?.code === "CONFLICT") {
+          // Checkout was offered from a stale session: the plan is already
+          // attached, or a concurrent checkout claimed the org. Re-read the
+          // billing state so the dialog shows what the org can do now.
+          refreshChbBillingState();
+          showToast({
+            type: "INFO",
+            title: error.message,
+            analytics: { operation: "billing_checkout.start" },
+          });
+          return;
+        }
         showToast({
           type: "ERROR",
           title: "Failed to start checkout session",
@@ -68,15 +136,11 @@ export const BillingSwitchPlanDialog = ({
     });
 
   return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (open) {
-          capture("project_settings:pricing_dialog_opened");
-        }
-      }}
-    >
+    <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button disabled={disabled}>Change plan</Button>
+        <Button disabled={disabled} variant={variant}>
+          {label}
+        </Button>
       </DialogTrigger>
       <DialogContent className="max-w-5xl">
         <DialogHeader>

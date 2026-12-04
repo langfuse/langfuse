@@ -1,6 +1,5 @@
 import { type ReactNode } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api, type RouterInputs } from "@/src/utils/api";
@@ -11,6 +10,7 @@ import {
   type AnnotationQueueSetupDirtyFields,
 } from "./AnnotationQueueSetupForm";
 import { QueueScoreConfigFields } from "./QueueScoreConfigFields";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { UserAssignmentSection } from "./UserAssignmentSection";
 import { useQueueUserAssignments } from "../hooks/useQueueUserAssignments";
 import { ConnectedAnnotationQueueSessionViewSettings } from "./ConnectedAnnotationQueueSessionViewSettings";
@@ -82,7 +82,7 @@ export function ConnectedAnnotationQueueSetupController({
   ) {
     return renderLayout(
       <div className="w-full p-3">
-        <Skeleton className="h-64 w-full" />
+        <div className="bg-skeleton h-64 w-full rounded-md" />
       </div>,
     );
   }
@@ -149,11 +149,16 @@ export function ConnectedAnnotationQueueSetupController({
         })
       }
       renderAssignments={({ value, onChange }) => (
-        <UserAssignmentSection
-          {...userAssignments}
-          selectedUserIds={value}
-          onChange={onChange}
-        />
+        <ConnectedCreateProjectMemberDialogController surface="annotation_queue_assignment">
+          {({ hasAccess: canInvite, openInviteDialog }) => (
+            <UserAssignmentSection
+              {...userAssignments}
+              onInvite={canInvite ? openInviteDialog : undefined}
+              selectedUserIds={value}
+              onChange={onChange}
+            />
+          )}
+        </ConnectedCreateProjectMemberDialogController>
       )}
     >
       {({ value, onChange, disabled }) => (

@@ -8,7 +8,6 @@ import {
   type PaginationState,
   type Table as TanStackTable,
 } from "@tanstack/react-table";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { DataTablePagination } from "@/src/components/table/DataTablePagination";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { DiffLabel } from "@/src/features/datasets/components/DiffLabel";
@@ -205,7 +204,7 @@ export const ExperimentScoreMatrix = ({
     return (
       <div className="flex flex-col gap-2 p-4">
         {Array.from({ length: 6 }).map((_, index) => (
-          <Skeleton key={index} className="h-6 w-full" />
+          <div key={index} className="bg-skeleton h-6 w-full rounded-md" />
         ))}
       </div>
     );

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "crypto";
+import { executeQuery } from "@langfuse/shared/query/server";
 import {
   type BillableEventType,
   clickhouseClient,
@@ -362,14 +363,14 @@ describe("billable_events materialized views", () => {
       usageDetails: {},
       providedCostDetails: {},
       costDetails: {},
-      processedAt: new Date().toISOString(),
+      createdAt: new Date().toISOString(),
       metadata: {},
     };
 
     await writeTopicSummaries([summary]);
     await writeTopicSummaries([
       // A duplicate write of the same summary
-      { ...summary, processedAt: new Date(Date.now() + SECOND).toISOString() },
+      { ...summary, createdAt: new Date(Date.now() + SECOND).toISOString() },
       // The trace joined a session after its first summary
       { ...summary, sessionId: "late-session" },
       { ...summary, facetVersion: 2 },
@@ -378,7 +379,7 @@ describe("billable_events materialized views", () => {
       {
         ...summary,
         facetId: "backfilled",
-        processedAt: new Date(THREE_DAYS_AGO).toISOString(),
+        createdAt: new Date(THREE_DAYS_AGO).toISOString(),
       },
       // A facet with nothing to describe is still usage
       {
@@ -614,4 +615,46 @@ describe("getBillableUnitCountsForAllProjectsInRange", () => {
       { project: "B", eventType: "observation", count: 1 },
     ]);
   });
+});
+
+describe("billable-units dashboard view", () => {
+  const T0 = new Date("2026-01-07T00:00:00.000Z");
+  const at = (offsetMs: number) => new Date(T0.getTime() + offsetMs);
+
+  it.each(["v1", "v2"] as const)(
+    "counts each unit once per bucket on the %s read path",
+    async (version) => {
+      const projectId = randomUUID();
+      await insertBillableEvents(projectId, [
+        { eventType: "trace", eventId: "id-1", at: at(-SECOND) },
+        { eventType: "trace", eventId: "id-1", at: at(MINUTE) },
+        { eventType: "trace", eventId: "id-1", at: at(40 * MINUTE) },
+        // The same id as another unit type is a separate unit.
+        { eventType: "score", eventId: "id-1", at: at(10 * MINUTE) },
+        { eventType: "observation", eventId: "id-2", at: at(5 * MINUTE) },
+        { eventType: "observation", eventId: "id-3", at: at(5 * MINUTE) },
+      ]);
+
+      const rows = await executeQuery(
+        projectId,
+        {
+          view: "billable-units",
+          dimensions: [{ field: "unitType" }],
+          metrics: [{ measure: "count", aggregation: "count" }],
+          filters: [],
+          timeDimension: null,
+          fromTimestamp: T0.toISOString(),
+          toTimestamp: at(HOUR).toISOString(),
+          orderBy: null,
+        },
+        version,
+      );
+
+      expect(
+        Object.fromEntries(
+          rows.map((row) => [row.unitType, Number(row.count_count)]),
+        ),
+      ).toEqual({ trace: 1, score: 1, observation: 2 });
+    },
+  );
 });

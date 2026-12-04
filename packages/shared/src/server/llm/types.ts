@@ -429,7 +429,6 @@ export type OpenAIModel = (typeof openAIModels)[number];
 export const anthropicModels = [
   "claude-sonnet-5",
   "claude-sonnet-5-5",
-  "claude-sonnet-4-5-20250929",
   "claude-fable-5",
   "claude-fable-5-1",
   "claude-fable-5-2",
@@ -586,7 +585,7 @@ export enum LangfuseInternalTraceEnvironment {
   CodeEval = "langfuse-code-eval",
   NaturalLanguageFilter = "langfuse-natural-language-filter",
   InAppAgent = "langfuse-in-app-agent",
-  Topics = "langfuse-topics",
+  Topics = "langfuse-topics-internal",
 }
 
 export type ProcessedTraceEvent = {

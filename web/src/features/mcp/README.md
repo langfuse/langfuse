@@ -49,6 +49,16 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
 5. **Verify observation access**
    In Claude Code: `List recent Langfuse observations`
 
+## Dashboard widgets
+
+External project keys can author charts and Markdown without a user feature flag. Reads require `dashboards:read`; writes require `dashboards:CUD`. Halo additionally requires its user's authoring access and approval for mutations.
+
+Read `getDashboardWidgetGuide` before authoring. `createDashboardWidget` accepts `{definition: {schemaVersion: 1, kind, config}}`; `updateDashboardWidget` requires the complete definition, `widgetId`, and `expectedRevision` from the last read. `saveDashboardWidget` supports both operations. Classic request bodies are rejected; refresh the tool schema and express a classic chart as a single-query `multiQuery` widget. The guide contains executable Markdown and named formula-only examples, including bounded filtered queries for populations that cannot use a breakdown.
+
+Widget reads adapt classic records without writing them and retain invalid widgets with an error. Check conversion warnings before saving: legacy row limits and sorting can differ. Saving upgrades a classic widget; classic REST PATCH then returns 409. Public REST write schemas are unchanged.
+
+Managed dashboard examples are read-only definitions from the code catalog. Copy their widget definitions into project-owned widgets before creating an editable dashboard. Existing legacy Home cards remain in place until explicitly converted with `convertDashboardPlacement`. Supply the expected placement from `getDashboard` and its explicit legacy `queryVersion` (`v1` or `v2`) for external calls, plus any required model or score selections. The API key does not identify which legacy read path the user sees; Halo infers it from its actual user. The tool replaces the card atomically with separate charts. New preset placements cannot be created through MCP. The curated catalog follows the deployment’s supported data version. On deployments without metrics tools, the guide explains that analytics results cannot be verified through MCP.
+
 ## Architecture
 
 MCP requests are limited to 4.5 MB and 50,000 object members/array elements combined.
@@ -59,7 +69,7 @@ Each feature module (`server/<feature>/index.ts`) lists its tools; `MCP_FEATURES
 
 The Langfuse MCP server uses a **stateless per-request architecture**:
 
-1. **Fresh server instance per request:** Each MCP request creates a new server instance
+1. **Fresh server instance per request:** Each MCP request creates a new `McpServer` (`createMcpServer`)
 2. **Context captured in closures:** Authentication context is captured in handler closures
 3. **No session storage:** Server is discarded after request completes
 4. **No state between requests:** Each request is independent
@@ -69,6 +79,10 @@ This design:
 - Eliminates session management complexity
 - Prevents state leaks between projects
 - Simplifies authentication (project context derived from API key)
+
+`server/transport.ts` serves both protocol eras through the SDK's `createMcpHandler`: 2026-07-28 requests are answered directly (JSON unless a tool streams), 2025-era requests through its stateless legacy fallback, which always responds with SSE (`text/event-stream`).
+
+Resources are served by the SDK: the bundled Langfuse skills through its Skills extension (`langfuseSkills`: `skills/list`, `skills/get`, and `resources/read` on `skill://langfuse/...`), and the MCP App page `ui://langfuse/widget.html` with `registerAppResource`. The transport counts every `resources/read` (`recordResourceRead`) as `langfuse.mcp.resource_read`, tagged by kind, URI and outcome.
 
 ### Authentication Flow
 
@@ -95,8 +109,8 @@ This design:
   projectId: "proj-123",      // Auto-injected from API key
   orgId: "org-456",           // Auto-injected from API key
   apiKeyId: "key-789",        // For audit logging
-  accessLevel: "project",     // Required for MCP
-  publicKey: "pk-lf-..."      // For reference
+  publicKey: "pk-lf-...",     // For reference
+  auth: { principal, policies } // Authorizes each tool call
 }
 ```
 
@@ -125,7 +139,7 @@ Tools that return trace, observation, score or experiment data declare `accessAu
 How a call flows:
 
 1. The model calls `renderWidget` (`server/apps/tools/renderWidget.ts`). The server runs the same query a dashboard tile runs and returns a text summary for the model (`widgetSummary.ts`) plus the widget definition and rows in the result's `_meta.widget`, which hosts keep away from the model.
-2. The tool definition points at `ui://langfuse/widget.html` (`ui` option of `defineTool`). The host reads that resource (`server/apps/resources.ts`) and loads it into a sandboxed iframe.
+2. The tool definition points at `ui://langfuse/widget.html` (`ui` option of `defineTool`). The host reads that resource (`server/apps/resources.ts`, registered with `registerAppResource`) and loads it into a sandboxed iframe.
 3. The view (`views/widget/WidgetApp.tsx`) connects to the host with the `@modelcontextprotocol/ext-apps` SDK, receives the tool result and renders the dashboard's `WidgetChartCard`.
 4. When the host proxies tool calls (`serverTools` capability) and has sent the call's arguments (`toolinput`), a toolbar above the card shows the dashboard's `TimeRangePicker` and a refresh button. Both call `renderWidget` again through the host (`app.callServerTool`) with the original arguments and the chosen window (`timeRange` for a preset, `fromTimestamp`/`toTimestamp` for a calendar range), and render that result in place. Picking another window while a call runs cancels it (an aborted `signal`, which the host is told about). The host sizes the frame to the document, so the view adds height while the picker's popover is open. The model does not see these calls, so the view passes the new text summary to the host with `updateModelContext`, which hosts add to the user's next message.
 

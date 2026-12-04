@@ -389,13 +389,15 @@ export async function findActiveRuleWithMatchingFilterAndSampling(params: {
   projectId: string;
   filter: FilterState;
   sampling: number;
+  targetObject?: typeof EvalTargetObject.EVENT | typeof TopicsTargetObject;
+  visibility?: RuleVisibility;
 }) {
   const rules = await params.prisma.evaluationRule.findMany({
     where: {
       projectId: params.projectId,
-      ...visibleRuleWhere(),
+      ...visibleRuleWhere(params.visibility),
+      AND: [{ targetObject: params.targetObject ?? EvalTargetObject.EVENT }],
       status: JobConfigState.ACTIVE,
-      targetObject: EvalTargetObject.EVENT,
       sampling: params.sampling,
     },
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
@@ -593,6 +595,33 @@ export async function listSelectedRuleIds(params: {
   return rules.map(({ id }) => id);
 }
 
+export function listRuleAssignments(params: {
+  prisma: RulePrisma;
+  projectId: string;
+  ruleIds: string[];
+  enabled?: boolean;
+  visibility?: RuleVisibility;
+}) {
+  return params.prisma.evaluationRule.findMany({
+    where: {
+      projectId: params.projectId,
+      id: { in: params.ruleIds },
+      ...(params.enabled === undefined
+        ? {}
+        : {
+            status: params.enabled
+              ? JobConfigState.ACTIVE
+              : JobConfigState.INACTIVE,
+          }),
+      ...visibleRuleWhere(params.visibility),
+    },
+    select: {
+      targetObject: true,
+      assignments: { select: { evaluatorId: true, variableMapping: true } },
+    },
+  });
+}
+
 export async function replaceAssignments(params: {
   prisma: RulePrisma;
   projectId: string;
@@ -696,7 +725,7 @@ export async function countRulesForEvaluators(params: {
 }
 
 export async function listRulesForEvaluator(params: {
-  prisma: PrismaClient;
+  prisma: RulePrisma;
   projectId: string;
   evaluatorId: string;
   visibility?: RuleVisibility;

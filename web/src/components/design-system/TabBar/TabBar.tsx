@@ -16,7 +16,7 @@ export function TabBar({
   label: string;
   tabs: (Pick<
     ComponentProps<typeof Tabs.Trigger>,
-    "value" | "label" | "internal" | "disabled" | "tooltip" | "icon"
+    "value" | "label" | "releaseStatus" | "disabled" | "tooltip" | "icon"
   > & {
     value: string;
     label: string;

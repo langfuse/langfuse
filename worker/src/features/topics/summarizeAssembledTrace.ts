@@ -13,12 +13,15 @@ import {
   getCurrentSpan,
   instrumentAsync,
   isInternalEvalEnvironment,
-  prepareAssembledTopicTranscript,
-  renderStoredTopicText,
-  TOPICS_TEXT_VERSION,
+  recordIncrement,
   type ExecutionIssue,
   type Transcript,
 } from "@langfuse/shared/src/server";
+import {
+  prepareAssembledTopicTranscript,
+  renderStoredTopicText,
+  TOPICS_TEXT_VERSION,
+} from "@langfuse/shared/topics/server";
 import { context as otelContext } from "@opentelemetry/api";
 import { env as workerEnv } from "../../env";
 import { TopicMetrics, type TopicResult } from "./metrics";
@@ -325,7 +328,13 @@ async function summarizeTraceFacets(params: {
     for (const facet of facets) outcome(facet, "empty_input", "rule");
     return undefined;
   }
-  const text = renderStoredTopicText(params.transcript, params.executionIssues);
+  const { text, response } = renderStoredTopicText(
+    params.transcript,
+    params.executionIssues,
+  );
+  // What runs respond with, per project via the span and overall via the counter.
+  getCurrentSpan()?.setAttribute("langfuse.topics.response", response);
+  recordIncrement("langfuse.topics.response", 1, { response });
   metrics.summaryInputCharacters(
     "text",
     text.length,
@@ -468,7 +477,7 @@ function baseTopicSummary(params: {
     summaryModel: params.summaryModel,
     embeddingModel: params.embeddingModel,
     ...NO_USAGE,
-    processedAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
     metadata: params.metadata,
   };
 }

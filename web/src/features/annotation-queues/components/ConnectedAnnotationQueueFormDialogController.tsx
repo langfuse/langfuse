@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { type CreateQueueWithAssignments } from "@langfuse/shared";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -25,30 +25,36 @@ export function ConnectedAnnotationQueueFormDialogController(
   const disabled = hasQueueAccess
     ? undefined
     : { reason: `You don't have permission to ${mode} annotation queues.` };
+  // Outside the queue dialog: inside it, the invite controller's dialog root would capture the queue dialog's parts.
   return (
-    <DialogController
-      renderDialog={({ closeDialog, isOpen }) =>
-        hasQueueAccess ? (
-          <ConnectedAnnotationQueueDialogData
-            projectId={projectId}
-            queueId={mode === "edit" ? props.queueId : undefined}
-            mode={mode}
-            isOpen={isOpen}
-            onSuccess={onSuccess}
-            closeDialog={closeDialog}
-          />
-        ) : null
-      }
-    >
-      {({ openDialog }) =>
-        children({
-          disabled,
-          openDialog: () => {
-            if (hasQueueAccess) openDialog();
-          },
-        })
-      }
-    </DialogController>
+    <ConnectedCreateProjectMemberDialogController surface="annotation_queue_assignment">
+      {({ hasAccess: canInvite, openInviteDialog }) => (
+        <DialogController
+          renderDialog={({ closeDialog, isOpen }) =>
+            hasQueueAccess ? (
+              <ConnectedAnnotationQueueDialogData
+                projectId={projectId}
+                queueId={mode === "edit" ? props.queueId : undefined}
+                mode={mode}
+                isOpen={isOpen}
+                onSuccess={onSuccess}
+                closeDialog={closeDialog}
+                onInvite={canInvite ? openInviteDialog : undefined}
+              />
+            ) : null
+          }
+        >
+          {({ openDialog }) =>
+            children({
+              disabled,
+              openDialog: () => {
+                if (hasQueueAccess) openDialog();
+              },
+            })
+          }
+        </DialogController>
+      )}
+    </ConnectedCreateProjectMemberDialogController>
   );
 }
 
@@ -59,6 +65,7 @@ function ConnectedAnnotationQueueDialogData({
   isOpen,
   onSuccess,
   closeDialog,
+  onInvite,
 }: {
   projectId: string;
   queueId: string | undefined;
@@ -66,6 +73,8 @@ function ConnectedAnnotationQueueDialogData({
   isOpen: boolean;
   onSuccess: (queueId: string) => void;
   closeDialog: () => void;
+  /** Opens the invite dialog; set only for someone who may invite. */
+  onInvite: ((opener: HTMLElement) => void) | undefined;
 }) {
   const [createdQueueId, setCreatedQueueId] = useState<string>();
   const [selectedSessionViewId, setSelectedSessionViewId] = useState<
@@ -141,7 +150,7 @@ function ConnectedAnnotationQueueDialogData({
         title={mode === "edit" ? "Queue settings" : "New annotation queue"}
       >
         <Dialog.Body>
-          <Skeleton className="h-64 w-full" />
+          <div className="bg-skeleton h-64 w-full rounded-md" />
         </Dialog.Body>
       </Dialog>
     );
@@ -162,7 +171,10 @@ function ConnectedAnnotationQueueDialogData({
           mode={mode}
           initialValues={initialValues}
           sessionViewSettings={sessionViewSettings}
-          userAssignments={userAssignments}
+          userAssignments={{
+            ...userAssignments,
+            onInvite,
+          }}
           queueNames={queues
             .filter((queue) => queue.id !== (queueId ?? createdQueueId))
             .map((queue) => queue.name)}

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 "use client";
 
 import {
@@ -31,7 +32,7 @@ import Link from "next/link";
 import * as React from "react";
 import { cn } from "@/src/utils/tailwind";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -220,6 +221,8 @@ type DropdownMenuItem = {
         type: "item";
         variant?: "default" | "destructive";
         tooltip?: string;
+        // TODO: typed API
+        // eslint-disable-next-line @repo/no-node-slot-props -- menu badges are still caller-rendered, including info-icon tooltips
         badge?: React.ReactNode;
         icon?: IconComponent;
         description?: string;
@@ -696,7 +699,7 @@ function DropdownMenuNode({
           <span
             className={cn(
               "overflow-hidden text-ellipsis whitespace-nowrap",
-              item.type === "entity" && "font-medium",
+              item.type === "entity" && "font-bold",
             )}
             title={item.disabled?.reason ?? item.title}
           >
@@ -1079,9 +1082,15 @@ function DropdownMenuNode({
 }
 
 function DropdownSubmenu(
-  props: Omit<
+  props: Pick<
     React.ComponentProps<typeof ControlledDropdownMenu>,
-    "open" | "onOpenChange"
+    | "items"
+    | "disabled"
+    | "maxHeight"
+    | "placement"
+    | "ariaLabel"
+    | "search"
+    | "children"
   >,
 ) {
   const [open, onOpenChange] = React.useState(false);

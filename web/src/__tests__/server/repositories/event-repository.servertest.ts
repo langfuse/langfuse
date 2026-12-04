@@ -7,6 +7,7 @@ import {
   getObservationsCountFromEventsTable,
   getObservationsCountsFromEventsTable,
   getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getAgentGraphDataFromEventsTable,
   getObservationsFromEventsTableForPublicApi,
   getObservationsCountFromEventsTableForPublicApi,
@@ -28,8 +29,8 @@ import {
   getUsersFromEventsTable,
   getUsersCountFromEventsTable,
   getTracingCountsByProjectInCreationIntervalFromEventsTable,
-  type EventFilterOptionColumn,
 } from "@langfuse/shared/src/server";
+import { type EventFilterOptionColumn } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   getEventListCursor,
   getEventFilterNumericRange,
@@ -41,6 +42,7 @@ import { randomUUID } from "crypto";
 import { env } from "@/src/env.mjs";
 import {
   AI_GATEWAY_SERVICE_NAME,
+  LangfuseNotFoundError,
   type EventsTableFilterState,
   type FilterCondition,
   type TimeFilter,
@@ -1252,6 +1254,54 @@ describe("Clickhouse Events Repository Test", () => {
           startTimeLowerBound: new Date(observationStart + 3 * DAY_MS),
         }),
       ).rejects.toThrow();
+    });
+  });
+
+  maybe("getObservationIdentityByIdFromEventsTable", () => {
+    it("returns the full read's identity fields and throws on a miss", async () => {
+      const traceId = randomUUID();
+      const observationId = randomUUID();
+      const startTime = new Date("2026-01-01T00:00:00.000Z");
+
+      await createEventsCh([
+        createEvent({
+          id: observationId,
+          span_id: observationId,
+          project_id: projectId,
+          trace_id: traceId,
+          type: "GENERATION",
+          start_time: startTime,
+        }),
+      ]);
+
+      const full = await getObservationByIdFromEventsTable({
+        id: observationId,
+        projectId,
+      });
+      const identity = await getObservationIdentityByIdFromEventsTable({
+        id: observationId,
+        projectId,
+        startTime,
+      });
+      expect(identity).toEqual({
+        id: full?.id,
+        traceId: full?.traceId,
+        type: full?.type,
+        startTime: full?.startTime,
+      });
+      expect(identity).toEqual({
+        id: observationId,
+        traceId,
+        type: "GENERATION",
+        startTime,
+      });
+
+      await expect(
+        getObservationIdentityByIdFromEventsTable({
+          id: randomUUID(),
+          projectId,
+        }),
+      ).rejects.toThrow(LangfuseNotFoundError);
     });
   });
 
@@ -4205,7 +4255,7 @@ describe("Clickhouse Events Repository Test", () => {
           traceId,
           projectId,
           selectIOAndMetadata: false,
-          selectToolData: false,
+          toolData: "none",
         });
 
       expect(totalCount).toBe(1);

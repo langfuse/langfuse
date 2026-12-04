@@ -1,8 +1,9 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import type { ComponentProps } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { GATEWAY_DEFAULT_BUDGET_CHANGE_REASON } from "@/src/features/ai-gateway/constants/gatewayAdminSetBudgetReasons";
 import { GatewayApiKeyDialog } from "./GatewayApiKeyDialog";
 
 const models = [
@@ -41,6 +42,7 @@ const enabledModels = {
 };
 
 const meta = preview.meta({
+  decorators: [withOpenOverlay],
   component: GatewayApiKeyDialog,
   parameters: { layout: "fullscreen" },
   args: {
@@ -56,14 +58,7 @@ const meta = preview.meta({
 });
 
 function OpenDialog(props: ComponentProps<typeof GatewayApiKeyDialog>) {
-  return (
-    <DialogController<true>
-      initialState={() => true}
-      renderDialog={() => <GatewayApiKeyDialog {...props} />}
-    >
-      {() => null}
-    </DialogController>
-  );
+  return <GatewayApiKeyDialog {...props} />;
 }
 
 export const Default = meta.story({});
@@ -103,6 +98,28 @@ export const SpendBudgetUnavailable = meta.story({
   args: {
     spendBudgetUnavailableReason:
       "Spend budgets need recorded gateway requests. Switch the gateway ingestion to usage to set one.",
+  },
+});
+
+export const SpendBudgetLockedByDefault = meta.story({
+  name: "(Test) Spend budget locked by the default explains why",
+  args: {
+    disabledFields: ["spendBudget"],
+    spendBudgetLockedReason: GATEWAY_DEFAULT_BUDGET_CHANGE_REASON,
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const addBudget = await body.findByRole("button", {
+      name: "Spend budget",
+    });
+    await expect(addBudget).toBeDisabled();
+    // Disabled buttons ignore pointer events, so the wrapper is the hover target.
+    await userEvent.hover(addBudget.parentElement!);
+    // The open dialog marks the shared tooltip layer aria-hidden.
+    const tooltip = await body.findByRole("tooltip", { hidden: true });
+    await expect(tooltip).toHaveTextContent(
+      GATEWAY_DEFAULT_BUDGET_CHANGE_REASON,
+    );
   },
 });
 

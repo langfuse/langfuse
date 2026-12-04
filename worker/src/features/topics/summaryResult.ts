@@ -8,6 +8,7 @@ export type TopicModelUsage = Pick<
   | "costDetails"
 >;
 
+/** @knipignore Tests exercise the oversized-summary path relative to the current limit. */
 export const MAX_TOPIC_SUMMARY_CHARACTERS = 2000;
 
 export function topicSummaryOutputError(output: {
@@ -38,7 +39,7 @@ function mergeDetails(
       (stage.total ??
         Object.values(stage).reduce((sum, value) => sum + value, 0)) * units,
     );
-  if (Object.keys(details).length)
+  if (Object.keys(details).length > 0)
     details.total = (total(summary) + total(embedding)) / units;
   return details;
 }

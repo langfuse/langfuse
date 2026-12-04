@@ -19,6 +19,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
 
 vi.mock("@/src/features/media/server/getMediaStorageClient", () => ({
   getMediaStorageServiceClient: () => ({
+    canOverrideResponseHeaders: true,
     getSignedUrl: vi.fn().mockResolvedValue("https://media.example/download"),
   }),
 }));
@@ -84,6 +85,7 @@ import {
   createPromptInDb,
   findCallableTool,
   mcpEvalOutputDefinition,
+  mcpWidgetDefinition,
   mockServerContext,
   verifyAuditLog,
   verifyToolAnnotations,
@@ -149,18 +151,12 @@ import {
   createScoreConfigTool,
   handleCreateScoreConfig,
 } from "@/src/features/mcp/server/scores/tools/createScoreConfig";
-import {
-  createScoreTool,
-  handleCreateScore,
-} from "@/src/features/mcp/server/scores/tools/createScore";
+import { handleCreateScore } from "@/src/features/mcp/server/scores/tools/createScore";
 import {
   batchCreateScoresTool,
   handleBatchCreateScores,
 } from "@/src/features/mcp/server/scores/tools/batchCreateScores";
-import {
-  deleteScoreConfigTool,
-  handleDeleteScoreConfig,
-} from "@/src/features/mcp/server/scores/tools/deleteScoreConfig";
+import { handleDeleteScoreConfig } from "@/src/features/mcp/server/scores/tools/deleteScoreConfig";
 import {
   getScoreTool,
   handleGetScore,
@@ -422,7 +418,6 @@ describe("MCP Read Tools", () => {
         projectId: setup.projectId,
         orgId: setup.orgId,
         apiKeyId: setup.apiKeyId,
-        accessLevel: "project" as const,
       };
       const version = await service.createVersion({
         projectId: setup.projectId,
@@ -3058,6 +3053,7 @@ describe("MCP Read Tools", () => {
           "scores-numeric",
           "scores-categorical",
           "scores-boolean",
+          "billable-units",
         ],
         granularities: expect.arrayContaining(["day"]),
         config: {
@@ -3890,10 +3886,6 @@ describe("MCP Read Tools", () => {
   });
 
   describe("createScore tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(createScoreTool, { destructiveHint: true });
-    });
-
     it("should create a score using v1 route semantics", async () => {
       const { context, projectId, apiKeyId } = await createMcpTestSetup();
       const scoreId = randomUUID();
@@ -3972,114 +3964,103 @@ describe("MCP Read Tools", () => {
     });
 
     it("denies a key without scores:save and writes no scores or audit logs", async () => {
-      const mutableEnv = env as unknown as {
-        API_AUTH_MIGRATION: typeof env.API_AUTH_MIGRATION;
-      };
-      const originalAuthMode = mutableEnv.API_AUTH_MIGRATION;
-      // Shadow and legacy modes report denials without enforcing them.
-      mutableEnv.API_AUTH_MIGRATION = "enforce";
+      const setup = await createMcpTestSetup();
+      const { projectId, orgId } = setup;
+      const traceId = randomUUID();
+      const scoreIds = [randomUUID(), randomUUID()];
+
+      // VIEWER holds scores:read but not scores:save.
+      const keyCreator = await prisma.user.create({
+        data: { email: `mcp-batch-scores-viewer-${nanoid()}@example.com` },
+      });
+      const viewerKey = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: ProjectId(projectId),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId(keyCreator.id),
+      });
+      const authenticated = await authenticator.authenticate({
+        headers: {
+          authorization: createBasicAuthHeader(
+            viewerKey.publicKey,
+            viewerKey.secretKey,
+          ),
+        },
+      });
+      if (!authenticated.success) throw authenticated.error;
+
+      const server = await createMcpServer({
+        ...setup.context,
+        apiKeyId: viewerKey.id,
+        publicKey: viewerKey.publicKey,
+        auth: authenticated.context,
+      });
+      const client = new Client({
+        name: "batch-create-scores-scope-test",
+        version: "1.0.0",
+      });
+      const [serverTransport, clientTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
 
       try {
-        const setup = await createMcpTestSetup();
-        const { projectId, orgId } = setup;
-        const traceId = randomUUID();
-        const scoreIds = [randomUUID(), randomUUID()];
-
-        // VIEWER holds scores:read but not scores:save.
-        const keyCreator = await prisma.user.create({
-          data: { email: `mcp-batch-scores-viewer-${nanoid()}@example.com` },
+        const read = await client.callTool({
+          name: listScoresTool.name,
+          arguments: { limit: 1 },
         });
-        const viewerKey = await createApiKey(prisma, {
-          tenant: OrganizationId(orgId),
-          scope: ProjectId(projectId),
-          role: SystemRoleId("VIEWER"),
-          createdBy: UserId(keyCreator.id),
-        });
-        const authenticated = await authenticator.authenticate({
-          headers: {
-            authorization: createBasicAuthHeader(
-              viewerKey.publicKey,
-              viewerKey.secretKey,
-            ),
-          },
-        });
-        if (!authenticated.success) throw authenticated.error;
+        expect(read.isError).not.toBe(true);
 
-        const server = createMcpServer({
-          ...setup.context,
-          apiKeyId: viewerKey.id,
-          publicKey: viewerKey.publicKey,
-          auth: authenticated.context,
-        });
-        const client = new Client({
-          name: "batch-create-scores-scope-test",
-          version: "1.0.0",
-        });
-        const [serverTransport, clientTransport] =
-          InMemoryTransport.createLinkedPair();
-        await server.connect(serverTransport);
-        await client.connect(clientTransport);
-
-        try {
-          const read = await client.callTool({
-            name: listScoresTool.name,
-            arguments: { limit: 1 },
-          });
-          expect(read.isError).not.toBe(true);
-
-          await expect(
-            client.callTool({
-              name: batchCreateScoresTool.name,
-              arguments: {
-                scores: scoreIds.map((id, index) => ({
-                  id,
-                  traceId,
-                  name: `mcp-denied-batch-score-${index}`,
-                  value: index,
-                  dataType: "NUMERIC",
-                  environment: "default",
-                  source: "API",
-                })),
-              },
-            }),
-          ).rejects.toMatchObject({
-            code: ProtocolErrorCode.InvalidRequest,
-            message: expect.stringContaining(
-              'Access denied. The "scores:save" permission is required to access this resource.',
-            ),
-          });
-        } finally {
-          await client.close();
-          await server.close();
-        }
-
-        const eventBucket = process.env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET;
-        if (!eventBucket) {
-          throw new Error("LANGFUSE_S3_EVENT_UPLOAD_BUCKET must be set");
-        }
-        const storageClient = getS3EventStorageClient(eventBucket);
-        for (const scoreId of scoreIds) {
-          await expect(
-            storageClient.listFiles(
-              buildEventBucketPrefix({
-                projectId,
-                entityType: "score",
-                entityId: scoreId,
-              }),
-            ),
-          ).resolves.toEqual([]);
-          await expect(
-            getScoreById({ projectId, scoreId }),
-          ).resolves.toBeUndefined();
-        }
         await expect(
-          prisma.auditLog.count({
-            where: { projectId, resourceType: "score" },
+          client.callTool({
+            name: batchCreateScoresTool.name,
+            arguments: {
+              scores: scoreIds.map((id, index) => ({
+                id,
+                traceId,
+                name: `mcp-denied-batch-score-${index}`,
+                value: index,
+                dataType: "NUMERIC",
+                environment: "default",
+                source: "API",
+              })),
+            },
           }),
-        ).resolves.toBe(0);
+        ).rejects.toMatchObject({
+          code: ProtocolErrorCode.InvalidRequest,
+          message: expect.stringContaining(
+            'Access denied. The "scores:save" permission is required to access this resource.',
+          ),
+        });
       } finally {
-        mutableEnv.API_AUTH_MIGRATION = originalAuthMode;
+        await client.close();
+        await server.close();
       }
+
+      const eventBucket = process.env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET;
+      if (!eventBucket) {
+        throw new Error("LANGFUSE_S3_EVENT_UPLOAD_BUCKET must be set");
+      }
+      const storageClient = getS3EventStorageClient(eventBucket);
+      for (const scoreId of scoreIds) {
+        await expect(
+          storageClient.listFiles(
+            buildEventBucketPrefix({
+              projectId,
+              entityType: "score",
+              entityId: scoreId,
+            }),
+          ),
+        ).resolves.toEqual([]);
+        await expect(
+          getScoreById({ projectId, scoreId }),
+        ).resolves.toBeUndefined();
+      }
+      await expect(
+        prisma.auditLog.count({
+          where: { projectId, resourceType: "score" },
+        }),
+      ).resolves.toBe(0);
     });
   });
 
@@ -4230,10 +4211,6 @@ describe("MCP Read Tools", () => {
   });
 
   describe("createScoreConfig tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(createScoreConfigTool, { destructiveHint: true });
-    });
-
     it("should describe allowed score config name characters in the input schema", () => {
       expect(
         containsStringValue(
@@ -4365,10 +4342,6 @@ describe("MCP Read Tools", () => {
   });
 
   describe("updateScoreConfig tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(updateScoreConfigTool, { destructiveHint: true });
-    });
-
     it("should describe allowed score config name characters in the input schema", () => {
       expect(
         containsStringValue(
@@ -4493,10 +4466,6 @@ describe("MCP Read Tools", () => {
   });
 
   describe("deleteScoreConfig tool", () => {
-    it("should have destructiveHint annotation", () => {
-      verifyToolAnnotations(deleteScoreConfigTool, { destructiveHint: true });
-    });
-
     it("should archive the score config", async () => {
       const { context, projectId, apiKeyId } = await createMcpTestSetup();
       const config = await prisma.scoreConfig.create({
@@ -4862,20 +4831,17 @@ describe("MCP Read Tools", () => {
         projectId,
       });
 
-      const result = (await handleListPrompts(
-        { page: 1, limit: 100 },
-        context,
-      )) as {
+      const result = (await handleListPrompts({ limit: 100 }, context)) as {
         data: Array<{ name: string }>;
-        meta: { totalItems: number };
+        meta: { limit: number; cursor?: string };
       };
 
       // Should include our prompts (may include others from setup)
       const names = result.data.map((p) => p.name);
       expect(names).toContain(prompt1Name);
       expect(names).toContain(prompt2Name);
-      expect(result.meta.totalItems).toBeGreaterThanOrEqual(2);
       expect(Object.keys(result).sort()).toEqual(["data", "meta"]);
+      expect(result.meta).toEqual({ limit: 100 });
     });
 
     it("should filter by name", async () => {
@@ -4895,7 +4861,7 @@ describe("MCP Read Tools", () => {
       });
 
       const result = (await handleListPrompts(
-        { name: `${uniquePrefix}-match`, page: 1, limit: 100 },
+        { name: `${uniquePrefix}-match`, limit: 100 },
         context,
       )) as {
         data: Array<{ name: string }>;
@@ -4917,8 +4883,9 @@ describe("MCP Read Tools", () => {
         version: 1,
       });
 
+      const otherName = `other-${nanoid()}`;
       await createPromptInDb({
-        name: `other-${nanoid()}`,
+        name: otherName,
         prompt: "Staging version",
         projectId,
         labels: ["staging"],
@@ -4926,16 +4893,18 @@ describe("MCP Read Tools", () => {
       });
 
       const result = (await handleListPrompts(
-        { label: "production", page: 1, limit: 100 },
+        { label: "production", limit: 100 },
         context,
       )) as {
-        data: Array<{ name: string; labels: string[] }>;
+        data: Array<{ name: string; productionVersion: number | null }>;
       };
 
-      // All returned prompts should have production label
-      for (const prompt of result.data) {
-        expect(prompt.labels).toContain("production");
-      }
+      const names = result.data.map((p) => p.name);
+      expect(names).toContain(promptName);
+      expect(names).not.toContain(otherName);
+      expect(
+        result.data.find((p) => p.name === promptName)?.productionVersion,
+      ).toBe(1);
     });
 
     it("should filter by tag", async () => {
@@ -4957,7 +4926,7 @@ describe("MCP Read Tools", () => {
       });
 
       const result = (await handleListPrompts(
-        { tag: "experimental", page: 1, limit: 100 },
+        { tag: "experimental", limit: 100 },
         context,
       )) as {
         data: Array<{ name: string; tags: string[] }>;
@@ -5013,7 +4982,6 @@ describe("MCP Read Tools", () => {
       const result = (await handleListPrompts(
         {
           fromUpdatedAt: "2026-01-15T00:00:00.000Z",
-          page: 1,
           limit: 100,
         },
         context,
@@ -5067,7 +5035,6 @@ describe("MCP Read Tools", () => {
       const result = (await handleListPrompts(
         {
           toUpdatedAt: "2026-01-15T00:00:00.000Z",
-          page: 1,
           limit: 100,
         },
         context,
@@ -5086,7 +5053,6 @@ describe("MCP Read Tools", () => {
           {
             fromUpdatedAt: "2026-02-02T00:00:00.000Z",
             toUpdatedAt: "2026-02-01T00:00:00.000Z",
-            page: 1,
             limit: 50,
           },
           context,
@@ -5094,45 +5060,61 @@ describe("MCP Read Tools", () => {
       ).rejects.toThrow(/fromUpdatedAt.*<=.*toUpdatedAt/i);
     });
 
-    it("should handle pagination with page and limit", async () => {
+    it("should page through prompts with the cursor", async () => {
       const { context, projectId } = await createMcpTestSetup();
 
-      // Create enough prompts to test pagination
-      for (let i = 0; i < 5; i++) {
-        await createPromptInDb({
-          name: `pagination-test-${i}-${nanoid()}`,
-          prompt: `Prompt ${i}`,
-          projectId,
-        });
+      const names = Array.from(
+        { length: 5 },
+        (_, i) => `pagination-test-${i}-${nanoid()}`,
+      );
+      for (const name of names) {
+        await createPromptInDb({ name, prompt: name, projectId });
       }
 
-      const result = (await handleListPrompts(
-        { page: 1, limit: 2 },
-        context,
-      )) as {
-        data: Array<{ name: string }>;
-        meta: { page: number; limit: number; totalPages: number };
-      };
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const result = (await handleListPrompts(
+          { limit: 2, cursor } as unknown as Parameters<
+            typeof handleListPrompts
+          >[0],
+          context,
+        )) as {
+          data: Array<{ name: string }>;
+          meta: { limit: number; cursor?: string };
+        };
+        expect(result.data.length).toBeLessThanOrEqual(2);
+        seen.push(...result.data.map((p) => p.name));
+        cursor = result.meta.cursor;
+      } while (cursor);
 
-      expect(result.data.length).toBeLessThanOrEqual(2);
-      expect(result.meta.page).toBe(1);
-      expect(result.meta.limit).toBe(2);
-      expect(result.meta.totalPages).toBeGreaterThanOrEqual(1);
+      expect(seen).toEqual([...names].sort());
+    });
+
+    it("should reject page-based pagination arguments", async () => {
+      const { context } = await createMcpTestSetup();
+
+      await expect(
+        handleListPrompts(
+          { page: 2 } as unknown as Parameters<typeof handleListPrompts>[0],
+          context,
+        ),
+      ).rejects.toThrow();
     });
 
     it("should return empty results for no matches", async () => {
       const { context } = await createMcpTestSetup();
 
       const result = (await handleListPrompts(
-        { name: `non-existent-${nanoid()}`, page: 1, limit: 100 },
+        { name: `non-existent-${nanoid()}`, limit: 100 },
         context,
       )) as {
         data: Array<unknown>;
-        meta: { totalItems: number };
+        meta: { cursor?: string };
       };
 
       expect(result.data).toEqual([]);
-      expect(result.meta.totalItems).toBe(0);
+      expect(result.meta.cursor).toBeUndefined();
     });
 
     it("should use context.projectId for tenant isolation", async () => {
@@ -5151,14 +5133,14 @@ describe("MCP Read Tools", () => {
 
       // Project 1 should see it
       const result1 = (await handleListPrompts(
-        { name: uniqueName, page: 1, limit: 100 },
+        { name: uniqueName, limit: 100 },
         context1,
       )) as { data: Array<unknown> };
       expect(result1.data.length).toBe(1);
 
       // Project 2 should not see it
       const result2 = (await handleListPrompts(
-        { name: uniqueName, page: 1, limit: 100 },
+        { name: uniqueName, limit: 100 },
         context2,
       )) as { data: Array<unknown> };
       expect(result2.data.length).toBe(0);
@@ -5168,45 +5150,54 @@ describe("MCP Read Tools", () => {
       const { context } = await createMcpTestSetup();
 
       const result = (await handleListPrompts(
-        { page: 1, limit: 100 },
+        {} as unknown as Parameters<typeof handleListPrompts>[0],
         context,
       )) as {
-        meta: { page: number; limit: number };
+        meta: { limit: number };
       };
 
-      // Default values from validation schema
-      expect(result.meta.page).toBe(1);
-      expect(result.meta.limit).toBeLessThanOrEqual(100); // Max limit
+      expect(result.meta.limit).toBe(50);
     });
 
-    it("should include prompt metadata in list results", async () => {
+    it("should return latest and production version pointers", async () => {
       const { context, projectId } = await createMcpTestSetup();
       const promptName = `metadata-test-${nanoid()}`;
 
       await createPromptInDb({
         name: promptName,
-        prompt: "Test",
+        prompt: "Production",
         projectId,
         labels: ["production"],
         tags: ["important"],
         version: 1,
       });
+      await createPromptInDb({
+        name: promptName,
+        prompt: "Latest",
+        projectId,
+        labels: ["latest"],
+        tags: ["important"],
+        version: 2,
+      });
 
       const result = (await handleListPrompts(
-        { name: promptName, page: 1, limit: 100 },
+        { name: promptName, limit: 100 },
         context,
       )) as {
-        data: Array<{
-          name: string;
-          version: number;
-          labels: string[];
-          tags: string[];
-        }>;
+        data: Array<Record<string, unknown>>;
       };
 
-      expect(result.data[0].name).toBe(promptName);
-      expect(result.data[0].labels).toContain("production");
-      expect(result.data[0].tags).toContain("important");
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0]).toMatchObject({
+        name: promptName,
+        type: "text",
+        tags: ["important"],
+        latestVersion: 2,
+        productionVersion: 1,
+        latestVersionCreatedAt: expect.any(Date),
+        productionVersionCreatedAt: expect.any(Date),
+        url: expect.stringContaining(encodeURIComponent(promptName)),
+      });
     });
   });
 
@@ -5412,6 +5403,107 @@ describe("MCP Read Tools", () => {
       }
     });
 
+    it("adapts classic widgets without writing and keeps unsupported widgets visible", async () => {
+      const setup = await createMcpTestSetup();
+      try {
+        const classic = await prisma.dashboardWidget.create({
+          data: {
+            projectId: setup.projectId,
+            name: "Observation count",
+            description: "Classic saved widget",
+            view: "OBSERVATIONS",
+            metrics: [{ measure: "count", agg: "count" }],
+            dimensions: [],
+            filters: [
+              {
+                type: "string",
+                column: "Release",
+                operator: "=",
+                value: "stable",
+              },
+            ],
+            chartType: "NUMBER",
+            chartConfig: { type: "NUMBER" },
+          },
+        });
+        const invalid = await prisma.dashboardWidget.create({
+          data: {
+            projectId: setup.projectId,
+            name: "Unsupported widget",
+            description: "",
+            view: "OBSERVATIONS",
+            metrics: [],
+            dimensions: [],
+            filters: [],
+            chartType: "NUMBER",
+            chartConfig: { type: "NUMBER" },
+            definition: {
+              schemaVersion: 999,
+              kind: "markdown",
+              config: { content: "Keep me" },
+            },
+          },
+        });
+        const read = await handleGetDashboardWidget(
+          { widgetId: classic.id },
+          setup.context,
+        );
+        expect(read).toMatchObject({
+          id: classic.id,
+          definition: {
+            schemaVersion: 1,
+            kind: "multiQuery",
+            config: {
+              title: classic.name,
+              queries: [
+                expect.objectContaining({
+                  filters: [
+                    {
+                      type: "string",
+                      column: "traceRelease",
+                      operator: "=",
+                      value: "stable",
+                    },
+                  ],
+                }),
+              ],
+            },
+          },
+        });
+        expect(read).not.toHaveProperty("metrics");
+        const listed = (await handleListDashboardWidgets(
+          { page: 1, limit: 50 },
+          setup.context,
+        )) as {
+          data: Array<{ id: string }>;
+        };
+        expect(
+          listed.data.find((item) => item.id === classic.id),
+        ).toMatchObject({
+          definition: expect.objectContaining({ schemaVersion: 1 }),
+        });
+        expect(
+          listed.data.find((item) => item.id === invalid.id),
+        ).toMatchObject({
+          invalid: true,
+          definition: null,
+          error: expect.any(String),
+        });
+        expect(
+          await prisma.dashboardWidget.findUnique({
+            where: { id: classic.id },
+          }),
+        ).toEqual(classic);
+        expect(
+          await prisma.dashboardWidget.findUnique({
+            where: { id: invalid.id },
+          }),
+        ).toEqual(invalid);
+      } finally {
+        await prisma.organization.delete({ where: { id: setup.orgId } });
+      }
+    });
+
     it("should list and get dashboards and widgets with product URLs", async () => {
       const setup = await createMcpTestSetup();
       const dashboard = (await handleCreateDashboard(
@@ -5420,14 +5512,7 @@ describe("MCP Read Tools", () => {
       )) as { id: string };
       const widget = (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
       )) as { id: string };

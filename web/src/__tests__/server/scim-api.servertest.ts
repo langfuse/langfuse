@@ -1367,10 +1367,8 @@ describe("SCIM API", () => {
       let scopedOwnerUserId: string;
       let scopedOrgPublicKey: string;
       let scopedOrgSecretKey: string;
-      const originalMode = env.API_AUTH_MIGRATION;
 
       beforeEach(async () => {
-        Object.assign(env, { API_AUTH_MIGRATION: "enforce" });
         const org = await prisma.organization.create({
           data: {
             name: `scim-last-owner-${randomUUID().substring(0, 8)}`,
@@ -1410,7 +1408,6 @@ describe("SCIM API", () => {
       });
 
       afterEach(async () => {
-        Object.assign(env, { API_AUTH_MIGRATION: originalMode });
         await prisma.user.deleteMany({ where: { id: scopedOwnerUserId } });
         await prisma.organization.deleteMany({ where: { id: scopedOrgId } });
       });
@@ -1891,10 +1888,8 @@ describe("SCIM ownership boundary", () => {
   let adminAuth: string;
   let ownerAuth: string;
   const createdEmails: string[] = [];
-  const originalMode = env.API_AUTH_MIGRATION;
 
   beforeEach(async () => {
-    Object.assign(env, { API_AUTH_MIGRATION: "enforce" });
     const org = await prisma.organization.create({
       data: { name: randomUUID(), cloudConfig: { plan: "Team" } },
     });
@@ -1926,7 +1921,6 @@ describe("SCIM ownership boundary", () => {
   });
 
   afterEach(async () => {
-    Object.assign(env, { API_AUTH_MIGRATION: originalMode });
     await prisma.auditLog.deleteMany({ where: { orgId } });
     await prisma.organization.delete({ where: { id: orgId } });
     await prisma.user.deleteMany({
@@ -1985,31 +1979,6 @@ describe("SCIM ownership boundary", () => {
         where: { orgId, user: { email } },
       }),
     ).toBe(0);
-  });
-
-  it("rejects ownership changes without an authorization context", async () => {
-    Object.assign(env, { API_AUTH_MIGRATION: "legacy" });
-    const legacyKey = await createApiKey(prisma, {
-      tenant: OrganizationId(orgId),
-      scope: OrganizationId(orgId),
-      role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
-      createdBy: UserId(ownerId),
-    });
-    const { status } = await callScimRoute(scimUserRoute, {
-      method: "PUT",
-      authorization: createBasicAuthHeader(
-        legacyKey.publicKey,
-        legacyKey.secretKey,
-      ),
-      userId: ownerId,
-      body: {
-        schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-        active: true,
-        roles: ["MEMBER"],
-      },
-    });
-    expect(status).toBe(403);
-    expect(await roleOf(ownerId)).toBe("OWNER");
   });
 
   it("rejects an ADMIN key demoting an OWNER via PUT", async () => {

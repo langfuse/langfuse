@@ -7,6 +7,8 @@ license = "MIT"
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "tokio"] }
+aws-credential-types = "1.3"
+aws-sigv4 = { version = "1.6", default-features = false, features = ["sign-http", "http1"] }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 flate2 = "1.1"
@@ -37,6 +39,7 @@ redis = { version = "1.8", default-features = false, features = ["tokio-comp", "
 regex = "1"
 quick_cache = { version = "0.7.0", default-features = false, features = ["parking_lot"] }
 regex-automata = "0.4"
+ai-gateway-guardrail-rules = { path = "../packages/ai-gateway-guardrail-rules" }
 
 [dev-dependencies]
 http-body = "1"

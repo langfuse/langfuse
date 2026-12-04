@@ -240,14 +240,20 @@ export function DeleteButton({
 }
 
 /** DeleteMonitorButton deletes a monitor through the shared confirm-then-delete pattern. */
-export function DeleteMonitorButton(props: DeleteButtonProps) {
+export function DeleteMonitorButton(
+  props: Pick<
+    DeleteButtonProps,
+    | "itemId"
+    | "projectId"
+    | "isTableAction"
+    | "icon"
+    | "variant"
+    | "title"
+    | "className"
+  >,
+) {
   const utils = api.useUtils();
-  const {
-    itemId,
-    projectId,
-    scope = "alerts:CUD",
-    invalidateFunc = () => utils.monitors.invalidate(),
-  } = props;
+  const { itemId, projectId } = props;
   const monitorMutation = api.monitors.delete.useMutation({
     onSuccess: () => {
       showSuccessToast({
@@ -271,8 +277,8 @@ export function DeleteMonitorButton(props: DeleteButtonProps) {
   return (
     <DeleteButton
       {...props}
-      scope={scope}
-      invalidateFunc={invalidateFunc}
+      scope="alerts:CUD"
+      invalidateFunc={() => utils.monitors.invalidate()}
       captureDeleteOpen={(capture, isTableAction) =>
         capture("monitors:delete_form_open", {
           source: isTableAction ? "table-single-row" : "monitor",
@@ -291,14 +297,23 @@ export function DeleteMonitorButton(props: DeleteButtonProps) {
   );
 }
 
-export function DeleteEvalConfigButton(props: DeleteButtonProps) {
+export function DeleteEvalConfigButton(
+  props: Pick<
+    DeleteButtonProps,
+    | "itemId"
+    | "projectId"
+    | "isTableAction"
+    | "redirectUrl"
+    | "deleteConfirmation"
+    | "icon"
+    | "variant"
+    | "size"
+    | "title"
+    | "aria-label"
+  >,
+) {
   const utils = api.useUtils();
-  const {
-    itemId,
-    projectId,
-    scope = "evaluationRule:CUD",
-    invalidateFunc = () => utils.evals.invalidate(),
-  } = props;
+  const { itemId, projectId } = props;
 
   const evaluatorMutation = api.evals.deleteEvalJob.useMutation({
     onSuccess: () => {
@@ -326,8 +341,8 @@ export function DeleteEvalConfigButton(props: DeleteButtonProps) {
   return (
     <DeleteButton
       {...props}
-      scope={scope}
-      invalidateFunc={invalidateFunc}
+      scope="evaluationRule:CUD"
+      invalidateFunc={() => utils.evals.invalidate()}
       captureDeleteOpen={(capture, isTableAction) =>
         capture("eval_config:delete_form_open", {
           source: isTableAction ? "table-single-row" : "eval config detail",
@@ -347,14 +362,10 @@ export function DeleteEvalConfigButton(props: DeleteButtonProps) {
 }
 
 export function DeleteEvaluationModelButton(
-  props: Omit<DeleteButtonProps, "itemId">,
+  props: Pick<DeleteButtonProps, "projectId" | "scope">,
 ) {
   const utils = api.useUtils();
-  const {
-    projectId,
-    scope = "evalDefaultModel:CUD",
-    invalidateFunc = () => utils.defaultLlmModel.invalidate(),
-  } = props;
+  const { projectId, scope = "evalDefaultModel:CUD" } = props;
 
   const { mutateAsync: deleteDefaultModel, isPending } =
     api.defaultLlmModel.deleteDefaultModel.useMutation({
@@ -385,7 +396,7 @@ export function DeleteEvaluationModelButton(
       {...props}
       variant="outline"
       scope={scope}
-      invalidateFunc={invalidateFunc}
+      invalidateFunc={() => utils.defaultLlmModel.invalidate()}
       captureDeleteOpen={(capture, isTableAction) =>
         capture("eval_config:delete_form_open", {
           source: isTableAction ? "table-single-row" : "evaluator",

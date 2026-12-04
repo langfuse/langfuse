@@ -2,8 +2,13 @@ import { type ComponentProps, createElement, type ReactNode } from "react";
 import { act, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { decodeFiltersGeneric } from "@langfuse/shared";
+import {
+  decodeFiltersGeneric,
+  encodeFiltersGeneric,
+  MAX_URL_FILTER_QUERY_LENGTH,
+} from "@langfuse/shared";
 import { TOPICS_MAX_TIME_RANGE_MS } from "@langfuse/shared/topics";
+import { APP_ROOT_OBSERVATION_FILTER } from "@/src/features/events/lib/appRootDefaultFilterPolicy";
 import { __test, CurrentTopics } from "./CurrentTopics";
 import {
   type Facet,
@@ -81,6 +86,31 @@ it("persists mobile selection on remount and clears it on facet changes", () => 
 });
 
 describe("current Topics query", () => {
+  it("names the map of results kept on screen while another map loads", async () => {
+    fetchResults
+      .mockReset()
+      .mockResolvedValueOnce({ hasStoredSummaries: true, facets: [] })
+      .mockImplementationOnce(() => new Promise(() => undefined));
+    const props = {
+      projectId: "project",
+      running: false,
+      refreshAfter: 0,
+      ruleId: "rule-a",
+    };
+    const view = renderHook(__test.useCurrentTopics, {
+      initialProps: props,
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children),
+    });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(view.result.current.data?.fetchedForRuleId).toBe("rule-a");
+    // While rule B loads, rule A's results stay and still name rule A.
+    view.rerender({ ...props, ruleId: "rule-b" });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(view.result.current.isPlaceholderData).toBe(true);
+    expect(view.result.current.data?.fetchedForRuleId).toBe("rule-a");
+  });
+
   it("fetches final results while an old poll is in flight, then stops polling", async () => {
     resetTraces.mockReset();
     const facet = {
@@ -112,6 +142,7 @@ describe("current Topics query", () => {
     expect(view.result.current.data).toEqual({
       hasStoredSummaries: false,
       facets: [facet],
+      fetchedForRuleId: null,
     });
 
     let finishOldPoll:
@@ -160,6 +191,7 @@ describe("current Topics query", () => {
     expect(view.result.current.data).toEqual({
       hasStoredSummaries: true,
       facets: completed,
+      fetchedForRuleId: null,
     });
     expect(resetTraces).toHaveBeenCalledOnce();
 
@@ -237,24 +269,35 @@ describe("trace selection", () => {
 });
 
 describe("Open in Tracing", () => {
-  it("filters by the topic over a window the tracing topic filter accepts", () => {
+  it("filters by the topic and optionally root observations over a window the tracing topic filter accepts", () => {
     const to = new Date("2026-09-23T00:00:00Z");
     const facet = {
       name: "Intent",
       window: { from: new Date(to.getTime() - TOPICS_MAX_TIME_RANGE_MS), to },
     } as Facet;
+    const topicFilter = {
+      column: "topics",
+      type: "categoryOptions" as const,
+      key: "Intent",
+      operator: "any of" as const,
+      value: ["topic-billing"],
+    };
+
+    const gatedOffUrl = new URL(
+      topicTracesHref("p1", true, { facet, filters: [topicFilter] }, false)!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(gatedOffUrl.searchParams.get("filter")!),
+    ).toEqual([topicFilter]);
+
     const url = new URL(
-      topicTracesHref("p1", [], true, { facet, name: "Billing" })!,
+      topicTracesHref("p1", true, { facet, filters: [topicFilter] }, true)!,
       "http://localhost",
     );
     expect(decodeFiltersGeneric(url.searchParams.get("filter")!)).toEqual([
-      {
-        column: "topics",
-        type: "categoryOptions",
-        key: "Intent",
-        operator: "any of",
-        value: ["Billing"],
-      },
+      topicFilter,
+      APP_ROOT_OBSERVATION_FILTER,
     ]);
     // The server adds 1 ms to the inclusive upper bound before checking the maximum.
     const [from, until] = url.searchParams
@@ -263,6 +306,74 @@ describe("Open in Tracing", () => {
       .map(Number);
     expect(until).toBe(to.getTime());
     expect(until + 1 - from).toBe(TOPICS_MAX_TIME_RANGE_MS);
+
+    const crossFacetUrl = new URL(
+      topicTracesHref(
+        "p1",
+        true,
+        {
+          facet,
+          filters: [
+            topicFilter,
+            {
+              column: "topics",
+              type: "categoryOptions",
+              key: "Sentiment",
+              operator: "any of",
+              value: ["topic-negative"],
+            },
+          ],
+        },
+        true,
+      )!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(crossFacetUrl.searchParams.get("filter")!),
+    ).toEqual([
+      topicFilter,
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Sentiment",
+        operator: "any of",
+        value: ["topic-negative"],
+      },
+      APP_ROOT_OBSERVATION_FILTER,
+    ]);
+
+    // A topic filter near the URL length cap still opens in Tracing without the root default.
+    const prefixLength = encodeFiltersGeneric([
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "any of",
+        value: [""],
+      },
+    ]).length;
+    const nearLimitFilter = {
+      column: "topics",
+      type: "categoryOptions" as const,
+      key: "Intent",
+      operator: "any of" as const,
+      value: ["x".repeat(MAX_URL_FILTER_QUERY_LENGTH - prefixLength - 1)],
+    };
+    const nearLimitUrl = new URL(
+      topicTracesHref(
+        "p1",
+        true,
+        {
+          facet,
+          filters: [nearLimitFilter],
+        },
+        true,
+      )!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(nearLimitUrl.searchParams.get("filter")!),
+    ).toEqual([nearLimitFilter]);
   });
 });
 

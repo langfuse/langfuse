@@ -3,9 +3,12 @@ import { type ReactNode } from "react";
 
 import { GatewayAnalyticsTitleFilters } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsTitleFilters/GatewayAnalyticsTitleFilters";
 import { GATEWAY_ANALYTICS_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { GatewayApiKeysPage } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/GatewayApiKeysPage";
 import { GatewayApiKeysHeaderActions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysHeaderActions/GatewayApiKeysHeaderActions";
 import { GatewayModelsPage } from "@/src/features/ai-gateway/components/GatewayModelsPage/GatewayModelsPage";
+import { GatewayModelAccessPoliciesHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelAccessPoliciesHeaderActions/GatewayModelAccessPoliciesHeaderActions";
 import { GatewayProvidersHeaderActions } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersHeaderActions/GatewayProvidersHeaderActions";
 import { GatewayNotDeployedNotice } from "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice";
 import { GatewayIngestionHeaderAction } from "@/src/features/ai-gateway/components/GatewayOverviewPage/components/GatewayIngestionHeaderAction/GatewayIngestionHeaderAction";
@@ -61,16 +64,13 @@ export function useGatewayPages(): GatewayPageEntry[] {
   const { organization } = useQueryProjectOrOrganization();
   const access = useGatewaySettingsAccess(organization?.id);
   const disabledReason = useGatewaySetupRequiredReason(organization?.id);
-  const canReadSettings = useHasOrganizationAccess({
-    organizationId: organization?.id,
-    scope: "organizationSettings:read",
-  });
   const canInviteMembers = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationMembers:CUD",
   });
   const { activeTab: modelsTab } = useGatewayModelsPageState();
   const budgetsTab = useGatewayBudgetsTab(access.canManageGateway);
+  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
   const overviewSetup = useGatewayOverviewSetupVisit(organization?.id);
   const memberLabelsQuery = api.aiGateway.getAnalyticsLabels.useQuery(
     { orgId: organization?.id ?? "" },
@@ -100,7 +100,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
 
   if (!organization) return [];
 
-  const visible = gatewayPageVisibility(access, canReadSettings);
+  const visible = gatewayPageVisibility(access);
   /** The not-set-up notice carries its own title, so the page title row is dropped. */
   const showsNotSetUpNotice =
     !access.canManageGateway && access.isIngestionConfigured === false;
@@ -199,17 +199,21 @@ export function useGatewayPages(): GatewayPageEntry[] {
       ) : (
         <GatewayModelsPage organizationId={organization.id} />
       ),
-      actions:
-        access.canManageGateway &&
-        !access.showNotDeployedNotice &&
-        modelsTab === GATEWAY_MODELS_TABS.providers ? (
-          <GatewayProvidersHeaderActions organizationId={organization.id} />
-        ) : undefined,
+      actions: getModelsPageHeaderActions({
+        organizationId: organization.id,
+        canManageGateway: access.canManageGateway,
+        showNotDeployedNotice: access.showNotDeployedNotice,
+        modelsTab,
+      }),
       scrollable: modelsTab === GATEWAY_MODELS_TABS.providers,
       tabsProps:
         access.showNotDeployedNotice || showsNotSetUpNotice || hasNoConnections
           ? undefined
-          : buildGatewayModelsTabs(organization.id, modelsTab),
+          : buildGatewayModelsTabs(
+              organization.id,
+              modelsTab,
+              access.canManageGateway,
+            ),
       hideTitle: showsNotSetUpNotice || access.showNotDeployedNotice,
       show: visible[GATEWAY_PAGE_SLUGS.models],
       disabledReason,
@@ -217,7 +221,15 @@ export function useGatewayPages(): GatewayPageEntry[] {
     {
       title: "Budgets",
       slug: GATEWAY_PAGE_SLUGS.budgets,
-      cmdKKeywords: ["gateway", "budgets", "spend", "cost", "keys", "users"],
+      cmdKKeywords: [
+        "gateway",
+        "budgets",
+        "spend",
+        "cost",
+        "keys",
+        "users",
+        "groups",
+      ],
       content: access.showNotDeployedNotice ? (
         <GatewayNotDeployedNotice />
       ) : (
@@ -225,7 +237,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
       ),
       help: {
         description: access.canManageGateway
-          ? "Spend of requests made through the AI Gateway, in total or per gateway key or user, and the budgets of gateway keys."
+          ? "Spend of requests made through the AI Gateway, in total or per gateway key, user, or group, and the budgets that apply to them."
           : "Spend of your requests made through the AI Gateway, in total or per gateway key, and the budgets of your keys.",
         href: GATEWAY_ANALYTICS_DOCS_URL,
       },
@@ -241,7 +253,11 @@ export function useGatewayPages(): GatewayPageEntry[] {
         access.canManageGateway &&
         !access.showNotDeployedNotice &&
         !showsNotSetUpNotice
-          ? buildGatewayBudgetsTabs(organization.id, budgetsTab)
+          ? buildGatewayBudgetsTabs(
+              organization.id,
+              budgetsTab,
+              hasGroupsEntitlement,
+            )
           : undefined,
       scrollable: true,
       hideTitle: showsNotSetUpNotice || access.showNotDeployedNotice,
@@ -283,4 +299,29 @@ export function useGatewayPages(): GatewayPageEntry[] {
       disabledReason,
     },
   ];
+}
+
+function getModelsPageHeaderActions({
+  organizationId,
+  canManageGateway,
+  showNotDeployedNotice,
+  modelsTab,
+}: {
+  organizationId: string;
+  canManageGateway: boolean;
+  showNotDeployedNotice: boolean;
+  modelsTab: string;
+}) {
+  if (!canManageGateway || showNotDeployedNotice) return undefined;
+  if (modelsTab === GATEWAY_MODELS_TABS.providers) {
+    return <GatewayProvidersHeaderActions organizationId={organizationId} />;
+  }
+  if (modelsTab === GATEWAY_MODELS_TABS.policies) {
+    return (
+      <GatewayModelAccessPoliciesHeaderActions
+        organizationId={organizationId}
+      />
+    );
+  }
+  return undefined;
 }

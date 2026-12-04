@@ -1,14 +1,3 @@
-export const chartColors = [
-  "#6066d7",
-  "#cf6100",
-  "#00937d",
-  "#8e55c4",
-  "#b97500",
-  "#3084e8",
-  "#298d20",
-  "#b7438c",
-] as const;
-
 /** Bars, areas and pies read heavier than lines, so they use the calmer fill set. */
 export const chartFillColors = [
   "hsl(var(--chart-fill-1))",
@@ -23,3 +12,6 @@ export const chartFillColors = [
 
 export const INACTIVE_CHART_COLOR_STRENGTH = 20;
 export const CHART_TRANSITION_DURATION = "150ms";
+export const X_AXIS_LABEL_CHARACTER_WIDTH = 7;
+/** Matches rounded-xs. */
+export const BAR_RADIUS = 2;

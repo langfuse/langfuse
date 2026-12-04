@@ -21,6 +21,7 @@ import { llmConnectionsFeature } from "./llmConnections";
 import { mediaFeature } from "./media";
 import { batchEvaluationsFeature, evalsFeature } from "./evals";
 import { dashboardWidgetsFeature } from "./dashboardWidgets";
+import { dashboardWidgetAuthoringFeature } from "./dashboardWidgets/authoring";
 import { feedbackFeature } from "./feedback";
 import { experimentsFeature } from "./experiments";
 import { externalMediaStorageFeature } from "@/src/ee/features/external-media-storage/server/mcp";
@@ -80,6 +81,7 @@ const MCP_FEATURES = [
   evalsFeature,
   batchEvaluationsFeature,
   dashboardWidgetsFeature,
+  dashboardWidgetAuthoringFeature,
   feedbackFeature,
   experimentsFeature,
   externalMediaStorageFeature,
@@ -92,7 +94,10 @@ const MCP_FEATURES = [
 export type McpToolName =
   (typeof MCP_FEATURES)[number]["tools"][number]["definition"]["name"];
 
-/** Every tool of every feature, enabled or not. */
+/**
+ * Every tool of every feature, enabled or not.
+ * @knipignore Lets policy tests check the complete registry, including disabled tools.
+ */
 export const MCP_TOOLS: readonly RegisteredTool[] = MCP_FEATURES.flatMap(
   (feature: McpFeatureModule) => feature.tools,
 );

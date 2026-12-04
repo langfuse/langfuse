@@ -67,10 +67,12 @@ export function TopicMapExplorer({
   data,
   topics,
   selectedTopic,
+  pickedTopic = null,
   onSelectTopic,
   onSelectTrace,
   selectedTraceId,
   matchingTraceIds,
+  matchCounts,
   fillContainer = false,
   previewOnSelect = false,
   pinSelection = false,
@@ -449,7 +451,11 @@ export function TopicMapExplorer({
           selectedTraceId={selectedTraceId}
           matchingTraceIds={matchingTraceIds}
         />
-        <MapBackgroundLabels store={store} />
+        <MapBackgroundLabels
+          store={store}
+          pickedTopic={pickedTopic}
+          matchCounts={matchCounts}
+        />
         <MapLabels
           model={model}
           size={size}
@@ -688,7 +694,15 @@ function MapLabels({
   );
 }
 
-function MapBackgroundLabels({ store }: { store: TopicMapStore }) {
+function MapBackgroundLabels({
+  store,
+  pickedTopic,
+  matchCounts,
+}: {
+  store: TopicMapStore;
+  pickedTopic: string | null;
+  matchCounts?: ReadonlyMap<string, number>;
+}) {
   const frame = useStore(store, (state) => state.frame);
   return (
     <div
@@ -696,7 +710,7 @@ function MapBackgroundLabels({ store }: { store: TopicMapStore }) {
       aria-hidden
     >
       {frame &&
-        prepareMapTextLabels(frame).map((label) => (
+        prepareMapTextLabels(frame, pickedTopic, matchCounts).map((label) => (
           <div
             key={label.id}
             data-topic-background-label={label.id}
@@ -713,29 +727,41 @@ function MapBackgroundLabels({ store }: { store: TopicMapStore }) {
               opacity: label.opacity,
             }}
           >
-            <span
-              className={cn(
-                "line-clamp-2 block leading-[1.2]",
-                label.kind === "zone" && "font-bold",
-                styles.labelTitle,
-              )}
-              style={
-                {
-                  fontSize: label.fontSize,
-                  "--label-color": label.color,
-                } as CSSProperties
-              }
+            <div
+              className={styles.labelEmphasis}
+              style={{ opacity: label.emphasis }}
             >
-              {label.title}
-            </span>
-            {label.description.length > 0 && (
               <span
-                className="mt-1 line-clamp-2 block text-[11px] leading-relaxed"
-                style={{ opacity: label.detailOpacity }}
+                className={cn(
+                  "line-clamp-2 block leading-[1.2]",
+                  label.kind === "zone" && "font-bold",
+                  label.selected || label.matchCount
+                    ? styles.labelTitleSelected
+                    : styles.labelTitle,
+                )}
+                style={
+                  {
+                    fontSize: label.fontSize,
+                    "--label-color": label.color,
+                  } as CSSProperties
+                }
               >
-                {label.description}
+                {label.title}
               </span>
-            )}
+              {label.matchCount ? (
+                <span className="text-foreground mt-0.5 block font-mono text-[11px] leading-4">
+                  {label.matchCount.toLocaleString()} match
+                </span>
+              ) : null}
+              {label.description.length > 0 && (
+                <span
+                  className="mt-1 line-clamp-2 block text-[11px] leading-relaxed"
+                  style={{ opacity: label.detailOpacity }}
+                >
+                  {label.description}
+                </span>
+              )}
+            </div>
           </div>
         ))}
     </div>
@@ -772,11 +798,15 @@ function mapCoverageLabel(
 export type TopicMapExplorerProps = {
   data: MapData;
   topics: MapTopic[];
+  /** A topic chosen outside the map; its name is emphasized without moving the camera. */
+  pickedTopic?: string | null;
   selectedTopic: string | null;
   onSelectTopic: (id: string | null) => void;
   onSelectTrace: (traceId: string | null) => void;
   selectedTraceId: string | null;
   matchingTraceIds?: ReadonlySet<string>;
+  /** Per topic, the traces meeting the page's filters apart from a picked topic; names them with a count. */
+  matchCounts?: ReadonlyMap<string, number>;
   fillContainer?: boolean;
   previewOnSelect?: boolean;
   /** Keeps the selected trace's summary card open, e.g. while its peek shows. */

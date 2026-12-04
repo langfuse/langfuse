@@ -400,6 +400,18 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "dashboards:CUD" },
   },
+  convertDashboardPlacement: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  saveDashboardWidget: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  getDashboardWidgetGuide: {
+    approval: "auto",
+    availability: { scope: "dashboards:read" },
+  },
   listDashboardWidgets: {
     approval: "auto",
     availability: { scope: "dashboards:read" },
@@ -456,7 +468,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "topics:read" },
   },
-  listTopicRules: {
+  listTopicMaps: {
     approval: "auto",
     availability: { scope: "topics:read" },
   },

@@ -5,7 +5,7 @@ import { TraceDetailActions } from "./TraceDetailActions";
 import { type TraceTranscriptDialogController } from "./TraceTranscriptDialogController";
 import { type TopicsTranscriptDialogController } from "./TopicsTranscriptDialogController";
 import { type DeleteTraceDialogController } from "./DeleteTraceDialogController";
-import { type ConnectedDetailHeaderActionsMenuController } from "./DetailHeaderActionsMenuController";
+import { type ConnectedDetailHeaderActionsMenuController } from "./ConnectedDetailHeaderActionsMenuController";
 
 const mocks = vi.hoisted(() => ({
   aggregation: "trace",
@@ -29,6 +29,17 @@ vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
 vi.mock("@/src/features/traces/hooks/useSessionScopeActions", () => ({
   useSessionScopeActions: mocks.sessionActions,
 }));
+// The share controller holds the invite flow, which needs a router and a session.
+vi.mock(
+  "@/src/features/sharing/components/PublicShareDialogController",
+  () => ({
+    PublicShareDialogController: ({
+      children,
+    }: {
+      children: (control: { openShareDialog: () => void }) => unknown;
+    }) => children({ openShareDialog: () => undefined }),
+  }),
+);
 vi.mock("@/src/components/useShareMenuItems", () => ({
   useShareMenuItems: () => [],
 }));
@@ -53,7 +64,7 @@ vi.mock("./DeleteTraceDialogController", () => ({
   }: ComponentProps<typeof DeleteTraceDialogController>) =>
     children({ disabled: undefined, openDialog: vi.fn() }),
 }));
-vi.mock("./DetailHeaderActionsMenuController", () => ({
+vi.mock("./ConnectedDetailHeaderActionsMenuController", () => ({
   ConnectedDetailHeaderActionsMenuController: ({
     renderMenu,
   }: ComponentProps<typeof ConnectedDetailHeaderActionsMenuController>) =>

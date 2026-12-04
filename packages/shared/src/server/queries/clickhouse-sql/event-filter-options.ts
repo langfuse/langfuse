@@ -476,6 +476,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
     return `arrayJoin(${optionValuesArrayExpression(definition)})`;
   })();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",
@@ -778,6 +779,7 @@ export const buildEventsMetadataValuesQuery = (params: {
 
   const valueAccessor =
     "e.metadata_values[indexOf(e.metadata_names, {metadataKey: String})]";
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",

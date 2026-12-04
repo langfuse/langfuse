@@ -3,9 +3,9 @@
 "use client";
 
 import * as React from "react";
-import { Calendar as CalendarIcon, X } from "@langfuse/icons";
+import { Calendar as CalendarIcon } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { addMinutes, format } from "date-fns";
+import { addMinutes } from "date-fns";
 import { Button } from "@/src/components/ui/button";
 import { Calendar } from "@/src/components/ui/Calendar";
 import {
@@ -24,68 +24,6 @@ import {
   type TimeRange,
 } from "@/src/utils/date-range-utils";
 import { combineDateAndTime } from "@/src/components/ui/time-picker-utils";
-
-export function DatePicker({
-  date,
-  onChange,
-  clearable = false,
-  className,
-  disabled,
-  includeTimePicker,
-}: {
-  date?: Date | undefined;
-  onChange: (date: Date | undefined) => void;
-  clearable?: boolean;
-  className?: string;
-  disabled?: boolean;
-  includeTimePicker?: boolean;
-}) {
-  return (
-    <div className="flex flex-row gap-2 align-middle">
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            disabled={disabled}
-            className={cn(
-              "justify-start text-left font-normal",
-              !date && "text-muted-foreground",
-              className,
-            )}
-          >
-            <CalendarIcon size="base" color="default" __rawClassName="mr-2" />
-            {date ? (
-              format(date, includeTimePicker ? "PPP pp" : "PPP")
-            ) : (
-              <span>Pick a date</span>
-            )}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-0">
-          <Calendar
-            mode="single"
-            selected={date}
-            onSelect={(d) => onChange(d)}
-            autoFocus
-          />
-          {includeTimePicker && (
-            <TimePicker date={date} setDate={(d) => onChange(d)} />
-          )}
-        </PopoverContent>
-      </Popover>
-      {date && clearable && (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => onChange(undefined)}
-          title="reset date"
-        >
-          <X size="base" color="default" />
-        </Button>
-      )}
-    </div>
-  );
-}
 
 /**
  * Computes the next range for a calendar day click so the FIRST click always
@@ -386,13 +324,20 @@ export function TimeRangePicker({
   };
 
   return (
-    <div className={cn("my-3", className)}>
+    <div
+      className={cn(
+        // The root hugs the trigger and draws its focus halo: callers turn the
+        // root into a scroll box, which would clip a halo on the button.
+        "has-focus-visible:ring-foreground/10 my-3 w-fit rounded-md has-focus-visible:ring-3",
+        className,
+      )}
+    >
       <Popover open={isOpen} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <Button
             variant="outline"
             className={cn(
-              "hover:bg-accent hover:text-accent-foreground w-fit justify-start text-left font-normal",
+              "hover:bg-accent hover:text-accent-foreground w-fit justify-start text-left font-normal focus-visible:ring-0",
               !timeRange && "text-muted-foreground",
               // Let the trigger shrink below content so the label truncates in
               // a tight header instead of widening the row.

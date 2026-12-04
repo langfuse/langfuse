@@ -13,6 +13,7 @@ import {
 } from "@langfuse/shared";
 import { getToolFailureMessage } from "@langfuse/shared/in-app-agent/server/toolErrors";
 import {
+  buildDashboardPath,
   buildDashboardsPath,
   buildDashboardWidgetPath,
   buildDatasetsPath,
@@ -43,6 +44,7 @@ import {
   IN_APP_AGENT_QUESTIONNAIRE_MAX_QUESTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MIN_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
   InAppAgentQuestionnaireArgsSchema,
   resolveInAppAgentQuestionnaireAnswers,
   InAppAgentToolInputsSchema,
@@ -50,6 +52,7 @@ import {
 import {
   isSilentInAppAgentMcpToolOutput,
   toAiSdkToolModelOutput,
+  toModelVisibleMcpToolResult,
   type CompletedInAppAgentMcpToolCall,
   type SilentInAppAgentMcpToolOutput,
 } from "@langfuse/shared/in-app-agent/server/toolResults";
@@ -133,7 +136,12 @@ export function withOptionalSilentMcpOutput(params: {
 }): Record<string, Tool> {
   return Object.fromEntries(
     Object.entries(params.tools ?? {}).map(([toolName, tool]) => {
-      if (!params.sandbox) {
+      // A silenced renderWidget result would reach the drawer as a file
+      // pointer, without the chart its `_meta.widget` carries.
+      if (
+        !params.sandbox ||
+        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME
+      ) {
         return [toolName, tool];
       }
 
@@ -240,6 +248,46 @@ export function withOptionalSilentMcpOutput(params: {
   ) as Record<string, Tool>;
 }
 
+type McpToolWithModelOutput = {
+  toModelOutput?: (output: unknown) => unknown;
+};
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { then?: unknown }).then === "function";
+
+/**
+ * Keeps MCP result `_meta` (UI-only data such as `renderWidget`'s chart rows)
+ * away from the model; `execute` still returns it for the persisted result.
+ * Returns wrapped copies; the input tools are left as they are.
+ */
+export function withModelHiddenMcpResultMeta<TTool>(
+  tools: Record<string, TTool>,
+): Record<string, TTool> {
+  return Object.fromEntries(
+    Object.entries(tools).map(([toolName, tool]) => {
+      if (!hasCallableExecute(tool)) {
+        return [toolName, tool];
+      }
+
+      const mcpTool = tool as unknown as McpToolWithModelOutput;
+      const previousToModelOutput = mcpTool.toModelOutput?.bind(mcpTool);
+      const toModelOutput = (output: unknown) => {
+        const visibleOutput = toModelVisibleMcpToolResult(output);
+        const modelOutput = previousToModelOutput
+          ? previousToModelOutput(visibleOutput)
+          : visibleOutput;
+        // A tool's own toModelOutput may be async; Mastra awaits either.
+        return isPromiseLike(modelOutput)
+          ? Promise.resolve(modelOutput).then(toAiSdkToolModelOutput)
+          : toAiSdkToolModelOutput(modelOutput);
+      };
+      return [toolName, { ...tool, toModelOutput } as TTool];
+    }),
+  );
+}
+
 export function getToolCallId(context: unknown) {
   if (
     typeof context !== "object" ||
@@ -258,6 +306,7 @@ export function getToolCallId(context: unknown) {
 
 const InAppAgentRedirectDestinationSchema = z.enum([
   "alerts",
+  "dashboard",
   "dashboardWidget",
   "dashboards",
   "datasets",
@@ -290,6 +339,22 @@ const InAppAgentTableTimeRangeStrictSchema = z.union([
     to: isoDateTime(),
   }),
 ]);
+
+const InAppAgentDashboardTimeRangeSchema = z
+  .object({ from: isoDateTime(), to: isoDateTime() })
+  .strict()
+  .refine(
+    ({ from, to }) => {
+      const fromTimestamp = Date.parse(from);
+      const toTimestamp = Date.parse(to);
+      return (
+        Number.isFinite(fromTimestamp) &&
+        Number.isFinite(toTimestamp) &&
+        fromTimestamp < toTimestamp
+      );
+    },
+    { message: "Provide a finite time range with from before to." },
+  );
 
 const InAppAgentTableTimeRangeSchema = z
   .object({
@@ -364,6 +429,13 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
   [
     InAppAgentRedirectBaseSchema.extend({ destination: z.literal("alerts") }),
     InAppAgentRedirectBaseSchema.extend({
+      destination: z.literal("dashboard"),
+      params: z.object({
+        dashboardId: z.string().min(1).max(200),
+        timeRange: InAppAgentDashboardTimeRangeSchema.optional(),
+      }),
+    }),
+    InAppAgentRedirectBaseSchema.extend({
       destination: z.literal("dashboardWidget"),
       params: z.object({ widgetId: z.string().min(1).max(200) }),
     }),
@@ -420,6 +492,7 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
 );
 
 const InAppAgentRedirectParamsSchema = z.object({
+  dashboardId: z.string().min(1).max(200).optional(),
   folder: z.string().min(1).max(200).optional(),
   page: InAppAgentProjectSettingsPageSchema.optional(),
   sessionId: z.string().min(1).max(200).optional(),
@@ -462,7 +535,7 @@ export function createRedirectActionTool({
   return createTool({
     id: IN_APP_AGENT_REDIRECT_TOOL_NAME,
     description:
-      "Propose a user-confirmed navigation action to a known Langfuse page. This does not navigate automatically. Always include params; pass {} when the destination takes none.",
+      "Propose a user-confirmed navigation action to a known Langfuse page. This does not navigate automatically. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
     inputSchema: InAppAgentRedirectToolInputSchema,
     execute: async (input) => {
       return getRedirectActionToolResult({
@@ -549,6 +622,14 @@ function getRedirectHref(
 ): string {
   if (input.destination === "alerts") {
     return buildMonitorsPath({ projectId });
+  }
+
+  if (input.destination === "dashboard") {
+    return buildDashboardPath({
+      projectId,
+      dashboardId: input.params.dashboardId,
+      timeRange: input.params.timeRange,
+    });
   }
 
   if (input.destination === "dashboardWidget") {

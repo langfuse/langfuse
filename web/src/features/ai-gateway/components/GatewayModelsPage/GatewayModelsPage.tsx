@@ -1,7 +1,7 @@
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { GATEWAY_MODELS_TABS } from "@/src/features/ai-gateway/constants/gatewayModelsTabs";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { GatewayModelAccessPoliciesTab } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/GatewayModelAccessPoliciesTab";
 import { ManagedModelsTab } from "./components/GatewayModelsTab/ManagedModelsTab";
 import { ReadOnlyModelsTab } from "./components/GatewayModelsTab/ReadOnlyModelsTab";
 import { ManagedProvidersTab } from "./components/GatewayProvidersTab/ManagedProvidersTab";
@@ -28,15 +28,19 @@ export function GatewayModelsPage({ organizationId }: GatewayModelsPageProps) {
 }
 
 function ManagedModelsPage({ organizationId }: { organizationId: string }) {
-  const { activeTab, connectionId } = useGatewayModelsPageState();
+  const { activeTab, connectionId, priceFilter } = useGatewayModelsPageState();
 
   if (activeTab === GATEWAY_MODELS_TABS.models) {
     return (
       <ManagedModelsTab
         organizationId={organizationId}
         connectionId={connectionId}
+        priceFilter={priceFilter}
       />
     );
+  }
+  if (activeTab === GATEWAY_MODELS_TABS.policies) {
+    return <GatewayModelAccessPoliciesTab organizationId={organizationId} />;
   }
   return <ManagedProvidersTab organizationId={organizationId} />;
 }
@@ -57,8 +61,8 @@ function ReadOnlyModelsPage({ organizationId }: { organizationId: string }) {
 function ModelsPageSkeleton() {
   return (
     <div className="flex flex-col gap-4" data-testid="gateway-models-loading">
-      <Skeleton className="h-7 w-48" />
-      <Skeleton className="h-48 w-full" />
+      <div className="bg-skeleton h-7 w-48 rounded-md" />
+      <div className="bg-skeleton h-48 w-full rounded-md" />
     </div>
   );
 }

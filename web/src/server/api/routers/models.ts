@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "@langfuse/shared/src/server";
 import {
   deleteModelDefinition,
@@ -42,7 +43,8 @@ export const modelRouter = createTRPCRouter({
       listModelDefinitions({
         owner: { type: "project", projectId: input.projectId },
         searchString: input.searchString,
-        page: input.page,
+        // The table's page index starts at 0.
+        page: input.page + 1,
         limit: input.limit,
       }),
     ),

@@ -1,4 +1,5 @@
 import {
+  DecisionModelQuestionType,
   EvalTargetObject,
   TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
@@ -7,6 +8,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
+import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import {
   TRACE_TRANSCRIPT_DEFAULT_FIELD,
   variableFieldsForTarget,
@@ -83,6 +85,10 @@ describe("createEvaluatorSetupStore", () => {
       mode: "create",
     });
     const { actions } = store.getState();
+    actions.setPromptMessage(0, {
+      role: "user",
+      content: "Judge {{input}} {{output}}",
+    });
     actions.setVariableField("output", {
       selectedColumnId: "metadata",
       jsonSelector: "$.answer",
@@ -96,6 +102,85 @@ describe("createEvaluatorSetupStore", () => {
 
     actions.setTargetObject(EvalTargetObject.EVENT);
     expect(store.getState().variableFields).toEqual({});
+  });
+
+  it("swaps an unedited starter prompt for the one of a new test target", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      mode: "create",
+    });
+    const { actions } = store.getState();
+    const starter = store.getState().promptMessages;
+
+    actions.setTargetObject(TopicsTargetObject);
+    expect(store.getState().promptMessages[0]?.content).toContain(
+      "{{messages}}",
+    );
+    expect(store.getState().variableFields).toEqual({
+      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+    });
+
+    actions.setTargetObject(EvalTargetObject.EVENT);
+    expect(store.getState().promptMessages).toEqual(starter);
+
+    const edited = { role: "user" as const, content: "Judge {{output}}" };
+    actions.setPromptMessage(0, edited);
+    actions.setTargetObject(TopicsTargetObject);
+    expect(store.getState().promptMessages).toEqual([edited]);
+  });
+
+  it("maps the variables of a new evaluator type to the transcript on trace messages", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      mode: "create",
+    });
+    const { actions } = store.getState();
+    actions.setTargetObject(TopicsTargetObject);
+
+    actions.setType("DECISION_MODEL");
+    expect(store.getState().stateKeys).toEqual(["messages"]);
+    expect(store.getState().variableFields).toEqual({
+      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+    });
+
+    actions.setType("LLM_AS_JUDGE");
+    expect(store.getState().variableFields).toEqual({
+      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+    });
+  });
+
+  it("swaps only untouched decision model state keys when the test target changes", () => {
+    const untouched = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "DECISION_MODEL",
+      mode: "create",
+    });
+    untouched.getState().actions.setTargetObject(TopicsTargetObject);
+    expect(untouched.getState().stateKeys).toEqual(["messages"]);
+    untouched.getState().actions.setTargetObject(EvalTargetObject.EVENT);
+    expect(untouched.getState().stateKeys).toEqual(["input", "output"]);
+
+    const referenced = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "DECISION_MODEL",
+      mode: "create",
+    });
+    referenced.getState().actions.addQuestion({
+      ...createEmptyQuestion(DecisionModelQuestionType.NOUL),
+      instructions: "Is the answer acceptable?",
+      criteria: { true: "`output` answers `input`", false: "" },
+    });
+    referenced.getState().actions.setTargetObject(TopicsTargetObject);
+    expect(referenced.getState().stateKeys).toEqual(["input", "output"]);
+
+    const edited = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "DECISION_MODEL",
+      mode: "create",
+    });
+    edited.getState().actions.renameStateKey("output", "answer");
+    edited.getState().actions.setTargetObject(TopicsTargetObject);
+    expect(edited.getState().stateKeys).toEqual(["input", "answer"]);
   });
 
   it("opens a trace-only evaluator on trace messages without rewriting its stored mapping", () => {
@@ -289,6 +374,29 @@ describe("createEvaluatorSetupStore", () => {
       sourceCodeLanguage: "TYPESCRIPT",
       sourceCode: getDefaultCodeEvalSource("TYPESCRIPT"),
     });
+  });
+
+  it("starts a new code evaluator on the trace starter when the target is a trace", () => {
+    const opened = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "CODE",
+      initialTargetObject: TopicsTargetObject,
+      mode: "create",
+    });
+    expect(opened.getState().sourceCode).toBe(
+      getDefaultCodeEvalSource("TYPESCRIPT", TopicsTargetObject),
+    );
+
+    const switched = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "LLM_AS_JUDGE",
+      initialTargetObject: TopicsTargetObject,
+      mode: "create",
+    });
+    switched.getState().actions.setType("CODE");
+    expect(switched.getState().sourceCode).toBe(
+      getDefaultCodeEvalSource("TYPESCRIPT", TopicsTargetObject),
+    );
   });
 
   it("keeps separate starter drafts for TypeScript and Python", () => {

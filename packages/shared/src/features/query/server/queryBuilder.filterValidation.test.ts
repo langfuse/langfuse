@@ -1,16 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/queries/clickhouse-sql/events-core-truncation";
+import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/clickhouse/eventsCoreTruncation";
 import type { FilterCondition } from "../../../types";
-import { getViewDeclaration } from "../dataModel";
+import {
+  getViewDeclaration,
+  viewDeclarations,
+  viewHasMetadata,
+} from "../dataModel";
 import type { QueryType, ViewVersion } from "../types";
 import { validateQuery } from "../validateQuery";
 import { QueryBuilder } from "./queryBuilder";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before filter lowering.
 // Mock it so these validation tests stay unit-level and do not need ClickHouse.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
@@ -75,7 +79,7 @@ describe("queryBuilder filter type validation", () => {
         version,
       );
 
-      expect(query).toContain("prompt_version = {numberFilter");
+      expect(query).toMatch(/prompt_version = \{\w+: ?Decimal128\(12\)\}/);
       expect(query).not.toContain("position(");
     },
   );
@@ -292,8 +296,10 @@ describe("queryBuilder filter type validation", () => {
         version,
       );
 
-      expect(query).toContain("scores_numeric.evaluator_id");
-      expect(query).toContain("IN ({stringOptionsFilter");
+      // v1 qualifies the view alias, v2 the unaliased `scores`.
+      expect(query).toMatch(
+        /scores(_numeric)?\.evaluator_id in \(\{\w+: ?Array\(String\)\}\)/i,
+      );
     },
   );
 
@@ -311,8 +317,9 @@ describe("queryBuilder filter type validation", () => {
         version,
       );
 
-      expect(query).toContain("scores_numeric.evaluation_rule_id");
-      expect(query).toContain("IN ({stringOptionsFilter");
+      expect(query).toMatch(
+        /scores(_numeric)?\.evaluation_rule_id in \(\{\w+: ?Array\(String\)\}\)/i,
+      );
     },
   );
 
@@ -330,8 +337,8 @@ describe("queryBuilder filter type validation", () => {
         version,
       );
 
-      expect(query).toContain("scores_numeric.metadata['evaluator_test']");
-      expect(query).toContain(": Boolean}");
+      expect(query).toMatch(/scores(_numeric)?\.metadata\['evaluator_test'\]/);
+      expect(query).toMatch(/: ?Boolean\}/);
     },
   );
 
@@ -429,6 +436,32 @@ describe("queryBuilder filter type validation", () => {
       ),
     );
   });
+
+  it.each([
+    ["v1", "dimension", { dimensions: [{ field: "toString" }] }],
+    ["v2", "dimension", { dimensions: [{ field: "toString" }] }],
+    [
+      "v1",
+      "metric",
+      { metrics: [{ measure: "constructor", aggregation: "count" }] },
+    ],
+    [
+      "v2",
+      "metric",
+      { metrics: [{ measure: "constructor", aggregation: "count" }] },
+    ],
+    ["v2", "entity dimension", { entityDimension: { field: "toString" } }],
+  ] as const)(
+    "rejects a %s %s named after an Object.prototype member",
+    async (version, _kind, overrides) => {
+      await expect(
+        new QueryBuilder(undefined, version).build(
+          { ...baseQuery, ...overrides } as QueryType,
+          "test-project",
+        ),
+      ).rejects.toThrow(InvalidRequestError);
+    },
+  );
 });
 
 describe("legacy traces compatibility when routed through v2", () => {
@@ -459,7 +492,7 @@ describe("legacy traces compatibility when routed through v2", () => {
       ).build(query, "test-project", true);
 
       expect(compiledQuery).toContain(
-        `uniq(nullIf(events_traces.${column}, '')) as ${measure}`,
+        `uniq(nullIf(e.${column}, '')) as ${measure}`,
       );
       expect(compiledQuery).toContain(`max(${measure}) as max_${measure}`);
     },
@@ -488,7 +521,7 @@ describe("legacy traces compatibility when routed through v2", () => {
       ).build(query, "test-project");
 
       expect(twoLevelQuery).toContain(
-        `argMaxIf(nullIf(events_traces.${column}, ''), events_traces.event_ts, events_traces.${column} <> '') as ${measure}`,
+        `argMaxIf(nullIf(e.${column}, ''), e.event_ts, e.${column} != '') as ${measure}`,
       );
       expect(twoLevelQuery).toContain(`uniq(${measure}) as count_${measure}`);
     },
@@ -517,7 +550,7 @@ describe("legacy traces compatibility when routed through v2", () => {
       ).build(query, "test-project");
 
       expect(compiledQuery).toContain(
-        `argMaxIf(nullIf(events_traces.${column}, ''), events_traces.event_ts, events_traces.${column} <> '') as ${measure}`,
+        `argMaxIf(nullIf(e.${column}, ''), e.event_ts, e.${column} != '') as ${measure}`,
       );
       expect(compiledQuery).toContain(`uniq(${measure}) as uniq_${measure}`);
     },
@@ -566,24 +599,13 @@ describe("queryBuilder DateTime64 parameter encoding", () => {
     );
 
     expect(compiledQuery).toContain("DateTime64(3, 'UTC')");
-    expect(compiledQuery).not.toContain(": DateTime64(3)}");
+    expect(compiledQuery).not.toContain(":DateTime64(3)}");
+    // Threshold 0 keeps the root-event subquery, which binds the window too.
+    expect(compiledQuery).toMatch(/not exists/i);
 
-    const dateTimeParams = Object.entries(parameters).filter(
-      ([key]) =>
-        key.startsWith("dateTimeFilter") ||
-        key.startsWith("subFrom") ||
-        key.startsWith("subTo"),
-    );
-
-    expect(dateTimeParams.length).toBeGreaterThan(0);
-    expect(dateTimeParams.some(([key]) => key.startsWith("subFrom"))).toBe(
-      true,
-    );
-    expect(dateTimeParams.some(([key]) => key.startsWith("subTo"))).toBe(true);
-    for (const [, value] of dateTimeParams) {
+    for (const value of Object.values(parameters)) {
       // ClickHouse rejects numeric 0 for DateTime64(3) query parameters.
       expect(value).not.toBe(0);
-      expect(typeof value).toBe("string");
     }
     expect(Object.values(parameters)).toContain("1970-01-01 00:00:00.000");
     expect(Object.values(parameters)).toContain("2026-08-14 21:30:00.000");
@@ -606,15 +628,51 @@ describe("queryBuilder DateTime64 parameter encoding", () => {
       "v2",
     ).build(query, "test-project", true);
 
-    expect(compiledQuery).toContain(
-      "toDate({fillFromDate: DateTime64(3, 'UTC')})",
-    );
-    expect(compiledQuery).toContain(
-      "toDate({fillToDate: DateTime64(3, 'UTC')})",
-    );
-    expect(parameters.fillFromDate).toBe("2025-01-01 00:00:00.000");
-    expect(parameters.fillToDate).toBe("2025-01-02 00:00:00.000");
+    // with fill from toDate({from:DateTime64(3, 'UTC')}) to toDate({to:DateTime64(3, 'UTC')})
+    const fill =
+      /with fill from toDate\(\{(\w+):DateTime64\(3, 'UTC'\)\}\) to toDate\(\{(\w+):DateTime64\(3, 'UTC'\)\}\)/.exec(
+        compiledQuery,
+      );
+    expect(fill).not.toBeNull();
+    expect(parameters[fill?.[1] ?? ""]).toBe("2025-01-01 00:00:00.000");
+    expect(parameters[fill?.[2] ?? ""]).toBe("2025-01-02 00:00:00.000");
   });
+});
+
+describe("numeric metadata filters", () => {
+  const numericMetadataFilter = {
+    column: "metadata",
+    type: "numberObject",
+    key: "latency_ms",
+    operator: ">",
+    value: 200,
+  } as FilterCondition;
+
+  const v2ViewsWithMetadata = (
+    Object.keys(viewDeclarations.v2) as (keyof typeof viewDeclarations.v2)[]
+  ).filter((view) => viewHasMetadata(viewDeclarations.v2[view]));
+
+  it.each(v2ViewsWithMetadata)(
+    "compiles a numeric metadata filter on the v2 %s view",
+    async (view) => {
+      const { query } = await buildQueryWithFilter(
+        numericMetadataFilter,
+        { view },
+        "v2",
+      );
+
+      expect(query).toMatch(/toFloat64OrNull\(/);
+    },
+  );
+
+  it.each(["observations", "scores-numeric"] as const)(
+    "rejects a numeric metadata filter on the v1 %s view, which builds SQL text",
+    async (view) => {
+      await expect(
+        buildQueryWithFilter(numericMetadataFilter, { view }, "v1"),
+      ).rejects.toThrow("Metadata filters require type 'stringObject'");
+    },
+  );
 });
 
 describe("toolCallInvocations measure", () => {

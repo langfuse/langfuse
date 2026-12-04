@@ -4,7 +4,7 @@
 
 import { type Prisma, PrismaClient } from "@prisma/client";
 import { env } from "process";
-import { logger } from "./server";
+import { logger } from "./server/logger";
 import { withPostgresApplicationName } from "./server/postgresApplicationName";
 import { postgresConnectionRetryExtension } from "./dbConnectionRetry";
 
@@ -82,3 +82,4 @@ export const prisma =
   globalThis.prismaGlobal ?? PrismaClientSingleton.getInstance();
 
 export * from "@prisma/client";
+export { withPostgresConnectionRetry } from "./dbConnectionRetry";

@@ -380,15 +380,6 @@ fn append_tools_to_input(
     true
 }
 
-fn string_value_js(value: &Value) -> Option<JsString> {
-    match value {
-        Value::String(value) => Some(value.clone()),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-            None
-        }
-    }
-}
-
 /// `Object.defineProperty` rejects this name. The TypeScript normalizer catches that
 /// `TypeError` and drops every tool column.
 #[derive(Debug)]
@@ -852,6 +843,74 @@ mod tests {
         assert_eq!(
             normalized.input.unwrap()["tools"].as_array().unwrap().len(),
             2
+        );
+    }
+
+    #[test]
+    fn keeps_a_call_whose_name_is_not_a_string() {
+        let marker = r#"{"omitted":true,"type":"text","chars":13}"#;
+        let output = json!({
+            "tool_calls": [
+                {
+                    "id": "a",
+                    "type": "function",
+                    "function": {"name": Value::parse(marker).unwrap(), "arguments": "{}"}
+                },
+                {"id": "b", "type": "function", "function": {"name": marker, "arguments": "{}"}},
+                {"id": "c", "name": 5, "arguments": {}},
+                {"id": "d", "name": 0, "arguments": {}},
+                // Without an id both names read as `[object Object]`, so the second is a duplicate.
+                {"name": {"x": 1}, "arguments": {}},
+                {"name": {"y": 2}, "arguments": {}},
+                {"id": "e", "name": "weather", "arguments": {}}
+            ]
+        });
+        let tools = normalize(None, Some(output), json!({})).tools;
+        assert_eq!(
+            tools.tool_call_names,
+            [marker, marker, "5", r#"{"x":1}"#, "weather"]
+        );
+        assert_eq!(tools.tool_calls.len(), 5);
+    }
+
+    #[test]
+    fn keeps_a_description_and_a_call_type_that_are_not_strings() {
+        let input = json!({
+            "tools": [
+                {"name": "weather", "description": {"text": "Look up weather"}},
+                {"name": "time", "description": null, "desc": false},
+                {"name": "plain"}
+            ]
+        });
+        let output = json!({
+            "tool_calls": [
+                {"id": "a", "type": 1, "function": {"name": "weather", "arguments": "{}"}},
+                {"id": "b", "type": null, "function": {"name": "time", "arguments": "{}"}},
+                {"id": "c", "function": "f", "name": "plain", "arguments": "{}"},
+                {"id": "d", "type": {"kind": "x"}, "name": "plain", "arguments": "{}"}
+            ]
+        });
+        let tools = normalize(Some(input), Some(output), json!({})).tools;
+        assert_eq!(
+            tools.tool_definitions["weather"],
+            r#"{"description":{"text":"Look up weather"},"parameters":""}"#
+        );
+        assert_eq!(
+            tools.tool_definitions["time"],
+            r#"{"description":false,"parameters":""}"#
+        );
+        assert_eq!(
+            tools.tool_definitions["plain"],
+            r#"{"description":"","parameters":""}"#
+        );
+        assert_eq!(
+            tools.tool_calls,
+            [
+                r#"{"id":"a","arguments":"{}","type":1,"index":0}"#,
+                r#"{"id":"b","arguments":"{}","type":"function","index":0}"#,
+                r#"{"id":"c","arguments":"{}","type":"function","index":0}"#,
+                r#"{"id":"d","arguments":"{}","type":{"kind":"x"},"index":0}"#
+            ]
         );
     }
 

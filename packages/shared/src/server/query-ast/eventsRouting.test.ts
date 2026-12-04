@@ -1,3 +1,5 @@
+// Pins how the routing pass maps logical events to events_core/events_full.
+
 import {
   AliasNode,
   FromNode,
@@ -25,6 +27,7 @@ import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   firstMetadataValue,
+  groupingSets,
   ifElse,
   limitBy,
   literal,
@@ -40,7 +43,7 @@ import {
   useFinal,
 } from "./extensions";
 import { finalTable } from "./nodes";
-import { applyPassOnly, renderPassOutput } from "./passHarness";
+import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import type { ClickHouseDatabase } from "./schema";
 
 // Raw compiler output, so these run without a `clickhouse` binary. The routing
@@ -105,6 +108,21 @@ describe("logical events routing", () => {
     expect(
       routedTables(
         routeAlone(db.selectFrom("events as e").select(`e.${column}`)),
+      ),
+    ).toEqual(["events_full"]);
+  });
+
+  it("routes a grouping set key on a truncated column to events_full", () => {
+    expect(
+      routedTables(
+        routeAlone(
+          db
+            .selectFrom("events as e")
+            .select("e.name")
+            .groupBy((eb) => [
+              groupingSets([[eb.ref("e.name"), eb.ref("e.input")]]),
+            ]),
+        ),
       ),
     ).toEqual(["events_full"]);
   });
