@@ -1,5 +1,10 @@
+import { ChartEditorDialog } from "@/src/features/dashboard-blocks/multi-query/ChartEditorDialog";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { TrashIcon } from "@langfuse/icons";
+import { ChartTypePicker } from "@/src/features/dashboard-blocks/multi-query/ChartTypePicker";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { formatDateRange } from "@/src/utils/date-range-utils";
 import { useState } from "react";
-import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import {
   BLOCK_CATALOG,
@@ -61,6 +66,7 @@ export function ViewPartEditorDialog({
   params,
   timeRange,
   onApply,
+  onCancel,
 }: {
   initial: PartEditorState;
   definition: ViewDefinition;
@@ -68,9 +74,16 @@ export function ViewPartEditorDialog({
   params: PageParams;
   timeRange: { from: Date; to: Date };
   onApply: (page: ViewPage) => void;
+  onCancel: () => void;
 }) {
   const [page, setPage] = useState(initial.page);
   const [selection, setSelection] = useState(initial.selection);
+  const [invalidFilters, setInvalidFilters] = useState(false);
+  const [mobileArea, setMobileArea] = useState("configure");
+  const selectPart = (next: typeof selection) => {
+    setInvalidFilters(false);
+    setSelection(next);
+  };
   const block =
     selection.type === "block"
       ? findBlock(page, selection.id)?.block
@@ -87,7 +100,34 @@ export function ViewPartEditorDialog({
   const definitionDraft = updatePage(definition, initial.page.id, () => page);
   const editingSource =
     initial.selection.type === "block" && selection.type === "node";
-  const showPreview = block && ("input" in block || block.kind === "markdown");
+  const previewBlock =
+    block &&
+    ("input" in block || block.kind === "markdown" || block.kind === "filter")
+      ? block
+      : undefined;
+  const nodeId = request?.id ?? transform?.id;
+  const name = block?.title ?? request?.label ?? transform?.label ?? "";
+  const changeName = (value: string) => {
+    if (block)
+      setPage(
+        updateBlock(page, block.id, (current) => ({
+          ...current,
+          title: value,
+        })),
+      );
+    else if (request)
+      setPage(
+        updateNode(page, request.id, {
+          request: (current) => ({ ...current, label: value }),
+        }),
+      );
+    else if (transform)
+      setPage(
+        updateNode(page, transform.id, {
+          transform: (current) => ({ ...current, label: value }),
+        }),
+      );
+  };
   const sourceIds = new Set(
     [...page.requests, ...page.transforms].map((item) => item.id),
   );
@@ -113,74 +153,68 @@ export function ViewPartEditorDialog({
   };
 
   return (
-    <Dialog
+    <ChartEditorDialog
       title={`${initial.intent === "create" && !editingSource ? "Add" : "Edit"} ${entry?.label.toLowerCase() ?? "widget"}`}
-      description={entry?.description}
-      size={showPreview ? "xl" : "lg"}
-      noCapture
-      closeLabel="Cancel"
-      footerHint="Apply changes to the draft, then save the view."
+      name={name}
+      nameField={{
+        label: block ? "Title" : "Label",
+        placeholder: block ? "Widget name" : "Name",
+        maxLength: 80,
+      }}
+      onNameChange={changeName}
+      description={entry?.description ?? ""}
+      isSaving={false}
       back={
         editingSource
           ? {
               label: "Back to widget",
-              onClick: () => setSelection(initial.selection),
+              onClick: () => selectPart(initial.selection),
             }
           : undefined
       }
-      actions={[
-        ...(!editingSource && initial.intent === "edit"
-          ? [
-              {
-                label: removeLabel,
-                variant: "destructive" as const,
-                onClick: remove,
-              },
-            ]
-          : []),
-        {
-          label: editingSource ? "Use data source" : "Apply changes",
-          onClick: () =>
-            editingSource ? setSelection(initial.selection) : onApply(page),
-        },
-      ]}
     >
-      <Dialog.Body separators="both">
-        <ViewPageProvider
-          projectId={projectId}
-          definition={definitionDraft}
-          page={page}
-          params={params}
-          timeRange={timeRange}
-          open={() => undefined}
-        >
-          <div
-            className={
-              showPreview
-                ? "grid grid-cols-1 gap-6 lg:grid-cols-2"
-                : "flex flex-col gap-4"
-            }
-          >
-            <div className="flex min-w-0 flex-col gap-4">
+      <ViewPageProvider
+        projectId={projectId}
+        definition={definitionDraft}
+        page={page}
+        params={params}
+        timeRange={timeRange}
+        open={() => undefined}
+      >
+        <div className="flex min-h-0 flex-1 flex-col border-t">
+          <div className="p-4 pb-0 md:hidden">
+            <Tabs value={mobileArea} onValueChange={setMobileArea}>
+              <Tabs.List variant="inset" size="sm">
+                <Tabs.Trigger value="configure" label="Configure" />
+                <Tabs.Trigger value="preview" label="Preview" />
+              </Tabs.List>
+            </Tabs>
+          </div>
+          <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(24rem,3fr)_minmax(0,5fr)]">
+            <div
+              className={`${mobileArea === "configure" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-5 overflow-y-auto p-5 md:flex md:border-r`}
+            >
               {block ? (
                 <Inspector.Block
                   key={block.id}
                   block={block}
+                  onInvalidFiltersChange={setInvalidFilters}
                   onChange={(next) =>
                     setPage(updateBlock(page, block.id, () => next))
                   }
-                  onCreateRequest={(kind) => {
-                    const created = addRequestForBlock(page, block.id, kind);
+                  onCreateRequest={(choice) => {
+                    const created = addRequestForBlock(page, block.id, choice);
                     setPage(created.page);
-                    setSelection({ type: "node", id: created.request.id });
+                    selectPart({ type: "node", id: created.request.id });
                   }}
-                  onEditSource={(id) => setSelection({ type: "node", id })}
+                  onEditSource={(id) => selectPart({ type: "node", id })}
                 />
               ) : null}
               {request ? (
                 <Inspector.Request
                   key={request.id}
                   request={request}
+                  onInvalidFiltersChange={setInvalidFilters}
                   onChange={(next) =>
                     setPage(
                       updateNode(page, request.id, { request: () => next }),
@@ -194,7 +228,9 @@ export function ViewPartEditorDialog({
                   transform={transform}
                   onChange={(next) =>
                     setPage(
-                      updateNode(page, transform.id, { transform: () => next }),
+                      updateNode(page, transform.id, {
+                        transform: () => next,
+                      }),
                     )
                   }
                 />
@@ -206,20 +242,68 @@ export function ViewPartEditorDialog({
                 </Banner>
               ) : null}
             </div>
-            {showPreview ? (
-              <section
-                aria-label="Widget preview"
-                className="flex min-w-0 flex-col gap-2"
-              >
-                <h3 className="text-sm font-bold">Preview</h3>
-                <div className="h-80 min-w-0">
+            <section
+              aria-label="Preview"
+              className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex`}
+            >
+              <div className="flex shrink-0 flex-col gap-1">
+                <h3 className="text-sm font-bold">
+                  {nodeId ? "Result preview" : "Preview"}
+                </h3>
+                <p className="text-muted-foreground text-xs">
+                  {formatDateRange(timeRange.from, timeRange.to)}
+                </p>
+              </div>
+              {block?.kind === "chart" ? (
+                <ChartTypePicker
+                  field
+                  value={block.chartType}
+                  onValueChange={(chartType) =>
+                    setPage(
+                      updateBlock(page, block.id, (current) =>
+                        current.kind === "chart"
+                          ? { ...current, chartType }
+                          : current,
+                      ),
+                    )
+                  }
+                />
+              ) : null}
+              {previewBlock ? (
+                <div className="min-h-72 min-w-0 flex-1">
+                  <BlockView block={previewBlock} />
+                </div>
+              ) : null}
+              {nodeId ? <Inspector.Result nodeId={nodeId} /> : null}
+              {!nodeId && !previewBlock && block ? (
+                <div className="min-h-72 min-w-0 flex-1">
                   <BlockView block={block} />
                 </div>
-              </section>
-            ) : null}
+              ) : null}
+            </section>
           </div>
-        </ViewPageProvider>
-      </Dialog.Body>
-    </Dialog>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 border-t p-4">
+          {!editingSource && initial.intent === "edit" ? (
+            <Button
+              text={removeLabel}
+              icon={TrashIcon}
+              variant="ghost"
+              onClick={remove}
+            />
+          ) : null}
+          <div className="ml-auto flex items-center gap-2">
+            <Button text="Cancel" variant="secondary" onClick={onCancel} />
+            <Button
+              text={editingSource ? "Use data source" : "Apply changes"}
+              disabled={invalidFilters}
+              onClick={() =>
+                editingSource ? selectPart(initial.selection) : onApply(page)
+              }
+            />
+          </div>
+        </div>
+      </ViewPageProvider>
+    </ChartEditorDialog>
   );
 }

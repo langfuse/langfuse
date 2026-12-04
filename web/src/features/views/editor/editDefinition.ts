@@ -1,3 +1,5 @@
+import { RESOURCE_CATALOG } from "../data/resources";
+import { type RequestSelection } from "./ViewPartPicker";
 import {
   acceptsDataInput,
   type BlockKind,
@@ -167,11 +169,18 @@ export function newBlock(
 
 export function newRequest(
   page: ViewPage,
-  kind: ViewRequest["kind"],
+  selection: RequestSelection,
 ): ViewRequest {
+  const { kind } = selection;
   const id = uniqueId(kind, dataIds(page));
   if (kind === "resource")
-    return { id, kind, label: "Project data", resource: "datasets", limit: 50 };
+    return {
+      id,
+      kind,
+      label: RESOURCE_CATALOG[selection.resource].label,
+      resource: selection.resource,
+      limit: Math.min(50, RESOURCE_CATALOG[selection.resource].maxLimit),
+    };
   if (kind === "sample")
     return {
       id,
@@ -211,9 +220,9 @@ export function newRequest(
 export function addRequestForBlock(
   page: ViewPage,
   blockId: string,
-  kind: ViewRequest["kind"],
+  selection: RequestSelection,
 ): { page: ViewPage; request: ViewRequest } {
-  const request = newRequest(page, kind);
+  const request = newRequest(page, selection);
   return {
     page: updateBlock(
       { ...page, requests: [...page.requests, request] },

@@ -2,8 +2,10 @@ import { useMemo } from "react";
 import ObservationsEventsTable from "@/src/features/events/components/EventsTable";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type ViewBlock } from "@/src/features/views/definition/schema";
-import { resolveFilters } from "@/src/features/views/data/requests";
-import { templateReady } from "@/src/features/views/data/template";
+import {
+  filterTemplatesReady,
+  resolveFilters,
+} from "@/src/features/views/data/requests";
 import { useViewRuntime } from "@/src/features/views/runtime";
 import { BlockFrame } from "@/src/features/views/blocks/BlockFrame";
 
@@ -16,9 +18,7 @@ export function EventsTableBlock({
   actions?: DataCardActions;
 }) {
   const { projectId, params, filterValues, timeRange } = useViewRuntime();
-  const ready = block.filters.every((filter) =>
-    templateReady(filter.value, params),
-  );
+  const ready = filterTemplatesReady(block.filters, params);
   const filterState = useMemo(
     () => [
       ...resolveFilters(block.filters, params),
@@ -39,6 +39,7 @@ export function EventsTableBlock({
             externalFilterState={filterState}
             externalDateRange={dateRange}
             isolateTableState
+            allowAiFilters={false}
             showFilterSidebar={false}
             showAllEnvironments
           />

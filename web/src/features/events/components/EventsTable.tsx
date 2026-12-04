@@ -285,6 +285,8 @@ export type EventsTableProps = {
   skill?: { name: string; version?: number };
   omittedFilter?: ObservationEventsOmittableFilterColumn[];
   showSearchBar?: boolean;
+  /** Embedded hosts can disable both grammar-bar AI and the legacy filter action. */
+  allowAiFilters?: boolean;
   showToolbar?: boolean;
   showFilterSidebar?: boolean;
   showPeekPanel?: boolean;
@@ -343,6 +345,7 @@ export default function ObservationsEventsTable({
   skill,
   omittedFilter = [],
   showSearchBar = true,
+  allowAiFilters = true,
   showToolbar = true,
   showFilterSidebar = true,
   showPeekPanel = true,
@@ -835,6 +838,7 @@ export default function ObservationsEventsTable({
       ],
       tableStatePolicy.useHostSearchScopes,
       showTopicFilter,
+      allowAiFilters,
     );
     return showTopicFilter && topicFilterOptions
       ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
@@ -847,9 +851,10 @@ export default function ObservationsEventsTable({
     tableStatePolicy.useHostSearchScopes,
     showTopicFilter,
     topicFilterOptions,
+    allowAiFilters,
   ]);
   const sidebarAiFiltersEnabled =
-    !searchBarMode || !searchRegistry.aiFilterPrompt;
+    allowAiFilters && (!searchBarMode || !searchRegistry.aiFilterPrompt);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);

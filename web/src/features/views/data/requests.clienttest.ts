@@ -1,5 +1,8 @@
 import { resourceCall, resourceRows } from "./resources";
-import { parseViewDefinition } from "@/src/features/views/definition/schema";
+import {
+  parseViewDefinition,
+  type FilterTemplate,
+} from "@/src/features/views/definition/schema";
 import {
   VIEW_TEMPLATE_IDS,
   viewTemplate,
@@ -7,7 +10,14 @@ import {
 import { sampleRequestTable } from "../gallery/sampleRequest";
 import { sampleTable } from "../gallery/sampleData";
 import { computeTable } from "./transforms";
-import { buildRequestCall } from "@/src/features/views/data/requests";
+import {
+  buildRequestCall,
+  filterTemplatesReady,
+  resolveFilters,
+} from "@/src/features/views/data/requests";
+import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
+import { planCommit } from "@/src/features/search-bar/lib/commit";
+import { VIEW_FILTER_REGISTRY } from "./filterRegistry";
 
 describe("view requests", () => {
   it("rejects a saved definition that names a project", () => {
@@ -58,6 +68,178 @@ describe("view requests", () => {
       throw new Error("Expected metrics calls");
     expect(connected.input.query.filters).toContainEqual(filter);
     expect(disconnected.input.query.filters).not.toContainEqual(filter);
+  });
+
+  it("round-trips native filter operators and values while resolving only supplied page parameters", () => {
+    const started = new Date("2026-01-02T03:04:05Z");
+    const filters: FilterTemplate[] = [
+      { column: "userId", value: "{{user}}" },
+      {
+        type: "stringOptions",
+        column: "level",
+        operator: "none of",
+        value: ["DEBUG", "{{excludedLevel}}"],
+      },
+      { type: "number", column: "latency", operator: ">=", value: 2 },
+      {
+        type: "stringObject",
+        column: "metadata",
+        key: "region",
+        operator: "contains",
+        value: "{{region}}",
+      },
+      {
+        type: "boolean",
+        column: "hasParentObservation",
+        operator: "=",
+        value: false,
+      },
+      { type: "datetime", column: "startTime", operator: ">=", value: started },
+      { type: "null", column: "endTime", operator: "is not null", value: "" },
+    ];
+    const request = {
+      id: "observations",
+      kind: "observations" as const,
+      label: "Observations",
+      filters,
+      limit: 20,
+    };
+    const definition = viewTemplate("blank");
+    definition.pages[0]!.requests = [request];
+    const parsed = parseViewDefinition(definition);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const restored = parsed.definition.pages[0]!.requests[0]!;
+    if (restored.kind !== "observations")
+      throw new Error("Expected observations request");
+    expect(resolveFilters(restored.filters)).toEqual([
+      {
+        type: "stringOptions",
+        column: "userId",
+        operator: "any of",
+        value: ["{{user}}"],
+      },
+      ...filters.slice(1),
+    ]);
+    const editable = resolveFilters(restored.filters).slice(0, 4);
+    const projection = filterStateToQueryText(
+      editable,
+      {},
+      VIEW_FILTER_REGISTRY,
+    );
+    expect(projection.skippedFilters).toEqual([]);
+    expect(
+      planCommit(projection.text, undefined, VIEW_FILTER_REGISTRY),
+    ).toMatchObject({
+      status: "committed",
+      filters: editable,
+    });
+    const context = {
+      projectId: "route-project",
+      from: new Date("2026-01-01"),
+      to: new Date("2026-01-08"),
+      filterValues: {},
+    };
+    expect(
+      filterTemplatesReady(restored.filters, { user: "user-a", region: "eu" }),
+    ).toBe(false);
+    expect(buildRequestCall(restored, { ...context, params: {} })).toBeNull();
+    const params = { user: "user-a", region: "eu", excludedLevel: "WARNING" };
+    expect(filterTemplatesReady(restored.filters, params)).toBe(true);
+    const call = buildRequestCall(restored, { ...context, params });
+    if (call?.procedure !== "events.all")
+      throw new Error("Expected observations call");
+    expect(call.input.filter.slice(0, filters.length)).toEqual([
+      {
+        type: "stringOptions",
+        column: "userId",
+        operator: "any of",
+        value: ["user-a"],
+      },
+      {
+        type: "stringOptions",
+        column: "level",
+        operator: "none of",
+        value: ["DEBUG", "WARNING"],
+      },
+      filters[2],
+      {
+        type: "stringObject",
+        column: "metadata",
+        key: "region",
+        operator: "contains",
+        value: "eu",
+      },
+      ...filters.slice(4),
+    ]);
+    expect(filters[1]!.value).toEqual(["DEBUG", "{{excludedLevel}}"]);
+
+    const resourceRequest = {
+      id: "prompts",
+      kind: "resource" as const,
+      label: "Prompt versions",
+      resource: "prompts" as const,
+      limit: 20,
+      filterSource: "controls",
+      filters: [
+        {
+          type: "arrayOptions" as const,
+          column: "tags",
+          operator: "all of" as const,
+          value: ["{{tag}}", "review"],
+        },
+        {
+          type: "number" as const,
+          column: "version",
+          operator: ">=" as const,
+          value: 2,
+        },
+      ],
+    };
+    definition.pages[0]!.requests = [resourceRequest];
+    definition.pages[0]!.tabs[0]!.blocks.push({
+      id: "controls",
+      kind: "filter",
+      title: "Filters",
+      layout: { x: 0, y: 1, w: 12, h: 1 },
+    });
+    expect(parseViewDefinition(definition)).toMatchObject({ ok: true });
+    expect(
+      buildRequestCall(resourceRequest, { ...context, params: {} }),
+    ).toBeNull();
+    const connected = {
+      type: "stringOptions" as const,
+      column: "type",
+      operator: "any of" as const,
+      value: ["chat"],
+    };
+    const resource = buildRequestCall(resourceRequest, {
+      ...context,
+      params: { tag: "production" },
+      filterValues: { controls: [connected] },
+    });
+    if (
+      resource?.procedure !== "resource" ||
+      resource.input.call.procedure !== "prompts.all"
+    )
+      throw new Error("Expected prompts resource call");
+    expect(resource.input.call.input).toMatchObject({
+      projectId: "route-project",
+      filter: [
+        {
+          type: "arrayOptions",
+          column: "tags",
+          operator: "all of",
+          value: ["production", "review"],
+        },
+        { type: "number", column: "version", operator: ">=", value: 2 },
+        connected,
+      ],
+    });
+    definition.pages[0]!.requests = [
+      { ...resourceRequest, resource: "models", filterSource: undefined },
+    ];
+    expect(parseViewDefinition(definition).ok).toBe(false);
   });
 
   it("filters synthetic drilldowns before applying the shared formula engine", () => {

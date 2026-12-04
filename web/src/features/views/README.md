@@ -108,6 +108,14 @@ separate sidebar for the path, parameter and tabs. Individual widgets, requests
 and transforms edit in dialogs. Apply changes updates the draft; Cancel discards
 that dialog's edits. Save changes validates and saves the entire document.
 
+Add widget, Add request and Add transform open searchable, iconized catalogs using
+shared dashboard illustrations and design-system controls. The part editor reuses
+the dashboard dialog, editable heading and compact field rows, with configuration
+and preview panes. Column and breakdown selectors support search and clearing.
+Filters use the native grammar and retain operators, typed values and parameter
+tokens. Invalid, unfinished or oversized filter edits block Apply. Views do not
+offer AI filtering, including embedded observations tables.
+
 Data map is a module canvas. Drag an output socket to an input, or select the
 output then the input with mouse or keyboard. Rows connect to widget/transform
 inputs; filters connect to request filters inputs. Selecting a cable permits

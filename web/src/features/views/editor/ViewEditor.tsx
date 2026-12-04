@@ -6,12 +6,11 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { ViewPartPicker, type BlockSelection } from "./ViewPartPicker";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   parseViewDefinition,
-  type BlockKind,
   type ViewDefinition,
   type ViewLink,
   type ViewPage,
@@ -120,6 +119,7 @@ export function ViewEditor({
       renderDialog={({ state, closeDialog }) => (
         <ViewPartEditorDialog
           initial={state}
+          onCancel={closeDialog}
           definition={draft}
           projectId={projectId}
           params={state.page.param ? { [state.page.param.name]: param } : {}}
@@ -136,8 +136,12 @@ export function ViewEditor({
       {({ openDialog }) => {
         const editPart = (selection: NonNullable<MapSelection>) =>
           openDialog({ page, selection, intent: "edit" });
-        const addBlock = (kind: BlockKind) => {
-          const block = newBlock(page, tab, kind);
+        const addBlock = (choice: BlockSelection) => {
+          const created = newBlock(page, tab, choice.kind);
+          const block =
+            created.kind === "chart" && choice.kind === "chart"
+              ? { ...created, chartType: choice.chartType }
+              : created;
           openDialog({
             page: updateTab(page, tab.id, (current) => ({
               ...current,
@@ -227,26 +231,16 @@ export function ViewEditor({
                     aria-pressed={pageSettingsOpen}
                     onClick={() => setPageSettingsOpen(!pageSettingsOpen)}
                   />
-                  <DropdownMenu
-                    items={(Object.keys(BLOCK_CATALOG) as BlockKind[]).map(
-                      (kind) => ({
-                        id: kind,
-                        type: "item" as const,
-                        title: BLOCK_CATALOG[kind].label,
-                        description: BLOCK_CATALOG[kind].description,
-                        onClick: () => addBlock(kind),
-                      }),
-                    )}
-                  >
-                    {({ getTriggerProps }) => (
+                  <ViewPartPicker kind="block" onSelect={addBlock}>
+                    {({ openDialog }) => (
                       <Button
                         text="Add widget"
                         icon={PlusIcon}
                         variant="outline"
-                        {...getTriggerProps()}
+                        onClick={() => openDialog()}
                       />
                     )}
-                  </DropdownMenu>
+                  </ViewPartPicker>
                 </div>
               </div>
             </div>
@@ -342,8 +336,8 @@ export function ViewEditor({
                         onSelect={(next) => {
                           if (next) editPart(next);
                         }}
-                        onAddRequest={(kind) => {
-                          const request = newRequest(page, kind);
+                        onAddRequest={(selection) => {
+                          const request = newRequest(page, selection);
                           openDialog({
                             page: {
                               ...page,

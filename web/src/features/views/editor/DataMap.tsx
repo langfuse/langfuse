@@ -1,18 +1,15 @@
 import { PlusIcon } from "@langfuse/icons";
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { ViewPartPicker, type RequestSelection } from "./ViewPartPicker";
 import { Button } from "@/src/components/design-system/Button/Button";
 import {
+  VIEW_LIMITS,
   acceptsDataInput,
   type ViewBlock,
   type ViewPage,
   type ViewRequest,
   type ViewTransform,
 } from "@/src/features/views/definition/schema";
-import {
-  BLOCK_CATALOG,
-  REQUEST_CATALOG,
-  TRANSFORM_CATALOG,
-} from "@/src/features/views/catalog";
+import { BLOCK_CATALOG, TRANSFORM_CATALOG } from "@/src/features/views/catalog";
 import { type DataNodeState } from "@/src/features/views/data/useViewData";
 import { RESOURCE_CATALOG } from "@/src/features/views/data/resources";
 import { useViewRuntime } from "@/src/features/views/runtime";
@@ -73,7 +70,7 @@ export function DataMap({
 }: {
   tabId: string;
   onSelect: (selection: MapSelection) => void;
-  onAddRequest: (kind: ViewRequest["kind"]) => void;
+  onAddRequest: (selection: RequestSelection) => void;
   onAddTransform: (kind: ViewTransform["kind"]) => void;
   onPageChange: (page: ViewPage) => void;
 }) {
@@ -212,44 +209,32 @@ export function DataMap({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <DropdownMenu
-          items={Object.entries(REQUEST_CATALOG).map(([kind, entry]) => ({
-            id: kind,
-            type: "item" as const,
-            title: entry.label,
-            description: entry.description,
-            onClick: () => onAddRequest(kind as ViewRequest["kind"]),
-          }))}
-        >
-          {({ getTriggerProps }) => (
+        <ViewPartPicker kind="request" onSelect={onAddRequest}>
+          {({ openDialog }) => (
             <Button
               text="Add request"
+              disabled={page.requests.length >= VIEW_LIMITS.maxRequestsPerPage}
               icon={PlusIcon}
               size="sm"
               variant="outline"
-              {...getTriggerProps()}
+              onClick={() => openDialog()}
             />
           )}
-        </DropdownMenu>
-        <DropdownMenu
-          items={Object.entries(TRANSFORM_CATALOG).map(([kind, entry]) => ({
-            id: kind,
-            type: "item" as const,
-            title: entry.label,
-            description: entry.description,
-            onClick: () => onAddTransform(kind as ViewTransform["kind"]),
-          }))}
-        >
-          {({ getTriggerProps }) => (
+        </ViewPartPicker>
+        <ViewPartPicker kind="transform" onSelect={onAddTransform}>
+          {({ openDialog }) => (
             <Button
               text="Add transform"
+              disabled={
+                page.transforms.length >= VIEW_LIMITS.maxTransformsPerPage
+              }
               icon={PlusIcon}
               size="sm"
               variant="outline"
-              {...getTriggerProps()}
+              onClick={() => openDialog()}
             />
           )}
-        </DropdownMenu>
+        </ViewPartPicker>
       </div>
       <PatcherCanvas
         key={`${page.id}:${tab.id}`}

@@ -86,24 +86,51 @@ const METRIC_FILTER_COLUMNS = new Set([
 
 export function resolveFilters(
   filters: FilterTemplate[],
-  params: PageParams,
+  params?: PageParams,
 ): FilterState {
-  return filters.map((filter) =>
-    filter.column === "metadata"
+  const resolveValue = (value: string) =>
+    params === undefined ? value : resolveTemplate(value, params);
+  return filters.map((filter) => {
+    if ("type" in filter) {
+      if (filter.type === "string" || filter.type === "stringObject")
+        return { ...filter, value: resolveValue(filter.value) };
+      if (
+        filter.type === "stringOptions" ||
+        filter.type === "arrayOptions" ||
+        filter.type === "categoryOptions"
+      )
+        return { ...filter, value: filter.value.map(resolveValue) };
+      return filter;
+    }
+    return filter.column === "metadata"
       ? {
-          type: "stringObject",
+          type: "stringObject" as const,
           column: "metadata",
           key: filter.key,
-          operator: "=",
-          value: resolveTemplate(filter.value, params),
+          operator: "=" as const,
+          value: resolveValue(filter.value),
         }
       : {
-          type: "stringOptions",
+          type: "stringOptions" as const,
           column: filter.column,
-          operator: "any of",
-          value: [resolveTemplate(filter.value, params)],
-        },
-  );
+          operator: "any of" as const,
+          value: [resolveValue(filter.value)],
+        };
+  });
+}
+
+/** Native numeric, boolean and date values never wait for page parameters. */
+export function filterTemplatesReady(
+  filters: FilterTemplate[],
+  params: PageParams,
+): boolean {
+  return filters.every((filter) => {
+    const value = filter.value;
+    if (typeof value === "string") return templateReady(value, params);
+    if (Array.isArray(value))
+      return value.every((item) => templateReady(item, params));
+    return true;
+  });
 }
 
 /** Null while a template still waits for its page parameter. */
@@ -112,6 +139,8 @@ export function buildRequestCall(
   context: RequestContext,
 ): RequestCall | null {
   if (request.kind === "resource") {
+    if (!filterTemplatesReady(request.filters ?? [], context.params))
+      return null;
     if (
       request.resourceId !== undefined &&
       !templateReady(request.resourceId, context.params)
@@ -131,9 +160,12 @@ export function buildRequestCall(
           limit: request.limit,
           from: context.from,
           to: context.to,
-          filters: request.filterSource
-            ? (context.filterValues[request.filterSource] ?? [])
-            : [],
+          filters: [
+            ...resolveFilters(request.filters ?? [], context.params),
+            ...(request.filterSource
+              ? (context.filterValues[request.filterSource] ?? [])
+              : []),
+          ],
         }),
       },
     };
@@ -172,8 +204,7 @@ export function buildRequestCall(
       },
     };
   }
-  if (!request.filters.every((f) => templateReady(f.value, context.params)))
-    return null;
+  if (!filterTemplatesReady(request.filters, context.params)) return null;
   const filters = resolveFilters(request.filters, context.params);
   const connectedFilters = request.filterSource
     ? (context.filterValues[request.filterSource] ?? [])

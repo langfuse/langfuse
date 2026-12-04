@@ -1,7 +1,7 @@
 import { RESOURCE_IDS, RESOURCE_CATALOG } from "../data/resources";
 import { z } from "zod";
 import { SAMPLE_DATASET_IDS } from "@/src/features/views/gallery/datasets";
-import { singleFilterList } from "@langfuse/shared";
+import { singleFilter, singleFilterList } from "@langfuse/shared";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 
 const dashboardWidgetChartTypeValues = [
@@ -37,10 +37,10 @@ const template = z.string().max(VIEW_LIMITS.maxTemplateLength);
 const columnName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
 
 /**
- * Curated filter columns. Values are templates, so `{{agent}}` resolves to the
- * page parameter. Nothing else in a filter is user-controlled.
+ * Equality shorthands remain valid alongside native filters. String values
+ * may reference a page parameter, for example `{{agent}}`.
  */
-export const FILTER_COLUMNS = [
+const FILTER_COLUMNS = [
   "type",
   "name",
   "level",
@@ -60,6 +60,7 @@ const filterTemplate = z.union([
       value: template,
     })
     .strict(),
+  singleFilter,
 ]);
 export type FilterTemplate = z.infer<typeof filterTemplate>;
 
@@ -140,6 +141,7 @@ const resourceRequest = z
     label,
     resource: z.enum(RESOURCE_IDS),
     resourceId: template.optional(),
+    filters: z.array(filterTemplate).max(VIEW_LIMITS.maxFilters).optional(),
     limit: z.number().int().min(1).max(VIEW_LIMITS.maxRows),
     filterSource: id.optional(),
   })
@@ -438,6 +440,8 @@ function referenceErrors(definition: ViewDefinition): string[] {
           );
         if (request.filterSource && !resource.supportsFilters)
           errors.push(`${request.label} does not accept connected filters`);
+        if ((request.filters?.length ?? 0) > 0 && !resource.supportsFilters)
+          errors.push(`${request.label} does not accept request filters`);
       }
       if (
         "filterSource" in request &&

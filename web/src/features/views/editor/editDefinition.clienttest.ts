@@ -65,7 +65,7 @@ describe("view editing", () => {
     );
   });
 
-  it("connects a new request to its widget without changing other connections", () => {
+  it("connects the selected project API without changing other widget connections", () => {
     const page = viewTemplate("agents").pages[0]!;
     const tab = page.tabs[0]!;
     const block = newBlock(page, tab, "chart");
@@ -74,9 +74,17 @@ describe("view editing", () => {
       tabs: [{ ...tab, blocks: [...tab.blocks, block] }],
     };
 
-    const created = addRequestForBlock(initial, block.id, "metrics");
+    const created = addRequestForBlock(initial, block.id, {
+      kind: "resource",
+      resource: "prompts",
+    });
 
     expect(created.page.requests.at(-1)).toEqual(created.request);
+    expect(created.request).toMatchObject({
+      kind: "resource",
+      resource: "prompts",
+      label: "Prompts",
+    });
     expect(created.page.tabs[0]!.blocks.at(-1)).toMatchObject({
       id: block.id,
       input: created.request.id,

@@ -1,6 +1,15 @@
+import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import {
+  getViewDeclaration,
+  getValidAggregationsForMeasureType,
+} from "@langfuse/shared/query";
+import { EditorFieldRow } from "@/src/features/dashboard-blocks/multi-query/EditorFieldRow";
+import { readableMultiQueryField } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
+import { ViewPartPicker, type RequestSelection } from "./ViewPartPicker";
+import { ViewRequestFilters } from "./ViewRequestFilters";
+import { resolveFilters } from "../data/requests";
 import { RESOURCE_CATALOG, RESOURCE_IDS } from "../data/resources";
-import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
-import { VIEW_FILTER_REGISTRY } from "../data/filterRegistry";
 import { SAMPLE_DATASET_IDS } from "@/src/features/views/gallery/datasets";
 import { useMemo, useRef, type ReactNode } from "react";
 import { PlusIcon, TrashIcon } from "@langfuse/icons";
@@ -12,7 +21,6 @@ import { Table } from "@/src/components/design-system/table/Table";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import {
   AGGREGATIONS,
-  FILTER_COLUMNS,
   METRIC_VIEWS,
   UNITS,
   VIEW_LIMITS,
@@ -24,25 +32,13 @@ import {
   type ViewRequest,
   type ViewTransform,
 } from "@/src/features/views/definition/schema";
-import { METRIC_FIELDS, REQUEST_CATALOG } from "@/src/features/views/catalog";
+import { METRIC_FIELDS } from "@/src/features/views/catalog";
 import { type Cell } from "@/src/features/views/data/table";
 import { type DataNodeState } from "@/src/features/views/data/useViewData";
 import { useViewRuntime } from "@/src/features/views/runtime";
 import { Field, columnOptions } from "@/src/features/views/editor/Field";
 
 const NONE = "__none";
-
-const CHART_TYPES = [
-  { value: "LINE_TIME_SERIES", label: "Line over time" },
-  { value: "AREA_TIME_SERIES", label: "Area over time" },
-  { value: "BAR_TIME_SERIES", label: "Bars over time" },
-  { value: "VERTICAL_BAR", label: "Vertical bars" },
-  { value: "HORIZONTAL_BAR", label: "Horizontal bars" },
-  { value: "PIE", label: "Pie" },
-  { value: "NUMBER", label: "Number" },
-  { value: "HISTOGRAM", label: "Histogram" },
-  { value: "PIVOT_TABLE", label: "Pivot table" },
-] as const;
 
 const UNIT_LABELS: Record<(typeof UNITS)[number], string> = {
   none: "Plain number",
@@ -57,6 +53,30 @@ const UNIT_OPTIONS = UNITS.map((unit) => ({
   label: UNIT_LABELS[unit],
 }));
 
+function FieldlessSelect<V extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: V;
+  options: { value: V; label: string }[];
+  onChange: (value: V) => void;
+}) {
+  return (
+    <SelectInput
+      noCapture
+      aria-label={label}
+      value={value}
+      placeholder="Select"
+      options={options}
+      search={{ placeholder: `Find ${label.toLowerCase()}` }}
+      onValueChange={onChange}
+    />
+  );
+}
+
 function Section({
   title,
   description,
@@ -69,10 +89,10 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="flex flex-col gap-3 border-t pt-4 first:border-t-0 first:pt-0">
+    <section className="flex min-w-0 flex-col gap-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-bold">{title}</h3>
+          <h3 className="text-muted-foreground text-xs font-normal">{title}</h3>
           {description ? (
             <p className="text-muted-foreground text-xs">{description}</p>
           ) : null}
@@ -127,7 +147,7 @@ function DataPreview({ node }: { node: DataNodeState | undefined }) {
         {node.table.rows.length} rows · columns{" "}
         {node.table.columns.map((column) => column.key).join(", ")}
       </p>
-      <div className="max-h-64 overflow-auto rounded-md border">
+      <div className="overflow-auto rounded-md border">
         <Table
           tableName={`view-preview-${node.id}`}
           columns={columns}
@@ -143,72 +163,26 @@ function DataPreview({ node }: { node: DataNodeState | undefined }) {
 function FiltersEditor({
   filters,
   onChange,
+  onInvalidChange,
+  view,
 }: {
   filters: FilterTemplate[];
   onChange: (filters: FilterTemplate[]) => void;
+  onInvalidChange: (invalid: boolean) => void;
+  view?: "observations" | "traces";
 }) {
-  const options = [...FILTER_COLUMNS, "metadata" as const].map((column) => ({
-    value: column,
-    label: column,
-  }));
-  const set = (index: number, filter: FilterTemplate) =>
-    onChange(filters.map((current, at) => (at === index ? filter : current)));
+  const { projectId } = useViewRuntime();
   return (
-    <Section
-      title="Filters"
-      description="Values may use the page parameter, for example {{agent}}."
-      action={
-        <IconButton
-          label="Add filter"
-          icon={PlusIcon}
-          size="md"
-          disabled={filters.length >= VIEW_LIMITS.maxFilters}
-          onClick={() => onChange([...filters, { column: "name", value: "" }])}
-        />
-      }
-    >
-      {filters.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No filters.</p>
-      ) : null}
-      {filters.map((filter, index) => (
-        <div key={index} className="flex items-end gap-2">
-          <div className="w-36 shrink-0">
-            <Field.Select
-              label="Column"
-              value={filter.column}
-              options={options}
-              onChange={(column) =>
-                set(
-                  index,
-                  column === "metadata"
-                    ? { column, key: "", value: filter.value }
-                    : { column, value: filter.value },
-                )
-              }
-            />
-          </div>
-          {filter.column === "metadata" ? (
-            <Field
-              label="Key"
-              value={filter.key}
-              onChange={(key) => set(index, { ...filter, key })}
-            />
-          ) : null}
-          <Field
-            label="Equals"
-            value={filter.value}
-            onChange={(value) => set(index, { ...filter, value })}
-          />
-          <IconButton
-            label="Remove filter"
-            icon={TrashIcon}
-            variant="ghost"
-            size="md"
-            onClick={() => onChange(filters.filter((_, at) => at !== index))}
-          />
-        </div>
-      ))}
-    </Section>
+    <EditorFieldRow label="Where">
+      <ViewRequestFilters
+        key={view ?? "events"}
+        projectId={projectId}
+        filters={filters}
+        onChange={onChange}
+        onInvalidChange={onInvalidChange}
+        view={view}
+      />
+    </EditorFieldRow>
   );
 }
 
@@ -309,37 +283,38 @@ function ColumnListEditor({
       }
     >
       {items.map((item, index) => (
-        <div
-          key={index}
-          className="grid grid-cols-[1fr_1fr_auto] items-end gap-2"
-        >
-          <Field.Select
-            label="Column"
-            value={item.column}
-            options={columnOptions(columns, item.column)}
-            onChange={(column) => set(index, { ...item, column })}
-          />
+        <div key={index} className="flex min-w-0 flex-col gap-2">
+          <EditorFieldRow
+            label={`${title === "Stats" ? "Stat" : "Column"} ${index + 1}`}
+          >
+            <div className="min-w-0 flex-1">
+              <FieldlessSelect
+                label="Column"
+                value={item.column}
+                options={columnOptions(columns, item.column)}
+                onChange={(column) => set(index, { ...item, column })}
+              />
+            </div>
+            <IconButton
+              label="Remove column"
+              icon={TrashIcon}
+              variant="ghost"
+              size="sm"
+              disabled={items.length <= min}
+              onClick={() => onChange(items.filter((_, at) => at !== index))}
+            />
+          </EditorFieldRow>
           <Field
             label="Label"
             value={item.label}
             onChange={(label) => set(index, { ...item, label })}
           />
-          <IconButton
-            label="Remove column"
-            icon={TrashIcon}
-            variant="ghost"
-            size="md"
-            disabled={items.length <= min}
-            onClick={() => onChange(items.filter((_, at) => at !== index))}
+          <Field.Select
+            label="Format"
+            value={item.unit}
+            options={UNIT_OPTIONS}
+            onChange={(unit) => set(index, { ...item, unit })}
           />
-          <div className="col-span-2">
-            <Field.Select
-              label="Format"
-              value={item.unit}
-              options={UNIT_OPTIONS}
-              onChange={(unit) => set(index, { ...item, unit })}
-            />
-          </div>
         </div>
       ))}
     </Section>
@@ -351,13 +326,15 @@ function BlockInspector({
   onChange,
   onCreateRequest,
   onEditSource,
+  onInvalidFiltersChange,
 }: {
   block: ViewBlock;
   onChange: (block: ViewBlock) => void;
-  onCreateRequest: (kind: ViewRequest["kind"]) => void;
+  onCreateRequest: (selection: RequestSelection) => void;
   onEditSource: (id: string) => void;
+  onInvalidFiltersChange: (invalid: boolean) => void;
 }) {
-  const { page, nodes } = useViewRuntime();
+  const { page, nodes, projectId } = useViewRuntime();
   const sourceId = "input" in block ? block.input : undefined;
   const input = sourceId ? nodes.get(sourceId) : undefined;
   const markdownInput = useRef<HTMLTextAreaElement>(null);
@@ -400,27 +377,20 @@ function BlockInspector({
               onChange({ ...block, input: "" });
             }}
           />
-          <DropdownMenu
-            items={Object.entries(REQUEST_CATALOG).map(([kind, request]) => ({
-              id: kind,
-              type: "item" as const,
-              title: request.label,
-              description: request.description,
-              onClick: () => onCreateRequest(kind as ViewRequest["kind"]),
-            }))}
-          >
-            {({ getTriggerProps }) => (
+          <ViewPartPicker kind="request" onSelect={onCreateRequest}>
+            {({ openDialog }) => (
               <Button
                 text="New API request"
                 icon={PlusIcon}
-                variant="outline"
+                variant="text"
+                size="sm"
                 disabled={
                   page.requests.length >= VIEW_LIMITS.maxRequestsPerPage
                 }
-                {...getTriggerProps()}
+                onClick={() => openDialog()}
               />
             )}
-          </DropdownMenu>
+          </ViewPartPicker>
           {sourceId ? (
             <Button
               text="Edit data source"
@@ -433,55 +403,25 @@ function BlockInspector({
           ) : null}
         </Section>
       ) : null}
-      <Section title="Content">
-        <Field
-          label="Title"
-          value={block.title}
-          onChange={(title) => onChange({ ...block, title })}
-        />
-      </Section>
-
       {block.kind === "chart" ? (
-        <Section
-          title="Chart"
-          description="The same renderer dashboard widgets use."
-        >
-          <Field.Select
-            label="Chart type"
-            value={block.chartType}
-            options={CHART_TYPES}
-            onChange={(chartType) => onChange({ ...block, chartType })}
-          />
+        <Section title="Chart data">
           <Field.Select
             label="Value column"
             value={block.y}
             options={columnOptions(columns, block.y)}
             onChange={(y) => onChange({ ...block, y })}
           />
-          <Field.Select
-            label="Time or category column"
-            value={block.x ?? NONE}
-            options={[
-              { value: NONE, label: "None" },
-              ...columnOptions(columns, block.x),
-            ]}
-            onChange={(x) =>
-              onChange({ ...block, x: x === NONE ? undefined : x })
-            }
+          <Field.Breakdown
+            label="Axis"
+            value={block.x}
+            columns={columns}
+            onChange={(x) => onChange({ ...block, x })}
           />
-          <Field.Select
-            label="Breakdown column"
-            value={block.series ?? NONE}
-            options={[
-              { value: NONE, label: "None" },
-              ...columnOptions(columns, block.series),
-            ]}
-            onChange={(series) =>
-              onChange({
-                ...block,
-                series: series === NONE ? undefined : series,
-              })
-            }
+          <Field.Breakdown
+            label="Group by"
+            value={block.series}
+            columns={columns}
+            onChange={(series) => onChange({ ...block, series })}
           />
           <Field.Select
             label="Format"
@@ -618,16 +558,13 @@ function BlockInspector({
           title="Filter output"
           description="Only connected requests consume these filters. Set defaults here; changes made while viewing the page are temporary."
         >
-          <TableSearchBar
-            tableName={`view-default-${block.id}`}
-            registry={VIEW_FILTER_REGISTRY}
-            filterState={block.defaultFilters ?? []}
-            setFilterState={(defaultFilters) =>
-              onChange({ ...block, defaultFilters })
+          <ViewRequestFilters
+            projectId={projectId}
+            filters={block.defaultFilters ?? []}
+            onChange={(filters) =>
+              onChange({ ...block, defaultFilters: resolveFilters(filters) })
             }
-            observed={undefined}
-            isV4
-            inset
+            onInvalidChange={onInvalidFiltersChange}
           />
         </Section>
       ) : null}
@@ -645,6 +582,7 @@ function BlockInspector({
           </Section>
           <FiltersEditor
             filters={block.filters}
+            onInvalidChange={onInvalidFiltersChange}
             onChange={(filters) => onChange({ ...block, filters })}
           />
         </>
@@ -661,12 +599,6 @@ function BlockInspector({
             value={block.traceId}
             onChange={(traceId) => onChange({ ...block, traceId })}
           />
-        </Section>
-      ) : null}
-
-      {sourceId ? (
-        <Section title="Source preview">
-          <DataPreview node={input} />
         </Section>
       ) : null}
     </div>
@@ -686,7 +618,7 @@ function FilterSourceField({
   );
   return (
     <Field.Select
-      label="Filter widget"
+      label="Control"
       value={value ?? NONE}
       options={[
         { value: NONE, label: "None" },
@@ -700,11 +632,22 @@ function FilterSourceField({
 function MetricsFields({
   request,
   onChange,
+  onInvalidFiltersChange,
 }: {
   request: Extract<ViewRequest, { kind: "metrics" }>;
   onChange: (request: ViewRequest) => void;
+  onInvalidFiltersChange: (invalid: boolean) => void;
 }) {
   const fields = METRIC_FIELDS[request.view];
+  const declaration = getViewDeclaration(request.view, "v2");
+  const aggregations = (measure: string) =>
+    measure === "count"
+      ? ["count" as const]
+      : AGGREGATIONS.filter((aggregation) =>
+          getValidAggregationsForMeasureType(
+            declaration.measures[measure]?.type,
+          ).includes(aggregation),
+        );
   const setMetric = (index: number, metric: (typeof request.metrics)[number]) =>
     onChange({
       ...request,
@@ -713,134 +656,197 @@ function MetricsFields({
       ),
     });
   return (
-    <>
-      <Section title="Query">
-        <Field.Select
-          label="Data"
-          value={request.view}
-          options={METRIC_VIEWS.map((view) => ({
-            value: view,
-            label: view === "observations" ? "Observations" : "Traces",
-          }))}
-          onChange={(view) => onChange({ ...request, view })}
-        />
-        <Field.Select
-          label="Group by"
-          value={request.dimensions[0] ?? NONE}
-          options={[
-            { value: NONE, label: "Nothing" },
-            ...columnOptions(fields.dimensions, request.dimensions[0]),
-          ]}
-          onChange={(dimension) =>
-            onChange({
-              ...request,
-              dimensions: dimension === NONE ? [] : [dimension],
-            })
-          }
-        />
-        <Field.Switch
-          label="Split into time buckets"
-          checked={request.timeSeries}
-          onChange={(timeSeries) => onChange({ ...request, timeSeries })}
-        />
-      </Section>
-      <Section
-        title="Metrics"
-        description="Each metric becomes a column named by its output name."
-        action={
-          <IconButton
-            label="Add metric"
-            icon={PlusIcon}
-            size="md"
-            disabled={request.metrics.length >= 4}
-            onClick={() =>
+    <Section title="Query">
+      <EditorFieldRow label="From">
+        <div className="w-50 min-w-0">
+          <FieldlessSelect
+            label="Data"
+            value={request.view}
+            options={METRIC_VIEWS.map((view) => ({
+              value: view,
+              label: readableMultiQueryField(view),
+            }))}
+            onChange={(view) =>
               onChange({
                 ...request,
-                metrics: [
-                  ...request.metrics,
-                  {
-                    measure: "count",
-                    aggregation: "count",
-                    as: `metric_${request.metrics.length + 1}`,
-                  },
-                ],
+                view,
+                dimensions: request.dimensions.filter((field) =>
+                  METRIC_FIELDS[view].dimensions.includes(field),
+                ),
+                metrics: request.metrics.map((metric) =>
+                  METRIC_FIELDS[view].measures.includes(metric.measure)
+                    ? metric
+                    : { measure: "count", aggregation: "count", as: metric.as },
+                ),
               })
             }
           />
-        }
-      >
-        {request.metrics.map((metric, index) => (
-          <div
-            key={index}
-            className="grid grid-cols-[1fr_1fr_auto] items-end gap-2"
-          >
-            <Field.Select
-              label="Measure"
-              value={metric.measure}
-              options={columnOptions(fields.measures, metric.measure)}
-              onChange={(measure) => setMetric(index, { ...metric, measure })}
-            />
-            <Field.Select
-              label="Aggregation"
-              value={metric.aggregation}
-              options={AGGREGATIONS.map((value) => ({ value, label: value }))}
-              onChange={(aggregation) =>
-                setMetric(index, { ...metric, aggregation })
-              }
-            />
-            <IconButton
-              label="Remove metric"
-              icon={TrashIcon}
-              variant="ghost"
-              size="md"
-              disabled={request.metrics.length <= 1}
-              onClick={() =>
-                onChange({
-                  ...request,
-                  metrics: request.metrics.filter((_, at) => at !== index),
-                })
-              }
-            />
-            <div className="col-span-2">
-              <Field
-                label="Output name"
-                value={metric.as}
-                onChange={(as) => setMetric(index, { ...metric, as })}
-              />
-            </div>
-          </div>
-        ))}
-      </Section>
+        </div>
+      </EditorFieldRow>
       <FiltersEditor
         filters={request.filters}
+        view={request.view}
         onChange={(filters) => onChange({ ...request, filters })}
+        onInvalidChange={onInvalidFiltersChange}
       />
-    </>
+      {request.metrics.map((metric, index) => (
+        <div key={index} className="flex min-w-0 flex-col gap-1.5">
+          <EditorFieldRow label={index === 0 ? "Aggregate" : ""}>
+            {metric.measure !== "count" || metric.aggregation !== "count" ? (
+              <div className="w-28 shrink-0">
+                <FieldlessSelect
+                  label="Aggregation"
+                  value={metric.aggregation}
+                  options={aggregations(metric.measure).map((value) => ({
+                    value,
+                    label: readableMultiQueryField(value),
+                  }))}
+                  onChange={(aggregation) =>
+                    setMetric(index, { ...metric, aggregation })
+                  }
+                />
+              </div>
+            ) : null}
+            <div className="min-w-0 flex-1">
+              <FieldlessSelect
+                label="Metric"
+                value={metric.measure}
+                options={columnOptions(fields.measures, metric.measure)}
+                onChange={(measure) => {
+                  const valid = aggregations(measure);
+                  setMetric(index, {
+                    ...metric,
+                    measure,
+                    aggregation: valid.includes(metric.aggregation)
+                      ? metric.aggregation
+                      : (valid[0] ?? "count"),
+                  });
+                }}
+              />
+            </div>
+            {request.metrics.length > 1 ? (
+              <IconButton
+                label="Remove metric"
+                icon={TrashIcon}
+                size="sm"
+                onClick={() =>
+                  onChange({
+                    ...request,
+                    metrics: request.metrics.filter((_, at) => at !== index),
+                  })
+                }
+              />
+            ) : null}
+          </EditorFieldRow>
+          <Field
+            label="Output"
+            value={metric.as}
+            onChange={(as) => setMetric(index, { ...metric, as })}
+          />
+        </div>
+      ))}
+      <div className="pl-20">
+        <Button
+          text="Add metric"
+          icon={PlusIcon}
+          variant="text"
+          size="sm"
+          disabled={request.metrics.length >= 4}
+          onClick={() =>
+            onChange({
+              ...request,
+              metrics: [
+                ...request.metrics,
+                {
+                  measure: "count",
+                  aggregation: "count",
+                  as: `metric_${request.metrics.length + 1}`,
+                },
+              ],
+            })
+          }
+        />
+      </div>
+      <Field.Breakdown
+        label="Group by"
+        value={request.dimensions[0]}
+        columns={fields.dimensions}
+        onChange={(field) =>
+          onChange({
+            ...request,
+            dimensions: field
+              ? [
+                  field,
+                  ...request.dimensions
+                    .slice(1)
+                    .filter((value) => value !== field),
+                ]
+              : request.dimensions.slice(1),
+          })
+        }
+      />
+      {request.dimensions[1] ? (
+        <Field.Breakdown
+          label="And"
+          value={request.dimensions[1]}
+          columns={fields.dimensions.filter(
+            (field) => field !== request.dimensions[0],
+          )}
+          onChange={(field) =>
+            onChange({
+              ...request,
+              dimensions: field
+                ? [request.dimensions[0]!, field]
+                : request.dimensions.slice(0, 1),
+            })
+          }
+        />
+      ) : null}
+      {request.dimensions.length === 1 ? (
+        <div className="pl-20">
+          <Button
+            text="Add breakdown"
+            icon={PlusIcon}
+            variant="text"
+            size="sm"
+            onClick={() => {
+              const next = fields.dimensions.find(
+                (field) => !request.dimensions.includes(field),
+              );
+              if (next)
+                onChange({
+                  ...request,
+                  dimensions: [...request.dimensions, next],
+                });
+            }}
+          />
+        </div>
+      ) : null}
+      <Field.Switch
+        label="Split into time buckets"
+        checked={request.timeSeries}
+        onChange={(timeSeries) => onChange({ ...request, timeSeries })}
+      />
+    </Section>
   );
 }
 
 function RequestInspector({
   request,
   onChange,
+  onInvalidFiltersChange,
 }: {
   request: ViewRequest;
   onChange: (request: ViewRequest) => void;
+  onInvalidFiltersChange: (invalid: boolean) => void;
 }) {
-  const { nodes } = useViewRuntime();
-  const node = nodes.get(request.id);
+  const { projectId } = useViewRuntime();
   return (
     <div className="flex flex-col gap-4">
-      <Section title="Request">
-        <Field
-          label="Label"
-          value={request.label}
-          onChange={(label) => onChange({ ...request, label })}
-        />
-      </Section>
       {request.kind !== "trace" &&
       (request.kind !== "resource" ||
         RESOURCE_CATALOG[request.resource].supportsFilters) ? (
-        <Section title="Filter input">
+        <Section title="Connected filters">
           <FilterSourceField
             value={request.filterSource}
             onChange={(filterSource) => onChange({ ...request, filterSource })}
@@ -859,18 +865,20 @@ function RequestInspector({
               value,
               label: RESOURCE_CATALOG[value].label,
             }))}
-            onChange={(resource) =>
+            onChange={(resource) => {
+              onInvalidFiltersChange(false);
               onChange({
                 ...request,
                 resource,
                 resourceId: undefined,
+                filters: undefined,
                 label: RESOURCE_CATALOG[resource].label,
                 limit: Math.min(
                   request.limit,
                   RESOURCE_CATALOG[resource].maxLimit,
                 ),
-              })
-            }
+              });
+            }}
           />
           {RESOURCE_CATALOG[request.resource].resourceIdLabel ? (
             <Field
@@ -882,8 +890,20 @@ function RequestInspector({
               }
             />
           ) : null}
+          {RESOURCE_CATALOG[request.resource].supportsFilters ? (
+            <EditorFieldRow label="Where">
+              <ViewRequestFilters
+                key={request.resource}
+                projectId={projectId}
+                resource={request.resource}
+                filters={request.filters ?? []}
+                onChange={(filters) => onChange({ ...request, filters })}
+                onInvalidChange={onInvalidFiltersChange}
+              />
+            </EditorFieldRow>
+          ) : null}
           <Field.Number
-            label="Maximum rows"
+            label="Rows"
             value={request.limit}
             min={1}
             max={RESOURCE_CATALOG[request.resource].maxLimit}
@@ -945,7 +965,11 @@ function RequestInspector({
         </Section>
       ) : null}
       {request.kind === "metrics" ? (
-        <MetricsFields request={request} onChange={onChange} />
+        <MetricsFields
+          request={request}
+          onChange={onChange}
+          onInvalidFiltersChange={onInvalidFiltersChange}
+        />
       ) : null}
       {request.kind === "observations" ? (
         <>
@@ -960,6 +984,7 @@ function RequestInspector({
           </Section>
           <FiltersEditor
             filters={request.filters}
+            onInvalidChange={onInvalidFiltersChange}
             onChange={(filters) => onChange({ ...request, filters })}
           />
         </>
@@ -974,32 +999,6 @@ function RequestInspector({
           />
         </Section>
       ) : null}
-      <Section
-        title="Exact call"
-        description="What this request sends after resolving templates and connected filters."
-      >
-        {node?.call ? (
-          <CodeSection
-            content={JSON.stringify(
-              node.call.procedure === "resource"
-                ? node.call.input.call
-                : node.call,
-              null,
-              2,
-            )}
-            language="json"
-            isCollapsible
-            defaultCollapsed
-          />
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            Not sent until the page parameter is set.
-          </p>
-        )}
-      </Section>
-      <Section title="Result">
-        <DataPreview node={node} />
-      </Section>
     </div>
   );
 }
@@ -1012,7 +1011,6 @@ function TransformInspector({
   onChange: (transform: ViewTransform) => void;
 }) {
   const { page, nodes } = useViewRuntime();
-  const node = nodes.get(transform.id);
   const position = page.transforms.findIndex(
     (item) => item.id === transform.id,
   );
@@ -1030,13 +1028,6 @@ function TransformInspector({
 
   return (
     <div className="flex flex-col gap-4">
-      <Section title="Transform">
-        <Field
-          label="Label"
-          value={transform.label}
-          onChange={(label) => onChange({ ...transform, label })}
-        />
-      </Section>
       {transform.kind === "join" ? (
         <Section title="Join" description="Keeps every row of the first table.">
           <Field.Select
@@ -1096,22 +1087,37 @@ function TransformInspector({
             }
           >
             {transform.columns.map((column, index) => (
-              <div
-                key={index}
-                className="grid grid-cols-[1fr_2fr_auto] items-end gap-2"
-              >
-                <Field
-                  label="Name"
-                  value={column.name}
-                  onChange={(name) =>
-                    onChange({
-                      ...transform,
-                      columns: transform.columns.map((current, at) =>
-                        at === index ? { ...current, name } : current,
-                      ),
-                    })
-                  }
-                />
+              <div key={index} className="flex min-w-0 flex-col gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Field
+                      label="Output"
+                      value={column.name}
+                      onChange={(name) =>
+                        onChange({
+                          ...transform,
+                          columns: transform.columns.map((current, at) =>
+                            at === index ? { ...current, name } : current,
+                          ),
+                        })
+                      }
+                    />
+                  </div>
+                  <IconButton
+                    label="Remove formula column"
+                    icon={TrashIcon}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      onChange({
+                        ...transform,
+                        columns: transform.columns.filter(
+                          (_, at) => at !== index,
+                        ),
+                      })
+                    }
+                  />
+                </div>
                 <Field
                   label="Formula"
                   value={column.formula}
@@ -1120,20 +1126,6 @@ function TransformInspector({
                       ...transform,
                       columns: transform.columns.map((current, at) =>
                         at === index ? { ...current, formula } : current,
-                      ),
-                    })
-                  }
-                />
-                <IconButton
-                  label="Remove formula column"
-                  icon={TrashIcon}
-                  variant="ghost"
-                  size="md"
-                  onClick={() =>
-                    onChange({
-                      ...transform,
-                      columns: transform.columns.filter(
-                        (_, at) => at !== index,
                       ),
                     })
                   }
@@ -1183,9 +1175,37 @@ function TransformInspector({
           </Section>
         </>
       )}
-      <Section title="Result">
-        <DataPreview node={node} />
-      </Section>
+    </div>
+  );
+}
+
+function ResultPreview({ nodeId }: { nodeId: string }) {
+  const { nodes } = useViewRuntime();
+  const node = nodes.get(nodeId);
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <DataPreview node={node} />
+      {node?.call ? (
+        <Accordion type="single" collapsible>
+          <Accordion.Item value="request">
+            <Accordion.Trigger size="sm">Request details</Accordion.Trigger>
+            <Accordion.Content>
+              <CodeSection
+                content={JSON.stringify(
+                  node.call.procedure === "resource"
+                    ? node.call.input.call
+                    : node.call,
+                  null,
+                  2,
+                )}
+                language="json"
+                isCollapsible
+                defaultCollapsed
+              />
+            </Accordion.Content>
+          </Accordion.Item>
+        </Accordion>
+      ) : null}
     </div>
   );
 }
@@ -1318,6 +1338,7 @@ function PageInspector({
 }
 
 export const Inspector = Object.assign(PageInspector, {
+  Result: ResultPreview,
   Block: BlockInspector,
   Request: RequestInspector,
   Transform: TransformInspector,
