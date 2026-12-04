@@ -57,13 +57,21 @@ const marketoCreditFormSrc =
   env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined
     ? "https://discover.clickhouse.com "
     : "";
+// The MCP App sandbox origin, where the in-app agent drawer frames app views
+// (src/features/in-app-agent/server/mcpAppSandbox.ts).
+const mcpAppsSandboxOrigin = env.LANGFUSE_IN_APP_AGENT_MCP_APPS_SANDBOX_ORIGIN
+  ? new URL(env.LANGFUSE_IN_APP_AGENT_MCP_APPS_SANDBOX_ORIGIN)
+  : undefined;
+const mcpAppsSandboxFrameSrc = mcpAppsSandboxOrigin
+  ? `${mcpAppsSandboxOrigin.origin} `
+  : "";
 const cspHeader = `
   default-src 'self' ${assetPrefixSrc}https://*.langfuse.com https://*.langfuse.dev https://*.posthog.com https://*.sentry.io;
   script-src 'self' 'unsafe-eval' 'unsafe-inline' ${assetPrefixSrc}${marketoCreditFormSrc}https://*.langfuse.com https://*.langfuse.dev https://challenges.cloudflare.com https://*.sentry.io  https://static.cloudflareinsights.com https://*.stripe.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
   style-src 'self' 'unsafe-inline' ${assetPrefixSrc}${marketoCreditFormSrc}https://fonts.googleapis.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
   img-src 'self' https: blob: data: http://localhost:* https://prod-uk-services-workspac-workspacefilespublicbuck-vs4gjqpqjkh6.s3.amazonaws.com https://prod-uk-services-attachm-attachmentsbucket28b3ccf-uwfssb4vt2us.s3.eu-west-2.amazonaws.com https://i0.wp.com;
   font-src ${assetPrefixSrc}'self';
-  frame-src 'self' ${marketoCreditFormSrc}https://challenges.cloudflare.com https://*.stripe.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
+  frame-src 'self' ${mcpAppsSandboxFrameSrc}${marketoCreditFormSrc}https://challenges.cloudflare.com https://*.stripe.com https://login.microsoftonline.com https://login.microsoft.com https://*.microsoftonline.com;
   worker-src 'self' blob:;
   object-src 'none';
   base-uri 'self';
@@ -119,6 +127,7 @@ const nextConfig = {
     "127.0.0.1",
     "*.claudemcpcontent.com",
     "**.oaiusercontent.com",
+    ...(mcpAppsSandboxOrigin ? [mcpAppsSandboxOrigin.hostname] : []),
   ],
   staticPageGenerationTimeout: 500, // default is 60. Required for build process for amd
   transpilePackages: ["@langfuse/shared"],

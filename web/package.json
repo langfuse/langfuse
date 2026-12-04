@@ -63,6 +63,7 @@
     "@langfuse/icons": "workspace:*",
     "@langfuse/shared": "workspace:*",
     "@lezer/highlight": "^1.2.3",
+    "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",
@@ -187,7 +188,6 @@
   "devDependencies": {
     "@jedmao/location": "^3.0.0",
     "@langfuse/core": "6.1.0",
-    "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",
     "@playwright/test": "^1.57.0",
     "@repo/oxlint-config": "workspace:*",

@@ -50,6 +50,13 @@ import {
   serializeConversationLatestRun,
   startBackgroundRun,
 } from "@/src/features/in-app-agent/server/backgroundRunService";
+import {
+  callMcpAppTool,
+  isInAppAgentMcpAppsEnabled,
+  listConversationMcpApps,
+  readMcpAppResource,
+} from "@/src/features/in-app-agent/server/mcpApps";
+import { getMcpAppSandbox } from "@/src/features/in-app-agent/server/mcpAppSandbox";
 
 const CONVERSATION_LIST_LIMIT = 50;
 const MAX_IN_APP_AGENT_MESSAGE_LENGTH = 32_000;
@@ -62,6 +69,10 @@ const ConversationListCursorSchema = z.object({
 const ConversationIdInput = z.object({
   projectId: z.string(),
   conversationId: z.string(),
+});
+
+const McpAppCallInput = ConversationIdInput.extend({
+  toolCallId: z.string().min(1),
 });
 
 const RenameConversationInput = ConversationIdInput.extend({
@@ -203,6 +214,98 @@ export const inAppAgentRouter = createTRPCRouter({
         projectId: input.projectId,
         conversationId: input.conversationId,
         userId: ctx.session.user.id,
+      });
+    }),
+
+  /** MCP App calls of a conversation, for the drawer to host their views. */
+  listMcpApps: protectedProjectProcedureWithoutTracing
+    .input(
+      ConversationIdInput.extend({
+        // Cache key only: the drawer's tool result count, so a new result
+        // refetches the list.
+        toolResultCount: z.number().int().min(0).optional(),
+      }),
+    )
+    .query(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+      await getOwnedConversationOrThrow({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+      });
+
+      return {
+        enabled: isInAppAgentMcpAppsEnabled(),
+        apps: await listConversationMcpApps({
+          prisma: ctx.prisma,
+          projectId: input.projectId,
+          conversationId: input.conversationId,
+        }),
+      };
+    }),
+
+  /** The `ui://` resource (HTML and `_meta`) of one MCP App call. */
+  readMcpAppResource: protectedProjectProcedureWithoutTracing
+    .input(McpAppCallInput)
+    .query(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+      await getOwnedConversationOrThrow({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+      });
+
+      const resource = await readMcpAppResource({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        toolCallId: input.toolCallId,
+        userId: ctx.session.user.id,
+        // `next dev` renders the widget page per load (see `readMcpAppResource`).
+        fresh: env.NODE_ENV === "development",
+      });
+      return { ...resource, sandbox: getMcpAppSandbox() };
+    }),
+
+  /** A tool call an MCP App view made, proxied to the app's server. */
+  callMcpAppTool: protectedProjectProcedureWithoutTracing
+    .input(
+      McpAppCallInput.extend({
+        name: z.string().min(1).max(200),
+        arguments: z.record(z.string(), z.unknown()).optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertInAppAgentAvailable({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        user: ctx.session.user,
+      });
+      await getOwnedConversationOrThrow({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        userId: ctx.session.user.id,
+      });
+
+      return callMcpAppTool({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationId: input.conversationId,
+        toolCallId: input.toolCallId,
+        userId: ctx.session.user.id,
+        name: input.name,
+        arguments: input.arguments,
       });
     }),
 

@@ -36,6 +36,8 @@ export type InAppAiAgentMessage = z.infer<typeof InAppAiAgentMessageSchema>;
 
 export type InAppAgentToolCallContent = {
   type: "tool";
+  /** AG-UI tool call id; keys render-only sidecars such as MCP Apps. */
+  toolCallId?: string;
   name: string;
   args: string;
   status: "running" | "succeeded" | "failed" | "denied";
@@ -615,6 +617,7 @@ export function getDrawerMessages({
               return [
                 {
                   type: "tool",
+                  toolCallId: toolCall.id,
                   name: toolCall.function.name,
                   args: toolCall.function.arguments,
                   status,

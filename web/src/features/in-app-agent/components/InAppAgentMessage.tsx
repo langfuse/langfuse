@@ -22,12 +22,15 @@ import { stripBasePath } from "@/src/utils/redirect";
 import { cn } from "@/src/utils/tailwind";
 import {
   forwardRef,
+  Fragment,
   useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
 } from "react";
+import { InAppAgentMcpAppFrame } from "./mcp-apps/InAppAgentMcpAppFrame";
+import { useInAppAgentMcpApps } from "./mcp-apps/InAppAgentMcpAppsProvider";
 import type {
   InAppAgentMessageFeedback,
   InAppAgentMessageFeedbackValue,
@@ -774,6 +777,8 @@ function ToolCallGroup({
   tools: InAppAgentToolCallContent[];
   isCompact?: boolean;
 }) {
+  const mcpApps = useInAppAgentMcpApps();
+
   return (
     <div
       className={cn(
@@ -781,13 +786,28 @@ function ToolCallGroup({
         isCompact ? "text-[0.775rem]" : "text-sm",
       )}
     >
-      {tools.map((tool, index) => (
-        <ToolCallDisclosure
-          key={`${tool.name}-${index}`}
-          tool={tool}
-          isCompact={isCompact}
-        />
-      ))}
+      {tools.map((tool, index) => {
+        const app =
+          tool.toolCallId && tool.status !== "running"
+            ? mcpApps?.appsByToolCallId.get(tool.toolCallId)
+            : undefined;
+
+        return (
+          <Fragment key={tool.toolCallId ?? `${tool.name}-${index}`}>
+            <ToolCallDisclosure tool={tool} isCompact={isCompact} />
+            {mcpApps && app ? (
+              <InAppAgentMcpAppFrame
+                key={`${mcpApps.conversationId}:${app.toolCallId}`}
+                app={app}
+                projectId={mcpApps.projectId}
+                conversationId={mcpApps.conversationId}
+                sendMessage={mcpApps.sendMessage}
+                isCompact={isCompact}
+              />
+            ) : null}
+          </Fragment>
+        );
+      })}
     </div>
   );
 }

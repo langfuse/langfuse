@@ -23,7 +23,10 @@ import {
   InAppAgentRunRequestSchema,
   InAppAgentRunStatus,
   getInAppAgentInstrumentationTraceId,
+  buildInAppAgentMcpAppResultEvent,
   parseInAppAgentInterruptEvent,
+  toModelVisibleMcpToolResultContent,
+  type InAppAgentMcpAppResult,
   type AgUiEvent,
   type InAppAgentRunRequest,
   type InAppAgentToolApprovalRequest,
@@ -460,6 +463,8 @@ export async function executeInAppAgentRun(params: {
       });
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
+    // MCP App results by tool call, waiting for their TOOL_CALL_RESULT event.
+    const mcpAppResults = new Map<string, InAppAgentMcpAppResult>();
 
     const stream = await createAgUiStream({
       input: agentInput,
@@ -496,7 +501,34 @@ export async function executeInAppAgentRun(params: {
             approvedToolResultPersisted = true;
           }
 
+          if (
+            persistedEvent.type === "TOOL_CALL_RESULT" &&
+            typeof persistedEvent.content === "string"
+          ) {
+            // The transcript is what the model replays: it never carries an
+            // MCP result's `_meta`, which is meant for apps only.
+            persistedEvent.content = toModelVisibleMcpToolResultContent(
+              persistedEvent.content,
+            );
+          }
+
           pendingPersistedEvents.push(persistedEvent);
+
+          if (persistedEvent.type === "TOOL_CALL_RESULT") {
+            const toolCallId =
+              typeof persistedEvent.toolCallId === "string"
+                ? persistedEvent.toolCallId
+                : undefined;
+            const app = toolCallId ? mcpAppResults.get(toolCallId) : undefined;
+            if (toolCallId && app) {
+              mcpAppResults.delete(toolCallId);
+              // Render-only, like the approval sidecar: the accumulators skip
+              // CUSTOM rows, so replay and the canonical transcript are unchanged.
+              pendingPersistedEvents.push(
+                buildInAppAgentMcpAppResultEvent(app),
+              );
+            }
+          }
 
           if (persistedEvent.type === "TOOL_CALL_START") {
             const toolCallId =
@@ -537,6 +569,9 @@ export async function executeInAppAgentRun(params: {
           return flushPersistedRunEvents();
         },
         onMcpToolCallCompleted: sandboxToolCallFiles.processToolCall,
+        onMcpAppToolResult: (app) => {
+          mcpAppResults.set(app.toolCallId, app);
+        },
         onComplete: async (outcome) => {
           // Truncation lands on run.completed via the error code below, but that
           // only counts turns wrap-up failed to rescue. Counting every turn that
