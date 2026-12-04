@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
-import { cn } from "@/src/utils/tailwind";
+import { clsx } from "clsx";
 import { FloatingController } from "../FloatingController/FloatingController";
 
 const tooltipVariants = cva(
@@ -71,7 +71,7 @@ function ControlledCustomTooltip({
       renderContent={(floatingProps) => (
         <div
           {...floatingProps}
-          className={cn(
+          className={clsx(
             tooltipVariants({ padding, overflow, width }),
             !hoverableContent && "pointer-events-none",
           )}
