@@ -220,6 +220,8 @@ pub(crate) struct ExecutionCapture {
     rejection: Option<GatewayRejection>,
     suppress_input: bool,
     suppress_output: bool,
+    /// The caller left before the response; the execution still ran to its end.
+    client_disconnected: bool,
 }
 
 impl ExecutionCapture {
@@ -248,6 +250,7 @@ impl ExecutionCapture {
             rejection: None,
             suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
         }
     }
 
@@ -319,6 +322,7 @@ impl ExecutionCapture {
             rejection: None,
             suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
         }
     }
 
@@ -411,6 +415,12 @@ impl ExecutionCapture {
         self.suppress_output = true;
     }
 
+    /// The caller hung up before the response arrived, so an execution that still
+    /// reads the response to its end is recorded as cancelled.
+    pub(crate) fn record_client_disconnect(&mut self) {
+        self.client_disconnected = true;
+    }
+
     pub(crate) fn record_response(&mut self, status: u16, headers: &HeaderMap) {
         if let Some(protocol) = &mut self.protocol {
             self.http_status = Some(status);
@@ -451,6 +461,11 @@ impl ExecutionCapture {
     }
 
     pub(crate) fn finish(&mut self, outcome: RelayOutcome) {
+        let outcome = if self.client_disconnected && outcome == RelayOutcome::Eof {
+            RelayOutcome::Cancelled
+        } else {
+            outcome
+        };
         let span = self.span.clone();
         let _entered = span.enter();
         crate::observability::execution_failed(outcome);
@@ -511,6 +526,7 @@ impl ExecutionCapture {
             response_body_bytes: self.response_body_bytes,
             metadata: std::mem::take(&mut self.metadata),
             outcome,
+            client_disconnected: self.client_disconnected,
             charged_cost_details: None,
             rejection: self.rejection.take(),
             inference,

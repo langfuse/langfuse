@@ -14,6 +14,7 @@ use reqwest::Client;
 use reqwest_middleware::ClientWithMiddleware;
 use reqwest_tracing::DisableOtelPropagation;
 use tokio::time::Instant;
+use tracing::Instrument;
 
 pub use crate::transport::ProviderError;
 use crate::{
@@ -403,32 +404,30 @@ impl ProviderTransport {
         } else {
             permit.deadline
         };
-        let response = send_upstream(
-            upstream,
-            headers_deadline,
-            observation,
-            started,
-            &mut capture,
-        )
-        .await?;
-        if let Some(request_id) = transport::provider_request_id(response.headers(), api_format) {
-            tracing::Span::current().record("provider_request_id", request_id);
-        }
-        let status = response.status();
-        capture.record_response(status.as_u16(), response.headers());
-        record_provider_status(observation, status);
-        let run = ResponseGuardrailRun {
-            status,
-            headers: transport::response_headers(response.headers(), api_format),
-            api_format,
+        let execution = InFlight {
             permit,
             context,
             reservation,
             capture,
+            api_format,
             stall_timeout: self.limits.execution.stall_timeout,
         };
+        let (response, execution) = if streaming || !route.captures_generation() {
+            execution
+                .send(upstream, headers_deadline, observation, started)
+                .await?
+        } else {
+            execution
+                .send_detached(upstream, headers_deadline, observation.clone(), started)
+                .await?
+        };
+        if let Some(request_id) = transport::provider_request_id(response.headers(), api_format) {
+            tracing::Span::current().record("provider_request_id", request_id);
+        }
+        record_provider_status(observation, response.status());
+        let run = execution.into_run(&response);
         if let Some(guardrails) =
-            guardrails.filter(|_| has_active_response_guardrails(status, route, &run.context))
+            guardrails.filter(|_| has_active_response_guardrails(run.status, route, &run.context))
         {
             observation.record_guardrails_evaluated();
             return Box::pin(run.execute(response, guardrails)).await;
@@ -581,6 +580,82 @@ fn reject_busy_response(mut capture: ExecutionCapture, chunks: &[Bytes]) -> Forw
     ));
     capture.finish(RelayOutcome::Eof);
     ForwardError::Busy
+}
+
+/// An execution forwarded to the provider and waiting for its response headers.
+struct InFlight {
+    permit: RequestPermit,
+    context: ResolvedRequestContext,
+    reservation: Option<BodyReservation>,
+    capture: ExecutionCapture,
+    api_format: ApiFormat,
+    stall_timeout: Duration,
+}
+
+impl InFlight {
+    async fn send(
+        mut self,
+        upstream: reqwest_middleware::RequestBuilder,
+        headers_deadline: Instant,
+        observation: &RequestObservation,
+        started: Instant,
+    ) -> Result<(reqwest::Response, Self), ProviderError> {
+        let response = send_upstream(
+            upstream,
+            headers_deadline,
+            observation,
+            started,
+            &mut self.capture,
+        )
+        .await?;
+        Ok((response, self))
+    }
+
+    /// The provider generates and bills a non-streamed response even when the
+    /// caller hangs up before it arrives, so the call runs in its own task. Without
+    /// a caller, that task reads the response to its end, still holding the
+    /// admission, memory and deadline, to record its usage and spend.
+    async fn send_detached(
+        self,
+        upstream: reqwest_middleware::RequestBuilder,
+        headers_deadline: Instant,
+        observation: RequestObservation,
+        started: Instant,
+    ) -> Result<(reqwest::Response, Self), ProviderError> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        tokio::spawn(
+            async move {
+                let sent = self
+                    .send(upstream, headers_deadline, &observation, started)
+                    .await;
+                if let Err(Ok((response, mut execution))) = sender.send(sent) {
+                    execution.capture.record_client_disconnect();
+                    let body = execution.into_run(&response).relay_passthrough(response);
+                    let mut body = body.into_body().into_data_stream();
+                    while futures_util::StreamExt::next(&mut body).await.is_some() {}
+                }
+            }
+            .instrument(tracing::Span::current()),
+        );
+        // The task only ends without answering if it panicked.
+        receiver.await.map_err(|_| ProviderError::Transport)?
+    }
+
+    fn into_run(mut self, response: &reqwest::Response) -> ResponseGuardrailRun {
+        let status = response.status();
+        self.capture
+            .record_response(status.as_u16(), response.headers());
+        ResponseGuardrailRun {
+            status,
+            headers: transport::response_headers(response.headers(), self.api_format),
+            api_format: self.api_format,
+            permit: self.permit,
+            context: self.context,
+            reservation: self.reservation,
+            capture: self.capture,
+            stall_timeout: self.stall_timeout,
+        }
+    }
 }
 
 struct ResponseGuardrailRun {
