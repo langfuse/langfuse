@@ -1,38 +1,50 @@
 # Views
 
-A view is a saved patch. Query nodes call the existing dashboard and events APIs. Transform nodes reshape those signals. Visual nodes are the page. A router node picks the page from the URL.
+A view is a saved, routed set of pages built from a curated list of parts. Users combine the parts and route between pages freely. They cannot add new queries, code, or endpoints. Every row in the `views` table holds one JSON definition, validated by `definition/schema.ts` on read and on write.
 
-The patch contract is in [PATCH_FORMAT.md](./PATCH_FORMAT.md).
+## Definition
+
+- **Pages** have a `slug` (the URL path), an optional `param` (for example `agent` or `traceId`), an optional filter bar, and one or more **tabs**.
+- **Requests** are the only way a page reads data. Each one maps to an existing tRPC procedure:
+  - `metrics` → `dashboard.executeQuery` (the dashboard query engine; curated measures and dimensions in `catalog.ts`)
+  - `observations` → `events.all`
+  - `trace` → `events.byTraceId`
+- **Transforms** reshape request results in the browser: `join`, `compute` (a small formula grammar in `data/formula.ts`), and `top`. A transform reads only earlier nodes, so the data graph has no cycles.
+- **Blocks** sit on a dashboard grid in a tab: chart (the dashboard widget chart), cards, table, markdown, events table (the product observations table), and trace (the product trace view).
+- **Links** on cards and table rows open another page, either in place or as a pop-up, and pass one cell as that page's parameter.
+
+Templates (`{{agent}}`) only fill string values from the page parameter.
+
+## Security
+
+- The project always comes from the route. The schema is strict, so a definition that names a `projectId` (or any unknown key) is rejected; `data/requests.clienttest.ts` covers this.
+- Requests run through the existing procedures, with their existing RBAC and project scoping.
+- `server/viewsRouter.ts` is project-scoped CRUD plus `setHome`/`home`. Reads use `dashboards:read`; writes use `dashboards:CUD`. Definitions are size-limited (`VIEW_LIMITS`).
+
+## Editing
+
+`?mode=edit` opens the editor. **Layout** edits the grid. **Data map** shows three lanes, API requests, transforms, and widgets, with the edges between them. The inspector shows the exact procedure call a request sends and a preview of its rows.
+
+A view can be set as the project home; `/project/<id>` then renders it.
 
 ## Local setup
 
-1. Start the stack (`bash scripts/agents/start-cursor-cloud.sh` in Cursor Cloud, or `pnpm run dev` locally). Apply migrations with `pnpm --filter @langfuse/shared run db:deploy` if the `views` table is missing.
+1. Start the stack (`bash scripts/agents/start-cursor-cloud.sh` in Cursor Cloud, or `pnpm run dev` locally).
 2. Seed the demo project:
 
 ```bash
 pnpm run seed -- views-agents-demo
 ```
 
-This writes 14 days of v4 events for six agents and seven user ids (`tenant-a17` through `tenant-g55`). Planner, Researcher, Coder, and Reviewer set `gen_ai.agent.name`. Support and Triage set only `langfuse.agent.name`. The agent template unions both keys. Sign in as `demo@langfuse.com` / `password` on the default project `7a88fb47-b4e2-43b8-a06c-a5ce950dc53a`.
+This writes 14 days of v4 events for six agents. Sign in as `demo@langfuse.com` / `password` and open `http://localhost:3000/project/7a88fb47-b4e2-43b8-a06c-a5ce950dc53a/views`.
 
-3. Open Views:
-
-```text
-http://localhost:3000/project/7a88fb47-b4e2-43b8-a06c-a5ce950dc53a/views
-```
-
-4. Choose **New agent view**. The list page shows one card per agent. Open a card for that agent's runs chart, error count, and latency. **All agents** returns to the list. Append `?mode=edit` to place nodes and wire outlets to inlets. Saving writes the patch; the page path still selects the router page.
-
-## What the agent template measures
-
-Runs are distinct trace ids on the agent span. Latency is that average in seconds, summed across the two metadata keys because each agent sets only one of them. An average over no rows is zero, so the empty key does not wipe the sum. Errors are `ERROR` observations that carry the agent name. Tool rows are `TOOL` observations with that name.
-
-Generations and tools in this seed do not carry either agent key, so the tool table on a detail page is empty and model errors on generations are not counted. Cost is not in this template: a metadata filter matches only the span that stores the name.
+3. Choose **New agent view**. The first page lists agents; an agent page has an overview tab and a runs tab; a run opens as a pop-up with the trace view.
 
 ## Layout
 
-- `patch/` — schema, node registry, formula and filter grammars, topological evaluator, agent template.
-- `components/` — node canvas and the view-mode page.
-- `server/viewsRouter.ts` — project-scoped list, get, create, update, delete. Reads use `dashboards:read`. Writes use `dashboards:CUD`.
-- `useViewEvaluation.ts` — evaluates the patch and fetches pending query nodes through `dashboard.executeQuery` and `events.metadataValues`.
-- Pages live at `web/src/pages/project/[projectId]/views`.
+- `definition/` — schema, reference checks, templates.
+- `data/` — request building, transforms, formulas, page data hook.
+- `blocks/` — the block library.
+- `page/` — renderer, grid, tabs, routing, pop-ups.
+- `editor/` — editor, data map, inspector.
+- `components/` — list, view screen, project home.

@@ -1,4 +1,4 @@
-import { PATCH_LIMITS } from "./limits";
+import { VIEW_LIMITS } from "@/src/features/views/definition/schema";
 
 type Scope = Readonly<Record<string, number | null>>;
 type Expr = (scope: Scope) => number | null;
@@ -19,7 +19,7 @@ export function compileFormula(expression: string): {
   evaluate: Expr;
   names: string[];
 } {
-  if (expression.length > PATCH_LIMITS.maxFormulaLength) {
+  if (expression.length > VIEW_LIMITS.maxFormulaLength) {
     throw new Error("Formula is too long");
   }
   const tokens: string[] = [];
@@ -108,11 +108,4 @@ export function compileFormula(expression: string): {
   const evaluate = parse(0, 0);
   if (position !== tokens.length) throw new Error("Unexpected formula token");
   return { evaluate, names: [...names] };
-}
-
-export function evaluateFormula(
-  expression: string,
-  scope: Scope,
-): number | null {
-  return compileFormula(expression).evaluate(scope);
 }

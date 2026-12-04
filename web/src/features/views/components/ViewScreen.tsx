@@ -1,25 +1,24 @@
-import { useState } from "react";
 import { useRouter } from "next/router";
+import { Edit, HomeIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import Page from "@/src/components/layouts/Page";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { NodeCanvas } from "@/src/features/views/components/NodeCanvas";
-import { ViewStage } from "@/src/features/views/components/ViewStage";
-import { parsePatch, type Patch } from "@/src/features/views/patch/schema";
-import { useViewEvaluation } from "@/src/features/views/useViewEvaluation";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import {
+  parseViewDefinition,
+  type ViewDefinition,
+} from "@/src/features/views/definition/schema";
+import { ViewRenderer } from "@/src/features/views/page/ViewRenderer";
+import { usePathViewNavigation } from "@/src/features/views/page/useViewNavigation";
+import {
+  useViewTimeRange,
+  ViewTimeRangePicker,
+} from "@/src/features/views/page/ViewTimeRangePicker";
+import { ViewEditor } from "@/src/features/views/editor/ViewEditor";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { api } from "@/src/utils/api";
-
-function readPath(value: string | string[] | undefined) {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string") return [value];
-  return [];
-}
-
-function snapshot(name: string, patch: Patch) {
-  return JSON.stringify({ name, patch });
-}
 
 export default function ViewScreen() {
   const route = useReadyRouteParams(["projectId", "viewId"]);
@@ -32,6 +31,14 @@ export default function ViewScreen() {
   );
 }
 
+function ViewMessage({ title, message }: { title: string; message: string }) {
+  return (
+    <Page withPadding headerProps={{ title }}>
+      <p className="text-muted-foreground text-sm">{message}</p>
+    </Page>
+  );
+}
+
 function ViewLoader({
   projectId,
   viewId,
@@ -40,145 +47,117 @@ function ViewLoader({
   viewId: string;
 }) {
   const view = api.views.byId.useQuery({ projectId, viewId });
-  if (view.isLoading) {
-    return (
-      <Page headerProps={{ title: "Views" }}>
-        <p className="text-muted-foreground p-6 text-sm">Loading</p>
-      </Page>
-    );
-  }
-  if (!view.data) {
-    return (
-      <Page headerProps={{ title: "Views" }}>
-        <p className="text-muted-foreground p-6 text-sm">View not found.</p>
-      </Page>
-    );
-  }
-  const parsed = parsePatch(view.data.patch);
-  if (!parsed.ok) {
-    return (
-      <Page headerProps={{ title: view.data.name }}>
-        <p className="text-destructive p-6 text-sm">{parsed.error}</p>
-      </Page>
-    );
-  }
+  if (view.isLoading) return <ViewMessage title="Views" message="Loading" />;
+  if (!view.data)
+    return <ViewMessage title="Views" message="View not found." />;
+  const parsed = parseViewDefinition(view.data.definition);
+  if (!parsed.ok)
+    return <ViewMessage title={view.data.name} message={parsed.error} />;
   return (
-    <ViewEditor
-      key={view.data.id}
+    <ViewDetail
+      key={`${view.data.id}:${String(view.data.updatedAt)}`}
       projectId={projectId}
-      viewId={viewId}
-      savedName={view.data.name}
-      savedPatch={parsed.patch}
+      view={view.data}
+      definition={parsed.definition}
     />
   );
 }
 
-function ViewEditor({
+function ViewDetail({
   projectId,
-  viewId,
-  savedName,
-  savedPatch,
+  view,
+  definition,
 }: {
   projectId: string;
-  viewId: string;
-  savedName: string;
-  savedPatch: Patch;
+  view: {
+    id: string;
+    name: string;
+    description: string | null;
+    isHome: boolean;
+  };
+  definition: ViewDefinition;
 }) {
   const router = useRouter();
-  const utils = api.useUtils();
-  const [name, setName] = useState(savedName);
-  const [patch, setPatch] = useState(savedPatch);
-  const [savedKey, setSavedKey] = useState(() =>
-    snapshot(savedName, savedPatch),
-  );
-  const editing = router.query.mode === "edit";
-  const path = readPath(router.query.path);
-  const evaluation = useViewEvaluation({ projectId, patch, path });
   const canWrite = useHasProjectAccess({ projectId, scope: "dashboards:CUD" });
-  const update = api.views.update.useMutation();
-  const trimmed = name.trim();
-  const nameOk =
-    trimmed.length > 0 && trimmed.length <= 120 && !trimmed.includes("<");
-  const dirty = snapshot(name, patch) !== savedKey;
-
-  function toggle() {
-    const query = { ...router.query };
-    if (editing) delete query.mode;
-    else query.mode = "edit";
-    router.push({ pathname: router.pathname, query }, undefined, {
-      shallow: true,
-    });
-  }
-
-  function save() {
-    if (!nameOk) return;
-    update.mutate(
-      { projectId, viewId, name: trimmed, patch },
-      {
-        onSuccess: () => {
-          setName(trimmed);
-          setSavedKey(snapshot(trimmed, patch));
-          utils.views.byId.setData({ projectId, viewId }, (current) =>
-            current ? { ...current, name: trimmed, patch } : current,
-          );
-          utils.views.all.invalidate({ projectId });
-        },
-      },
+  const navigation = usePathViewNavigation(projectId, view.id);
+  const { timeRange, setTimeRange, absolute } = useViewTimeRange();
+  const utils = api.useUtils();
+  const setHome = api.views.setHome.useMutation({
+    onSuccess: () => utils.views.invalidate(),
+    onError: (error) =>
+      showErrorToast(
+        "Could not change the project home",
+        error.message,
+        classifyTrpcToastError(error, "views.setHome"),
+      ),
+  });
+  const editing = canWrite && router.query.mode === "edit";
+  const setMode = (mode: "edit" | undefined) => {
+    const query = Object.fromEntries(
+      Object.entries(router.query).filter(([key]) => key !== "mode"),
     );
-  }
+    router.push(
+      { pathname: router.pathname, query: mode ? { ...query, mode } : query },
+      undefined,
+      { shallow: true },
+    );
+  };
 
   return (
     <Page
-      scrollable={!editing}
+      withPadding
+      scrollable
       headerProps={{
-        title: name.trim() || "Views",
-        actionButtonsRight: (
-          <div className="flex items-center gap-2">
-            <Button
-              text={editing ? "View page" : "Edit patch"}
-              variant="outline"
-              onClick={toggle}
-            />
-            {canWrite ? (
+        title: view.name,
+        breadcrumb: [
+          {
+            name: "Views",
+            href: `/project/${encodeURIComponent(projectId)}/views`,
+          },
+        ],
+        help: view.description ? { description: view.description } : undefined,
+        actionButtonsRight:
+          canWrite && !editing ? (
+            <div className="flex items-center gap-2">
               <Button
-                text="Save"
-                onClick={save}
-                disabled={!dirty || !nameOk || update.isPending}
-                loading={update.isPending}
+                text={view.isHome ? "Remove from Home" : "Set as Home"}
+                icon={HomeIcon}
+                variant="outline"
+                loading={setHome.isPending}
+                onClick={() =>
+                  setHome.mutate({
+                    projectId,
+                    viewId: view.isHome ? null : view.id,
+                  })
+                }
               />
-            ) : null}
-            <Button
-              text="All views"
-              variant="text"
-              href={`/project/${projectId}/views`}
-            />
-          </div>
-        ),
+              <Button
+                text="Edit"
+                icon={Edit}
+                variant="outline"
+                onClick={() => setMode("edit")}
+              />
+            </div>
+          ) : undefined,
       }}
     >
-      {update.error ? (
-        <p className="text-destructive px-3 py-2 text-sm">
-          {update.error.message}
-        </p>
-      ) : null}
+      <ViewTimeRangePicker timeRange={timeRange} setTimeRange={setTimeRange} />
       {editing ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <NodeCanvas
-            patch={patch}
-            evaluation={evaluation.data}
-            name={name}
-            canWrite={canWrite}
-            onName={setName}
-            onPatch={setPatch}
-          />
-        </div>
-      ) : (
-        <ViewStage
+        <ViewEditor
           projectId={projectId}
-          viewId={viewId}
-          patch={patch}
-          evaluation={evaluation.data}
-          loading={evaluation.isFetching}
+          viewId={view.id}
+          initialDefinition={definition}
+          initialSlug={navigation.location.slug}
+          initialParam={navigation.location.param}
+          timeRange={absolute}
+          onClose={() => setMode(undefined)}
+        />
+      ) : (
+        <ViewRenderer
+          projectId={projectId}
+          definition={definition}
+          navigation={navigation}
+          timeRange={absolute}
         />
       )}
     </Page>

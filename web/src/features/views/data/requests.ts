@@ -1,0 +1,262 @@
+import { type FilterState } from "@langfuse/shared";
+import { type QueryType } from "@langfuse/shared/query";
+import {
+  VIEW_LIMITS,
+  type FilterTemplate,
+  type ViewRequest,
+} from "@/src/features/views/definition/schema";
+import {
+  tableFromRows,
+  toCell,
+  type Cell,
+  type DataTable,
+} from "@/src/features/views/data/table";
+import {
+  resolveTemplate,
+  templateReady,
+  type PageParams,
+} from "@/src/features/views/data/template";
+
+export type RequestContext = {
+  projectId: string;
+  params: PageParams;
+  from: Date;
+  to: Date;
+  pageFilters: FilterState;
+};
+
+/** The exact procedure and input a request sends, shown verbatim in the editor. */
+export type RequestCall =
+  | {
+      procedure: "dashboard.executeQuery";
+      input: { projectId: string; version: "v2"; query: QueryType };
+    }
+  | {
+      procedure: "events.all";
+      input: {
+        projectId: string;
+        filter: FilterState;
+        searchQuery: null;
+        searchType: ["id"];
+        orderBy: { column: "startTime"; order: "DESC" };
+        page: 1;
+        limit: number;
+      };
+    }
+  | {
+      procedure: "events.byTraceId";
+      input: { projectId: string; traceId: string };
+    };
+
+/** Page filters that the metrics views also expose as dimensions. */
+const METRIC_FILTER_COLUMNS = new Set([
+  "environment",
+  "name",
+  "type",
+  "level",
+  "userId",
+  "sessionId",
+  "traceName",
+  "providedModelName",
+  "tags",
+  "metadata",
+]);
+
+export function resolveFilters(
+  filters: FilterTemplate[],
+  params: PageParams,
+): FilterState {
+  return filters.map((filter) =>
+    filter.column === "metadata"
+      ? {
+          type: "stringObject",
+          column: "metadata",
+          key: filter.key,
+          operator: "=",
+          value: resolveTemplate(filter.value, params),
+        }
+      : {
+          type: "stringOptions",
+          column: filter.column,
+          operator: "any of",
+          value: [resolveTemplate(filter.value, params)],
+        },
+  );
+}
+
+/** Null while a template still waits for its page parameter. */
+export function buildRequestCall(
+  request: ViewRequest,
+  context: RequestContext,
+): RequestCall | null {
+  if (request.kind === "trace") {
+    if (!templateReady(request.traceId, context.params)) return null;
+    return {
+      procedure: "events.byTraceId",
+      input: {
+        projectId: context.projectId,
+        traceId: resolveTemplate(request.traceId, context.params),
+      },
+    };
+  }
+  if (!request.filters.every((f) => templateReady(f.value, context.params)))
+    return null;
+  const filters = resolveFilters(request.filters, context.params);
+  if (request.kind === "observations") {
+    return {
+      procedure: "events.all",
+      input: {
+        projectId: context.projectId,
+        filter: [
+          ...filters,
+          ...(request.applyPageFilters ? context.pageFilters : []),
+          {
+            type: "datetime",
+            column: "startTime",
+            operator: ">=",
+            value: context.from,
+          },
+          {
+            type: "datetime",
+            column: "startTime",
+            operator: "<=",
+            value: context.to,
+          },
+        ],
+        searchQuery: null,
+        searchType: ["id"],
+        orderBy: { column: "startTime", order: "DESC" },
+        page: 1,
+        limit: request.limit,
+      },
+    };
+  }
+  return {
+    procedure: "dashboard.executeQuery",
+    input: {
+      projectId: context.projectId,
+      version: "v2",
+      query: {
+        view: request.view,
+        dimensions: request.dimensions.map((field) => ({ field })),
+        metrics: request.metrics.map(({ measure, aggregation }) => ({
+          measure,
+          aggregation,
+        })),
+        filters: [
+          ...filters,
+          ...(request.applyPageFilters
+            ? context.pageFilters.filter((filter) =>
+                METRIC_FILTER_COLUMNS.has(filter.column),
+              )
+            : []),
+        ],
+        timeDimension: request.timeSeries ? { granularity: "auto" } : null,
+        fromTimestamp: context.from.toISOString(),
+        toTimestamp: context.to.toISOString(),
+        orderBy: null,
+      },
+    },
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function metricsRowsToTable(
+  request: Extract<ViewRequest, { kind: "metrics" }>,
+  response: unknown,
+): DataTable {
+  const list = Array.isArray(response) ? response.filter(isRecord) : [];
+  const rows = list.slice(0, VIEW_LIMITS.maxRows).map((row) => {
+    const out: Record<string, Cell> = {};
+    if (request.timeSeries) out.time = toCell(row.time_dimension);
+    for (const dimension of request.dimensions)
+      out[dimension] = toCell(row[dimension]);
+    for (const metric of request.metrics) {
+      const value = toCell(row[`${metric.aggregation}_${metric.measure}`]);
+      const numeric = typeof value === "string" ? Number(value) : value;
+      // An aggregate over no rows is one row of null, which reads as zero.
+      out[metric.as] =
+        typeof numeric === "number" && Number.isFinite(numeric) ? numeric : 0;
+    }
+    return out;
+  });
+  if (request.timeSeries)
+    rows.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+  return tableFromRows(rows, {
+    ...(request.timeSeries ? { time: "time" as const } : {}),
+    ...Object.fromEntries(
+      request.metrics.map((metric) => [metric.as, "number" as const]),
+    ),
+  });
+}
+
+const OBSERVATION_COLUMNS = [
+  "id",
+  "traceId",
+  "name",
+  "type",
+  "level",
+  "startTime",
+  "latency",
+  "totalCost",
+  "environment",
+  "userId",
+  "traceName",
+  "providedModelName",
+] as const;
+
+export function observationsToTable(response: unknown): DataTable {
+  const list =
+    isRecord(response) && Array.isArray(response.observations)
+      ? response.observations.filter(isRecord)
+      : [];
+  const rows = list.map((row) =>
+    Object.fromEntries(
+      OBSERVATION_COLUMNS.map((key) => [key, toCell(row[key])]),
+    ),
+  );
+  return tableFromRows(rows, {
+    startTime: "time",
+    latency: "number",
+    totalCost: "number",
+  });
+}
+
+const TRACE_COLUMNS = [
+  "id",
+  "traceId",
+  "parentObservationId",
+  "name",
+  "type",
+  "level",
+  "startTime",
+  "endTime",
+  "latency",
+  "input",
+  "output",
+] as const;
+
+export function traceToTable(
+  observations: Record<string, unknown>[],
+  io: Map<string, { input: unknown; output: unknown }>,
+): DataTable {
+  const rows = observations.map((row) => {
+    const id = String(row.id ?? "");
+    const ioRow = io.get(id);
+    return Object.fromEntries(
+      TRACE_COLUMNS.map((key) => {
+        if (key === "input") return [key, toCell(ioRow?.input)];
+        if (key === "output") return [key, toCell(ioRow?.output)];
+        return [key, toCell(row[key])];
+      }),
+    );
+  });
+  return tableFromRows(rows, {
+    startTime: "time",
+    endTime: "time",
+    latency: "number",
+  });
+}

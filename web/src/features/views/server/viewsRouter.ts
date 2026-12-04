@@ -6,7 +6,11 @@ import {
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { parsePatch } from "@/src/features/views/patch/schema";
+import { parseViewDefinition } from "@/src/features/views/definition/schema";
+import {
+  VIEW_TEMPLATE_IDS,
+  viewTemplate,
+} from "@/src/features/views/definition/templates";
 
 const nameSchema = z
   .string()
@@ -15,13 +19,25 @@ const nameSchema = z
   .max(120)
   .refine((value) => !value.includes("<"), "Name cannot contain HTML");
 
+const descriptionSchema = z.string().trim().max(500).nullish();
+
 const projectInput = z.object({ projectId: z.string() });
 
-function readPatch(patch: unknown) {
-  const parsed = parsePatch(patch);
+/** The only gate a definition passes before it is stored. */
+function readDefinition(definition: unknown) {
+  const parsed = parseViewDefinition(definition);
   if (!parsed.ok) throw new InvalidRequestError(parsed.error);
-  return parsed.patch;
+  return parsed.definition as unknown as Prisma.InputJsonValue;
 }
+
+const viewSelect = {
+  id: true,
+  name: true,
+  description: true,
+  definition: true,
+  isHome: true,
+  updatedAt: true,
+} as const;
 
 export const viewsRouter = createTRPCRouter({
   all: protectedProjectProcedure
@@ -36,7 +52,14 @@ export const viewsRouter = createTRPCRouter({
         where: { projectId: input.projectId },
         orderBy: { updatedAt: "desc" },
         take: 100,
-        select: { id: true, name: true, updatedAt: true },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          isHome: true,
+          createdAt: true,
+          updatedAt: true,
+        },
       });
     }),
 
@@ -50,26 +73,46 @@ export const viewsRouter = createTRPCRouter({
       });
       const view = await ctx.prisma.savedView.findFirst({
         where: { id: input.viewId, projectId: input.projectId },
-        select: { id: true, name: true, patch: true, updatedAt: true },
+        select: viewSelect,
       });
       if (!view) throw new LangfuseNotFoundError("View not found");
       return view;
     }),
 
+  home: protectedProjectProcedure
+    .input(projectInput)
+    .query(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:read",
+      });
+      return ctx.prisma.savedView.findFirst({
+        where: { projectId: input.projectId, isHome: true },
+        select: viewSelect,
+      });
+    }),
+
   create: protectedProjectProcedure
-    .input(projectInput.extend({ name: nameSchema, patch: z.unknown() }))
+    .input(
+      projectInput.extend({
+        name: nameSchema,
+        description: descriptionSchema,
+        template: z.enum(VIEW_TEMPLATE_IDS),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       throwIfNoProjectAccess({
         session: ctx.session,
         projectId: input.projectId,
         scope: "dashboards:CUD",
       });
-      const patch = readPatch(input.patch);
       return ctx.prisma.savedView.create({
         data: {
           projectId: input.projectId,
           name: input.name,
-          patch: patch as Prisma.InputJsonValue,
+          description: input.description ?? null,
+          definition: readDefinition(viewTemplate(input.template)),
         },
         select: { id: true, name: true },
       });
@@ -79,8 +122,9 @@ export const viewsRouter = createTRPCRouter({
     .input(
       projectInput.extend({
         viewId: z.string(),
-        name: nameSchema,
-        patch: z.unknown(),
+        name: nameSchema.optional(),
+        description: descriptionSchema,
+        definition: z.unknown(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -89,17 +133,42 @@ export const viewsRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "dashboards:CUD",
       });
-      const patch = readPatch(input.patch);
       const updated = await ctx.prisma.savedView.updateMany({
         where: { id: input.viewId, projectId: input.projectId },
         data: {
           name: input.name,
-          patch: patch as Prisma.InputJsonValue,
+          description: input.description,
+          definition: readDefinition(input.definition),
         },
       });
       if (updated.count === 0)
         throw new LangfuseNotFoundError("View not found");
-      return { id: input.viewId, name: input.name };
+      return { id: input.viewId };
+    }),
+
+  setHome: protectedProjectProcedure
+    .input(projectInput.extend({ viewId: z.string().nullable() }))
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+      const { viewId } = input;
+      return ctx.prisma.$transaction(async (tx) => {
+        await tx.savedView.updateMany({
+          where: { projectId: input.projectId, isHome: true },
+          data: { isHome: false },
+        });
+        if (viewId === null) return { viewId: null };
+        const updated = await tx.savedView.updateMany({
+          where: { id: viewId, projectId: input.projectId },
+          data: { isHome: true },
+        });
+        if (updated.count === 0)
+          throw new LangfuseNotFoundError("View not found");
+        return { viewId };
+      });
     }),
 
   delete: protectedProjectProcedure
