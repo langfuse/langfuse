@@ -36,10 +36,11 @@ const clientSafeSubpathRestrictions = [
       "Client-safe shared subpaths must not runtime-import server or db modules.",
   },
   {
-    regex: "^(\\.\\.?/)+(server|db|roleAssignmentService)(/|$)",
+    regex:
+      "^(\\.\\.?/)+(.+/)?(server|db|env|encryption|roleAssignmentService)(/|$)",
     allowTypeImports: true,
     message:
-      "Client-safe shared subpaths must not runtime-import server or db modules.",
+      "Client-safe shared subpaths must not runtime-import server, db, env, or encryption modules.",
   },
   {
     regex: "^(@prisma/client|ioredis|@clickhouse/client)(/|$)",
