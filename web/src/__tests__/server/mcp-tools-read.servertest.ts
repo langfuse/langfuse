@@ -3793,7 +3793,17 @@ describe("MCP Read Tools", () => {
           ...overrides,
         });
 
-      const firstScore = makeScore({ id: `${batchActionId}-z`, value: 0.875 });
+      const firstScore = makeScore({
+        id: `${batchActionId}-z`,
+        event_ts: now,
+        value: 0.875,
+      });
+      const supersededFirstScore = createTraceScore({
+        ...firstScore,
+        timestamp: now - 24 * 60 * 60 * 1000,
+        event_ts: now - 1,
+        value: 0.25,
+      });
       const correction = "Corrected output. ".repeat(300);
       const secondScore = makeScore({
         id: `${batchActionId}-a`,
@@ -3824,7 +3834,10 @@ describe("MCP Read Tools", () => {
         project_id: otherProject.projectId,
         timestamp: now + 3,
       });
-      await createScoresCh([...projectScores, crossProjectScore]);
+      await createScoresCh(
+        [...projectScores, supersededFirstScore, crossProjectScore],
+        { async_insert: 0, optimize_on_insert: 0 },
+      );
 
       const scoreIds = projectScores.map((score) => score.id);
       await vi.waitFor(async () => {
@@ -3894,6 +3907,16 @@ describe("MCP Read Tools", () => {
           unrestrictedContext,
         ),
       ).resolves.toMatchObject({ data: [{ id: firstScore.id, value: 0.875 }] });
+      await expect(
+        handleListScores(
+          {
+            ...input,
+            scoreIds: [firstScore.id],
+            toTimestamp: new Date(now).toISOString(),
+          },
+          unrestrictedContext,
+        ),
+      ).resolves.toEqual({ data: [], meta: { limit: 1 } });
 
       const limitedPage = (await handleListScores(
         { ...input, limit: 10 },
@@ -3912,10 +3935,10 @@ describe("MCP Read Tools", () => {
       const newBatchId = randomUUID();
       const batchKey = EvalExecutionMetadataKey.BATCH_ACTION_ID;
       const now = Date.now();
+      const originalTimestamp = Date.UTC(2100, 0, 2);
       const original = createTraceScore({
         project_id: projectId,
-        // Keep both versions in one part in a month unused by other tests.
-        timestamp: Date.UTC(2100, 0, 1),
+        timestamp: originalTimestamp,
         source: "EVAL",
         event_ts: now - 1,
         value: 1,
@@ -3923,6 +3946,7 @@ describe("MCP Read Tools", () => {
       });
       const updated = createTraceScore({
         ...original,
+        timestamp: originalTimestamp - 1,
         event_ts: now,
         value: 2,
         metadata: { [batchKey]: newBatchId },
@@ -3954,6 +3978,7 @@ describe("MCP Read Tools", () => {
         handleListScores(
           {
             batchActionId: oldBatchId,
+            fromTimestamp: new Date(originalTimestamp).toISOString(),
             dataType: ["NUMERIC"],
             valueMax: 1,
             limit: 1,

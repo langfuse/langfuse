@@ -3493,34 +3493,25 @@ function buildV3BatchListQuery(
   const batchKey = literal(EvalExecutionMetadataKey.BATCH_ACTION_ID);
   let scope = db.selectFrom("scores");
   if (id?.length) scope = scope.where("id", "in", id);
-  if (fromTimestamp) scope = scope.where("timestamp", ">=", fromTimestamp);
-  if (toTimestamp) scope = scope.where("timestamp", "<", toTimestamp);
-  if (cursor) {
-    // The standalone timestamp predicate enables partition and index pruning.
-    scope = scope
-      .where("timestamp", "<=", cursor.lastTimestamp)
-      .where((eb) =>
-        eb(
-          eb.refTuple("timestamp", "id"),
-          "<",
-          eb.tuple(cursor.lastTimestamp, cursor.lastId),
-        ),
-      );
-  }
 
-  // An older version can identify a candidate ID. Read all its in-scope
-  // versions and verify batch membership on the selected current version.
-  const candidates = scope
+  // Timestamp bounds prune the candidate scan. Read every version of each
+  // candidate before applying filters to its current version.
+  let candidates = scope
     .select("id")
     .where((eb) =>
       eb(mapValue(eb.ref("metadata"), batchKey), "=", batchActionId),
     );
+  if (fromTimestamp)
+    candidates = candidates.where("timestamp", ">=", fromTimestamp);
+  if (toTimestamp) candidates = candidates.where("timestamp", "<", toTimestamp);
+  if (cursor)
+    candidates = candidates.where("timestamp", "<=", cursor.lastTimestamp);
+
   const latestScores = scope
     .selectAll()
     .where("id", "in", candidates)
-    .orderBy("timestamp", "desc")
-    .orderBy("id", "desc")
     .orderBy("event_ts", "desc")
+    .orderBy("timestamp", "desc")
     .$call(
       limitBy({
         count: 1,
@@ -3540,6 +3531,17 @@ function buildV3BatchListQuery(
     .where((eb) =>
       eb(mapValue(eb.ref("metadata"), batchKey), "=", batchActionId),
     );
+  if (fromTimestamp) query = query.where("timestamp", ">=", fromTimestamp);
+  if (toTimestamp) query = query.where("timestamp", "<", toTimestamp);
+  if (cursor) {
+    query = query.where((eb) =>
+      eb(
+        eb.refTuple("timestamp", "id"),
+        "<",
+        eb.tuple(cursor.lastTimestamp, cursor.lastId),
+      ),
+    );
+  }
   for (const { key, field } of STRING_OPTIONS_FILTERS) {
     const values = params[key];
     if (key !== "id" && values?.length)
