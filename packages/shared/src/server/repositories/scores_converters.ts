@@ -18,19 +18,36 @@ export type ScoreAggregation = {
   timestamp: string;
 };
 
-/**
- * The score columns {@link convertClickhouseScoreToDomain} reads: a full
- * score row, or one without the ingestion columns and `long_string_value`
- * (read as `""` when absent), such as the experiment item scores read.
- */
-type ScoreConverterInput = Omit<
+type ScoreConverterInput = Pick<
   ScoreRecordReadType,
-  | "long_string_value"
-  | "ingestion_api_key"
-  | "ingestion_sdk_name"
-  | "ingestion_sdk_version"
+  | "id"
+  | "project_id"
+  | "timestamp"
+  | "environment"
+  | "name"
+  | "value"
+  | "source"
+  | "data_type"
+  | "created_at"
+  | "updated_at"
 > &
-  Partial<Pick<ScoreRecordReadType, "long_string_value">>;
+  Partial<
+    Pick<
+      ScoreRecordReadType,
+      | "trace_id"
+      | "session_id"
+      | "observation_id"
+      | "dataset_run_id"
+      | "long_string_value"
+      | "comment"
+      | "author_user_id"
+      | "config_id"
+      | "queue_id"
+      | "execution_trace_id"
+      | "metadata"
+      | "string_value"
+    >
+  >;
 
 export const convertClickhouseScoreToDomain = <
   ExcludeMetadata extends boolean = false,

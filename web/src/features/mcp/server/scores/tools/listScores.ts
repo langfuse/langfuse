@@ -52,6 +52,12 @@ const ListScoresBaseSchema = z
       .array(z.string())
       .optional()
       .describe("same ID as datasetRunId in createScore"),
+    batchActionId: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe("The id returned by runBatchEvaluation."),
     fromTimestamp: isoDateTime({ offset: true })
       .optional()
       .describe(
@@ -162,6 +168,7 @@ export const [listScoresTool, handleListScores] = defineTool({
     "Use this to review quality, evaluation, or feedback scores for traces, observations, sessions, and experiments (dataset runs).",
     "Each score carries a polymorphic value matching its dataType (number, boolean, or string) and a subject describing what it scores: { kind: trace | observation | session | experiment, id }.",
     "Results are paginated with an opaque cursor: pass meta.cursor from the previous response to fetch the next page; a response without meta.cursor is the last page.",
+    "Use batchActionId to read scores from the id returned by runBatchEvaluation. An empty batch page means no matching scores are currently visible for that query. Start again from the first page without a cursor to check for late-arriving scores.",
     "Filtering by trace user or trace tags is not supported. To find scores for a specific user, first resolve the user's trace IDs (e.g. via listObservations with userId), then filter scores by traceId.",
     "Score reads are eventually consistent: a score created with createScore may not appear in listScores immediately. If a newly created score is missing, wait briefly and retry.",
   ].join("\n"),
@@ -203,6 +210,7 @@ export const [listScoresTool, handleListScores] = defineTool({
             sessionId: input.sessionId,
             observationId: input.observationId,
             experimentId: input.experimentId,
+            batchActionId: input.batchActionId,
             fromTimestamp: dataAccessWindow.effectiveFromTimestamp,
             toTimestamp: input.toTimestamp
               ? new Date(input.toTimestamp)

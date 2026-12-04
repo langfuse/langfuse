@@ -27,6 +27,7 @@ import {
   eventsTableTraceNameSql,
   eventsTableTraceNameAggregationSql,
 } from "../../eventsTable";
+import { EvalExecutionMetadataKey } from "../../features/evals/evalExecutionMetadata";
 import type { APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas";
 import type { ScoreFieldGroupV3 } from "../../features/scores/interfaces/api/v3/endpoints";
 import { filterAndValidateV3GetScoreList } from "../../features/scores/interfaces/api/v3/validation";
@@ -109,6 +110,7 @@ import {
   limitBy,
   literal,
   mapKeys,
+  mapValue,
   notEmpty,
   useFinal,
 } from "../query-ast/extensions";
@@ -3270,47 +3272,48 @@ type ListFilterParams = {
   sessionId?: string[];
   observationId?: string[];
   experimentId?: string[];
+  batchActionId?: string;
   fromTimestamp?: Date;
   toTimestamp?: Date;
 };
 
+type ScoreListV3Params = ListFilterParams & {
+  projectId: string;
+  limit: number;
+  cursor?: ScoresCursorV3Type;
+  fields: ScoreFieldGroupV3[];
+};
+
 const CORE_COLUMNS_V3 = [
-  "s.id as id",
-  "s.project_id as project_id",
-  "s.timestamp as timestamp",
-  "s.environment as environment",
-  "s.name as name",
-  "s.value as value",
-  "s.string_value as string_value",
-  "s.long_string_value as long_string_value",
-  "s.source as source",
-  "s.data_type as data_type",
-  "s.created_at as created_at",
-  "s.updated_at as updated_at",
-  "s.execution_trace_id as execution_trace_id",
-];
-const DETAILS_COLUMNS_V3 = [
-  "s.comment as comment",
-  "s.metadata as metadata",
-  "s.config_id as config_id",
-];
+  "id",
+  "project_id",
+  "timestamp",
+  "environment",
+  "name",
+  "value",
+  "string_value",
+  "long_string_value",
+  "source",
+  "data_type",
+  "created_at",
+  "updated_at",
+  "execution_trace_id",
+] as const;
+const DETAILS_COLUMNS_V3 = ["comment", "metadata", "config_id"] as const;
 const SUBJECT_COLUMNS_V3 = [
-  "s.trace_id as trace_id",
-  "s.observation_id as observation_id",
-  "s.session_id as session_id",
-  "s.dataset_run_id as dataset_run_id",
-];
-const ANNOTATION_COLUMNS_V3 = [
-  "s.author_user_id as author_user_id",
-  "s.queue_id as queue_id",
-];
+  "trace_id",
+  "observation_id",
+  "session_id",
+  "dataset_run_id",
+] as const;
+const ANNOTATION_COLUMNS_V3 = ["author_user_id", "queue_id"] as const;
 
 export const buildSelectColumns = (fields: ScoreFieldGroupV3[]): string => {
-  const selected = [...CORE_COLUMNS_V3];
+  const selected: string[] = [...CORE_COLUMNS_V3];
   if (fields.includes("details")) selected.push(...DETAILS_COLUMNS_V3);
   if (fields.includes("subject")) selected.push(...SUBJECT_COLUMNS_V3);
   if (fields.includes("annotation")) selected.push(...ANNOTATION_COLUMNS_V3);
-  return selected.join(",\n    ");
+  return selected.map((column) => `s.${column} as ${column}`).join(",\n    ");
 };
 
 export function transformBooleanValueForFilter(v: "true" | "false"): number {
@@ -3321,45 +3324,67 @@ export function transformBooleanValueForFilter(v: "true" | "false"): number {
   );
 }
 
+const STRING_OPTIONS_FILTERS = [
+  { key: "id", field: "id" },
+  { key: "name", field: "name" },
+  { key: "source", field: "source" },
+  { key: "dataType", field: "data_type" },
+  { key: "environment", field: "environment" },
+  { key: "configId", field: "config_id" },
+  { key: "queueId", field: "queue_id" },
+  { key: "authorUserId", field: "author_user_id" },
+  { key: "traceId", field: "trace_id" },
+  { key: "sessionId", field: "session_id" },
+  { key: "observationId", field: "observation_id" },
+  { key: "experimentId", field: "dataset_run_id" },
+] as const;
+
+function getV3ScoreValueFilter({ value, dataType }: ListFilterParams) {
+  if (!value?.length || dataType?.length !== 1) return undefined;
+
+  const type = dataType[0] as ScoreDataTypeType;
+  switch (type) {
+    case ScoreDataTypeEnum.NUMERIC:
+      return {
+        field: "value" as const,
+        values: value.map((v) => {
+          const n = Number(v);
+          if (!Number.isFinite(n)) {
+            throw new InternalServerError(
+              `NUMERIC value filter received non-finite value: ${v}`,
+            );
+          }
+          return n;
+        }),
+      };
+    case ScoreDataTypeEnum.BOOLEAN:
+      return {
+        field: "value" as const,
+        values: value.map((v) =>
+          transformBooleanValueForFilter(v as "true" | "false"),
+        ),
+      };
+    case ScoreDataTypeEnum.CATEGORICAL:
+      return { field: "string_value" as const, values: value };
+    case ScoreDataTypeEnum.TEXT:
+    case ScoreDataTypeEnum.CORRECTION:
+      throw new InternalServerError(
+        `value filter with dataType=${type} should have been rejected by handler validation`,
+      );
+    default: {
+      const exhaustive: never = type;
+      throw new InternalServerError(
+        `value filter received unknown dataType: ${exhaustive as string}`,
+      );
+    }
+  }
+}
+
 function buildDynamicFilters(params: ListFilterParams): {
   query: string;
   params: Record<string, unknown>;
 } {
   const filterList = new FilterList();
-
-  type StringOptionFilterKey = Extract<
-    keyof ListFilterParams,
-    | "id"
-    | "name"
-    | "source"
-    | "dataType"
-    | "environment"
-    | "configId"
-    | "queueId"
-    | "authorUserId"
-    | "traceId"
-    | "sessionId"
-    | "observationId"
-    | "experimentId"
-  >;
-
-  const STRING_OPTIONS_FILTERS: ReadonlyArray<{
-    key: StringOptionFilterKey;
-    field: string;
-  }> = [
-    { key: "id", field: "id" },
-    { key: "name", field: "name" },
-    { key: "source", field: "source" },
-    { key: "dataType", field: "data_type" },
-    { key: "environment", field: "environment" },
-    { key: "configId", field: "config_id" },
-    { key: "queueId", field: "queue_id" },
-    { key: "authorUserId", field: "author_user_id" },
-    { key: "traceId", field: "trace_id" },
-    { key: "sessionId", field: "session_id" },
-    { key: "observationId", field: "observation_id" },
-    { key: "experimentId", field: "dataset_run_id" },
-  ];
 
   for (const { key, field } of STRING_OPTIONS_FILTERS) {
     const values = params[key];
@@ -3419,60 +3444,16 @@ function buildDynamicFilters(params: ListFilterParams): {
     );
 
   const compiled = filterList.apply();
+  const valueFilter = getV3ScoreValueFilter(params);
+  if (!valueFilter) return compiled;
 
-  const extraClauses: string[] = [];
-  const extraParams: Record<string, unknown> = {};
-
-  if (params.value?.length && params.dataType?.length === 1) {
-    const dt = params.dataType[0] as ScoreDataTypeType;
-    const uid = clickhouseCompliantRandomCharacters();
-    const varName = `valueFilter${uid}`;
-
-    switch (dt) {
-      case ScoreDataTypeEnum.NUMERIC: {
-        extraClauses.push(`s.value IN ({${varName}: Array(Float64)})`);
-        extraParams[varName] = params.value.map((v) => {
-          const n = Number(v);
-          if (!Number.isFinite(n)) {
-            throw new InternalServerError(
-              `NUMERIC value filter received non-finite value: ${v}`,
-            );
-          }
-          return n;
-        });
-        break;
-      }
-      case ScoreDataTypeEnum.BOOLEAN: {
-        extraClauses.push(`s.value IN ({${varName}: Array(Float64)})`);
-        extraParams[varName] = params.value.map((v) =>
-          transformBooleanValueForFilter(v as "true" | "false"),
-        );
-        break;
-      }
-      case ScoreDataTypeEnum.CATEGORICAL: {
-        extraClauses.push(`s.string_value IN ({${varName}: Array(String)})`);
-        extraParams[varName] = params.value;
-        break;
-      }
-      case ScoreDataTypeEnum.TEXT:
-      case ScoreDataTypeEnum.CORRECTION:
-        throw new InternalServerError(
-          `value filter with dataType=${dt} should have been rejected by handler validation`,
-        );
-      default: {
-        const _exhaustiveCheck: never = dt;
-        throw new InternalServerError(
-          `value filter received unknown dataType: ${_exhaustiveCheck as string}`,
-        );
-      }
-    }
-  }
-
-  const allClauses = [compiled.query, ...extraClauses]
-    .filter(Boolean)
-    .join(" AND ");
-
-  return { query: allClauses, params: { ...compiled.params, ...extraParams } };
+  const name = `valueFilter${clickhouseCompliantRandomCharacters()}`;
+  const type = valueFilter.field === "value" ? "Float64" : "String";
+  const valueClause = `s.${valueFilter.field} IN ({${name}: Array(${type})})`;
+  return {
+    query: [compiled.query, valueClause].filter(Boolean).join(" AND "),
+    params: { ...compiled.params, [name]: valueFilter.values },
+  };
 }
 
 const buildV3ListQuery = (
@@ -3480,30 +3461,107 @@ const buildV3ListQuery = (
   fields: ScoreFieldGroupV3[],
   filterClause: string,
   skipDedup: boolean,
-) => `
-  SELECT
-    ${buildSelectColumns(fields)}
-  FROM scores s
-  WHERE s.project_id = {projectId: String}
-  ${
-    // The simple timestamp bound is redundant with the tuple comparison but
-    // required for index pruning: ClickHouse does not decompose tuple
-    // comparisons, so only the simple bound activates the partition key and
-    // the (project_id, toDate(timestamp)) primary-key prefix.
-    withCursor
-      ? "AND (s.timestamp, s.id) < ({lastTimestamp: DateTime64(3)}, {lastId: String}) AND s.timestamp <= {lastTimestamp: DateTime64(3)}"
-      : ""
+) => {
+  // The simple timestamp bound enables pruning on the partition key and the
+  // (project_id, toDate(timestamp)) primary-key prefix.
+  const cursorClause = withCursor
+    ? "AND (s.timestamp, s.id) < ({lastTimestamp: DateTime64(3)}, {lastId: String}) AND s.timestamp <= {lastTimestamp: DateTime64(3)}"
+    : "";
+  const scoreScope = `s.project_id = {projectId: String} ${cursorClause}`;
+  const selectColumns = buildSelectColumns(fields);
+  const orderBy = "s.timestamp DESC, s.id DESC";
+  const dedupOrder = `${orderBy}, s.event_ts DESC`;
+
+  // Ordering by day first lets the scan without deduplication stop after the page.
+  return `
+    SELECT ${selectColumns}
+    FROM scores s
+    WHERE ${scoreScope}
+    ${filterClause ? `AND ${filterClause}` : ""}
+    ORDER BY ${skipDedup ? "toDate(s.timestamp) DESC, " : ""}${dedupOrder}
+    ${skipDedup ? "" : "LIMIT 1 BY s.id, s.project_id"}
+    LIMIT {limit: Int32}
+  `;
+};
+
+function buildV3BatchListQuery(
+  params: ScoreListV3Params,
+  batchActionId: string,
+) {
+  const db = getClickhouseKysely();
+  const { id, fromTimestamp, toTimestamp, cursor, fields } = params;
+  const batchKey = literal(EvalExecutionMetadataKey.BATCH_ACTION_ID);
+  let scope = db.selectFrom("scores");
+  if (id?.length) scope = scope.where("id", "in", id);
+
+  // Timestamp bounds prune the candidate scan. Read every version of each
+  // candidate before applying filters to its current version.
+  let candidates = scope
+    .select("id")
+    .where((eb) =>
+      eb(mapValue(eb.ref("metadata"), batchKey), "=", batchActionId),
+    );
+  if (fromTimestamp)
+    candidates = candidates.where("timestamp", ">=", fromTimestamp);
+  if (toTimestamp) candidates = candidates.where("timestamp", "<", toTimestamp);
+  if (cursor)
+    candidates = candidates.where("timestamp", "<=", cursor.lastTimestamp);
+
+  const latestScores = scope
+    .selectAll()
+    .where("id", "in", candidates)
+    .orderBy("event_ts", "desc")
+    .orderBy("timestamp", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [eb.ref("id"), eb.ref("project_id")],
+      }),
+    )
+    .as("current_scores");
+
+  let query = db
+    .selectFrom(latestScores)
+    .select(CORE_COLUMNS_V3)
+    .$if(fields.includes("details"), (qb) => qb.select(DETAILS_COLUMNS_V3))
+    .$if(fields.includes("subject"), (qb) => qb.select(SUBJECT_COLUMNS_V3))
+    .$if(fields.includes("annotation"), (qb) =>
+      qb.select(ANNOTATION_COLUMNS_V3),
+    )
+    .where((eb) =>
+      eb(mapValue(eb.ref("metadata"), batchKey), "=", batchActionId),
+    );
+  if (fromTimestamp) query = query.where("timestamp", ">=", fromTimestamp);
+  if (toTimestamp) query = query.where("timestamp", "<", toTimestamp);
+  if (cursor) {
+    query = query.where((eb) =>
+      eb(
+        eb.refTuple("timestamp", "id"),
+        "<",
+        eb.tuple(cursor.lastTimestamp, cursor.lastId),
+      ),
+    );
   }
-  ${filterClause ? `AND ${filterClause}` : ""}
-  ${
-    // Without dedup the scan reads the table directly; the day first keeps the
-    // order but lets ClickHouse read the newest days first and stop after the page.
-    skipDedup
-      ? "ORDER BY toDate(s.timestamp) DESC, s.timestamp DESC, s.id DESC, s.event_ts DESC"
-      : "ORDER BY s.timestamp DESC, s.id DESC, s.event_ts DESC\n  LIMIT 1 BY s.id, s.project_id"
+  for (const { key, field } of STRING_OPTIONS_FILTERS) {
+    const values = params[key];
+    if (key !== "id" && values?.length)
+      query = query.where(field, "in", values);
   }
-  LIMIT {limit: Int32}
-`;
+  if (params.valueMin !== undefined) {
+    query = query.where("value", ">=", params.valueMin);
+  }
+  if (params.valueMax !== undefined) {
+    query = query.where("value", "<=", params.valueMax);
+  }
+  const valueFilter = getV3ScoreValueFilter(params);
+  if (valueFilter) {
+    query = query.where(valueFilter.field, "in", valueFilter.values);
+  }
+  return query
+    .orderBy("timestamp", "desc")
+    .orderBy("id", "desc")
+    .limit(params.limit + 1);
+}
 
 export function polymorphicValueForV3(score: {
   dataType: ScoreDataTypeType;
@@ -3605,19 +3663,19 @@ export function scoreDomainToV3(
   } as APIScoreV3;
 }
 
-export async function listScoresV3ForPublicApi(
-  params: {
-    projectId: string;
-    limit: number;
-    cursor?: ScoresCursorV3Type;
-    fields: ScoreFieldGroupV3[];
-  } & ListFilterParams,
+function queryV3Scores(
+  params: ScoreListV3Params,
   options?: Pick<ClickhouseQueryOpts, "clickhouseSettings">,
-): Promise<{ data: APIScoreV3[]; cursor?: string }> {
+) {
   const { query: filterClause, params: filterParams } =
     buildDynamicFilters(params);
-
-  const input = {
+  return queryClickhouse<ScoreRecordReadType>({
+    query: buildV3ListQuery(
+      Boolean(params.cursor),
+      params.fields,
+      filterClause,
+      shouldSkipScoresDedup(params.projectId),
+    ),
     params: {
       projectId: params.projectId,
       limit: params.limit + 1,
@@ -3630,19 +3688,26 @@ export async function listScoresV3ForPublicApi(
       ...filterParams,
     },
     tags: { projectId: params.projectId },
-  };
-  const records = await queryClickhouse<ScoreRecordReadType>({
-    query: buildV3ListQuery(
-      Boolean(params.cursor),
-      params.fields,
-      filterClause,
-      shouldSkipScoresDedup(params.projectId),
-    ),
-    params: input.params,
-    tags: input.tags,
     clickhouseSettings: options?.clickhouseSettings,
     preferredClickhouseService: "ReadOnly",
   });
+}
+
+export async function listScoresV3ForPublicApi(
+  params: ScoreListV3Params,
+  options?: Pick<ClickhouseQueryOpts, "clickhouseSettings">,
+): Promise<{ data: APIScoreV3[]; cursor?: string }> {
+  const records =
+    params.batchActionId === undefined
+      ? await queryV3Scores(params, options)
+      : await queryClickhouseAst(
+          buildV3BatchListQuery(params, params.batchActionId),
+          {
+            projectId: params.projectId,
+            clickhouseSettings: options?.clickhouseSettings,
+            preferredClickhouseService: "ReadOnly",
+          },
+        );
 
   const hasMore = records.length > params.limit;
   const pageRecords = hasMore ? records.slice(0, params.limit) : records;

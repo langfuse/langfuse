@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { ClickHouseSettings } from "@clickhouse/client";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
@@ -39,11 +40,15 @@ export const createEventsCh = async (events: EventRecordInsertType[]) => {
   });
 };
 
-export const createScoresCh = async (scores: ScoreRecordInsertType[]) => {
+export const createScoresCh = async (
+  scores: ScoreRecordInsertType[],
+  clickhouseSettings?: ClickHouseSettings,
+) => {
   return await clickhouseClient().insert({
     table: "scores",
     format: "JSONEachRow",
     values: scores,
+    clickhouse_settings: clickhouseSettings,
   });
 };
 
