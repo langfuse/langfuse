@@ -1,7 +1,7 @@
 import {
   EvaluatorBlockReason,
   type LlmApiKeys,
-  type Prisma,
+  Prisma,
   type TopicConfig,
 } from "@prisma/client";
 import { prisma } from "../../db";
@@ -23,9 +23,15 @@ import {
 } from "../../topics";
 import { hasTopicEmbeddings } from "./clickhouse";
 import { generateTopicEmbeddings } from "./embeddings";
-import { generateTopicText } from "./text";
+import { generateTopicText, topicReasoning } from "./text";
 import { invalidateTopicsProcessingActive } from "./processing-gate";
 import { z } from "zod";
+
+/** Stored per text slot by the setup model check; null keeps Topics' own defaults. */
+const topicModelParamsSchema = z.object({
+  reasoning_effort: z.enum(["none", "low"]).optional(),
+});
+export type TopicModelParams = z.infer<typeof topicModelParamsSchema>;
 
 export type TopicsModel = {
   slot: TopicsModelSlotName;
@@ -33,6 +39,7 @@ export type TopicsModel = {
   adapter: LLMAdapter;
   model: string;
   connection: LLMConnection;
+  modelParams?: TopicModelParams;
 };
 
 /** Resolved models of a project whose three slots are all configured. */
@@ -92,6 +99,7 @@ function resolveSlot(
   key: LlmApiKeys | null,
   model: string | null,
   projectId?: string,
+  storedParams?: Prisma.JsonValue,
 ): TopicsModel | null {
   if (!key || !model) return null;
   return {
@@ -99,6 +107,7 @@ function resolveSlot(
     provider: key.provider,
     adapter: key.adapter as LLMAdapter,
     model,
+    modelParams: topicModelParamsSchema.safeParse(storedParams).data,
     connection: {
       projectId: projectId ?? key.projectId ?? undefined,
       secretKey: key.secretKey,
@@ -119,14 +128,21 @@ function resolveModels(
     name: TopicsModelSlotName,
     stored: StoredConnection,
     model: string | null,
+    params?: Prisma.JsonValue,
   ) =>
     resolveSlot(
       name,
       stored && effectiveConnection(candidates, stored.provider),
       model,
       row.projectId,
+      params,
     );
-  const summary = slot("summary", row.summaryLlmApiKey, row.summaryModel);
+  const summary = slot(
+    "summary",
+    row.summaryLlmApiKey,
+    row.summaryModel,
+    row.summaryModelParams,
+  );
   const embedding = slot(
     "embedding",
     row.embeddingLlmApiKey,
@@ -136,6 +152,7 @@ function resolveModels(
     "clustering",
     row.clusteringLlmApiKey,
     row.clusteringModel,
+    row.clusteringModelParams,
   );
   if (!summary || !embedding || !clustering) return null;
   return {
@@ -502,7 +519,12 @@ export async function checkTopicsModelSettings(
   settings: TopicsModelSettings,
 ): Promise<Partial<Record<TopicsModelSlotName, string>>> {
   const resolved = await resolveModelSettings(projectId, settings);
-  return testTopicsModelSlots(projectId, resolved.settings, resolved.keys);
+  const { errors } = await testTopicsModelSlots(
+    projectId,
+    resolved.settings,
+    resolved.keys,
+  );
+  return errors;
 }
 
 /**
@@ -547,16 +569,22 @@ export async function prepareTopicsModelSettings(
 
   // Only changed models are tested: the dialog tests each pick, turning
   // processing on tests all three, and a broken stored connection pauses Topics.
-  await testTopicsModels(projectId, changedSlots(resolved, current), keys);
+  const changed = changedSlots(resolved, current);
+  const params = await testTopicsModels(projectId, changed, keys);
+  // Retested slots store what their check found; untouched slots keep theirs.
+  const storedParams = (name: "summary" | "clustering") =>
+    changed[name] ? (params[name] ?? Prisma.DbNull) : undefined;
 
   const data = {
     summaryLlmApiKeyId: slots.summary.llmApiKeyId,
     summaryModel: slots.summary.model,
+    summaryModelParams: storedParams("summary"),
     embeddingLlmApiKeyId: slots.embedding.llmApiKeyId,
     embeddingModel: slots.embedding.model,
     embeddingDimensions: slots.embeddingDimensions,
     clusteringLlmApiKeyId: slots.clustering.llmApiKeyId,
     clusteringModel: slots.clustering.model,
+    clusteringModelParams: storedParams("clustering"),
   };
   return data;
 }
@@ -688,8 +716,12 @@ async function testTopicsModelSlots(
   projectId: string,
   settings: ResolvedModelSettings,
   keys: LlmApiKeys[],
-): Promise<Partial<Record<TopicsModelSlotName, string>>> {
+): Promise<{
+  errors: Partial<Record<TopicsModelSlotName, string>>;
+  params: Partial<Record<TopicsModelSlotName, TopicModelParams>>;
+}> {
   const errors: Partial<Record<TopicsModelSlotName, string>> = {};
+  const params: Partial<Record<TopicsModelSlotName, TopicModelParams>> = {};
   await Promise.all(
     TOPICS_MODEL_SLOTS.map(async (name) => {
       const slot = settings[name];
@@ -725,20 +757,36 @@ async function testTopicsModelSlots(
         }
         if (name !== "embedding") {
           const schema: z.ZodType = TEST_SCHEMAS[name];
-          const result = await generateTopicText({
-            model: resolved,
-            system: [
-              {
-                text: "Return a brief example matching the schema.",
-                cache: true,
-              },
-            ],
-            input: "The user needs help signing in.",
-            schema,
-            maxOutputTokens: 512,
-            timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
-          });
-          schema.parse(result.output);
+          // Without a known reasoning setting, store the lowest effort the model accepts.
+          const efforts =
+            topicReasoning(resolved) === undefined
+              ? (["none", "low", undefined] as const)
+              : [undefined];
+          for (const [index, effort] of efforts.entries()) {
+            const modelParams = effort ? { reasoning_effort: effort } : {};
+            try {
+              const result = await generateTopicText({
+                model: { ...resolved, modelParams },
+                system: [
+                  {
+                    text: "Return a brief example matching the schema.",
+                    cache: true,
+                  },
+                ],
+                input: "The user needs help signing in.",
+                schema,
+                maxOutputTokens: 512,
+                timeoutMs: getClientInitiatedNonStreamingLlmTimeoutMs(),
+              });
+              schema.parse(result.output);
+              if (effort) params[name] = modelParams;
+              return;
+            } catch (error) {
+              const status = getLLMErrorInfo(error)?.statusCode;
+              const rejected = status === 400 || status === 422;
+              if (!rejected || index === efforts.length - 1) throw error;
+            }
+          }
           return;
         }
         // Two texts, because processing embeds a trace's facets in one call.
@@ -786,7 +834,7 @@ async function testTopicsModelSlots(
       }
     }),
   );
-  return errors;
+  return { errors, params };
 }
 
 /** How to fix the common failures; other provider errors speak for themselves. */
@@ -819,8 +867,12 @@ async function testTopicsModels(
   projectId: string,
   settings: ResolvedModelSettings,
   keys: LlmApiKeys[],
-): Promise<void> {
-  const errors = await testTopicsModelSlots(projectId, settings, keys);
+): Promise<Partial<Record<TopicsModelSlotName, TopicModelParams>>> {
+  const { errors, params } = await testTopicsModelSlots(
+    projectId,
+    settings,
+    keys,
+  );
   const failures = TOPICS_MODEL_SLOTS.flatMap((name) => {
     const message = errors[name];
     const slot = settings[name];
@@ -832,4 +884,5 @@ async function testTopicsModels(
     throw new InvalidRequestError(
       `The test call failed for ${failures.join("; ")}`,
     );
+  return params;
 }

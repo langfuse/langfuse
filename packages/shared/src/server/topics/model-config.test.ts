@@ -1,3 +1,4 @@
+import { APICallError } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LLMAdapter } from "../llm/types";
 import { logger } from "../logger";
@@ -23,7 +24,10 @@ const mocks = vi.hoisted(() => ({
   embed: vi.fn(),
 }));
 vi.mock("./clickhouse", () => ({ hasTopicEmbeddings: mocks.hasEmbeddings }));
-vi.mock("./text", () => ({ generateTopicText: mocks.generateText }));
+vi.mock("./text", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./text")>()),
+  generateTopicText: mocks.generateText,
+}));
 vi.mock("./embeddings", () => ({ generateTopicEmbeddings: mocks.embed }));
 vi.mock("./processing-gate", () => ({
   invalidateTopicsProcessingActive: mocks.invalidate,
@@ -213,6 +217,41 @@ describe("prepareTopicsModelSettings", () => {
       expect.objectContaining({ dimensions: 1024 }),
     );
     expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+
+  it("stores the lowest reasoning effort an OpenAI-compatible model accepts", async () => {
+    mocks.candidates.mockResolvedValue({
+      LlmApiKeys: [
+        {
+          ...connection("mistral", LLMAdapter.OpenAI),
+          baseURL: "https://api.eu.mistral.ai/v1/",
+          config: { useResponsesApi: false },
+        },
+      ],
+      organization: { organizationLlmApiKeys: [] },
+    });
+    mocks.generateText.mockImplementation(async ({ model }) => {
+      if (model.modelParams.reasoning_effort === "none")
+        throw new APICallError({
+          message: "reasoning_effort none is not supported",
+          url: "https://api.eu.mistral.ai/v1/chat/completions",
+          requestBodyValues: {},
+          statusCode: 400,
+        });
+      return { output: { summary: "Sign in", status: "applicable" } };
+    });
+
+    await saveTopicsModelSettings("project", {
+      summary: slot("mistral", "mistral-large-latest"),
+      embedding: null,
+      embeddingDimensions: 1024,
+      clustering: null,
+    });
+
+    expect(mocks.generateText).toHaveBeenCalledTimes(2);
+    expect(mocks.upsert.mock.calls[0][0].create).toMatchObject({
+      summaryModelParams: { reasoning_effort: "low" },
+    });
   });
 
   it("logs failed model checks without the provider's message, which can echo credentials", async () => {
