@@ -1,0 +1,224 @@
+/**
+ * The ```ts recipes of the query-AST README, one `// #region <name>` each.
+ * `tsc` checks that they compile; `query-ast-readme.test.ts` checks that each
+ * README block, after its `<!-- region: <name> -->` marker, is its region
+ * verbatim. A recipe's free variables (`db`, `from`, `input`, …) are the
+ * parameters of the function around its region. Never called at runtime.
+ */
+
+// #region new-read
+import { getClickhouseKysely } from "../query-ast/dialect";
+import { queryClickhouseAst } from "../query-ast/exec";
+import { literal } from "../query-ast/extensions";
+import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
+
+export const getLatestObservationsForTrace = async (props: {
+  projectId: string;
+  traceId: string;
+  fromTimestamp?: Date;
+}) => {
+  const query = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select(["e.span_id as id", "e.name as name", "e.start_time as startTime"])
+    .where("e.trace_id", "=", props.traceId)
+    .$if(props.fromTimestamp != null, (qb) =>
+      qb.where("e.start_time", ">=", props.fromTimestamp!),
+    )
+    .orderBy("e.start_time", "desc")
+    .limit(literal(10));
+
+  const rows = await queryClickhouseAst(query, {
+    projectId: props.projectId,
+    tags: { route: "traces.getLatestObservationsForTrace" },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    startTime: parseClickhouseUTCDateTimeFormat(row.startTime),
+  }));
+};
+// #endregion
+
+import { type Kysely } from "kysely";
+
+import {
+  fromFilterState,
+  type FilterStateWithSearch,
+} from "../../query-ast/filterStateCodec";
+import {
+  aliasRef,
+  arrayJoin,
+  count,
+  cube,
+  grouping,
+  groupingSets,
+  interval,
+  limitBy,
+  mapKeys,
+  mapValues,
+  rollup,
+  toStartOfInterval,
+  tupleArrayField,
+  useFinal,
+  withFill,
+} from "../query-ast/extensions";
+import { type ClickHouseDatabase } from "../query-ast/schema";
+import { type Equal } from "../query-ast/types.assert";
+import { orderedFieldKeys } from "./events-field-sets";
+import { lowerEventsPredicate, lowerEventsSearch } from "./events-predicate";
+import { eventsMetadataValue, eventsRowFieldSelects } from "./events-selects";
+
+/** The filter-state recipe's rows are typed from its keyed select list, not `never`. */
+export function recipeRowTypeAssertions(): void {
+  const _filterStateKeys: Equal<
+    keyof Awaited<ReturnType<typeof filterStateRecipe>>[number],
+    "id" | "trace_id" | "start_time"
+  > = true;
+}
+
+export function arrayJoinRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region array-join
+  db.selectFrom("observations")
+    .select("environment")
+    .$call(
+      arrayJoin((eb) => ({
+        cost_key: mapKeys(eb.ref("cost_details")),
+        cost: mapValues(eb.ref("cost_details")),
+      })),
+    );
+  // … array join mapKeys(cost_details) as cost_key, mapValues(cost_details) as cost
+  // #endregion
+}
+
+export function limitByRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region limit-by
+  db.selectFrom("events")
+    .select(["span_id", "project_id"])
+    .orderBy("event_ts", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [eb.ref("span_id"), eb.ref("project_id")],
+      }),
+    );
+  // … order by event_ts desc limit 1 by span_id, project_id
+  // #endregion
+}
+
+export function finalRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region final
+  db.selectFrom("scores as s")
+    .select("s.id")
+    .$call(useFinal(["scores"]));
+  // … from scores as s final
+  // #endregion
+}
+
+export function metadataValueRecipe(
+  db: Kysely<ClickHouseDatabase>,
+  input: { metadataKey: string },
+): void {
+  // #region metadata-value
+  const filterKey: string = input.metadataKey; // caller-supplied, so bound
+  db.selectFrom("events as e")
+    .select("e.span_id")
+    .where((eb) => eb(eventsMetadataValue(eb, filterKey), "=", "x"));
+  // select e.span_id from events_core as e where … and mapfromarrays(arrayreverse(e.metadata_names), arrayreverse(e.metadata_values))[{p:String}] = {p:String}
+  // #endregion
+}
+
+export function bucketAndFillRecipe(
+  db: Kysely<ClickHouseDatabase>,
+  from: Date,
+  to: Date,
+): void {
+  // #region bucket-and-fill
+  const step = interval(5, "minute");
+  db.selectFrom("events as e")
+    .select((eb) => [
+      toStartOfInterval(eb.ref("e.start_time"), step).as("bucket"),
+    ])
+    .groupBy(aliasRef("bucket"))
+    .orderBy("bucket")
+    .$call(
+      withFill({
+        from: toStartOfInterval(from, step),
+        to: toStartOfInterval(to, step),
+        step,
+      }),
+    );
+  // … order by bucket with fill from toStartOfInterval({p:DateTime64(3)}, toIntervalMinute(5)) to … step toIntervalMinute(5)
+  // #endregion
+}
+
+export function groupingSetsRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region grouping-sets
+  db.selectFrom("traces as t")
+    .select((eb) => [
+      "t.id",
+      "t.environment",
+      grouping(eb.ref("t.environment")).as("is_total"),
+      count().as("n"),
+    ])
+    .groupBy((eb) => [
+      groupingSets([
+        [eb.ref("t.id"), eb.ref("t.environment")],
+        [eb.ref("t.id")],
+      ]),
+    ]);
+  // … group by grouping sets ((t.id, t.environment), (t.id))
+  // #endregion
+}
+
+export function rollupCubeRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region rollup-cube
+  db.selectFrom("traces as t")
+    .select(["t.id", "t.environment", count().as("n")])
+    .groupBy((eb) => [rollup([eb.ref("t.id"), eb.ref("t.environment")])]);
+  // … group by rollup(t.id, t.environment): sets (t.id, t.environment), (t.id), ()
+  db.selectFrom("traces as t")
+    .select(["t.id", "t.environment", count().as("n")])
+    .groupBy((eb) => [cube([eb.ref("t.id"), eb.ref("t.environment")])]);
+  // … group by cube(t.id, t.environment): adds (t.environment)
+  // #endregion
+}
+
+export function tupleArrayFieldRecipe(db: Kysely<ClickHouseDatabase>): void {
+  // #region tuple-array-field
+  db.selectFrom("events as e").select((eb) => [
+    tupleArrayField(eb.ref("e.skills_available"), "skillName").as("names"),
+  ]);
+  // select e.skills_available.skillName as names from events_core as e …
+  // #endregion
+}
+
+export async function filterStateRecipe(
+  { filter, searchQuery, searchType }: FilterStateWithSearch,
+  projectId: string,
+) {
+  // #region filter-state
+  const { predicate, search } = fromFilterState({
+    filter,
+    searchQuery,
+    searchType,
+  });
+  const query = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select((eb) =>
+      eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(
+        eb,
+      ),
+    )
+    .where((eb) => lowerEventsPredicate(eb, predicate))
+    .$if(search !== undefined, (qb) =>
+      qb.where((eb) => lowerEventsSearch(eb, search!)),
+    );
+  const rows = await queryClickhouseAst(query, {
+    projectId,
+    preferredClickhouseService: "EventsReadOnly",
+  });
+  // #endregion
+  return rows;
+}
