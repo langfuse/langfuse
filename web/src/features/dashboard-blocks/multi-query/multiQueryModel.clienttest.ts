@@ -222,6 +222,7 @@ describe("multi-query ordinary query composition", () => {
       ["day1", "b", null, "percent"],
       ["day2", "a", null, "percent"],
     ]);
+    expect(computed.series.map((s) => s.label)).toEqual(["a", "b"]);
     const emptyDenominator = applyMultiQueryFormulas(
       {
         ...tab,
