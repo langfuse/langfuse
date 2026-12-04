@@ -387,7 +387,6 @@ export function MultiQuerySourceEditor({
                   })),
                 ]}
                 placeholder="None"
-                muted={!savedGrouping && !source.dimensions[0]}
                 search={{ placeholder: "Find a field" }}
                 emptyMessage="No grouping fields"
                 clearAction={{

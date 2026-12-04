@@ -56,7 +56,6 @@ type TableCardFilter =
       type: "select";
       value: string;
       onChange: (value: string) => void;
-      muted?: boolean;
       /** The trigger's minimum width in px; the open menu is as wide as the trigger, so this also widens the menu. */
       minWidth?: number;
     })
@@ -351,7 +350,6 @@ function TableCardFilterInput({ filter }: { filter: TableCardFilter }) {
             options={filter.options}
             onValueChange={filter.onChange}
             placeholder={filter.placeholder}
-            muted={filter.muted}
           />
         </div>
       </div>
