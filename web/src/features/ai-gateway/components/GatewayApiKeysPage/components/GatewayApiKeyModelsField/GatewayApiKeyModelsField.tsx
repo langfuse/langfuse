@@ -27,9 +27,13 @@ export function GatewayApiKeyModelsField<
     name: "modelPatterns",
   });
   const patterns = field.value;
-  const allowedModels = enabledModels?.models.filter((model) =>
-    matchesGatewayModelPatterns(patterns, model.slug),
-  );
+  const allowedSlugs = enabledModels
+    ? new Set(
+        enabledModels.models
+          .filter((model) => matchesGatewayModelPatterns(patterns, model.slug))
+          .map((model) => model.slug),
+      )
+    : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
       .filter((connection) => connection.isCatalogUnknown)
@@ -71,9 +75,10 @@ export function GatewayApiKeyModelsField<
           Allowed models: all models allowed by your access policies
         </p>
       ) : null}
-      {patterns.length > 0 && allowedModels ? (
+      {patterns.length > 0 && enabledModels && allowedSlugs ? (
         <AllowedModelsPreview
-          models={allowedModels}
+          models={enabledModels.models}
+          allowedSlugs={allowedSlugs}
           unknownCatalogConnectionNames={unknownCatalogConnectionNames}
         />
       ) : null}

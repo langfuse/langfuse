@@ -110,17 +110,21 @@ export function GatewayModelAccessPolicyFormDialog({
   const matcher = compileGatewayModelAccessPolicies([
     { allowedModels: patterns, onlyPricedModels },
   ]);
-  const matchedModels =
+  const allowedModelSlugs =
     enabledModels && !pricingPending
-      ? enabledModels.models.filter((model) => {
-          const isPriced =
-            providerReportsBilledCost(model.provider) ||
-            (pricedModels?.has(model.model) ?? false);
-          return matcher.matches(
-            model.slug,
-            onlyPricedModels ? { isPriced } : undefined,
-          );
-        })
+      ? new Set(
+          enabledModels.models
+            .filter((model) => {
+              const isPriced =
+                providerReportsBilledCost(model.provider) ||
+                (pricedModels?.has(model.model) ?? false);
+              return matcher.matches(
+                model.slug,
+                onlyPricedModels ? { isPriced } : undefined,
+              );
+            })
+            .map((model) => model.slug),
+        )
       : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
@@ -194,9 +198,12 @@ export function GatewayModelAccessPolicyFormDialog({
                 />
               )}
             </FormField>
-            {patterns.length > 0 && matchedModels !== undefined ? (
+            {patterns.length > 0 &&
+            enabledModels !== undefined &&
+            allowedModelSlugs !== undefined ? (
               <AllowedModelsPreview
-                models={matchedModels}
+                models={enabledModels.models}
+                allowedSlugs={allowedModelSlugs}
                 unknownCatalogConnectionNames={unknownCatalogConnectionNames}
                 subjectLabel="Assigned callers"
               />
