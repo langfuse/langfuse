@@ -129,6 +129,16 @@ describe("schema-typed selection (condition 7)", () => {
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(/environment/);
   });
 
+  it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topics as t")
+      .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
+
+    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
+      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+    );
+  });
+
   it("does not type a column named like an Object prototype key", () => {
     // `constructor` is no registry column, so the pass has no type to reject.
     const db = getClickhouseKysely();
