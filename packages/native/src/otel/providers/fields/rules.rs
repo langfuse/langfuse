@@ -140,6 +140,8 @@ pub(super) const PROVIDER_OBSERVATION_TYPES: &[(&str, &[(&str, &str)])] = &[
             ("invoke_agent", "AGENT"),
             ("create_agent", "AGENT"),
             ("execute_tool", "TOOL"),
+            ("invoke_workflow", "CHAIN"),
+            ("retrieval", "RETRIEVER"),
         ],
     ),
     (
