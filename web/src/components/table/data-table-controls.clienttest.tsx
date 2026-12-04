@@ -3,6 +3,7 @@ import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import { eventsTableCols, type FilterState } from "@langfuse/shared";
 import { useStore } from "zustand";
 import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   CategoricalFacet,
   DataTableControls,
@@ -815,6 +816,7 @@ describe("DataTableControls facet ordering", () => {
       <TooltipProvider>
         <DataTableControls queryFilter={{ ...queryFilter([]), clearAll }} />
       </TooltipProvider>,
+      { wrapper: LayerProvider },
     );
     fireEvent.click(screen.getByRole("button", { name: "Filter options" }));
     const clear = screen.getByRole("menuitem", { name: "Clear all filters" });
@@ -833,6 +835,7 @@ describe("DataTableControls facet ordering", () => {
           ])}
         />
       </TooltipProvider>,
+      { wrapper: LayerProvider },
     );
     expect(labelOrder("Beta", "Alpha")).toBe(true);
 

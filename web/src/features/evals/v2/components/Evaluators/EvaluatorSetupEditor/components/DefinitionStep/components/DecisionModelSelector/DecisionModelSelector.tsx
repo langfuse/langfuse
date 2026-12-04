@@ -5,7 +5,6 @@ import {
   isTextAdapterDecisionModel,
   unsupportedDecisionModelMessage,
 } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import { Button } from "@/src/components/ui/button";
 import { PopoverTrigger } from "@/src/components/ui/popover";
@@ -17,7 +16,7 @@ import {
   decisionModelsByProvider,
   preferredDecisionModel,
 } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api } from "@/src/utils/api";
 
 /**
@@ -26,16 +25,16 @@ import { api } from "@/src/utils/api";
  */
 export function DecisionModelSelector({
   projectId,
-  store,
   onConfigureProviders,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
   onConfigureProviders: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const selectedModel = useStore(store, (state) => state.selectedModel);
-  const selectModel = store.getState().actions.selectModel;
+  const selectedModel = useEvaluatorSetupStore((state) => state.selectedModel);
+  const selectModel = useEvaluatorSetupStore(
+    (state) => state.actions.selectModel,
+  );
   const connections = api.llmApiKey.effective.useQuery({
     projectId,
     includeDecisionModels: true,

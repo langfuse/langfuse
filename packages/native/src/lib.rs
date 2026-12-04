@@ -217,3 +217,14 @@ pub fn hello(source: String) {
     tracing::debug!(source, "hello from the native addon");
     metrics::counter!("langfuse.native.hello_calls", "source" => source).increment(1);
 }
+
+/// Identify the rule that explains the entire difference between two stored inputs or outputs.
+#[napi(ts_return_type = "Promise<string | null>")]
+pub fn shadow_mismatch_rule(
+    ts: String,
+    rust: String,
+) -> AsyncTask<native_task::OwnedTask<Option<String>>> {
+    AsyncTask::new(native_task::OwnedTask::new(move || {
+        Ok(otel_media::mismatch_rule(&ts, &rust).map(str::to_owned))
+    }))
+}

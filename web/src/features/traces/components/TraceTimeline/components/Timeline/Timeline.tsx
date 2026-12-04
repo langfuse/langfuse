@@ -2199,7 +2199,7 @@ export function Timeline({
         {focused && pointerPos && !dragging ? (
           <Layer name="tooltip">
             <div
-              className="border-border bg-background text-foreground pointer-events-none fixed flex flex-col rounded-md border text-xs shadow-md"
+              className="ph-no-capture border-border bg-background text-foreground pointer-events-none fixed flex flex-col rounded-md border text-xs shadow-md"
               style={tooltipStyle(
                 tooltipPlacement({
                   clientX: pointerPos.clientX,
@@ -2471,7 +2471,10 @@ function GutterContent({
           <span className="shrink-0">
             <ItemTypeIcon type={node.type as LangfuseItemType} size="sm" />
           </span>
-          <span className="text-foreground truncate text-xs" title={node.name}>
+          <span
+            className="ph-no-capture text-foreground truncate text-xs"
+            title={node.name}
+          >
             {node.name}
           </span>
         </div>

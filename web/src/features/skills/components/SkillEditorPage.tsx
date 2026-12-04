@@ -4,7 +4,6 @@ import { useRouter } from "next/router";
 import { TRPCClientError } from "@trpc/client";
 import { useStore } from "zustand";
 import Page from "@/src/components/layouts/Page";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { SKILL_LATEST_LABEL } from "@langfuse/shared";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -160,8 +159,8 @@ function ExistingSkillSession({
     return (
       <Page headerProps={headerProps}>
         <div className="grid gap-3 p-3">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-[600px] w-full" />
+          <div className="bg-skeleton h-10 w-full rounded-md" />
+          <div className="bg-skeleton h-[600px] w-full rounded-md" />
         </div>
       </Page>
     );
@@ -288,8 +287,8 @@ function ExistingSkillEditorSession({
     if (skill.isPending || history.isPending) {
       return (
         <div className="grid gap-3 p-3">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-[600px] w-full" />
+          <div className="bg-skeleton h-10 w-full rounded-md" />
+          <div className="bg-skeleton h-[600px] w-full rounded-md" />
         </div>
       );
     }

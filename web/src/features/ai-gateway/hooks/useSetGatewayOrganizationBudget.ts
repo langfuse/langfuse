@@ -22,9 +22,14 @@ export function useSetGatewayOrganizationBudget(organizationId: string) {
       reportNonTrpcError(error, "ai-gateway-budgets");
       return false;
     } finally {
-      await utils.aiGateway.getOrganizationSpendLimit.invalidate({
-        orgId: organizationId,
-      });
+      await Promise.all([
+        utils.aiGateway.getOrganizationSpendLimit.invalidate({
+          orgId: organizationId,
+        }),
+        utils.aiGateway.getBudgetStatus.invalidate({
+          orgId: organizationId,
+        }),
+      ]);
     }
   };
 

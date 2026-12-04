@@ -38,6 +38,23 @@ export function TopicsHeaderActions({ actions }: { actions: TopicsActions }) {
             description: action.disabledReason,
             onClick: action.onSelect,
           })),
+          ...(actions.deleteSelected
+            ? [
+                { id: "delete-separator", type: "separator" as const },
+                {
+                  id: actions.deleteSelected.id,
+                  type: "item" as const,
+                  title: actions.deleteSelected.label,
+                  icon: actions.deleteSelected.icon,
+                  variant: "destructive" as const,
+                  disabled: actions.deleteSelected.disabledReason
+                    ? { reason: actions.deleteSelected.disabledReason }
+                    : undefined,
+                  description: actions.deleteSelected.disabledReason,
+                  onClick: actions.deleteSelected.onSelect,
+                },
+              ]
+            : []),
         ]}
       >
         {({ getTriggerProps }) => (

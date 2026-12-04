@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma, type Prisma } from "../../db";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { BatchActionStatus } from "../../features/batchAction/types";
 import {
   topicExecutionInputSchema,
@@ -8,18 +9,14 @@ import {
   topicTimeRangeSchema,
   type TopicExecution,
   type TopicExecutionInput,
-  type TopicExecutionSummary,
   type TopicFacetProgress,
-  type TopicManualRunInput,
 } from "../../topics";
 
 export const TOPICS_ACTION = "topics";
 type BatchMetadata = {
-  inputSettings:
-    | TopicManualRunInput
-    | (Omit<TopicExecutionInput, "timeRange"> & {
-        timeRange: { from: string; to: string };
-      });
+  inputSettings: Omit<TopicExecutionInput, "timeRange"> & {
+    timeRange: { from: string; to: string };
+  };
   facets: TopicFacetProgress[];
   phase: string;
   inputHash: string;
@@ -96,19 +93,18 @@ function checkRequest(
 // JSON storage turns time ranges into strings; restore them as dates.
 function storedInput(
   settings: BatchMetadata["inputSettings"],
-): TopicExecutionSummary["input"] {
-  if (settings.operation === "process") return settings;
+): TopicExecutionInput {
   return {
     ...settings,
     timeRange: topicTimeRangeSchema.parse(settings.timeRange),
   };
 }
 
-function summaryResult(row: BatchRow): TopicExecutionSummary {
+function summaryResult(row: BatchRow): TopicExecution {
   const state = batchMetadata(row);
-  const status = (
-    Object.keys(statuses) as TopicExecutionSummary["status"][]
-  ).find((candidate) => statuses[candidate] === row.status);
+  const status = (Object.keys(statuses) as TopicExecution["status"][]).find(
+    (candidate) => statuses[candidate] === row.status,
+  );
   if (!status) throw new Error("Invalid Topics execution status.");
   return {
     id: row.id,
@@ -243,17 +239,17 @@ export async function createTopicExecution(
   return { ...summaryResult(row), input };
 }
 
-export async function readTopicExecutionSummary(
+export async function readTopicExecution(
   projectId: string,
   executionId: string,
-): Promise<TopicExecutionSummary | null> {
+): Promise<TopicExecution | null> {
   const stored = await storedExecution(projectId, executionId);
   return stored ? summaryResult(stored) : null;
 }
 
 export async function listTopicExecutions(
   projectId: string,
-): Promise<TopicExecutionSummary[]> {
+): Promise<TopicExecution[]> {
   topicIdSchema.parse(projectId);
   const batches = await prisma.batchAction.findMany({
     where: { projectId, actionType: TOPICS_ACTION },
@@ -263,14 +259,17 @@ export async function listTopicExecutions(
   return batches.map(summaryResult);
 }
 
-/** One-off analysis executions, newest first; each rerun is its own execution. */
+/** One-off analysis executions, newest first; each rerun is its own execution. Without ids, the newest 200. */
 export async function listTopicAnalysisExecutions(
   projectId: string,
-): Promise<TopicExecutionSummary[]> {
+  executionIds?: string[],
+): Promise<TopicExecution[]> {
   topicIdSchema.parse(projectId);
+  if (executionIds?.length === 0) return [];
   const batches = await prisma.batchAction.findMany({
     where: {
       projectId,
+      ...(executionIds ? { id: { in: executionIds } } : {}),
       actionType: TOPICS_ACTION,
       config: {
         path: ["inputSettings", "analysis", "seed"],
@@ -278,14 +277,35 @@ export async function listTopicAnalysisExecutions(
       },
     },
     orderBy: { createdAt: "desc" },
-    take: 200,
+    take: executionIds ? undefined : 200,
   });
   return batches.map(summaryResult);
 }
 
+/** Every one-off analysis's id, label and status, newest first; enough to filter and page analyses. */
+export async function listTopicAnalysisHeaders(
+  projectId: string,
+): Promise<{ id: string; label: string; status: TopicExecution["status"] }[]> {
+  topicIdSchema.parse(projectId);
+  const rows = await prisma.$queryRaw<
+    { id: string; status: string; label: string }[]
+  >`
+    SELECT id, status, config #>> '{inputSettings,analysis,label}' AS label
+    FROM batch_actions
+    WHERE project_id = ${projectId} AND action_type = ${TOPICS_ACTION}
+      AND jsonb_typeof(config #> '{inputSettings,analysis,seed}') = 'string'
+    ORDER BY created_at DESC`;
+  return rows.flatMap(({ id, status, label }) => {
+    const known = (Object.keys(statuses) as TopicExecution["status"][]).find(
+      (candidate) => statuses[candidate] === status,
+    );
+    return known ? [{ id, label, status: known }] : [];
+  });
+}
+
 export async function writeTopicExecution(
   execution: Pick<
-    TopicExecutionSummary,
+    TopicExecution,
     "id" | "projectId" | "status" | "phase" | "facets" | "error"
   >,
 ): Promise<void> {
@@ -293,7 +313,8 @@ export async function writeTopicExecution(
   await prisma.$transaction(async (tx) => {
     await lockExecution(tx, projectId, id);
     const current = await storedExecution(projectId, id, tx);
-    if (!current) throw new Error("Topics execution does not exist.");
+    if (!current)
+      throw new LangfuseNotFoundError("Topics execution does not exist.");
     const state = batchMetadata(current);
     const facetKeys = new Set(execution.facets.map(facetKey));
     if (
@@ -346,7 +367,8 @@ export async function writeTopicSnapshotSummarizing(
   await prisma.$transaction(async (tx) => {
     await lockExecution(tx, projectId, executionId);
     const current = await storedExecution(projectId, executionId, tx);
-    if (!current) throw new Error("Topics execution does not exist.");
+    if (!current)
+      throw new LangfuseNotFoundError("Topics execution does not exist.");
     await tx.batchAction.update({
       where: { projectId, id: executionId },
       data: {
@@ -356,5 +378,28 @@ export async function writeTopicSnapshotSummarizing(
         } satisfies BatchMetadata),
       },
     });
+  });
+}
+
+export async function deleteTopicAnalysis(
+  projectId: string,
+  executionId: string,
+): Promise<{ id: string; label: string }> {
+  topicIdSchema.parse(projectId);
+  topicIdSchema.parse(executionId);
+  return prisma.$transaction(async (tx) => {
+    await lockExecution(tx, projectId, executionId);
+    const row = await storedExecution(projectId, executionId, tx);
+    const input = row ? storedInput(batchMetadata(row).inputSettings) : null;
+    if (!row || !input)
+      throw new LangfuseNotFoundError(
+        "Topics snapshot not found in this project.",
+      );
+    await tx.batchAction.delete({ where: { projectId, id: executionId } });
+    // TopicClusteringRun has no FK on batchActionId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, batchActionId: executionId },
+    });
+    return { id: executionId, label: input.analysis.label };
   });
 }

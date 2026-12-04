@@ -1,8 +1,6 @@
-/* eslint-disable boundaries/dependencies */
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import { Button } from "@/src/components/design-system/Button/Button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -23,7 +21,7 @@ export function createButtonTableColumn<TData extends RowData, TValue>({
   return createTableColumn<TData, TValue>({
     ...options,
     enableResizing: false,
-    loadingCell: <Skeleton className="h-8 w-16" />,
+    loadingCell: <div className="bg-skeleton h-8 w-16 rounded-md" />,
     renderCell: (_, context) => {
       const { disabledReason, ...buttonProps } = getButton(context);
       return (

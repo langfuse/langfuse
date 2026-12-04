@@ -12,3 +12,4 @@ export const chartFillColors = [
 
 export const INACTIVE_CHART_COLOR_STRENGTH = 20;
 export const CHART_TRANSITION_DURATION = "150ms";
+export const X_AXIS_LABEL_CHARACTER_WIDTH = 7;

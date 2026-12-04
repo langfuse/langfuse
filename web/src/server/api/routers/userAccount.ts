@@ -7,12 +7,13 @@ import { TRPCError } from "@trpc/server";
 import { ForbiddenError, StringNoHTML } from "@langfuse/shared";
 import { Role, Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import { canToggleV4 } from "@/src/features/events/lib/v4Rollout";
-import { belongsToTraceEvalsProject } from "@/src/features/evals/transcriptEvalsAccess";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {
   isInternalFeaturePreviewFlag,
+  isFeaturePreviewFlag,
+  isFeaturePreviewAvailable,
   personalFeaturePreviewFlags,
   INTERNAL_FEATURE_FLAG,
 } from "@/src/features/feature-flags/available-flags";
@@ -162,11 +163,7 @@ export const userAccountRouter = createTRPCRouter({
       if (
         isInternalFeaturePreviewFlag(input.flag) &&
         !isInternalViewEnabled(ctx.session) &&
-        !ctx.session.user.featureFlags[input.flag] &&
-        !(
-          input.flag === "traceTranscriptEvals" &&
-          belongsToTraceEvalsProject(ctx.session.user)
-        )
+        !ctx.session.user.featureFlags[input.flag]
       ) {
         throw new ForbiddenError(
           "This feature preview requires Internal view or an existing feature grant.",
@@ -175,7 +172,10 @@ export const userAccountRouter = createTRPCRouter({
 
       const canEnableFeaturePreviews =
         Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
-        ctx.session.user.v4BetaEnabled === true;
+        (isFeaturePreviewFlag(input.flag) &&
+          isFeaturePreviewAvailable(input.flag, {
+            v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
+          }));
 
       if (
         input.enabled &&

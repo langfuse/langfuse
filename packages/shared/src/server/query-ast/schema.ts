@@ -34,6 +34,7 @@ export type ChColumnType =
   | "Nullable(String)"
   | "Float64"
   | "Decimal(18,12)"
+  | "DateTime('UTC')"
   | "DateTime64(3)"
   | "DateTime64(3, 'UTC')"
   | "DateTime64(6)"
@@ -60,11 +61,9 @@ type SkillRef = {
 
 /**
  * Logical TS type of a column: the value a caller binds, and what a result
- * value means once parsed. Not the wire type — `JSONEachRow` returns
- * `DateTime64` as a `YYYY-MM-DD hh:mm:ss.ffffff` string, and `UInt64` as a
- * string on servers that quote 64-bit integers. Rows inferred from a builder
- * (`InferResult`) therefore do not describe raw query results; read those
- * through a read schema and converter.
+ * value means once parsed. Not the wire type: `JSONEachRow` returns
+ * `DateTime` / `DateTime64` as a `YYYY-MM-DD hh:mm:ss[.ffffff]` string. Type
+ * raw query results with `WireRow`, which maps `Date` to `string`.
  */
 type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
   ? string
@@ -79,6 +78,7 @@ type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
           : T extends "Nullable(UInt16)"
             ? number | null
             : T extends
+                  | "DateTime('UTC')"
                   | "DateTime64(3)"
                   | "DateTime64(3, 'UTC')"
                   | "DateTime64(6)"
@@ -114,6 +114,7 @@ const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
   // ClickHouse stores Bool as UInt8, so numeric aggregates accept it.
   Bool: "number",
   "Nullable(UInt16)": "number",
+  "DateTime('UTC')": "date",
   "DateTime64(3)": "date",
   "DateTime64(3, 'UTC')": "date",
   "DateTime64(6)": "date",
@@ -424,6 +425,20 @@ const TABLE_REGISTRY = {
       created_at: "DateTime64(3, 'UTC')",
     },
   }),
+  // Append-only billing ledger, one row per ingestion of a billable unit
+  // (`0057_create_billable_events`). No dedup: readers that count units
+  // deduplicate themselves (`uniq` over event type and id). Only the columns
+  // the dashboard view reads; `event_type` and `environment` are
+  // `LowCardinality(String)`, an encoding the registry does not model.
+  billable_events: defineTable({
+    columns: {
+      ingested_at: "DateTime('UTC')",
+      project_id: "String",
+      event_type: "String",
+      event_id: "String",
+      environment: "String",
+    },
+  }),
 } as const;
 
 type RowOf<Cols extends Record<string, ChColumnType>> = {
@@ -445,12 +460,50 @@ export const LOGICAL_EVENTS_TABLES: ReadonlySet<string> = new Set([
   "events_truncated",
 ] satisfies ReadonlyArray<keyof typeof TABLE_REGISTRY>);
 
-/** Derived Kysely row types, without the physical events tables. */
+type RowOfTable<T extends keyof typeof TABLE_REGISTRY> = RowOf<
+  (typeof TABLE_REGISTRY)[T]["columns"]
+>;
+
+// Named interfaces so type errors print `EventsRow` instead of every column.
+/** Row of the logical `events` and `events_truncated` relations. */
+export interface EventsRow extends RowOfTable<"events"> {}
+export interface TracesRow extends RowOfTable<"traces"> {}
+export interface ObservationsRow extends RowOfTable<"observations"> {}
+export interface ScoresRow extends RowOfTable<"scores"> {}
+export interface TopicsRow extends RowOfTable<"topics"> {}
+export interface TopicFacetSummariesRow extends RowOfTable<"topic_facet_summaries"> {}
+export interface TopicAssignmentsRow extends RowOfTable<"topic_assignments"> {}
+export interface BillableEventsRow extends RowOfTable<"billable_events"> {}
+
+type DatabaseTable = Exclude<
+  keyof typeof TABLE_REGISTRY,
+  "events_core" | "events_full"
+>;
+
+/** Kysely row types, without the physical events tables. */
 export type ClickHouseDatabase = {
-  [
-    T in Exclude<keyof typeof TABLE_REGISTRY, "events_core" | "events_full">
-  ]: RowOf<(typeof TABLE_REGISTRY)[T]["columns"]>;
+  traces: TracesRow;
+  observations: ObservationsRow;
+  events: EventsRow;
+  events_truncated: EventsRow;
+  scores: ScoresRow;
+  topics: TopicsRow;
+  topic_facet_summaries: TopicFacetSummariesRow;
+  topic_assignments: TopicAssignmentsRow;
+  billable_events: BillableEventsRow;
 };
+
+// Fails to compile when `ClickHouseDatabase` misses a registry table, names
+// one the registry lacks, or its row type drifts from the registry columns.
+type RegistryDatabase = { [T in DatabaseTable]: RowOfTable<T> };
+type AssertTrue<T extends true> = T;
+type Extends<A, B> = [A] extends [B] ? true : false;
+type _DatabaseCoversRegistry = AssertTrue<
+  Extends<ClickHouseDatabase, RegistryDatabase>
+>;
+type _RegistryCoversDatabase = AssertTrue<
+  Extends<RegistryDatabase, ClickHouseDatabase>
+>;
 
 /**
  * Declared ClickHouse type per column, per physical registry table. A
@@ -556,6 +609,7 @@ export const UNMODELED_COLUMNS: Record<
     "origin",
     "coordinates",
   ],
+  billable_events: ["event_time", "event_bytes"],
 };
 
 /**
@@ -584,6 +638,9 @@ export const DEDUP_SPECS: Record<string, DedupSpec> = lookupTable(
   ),
 );
 
+/** The last second a `DateTime` holds: 2106-02-07 06:28:15 UTC. */
+export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
+
 /**
  * ClickHouse bind type for a JS value compared against this column. Wider than
  * the coarse {@link COLUMN_DATA_TYPES} category, so an integer literal compared
@@ -601,6 +658,7 @@ const BIND_TYPE: Record<ChColumnType, string> = {
   // A bound value is never NULL; NULL checks compile to `IS NULL`.
   "Nullable(String)": "String",
   "Nullable(UInt16)": "UInt16",
+  "DateTime('UTC')": "DateTime('UTC')",
   "DateTime64(3)": "DateTime64(3)",
   // Binds with the zone, so the UTC string of a `Date` parses as UTC on any
   // server timezone.

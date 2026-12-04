@@ -1,4 +1,4 @@
-/* eslint-disable boundaries/dependencies */
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import {
@@ -6,7 +6,6 @@ import {
   type TextLinkIconProps,
 } from "@/src/components/design-system/TextLink/TextLink";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -34,11 +33,11 @@ export function createLinkTableColumn<TData extends RowData, TValue = string>({
 }) {
   return createTableColumn<TData, TValue>({
     ...options,
-    loadingCell: <Skeleton className="h-4 w-1/2" />,
+    loadingCell: <SkeletonText length={14} />,
     renderCell: (value, context) => {
       const cell = getCell(value, context);
       if (!cell) return null;
-      if (cell.type === "loading") return <Skeleton className="h-4 w-1/2" />;
+      if (cell.type === "loading") return <SkeletonText length={14} />;
       if (cell.type === "empty") return <EmptyValue />;
       if (cell.type === "text") return <span>{cell.value}</span>;
 

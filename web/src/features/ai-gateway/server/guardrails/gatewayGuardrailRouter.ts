@@ -1,7 +1,9 @@
 import { z } from "zod/v4";
 
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import {
   GATEWAY_GUARDRAIL_MAX_BULK_DELETE,
+  GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_MAX_NAME_LENGTH,
   GATEWAY_GUARDRAIL_MAX_TARGETS,
@@ -10,7 +12,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
   requireGatewayAdmin,
-  requireGatewayGuardrailsRead,
+  requireGatewayRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
@@ -18,6 +20,7 @@ import {
   GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   GATEWAY_EXTERNAL_GUARDRAIL_TYPES,
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
+  GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   GatewayExternalGuardrailApiKeySchema,
   GatewayGuardrailAssignmentsInputSchema,
@@ -30,6 +33,10 @@ import {
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import {
+  hasEntitlement,
+  throwIfNoEntitlement,
+} from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   createTRPCRouter,
@@ -131,40 +138,77 @@ const externalGuardrailWriteFields = (type: GatewayExternalGuardrailType) => ({
   config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
 });
 
+const API_KEY_EXTERNAL_GUARDRAIL_TYPES =
+  GATEWAY_EXTERNAL_GUARDRAIL_TYPES.filter(
+    (type) => !GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type].usesGatewayConnection,
+  );
+const CONNECTION_EXTERNAL_GUARDRAIL_TYPES =
+  GATEWAY_EXTERNAL_GUARDRAIL_TYPES.filter(
+    (type) => GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type].usesGatewayConnection,
+  );
+
 const createGuardrailInput = z.union([
   organizationInput.and(regexWriteSchema),
-  ...GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     organizationInput
       .extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema,
+        bedrockExternalIdNonce: z.uuid().optional(),
       })
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+  ),
+  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    organizationInput
+      .extend(externalGuardrailWriteFields(type))
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
 ]);
 
 const updateGuardrailInput = z.union([
   guardrailIdInput.and(regexWriteSchema),
-  ...GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     guardrailIdInput
       .extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
       })
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+  ),
+  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    guardrailIdInput
+      .extend(externalGuardrailWriteFields(type))
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
 ]);
 
-const testGuardrailInput = z.union(
-  GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+const DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH = 16_000;
+
+const testGuardrailInput = z.union([
+  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     organizationInput.extend({
       id: z.string().optional(),
       type: z.literal(type),
       config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
       apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+      bedrockExternalIdNonce: z.uuid().optional(),
     }),
   ),
-);
+  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    organizationInput.extend({
+      id: z.string().optional(),
+      type: z.literal(type),
+      config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
+      sampleInput: z
+        .string()
+        .trim()
+        .min(1, "Enter sample text to test")
+        .max(DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH)
+        .optional(),
+    }),
+  ),
+]);
 
 const bulkTargetInput = z.discriminatedUnion("type", [
   z.object({
@@ -191,7 +235,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -216,7 +260,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -258,7 +302,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         ),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -282,9 +326,17 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      const includeGroups = Boolean(
+        hasEntitlement({
+          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+          sessionUser: ctx.session.user,
+          orgId: input.orgId,
+        }),
+      );
       return new GatewayGuardrailService(ctx.prisma).searchTargets({
         organizationId: input.orgId,
         searchQuery: input.searchQuery || undefined,
+        includeGroups,
         limit: GATEWAY_GUARDRAIL_TARGET_SEARCH_LIMIT,
       });
     }),
@@ -292,7 +344,19 @@ export const gatewayGuardrailRouter = createTRPCRouter({
   previewRegex: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
-        pattern: z.string().max(GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH),
+        presets: z
+          .array(GatewayGuardrailPresetSchema)
+          .max(GATEWAY_GUARDRAIL_PRESET_KEYS.length)
+          .optional(),
+        secretPrefixes: GatewayGuardrailSecretPrefixesSchema.optional(),
+        containsWords: z
+          .array(z.string())
+          .max(GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS)
+          .optional(),
+        customRegex: z
+          .string()
+          .max(GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH)
+          .optional(),
         text: z.string().max(GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
       }),
     )
@@ -302,7 +366,10 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         orgId: input.orgId,
       });
       return new GatewayGuardrailService(ctx.prisma).previewRegex({
-        pattern: input.pattern,
+        presets: input.presets,
+        secretPrefixes: input.secretPrefixes,
+        containsWords: input.containsWords,
+        customRegex: input.customRegex,
         text: input.text,
       });
     }),
@@ -338,6 +405,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      requireGroupsEntitlementIfAssigned({
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+        assignments: input.assignments,
+      });
       const service = new GatewayGuardrailService(ctx.prisma);
       if (input.type !== "REGEX") {
         return service.create({
@@ -347,7 +419,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           action: input.action,
           scope: input.scope,
           config: input.config,
-          apiKey: input.apiKey,
+          apiKey: "apiKey" in input ? input.apiKey : undefined,
+          bedrockExternalIdNonce:
+            "bedrockExternalIdNonce" in input
+              ? input.bedrockExternalIdNonce
+              : undefined,
           assignments: input.assignments,
           session: ctx.session,
         });
@@ -376,6 +452,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      requireGroupsEntitlementIfAssigned({
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+        assignments: input.assignments,
+      });
       const service = new GatewayGuardrailService(ctx.prisma);
       if (input.type !== "REGEX") {
         return service.update({
@@ -386,7 +467,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           action: input.action,
           scope: input.scope,
           config: input.config,
-          apiKey: input.apiKey,
+          apiKey: "apiKey" in input ? input.apiKey : undefined,
+          bedrockExternalIdNonce:
+            "bedrockExternalIdNonce" in input
+              ? input.bedrockExternalIdNonce
+              : undefined,
           assignments: input.assignments,
           session: ctx.session,
         });
@@ -421,6 +506,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      requireGroupsEntitlementIfAssigned({
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+        assignments: input.assignments,
+      });
       return new GatewayGuardrailService(ctx.prisma).setAssignmentsForMany({
         organizationId: input.orgId,
         target: input.target,
@@ -447,3 +537,17 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 });
+
+function requireGroupsEntitlementIfAssigned(params: {
+  sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];
+  orgId: string;
+  assignments: readonly { scope: string }[];
+}) {
+  if (params.assignments.some((assignment) => assignment.scope === "GROUP")) {
+    throwIfNoEntitlement({
+      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+      sessionUser: params.sessionUser,
+      orgId: params.orgId,
+    });
+  }
+}

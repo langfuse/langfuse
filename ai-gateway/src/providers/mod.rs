@@ -32,6 +32,7 @@ use crate::{
     transport,
 };
 pub use outbound::OutboundPolicy;
+pub(crate) use outbound::PolicyResolver;
 
 /// Largest provider response body buffered for output guardrail evaluation.
 const MAX_JSON_RESPONSE_GUARDRAIL_BYTES: usize = MAX_RESPONSE_PARSE_BYTES;
@@ -189,7 +190,7 @@ impl ProviderTransport {
             .build()
             .map_err(|_| ProviderError::Configuration)?;
         let custom_base_url_client = provider_client_builder(limits.execution.max_execution_time)
-            .dns_resolver(outbound::PolicyResolver(Arc::clone(&policy)))
+            .dns_resolver(PolicyResolver(Arc::clone(&policy)))
             .build()
             .map_err(|_| ProviderError::Configuration)?;
         Ok(Self {
@@ -351,8 +352,8 @@ impl ProviderTransport {
         let api_format = route.api_format();
         let provider_model = context.connection().provider_model();
         // A rejected destination returns before any generation is recorded.
-        let upstream = self.post(route, context.connection())?;
-        let provider_headers = connection_headers(&context)?;
+        let (client, url) = self.resolve_destination(route, context.connection())?;
+        let extra_headers = extra_connection_headers(&context)?;
         let redactions = std::mem::take(&mut permit.redactions);
         let (mut capture, reservation) = self
             .start_capture(
@@ -376,6 +377,8 @@ impl ProviderTransport {
             provider_model,
             redactions,
         )?;
+        let upstream_headers =
+            build_upstream_headers(headers, api_format, extra_headers, &url, &body, &context)?;
         capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
         capture.record_guardrails(&permit.guardrails);
         capture.set_provider_model(provider_model);
@@ -383,11 +386,10 @@ impl ProviderTransport {
             context.connection(),
             Some(provider_model.to_owned()),
         ));
-        let upstream = upstream
+        let upstream = client
+            .post(url)
             .with_extension(DisableOtelPropagation)
-            .headers(transport::request_headers(headers, api_format))
-            .header(header::ACCEPT_ENCODING, "identity")
-            .headers(provider_headers)
+            .headers(upstream_headers)
             .body(body);
         let started = Instant::now();
         let observation = correlation.observation();
@@ -445,21 +447,21 @@ impl ProviderTransport {
         )
     }
 
-    fn post(
+    fn resolve_destination(
         &self,
         route: Route,
         connection: &ProviderConnection,
-    ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
+    ) -> Result<(&ClientWithMiddleware, reqwest::Url), ProviderError> {
         if connection.has_custom_base_url() {
             let url = self.custom_destination(route, connection.base_url())?;
-            Ok(self.custom_base_url_client.post(url))
+            Ok((&self.custom_base_url_client, url))
         } else {
             let url = self.official_destination(route, connection.base_url())?;
             if let Err(error) = self.policy.check_allowed_host(&url) {
                 tracing::warn!(%error, "blocked provider destination");
                 return Err(ProviderError::Configuration);
             }
-            Ok(self.client.post(url))
+            Ok((&self.client, url))
         }
     }
 
@@ -1083,32 +1085,61 @@ fn tcp_keepalive_retries(timeout: Duration) -> u32 {
         .clamp(1, MAX_TCP_KEEPALIVE_RETRIES)
 }
 
-/// The connection's extra headers plus its credential. Resolution already rejected
-/// malformed and reserved extra headers, so none can replace the credential.
-fn connection_headers(context: &ResolvedRequestContext) -> Result<HeaderMap, ProviderError> {
-    let (credential_name, mut credential) = provider_credential(context)?;
-    credential.set_sensitive(true);
-    let mut headers = HeaderMap::new();
-    for (name, value) in context.connection().extra_headers() {
-        let name =
-            HeaderName::from_bytes(name.as_bytes()).map_err(|_| ProviderError::Configuration)?;
-        let mut value = HeaderValue::from_str(value).map_err(|_| ProviderError::Configuration)?;
-        value.set_sensitive(true);
-        headers.insert(name, value);
-    }
-    headers.insert(credential_name, credential);
-    Ok(headers)
+/// The connection's extra headers. Resolution already rejected malformed and
+/// reserved extra headers, so none can replace the credential.
+fn extra_connection_headers(
+    context: &ResolvedRequestContext,
+) -> Result<Vec<(HeaderName, HeaderValue)>, ProviderError> {
+    context
+        .connection()
+        .extra_headers()
+        .map(|(name, value)| {
+            let name = HeaderName::from_bytes(name.as_bytes())
+                .map_err(|_| ProviderError::Configuration)?;
+            let mut value =
+                HeaderValue::from_str(value).map_err(|_| ProviderError::Configuration)?;
+            value.set_sensitive(true);
+            Ok((name, value))
+        })
+        .collect()
 }
 
-fn provider_credential(
+/// Assembles the final upstream headers and applies the connection's credential
+/// (either a static header or an AWS `SigV4` signature over the rewritten body).
+fn build_upstream_headers(
+    caller_headers: &HeaderMap,
+    api_format: ApiFormat,
+    extra_headers: Vec<(HeaderName, HeaderValue)>,
+    url: &reqwest::Url,
+    body: &[u8],
     context: &ResolvedRequestContext,
-) -> Result<(HeaderName, HeaderValue), ProviderError> {
-    let (name, value) = match context.connection().credential() {
-        ProviderCredential::Bearer(token) => (header::AUTHORIZATION, format!("Bearer {token}")),
-        ProviderCredential::XApiKey(key) => (HeaderName::from_static("x-api-key"), key.to_owned()),
-    };
-    let value = HeaderValue::from_str(&value).map_err(|_| ProviderError::Configuration)?;
-    Ok((name, value))
+) -> Result<HeaderMap, ProviderError> {
+    let mut headers = transport::request_headers(caller_headers, api_format);
+    headers.insert(
+        header::ACCEPT_ENCODING,
+        HeaderValue::from_static("identity"),
+    );
+    for (name, value) in extra_headers {
+        headers.insert(name, value);
+    }
+    match context.connection().credential() {
+        ProviderCredential::Bearer(token) => {
+            let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|_| ProviderError::Configuration)?;
+            value.set_sensitive(true);
+            headers.insert(header::AUTHORIZATION, value);
+        }
+        ProviderCredential::XApiKey(key) => {
+            let mut value = HeaderValue::from_str(key).map_err(|_| ProviderError::Configuration)?;
+            value.set_sensitive(true);
+            headers.insert(HeaderName::from_static("x-api-key"), value);
+        }
+        ProviderCredential::AwsSigV4(credentials) => {
+            crate::aws_sigv4::sign_post(url, &mut headers, body, credentials)
+                .map_err(|_| ProviderError::Configuration)?;
+        }
+    }
+    Ok(headers)
 }
 
 #[cfg(test)]

@@ -14,12 +14,17 @@ import {
   TracingSearchType,
 } from "@langfuse/shared";
 import {
-  buildEventsBlobExportStreamQuery,
-  buildEventsStreamQuery,
   getDistinctScoreNames,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   logger,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsBlobExportStreamQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsStreamQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {
@@ -65,7 +70,11 @@ export const getEventsStream = async (props: {
     },
   };
 
-  const { queryBuilder, startTimeFrom } = buildEventsBlobExportStreamQuery({
+  const {
+    query,
+    params: queryParams,
+    startTimeFrom,
+  } = buildEventsBlobExportStreamQuery({
     projectId,
     cutoffCreatedAt,
     filter,
@@ -73,7 +82,6 @@ export const getEventsStream = async (props: {
     searchType,
     rowLimit,
   });
-  const { query, params: queryParams } = queryBuilder.buildWithParams();
 
   // Get distinct score names for empty columns
   // Same service as the values read below: a missing name is silently dropped.

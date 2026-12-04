@@ -1,31 +1,27 @@
-import { useStore } from "zustand";
-
 import { Slider } from "@/src/components/ui/Slider";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import {
   SAMPLING_SLIDER_MIN,
   SAMPLING_SLIDER_STEP,
 } from "@/src/features/evals/v2/constants/ruleSampling";
-import type { RuleSetupStore } from "@/src/features/evals/v2/types/rules";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 
 export function RuleSamplingSection({
-  store,
   description = "Set the percentage of matching observations this rule evaluates.",
   tooltip = "The percentage of matching observations that will be evaluated. Lower sampling rates reduce evaluation volume and cost.",
 }: {
-  store: RuleSetupStore;
   description?: string;
   tooltip?: string;
 }) {
-  const sampling = useStore(store, (state) => state.sampling);
-  const setSampling = useStore(store, (state) => state.actions.setSampling);
+  const sampling = useRuleSetupStore((state) => state.sampling);
+  const setSampling = useRuleSetupStore((state) => state.actions.setSampling);
 
   return (
     <section className="mt-2 max-w-xl space-y-2">
       <div>
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-bold">Sampling rate</h3>
-          <InfoTooltip label="About sampling rate">{tooltip}</InfoTooltip>
+          <InfoHint label="About sampling rate" content={tooltip} />
         </div>
         <p className="text-muted-foreground text-sm">{description}</p>
       </div>

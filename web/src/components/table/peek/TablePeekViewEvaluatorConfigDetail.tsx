@@ -1,6 +1,5 @@
 /* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 import { useRouter } from "next/router";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import { CardDescription } from "@/src/components/ui/card";
 import {
@@ -12,7 +11,7 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { UserCircle2Icon } from "@langfuse/icons";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { DeleteEvalConfigButton } from "@/src/components/deleteButton";
-import { DeactivateEvalConfig } from "@/src/features/evals/components/DeactivateEvalConfig";
+import { DeactivateEvalConfigDialogController } from "@/src/features/evals/components/DeactivateEvalConfigDialogController";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useState } from "react";
@@ -20,6 +19,7 @@ import { cn } from "@/src/utils/tailwind";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { api } from "@/src/utils/api";
 import { EvaluatorPausedCallout } from "@/src/features/evals/components/EvaluatorPausedCallout";
+import { EvaluatorStatus } from "@/src/features/evals/types";
 import {
   requiresLegacyMigrationAction,
   isLegacyEvalTarget,
@@ -61,7 +61,7 @@ const PeekViewEvaluatorConfigDetail = ({
   });
 
   if (!evalConfig) {
-    return <Skeleton className="h-full w-full rounded-none" />;
+    return <div className="bg-skeleton h-full w-full rounded-none" />;
   }
 
   const displayStatus =
@@ -88,6 +88,15 @@ const PeekViewEvaluatorConfigDetail = ({
     return undefined;
   })();
 
+  const isEvaluatorActive = evalConfig.status === EvaluatorStatus.ACTIVE;
+  const reactivationBlocked =
+    !isEvaluatorActive &&
+    isLegacyEvalTarget(evalConfig.targetObject) &&
+    !allowLegacy;
+  const reactivationBlockedTitle = reactivationBlocked
+    ? "Deprecated evaluators cannot be reactivated. Migrate to the new evaluators instead."
+    : undefined;
+
   return (
     <div className="grid h-full flex-1 grid-rows-[auto_auto_1fr] gap-2 overflow-hidden p-3 contain-layout">
       <div className="space-y-2">
@@ -97,13 +106,27 @@ const PeekViewEvaluatorConfigDetail = ({
             <div className="flex items-center gap-2">
               <StatusBadge type={displayStatus.toLowerCase()} isLive />
               {!readOnly ? (
-                <DeactivateEvalConfig
+                <DeactivateEvalConfigDialogController
                   projectId={projectId}
                   evalConfig={evalConfig}
                   // Status changes remount the form below; drop edit mode so
                   // in-progress form state cannot fight the new status.
                   onStatusChange={() => setIsEditMode(false)}
-                />
+                >
+                  {({ disabled, onClick }) => (
+                    <div className="flex items-center">
+                      <Switch
+                        disabled={disabled}
+                        checked={isEvaluatorActive}
+                        color="green"
+                        onClick={onClick}
+                        {...(reactivationBlockedTitle
+                          ? { title: reactivationBlockedTitle }
+                          : {})}
+                      />
+                    </div>
+                  )}
+                </DeactivateEvalConfigDialogController>
               ) : null}
             </div>
           </div>

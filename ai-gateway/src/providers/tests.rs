@@ -1151,6 +1151,166 @@ fn assert_completed_upload(payload: &Value, streaming: bool) {
     }
 }
 
+async fn resolved_bedrock_sigv4_context() -> ResolvedRequestContext {
+    let expires_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 300;
+    let body = json!({
+        "version": 1,
+        "connection": {
+            "id": "connection-bedrock",
+            "name": "Bedrock Role",
+            "provider": "bedrock",
+            "api_format": "openai.responses",
+            "provider_model": "global.openai.gpt-5.4",
+            "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+            "auth": {
+                "type": "aws-sigv4",
+                "access_key_id": "ASIA-BEDROCK-KEY",
+                "secret_access_key": "bedrock-secret-access-key",
+                "session_token": "bedrock-session-token",
+                "region": "us-east-1",
+                "service": "bedrock"
+            }
+        },
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "project-1",
+            "key_id": "key-1",
+            "key_metadata": {},
+            "provider_connection_id": "connection-bedrock"
+        },
+        "ingestion_mode": "usage",
+        "ingestion": {
+            "access_token": ingestion_token("org-1", "project-1"),
+            "token_type": "Bearer",
+            "expires_at": expires_at
+        }
+    });
+    let web = FakeServer::start(move |_| {
+        let body = body.clone();
+        async move {
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        }
+    })
+    .await;
+    web.control_plane()
+        .resolve(
+            "gateway-secret",
+            ApiFormat::OpenAiResponses,
+            "bedrock-prod:global.openai.gpt-5.4",
+            0,
+            "test-request-id",
+        )
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn bedrock_sigv4_signs_the_rewritten_request_body_and_redacts_secrets() {
+    use crate::{resolution::ControlPlaneConfig, telemetry::Telemetry};
+
+    const REQUEST: &[u8] = br#"{"model":"bedrock-prod:global.openai.gpt-5.4","input":"hello"}"#;
+    const UPSTREAM_REQUEST: &[u8] = br#"{"model":"global.openai.gpt-5.4","input":"hello"}"#;
+    const RESPONSE_BODY: &str = r#"{"id":"resp-bedrock","model":"global.openai.gpt-5.4","status":"completed","output":[],"usage":{"input_tokens":3,"output_tokens":2,"total_tokens":5}}"#;
+
+    let (sent, mut received) = tokio::sync::mpsc::channel(2);
+    let sink = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        async move {
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes))
+                .await
+                .unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let telemetry =
+        Telemetry::for_test(&ControlPlaneConfig::new(&sink.url, "service-key").unwrap());
+
+    let upstream = FakeServer::start(|request| async move {
+        assert_eq!(request.uri(), "/openai/v1/responses");
+        assert_eq!(request.method(), "POST");
+        let auth = request.headers()[header::AUTHORIZATION].to_str().unwrap();
+        assert!(
+            auth.starts_with("AWS4-HMAC-SHA256 Credential=ASIA-BEDROCK-KEY/"),
+            "expected SigV4 authorization, got {auth}"
+        );
+        assert!(auth.contains("/us-east-1/bedrock/aws4_request"));
+        assert!(auth.contains("x-amz-date"));
+        assert!(auth.contains("x-amz-security-token"));
+        assert!(request.headers().contains_key("x-amz-date"));
+        assert_eq!(
+            request.headers()["x-amz-security-token"],
+            "bedrock-session-token"
+        );
+        assert!(!request.headers().contains_key("x-api-key"));
+        assert_eq!(
+            to_bytes(request.into_body(), 4096).await.unwrap(),
+            UPSTREAM_REQUEST
+        );
+        Response::builder()
+            .header("content-type", "application/json")
+            .body(Body::from(RESPONSE_BODY))
+            .unwrap()
+    })
+    .await;
+
+    let relay = ProviderTransport::for_test(
+        format!("{}/openai/v1", upstream.url),
+        ProviderLimits::default(),
+    )
+    .with_telemetry(telemetry.clone());
+    let response = relay
+        .forward_route(
+            ForwardRequest {
+                permit: relay.admit(None),
+                context: resolved_bedrock_sigv4_context().await,
+                headers: &headers(&[("content-type", "application/json")]),
+                request: RequestBody {
+                    bytes: Bytes::from_static(REQUEST),
+                    model_range: model_range(REQUEST).unwrap(),
+                    streaming: false,
+                    reservation: None,
+                    parse_growth: None,
+                    stream_options: StreamOptions::from_body(REQUEST),
+                },
+                route: Route::OpenAiResponses,
+                guardrails: None,
+            },
+            &mut RequestCorrelation::default(),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(response.into_body(), 4096).await.unwrap(),
+        RESPONSE_BODY
+    );
+    let payload = tokio::time::timeout(Duration::from_secs(1), received.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    for secret in [
+        "ASIA-BEDROCK-KEY",
+        "bedrock-secret-access-key",
+        "bedrock-session-token",
+    ] {
+        assert!(!payload.to_string().contains(secret));
+    }
+    telemetry
+        .shutdown(Instant::now() + Duration::from_secs(1))
+        .await;
+    assert_eq!(upstream.calls(), 1);
+}
+
 fn transport(server: &FakeServer) -> ProviderTransport {
     ProviderTransport::for_test(format!("{}/v1", server.url), ProviderLimits::default())
 }

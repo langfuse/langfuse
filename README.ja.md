@@ -74,6 +74,8 @@ Langfuseは、**エージェントの評価とオブザーバビリティ**の�
 
 - [AIオブザーバビリティ](https://langfuse.com/docs/observability/overview): アプリケーションにインストゥルメンテーションを導入してLangfuseへトレースを取り込み、LLM呼び出しやリトリーバル、埋め込み、エージェントアクションなどの関連ロジックを追跡できます。複雑なログやユーザーセッションを調査・デバッグできます。OpenTelemetryをベースに構築されています。インタラクティブな[デモ](https://langfuse.com/docs/demo)で動作を確認してください。
 
+- [Topics](https://langfuse.com/docs/observability/features/topics)（ベータ）: 本番トレースをIntent、Sentiment、Outcome、Issuesの各観点から継続的に名前付きトピックへクラスタリングし、すべてのトレースを読まなくてもエージェントの使われ方や問題点を把握できます。UIでライブマップや一度きりのスナップショットを探索したり、API、MCP、CLI経由でトピックをクエリしたりできます。詳細は[Introducing Topics](https://langfuse.com/blog/introducing-topics)をご覧ください。
+
 - [プロンプト管理](https://langfuse.com/docs/prompt-management/overview): プロンプトを一元管理し、バージョン管理しながら共同で改善できます。サーバー側とクライアント側の強力なキャッシングにより、アプリケーションのレイテンシを増やすことなくプロンプトを改良できます。[LLMプレイグラウンド](https://langfuse.com/docs/prompt-management/features/playground)ではプロンプトやモデル設定をテストでき、トレースで望ましくない結果を見つけたら、そのままプレイグラウンドに移動して改善できます。
 
 - [スキル管理](https://langfuse.com/docs/skill-management/overview)（ベータ）: エージェントスキルにバージョン管理とラベルを提供します。スキルはタスク指示を記述した`SKILL.md`と任意の補助ファイルで構成されます。アプリケーションのコードを変更せずにバージョンの昇格やロールバックができ、スキルのバージョンをそれが生成したトレースと紐付けられます。

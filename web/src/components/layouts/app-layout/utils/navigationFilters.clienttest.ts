@@ -8,7 +8,6 @@ import { applyNavigationFilters } from "./navigationFilters";
 import type { NavigationFilterContext } from "./navigationFilters.types";
 
 it.each([
-  { flag: "traceTranscriptEvals", enableExperimentalFeatures: true },
   { flag: "sessionViewV2", enableExperimentalFeatures: false },
 ] as const)(
   "keeps $flag hidden without opt-in",
@@ -114,6 +113,26 @@ it.each([
     );
   },
 );
+
+it("hides Book a call only when the booking link is NONE", () => {
+  const route = ROUTES.find((route) => route.title === "Book a call")!;
+  const context: NavigationFilterContext = {
+    routerProjectId: "project-1",
+    routerOrganizationId: undefined,
+    session: createSession({ user: { featureFlags: testFeatureFlags() } }),
+    enableExperimentalFeatures: false,
+    internalFeaturesEnabled: false,
+    entitlements: ["self-host-ui-customization"],
+    uiCustomization: { visibleModules: [], bookACallHref: "NONE" },
+    isLangfuseCloud: false,
+    hasActiveCloudIncident: false,
+    forceV3Experience: false,
+  };
+
+  expect(applyNavigationFilters([route], context, undefined)).toEqual([]);
+  context.uiCustomization = { visibleModules: [] };
+  expect(applyNavigationFilters([route], context, undefined)).toEqual([route]);
+});
 
 it.each<{
   title: string;

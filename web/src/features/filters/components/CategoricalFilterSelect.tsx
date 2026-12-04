@@ -1,10 +1,9 @@
 import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { rankFacetOptions } from "../lib/facet-display";
 import { compactNumberFormatter } from "@/src/utils/numbers";
 import { cn } from "@/src/utils/tailwind";
@@ -224,10 +223,10 @@ export function CategoricalFilterSelect({
           {[1, 2].map((i) => (
             <div key={i} className="relative flex items-center">
               <div className="flex min-w-0 flex-1 items-center rounded-md px-2 py-0.5">
-                <Skeleton className="h-3.5 w-3.5 rounded-sm" />
+                <div className="bg-skeleton h-3.5 w-3.5 rounded-sm" />
                 <div className="flex min-w-0 flex-1 items-center pr-1 pl-2">
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="ml-auto h-3 w-8" />
+                  <div className="bg-skeleton h-3 w-24 rounded-md" />
+                  <div className="bg-skeleton ml-auto h-3 w-8 rounded-md" />
                 </div>
               </div>
             </div>
@@ -397,7 +396,7 @@ function FilterValueCheckbox({
       }}
     >
       {/* One hover tint for the whole row, same inset as the header box above. */}
-      <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md px-2 py-0.5 transition-colors">
+      <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md pr-2 pl-1 transition-colors">
         <label
           htmlFor={id}
           className={cn(
@@ -411,14 +410,13 @@ function FilterValueCheckbox({
             checked={checked}
             onCheckedChange={onCheckedChange}
             disabled={disabled}
-            size="sm"
           />
         </label>
 
         {onLabelClick ? (
           <button
             type="button"
-            className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-2 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
+            className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-0.5 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
             disabled={disabled}
             aria-label={
               labelText === "All"
@@ -430,7 +428,7 @@ function FilterValueCheckbox({
             {labelContent}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center self-stretch pr-1 pl-2">
+          <div className="flex min-w-0 flex-1 items-center self-stretch pr-1 pl-0.5">
             {labelContent}
           </div>
         )}

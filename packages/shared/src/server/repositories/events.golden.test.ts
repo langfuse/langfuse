@@ -44,6 +44,7 @@ import {
   getLastTraceTimestampsByProjectsFromEventsTable,
   getLatestSdkVersionInfoFromEvents,
   getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getObservationMetricsForPromptsFromEvents,
   getObservationFullIOForSessionFromEventsTable,
   getObservationIOFieldByteLengthFromEventsTable,
@@ -77,6 +78,7 @@ import { getEventsDispatchEventStream } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { QueryCompileError } from "../query-ast/errors";
 import type { FilterState } from "../../types";
 import type { OrderByState } from "../../interfaces/orderBy";
 import type { TracingSearchType } from "../../interfaces/search";
@@ -110,6 +112,17 @@ async function captureObservationById(
     await getObservationByIdFromEventsTable(args);
   } catch (error) {
     // The harness returns no rows; the wrapper throws after the exec seam.
+    if (!(error instanceof LangfuseNotFoundError)) throw error;
+  }
+}
+
+async function captureObservationIdentityById(
+  args: Parameters<typeof getObservationIdentityByIdFromEventsTable>[0],
+) {
+  try {
+    await getObservationIdentityByIdFromEventsTable(args);
+  } catch (error) {
+    // The harness returns no rows; the read throws after the exec seam.
     if (!(error instanceof LangfuseNotFoundError)) throw error;
   }
 }
@@ -229,6 +242,33 @@ describeWithClickhouse("golden: events point-reads & existence family", () => {
       projectId: FIXED_PROJECT_ID,
       fetchWithInputOutput: true,
       renderingProps: { truncated: false, shouldJsonParse: true },
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable base", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable startTime", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+      startTime: FIXED_START_TIME,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable traceId+startTimeLowerBound", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+      traceId: FIXED_TRACE_ID,
+      startTimeLowerBound: FIXED_FROM_TIMESTAMP,
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
@@ -1554,7 +1594,7 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
       captureRowSelection([
         { column: "commentCount", type: "number", operator: ">", value: 0 },
       ]),
-    ).rejects.toThrow(InvalidRequestError);
+    ).rejects.toThrow(QueryCompileError);
     expect(capturedQueries).toHaveLength(0);
   });
 
@@ -1729,20 +1769,19 @@ describeWithClickhouse("golden: events filtered streams family", () => {
   });
 
   // The batch export builds the query the worker runs; `startTimeFrom` feeds
-  // the worker's distinct-score-names read. Its scores join is written
-  // `scores_agg s ON s.trace_id = … AND s.observation_id = …`, unlike the
-  // planner's `scores_agg AS s` (#15591); kept byte-equal.
+  // the worker's distinct-score-names read. Its scores join is on
+  // `s.trace_id = … AND s.observation_id = …`, unlike the planner's
+  // `s.observation_id = …` alone.
   function renderBlobExportStream(
     input: Partial<Parameters<typeof buildEventsBlobExportStreamQuery>[0]>,
   ) {
-    const { queryBuilder, startTimeFrom } = buildEventsBlobExportStreamQuery({
+    const { query, params, startTimeFrom } = buildEventsBlobExportStreamQuery({
       projectId: FIXED_PROJECT_ID,
       cutoffCreatedAt: FIXED_TO_TIMESTAMP,
       filter: [],
       rowLimit: 100,
       ...input,
     });
-    const { query, params } = queryBuilder.buildWithParams();
     return {
       queries: normalizeCapturedQueries([
         { fn: "buildEventsBlobExportStreamQuery", query, params },
@@ -1848,6 +1887,50 @@ describeWithClickhouse("golden: events filtered streams family", () => {
           key: "accuracy",
           operator: ">",
           value: 2,
+        },
+      ],
+      {},
+    ],
+    // `null` on a score column reads its own aggregate only (`s`, or `ts`
+    // for a trace column), by id or UI name.
+    [
+      "obsScore+traceScore null",
+      [
+        {
+          column: "scores_avg",
+          type: "null",
+          operator: "is not null",
+          value: "",
+        },
+        {
+          column: "score_categories",
+          type: "null",
+          operator: "is null",
+          value: "",
+        },
+        {
+          column: "score_booleans",
+          type: "null",
+          operator: "is not null",
+          value: "",
+        },
+        {
+          column: "trace_scores_avg",
+          type: "null",
+          operator: "is null",
+          value: "",
+        },
+        {
+          column: "trace_score_categories",
+          type: "null",
+          operator: "is not null",
+          value: "",
+        },
+        {
+          column: "Trace Scores (boolean)",
+          type: "null",
+          operator: "is null",
+          value: "",
         },
       ],
       {},

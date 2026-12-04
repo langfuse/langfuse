@@ -5,7 +5,6 @@ import { z } from "zod";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import type { getSetupStepStatus } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/GatewaySetupGuide/fns/getSetupStepStatus";
 import type { GatewaySetupBudgets } from "@/src/features/ai-gateway/components/GatewaySetupPage/types/gatewaySetup";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
@@ -60,7 +59,7 @@ function BudgetStepBody({
   // Skipping stays possible while loading, so a failed read cannot block setup.
   return (
     <div className="flex flex-col items-start gap-4 pt-1">
-      <Skeleton className="h-20 w-full" />
+      <div className="bg-skeleton h-20 w-full rounded-md" />
       <Button
         text="Skip for now"
         variant="secondary"

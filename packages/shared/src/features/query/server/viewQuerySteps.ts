@@ -27,7 +27,6 @@ import {
   getValidAggregationsForMeasureType,
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { convertDateToClickhouseDateTime } from "../../../server/clickhouse/client";
 import { compileClickhouseQuery } from "../../../server/query-ast/compile";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
@@ -45,8 +44,8 @@ import {
   toStartOfInterval,
   toStartOfMinute,
   toStartOfMonth,
-  typedValue,
   uniq,
+  utcDateTime,
   withFill,
   type IntervalUnit,
   type IntervalValue,
@@ -57,7 +56,7 @@ import {
   isFilterColumnType,
   type CompatibleFilterType,
   type FilterColumnType,
-} from "../../../server/queries/clickhouse-sql/filterTypeCompatibility";
+} from "../../../server/clickhouse/filterTypeCompatibility";
 
 export type AppliedDimensionType = {
   /** The dimension's key in the view. */
@@ -170,18 +169,16 @@ export const WITH_FILL_STEPS: Record<
 };
 
 /**
- * A `Date` bound as `{p:DateTime64(3, 'UTC')}` with its UTC wall-clock
- * string, as the string builder binds time bounds; ClickHouse compares it
- * exactly against the `DateTime64(6)` / `DateTime64(3)` columns.
+ * A query's time window, bound as {@link utcDateTime}, and its length.
+ * `instants` holds the bounds unbound, for a column `utcDateTime` does not
+ * match (the ledger's `DateTime('UTC')`).
  */
-export const utcDateTime = (date: Date) =>
-  typedValue<Date>(
-    convertDateToClickhouseDateTime(date),
-    "DateTime64(3, 'UTC')",
-  );
-
-/** A query's time window, bound as {@link utcDateTime}. */
-export type TimeWindow = { from: Expression<Date>; to: Expression<Date> };
+export type TimeWindow = {
+  from: Expression<Date>;
+  to: Expression<Date>;
+  instants: { from: Date; to: Date };
+  durationMs: number;
+};
 
 /** A time granularity after `auto` is resolved to one of the others. */
 type Granularity = Exclude<z.infer<typeof granularities>, "auto">;
@@ -296,7 +293,7 @@ export const atLevel = <T>(value: AliasableExpression<T>, level: QueryLevel) =>
  * (`scoreName`, `traceName`), so a filter sent with the wrong column name
  * keeps working; `undefined` for any other column.
  */
-export function filterDimensionName(
+function filterDimensionName(
   column: string,
   dimensions: Readonly<Record<string, unknown>>,
 ): string | undefined {
@@ -304,6 +301,48 @@ export function filterDimensionName(
   if (column.endsWith("Name") && Object.hasOwn(dimensions, "name"))
     return "name";
   return undefined;
+}
+
+/**
+ * What a dashboard filter column names in its view: the view's time
+ * dimension, the keyed `metadata` map, or the dimension `name`. Each AST view
+ * lowers the three kinds its own way.
+ */
+export type FilterColumn =
+  | { kind: "time" }
+  | { kind: "metadata" }
+  | { kind: "dimension"; name: string };
+
+/**
+ * The {@link FilterColumn} a filter on `column` names in `view`: a dimension
+ * (with the `…Name` fallback of {@link filterDimensionName}), else its
+ * `timeDimension` (`start_time`), else `metadata`; `undefined` for any other
+ * column. Validation and lowering both classify through it, so they agree.
+ */
+function classifyFilterColumn(
+  view: ViewDeclarationType,
+  column: string,
+): FilterColumn | undefined {
+  const name = filterDimensionName(column, view.dimensions);
+  if (name !== undefined) return { kind: "dimension", name };
+  if (column === view.timeDimension) return { kind: "time" };
+  if (column === "metadata") return { kind: "metadata" };
+  return undefined;
+}
+
+/**
+ * The {@link FilterColumn} of {@link classifyFilterColumn}; throws
+ * `InvalidRequestError` for a column that names none.
+ */
+export function resolveFilterColumn(
+  view: ViewDeclarationType,
+  column: string,
+): FilterColumn {
+  const resolved = classifyFilterColumn(view, column);
+  if (resolved !== undefined) return resolved;
+  throw new InvalidRequestError(
+    `Invalid filter column ${column}. Must be one of ${Object.keys(view.dimensions)} or ${view.timeDimension}`,
+  );
 }
 
 /** Latest fill bound whose TO + one step stays below the DateTime maximum (2106-02-07T06:28:15Z). */
@@ -493,21 +532,19 @@ export function withRequiredDimensions(
 
 /**
  * Throws `InvalidRequestError` for a filter whose type the view's column
- * does not take. Metadata takes `stringObject`, and also `numberObject`
- * with `numericMetadata`: only views whose filters are lowered by the
- * events predicate lowering (the v2 observations view) compare metadata
- * as numbers.
+ * does not take. Metadata takes `stringObject`, and `numberObject` unless
+ * `numericMetadata` is false, which rejects it.
  */
 export function validateFilters(
   filters: z.infer<typeof queryModel>["filters"],
   view: ViewDeclarationType,
-  { numericMetadata = false }: { numericMetadata?: boolean } = {},
+  { numericMetadata = true }: { numericMetadata?: boolean } = {},
 ) {
   for (const filter of filters) {
-    // Validate filters on dimension fields
-    const dimension = resolveDimension(filter.column, view);
+    const column = classifyFilterColumn(view, filter.column);
 
-    if (dimension) {
+    if (column?.kind === "dimension") {
+      const dimension = view.dimensions[column.name];
       if (dimension.pairExpand) {
         throw new InvalidRequestError(
           `Field '${filter.column}' cannot be used as a filter.`,
@@ -543,7 +580,7 @@ export function validateFilters(
     }
 
     // Special validation for time dimension filters
-    else if (filter.column === view.timeDimension) {
+    else if (column?.kind === "time") {
       const compatibleFilterTypes: CompatibleFilterType[] = ["datetime"];
 
       if (filter.type === "null") {
@@ -560,7 +597,7 @@ export function validateFilters(
 
     // Metadata filters: the `singleFilter` schema already requires `key`
     // and a value of the filter type's kind, so only the type is checked.
-    else if (filter.column === "metadata") {
+    else if (column?.kind === "metadata") {
       const acceptedTypes: CompatibleFilterType[] = numericMetadata
         ? ["stringObject", "numberObject"]
         : ["stringObject"];
@@ -616,6 +653,20 @@ export function collectRelationTables(
       relationTables.add(metric.relationTable);
     }
   });
+  return relationTables;
+}
+
+/** The relations of the dimensions `columns` name, in order of first use. */
+export function collectFilterRelationTables(
+  view: ViewDeclarationType,
+  columns: readonly FilterColumn[],
+): Set<string> {
+  const relationTables = new Set<string>();
+  for (const column of columns) {
+    if (column.kind !== "dimension") continue;
+    const relationTable = view.dimensions[column.name].relationTable;
+    if (relationTable) relationTables.add(relationTable);
+  }
   return relationTables;
 }
 
@@ -939,16 +990,18 @@ export function astBucketSelection(
 }
 
 /**
- * `<aggregation>(<measure>) as <aggregation>_<measure>`, or `count(*) as
- * count`; `value` is the view's single-level value of a measure.
+ * `<aggregation>(<measure>) as <aggregation>_<measure>`, or `<metriclessCount>
+ * as count` without metrics (default `count(*)`); `value` is the view's
+ * single-level value of a measure.
  */
 export function astSingleLevelMetrics<DB, TB extends keyof DB>(
   eb: ExpressionBuilder<DB, TB>,
   appliedMetrics: AppliedMetricType[],
   value: (metric: AppliedMetricType) => Expression<unknown>,
   bins: number | undefined,
+  metriclessCount: AliasableExpression<unknown> = eb.fn.countAll(),
 ) {
-  if (appliedMetrics.length === 0) return [eb.fn.countAll().as("count")];
+  if (appliedMetrics.length === 0) return [metriclessCount.as("count")];
   return appliedMetrics.map((metric) =>
     astAggregate(eb, metric, value(metric), bins).as(
       `${metric.aggregation}_${metric.alias || metric.sql}`,

@@ -1,4 +1,3 @@
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { GATEWAY_MODELS_TABS } from "@/src/features/ai-gateway/constants/gatewayModelsTabs";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
@@ -28,13 +27,14 @@ export function GatewayModelsPage({ organizationId }: GatewayModelsPageProps) {
 }
 
 function ManagedModelsPage({ organizationId }: { organizationId: string }) {
-  const { activeTab, connectionId } = useGatewayModelsPageState();
+  const { activeTab, connectionId, priceFilter } = useGatewayModelsPageState();
 
   if (activeTab === GATEWAY_MODELS_TABS.models) {
     return (
       <ManagedModelsTab
         organizationId={organizationId}
         connectionId={connectionId}
+        priceFilter={priceFilter}
       />
     );
   }
@@ -57,8 +57,8 @@ function ReadOnlyModelsPage({ organizationId }: { organizationId: string }) {
 function ModelsPageSkeleton() {
   return (
     <div className="flex flex-col gap-4" data-testid="gateway-models-loading">
-      <Skeleton className="h-7 w-48" />
-      <Skeleton className="h-48 w-full" />
+      <div className="bg-skeleton h-7 w-48 rounded-md" />
+      <div className="bg-skeleton h-48 w-full rounded-md" />
     </div>
   );
 }

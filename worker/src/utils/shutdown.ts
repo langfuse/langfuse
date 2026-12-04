@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { ClickHouseClientManager, logger } from "@langfuse/shared/src/server";
 import { disconnectAllRedisInstances } from "@langfuse/shared/src/server";
 
@@ -21,6 +22,7 @@ import {
   batchProjectMediaCleaner,
   batchProjectBlobCleaner,
   eventsDispatchTranscriptCleaner,
+  otelShadowRowVerifier,
   batchTraceDeletionCleaner,
   traceDeleteBatchActionRunner,
   inAppAgentIntegrityRunner,
@@ -90,6 +92,9 @@ const runDrainAndClose = async () => {
 
   // Stop events-dispatch transcript cleaner
   eventsDispatchTranscriptCleaner?.stop();
+
+  // Comparisons still waiting for their rows are dropped.
+  otelShadowRowVerifier?.stop();
 
   // Stop batch trace deletion cleaner
   batchTraceDeletionCleaner?.stop();

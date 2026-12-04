@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 "use client";
 
@@ -1379,7 +1380,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
               rounded corners. */}
           <form
             className={cn(
-              "border-border bg-card focus-within:border-border-contrast relative flex w-full cursor-text flex-col overflow-hidden rounded-md border shadow-sm transition-colors",
+              "border-border bg-card focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3 relative flex w-full cursor-text flex-col overflow-hidden rounded-md border shadow-sm transition-colors",
               isExpanded && "mx-auto max-w-3xl",
             )}
             onClick={() => {

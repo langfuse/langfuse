@@ -211,6 +211,7 @@ describe("AI Gateway organization rate limits", () => {
           name: "OpenAI",
           provider: "OPENAI",
           encryptedCredential: "encrypted-credential",
+          externalId: null,
           allowedModels: null,
           config: null,
           baseURL: null,

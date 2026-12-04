@@ -7,6 +7,7 @@
 //! verdict. Each API format's capture module finds the request's last turn
 //! (`capture::request_spec`), and `response` extracts provider output blocks.
 pub(crate) mod bedrock;
+pub(crate) mod decision_model;
 pub(crate) mod external;
 pub(crate) mod lakera;
 pub(crate) mod openai_moderation;
@@ -26,16 +27,17 @@ use tokio::sync::Semaphore;
 use tracing::Instrument;
 
 use crate::{
+    aws_sigv4::AwsSigV4Auth,
     cpu::{CpuClass, CpuJob, CpuWork},
     http::ParsedRequest,
     inference::MemoryReservation,
     observability::{ErrorOrigin, RequestObservation},
     providers::OutboundPolicy,
-    resolution::{ApiFormat, ResolutionError, ResolvedRequestContext},
+    resolution::{ApiFormat, Provider, ResolutionError, ResolvedRequestContext},
 };
 use external::{
     ExternalBlock, ExternalFailureKind, ExternalFields, ExternalGuardrail, ExternalGuardrailClient,
-    ExternalOutcome, ExternalPayloads,
+    ExternalOutcome, ExternalPayloads, ExternalResolveError,
 };
 use redact::{BodyEdit, RedactionSpan};
 use regex::Compiled;
@@ -461,6 +463,16 @@ impl Guardrail {
         }
     }
 
+    /// Whether this guardrail rewrites request input before forwarding.
+    /// Refused requests stop before that rewrite, so their raw input must not be recorded.
+    pub(crate) fn is_input_rewriting(&self) -> bool {
+        self.is_active()
+            && matches!(
+                self.action,
+                GuardrailAction::Redact | GuardrailAction::Enforce
+            )
+    }
+
     pub(crate) fn is_valid_from_resolve(&self) -> bool {
         match &self.kind {
             GuardrailKind::Regex { .. } | GuardrailKind::FailClosed | GuardrailKind::Unknown => {
@@ -517,7 +529,19 @@ impl<'de> Deserialize<'de> for Guardrail {
             #[serde(default)]
             project_id: Option<String>,
             #[serde(default)]
+            provider: Option<Provider>,
+            #[serde(default)]
+            base_url: Option<String>,
+            #[serde(default)]
+            model: Option<String>,
+            #[serde(default)]
+            questions: Option<Vec<decision_model::DecisionModelQuestion>>,
+            #[serde(default)]
             api_key: Option<SecretString>,
+            #[serde(default)]
+            auth: Option<AwsSigV4Auth>,
+            #[serde(default)]
+            extra_headers: std::collections::BTreeMap<String, SecretString>,
         }
 
         let raw = RawGuardrail::deserialize(deserializer)?;
@@ -533,12 +557,25 @@ impl<'de> Deserialize<'de> for Guardrail {
                     guardrail_version: raw.guardrail_version,
                     region: raw.region,
                     project_id: raw.project_id,
+                    provider: raw.provider,
+                    base_url: raw.base_url,
+                    model: raw.model,
+                    questions: raw.questions,
                     api_key: raw.api_key,
+                    auth: raw.auth,
+                    extra_headers: raw.extra_headers,
                 };
                 match ExternalGuardrail::from_resolve(kind, fields) {
                     Ok(Some(external)) => GuardrailKind::External(external),
                     Ok(None) => GuardrailKind::Unknown,
-                    Err(field) => return Err(D::Error::missing_field(field)),
+                    Err(ExternalResolveError::MissingField(field)) => {
+                        return Err(D::Error::missing_field(field));
+                    }
+                    Err(ExternalResolveError::AmbiguousAuth) => {
+                        return Err(D::Error::custom(
+                            "bedrock guardrail cannot specify both api_key and auth",
+                        ));
+                    }
                 }
             }
         };

@@ -113,9 +113,7 @@ export const LayoutAndCopy = meta.story({
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",
     );
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy label");
 
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
@@ -236,6 +234,21 @@ export const ZeroNegativeAndMissing = meta.story({
       "tooltip",
     );
     await expect(tooltip).toHaveTextContent("Missing");
+  },
+});
+
+export const UnicodeLabelTruncation = meta.story({
+  name: "(Test) Unicode Label Truncation",
+  args: { data: [{ label: "A🚀 long category", value: 10 }] },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[90px]">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText("A🚀…")).toBeVisible();
   },
 });
 

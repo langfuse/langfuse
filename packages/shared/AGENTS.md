@@ -16,27 +16,23 @@
 ## High-Signal Entry Points
 
 - Main exports: `src/index.ts`
+- Dashboard widget formats live in `src/features/dashboards/`. Saved `DashboardWidget.definition` owns versioned charts and Markdown; dashboards use ordinary widget placements. A null definition uses the classic query fields. All saved kinds share the whole-widget `schemaVersion: 1` contract. The `multiQuery` kind contains one visualization with queries and browser formulas; `markdown` contains Markdown. Breaking changes advance the global schema version, not a kind-specific version. Unshipped version-tagged/tabbed rich definitions are unsupported; classic Home preset cards retain explicit conversion into separate widgets. Structural reads preserve invalid queries for repair; saves validate their semantics. `src/server/services/DashboardService/widget-definition-storage.ts` owns revision-checked widget saves, atomic Home-card replacement and classic-field projections. Its `projectedWidget` export computes fallback fields without deployment checks; author saves and conversion use `validatedWidgetProjection` to enforce the deployed query engine. New authoring must create saved widgets, not inline dashboard content. `chart-conversion.ts` replaces one placement atomically; `curated-dashboard.ts` resolves feature-gated managed layouts and chart/Markdown widgets directly from the code catalog. Cloning snapshots those widgets into project-owned rows; existing classic catalog registration remains for dashboard metadata and Home foreign keys.
 - DB clients and types: `src/db.ts`
 - Server exports: `src/server/index.ts`
 - CloudWatch metrics: `recordGauge` batches values; windowed measurements can
   call `flushMetricsToCloudWatch` from the server barrel after recording to
   submit them before the next gauge replaces the cached value.
+- Shadow-run metrics: inside `shadowRunContext(name)`, `recordIncrement`, `recordGauge`, `recordHistogram` and `recordDistribution` send a stat as `langfuse.shadow.<rest>` instead of `langfuse.<rest>`, in Datadog and CloudWatch, so production series exclude it. The marker is an OpenTelemetry context value: it follows async work, survives `startNewTrace`, and is not carried by request headers or queue jobs.
 - Server cache utilities: `src/server/cache/*`
 - Blob storage clients: `StorageServiceFactory.getInstance` in
   `src/server/services/StorageService.ts` takes one `credentials` value:
   access keys, an S3 role provider, or `undefined` for the deployment's default
   credentials. Build keys with `storageKeys`; GCS uses `googleCloudCredentials`.
-- Media download URLs: sign Langfuse-managed media only through
-  `getMediaDownloadUrl` in `src/server/media/getMediaDownloadUrl.ts`, never
-  `getSignedUrl` directly. It serves the recorded Content-Type and forces a
-  download for anything outside its safe-inline allowlist, so stored HTML or
-  SVG never renders on the bucket's origin. `getSignedUrl`'s
-  `responseContentType` overrides the stored type per URL; OCI cannot override
-  headers and falls back to `download=1`.
+- Media download URLs: sign Langfuse-managed media only through `getMediaDownloadUrl` in `src/server/media/getMediaDownloadUrl.ts`, never `getSignedUrl` directly. It serves the recorded Content-Type and forces a download for anything outside its safe-inline allowlist, so stored HTML or SVG never renders on the bucket's origin. `getSignedUrl`'s `responseContentType` overrides the stored type per URL. Providers without `canOverrideResponseHeaders` (OCI) get no link at all unless both the recorded and the stored type are on the allowlist: the helper returns `null`, and callers show it as unavailable.
 - Eval-rule caches: `src/server/evalJobConfigCache.ts` keeps observation/experiment
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
   Invalidate through `invalidateProjectEvalConfigCaches` after rule or assignment changes.
-- Trace evals gates: `src/server/evals/traceEvalsConfig.ts` holds the project allowlist (`LANGFUSE_TRACE_EVALS_ENABLED_PROJECT_IDS`) and `src/server/evals/traceEvalsProcessingGate.ts` the cached "has an active judge rule" lookup. Both are parallel copies of the Topics gates and share no state with them; `invalidateProjectEvalConfigCaches` clears the lookup.
+- Trace evals gates: `src/server/evals/traceEvalsConfig.ts` holds the Langfuse Cloud deployment check and `src/server/evals/traceEvalsProcessingGate.ts` the cached "has an active judge rule" lookup, which fails closed like the Topics gate. Both are parallel copies of the Topics gates and share no state with them; `invalidateProjectEvalConfigCaches` clears the lookup.
 - Transcript assembly: pass the enriched result of `orderObservations` into
   `assembleTranscript`. `currentTurn.nestingLevel` uses the first contributing
   generation after history is split off; it is not the depth of the first
@@ -64,8 +60,27 @@
 - Full-event streaming reads for events dispatch live in `src/server/repositories/events-dispatch.ts`; the worker owns enablement and lifecycle. Reader options control per-query threads/block size; retain exact tenant pairs and per-trace time windows when changing parameter chunking. Rows must stay contiguous by project and trace ID so consumers can finish a trace at the next pair or successful EOF; time buckets must not precede trace ID.
 - Code evaluator dispatcher/error contract: `src/server/evals/codeEvalDispatcherTypes.ts`. Keep provider mappings, user-visible messages, and worker terminal-outcome classification aligned when adding an error code.
 - Dashboard/monitor query feature (data model + server-only builder/executor): `src/features/query/*`. New views compile through the query AST; read [`src/features/query/AGENTS.md`](src/features/query/AGENTS.md) before adding or changing a view.
-- Query-builder AST (server half): `src/server/query-ast/*` — the Kysely ClickHouse dialect (ARRAY JOIN / LIMIT BY / FINAL / metadata subscript nodes, single-project tenancy injection, per-table dedup lowering, virtual views, catalog parity). Compile only through `compileClickhouseQuery` in `src/server/query-ast/compile.ts`. SQL correctness is proven by a golden-SQL harness (`goldenHarness.ts`, capturing at the `src/server/repositories/clickhouse.ts` exec seam and normalizing via `clickhouse format`); each migrated call site keeps its `*.golden.test.ts` baseline next to the call site (e.g. `src/server/repositories/environments.golden.test.ts`, `src/server/repositories/events.golden.test.ts`, `src/server/repositories/scores.golden.test.ts`, `src/server/queries/clickhouse-sql/event-filter-options.golden.test.ts`).
-- Events predicate lowering (server half of the predicate source): `src/server/repositories/events-predicate.ts` lowers a `Predicate` and its free-text `search` to Kysely conditions over `events as e` (`lowerEventsPredicate`, `lowerEventsSearch`), or to `{ sql, params, requiresEventsFull }` for the raw-SQL builders (`compileEventsPredicate`, `compileEventsSearch`). The events row-selection planner (`src/server/queries/clickhouse-sql/events-observation-row-selection.ts`) compiles its non-score filters and search through them; score filters stay `FilterList` text. The observations public API row filter (`compilePublicApiObservationsFilter` in `src/server/queries/clickhouse-sql/events-public-api-observation-filter.ts`, used by v1/v2 list, v2 scan, v1 count and the MCP observation tools) folds its simple query params and advanced `filter` JSON into one predicate over native event columns and rejects the rest with `InvalidRequestError` (400): `positionInTrace`, columns without an events lowering (scores, comments, topics), unknown columns, and unindexed input/output filters (v1 list and v1 count pass `allowUnindexedIoFilters: true` and accept them; v2 and MCP reject them). Both consumers share the compile tail `compileEventsRowConditions`, which returns `{ events, search, requiresEventsFull, startTime }` with `startTime: StartTimeBounds` (epoch-ms `from`/`to`); a caller applies `search` separately (the public API filter has none and drops it). Per-field expressions live in `events-predicate-fields.ts`, and `eventsTableUiColumnDefinitions` renders its column SQL from them (`eventsFieldSql`); the routing verdict (`requiresEventsFull`) comes from the routing pass via `compileClickhouseCondition`; `events-predicate.golden.test.ts` checks the condition wiring (type, operator, binds, routing, errors) against `FilterList` per field × type × operator and the search against `eventSearchCondition`. Both filter sides share the column SQL; the row-selection goldens (`events.golden.test.ts`) pin it with a planner filter per column kind (bare, quoted, expression, usage/cost-map expression, array, empty-equals-null, ingestion columns), so a field of a new kind needs a case there.
+- Query-builder AST (server half): `src/server/query-ast/*` — the Kysely ClickHouse dialect (ARRAY JOIN / LIMIT BY / FINAL / metadata subscript nodes, single-project tenancy injection, per-table dedup lowering, virtual views, catalog parity). Compile only through `compileClickhouseQuery` in `src/server/query-ast/compile.ts`. New ClickHouse reads are repository functions in `src/server/repositories/*` built on the AST and run with `queryClickhouseAst` (`src/server/query-ast/exec.ts`); web and worker call those functions and never compile queries themselves. SQL correctness is proven by a golden-SQL harness (`goldenHarness.ts`, capturing at the `src/server/repositories/clickhouse.ts` exec seam and normalizing via `clickhouse format`); each migrated call site keeps its `*.golden.test.ts` baseline next to the call site (e.g. `src/server/repositories/environments.golden.test.ts`, `src/server/repositories/events.golden.test.ts`, `src/server/repositories/scores.golden.test.ts`, `src/server/queries/clickhouse-sql/event-filter-options.golden.test.ts`).
+- Events predicate lowering (server half of the predicate source):
+  - `src/server/repositories/events-predicate.ts` lowers a `Predicate` and its free-text `search`:
+    - to Kysely conditions over `events as e`: `lowerEventsPredicate`, `lowerEventsSearch`;
+    - to `{ sql, params, requiresEventsFull }` for the raw-SQL builders: `compileEventsPredicate`, `compileEventsSearch`.
+  - Per-field expressions live in `events-predicate-fields.ts`; `eventsTableUiColumnDefinitions` renders its column SQL from them (`eventsFieldSql`).
+  - The routing verdict (`requiresEventsFull`) comes from the routing pass via `compileClickhouseCondition`.
+  - Events row-selection planner (`src/server/queries/clickhouse-sql/events-observation-row-selection.ts`): compiles its non-score filters and search through these functions; its score filters stay `FilterList` text.
+  - Batch export read (`buildEventsBlobExportStreamQuery` in `src/server/queries/clickhouse-sql/events-stream-query.ts`): a query-AST query instead.
+    - Events filters: `lowerEventsPredicate` / `lowerEventsSearch`.
+    - Score filters (level-agnostic): `lowerEventsScoreCondition` in `src/server/repositories/events-score-predicate.ts`, over the joined score aggregates `s` (observation scores) and `ts` (trace scores).
+  - Score aggregates: the `s` / `ts` CTEs, their row types and the `score_booleans` / `score_categories` entry encodings live in `src/server/repositories/events-score-aggregates.ts`. A query that joins only one aggregate passes that alias to `lowerEventsScoreCondition`, which rejects a condition reading the other.
+  - Observations public API row filter (`compilePublicApiObservationsFilter` in `src/server/queries/clickhouse-sql/events-public-api-observation-filter.ts`):
+    - used by v1/v2 list, v2 scan, v1 count and the MCP observation tools;
+    - folds the simple query params and the advanced `filter` JSON into one predicate over native event columns;
+    - rejects the rest with `InvalidRequestError` (400): `positionInTrace`, columns without an events lowering (scores, comments, topics), unknown columns, and unindexed input/output filters;
+    - unindexed input/output filters: v1 list and v1 count pass `allowUnindexedIoFilters: true` and accept them; v2 and MCP reject them.
+  - Shared compile tail: the row-selection planner and the public API filter both call `compileEventsRowConditions`, which returns `{ events, search, requiresEventsFull, startTime }` (`startTime: StartTimeBounds`, epoch-ms `from`/`to`). A caller applies `search` separately; the public API filter has none and drops it.
+  - Tests:
+    - `events-predicate.golden.test.ts` checks the condition wiring (type, operator, binds, routing, errors) against `FilterList` per field × type × operator, and the search against `eventSearchCondition`.
+    - Both filter sides share the column SQL; the row-selection goldens (`events.golden.test.ts`) pin it with one planner filter per column kind (bare, quoted, expression, usage/cost-map expression, array, empty-equals-null, ingestion columns). A field of a new kind needs a case there.
 - Query-builder predicate (client-safe half): `src/query-ast/*`, exported from the main barrel — the `Predicate` tree (`and | or | not | condition`) with its zod schema, `PredicateWithSearch` (the tree plus at most one free-text search), the `FilterState` + `searchQuery`/`searchType` codec (`fromFilterState` / `toFilterState`), `analyzePredicate` contradiction diagnostics, and the semantic source registry (`eventsPredicateSource`, kept in parity with `eventsTableCols` and the events search columns by `sources.test.ts`). No server imports here.
 - Postgres schema: `prisma/schema.prisma`
 - Prisma migrations: `prisma/migrations/*`
@@ -77,6 +92,7 @@
   policy independent of in-memory representation. The callback always exchanges JSON;
   the optional transport supplies reusable JSON text or UTF-8 bytes and validates
   responses inside retries. Default callers retain JSON serialization.
+- Application-level encryption: `src/server/ee/encryption`. The LFE1 envelope (`envelope.ts`, pinned by `lfe1.vectors.json`, which other implementations must decrypt), key providers that only wrap data keys, the keyring over the `encryption_keys` table, and the write policy. `decryptValue` decrypts LFE1 values whatever the license; writes are encrypted only where the policy says so, and fail closed when a key cannot be loaded. Every event-bucket client comes from `createEventUploadStorageService`, which wraps it in `EncryptingStorageService` while `LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED=true` and otherwise returns the plain client, so deployments without the setting run no EE code on that path; build new event-bucket clients there, never with `StorageServiceFactory` directly, or their objects bypass encryption.
 - Seeder and support scripts: `scripts/seeder/*`, `clickhouse/scripts/*`
 
 ## Export Entry Points
@@ -97,9 +113,9 @@
   non-null transcript; `Transcript` itself stays conversational.
   `schema.ts` owns the current transcript shape; `types.ts` infers its output
   types. Message/part types come from `src/utils/normalized-io/schema.ts`.
-  `topics-model-input.ts` owns what the Topics summarizer receives
+  `src/server/topics/render/model-input.ts` owns what the Topics summarizer receives
   (`renderStoredTopicText`, `prepareAssembledTopicTranscript`,
-  `TOPICS_TEXT_VERSION`); the worker and the internal trace "Show topics
+  `TOPICS_TEXT_VERSION`); the worker and the trace "Show topics
   transcript" dialog share it.
 
 - `src/server/eventsDispatch`: versioned trace transcript storage through the server barrel.
@@ -124,7 +140,9 @@
   see the events-dispatch storage README.
 
 - `@langfuse/shared` via `src/index.ts`: default shared surface for
-  cross-runtime types, zod schemas, table definitions, domain models, prompt
+  cross-runtime types, zod schemas (including the Azure Entra credential
+  schemas and `parseAzureCredential` in `customLLMProviderConfigSchemas.ts`),
+  table definitions, domain models, prompt
   helpers, eval/model-pricing helpers, product path builders, and other
   frontend-safe utilities.
   Includes the unicode-decoding JSON serialization helpers (`stringify`,
@@ -137,7 +155,7 @@
   AI SDK-native LLM execution helpers (`generateLLMText`, `streamLLMText`, and
   `embedLLMText`), `isInternalEvalEnvironment` for shared eval/Topics exclusions,
   Bedrock default-credential provider auth
-  (`createDefaultBedrockProviderAuth`), Vertex AI access tokens from the deployment's credentials or a service account key (`vertexAuth.ts`), and server test utilities. Langfuse AI
+  (`createDefaultBedrockProviderAuth`), Vertex AI access tokens from the deployment's credentials or a service account key (`vertexAuth.ts`), Microsoft Entra ID access tokens for Azure service principals and managed/AKS workload identities (`azureAuth.ts`: `getAzureEntraAccessToken`, `AzureEntraTokenExchangeError`), and server test utilities. Langfuse AI
   callers select their local profile through `getLangfuseAIAwsProfile`;
   generic Bedrock auth only uses an explicitly supplied profile or the normal
   AWS credential chain.
@@ -150,6 +168,13 @@
   ClickHouse clients and helpers without loading the full server barrel. Use this
   entry point for test cleanup so built and source-aliased clients retain the same
   module identity.
+- `@langfuse/shared/src/server/queries/clickhouse-sql` via
+  `src/server/queries/clickhouse-sql/index.ts`: the legacy ClickHouse query
+  builders (string SQL builders, `FilterList` and the filter classes, SQL
+  fragments, public API filter derivation). The server barrel does not
+  re-export them. `src/server/queries/clickhouse-sql/` holds only legacy builder
+  code and its helpers; put helpers the query AST can use, which build no SQL
+  from legacy filters, in `src/server/clickhouse/` instead.
 - `@langfuse/shared/src/db` via `src/db.ts`: Prisma client singleton plus
   Prisma namespace/types for direct database access. Never route this into
   frontend-safe code.
@@ -158,6 +183,7 @@
 - `@langfuse/shared/encryption` via `src/encryption/index.ts`: encryption and
   signature helpers for secrets and signed payloads.
 - `@langfuse/shared/query` via `src/features/query/index.ts`: dashboard query feature.
+- `@langfuse/shared/dashboards` via `src/features/dashboards/index.ts` exposes client-safe dashboard definitions, widget schemas and multi-query configuration.
 - `@langfuse/shared/rbac` via `src/features/rbac/index.ts`: client-safe tagged IDs,
   role assignments, role catalog, and permission vocabulary.
 - `@langfuse/shared/rbac/server` via `src/features/rbac/server.ts`: server-only
@@ -183,6 +209,7 @@
   `@langfuse/shared/src/server/ee/fips` (startup FIPS-mode enforcement; it
   loads only env and the license check, so it can run before anything
   connects),
+  `@langfuse/shared/src/server/ee/encryption/*` (application-level encryption; one subpath per module, `policy` loads only env and the license check),
   `@langfuse/shared/src/server/llm/llmText`, and
   `@langfuse/shared/src/utils/chatml`. The
   `@langfuse/shared/src/utils/normalized-io` parser is client-safe and is the
@@ -239,10 +266,7 @@ the same PR.
    - Use `{CLICKHOUSE_CLUSTER_CLAUSE}` for every cluster-aware DDL clause.
    - Use `{CLICKHOUSE_REPLICATION_PREFIX}` only on table engines that should
      be replicated in clustered mode and plain in unclustered mode.
-   - Put clustered-only synchronization fragments inside
-     `{CLICKHOUSE_CLUSTERED_ONLY:...}`. Use
-     `{CLICKHOUSE_UNCLUSTERED_ONLY:...}` only when preserving a deliberate
-     mode-specific difference.
+   - Put literal `SETTINGS alter_sync = 2` on new column and index metadata ALTERs for tables that can be replicated. Unclustered deployments can use replicated tables too. Reserve mode-specific placeholders for SQL that actually differs between modes.
    - Run `src/server/clickhouse/prepareMigrations.test.ts`; it validates both
      rendered modes and protects the historical migration output.
    - Redefining views or materialized views follows strict patterns (no

@@ -4,7 +4,6 @@ import { SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import Header from "@/src/components/layouts/header";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { KeyboardShortcut } from "@/src/components/design-system/KeyboardShortcut/KeyboardShortcut";
@@ -56,7 +55,7 @@ function AnnotateHeader({
     <div className="relative">
       <Header
         title="Annotate"
-        titleClassName="text-foreground text-[16px] leading-6"
+        titleClassName="text-foreground leading-6"
         help={
           description
             ? {
@@ -546,7 +545,7 @@ export function AnnotationForm<Target extends ScoreTarget>(
 ) {
   const { isLoading, target } = usePreparedAnnotationFormTarget(props);
   return isLoading ? (
-    <Skeleton className="h-full w-full" />
+    <div className="bg-skeleton h-full w-full rounded-md" />
   ) : (
     <AnnotationFormContent
       key={target.key}

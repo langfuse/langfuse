@@ -50,8 +50,8 @@ vi.mock("@/src/features/notifications/showSuccessToast", () => ({
   showErrorToast: vi.fn(),
   showSuccessToast: vi.fn(),
 }));
-vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
-  usePostHogClientCapture: () => vi.fn(),
+vi.mock("@/src/features/evals/v2/hooks/useEvalCapture", () => ({
+  useEvalCapture: () => vi.fn(),
 }));
 vi.mock(
   "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject",
@@ -63,6 +63,7 @@ vi.mock(
 vi.mock("@/src/features/evals/v2/stores/createRuleSetupStore", () => ({
   buildSelectedSampleObject: () => null,
   createRuleSetupStore: () => createStore(() => ({ assignments: [] })),
+  findUnreadableAssignments: () => [],
 }));
 vi.mock("./EvaluatorMappingStep", () => ({
   EvaluatorMappingStep: () => <div />,

@@ -4,7 +4,15 @@ import { TopicsTargetObject } from "../features/evals/types";
 import { validateEvaluatorFiltersForTarget } from "../features/evals/validateEvaluatorFilters";
 import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 
-export { DEFAULT_TOPIC_FACETS };
+export {
+  BUILT_IN_TOPIC_FACETS,
+  DEFAULT_TOPIC_FACETS,
+  latestBuiltInTopicFacetVersion,
+  resolveBuiltInTopicFacetUpdate,
+  type BuiltInTopicFacet,
+  type BuiltInTopicFacetVersion,
+  type TopicFacetUpdate,
+} from "./default-facets";
 
 const BUILT_IN_FACET_ORDER = new Map<string, number>(
   DEFAULT_TOPIC_FACETS.map((facet, index) => [facet.name, index]),
@@ -35,7 +43,7 @@ export function orderByFacetIds<T extends { facetId: string }>(
   );
 }
 
-/** Tracing filter column: key is the facet name, values are topic names. */
+/** Topic filter column: key is the facet name, values are stable topic IDs (with name fallback for legacy URLs). */
 const TOPIC_FILTER_COLUMN = "topics";
 
 export function isTopicFilter<T extends { type: string; column: string }>(
@@ -44,6 +52,55 @@ export function isTopicFilter<T extends { type: string; column: string }>(
   return (
     filter.type === "categoryOptions" && filter.column === TOPIC_FILTER_COLUMN
   );
+}
+
+/**
+ * Builds labeled topic filter options keyed by stable topic ID. Unique names
+ * display as-is; duplicate names append `(<qualifier>)` when provided (e.g. a
+ * rule name across multi-rule maps) and fall back to `(<id>)` only when a
+ * collision still remains, so filter display labels stay 1:1 with topic IDs.
+ */
+export function buildTopicFilterOptions(
+  topics: readonly { id: string; name: string; qualifier?: string }[],
+): { value: string; displayValue: string }[] {
+  const unique: { id: string; name: string; qualifier?: string }[] = [];
+  const seenIds = new Set<string>();
+  for (const topic of topics) {
+    if (seenIds.has(topic.id)) continue;
+    seenIds.add(topic.id);
+    unique.push(topic);
+  }
+  const nameCounts = new Map<string, number>();
+  for (const topic of unique) {
+    nameCounts.set(topic.name, (nameCounts.get(topic.name) ?? 0) + 1);
+  }
+  const candidates = unique.map((topic) => {
+    if ((nameCounts.get(topic.name) ?? 0) === 1) return topic.name;
+    return topic.qualifier ? `${topic.name} (${topic.qualifier})` : null;
+  });
+  const candidateCounts = new Map<string, number>();
+  for (const candidate of candidates) {
+    if (candidate !== null) {
+      candidateCounts.set(candidate, (candidateCounts.get(candidate) ?? 0) + 1);
+    }
+  }
+  const taken = new Set(
+    candidates.filter(
+      (candidate): candidate is string =>
+        candidate !== null && candidateCounts.get(candidate) === 1,
+    ),
+  );
+  return unique.map((topic, index) => {
+    const candidate = candidates[index];
+    if (candidate !== null && candidateCounts.get(candidate) === 1) {
+      return { value: topic.id, displayValue: candidate };
+    }
+    const base = candidate ?? topic.name;
+    let displayValue = `${base} (${topic.id})`;
+    while (taken.has(displayValue)) displayValue += ` (${topic.id})`;
+    taken.add(displayValue);
+    return { value: topic.id, displayValue };
+  });
 }
 
 /** Batch jobs read without topic membership, so they must not drop a topic filter silently. */
@@ -55,6 +112,12 @@ export const topicIdSchema = z
   .min(1)
   .max(128)
   .regex(/^[a-zA-Z0-9_-]+$/);
+export const crossFacetTopicFilterSchema = z.object({
+  facetId: topicIdSchema,
+  operator: z.enum(["any of", "none of"]),
+  topicIds: z.array(z.string().min(1)).min(1).max(200),
+});
+export type CrossFacetTopicFilter = z.infer<typeof crossFacetTopicFilterSchema>;
 /** The longest time range any Topics read or update accepts. */
 export const TOPICS_MAX_TIME_RANGE_MS = 93 * 86_400_000;
 /** One-off runs select traces from at most 30 days; larger windows get slow on high-volume projects. */
@@ -304,20 +367,10 @@ export const topicExecutionInputSchema = z
     exploratory: z.boolean().default(false),
     minimumTraceCount: topicMinimumTraceCountSchema.optional(),
     // One-off clustering of a filtered slice; never serves online assignment.
-    analysis: topicAnalysisConfigSchema.optional(),
+    analysis: topicAnalysisConfigSchema,
   })
   .strict();
 export type TopicExecutionInput = z.infer<typeof topicExecutionInputSchema>;
-/** Settings of a stored manual run, read for History only. */
-export type TopicManualRunInput = {
-  operation: "process";
-  projectId: string;
-  requestId: string;
-  facets: TopicFacetRef[];
-  embeddingConfig: TopicEmbeddingConfig;
-  thenUpdate?: { timeRange: { from: string; to: string } };
-};
-export type TopicOperation = TopicExecutionSummary["input"]["operation"];
 export type TopicExecutionStatus =
   | "queued"
   | "running"
@@ -456,7 +509,7 @@ export function sameTopicGeometry(
     Math.abs(a - b) <=
       8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
   if (
-    !left.centroid.length ||
+    left.centroid.length === 0 ||
     left.centroid.length !== right.centroid.length ||
     !sameNumber(left.radius, right.radius)
   )
@@ -512,8 +565,19 @@ export interface TopicExecution {
   error: string | null;
 }
 
-export type TopicExecutionSummary = Omit<TopicExecution, "input"> & {
-  input: TopicManualRunInput | TopicExecutionInput;
-};
-
 export * from "./cost-estimate";
+
+/** A project's re-summarize of recent traces after built-in facet updates, as the update notice shows it. */
+export type TopicFacetBackfill = {
+  id: string;
+  status: "selecting" | "summarizing" | "fitting" | "done" | "failed";
+  facetIds: string[];
+  ruleIds: string[];
+  /** Traces dispatched, and how many of them have a result at every new version. */
+  total: number;
+  done: number;
+  /** Epoch milliseconds. */
+  startedAt: number;
+  deadlineAt: number;
+  error: string | null;
+};

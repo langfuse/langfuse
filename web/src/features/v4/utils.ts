@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 export const normalizeLegacyApiEntrypoint = (entrypoint: string) =>
   entrypoint.replace(/^publicapi:\s*/, "");
 

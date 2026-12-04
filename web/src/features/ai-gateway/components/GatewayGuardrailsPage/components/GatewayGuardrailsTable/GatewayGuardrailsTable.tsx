@@ -1,10 +1,11 @@
 import {
-  ArrowRight,
+  ArrowUpRight,
   Globe,
   KeyRound,
   Pencil,
   Trash2,
   User,
+  Users,
 } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -16,7 +17,6 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import type { TableProps } from "@/src/components/design-system/table/Table";
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_ACTION_LABELS,
@@ -57,8 +57,8 @@ type GuardrailAssignment = GatewayGuardrailRow["assignments"][number];
 
 const guardrailCellSkeleton = (
   <div className="flex items-center gap-2.5">
-    <Skeleton className="size-6 shrink-0 rounded-md" />
-    <Skeleton className="h-3.5 w-32" />
+    <div className="bg-skeleton size-6 shrink-0 rounded-md" />
+    <div className="bg-skeleton h-3.5 w-32 rounded-md" />
   </div>
 );
 
@@ -78,7 +78,7 @@ const guardrailColumn = createTableColumn<
         {getGuardrailBadge(row.original)}
       </span>
       <span
-        className="text-foreground truncate text-sm font-medium"
+        className="text-foreground truncate text-sm font-bold"
         title={row.original.name}
       >
         {row.original.name}
@@ -127,6 +127,13 @@ const appliesToColumn = createBadgeListTableColumn<
           icon: Globe,
           variant: "secondary",
         };
+      case "GROUP":
+        return {
+          key: assignment.id,
+          value: assignment.label ?? "Group",
+          icon: Users,
+          variant: "secondary",
+        };
       case "USER":
         return {
           key: assignment.id,
@@ -172,6 +179,7 @@ export function GatewayGuardrailsTable({
   return (
     <TableCard
       tableName="gateway-guardrails"
+      height="fill"
       columns={[
         selectColumn,
         ...STATIC_DATA_COLUMNS,
@@ -245,7 +253,7 @@ function createFlaggedColumn({
             target: tracesTarget,
           }),
           value: formatted,
-          trailingIcon: ArrowRight,
+          trailingIcon: ArrowUpRight,
           title: "View flagged traces (last 7 days)",
         },
       };

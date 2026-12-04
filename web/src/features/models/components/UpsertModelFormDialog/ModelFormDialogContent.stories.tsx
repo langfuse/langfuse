@@ -11,7 +11,6 @@ const meta = preview.meta({
     isSubmitting: false,
     onSubmit: fn().mockResolvedValue({ id: "model-1" }),
     onCreated: fn(),
-    onCancel: fn(),
   },
   render: (args) => <ModelFormDialogContent {...args} />,
 });

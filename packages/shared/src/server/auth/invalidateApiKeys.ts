@@ -6,28 +6,22 @@ import type { Cluster, Redis } from "ioredis";
 
 import { type ApiKey, type Prisma } from "../../db";
 import {
-  API_KEY_CACHE_PATTERN,
   AUTHZ_CONTEXT_CACHE_PATTERN,
-  AUTHZ_CONTEXT_CACHE_KEY_PREFIX,
-  createApiKeyCacheKey,
   createAuthzContextCacheKey,
 } from "./apiKeyCache";
 import { createShaHash } from "./apiKeys";
 
-/** cacheKeysForRows includes legacy and versioned credential entries. */
+/** cacheKeysForRows lists every cached credential presentation of the keys. */
 function cacheKeysForRows(apiKeys: ApiKey[]): string[] {
   const salt = env.SALT;
   const keys: string[] = [];
   for (const key of apiKeys) {
     if (key.fastHashedSecretKey) {
-      keys.push(createApiKeyCacheKey(key.fastHashedSecretKey));
-      keys.push(`${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${key.fastHashedSecretKey}`);
       keys.push(createAuthzContextCacheKey("basic", key.fastHashedSecretKey));
       keys.push(createAuthzContextCacheKey("bearer", key.fastHashedSecretKey));
     }
     if (salt && key.publicKey) {
       const publicHash = createShaHash(key.publicKey, salt);
-      keys.push(`${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${publicHash}`);
       keys.push(createAuthzContextCacheKey("bearer", publicHash));
     }
   }
@@ -52,16 +46,21 @@ export async function invalidateCachedApiKeys(
   }
 }
 
-/** invalidateCachedUserApiKeys removes the cached credentials of the user's USER keys in orgId, whose policies include the user's roles. */
+/** invalidateCachedUserApiKeys removes the cached credentials of the users' USER keys in orgId, whose policies include the users' roles. */
 export async function invalidateCachedUserApiKeys(
   prisma: Prisma.TransactionClient,
-  { orgId, userId }: { orgId: string; userId: string },
+  { orgId, userIds }: { orgId: string; userIds: string[] },
   redisClient: Redis | Cluster | null = redis,
 ): Promise<void> {
+  if (userIds.length === 0) return;
   const apiKeys = await prisma.apiKey.findMany({
-    where: { orgId, userId, scope: "USER" },
+    where: { orgId, userId: { in: userIds }, scope: "USER" },
   });
-  await invalidateCachedApiKeys(apiKeys, `user ${userId}`, redisClient);
+  await invalidateCachedApiKeys(
+    apiKeys,
+    `users ${userIds.join(", ")}`,
+    redisClient,
+  );
 }
 
 /**
@@ -154,11 +153,7 @@ export async function invalidateAllCachedApiKeys(
     return 0;
   }
 
-  const [legacyKeys, contextKeys] = await Promise.all([
-    scanKeys(redisClient, API_KEY_CACHE_PATTERN),
-    scanKeys(redisClient, AUTHZ_CONTEXT_CACHE_PATTERN),
-  ]);
-  const keysToDelete = [...legacyKeys, ...contextKeys];
+  const keysToDelete = await scanKeys(redisClient, AUTHZ_CONTEXT_CACHE_PATTERN);
 
   if (keysToDelete.length === 0) {
     logger.info("No cached API keys to invalidate");

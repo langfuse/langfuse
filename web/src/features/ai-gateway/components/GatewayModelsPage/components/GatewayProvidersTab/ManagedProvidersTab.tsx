@@ -1,14 +1,19 @@
+import { useMemo } from "react";
+
 import { Button as TextButton } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Button } from "@/src/components/ui/button";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import { getGatewayModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/getGatewayModelCounts";
+import { getGatewayUnpricedModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersTab/fns/getGatewayUnpricedModelCounts";
 import { GatewayNoProvidersEmptyState } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayNoProvidersEmptyState/GatewayNoProvidersEmptyState";
 import { ProviderDialogController } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/ProviderDialogController";
 import { GATEWAY_SETUP } from "@/src/features/ai-gateway/components/GatewaySetupPage/constants/gatewaySetup";
 import { useGatewayConnections } from "@/src/features/ai-gateway/hooks/useGatewayConnections";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
+import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api, reportNonTrpcError } from "@/src/utils/api";
@@ -36,6 +41,23 @@ export function ManagedProvidersTab({
   } = useGatewayConnections(organizationId);
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: connections !== undefined,
+  });
+  const discoveredModels = useMemo(() => {
+    const billedCostConnectionIds = new Set(
+      (connections ?? [])
+        .filter((connection) => providerReportsBilledCost(connection.provider))
+        .map((connection) => connection.id),
+    );
+    return (catalog.results ?? []).flatMap((result) =>
+      result.success && !billedCostConnectionIds.has(result.connectionId)
+        ? result.models
+        : [],
+    );
+  }, [catalog.results, connections]);
+  const modelPrices = useGatewayModelPrices({
+    organizationId,
+    models: discoveredModels,
+    enabled: connections !== undefined && !catalog.isPending,
   });
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
@@ -75,6 +97,13 @@ export function ManagedProvidersTab({
   if (!connections) return <ProvidersTabSkeleton />;
 
   const modelCounts = getGatewayModelCounts(catalog.results ?? [], connections);
+  const unpricedCounts = modelPrices.prices
+    ? getGatewayUnpricedModelCounts(
+        catalog.results ?? [],
+        connections,
+        modelPrices.prices,
+      )
+    : undefined;
   const getModelCount = (connectionId: string) =>
     catalog.isPending ? "loading" : modelCounts[connectionId];
 
@@ -119,7 +148,14 @@ export function ManagedProvidersTab({
                       provider={connection.provider}
                       status={connection.status}
                       credential={connection.displaySecret}
+                      credentialLabel={getCredentialLabel(connection)}
                       modelCount={getModelCount(connection.id)}
+                      unpricedModelCount={unpricedCounts?.[connection.id]}
+                      unpricedModelsHref={buildGatewayModelsUrl(
+                        organizationId,
+                        connection.id,
+                        { priceFilter: "unpriced" },
+                      )}
                       modelsHref={buildGatewayModelsUrl(
                         organizationId,
                         connection.id,
@@ -154,4 +190,15 @@ export function ManagedProvidersTab({
       }}
     </ProviderDialogController>
   );
+}
+
+function getCredentialLabel(connection: GatewayConnection): string | undefined {
+  if (connection.bedrockAuthMethod === "iam_role") return "Role ARN";
+  if (
+    connection.azureAuthMethod === "service_principal" ||
+    connection.azureAuthMethod === "managed_identity"
+  ) {
+    return "Authentication";
+  }
+  return undefined;
 }

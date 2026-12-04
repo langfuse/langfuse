@@ -1,0 +1,28 @@
+# holomap 0.3.1 from crates.io (https://github.com/mnmal-ai/holomap), MIT OR Apache-2.0.
+# Vendored so both Topics reductions can share one neighbour graph. Local changes:
+# the fixture parity tests are dropped (their fixtures are not published); see
+# the git history of this directory for the graph API patch.
+[package]
+name = "holomap"
+version = "0.3.1"
+edition = "2024"
+rust-version = "1.93"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/mnmal-ai/holomap"
+
+[dependencies]
+libm = "0.2.16"
+nalgebra = { version = "0.35.0", default-features = false, features = ["std"] }
+ndarray = { version = "0.17", optional = true }
+rand = { version = "0.10", default-features = false }
+rand_pcg = "0.10"
+serde = { version = "1", features = ["derive"], optional = true }
+
+[dev-dependencies]
+proptest = "1.11.0"
+serde_json = "1"
+
+[features]
+default = []
+serde = ["dep:serde"]
+ndarray = ["dep:ndarray"]

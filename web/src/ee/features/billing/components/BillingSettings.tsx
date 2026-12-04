@@ -10,6 +10,10 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { BillingUsageChart } from "./BillingUsageChart";
 import { BillingActionButtons } from "./BillingActionButtons";
 import { BillingScheduleNotification } from "./BillingScheduleNotification";
+import {
+  ChbCheckoutActivationBanner,
+  useChbCheckoutActivation,
+} from "./ChbCheckoutActivationBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { BillingDiscountView } from "./BillingDiscountView";
 import { BillingPlanPeriodView } from "@/src/ee/features/billing/components/BillingPlanPeriodView";
@@ -40,6 +44,7 @@ export const BillingSettings = () => {
     cancellation,
     scheduledPlanSwitch,
   } = useBillingInformation();
+  const chbCheckoutActivation = useChbCheckoutActivation();
   const usage = api.cloudBilling.getUsage.useQuery(
     { orgId: organization?.id ?? "" },
     {
@@ -88,6 +93,9 @@ export const BillingSettings = () => {
 
       <Header title="Usage & Billing" />
       <div className="space-y-6">
+        {chbCheckoutActivation && (
+          <ChbCheckoutActivationBanner activation={chbCheckoutActivation} />
+        )}
         {organization?.plan === "cloud:enterprise-trial" &&
           organization.cloudConfig?.enterpriseTrial && (
             <Banner variant="info" title="Enterprise trial">

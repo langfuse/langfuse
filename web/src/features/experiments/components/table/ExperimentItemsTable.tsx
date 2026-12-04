@@ -84,7 +84,6 @@ import {
 } from "@/src/features/scores/lib/scoreColumns";
 import { composeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
 import { createScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   ExperimentCompareTable,
   LIST_VIEW_ROW_HEIGHTS,
@@ -1302,7 +1301,7 @@ export default function ExperimentItemsTable({
         enableHiding: true,
         cell: () => {
           return isObservationScoreColumnsLoading ? (
-            <Skeleton className="h-3 w-1/2" />
+            <div className="bg-skeleton h-3 w-1/2 rounded-md" />
           ) : null;
         },
         columns: observationExperimentScoreColumns,
@@ -1314,7 +1313,7 @@ export default function ExperimentItemsTable({
         enableHiding: true,
         cell: () => {
           return isTraceScoreColumnsLoading ? (
-            <Skeleton className="h-3 w-1/2" />
+            <div className="bg-skeleton h-3 w-1/2 rounded-md" />
           ) : null;
         },
         columns: traceExperimentScoreColumns,

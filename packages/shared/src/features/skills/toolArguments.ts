@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { asRecord } from "../../utils/objects";
 import { MAX_SKILL_TOOL_ARGS_JSON_BYTES } from "./constants";
 import { MAX_SKILLS_PER_OBSERVATION } from "./trace";

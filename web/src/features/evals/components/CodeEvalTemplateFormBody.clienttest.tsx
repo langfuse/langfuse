@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CodeEvalTemplateFormBody } from "./CodeEvalTemplateFormBody";
 import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 
 const mocks = vi.hoisted(() => ({
   formatPython: vi.fn(),
@@ -23,6 +24,9 @@ vi.mock(
 vi.mock("@/src/features/notifications/showErrorToast", () => ({
   showErrorToast: mocks.showErrorToast,
 }));
+vi.mock("@/src/features/evals/transcriptEvalsAccess", () => ({
+  useCanViewTraceTranscriptsEvals: () => false,
+}));
 
 beforeAll(() => {
   Object.defineProperty(Range.prototype, "getClientRects", {
@@ -32,7 +36,11 @@ beforeAll(() => {
 });
 
 function TestTooltipProvider({ children }: PropsWithChildren) {
-  return <TooltipProvider delayDuration={0}>{children}</TooltipProvider>;
+  return (
+    <LayerProvider>
+      <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
+    </LayerProvider>
+  );
 }
 
 describe("CodeEvalTemplateFormBody", () => {
@@ -43,6 +51,7 @@ describe("CodeEvalTemplateFormBody", () => {
   it("opens the search panel above the code editor", async () => {
     const { container } = render(
       <CodeEvalTemplateFormBody
+        projectId="project-1"
         sourceCode="return JSON.stringify(ctx)"
         sourceCodeLanguage="TYPESCRIPT"
         onSourceCodeChange={vi.fn()}
@@ -69,6 +78,7 @@ describe("CodeEvalTemplateFormBody", () => {
   it("blocks evaluator source from PostHog session recordings", () => {
     const { container } = render(
       <CodeEvalTemplateFormBody
+        projectId="project-1"
         sourceCode="customer evaluator source"
         sourceCodeLanguage="PYTHON"
         onSourceCodeChange={vi.fn()}
@@ -87,6 +97,7 @@ describe("CodeEvalTemplateFormBody", () => {
   it("shows Python validation errors that arrive after the editor mounts", async () => {
     const sourceCode = "def evaluate(ctx):\n  return missing_name";
     const props = {
+      projectId: "project-1",
       sourceCode,
       sourceCodeLanguage: "PYTHON" as const,
       onSourceCodeChange: vi.fn(),
@@ -129,6 +140,7 @@ describe("CodeEvalTemplateFormBody", () => {
 
     render(
       <CodeEvalTemplateFormBody
+        projectId="project-1"
         sourceCode="def evaluate(ctx)"
         sourceCodeLanguage="PYTHON"
         onSourceCodeChange={vi.fn()}
@@ -161,6 +173,7 @@ describe("CodeEvalTemplateFormBody", () => {
   it("does not format code with validation errors", async () => {
     render(
       <CodeEvalTemplateFormBody
+        projectId="project-1"
         sourceCode="def evaluate(ctx)"
         sourceCodeLanguage="PYTHON"
         onSourceCodeChange={vi.fn()}

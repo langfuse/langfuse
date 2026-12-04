@@ -1,14 +1,26 @@
 import type { ColumnDefinition, FilterState } from "@langfuse/shared";
-import { type TopicTraceQuery } from "./facet-topics";
+import { orderedFacetTopics, type TopicTraceQuery } from "./facet-topics";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
-import { topicRuleFilterError } from "@langfuse/shared/topics";
+import {
+  buildTopicFilterOptions,
+  type CrossFacetTopicFilter,
+  topicRuleFilterError,
+} from "@langfuse/shared/topics";
 import {
   createFieldRegistry,
   fieldRegistryFromColumns,
   withFieldOptions,
+  withKeyedFieldOptions,
 } from "@/src/features/search-bar/lib/fields";
 import { quoteIfNeeded } from "@/src/features/search-bar/lib/quoting";
 import { topicsFilterRegistry } from "./useTopicTraceFilter";
+
+export type TopicFilterFacet = {
+  facetId?: string;
+  name: string;
+  topics: readonly { id: string; name: string }[];
+  map?: { topics: readonly { id: string; name: string }[] } | null;
+};
 
 export const TOPIC_ASSIGNMENT_OPTIONS = [
   { value: "assigned", displayValue: "In a topic" },
@@ -21,9 +33,15 @@ export function createTopicTraceRegistry(
   facetName?: string,
   {
     traceFields = false,
+    topics,
+    allFacets,
   }: {
     /** Adds the trace fields a rule filters on, matched on the server. */
     traceFields?: boolean;
+    /** Hydrates stable-ID ↔ display-name options for `topics.<facetName>`. */
+    topics?: readonly { id: string; name: string }[];
+    /** All facets in the current map; enables cross-facet `topics.<Facet>` filters and options. */
+    allFacets?: readonly TopicFilterFacet[];
   } = {},
 ) {
   const topicsColumn: ColumnDefinition = {
@@ -53,13 +71,29 @@ export function createTopicTraceRegistry(
       .concat(topicRegistry.fields.flatMap((f) => [f.id, ...f.aliases]))
       .map((name) => name.toLowerCase()),
   );
+  const hasOtherFacets = Boolean(
+    allFacets && allFacets.some((facet) => facet.name !== facetName),
+  );
   const exampleFacet = facetName ? quoteIfNeeded(facetName) : "Intent";
+  const siblingExampleFacet = allFacets?.find(
+    (facet) => facet.name !== facetName,
+  );
+  const siblingExampleTopic = siblingExampleFacet
+    ? facetAllTopics(siblingExampleFacet)[0]
+    : undefined;
+  const crossFacetExample =
+    siblingExampleFacet && siblingExampleTopic
+      ? [
+          `topics.${quoteIfNeeded(siblingExampleFacet.name)}:${quoteIfNeeded(siblingExampleTopic.name)}`,
+        ]
+      : [];
   // The view reads plain filters, not a predicate.
   const registry = createFieldRegistry({
     ...(traceRegistry ?? topicRegistry),
     id: "topics",
     predicateSource: null,
     keyedOptionNamespaces: { topics: "topics" },
+    promoteKeyedOptionKeys: hasOtherFacets,
     fields: [
       ...topicRegistry.fields,
       ...(traceRegistry?.fields ?? []).map((field) => ({
@@ -80,6 +114,7 @@ export function createTopicTraceRegistry(
     freeTextScopeLabel: "topic names and exact trace IDs",
     searchExamples: [
       `topics.${exampleFacet}:"Billing questions"`,
+      ...crossFacetExample,
       'assignment:"Outlier"',
       ...(traceRegistry?.searchExamples ?? []),
     ],
@@ -97,26 +132,37 @@ export function createTopicTraceRegistry(
         )
           ? ["Topics and assignment states take exact selections."]
           : []),
-        ...(facetName &&
-        topicFilters.some(
-          (filter) =>
-            filter.column === "topics" &&
-            filter.type === "categoryOptions" &&
-            filter.key !== facetName,
-        )
-          ? [`This view filters by topics.${quoteIfNeeded(facetName)} only.`]
-          : []),
+        ...unknownFacetErrors(topicFilters, facetName, allFacets),
         ...(traceError ? [traceError] : []),
       ];
     },
   });
-  return withFieldOptions(registry, "assignment", TOPIC_ASSIGNMENT_OPTIONS);
+  const withAssignment = withFieldOptions(
+    registry,
+    "assignment",
+    TOPIC_ASSIGNMENT_OPTIONS,
+  );
+  const keyedOptions: Record<
+    string,
+    ReturnType<typeof buildTopicFilterOptions>
+  > = {};
+  if (allFacets) {
+    for (const facet of allFacets) {
+      keyedOptions[facet.name] = buildTopicFilterOptions(facetAllTopics(facet));
+    }
+  }
+  if (facetName && topics) {
+    keyedOptions[facetName] = buildTopicFilterOptions(topics);
+  }
+  return Object.keys(keyedOptions).length > 0
+    ? withKeyedFieldOptions(withAssignment, "topics", keyedOptions)
+    : withAssignment;
 }
 
 const TOPIC_COLUMNS = new Set(["topics", "assignment"]);
 
 /** Topic and assignment filters run on topic results; the rest are tracing filters on the trace. */
-export function splitTopicTraceFilters(
+function splitTopicTraceFilters(
   filters: FilterState,
 ): [FilterState, FilterState] {
   return [
@@ -125,9 +171,184 @@ export function splitTopicTraceFilters(
   ];
 }
 
+/**
+ * Splits filters into active-facet filters, sibling-facet filters, and tracing
+ * filters. `otherFacetTopics` is null when an `any of` sibling filter targets a
+ * facet or topic absent from this map (matches nothing).
+ */
+export function partitionTopicTraceFilters(
+  filters: FilterState,
+  activeFacet: TopicFilterFacet | undefined,
+  allFacets: readonly TopicFilterFacet[] = [],
+): {
+  activeFacetFilters: FilterState;
+  otherFacetFilters: FilterState;
+  otherFacetTopics: CrossFacetTopicFilter[] | null;
+  traceFieldFilters: FilterState;
+} {
+  let lookupFacets: readonly TopicFilterFacet[] = allFacets;
+  if (lookupFacets.length === 0) {
+    lookupFacets = activeFacet ? [activeFacet] : [];
+  }
+  const activeFacetFilters: FilterState = [];
+  const otherFacetFilters: FilterState = [];
+  const traceFieldFilters: FilterState = [];
+  for (const filter of filters) {
+    if (filter.column === "assignment") {
+      activeFacetFilters.push(filter);
+    } else if (filter.column === "topics") {
+      if (filter.type !== "categoryOptions") {
+        activeFacetFilters.push(filter);
+      } else {
+        const matched = findTopicFilterFacet(lookupFacets, filter.key);
+        if (
+          activeFacet &&
+          ((matched && isSameTopicFilterFacet(matched, activeFacet)) ||
+            (!matched && isFacetNameMatch(filter.key, activeFacet.name)))
+        ) {
+          activeFacetFilters.push(filter);
+        } else {
+          otherFacetFilters.push(filter);
+        }
+      }
+    } else {
+      traceFieldFilters.push(filter);
+    }
+  }
+  const otherFacetTopics = resolveOtherFacetTopics(
+    otherFacetFilters,
+    activeFacet,
+    lookupFacets,
+  );
+  return {
+    activeFacetFilters,
+    otherFacetFilters,
+    otherFacetTopics,
+    traceFieldFilters,
+  };
+}
+
+function resolveOtherFacetTopics(
+  otherFacetFilters: FilterState,
+  activeFacet: TopicFilterFacet | undefined,
+  allFacets: readonly TopicFilterFacet[],
+): CrossFacetTopicFilter[] | null {
+  const resolved: CrossFacetTopicFilter[] = [];
+  for (const filter of otherFacetFilters) {
+    if (filter.column !== "topics" || filter.type !== "categoryOptions")
+      return null;
+    if (filter.value.length === 0) continue;
+    const facet = findTopicFilterFacet(allFacets, filter.key);
+    if (
+      !facet ||
+      !facet.facetId ||
+      (activeFacet && isSameTopicFilterFacet(facet, activeFacet))
+    ) {
+      if (filter.operator === "any of") return null;
+      continue;
+    }
+    const lookup = topicFilterLookup(facetAllTopics(facet));
+    const topicIds = [
+      ...new Set(
+        filter.value.flatMap((value) => resolveTopicFilterValue(value, lookup)),
+      ),
+    ];
+    if (topicIds.length === 0) {
+      if (filter.operator === "any of") return null;
+      continue;
+    }
+    resolved.push({
+      facetId: facet.facetId,
+      operator: filter.operator,
+      topicIds,
+    });
+  }
+  return resolved;
+}
+
+/**
+ * Builds structured `topics` filters for "Open in Tracing" (v4 live maps).
+ * Returns undefined when Tracing's `topics` column cannot express the view
+ * (trace fields, assignment states, search text, or no positive topic filter
+ * while unassigned traces are shown).
+ */
+export function topicTracingFilters(
+  filters: FilterState,
+  searchQuery: string | null,
+  activeFacet: TopicFilterFacet,
+  allFacets: readonly TopicFilterFacet[] = [activeFacet],
+  { assignedOnly = false }: { assignedOnly?: boolean } = {},
+): FilterState | undefined {
+  if (searchQuery?.trim()) return undefined;
+  const {
+    activeFacetFilters,
+    otherFacetFilters,
+    otherFacetTopics,
+    traceFieldFilters,
+  } = partitionTopicTraceFilters(filters, activeFacet, allFacets);
+  if (traceFieldFilters.length > 0 || otherFacetTopics === null)
+    return undefined;
+  if (activeFacetFilters.some((filter) => filter.column === "assignment"))
+    return undefined;
+  const combined = [...activeFacetFilters, ...otherFacetFilters];
+
+  const lookupFacets = allFacets.length > 0 ? allFacets : [activeFacet];
+  const out: FilterState = [];
+  let hasPositiveActiveFacetFilter = false;
+  for (const filter of combined) {
+    if (filter.column !== "topics" || filter.type !== "categoryOptions")
+      return undefined;
+    if (filter.value.length === 0) continue;
+    const facet = findTopicFilterFacet(lookupFacets, filter.key);
+    if (!facet) {
+      if (filter.operator === "any of") return undefined;
+      continue;
+    }
+    const lookup = topicFilterLookup(facetAllTopics(facet));
+    const topicIds = [
+      ...new Set(
+        filter.value.flatMap((value) => resolveTopicFilterValue(value, lookup)),
+      ),
+    ];
+    if (topicIds.length === 0) {
+      if (filter.operator === "any of") return undefined;
+      continue;
+    }
+    if (
+      filter.operator === "any of" &&
+      isSameTopicFilterFacet(facet, activeFacet)
+    ) {
+      hasPositiveActiveFacetFilter = true;
+    }
+    out.push({
+      column: "topics",
+      type: "categoryOptions",
+      key: facet.name,
+      operator: filter.operator,
+      value: topicIds,
+    });
+  }
+  // Assigned-only means "in any of the active facet's topics", which Tracing can match exactly.
+  if (assignedOnly && !hasPositiveActiveFacetFilter) {
+    const allTopicIds = facetAllTopics(activeFacet)
+      .map((topic) => topic.id)
+      .filter((id) => id !== UNASSIGNED_TOPIC_ID);
+    if (allTopicIds.length === 0) return undefined;
+    out.push({
+      column: "topics",
+      type: "categoryOptions",
+      key: activeFacet.name,
+      operator: "any of",
+      value: allTopicIds,
+    });
+  }
+  // Tracing's `none of` (`NOT IN`) also matches traces outside the map, so a link needs a positive filter.
+  return out.some((filter) => filter.operator === "any of") ? out : undefined;
+}
+
 /** One topic picked in the list, treemap, or scatter, as a search-bar filter; null picks unassigned traces. */
 export function pickedTopicFilters(
-  facet: TopicFilterFacet,
+  facetName: string,
   topicId: string | null,
 ): FilterState {
   if (topicId === null)
@@ -139,25 +360,15 @@ export function pickedTopicFilters(
         value: ["assigned"],
       },
     ];
-  const label = topicFilterIndex(facet.topics).labelById.get(topicId);
-  if (label === undefined) return [];
   return [
     {
       column: "topics",
       type: "categoryOptions",
-      key: facet.name,
+      key: facetName,
       operator: "any of",
-      value: [label],
+      value: [topicId],
     },
   ];
-}
-
-/** Display/filter values for a facet's topics, appending `(<stable_id>)` only when names collide. */
-export function topicFilterLabels(
-  topics: readonly { id: string; name: string }[],
-): string[] {
-  const { labelById } = topicFilterIndex(topics);
-  return topics.map((topic) => labelById.get(topic.id) ?? topic.name);
 }
 
 /** The topic the search bar holds when it is exactly one picked topic on this facet. */
@@ -171,13 +382,13 @@ export function pickedTopicId(
   if (
     filter?.column === "topics" &&
     filter.type === "categoryOptions" &&
-    filter.key === facet.name &&
+    isFacetNameMatch(filter.key, facet.name) &&
     filter.operator === "any of" &&
     filter.value.length === 1
   ) {
     const matches = resolveTopicFilterValue(
       filter.value[0]!,
-      topicFilterIndex(facet.topics),
+      topicFilterLookup(facetAllTopics(facet)),
     );
     return matches.length === 1 ? matches[0]! : null;
   }
@@ -199,16 +410,19 @@ export function filterTopicTraces<Row extends TopicTraceRow>(
   facet: TopicFilterFacet,
 ): Row[] {
   const phrase = searchQuery?.trim() ?? "";
-  const index = topicFilterIndex(facet.topics);
+  const lookup = topicFilterLookup(facetAllTopics(facet));
   return rows.filter((row) => {
     if (phrase && !matchesSearch(row, phrase)) return false;
     return splitTopicTraceFilters(filters)[0].every((filter) => {
       if (filter.column === "topics") {
-        if (filter.type !== "categoryOptions" || filter.key !== facet.name)
+        if (
+          filter.type !== "categoryOptions" ||
+          !isFacetNameMatch(filter.key, facet.name)
+        )
           return false;
         const matchedIds = new Set(
           filter.value.flatMap((value) =>
-            resolveTopicFilterValue(value, index),
+            resolveTopicFilterValue(value, lookup),
           ),
         );
         const matches = row.topicId !== null && matchedIds.has(row.topicId);
@@ -274,22 +488,43 @@ export function topicTraceQuery(
   filters: FilterState,
   searchQuery: string | null,
   facet: TopicFilterFacet,
-  { assignedOnly = false }: { assignedOnly?: boolean } = {},
+  {
+    assignedOnly = false,
+    allFacets,
+  }: {
+    assignedOnly?: boolean;
+    allFacets?: readonly TopicFilterFacet[];
+  } = {},
 ): TopicTraceQuery | null {
   const query: TopicTraceQuery = assignedOnly ? { assigned: true } : {};
-  const [topicFilters, traceFilters] = splitTopicTraceFilters(filters);
-  if (traceFilters.length > 0) query.filter = traceFilters;
+  const {
+    activeFacetFilters,
+    otherFacetFilters,
+    otherFacetTopics,
+    traceFieldFilters,
+  } = partitionTopicTraceFilters(filters, facet, allFacets ?? []);
+  if (allFacets) {
+    if (otherFacetTopics === null) return null;
+    if (otherFacetTopics.length > 0) query.otherFacetTopics = otherFacetTopics;
+  } else if (otherFacetFilters.length > 0) {
+    return null;
+  }
+  if (traceFieldFilters.length > 0) query.filter = traceFieldFilters;
 
-  const index = topicFilterIndex(facet.topics);
+  const topics = facetAllTopics(facet);
+  const lookup = topicFilterLookup(topics);
 
   let include: Set<string> | undefined;
   const exclude = new Set<string>();
-  for (const filter of topicFilters) {
+  for (const filter of activeFacetFilters) {
     if (filter.column !== "topics") continue;
-    if (filter.type !== "categoryOptions" || filter.key !== facet.name)
+    if (
+      filter.type !== "categoryOptions" ||
+      !isFacetNameMatch(filter.key, facet.name)
+    )
       return null;
     const ids = filter.value.flatMap((value) =>
-      resolveTopicFilterValue(value, index),
+      resolveTopicFilterValue(value, lookup),
     );
     if (filter.operator === "none of") {
       ids.forEach((id) => exclude.add(id));
@@ -300,7 +535,7 @@ export function topicTraceQuery(
 
   const phrase = searchQuery?.trim() ?? "";
   if (phrase) {
-    const named = facet.topics
+    const named = topics
       .filter((topic) =>
         topic.name.toLowerCase().includes(phrase.toLowerCase()),
       )
@@ -320,7 +555,7 @@ export function topicTraceQuery(
     };
   }
 
-  const assignment = selection(topicFilters, "assignment");
+  const assignment = selection(activeFacetFilters, "assignment");
   const expand = (values: Iterable<string>) =>
     [...values].flatMap((value): ServerStatus[] =>
       value in STATUSES_BY_ASSIGNMENT
@@ -356,56 +591,95 @@ export function getTopicAssignment(outcome: string) {
   return "no_topic";
 }
 
-type TopicFilterIndex = {
-  labelById: Map<string, string>;
-  idByLabel: Map<string, string>;
+function facetAllTopics(facet: TopicFilterFacet) {
+  return orderedFacetTopics({
+    topics: facet.topics,
+    map: facet.map ?? null,
+  });
+}
+
+function unknownFacetErrors(
+  topicFilters: FilterState,
+  facetName: string | undefined,
+  allFacets: readonly TopicFilterFacet[] | undefined,
+): string[] {
+  const facetNames = (allFacets ?? []).map((facet) => facet.name);
+  if (
+    facetName &&
+    !facetNames.some((name) => isFacetNameMatch(name, facetName))
+  )
+    facetNames.push(facetName);
+  if (facetNames.length === 0) return [];
+  const unknownKeys = topicFilters.flatMap((filter) =>
+    filter.column === "topics" &&
+    filter.type === "categoryOptions" &&
+    !facetNames.some((name) => isFacetNameMatch(filter.key, name))
+      ? [filter.key]
+      : [],
+  );
+  if (unknownKeys.length === 0) return [];
+  const known = facetNames.map((name) => `topics.${quoteIfNeeded(name)}`);
+  if (known.length === 1) return [`This view filters by ${known[0]} only.`];
+  return [
+    `This map has no ${unknownKeys.map((key) => `topics.${quoteIfNeeded(key)}`).join(", ")} facet. Use ${known.join(" or ")}.`,
+  ];
+}
+
+function isFacetNameMatch(key: string, facetName: string) {
+  return key === facetName || key.toLowerCase() === facetName.toLowerCase();
+}
+
+function isSameTopicFilterFacet(a: TopicFilterFacet, b: TopicFilterFacet) {
+  if (a.facetId && b.facetId) return a.facetId === b.facetId;
+  return isFacetNameMatch(a.name, b.name);
+}
+
+function findTopicFilterFacet(
+  facets: readonly TopicFilterFacet[],
+  key: string,
+): TopicFilterFacet | undefined {
+  const lower = key.toLowerCase();
+  return (
+    facets.find((facet) => facet.name === key) ??
+    facets.find((facet) => facet.name.toLowerCase() === lower)
+  );
+}
+
+type TopicFilterLookup = {
+  idSet: Set<string>;
+  idByDisplayValue: Map<string, string>;
   idsByName: Map<string, string[]>;
 };
 
-function topicFilterIndex(
+function topicFilterLookup(
   topics: readonly { id: string; name: string }[],
-): TopicFilterIndex {
-  const nameCounts = new Map<string, number>();
-  for (const topic of topics) {
-    nameCounts.set(topic.name, (nameCounts.get(topic.name) ?? 0) + 1);
-  }
-  const taken = new Set(
-    topics
-      .filter((topic) => (nameCounts.get(topic.name) ?? 0) === 1)
-      .map((topic) => topic.name),
-  );
-  const labelById = new Map<string, string>();
-  const idByLabel = new Map<string, string>();
+): TopicFilterLookup {
+  const idSet = new Set<string>();
   const idsByName = new Map<string, string[]>();
   for (const topic of topics) {
+    idSet.add(topic.id);
     const ids = idsByName.get(topic.name) ?? [];
     ids.push(topic.id);
     idsByName.set(topic.name, ids);
-    const duplicate = (nameCounts.get(topic.name) ?? 0) > 1;
-    let label = duplicate ? `${topic.name} (${topic.id})` : topic.name;
-    if (duplicate) {
-      while (taken.has(label)) label += ` (${topic.id})`;
-      taken.add(label);
-    }
-    labelById.set(topic.id, label);
-    idByLabel.set(label, topic.id);
   }
-  return { labelById, idByLabel, idsByName };
+  const idByDisplayValue = new Map(
+    buildTopicFilterOptions(topics).map((option) => [
+      option.displayValue,
+      option.value,
+    ]),
+  );
+  return { idSet, idByDisplayValue, idsByName };
 }
 
 function resolveTopicFilterValue(
   value: string,
-  index: TopicFilterIndex,
+  lookup: TopicFilterLookup,
 ): string[] {
-  const exactId = index.idByLabel.get(value);
-  if (exactId !== undefined) return [exactId];
-  return index.idsByName.get(value) ?? [];
+  if (lookup.idSet.has(value)) return [value];
+  const byDisplay = lookup.idByDisplayValue.get(value);
+  if (byDisplay !== undefined) return [byDisplay];
+  return lookup.idsByName.get(value) ?? [];
 }
-
-type TopicFilterFacet = {
-  name: string;
-  topics: readonly { id: string; name: string }[];
-};
 
 type TopicTraceRow = {
   traceId: string;

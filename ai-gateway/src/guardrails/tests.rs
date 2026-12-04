@@ -1,5 +1,5 @@
 use super::*;
-use bedrock::BedrockGuardrail;
+use bedrock::{BedrockGuardrail, BedrockGuardrailAuth};
 use lakera::LakeraGuardrail;
 
 const TEST_MAX_SCAN_BYTES: usize = crate::config::DEFAULT_GUARDRAIL_MAX_SCAN_BYTES;
@@ -74,7 +74,7 @@ fn bedrock_enforce_guardrail(id: &str) -> Guardrail {
             guardrail_id: "abc123def".into(),
             guardrail_version: "1".into(),
             region: "us-east-1".into(),
-            api_key: SecretString::from("token"),
+            auth: BedrockGuardrailAuth::ApiKey(SecretString::from("token")),
         })),
     }
 }
