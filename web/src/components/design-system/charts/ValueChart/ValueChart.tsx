@@ -49,9 +49,12 @@ const getAffixFontSize = (size: FontSizeClass) => {
 const ValueChartContent = ({
   value: calculatedMetric,
   valueFormatter: metricFormatter,
+  label,
   loading = false,
 }: {
   value: number;
+  /** What the number measures, shown under it. */
+  label?: string;
   loading?: boolean;
   valueFormatter?: (
     value: number,
@@ -90,7 +93,8 @@ const ValueChartContent = ({
       const containerWidth = container.clientWidth;
       const containerHeight = container.clientHeight;
       const availableWidth = containerWidth * 0.95; // Use more width (was 0.9)
-      const availableHeight = containerHeight * 0.9; // Use more height (was 0.8)
+      // The label takes one text-sm line.
+      const availableHeight = containerHeight * 0.9 - (label ? 20 : 0);
 
       // Start with a large font size and scale down
       let selectedFontSize: FontSizeClass = "text-sm";
@@ -140,7 +144,7 @@ const ValueChartContent = ({
     }
 
     return () => resizeObserver.disconnect();
-  }, [calculatedMetric, metricFormatter]);
+  }, [calculatedMetric, metricFormatter, label]);
 
   return (
     <div
@@ -192,6 +196,14 @@ const ValueChartContent = ({
           </span>
         )}
       </div>
+      {label && !loading && (
+        <p
+          className="text-muted-foreground max-w-full truncate text-sm"
+          title={label}
+        >
+          {label}
+        </p>
+      )}
     </div>
   );
 };
@@ -200,7 +212,7 @@ export function ValueChart(
   props:
     | (Pick<
         ComponentProps<typeof ValueChartContent>,
-        "value" | "valueFormatter"
+        "value" | "valueFormatter" | "label"
       > & { variant?: "default" })
     | { variant: "loading" },
 ) {

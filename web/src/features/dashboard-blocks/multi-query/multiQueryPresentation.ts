@@ -58,6 +58,9 @@ export function prepareMultiQueryUnitVisualization(
       : {
           type: "number",
           value,
+          // The card title already says it when the metric has the same name.
+          label:
+            series[0]?.label !== config.label ? series[0]?.label : undefined,
           valueFormatter: multiQueryNumberFormatter(
             unit,
             isFormulaSeriesId(rows[0]?.seriesId ?? ""),
