@@ -109,6 +109,7 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import {
+  AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "@langfuse/shared";
@@ -3947,6 +3948,179 @@ describe("AI gateway control plane", () => {
       await expect(recorded(limit.id, new Date(0))).rejects.toMatchObject({
         status: 404,
       });
+    },
+  );
+
+  itWithEventsTable(
+    "reads a group's shared total limit spend since counting started, for restoring its expired counter",
+    async () => {
+      const previousCloudRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+      try {
+        const owner = await prepare(Role.OWNER, "cloud:enterprise");
+        await prisma.organization.update({
+          where: { id: owner.org.id },
+          data: { cloudConfig: { plan: "Enterprise" } },
+        });
+        await owner.caller.aiGateway.updateConfig({
+          orgId: owner.org.id,
+          defaultIngestionProjectId: owner.project.id,
+          ingestionMode: "USAGE",
+        });
+
+        const [memberCaller, coMemberCaller] = await Promise.all([
+          createCallerForOrganizationRole(owner, Role.MEMBER),
+          createCallerForOrganizationRole(owner, Role.MEMBER),
+        ]);
+        const [memberKey, coMemberKey] = await Promise.all([
+          memberCaller.aiGateway.createApiKey({
+            orgId: owner.org.id,
+            name: "Member key",
+            metadata: {},
+          }),
+          coMemberCaller.aiGateway.createApiKey({
+            orgId: owner.org.id,
+            name: "Co-member key",
+            metadata: {},
+          }),
+        ]);
+        const [memberKeyRow, coMemberKeyRow] = await Promise.all([
+          prisma.apiKey.findUniqueOrThrow({
+            where: { id: memberKey.id },
+            select: { userId: true },
+          }),
+          prisma.apiKey.findUniqueOrThrow({
+            where: { id: coMemberKey.id },
+            select: { userId: true },
+          }),
+        ]);
+        const [memberMembership, coMemberMembership] = await Promise.all([
+          prisma.organizationMembership.findUniqueOrThrow({
+            where: {
+              orgId_userId: {
+                orgId: owner.org.id,
+                userId: memberKeyRow.userId!,
+              },
+            },
+            select: { id: true },
+          }),
+          prisma.organizationMembership.findUniqueOrThrow({
+            where: {
+              orgId_userId: {
+                orgId: owner.org.id,
+                userId: coMemberKeyRow.userId!,
+              },
+            },
+            select: { id: true },
+          }),
+        ]);
+
+        const [sharedGroup, otherGroup] = await Promise.all([
+          prisma.group.create({
+            data: {
+              orgId: owner.org.id,
+              displayName: "Engineering",
+              source: "MANUAL",
+              members: {
+                create: [
+                  { orgMembershipId: memberMembership.id },
+                  { orgMembershipId: coMemberMembership.id },
+                ],
+              },
+            },
+          }),
+          prisma.group.create({
+            data: {
+              orgId: owner.org.id,
+              displayName: "Other group",
+              source: "MANUAL",
+            },
+          }),
+        ]);
+
+        await owner.caller.aiGateway.setSpendLimits({
+          orgId: owner.org.id,
+          scope: "GROUP",
+          subjects: {
+            type: "ids",
+            subjectIds: [sharedGroup.id, otherGroup.id],
+          },
+          spendLimit: { interval: "TOTAL", limitUsd: 100 },
+        });
+        const countingStartedAt = new Date(Date.now() - 60_000);
+        const [sharedLimit, otherLimit] = await Promise.all([
+          prisma.gatewaySpendLimit.update({
+            where: {
+              organizationId_groupId_scope: {
+                organizationId: owner.org.id,
+                groupId: sharedGroup.id,
+                scope: "GROUP",
+              },
+            },
+            data: { countingStartedAt },
+          }),
+          prisma.gatewaySpendLimit.findUniqueOrThrow({
+            where: {
+              organizationId_groupId_scope: {
+                organizationId: owner.org.id,
+                groupId: otherGroup.id,
+                scope: "GROUP",
+              },
+            },
+          }),
+        ]);
+
+        const groupEvent = (
+          apiKeyId: string,
+          limitId: string,
+          startMs: number,
+          cost: number,
+        ) =>
+          SharedServer.createEvent({
+            project_id: owner.project.id,
+            type: "GENERATION",
+            start_time: startMs * 1000,
+            service_name: AI_GATEWAY_SERVICE_NAME,
+            ingestion_api_key: apiKeyId,
+            cost_details: { total: cost },
+            metadata_names: [`${AI_GATEWAY_BUDGET_METADATA_PREFIX}${limitId}`],
+            metadata_values: ["charged"],
+          });
+        await SharedServer.createEventsCh([
+          groupEvent(
+            memberKey.id,
+            sharedLimit.id,
+            countingStartedAt.getTime() - 60_000,
+            100,
+          ),
+          groupEvent(memberKey.id, sharedLimit.id, Date.now(), 4),
+          groupEvent(coMemberKey.id, sharedLimit.id, Date.now(), 6),
+          groupEvent(memberKey.id, otherLimit.id, Date.now(), 50),
+        ]);
+
+        const context = await new GatewayApiKeyAuthenticator(
+          prisma,
+        ).authenticateKey({
+          fastHashedSecretKey: createShaHash(memberKey.secretKey, env.SALT),
+          apiFormat: "openai.chat-completions",
+        });
+        const recorded = (limitId: string, startedAt: Date) =>
+          new GatewaySpendLimitService(prisma).getRecordedTotalSpend({
+            context,
+            limitId,
+            countingStartedAt: startedAt.getTime(),
+          });
+
+        expect(await recorded(sharedLimit.id, countingStartedAt)).toBe(10);
+        await expect(
+          recorded(otherLimit.id, otherLimit.countingStartedAt),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
+          recorded(sharedLimit.id, new Date(0)),
+        ).rejects.toMatchObject({ status: 404 });
+      } finally {
+        sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = previousCloudRegion;
+      }
     },
   );
 
