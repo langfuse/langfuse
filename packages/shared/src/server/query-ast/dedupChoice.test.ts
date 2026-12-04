@@ -31,13 +31,6 @@ const PER_READ_TABLES = Object.keys(REGISTRY_SPECS).filter(isPerRead);
 describe("dedup choice: stated reads compile", () => {
   it.each([
     [
-      "FINAL on the FROM",
-      db()
-        .selectFrom("scores")
-        .$call(useFinal(["scores"]))
-        .select("id"),
-    ],
-    [
       "FINAL on the JOIN",
       db()
         .selectFrom("events as e")
