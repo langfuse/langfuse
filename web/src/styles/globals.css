@@ -1149,6 +1149,16 @@
     background-color: hsl(var(--muted-foreground) / 0.7);
   }
 
+  /* `data-scrollbar-idle` on the element hides the thumb until it is under
+     the pointer. */
+  &[data-scrollbar-idle]::-webkit-scrollbar-thumb {
+    background-color: transparent;
+  }
+
+  &[data-scrollbar-idle]::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.7);
+  }
+
   /* Firefox has no `::-webkit-scrollbar`, so the standard properties are its
      only way in — and they must NOT reach Chrome, where they take precedence
      and switch the always-painted scrollbar above back off for an overlay one.
@@ -1156,6 +1166,10 @@
   @supports not selector(::-webkit-scrollbar) {
     scrollbar-width: thin;
     scrollbar-color: hsl(var(--muted-foreground) / 0.5) transparent;
+
+    &[data-scrollbar-idle] {
+      scrollbar-color: transparent transparent;
+    }
   }
 }
 

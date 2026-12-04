@@ -1,9 +1,10 @@
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
 } from "@/src/components/layouts/app-shell-chrome";
 import { useSidebarSurface } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
+import { useDebounce } from "@/src/hooks/useDebounce";
 import { cn } from "@/src/utils/tailwind";
 
 function SidebarPanelRoot({ children }: { children: ReactNode }) {
@@ -33,11 +34,25 @@ function SidebarPanelSection({ children }: { children: ReactNode }) {
   return <div className="shrink-0 px-2 pt-2">{children}</div>;
 }
 
+const SCROLLBAR_HIDE_DELAY_MS = 600;
+
 function SidebarPanelBody({ children }: { children: ReactNode }) {
   const isCollapsed = useSidebarSurface() === "collapsed";
+  const [isScrolling, setIsScrolling] = useState(false);
+  const stopScrolling = useDebounce(
+    () => setIsScrolling(false),
+    SCROLLBAR_HIDE_DELAY_MS,
+    false,
+  );
+  useEffect(() => stopScrolling.cancel, [stopScrolling]);
 
   return (
     <div
+      data-scrollbar-idle={isScrolling ? undefined : ""}
+      onScroll={() => {
+        setIsScrolling(true);
+        stopScrolling();
+      }}
       className={cn(
         "scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto pb-2",
         // The icon rail has no width to give a scrollbar.
