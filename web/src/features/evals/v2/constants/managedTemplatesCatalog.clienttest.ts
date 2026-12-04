@@ -151,6 +151,10 @@ describe("managed evaluator templates catalog", () => {
     });
     expect(tooShort.scores[0]?.value).toBe(false);
     expect(tooShort.scores[0]?.comment).toMatch(/too short/);
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("exact-match grades only expected_result and ignores sibling keys", () => {
@@ -242,6 +246,10 @@ describe("managed evaluator templates catalog", () => {
     expect(wholeObjectMatch.scores[0]?.comment).toMatch(
       /no expected_result key/,
     );
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("keyword-overlap scores the fraction of keyword_overlap hits", () => {
@@ -321,6 +329,10 @@ describe("managed evaluator templates catalog", () => {
       },
     });
     expect(noKeywords.scores).toEqual([]);
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("required-tools passes once every required tool is called in any order across trace threads", () => {
@@ -334,7 +346,7 @@ describe("managed evaluator templates catalog", () => {
     }
 
     const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
-      /function evaluate\(\s*ctx: EvaluationContext<"observation" \| "trace">,\s*\): EvaluationResult/,
+      /function evaluate\(\s*ctx: EvaluationContext<"trace" \| "observation">,\s*\): EvaluationResult/,
       "function evaluate(ctx)",
     );
     const createEvaluator = new Function(
@@ -428,15 +440,15 @@ describe("managed evaluator templates catalog", () => {
       "get_account",
     ]);
 
-    // Observation target falls back to observation.toolCalls instead of throwing.
-    const observationFallback = evaluate({
-      targetType: "observation",
-      observation: {
-        toolCalls: [{ name: "get_account" }, { name: "search_docs" }],
-      },
-    });
-    expect(observationFallback.scores[0]?.value).toBe(true);
-    expect(observationFallback.scores[0]?.metadata?.missingTools).toEqual([]);
+    // Observation targets are rejected with a clear target-scope error.
+    expect(() =>
+      evaluate({
+        targetType: "observation",
+        observation: {
+          toolCalls: [{ name: "get_account" }, { name: "search_docs" }],
+        },
+      }),
+    ).toThrow("Please use trace level targets");
   });
 
   it("tool-call-order checks expected order across trace threads and allows consecutive retries", () => {
@@ -450,7 +462,7 @@ describe("managed evaluator templates catalog", () => {
     }
 
     const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
-      /function evaluate\(\s*ctx: EvaluationContext<"observation" \| "trace">,\s*\): EvaluationResult/,
+      /function evaluate\(\s*ctx: EvaluationContext<"trace" \| "observation">,\s*\): EvaluationResult/,
       "function evaluate(ctx)",
     );
     const createEvaluator = new Function(
@@ -538,24 +550,19 @@ describe("managed evaluator templates catalog", () => {
     );
     expect(incomplete.scores[0]?.value).toBe(false);
 
-    // Observation target falls back to observation.toolCalls instead of throwing.
-    const observationFallback = evaluate({
-      targetType: "observation",
-      observation: {
-        toolCalls: [
-          { name: "lookup_user" },
-          { name: "verify_identity" },
-          { name: "verify_identity" },
-          { name: "issue_refund" },
-        ],
-      },
-    });
-    expect(observationFallback.scores[0]?.value).toBe(true);
-    expect(observationFallback.scores[0]?.metadata?.collapsedCalls).toEqual([
-      "lookup_user",
-      "verify_identity",
-      "issue_refund",
-    ]);
+    // Observation targets are rejected with a clear target-scope error.
+    expect(() =>
+      evaluate({
+        targetType: "observation",
+        observation: {
+          toolCalls: [
+            { name: "lookup_user" },
+            { name: "verify_identity" },
+            { name: "issue_refund" },
+          ],
+        },
+      }),
+    ).toThrow("Please use trace level targets");
   });
 
   it("ships code evaluator templates that pass client validation in TypeScript and Python", async () => {
@@ -596,16 +603,20 @@ describe("managed evaluator templates catalog", () => {
         const source = template.evaluator.sourceByLanguage[sourceCodeLanguage];
         expect(source, `${template.key}:${sourceCodeLanguage}`).toBeTruthy();
 
-        const result = await validateCodeEvalSourceWithLanguage({
-          source,
-          sourceCodeLanguage,
-          traceEvalsAvailable: template.target === "trace",
-        });
+        const traceAvailabilityModes =
+          template.target === "trace" ? [true] : [false, true];
+        for (const traceEvalsAvailable of traceAvailabilityModes) {
+          const result = await validateCodeEvalSourceWithLanguage({
+            source,
+            sourceCodeLanguage,
+            traceEvalsAvailable,
+          });
 
-        expect(
-          result.diagnostics,
-          `${template.key}:${sourceCodeLanguage}`,
-        ).toEqual([]);
+          expect(
+            result.diagnostics,
+            `${template.key}:${sourceCodeLanguage} (traceEvalsAvailable=${traceEvalsAvailable})`,
+          ).toEqual([]);
+        }
 
         if (sourceCodeLanguage === "PYTHON") {
           expect(
