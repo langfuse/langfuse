@@ -125,6 +125,67 @@ export const StableSingleTraceLoading = meta.story({
     expect(
       canvas.getByLabelText("Session conversation timeline"),
     ).toBeVisible();
+    expect(
+      canvas.queryByRole("button", { name: "Jump to latest" }),
+    ).not.toBeInTheDocument();
+  },
+});
+
+export const JumpToLatest = meta.story({
+  name: "(Test) Jump To Latest",
+  args: { dynamicContent: true },
+  play: async ({ canvas }) => {
+    const timeline = canvas.getByLabelText("Session conversation timeline");
+    await canvas.findAllByRole("button", { name: "Show more" });
+    await waitFor(() => {
+      expect(timeline.scrollHeight).toBeGreaterThan(timeline.clientHeight);
+    });
+
+    const jumpButton = await canvas.findByRole("button", {
+      name: "Jump to latest",
+    });
+    await expect(jumpButton).toBeVisible();
+
+    await userEvent.click(jumpButton);
+
+    await expect(
+      canvas.queryByRole("button", { name: "Jump to latest" }),
+    ).not.toBeInTheDocument();
+    await waitFor(
+      () => {
+        expect(
+          timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight,
+        ).toBeLessThanOrEqual(50);
+        expect(
+          canvas.queryByRole("button", { name: "Jump to latest" }),
+        ).not.toBeInTheDocument();
+      },
+      { timeout: 3_000 },
+    );
+
+    timeline.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
+    );
+    timeline.scrollTop = 0;
+    timeline.dispatchEvent(new Event("scroll", { bubbles: true }));
+    const reappearedButton = await canvas.findByRole("button", {
+      name: "Jump to latest",
+    });
+    await expect(reappearedButton).toBeVisible();
+
+    // Keyboard activation moves focus to the timeline so PageUp/ArrowUp cancels the jump.
+    reappearedButton.focus();
+    await expect(reappearedButton).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(timeline).toHaveFocus();
+    await expect(
+      canvas.queryByRole("button", { name: "Jump to latest" }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{PageUp}");
+    const stoppedTop = timeline.scrollTop;
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+    expect(timeline.scrollTop).toBeLessThanOrEqual(stoppedTop);
   },
 });
 
