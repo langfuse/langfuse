@@ -202,7 +202,6 @@ export function SavedWidgetEditor({
           readPath={readPath}
           dateRange={dateRange}
           filterState={[]}
-          onPreview={() => {}}
           onSaved={() => {
             back();
           }}
@@ -215,7 +214,6 @@ export function SavedWidgetEditor({
           initial={definition.config}
           pending={mutation.isPending}
           error={error}
-          onPreview={() => {}}
           onSave={(config) =>
             save({ schemaVersion: 1, kind: "markdown", config })
           }

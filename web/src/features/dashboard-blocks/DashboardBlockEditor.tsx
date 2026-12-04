@@ -27,7 +27,6 @@ export function DashboardBlockEditor({
   filterState,
   onSaved,
   onConversion,
-  onPreview,
   onCancel,
 }: {
   request: BlockEditorRequest;
@@ -44,7 +43,6 @@ export function DashboardBlockEditor({
     sourceKind: "home_card" | "saved_widget",
     chartCount: number,
   ) => void;
-  onPreview: () => void;
   onCancel: () => void;
 }) {
   const utils = api.useUtils();
@@ -132,7 +130,6 @@ export function DashboardBlockEditor({
           save({ schemaVersion: 1, kind: "markdown", config })
         }
         onCancel={onCancel}
-        onPreview={onPreview}
       />
     );
   // The score analytics template asks for several scores, each with two
