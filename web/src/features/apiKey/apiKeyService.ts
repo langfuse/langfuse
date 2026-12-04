@@ -78,7 +78,7 @@ type SessionContext = { user: NonNullable<Session["user"]> } & Pick<
 >;
 
 /** CallerContext is the authenticated caller of the service */
-export type CallerContext = SessionContext | AuthorizationContext;
+type CallerContext = SessionContext | AuthorizationContext;
 
 /** ServerContext is the caller and the client the service writes through */
 type ServerContext = PrismaContext & CallerContext;
