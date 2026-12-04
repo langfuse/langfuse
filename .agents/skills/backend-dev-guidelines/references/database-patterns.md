@@ -184,21 +184,19 @@ const traces = await prisma.trace.findMany({
 
 ### New reads: the query AST
 
-Write a new ClickHouse read as a function in a shared repository (`packages/shared/src/server/repositories/*`), built with the query AST and compiled with `compileClickhouseQuery`. Web and worker call that function; they do not build or run ClickHouse SQL themselves.
+Write a new ClickHouse read as a function in a shared repository (`packages/shared/src/server/repositories/*`), built with the query AST and run with `queryClickhouseAst` (`packages/shared/src/server/query-ast/exec.ts`). Web and worker call that function; they do not build or run ClickHouse SQL themselves.
 
 The `@repo/no-restricted-clickhouse-imports` rule enforces this. In `web/src`, `worker/src` and `packages/shared/src` it flags:
 
 - the legacy query builders (`queries/clickhouse-sql/*`): use the query AST;
 - the executor (`queryClickhouse*`, `commandClickhouse`, `clickhouseClient`, `ClickHouseClientManager`) outside the executor layer, shared repositories included.
 
-The AST compiles to SQL and still runs through `queryClickhouse`, so a new AST read needs one disable on that import. Give it the reason `runs query-AST output` and have a human reviewer approve it. A new raw-SQL read needs explicit human approval too, and is the exception.
+`queryClickhouseAst` compiles the builder with `compileClickhouseQuery`, runs it, and types each row from the builder. The rule does not flag it, so a new AST read needs no lint disable. A new raw-SQL read imports the executor and so needs a disable, which needs explicit human approval; it is the exception.
 
 ```typescript
 // packages/shared/src/server/repositories/<feature>.ts
-import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs query-AST output
-import { queryClickhouse } from "./clickhouse";
+import { queryClickhouseAst } from "../query-ast/exec";
 
 export const getObservationNames = async (props: {
   projectId: string;
@@ -212,16 +210,11 @@ export const getObservationNames = async (props: {
       qb.where("e.start_time", ">=", props.fromTimestamp!),
     );
 
-  // Injects `project_id = {projectId}` into every tenanted relation.
-  const { sql, params } = compileClickhouseQuery(query, props.projectId);
-
-  return queryClickhouse<{ name: string }>({
-    query: sql,
-    params,
-    tags: {
-      projectId: props.projectId,
-      route: "observations.getObservationNames",
-    },
+  // Compiles with `project_id = {projectId}` injected into every tenanted
+  // relation; rows are typed from the builder ({ name: string }).
+  return queryClickhouseAst(query, {
+    projectId: props.projectId,
+    tags: { route: "observations.getObservationNames" },
     preferredClickhouseService: "EventsReadOnly",
   });
 };
