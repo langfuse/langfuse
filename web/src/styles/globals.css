@@ -982,13 +982,33 @@
   /* Custom styles for react-grid-layout resize handle */
   .react-resizable-handle {
     position: absolute;
-    bottom: 8px !important;
-    right: 8px !important;
     background-image: none !important;
     display: flex;
     align-items: center;
     justify-content: center;
     color: hsl(var(--foreground-tertiary));
+  }
+  .react-resizable-handle-se {
+    bottom: 8px !important;
+    right: 8px !important;
+    cursor: nwse-resize !important;
+  }
+  .react-resizable-handle-sw {
+    bottom: 8px !important;
+    left: 8px !important;
+    cursor: nesw-resize !important;
+  }
+  /* Top handles fit inside the card padding, clear of the header buttons. */
+  .react-resizable-handle-ne,
+  .react-resizable-handle-nw {
+    width: 16px !important;
+    height: 16px !important;
+  }
+  .react-resizable-handle-ne {
+    cursor: nesw-resize !important;
+  }
+  .react-resizable-handle-nw {
+    cursor: nwse-resize !important;
   }
 
   /* Three dots in the corner: one dot, the other two are its shadows. */
@@ -1004,6 +1024,12 @@
     box-shadow:
       -6px 0 0 currentColor,
       0 -6px 0 currentColor;
+  }
+  /* Only the bottom-right corner shows the dots; the others resize unmarked. */
+  .react-resizable-handle-sw::after,
+  .react-resizable-handle-ne::after,
+  .react-resizable-handle-nw::after {
+    display: none;
   }
 }
 
