@@ -113,9 +113,7 @@ export function TracesSetupOnboardingCard({
   const createApiKey = async () => {
     const input = onboardingApiKeyCreateInput(projectId, roleSelectionEnabled);
     capture("onboarding:tracing_api_key_create_clicked", {
-      role:
-        input.role ??
-        getSystemRoles({ forOwner: "project", isLegacy: true })[0],
+      role: input.role ?? getSystemRoles({ owner: "project", legacy: true })[0],
     });
 
     try {

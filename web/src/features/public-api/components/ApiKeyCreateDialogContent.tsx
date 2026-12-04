@@ -99,9 +99,9 @@ function ApiKeyCreateForm({
   const roles = sortApiKeyRoles(
     withoutGatewayRole(
       getSystemRoles({
-        forOwner: scope,
-        forPrincipal: "apiKey",
-        isLegacy: false,
+        owner: scope,
+        principal: "apiKey",
+        legacy: false,
       }),
     ),
   );

@@ -228,17 +228,17 @@ export function getSystemRoles(filter: SystemRoleFilter = {}): SystemRole[] {
 /** matchesFilter reports whether a role's tags satisfy every given filter. */
 function matchesFilter(
   tags: SystemRoleTag[],
-  { forOwner, forPrincipal, isLegacy }: SystemRoleFilter,
+  { owner, principal, legacy }: SystemRoleFilter,
 ): boolean {
-  if (forOwner && !tags.includes(`owner:${forOwner}`)) return false;
-  if (forPrincipal && !tags.includes(`principal:${forPrincipal}`)) return false;
-  if (isLegacy === undefined) return true;
-  return tags.includes("legacy") === isLegacy;
+  if (owner && !tags.includes(`owner:${owner}`)) return false;
+  if (principal && !tags.includes(`principal:${principal}`)) return false;
+  if (legacy === undefined) return true;
+  return tags.includes("legacy") === legacy;
 }
 
 /** SystemRoleFilter narrows getSystemRoles to roles an api key of an owner scope can hold, roles of a principal kind, or legacy or current roles. */
 type SystemRoleFilter = {
-  forOwner?: "project" | "organization";
-  forPrincipal?: "user" | "apiKey";
-  isLegacy?: boolean;
+  owner?: "project" | "organization";
+  principal?: "user" | "apiKey";
+  legacy?: boolean;
 };

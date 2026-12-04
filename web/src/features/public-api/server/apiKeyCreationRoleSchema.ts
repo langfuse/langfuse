@@ -5,13 +5,13 @@ import { getSystemRoles } from "@langfuse/shared/rbac";
 import { env } from "@/src/env.mjs";
 
 export function apiKeyCreationRoleSchema(scope: "project" | "organization") {
-  const [legacyRole] = getSystemRoles({ forOwner: scope, isLegacy: true });
+  const [legacyRole] = getSystemRoles({ owner: scope, legacy: true });
   return z
     .enum(
       getSystemRoles({
-        forOwner: scope,
-        forPrincipal: "apiKey",
-        isLegacy: false,
+        owner: scope,
+        principal: "apiKey",
+        legacy: false,
       }),
     )
     .nullish()
