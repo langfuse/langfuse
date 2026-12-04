@@ -3938,7 +3938,12 @@ describe("MCP Read Tools", () => {
       });
       await expect(
         handleListScores(
-          { batchActionId: oldBatchId, valueMax: 1, limit: 1 },
+          {
+            batchActionId: oldBatchId,
+            dataType: ["NUMERIC"],
+            valueMax: 1,
+            limit: 1,
+          },
           context,
         ),
       ).resolves.toEqual({ data: [], meta: { limit: 1 } });
