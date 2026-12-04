@@ -39,6 +39,7 @@ import {
   getInAppAgentSilentMcpOutputFilePath,
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
+  toModelVisibleMcpToolResultContent,
 } from "./toolResults";
 import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
@@ -624,8 +625,24 @@ function sanitizeConversationMessagesForReplay(
     messagesWithoutRedirectActions,
   );
   return stripAssistantRunIds(
-    dropEmptyAssistantMessages(messagesWithoutOrphanToolCalls),
+    dropEmptyAssistantMessages(
+      stripToolResultMeta(messagesWithoutOrphanToolCalls),
+    ),
   );
+}
+
+/** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */
+function stripToolResultMeta(
+  messages: readonly AgUiMessage[],
+): readonly AgUiMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "tool") {
+      return message;
+    }
+
+    const content = toModelVisibleMcpToolResultContent(message.content);
+    return content === message.content ? message : { ...message, content };
+  });
 }
 
 export function redactSilentToolMessages(messages: readonly AgUiMessage[]) {
