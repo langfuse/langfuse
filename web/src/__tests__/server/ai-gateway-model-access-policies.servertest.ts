@@ -548,7 +548,7 @@ describe("AI Gateway model access policies", () => {
       },
     });
 
-    const connA = await createOpenAiConnection(orgId, admin.id, "openai-a");
+    await createOpenAiConnection(orgId, admin.id, "openai-a");
     const pricedModelId = randomUUID();
     await prisma.model.create({
       data: {
@@ -645,13 +645,6 @@ describe("AI Gateway model access policies", () => {
       credential: "sk-test-2",
       session: adminSession,
     });
-    const withCustomModel = await providerService.addCustomModel({
-      organizationId: orgId,
-      id: connA.id,
-      model: "ft:gpt-4o:custom",
-      expectedUpdatedAt: connA.updatedAt,
-      session: adminSession,
-    });
 
     await expect(
       authenticator.authenticateRequest({
@@ -660,29 +653,6 @@ describe("AI Gateway model access policies", () => {
         model: `${connB.name}:gpt-4o-mini`,
       }),
     ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
-    await expect(
-      authenticator.authenticateRequest({
-        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
-        apiFormat: "openai.responses",
-        model: "openai-a:ft:gpt-4o:custom",
-      }),
-    ).resolves.toMatchObject({ providerModel: "ft:gpt-4o:custom" });
-
-    // Removing the custom model revokes its exact include pattern from Everyone policies.
-    await providerService.removeCustomModel({
-      organizationId: orgId,
-      id: connA.id,
-      model: "ft:gpt-4o:custom",
-      expectedUpdatedAt: withCustomModel.updatedAt,
-      session: adminSession,
-    });
-    await expect(
-      authenticator.authenticateRequest({
-        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
-        apiFormat: "openai.responses",
-        model: "openai-a:ft:gpt-4o:custom",
-      }),
-    ).rejects.toThrow("Model is not allowed for this provider connection");
 
     // Cross-connection globs like `*gpt-4o-mini*` must NOT be widened with `<conn>:*` on new connections.
     await adminCaller.aiGateway.modelAccessPolicies.update({

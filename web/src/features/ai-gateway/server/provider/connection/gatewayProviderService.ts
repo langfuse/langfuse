@@ -583,14 +583,6 @@ export class GatewayProviderService {
       ...params,
       existing,
       customModels: [...existing.customModels, { id: params.model }],
-      syncOrgPolicies: (tx, connectionName) =>
-        new GatewayModelAccessPolicyService(
-          this.prisma,
-        ).ensureModelUsableInOrgPolicies(tx, {
-          organizationId: params.organizationId,
-          connectionName,
-          model: params.model,
-        }),
     });
   }
 
@@ -608,14 +600,6 @@ export class GatewayProviderService {
       customModels: existing.customModels.filter(
         ({ id }) => id !== params.model,
       ),
-      syncOrgPolicies: (tx, connectionName) =>
-        new GatewayModelAccessPolicyService(
-          this.prisma,
-        ).removeModelFromOrgPolicies(tx, {
-          organizationId: params.organizationId,
-          connectionName,
-          model: params.model,
-        }),
     });
   }
 
@@ -623,30 +607,19 @@ export class GatewayProviderService {
     params: CustomModelChange & {
       existing: Awaited<ReturnType<GatewayProviderService["get"]>>;
       customModels: GatewayCustomModel[];
-      syncOrgPolicies: (
-        tx: Prisma.TransactionClient,
-        connectionName: string,
-      ) => Promise<void>;
     },
   ) {
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const saved = await this.repository.updateCustomModels(
-        {
-          organizationId: params.organizationId,
-          id: params.id,
-          expectedUpdatedAt: params.expectedUpdatedAt,
-          customModels: params.customModels,
-        },
-        tx,
-      );
-      if (!saved) {
-        throw new LangfuseConflictError(
-          "Model access changed while this page was open. Reload and try again.",
-        );
-      }
-      await params.syncOrgPolicies(tx, saved.name);
-      return saved;
+    const updated = await this.repository.updateCustomModels({
+      organizationId: params.organizationId,
+      id: params.id,
+      expectedUpdatedAt: params.expectedUpdatedAt,
+      customModels: params.customModels,
     });
+    if (!updated) {
+      throw new LangfuseConflictError(
+        "Model access changed while this page was open. Reload and try again.",
+      );
+    }
     await this.modelCatalogService.clearModelCache(
       params.organizationId,
       params.id,
