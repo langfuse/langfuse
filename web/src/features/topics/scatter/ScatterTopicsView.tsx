@@ -226,17 +226,28 @@ export function ScatterTopicsView({
     traceFieldFilters,
     otherFacetTopics,
   );
+  // A failed match is unknown, not zero, so rows and labels keep their plain counts.
   const topicMatches = useMemo(
     () =>
-      serverMatches && mapData?.status === "ready"
+      serverMatches && !serverMatchesError && mapData?.status === "ready"
         ? countTopicMatches(mapData.points, serverMatches)
         : null,
-    [serverMatches, mapData],
+    [serverMatches, serverMatchesError, mapData],
+  );
+  const labelMatchCounts = useMemo(
+    () =>
+      topicMatches &&
+      new Map(
+        [...topicMatches].map(([topicId, count]) => [topicId, count.matched]),
+      ),
+    [topicMatches],
   );
   const listMatch = (() => {
-    if (!topicMatches || isSearching) return null;
+    if (!topicMatches) return null;
     if (selected)
       return topicMatches.get(selected.id) ?? { matched: 0, mapped: 0 };
+    // A search or active-facet filter narrows the list beyond what the map counts.
+    if (hasActiveFacetFilter) return null;
     let matched = 0;
     let mapped = 0;
     for (const [topicId, count] of topicMatches) {
@@ -336,6 +347,7 @@ export function ScatterTopicsView({
                         : selectedTopicId
                     }
                     matchingTraceIds={highlightedTraceIds}
+                    matchCounts={labelMatchCounts ?? undefined}
                     onSelectTopic={(topicId) =>
                       topicId === null
                         ? clearPickedTopic()
@@ -545,14 +557,22 @@ function countTopicMatches(
   return counts;
 }
 
-/** Highest matching share first, then most matches; Unassigned stays last. */
+/** Fewer map dots than this make a share too noisy to rank by, e.g. 1 of 1. */
+const MIN_RANKED_MAPPED = 3;
+
+/**
+ * Highest matching share first, then most matches; topics with too few map
+ * dots follow by matches, and Unassigned stays last.
+ */
 function byMatchRatio(
   topics: TopicDisplay[],
   matches: ReadonlyMap<string, TopicMatch>,
 ) {
   const share = (id: string) => {
     const match = matches.get(id);
-    return match && match.mapped > 0 ? match.matched / match.mapped : 0;
+    return match && match.mapped >= MIN_RANKED_MAPPED
+      ? match.matched / match.mapped
+      : -1;
   };
   return topics.toSorted((a, b) => {
     if (a.id === UNASSIGNED_TOPIC_ID) return 1;

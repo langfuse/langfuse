@@ -72,6 +72,7 @@ export function TopicMapExplorer({
   onSelectTrace,
   selectedTraceId,
   matchingTraceIds,
+  matchCounts,
   fillContainer = false,
   previewOnSelect = false,
   pinSelection = false,
@@ -450,7 +451,11 @@ export function TopicMapExplorer({
           selectedTraceId={selectedTraceId}
           matchingTraceIds={matchingTraceIds}
         />
-        <MapBackgroundLabels store={store} pickedTopic={pickedTopic} />
+        <MapBackgroundLabels
+          store={store}
+          pickedTopic={pickedTopic}
+          matchCounts={matchCounts}
+        />
         <MapLabels
           model={model}
           size={size}
@@ -692,9 +697,11 @@ function MapLabels({
 function MapBackgroundLabels({
   store,
   pickedTopic,
+  matchCounts,
 }: {
   store: TopicMapStore;
   pickedTopic: string | null;
+  matchCounts?: ReadonlyMap<string, number>;
 }) {
   const frame = useStore(store, (state) => state.frame);
   return (
@@ -703,7 +710,7 @@ function MapBackgroundLabels({
       aria-hidden
     >
       {frame &&
-        prepareMapTextLabels(frame, pickedTopic).map((label) => (
+        prepareMapTextLabels(frame, pickedTopic, matchCounts).map((label) => (
           <div
             key={label.id}
             data-topic-background-label={label.id}
@@ -798,6 +805,8 @@ export type TopicMapExplorerProps = {
   onSelectTrace: (traceId: string | null) => void;
   selectedTraceId: string | null;
   matchingTraceIds?: ReadonlySet<string>;
+  /** Per topic, the traces meeting the page's filters apart from a picked topic; names them with a count. */
+  matchCounts?: ReadonlyMap<string, number>;
   fillContainer?: boolean;
   previewOnSelect?: boolean;
   /** Keeps the selected trace's summary card open, e.g. while its peek shows. */

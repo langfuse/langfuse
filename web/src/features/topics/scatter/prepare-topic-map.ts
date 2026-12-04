@@ -331,7 +331,7 @@ type MapTextLabel = {
   detailOpacity: number;
   /** The topic the user selected; its name is always shown at full strength. */
   selected: boolean;
-  /** Matching dots in the zone while filters are on; such names are always shown. */
+  /** The topic's matching traces while filters are on; such names are always shown. */
   matchCount: number | null;
 };
 
@@ -366,10 +366,14 @@ function labelRank(label: MapTextLabel) {
   return label.matchCount ? 1 : 2;
 }
 
-/** `pickedTopic` is a topic chosen outside the map, such as from the topic list. */
+/**
+ * `pickedTopic` is a topic chosen outside the map, such as from the topic list.
+ * `matchCounts` holds each topic's traces that meet the page's filters, apart from the pick.
+ */
 export function prepareMapTextLabels(
   frame: TopicMapNodeFrame,
   pickedTopic: string | null = null,
+  matchCounts?: ReadonlyMap<string, number>,
 ): MapTextLabel[] {
   const { camera, model, size, readingTopic, matchingTraceIds } = frame;
   const detailOpacity = smoothStep(3.5, 7, camera.zoom);
@@ -387,10 +391,7 @@ export function prepareMapTextLabels(
     // Unassigned and awaiting traces are not a topic, so they get no name on the map.
     if (!isTopicZone(zone.id)) continue;
     const selected = zone.id === readingTopic || zone.id === pickedTopic;
-    const matchCount = matchingTraceIds
-      ? zone.points.filter((point) => matchingTraceIds.has(point.traceId))
-          .length
-      : null;
+    const matchCount = matchCounts ? (matchCounts.get(zone.id) ?? 0) : null;
     // Zoomed out, only distinct topics are named; overlapping ones fade in with zoom unless they hold matches.
     const reveal =
       zone.overlapsLarger && !selected && !matchCount
@@ -458,6 +459,10 @@ export function prepareMapTextLabels(
       height,
     };
     if (!visible(rect)) continue;
+    const matchesFilters =
+      Boolean(matchCount) ||
+      !matchingTraceIds ||
+      zone.points.some((point) => matchingTraceIds.has(point.traceId));
     labels.push({
       id: zone.id,
       kind: "zone",
@@ -470,7 +475,7 @@ export function prepareMapTextLabels(
       opacity: reveal * entering,
       emphasis: selected
         ? 1
-        : (readingTopic ? 0.4 : 1) * (matchCount === 0 ? 0.15 : 1),
+        : (readingTopic ? 0.4 : 1) * (matchesFilters ? 1 : 0.15),
       detailOpacity,
       selected,
       matchCount,
