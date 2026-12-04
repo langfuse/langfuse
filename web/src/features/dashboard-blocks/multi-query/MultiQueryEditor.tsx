@@ -14,7 +14,12 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { formatDateRange } from "@/src/utils/date-range-utils";
+import { WidgetDateRangeInput } from "@/src/features/widgets/components/WidgetDateRangeInput";
+import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
+import {
+  dashboardDateRangeAggregationSettings,
+  type DashboardDateRangeOptions,
+} from "@/src/utils/date-range-utils";
 import { buildMultiQueryPlan, createMultiQueryTab } from "./multiQueryModel";
 import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
@@ -80,7 +85,29 @@ export function MultiQueryEditor({
   const active = singleChart(config);
   // What is checked, previewed and saved. The inputs keep editing `active`.
   const checked = numberFormatForUnitFormulas(active, readPath);
-  const context = { projectId, dateRange, filterState, readPath };
+  // The preview has its own range. The page keeps the one it had.
+  const [previewRange, setPreviewRange] = useState<{
+    option: DashboardDateRangeOptions;
+    range: { from: Date; to: Date };
+  }>();
+  const pageTimeRange = useDashboardDateRange().timeRange;
+  const pageOption = (() => {
+    if (!dateRange || !("range" in pageTimeRange)) return "custom";
+    const option =
+      pageTimeRange.range as keyof typeof dashboardDateRangeAggregationSettings;
+    const minutes = dashboardDateRangeAggregationSettings[option]?.minutes;
+    // Shown as a preset only when the editor was handed exactly that window.
+    return minutes &&
+      dateRange.to.getTime() - dateRange.from.getTime() === minutes * 60_000
+      ? option
+      : "custom";
+  })();
+  const context = {
+    projectId,
+    dateRange: previewRange?.range ?? dateRange,
+    filterState,
+    readPath,
+  };
   const activeFiltersComplete = !invalidFilters.size;
   const schema = multiQueryConfigSaveSchema.safeParse({
     ...config,
@@ -245,16 +272,24 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="min-w-0 shrink-0">
+          <div className="flex min-w-0 shrink-0 items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
               <h3 className="text-sm font-bold">Preview</h3>
               {scopeNotes.length > 0 ? (
                 <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
               ) : null}
             </div>
-            <p className="text-muted-foreground text-sm">
-              {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
-            </p>
+            <div className="w-72 min-w-0">
+              <WidgetDateRangeInput
+                dateRange={runtime.dateRange}
+                selectedOption={previewRange?.option ?? pageOption}
+                setDateRangeAndOption={(option, range) => {
+                  if (!range) return;
+                  setPreviewRange({ option, range });
+                  track("multi_query_preview_range_changed");
+                }}
+              />
+            </div>
           </div>
           <div className="shrink-0">
             <ChartTypePicker
