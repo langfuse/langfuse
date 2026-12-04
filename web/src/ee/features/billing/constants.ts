@@ -10,5 +10,11 @@ export const CHB_CHECKOUT_RETURN_QUERY = {
   value: "return",
 } as const;
 
+/**
+ * Query parameter that marks an immediate ClickHouse Billing plan change still
+ * waiting for the gateway's webhook; its value is the plan changed to.
+ */
+export const CHB_PLAN_CHANGE_QUERY_KEY = "plan_change";
+
 /** Anchor of the spend alerts section on the billing page. */
 export const SPEND_ALERTS_SECTION_ID = "spend-alerts";
