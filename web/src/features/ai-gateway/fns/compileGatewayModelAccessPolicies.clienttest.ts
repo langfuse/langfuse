@@ -61,4 +61,60 @@ describe("compileGatewayModelAccessPolicies", () => {
       true,
     );
   });
+
+  it("merges request options across matching policies using Datadog precedence rules", () => {
+    const restricted = {
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "medium" as const,
+    };
+    const unsetCapAllowsFast = {
+      allowedModels: ["openai:*"],
+      onlyPricedModels: false,
+      allowFastMode: true,
+      maxReasoningLevel: null,
+    };
+    const higherCap = {
+      allowedModels: ["openai:gpt-5*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "high" as const,
+    };
+
+    // Unset cap on one policy cannot bypass an explicit cap on another; fast mode ORs.
+    const withUnset = compileGatewayModelAccessPolicies([
+      restricted,
+      unsetCapAllowsFast,
+    ]);
+    expect(withUnset.resolveRequestOptions("openai:gpt-5")).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: "medium",
+    });
+    expect(withUnset.resolveRequestOptions("anthropic:claude-opus-5")).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "medium",
+    });
+
+    // Highest explicit cap wins among policies matching the model slug.
+    const withHigherCap = compileGatewayModelAccessPolicies([
+      restricted,
+      higherCap,
+    ]);
+    expect(withHigherCap.resolveRequestOptions("openai:gpt-5")).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "high",
+    });
+    expect(withHigherCap.resolveRequestOptions("openai:gpt-4o")).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "medium",
+    });
+
+    // When no matching policy sets a cap, maxReasoningLevel stays null.
+    const allUnset = compileGatewayModelAccessPolicies([unsetCapAllowsFast]);
+    expect(allUnset.resolveRequestOptions("openai:gpt-5")).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: null,
+    });
+  });
 });

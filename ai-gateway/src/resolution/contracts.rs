@@ -479,6 +479,45 @@ struct ResolutionResponse {
     /// versions predating response guardrails.
     #[serde(default)]
     response_guardrails: Vec<crate::guardrails::Guardrail>,
+    /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
+    #[serde(default)]
+    request_limits: RequestPolicyLimits,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Ordered reasoning effort levels enforced by model access policies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ReasoningLevel {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+/// Request-parameter limits merged across the caller's matching model access policies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RequestPolicyLimits {
+    #[serde(default = "default_true")]
+    pub allow_fast_mode: bool,
+    #[serde(default, deserialize_with = "option_string_enum")]
+    pub max_reasoning_level: Option<ReasoningLevel>,
+}
+
+impl Default for RequestPolicyLimits {
+    fn default() -> Self {
+        Self {
+            allow_fast_mode: true,
+            max_reasoning_level: None,
+        }
+    }
 }
 
 fn default_alert_thresholds() -> Vec<u8> {
@@ -527,6 +566,14 @@ pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     T::deserialize(String::deserialize(deserializer)?.into_deserializer())
 }
 
+fn option_string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|value| T::deserialize(value.into_deserializer()))
+        .transpose()
+}
+
 impl ResolvedRequestContext {
     pub fn connection(&self) -> &ProviderConnection {
         &self.0.connection
@@ -551,6 +598,9 @@ impl ResolvedRequestContext {
     }
     pub(crate) fn response_guardrails(&self) -> &[crate::guardrails::Guardrail] {
         &self.0.response_guardrails
+    }
+    pub(crate) fn request_limits(&self) -> RequestPolicyLimits {
+        self.0.request_limits
     }
     pub(crate) fn has_active_guardrails(&self) -> bool {
         self.0

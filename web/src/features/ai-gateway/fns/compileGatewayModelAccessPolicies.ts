@@ -1,11 +1,18 @@
+import { GATEWAY_REASONING_LEVELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
+import type {
+  GatewayPolicyRequestOptions,
+  GatewayReasoningLevel,
+} from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 export type GatewayModelAccessPolicyMatcherInput =
   | readonly string[]
   | {
       allowedModels: readonly string[];
       onlyPricedModels: boolean;
+      allowFastMode?: boolean;
+      maxReasoningLevel?: GatewayReasoningLevel | null;
     };
 
 type GatewayModelAccessPolicyVerdict = "allowed" | "denied" | "needs_price";
@@ -15,6 +22,8 @@ export type GatewayModelAccessPolicyMatcher = {
   matches: (modelSlug: string, options?: { isPriced?: boolean }) => boolean;
   /** Classifies `modelSlug` as allowed, denied, or needing a price lookup (`needs_price`). */
   evaluate: (modelSlug: string) => GatewayModelAccessPolicyVerdict;
+  /** Merges fast-mode and reasoning caps across policies matching `modelSlug`. */
+  resolveRequestOptions: (modelSlug: string) => GatewayPolicyRequestOptions;
 };
 
 type CompiledPolicy = {
@@ -23,16 +32,29 @@ type CompiledPolicy = {
   exactExcludes: Set<string>;
   globExcludes: string[];
   onlyPricedModels: boolean;
+  allowFastMode: boolean;
+  maxReasoningLevel: GatewayReasoningLevel | null;
 };
+
+const UNRESTRICTED_REQUEST_OPTIONS: GatewayPolicyRequestOptions = {
+  allowFastMode: true,
+  maxReasoningLevel: null,
+};
+
+const REASONING_LEVEL_RANK = Object.fromEntries(
+  GATEWAY_REASONING_LEVELS.map((level, index) => [level, index]),
+) as Record<GatewayReasoningLevel, number>;
 
 const ALLOW_ALL_MATCHER: GatewayModelAccessPolicyMatcher = {
   matches: () => true,
   evaluate: () => "allowed",
+  resolveRequestOptions: () => UNRESTRICTED_REQUEST_OPTIONS,
 };
 
 const DENY_ALL_MATCHER: GatewayModelAccessPolicyMatcher = {
   matches: () => false,
   evaluate: () => "denied",
+  resolveRequestOptions: () => UNRESTRICTED_REQUEST_OPTIONS,
 };
 
 /**
@@ -107,7 +129,53 @@ export function compileGatewayModelAccessPolicies(
     return needsPrice ? "needs_price" : "denied";
   };
 
-  return { matches, evaluate };
+  const resolveRequestOptions = (
+    modelSlug: string,
+  ): GatewayPolicyRequestOptions => {
+    const slug = modelSlug.toLowerCase();
+    calls += 1;
+    let matched = false;
+    let allowFastMode = false;
+    let maxReasoningRank = -1;
+    let maxReasoningLevel: GatewayReasoningLevel | null = null;
+
+    const merge = (
+      policyAllowFastMode: boolean,
+      policyMaxReasoningLevel: GatewayReasoningLevel | null,
+    ) => {
+      matched = true;
+      if (policyAllowFastMode) allowFastMode = true;
+      if (policyMaxReasoningLevel !== null) {
+        const rank = REASONING_LEVEL_RANK[policyMaxReasoningLevel];
+        if (rank > maxReasoningRank) {
+          maxReasoningRank = rank;
+          maxReasoningLevel = policyMaxReasoningLevel;
+        }
+      }
+    };
+
+    if (calls === 1) {
+      for (const entry of policies) {
+        const patterns = "allowedModels" in entry ? entry.allowedModels : entry;
+        if (!rawPatternsMatchSlug(patterns, slug)) continue;
+        merge(
+          "allowedModels" in entry ? (entry.allowFastMode ?? true) : true,
+          "allowedModels" in entry ? (entry.maxReasoningLevel ?? null) : null,
+        );
+      }
+    } else {
+      for (const policy of ensureCompiled()) {
+        if (!policyMatchesSlug(policy, slug)) continue;
+        merge(policy.allowFastMode, policy.maxReasoningLevel);
+      }
+    }
+
+    return matched
+      ? { allowFastMode, maxReasoningLevel }
+      : UNRESTRICTED_REQUEST_OPTIONS;
+  };
+
+  return { matches, evaluate, resolveRequestOptions };
 }
 
 function rawPatternsMatchSlug(
@@ -138,6 +206,10 @@ function compilePolicies(
     const patterns = "allowedModels" in entry ? entry.allowedModels : entry;
     const onlyPricedModels =
       "allowedModels" in entry ? entry.onlyPricedModels : false;
+    const allowFastMode =
+      "allowedModels" in entry ? (entry.allowFastMode ?? true) : true;
+    const maxReasoningLevel =
+      "allowedModels" in entry ? (entry.maxReasoningLevel ?? null) : null;
     const exactIncludes = new Set<string>();
     const globIncludes: string[] = [];
     const exactExcludes = new Set<string>();
@@ -167,6 +239,8 @@ function compilePolicies(
         exactExcludes,
         globExcludes,
         onlyPricedModels,
+        allowFastMode,
+        maxReasoningLevel,
       });
     }
   }
