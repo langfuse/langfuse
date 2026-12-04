@@ -24,7 +24,7 @@ import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/owners
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
 import {
   readRole,
@@ -38,7 +38,7 @@ type ScimTarget = {
   user: User;
   orgId: string;
   apiKeyId: string;
-  ctx: AuthorizationContext | undefined;
+  ctx: AuthorizationContext;
 };
 
 function userNotFound(res: NextApiResponse) {
@@ -89,7 +89,7 @@ async function provisionMembership({
   apiKeyId: string;
   email: string | null;
   role?: Role;
-  ctx: AuthorizationContext | undefined;
+  ctx: AuthorizationContext;
 }): Promise<ProvisionOutcome> {
   // Apply an explicit role to an existing membership. The membership is
   // re-read INSIDE the Serializable transaction so the no-op check, the
@@ -277,7 +277,7 @@ async function deprovisionOrReject(
   orgId: string,
   apiKeyId: string,
   email: string | null,
-  ctx: AuthorizationContext | undefined,
+  ctx: AuthorizationContext,
 ): Promise<void> {
   try {
     const outcome = await withSerializableRetry(prisma, async (tx) => {
@@ -354,13 +354,12 @@ export default async function handler(
   }
 
   // CHECK AUTH
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action:
       req.method === "GET"
         ? "organizationMembers:read"
         : "organizationMembers:CUD",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     return writeScimError(res, authCheck.error);

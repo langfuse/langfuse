@@ -220,7 +220,7 @@ export default function PromptMetricsPage({
       formatter: (value) => formatIntervalSeconds(value / 1000, 3),
       getValue: (value) => {
         if (!promptMetrics.isSuccess) return { type: "loading" };
-        if (!value) return undefined;
+        if (value == null) return undefined;
 
         return value;
       },

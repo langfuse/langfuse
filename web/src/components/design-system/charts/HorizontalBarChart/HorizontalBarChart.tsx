@@ -9,7 +9,7 @@ import {
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
 import type { BarChartDatum } from "@/src/components/design-system/charts/internal/BarChartCore";
-import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/charts/internal/CartesianLayout";
+import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
 import { estimateChartLabelWidth } from "@/src/components/design-system/charts/internal/fns/estimateChartLabelWidth";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";

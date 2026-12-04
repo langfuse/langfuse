@@ -6,7 +6,6 @@ import { mockServerContext } from "../mcp-helpers";
 
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { defineTool } from "../../../features/mcp/core/define-tool";
-import type { ServerContext } from "../../../features/mcp/types";
 
 describe("defineTool", () => {
   it("publishes and validates both ISO timestamp precisions without a union", async () => {
@@ -90,16 +89,11 @@ describe("defineTool", () => {
       inputSchema: schema,
       handler,
     });
-    const context: ServerContext = {
+    const context = mockServerContext({
       projectId: "project-id",
       orgId: "org-id",
       apiKeyId: "api-key-id",
-      accessLevel: "project",
-      publicKey: "pk-lf-test",
-      plan: "oss",
-      rateLimitOverrides: [],
-      accessAuditLogEnabled: false,
-    };
+    });
     const input = {
       id: "score-id",
       filter: { name: "score", count: 1 },

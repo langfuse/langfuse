@@ -313,6 +313,7 @@ export async function selectTopicTraceRows(
 ): Promise<PreviewRow[]> {
   const matching = await matchingObservationsQuery(input, prisma, true);
   if (!matching) return [];
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const traces = new CTEQueryBuilder()
     .withCTE("matching_observations", {
       ...matching,
@@ -342,6 +343,7 @@ export async function selectTopicTraceRows(
       },
     )
     .buildWithParams();
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const selection = new CTEQueryBuilder()
     .withCTE("matching_traces", {
       ...traces,

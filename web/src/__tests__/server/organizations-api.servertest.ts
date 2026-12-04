@@ -12,6 +12,7 @@ import { randomUUID } from "crypto";
 import {
   createApiKey,
   createBasicAuthHeader,
+  invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { assignRole } from "@langfuse/shared/rbac/server";
 import {
@@ -1331,6 +1332,7 @@ describe("Public Organizations API", () => {
             metadata: null as unknown as Prisma.NullableJsonNullValueInput,
           },
         });
+        await invalidateCachedOrgApiKeys(testOrgId);
 
         const response = await makeZodVerifiedAPICall(
           OrganizationProjectsListSchema,
