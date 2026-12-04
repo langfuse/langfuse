@@ -24,7 +24,7 @@ export function DashboardMarkdown({
     >
       {actions && (
         <div className="absolute top-4 right-4 z-1">
-          <DataCardActionBar placement="inline" noCapture actions={actions} />
+          <DataCardActionBar noCapture actions={actions} />
         </div>
       )}
       {title && (

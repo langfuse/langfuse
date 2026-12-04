@@ -26,7 +26,13 @@ type ChartProps = MultiQueryWidgetContext & {
   config: MultiQueryConfig;
   actions?: DataCardActions;
 };
+type MenuItem = NonNullable<DataCardActions["menu"]>[number];
+const isDownload = (item: MenuItem) => item.id.startsWith("download");
+const isDestructive = (item: MenuItem) =>
+  item.type === "item" && item.variant === "destructive";
+
 export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+  const callerMenu = actions?.menu ?? [];
   const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
   const capture = usePostHogClientCapture();
@@ -151,12 +157,14 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                 ) : null}
               </div>
               <DataCardActionBar
-                placement="inline"
                 noCapture
                 actions={{
                   ...actions,
+                  // The card's own items first, downloads together, destructive items last.
                   menu: [
-                    ...(actions?.menu ?? []),
+                    ...callerMenu.filter(
+                      (item) => !isDownload(item) && !isDestructive(item),
+                    ),
                     {
                       id: "result-data",
                       type: "item",
@@ -185,8 +193,9 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                         });
                       },
                     },
+                    ...callerMenu.filter(isDownload),
                     {
-                      id: "csv",
+                      id: "download-csv",
                       type: "item",
                       title: "Download as CSV",
                       icon: DownloadIcon,
@@ -214,6 +223,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                         });
                       },
                     },
+                    ...callerMenu.filter(isDestructive),
                   ],
                 }}
               />
