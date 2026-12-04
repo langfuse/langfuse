@@ -19,7 +19,7 @@ export function TopicRefreshMapDialogView({
   refreshing,
   onRefresh,
 }: {
-  rule: Pick<TopicRuleMap, "name" | "enabled" | "lastRefitAt">;
+  rule: Pick<TopicRuleMap, "name" | "enabled" | "lastRefitAt" | "dailyRefitAt">;
   now: number;
   refreshing: boolean;
   onRefresh: () => void;
@@ -35,7 +35,7 @@ export function TopicRefreshMapDialogView({
           Reclusters this map&apos;s topics from the last {WINDOW_DAYS} days of
           matching traces now, instead of at the next scheduled nightly update
           {rule.enabled !== false && rule.lastRefitAt
-            ? ` ${topicNextRefitLabel(rule.lastRefitAt, now)}`
+            ? ` ${topicNextRefitLabel(rule.dailyRefitAt, now)}`
             : ""}
           .
         </p>

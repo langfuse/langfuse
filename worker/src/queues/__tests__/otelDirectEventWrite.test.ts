@@ -187,7 +187,6 @@ describe("Rust OTEL events-only queue path", () => {
                   scope: {
                     projectId: "project",
                     orgId: "org",
-                    accessLevel: "project",
                   },
                 },
               },
@@ -605,13 +604,13 @@ describe("trace-rule recording at the evaluation stage", () => {
       observationRulesEnabled: false,
     },
     {
-      mode: "project not on the trace evals list",
+      mode: "trace evals processing inactive",
       shouldWriteToEventsTable: true,
       writeFails: false,
       traceEvalsEnabled: false,
     },
     {
-      mode: "project only on the trace evals list",
+      mode: "only trace evals processing active",
       shouldWriteToEventsTable: true,
       writeFails: false,
       topicsEnabled: false,
@@ -944,7 +943,6 @@ describe("early media extraction rollout", () => {
             scope: {
               projectId,
               orgId: "org",
-              accessLevel: "project",
             },
           },
           ingestionVersion: "4",

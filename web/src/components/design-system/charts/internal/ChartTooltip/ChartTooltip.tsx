@@ -22,7 +22,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 

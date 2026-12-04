@@ -9,7 +9,7 @@ import { ChartContainer } from "@/src/components/design-system/charts/internal/C
 import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
 import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
-import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout";
+import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
 

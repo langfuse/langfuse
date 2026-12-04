@@ -153,12 +153,7 @@ async function resolveFacetMaps(
   return Promise.all(
     enabled.map(async (facet) => {
       const run = scope.ruleId
-        ? await ruleMap(
-            projectId,
-            scope.ruleId,
-            facet.id,
-            rules[0]?.id === scope.ruleId,
-          )
+        ? await getTopicRuleMap(projectId, scope.ruleId, facet.id)
         : await getPublishedTopicRun(projectId, facet.id);
       return {
         facet,
@@ -168,23 +163,6 @@ async function resolveFacetMaps(
       };
     }),
   );
-}
-
-/**
- * A rule's own map. Until its first refit, only the oldest rule, which setup
- * created, shows setup's snapshot; a later rule shows none rather than a map
- * fit on another rule's traces.
- */
-async function ruleMap(
-  projectId: string,
-  ruleId: string,
-  facetId: string,
-  ownsSetupSnapshot: boolean,
-) {
-  const own = await getTopicRuleMap(projectId, ruleId, facetId);
-  if (own || !ownsSetupSnapshot) return own;
-  const serving = await getPublishedTopicRun(projectId, facetId);
-  return serving?.ruleId ? null : serving;
 }
 
 /** Topic and status counts per facet map, aggregated in ClickHouse. */

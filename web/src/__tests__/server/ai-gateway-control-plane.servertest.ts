@@ -8,6 +8,7 @@ import * as SharedServer from "@langfuse/shared/src/server";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { z } from "zod/v4";
+import { PENDING_MEMBERSHIP_INVITE_MESSAGE } from "@/src/features/rbac/constants/membershipErrorMessages";
 
 const { addNotificationJobs, getNotificationJob } = vi.hoisted(() => ({
   getNotificationJob: vi.fn<(jobId: string) => Promise<unknown>>(),
@@ -85,6 +86,7 @@ import { GatewayModelsResponseSchema } from "@/src/features/ai-gateway/server/pr
 import { GatewayApiKeyService } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyService";
 import { GatewaySpendLimitAlertService } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitAlertService";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
+import { GatewaySpendLimitService } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitService";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { getGatewaySetupRedirect } from "@/src/features/ai-gateway/server/gatewaySetupRedirect";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
@@ -764,6 +766,33 @@ describe("AI gateway control plane", () => {
       notifiedCount: 0,
     });
     expect(queuedNotifications()).toEqual([]);
+  });
+
+  it("reports an address already invited with the members invite's own message", async () => {
+    const owner = await prepare();
+    Object.assign(env, {
+      SMTP_CONNECTION_URL: "smtp://localhost:1025",
+      EMAIL_FROM_ADDRESS: "gateway@example.test",
+    });
+    const email = `pending-${randomUUID().slice(0, 8)}@example.test`;
+    await prisma.membershipInvitation.create({
+      data: {
+        orgId: owner.org.id,
+        email,
+        orgRole: Role.AI_GATEWAY,
+        invitedByUserId: owner.user.id,
+      },
+    });
+
+    const result = await owner.caller.aiGateway.inviteTeam({
+      orgId: owner.org.id,
+      emails: [email],
+      notifyMembers: false,
+    });
+
+    expect(result.failed).toEqual([
+      { email, message: PENDING_MEMBERSHIP_INVITE_MESSAGE },
+    ]);
   });
 
   it("rejects more than MAX_TEAM_INVITES addresses in one request", async () => {
@@ -2941,6 +2970,27 @@ describe("AI gateway control plane", () => {
     expect(await resolved(service.secretKey)).toEqual([
       { id: `${keyDefaultId}:${service.id}`, scope: "api_key", limit_usd: 10 },
     ]);
+    // A key younger than the default tells the gateway when it appeared, so a
+    // missing counter is known to be new rather than expired.
+    const later = await member.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Later",
+      metadata: {},
+    });
+    const { createdAt: laterCreatedAt } = await prisma.apiKey.findUniqueOrThrow(
+      { where: { id: later.id } },
+    );
+    const activeSince = async (secretKey: string) =>
+      (
+        await authenticateRequest({
+          fastHashedSecretKey: createShaHash(secretKey, env.SALT),
+          apiFormat: "openai.chat-completions",
+          model: "OpenAI:gpt-4o-mini",
+        })
+      ).spend_limits[0]?.active_since;
+    expect(await activeSince(later.secretKey)).toBe(laterCreatedAt.getTime());
+    expect(await activeSince(laptop.secretKey)).toBeUndefined();
+    await prisma.apiKey.delete({ where: { id: later.id } });
     const organizationKey = await createApiKey(prisma, {
       tenant: OrganizationId(owner.org.id),
       scope: OrganizationId(owner.org.id),
@@ -3834,6 +3884,72 @@ describe("AI gateway control plane", () => {
     },
   );
 
+  itWithEventsTable(
+    "reads a key's total limit spend since counting started, for restoring its expired counter",
+    async () => {
+      const owner = await prepare();
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "USAGE",
+      });
+      const [key, other] = await Promise.all(
+        ["Total budget", "Other"].map((name) =>
+          owner.caller.aiGateway.createApiKey({
+            orgId: owner.org.id,
+            name,
+            metadata: {},
+            spendLimit: { interval: "TOTAL", limitUsd: 10 },
+          }),
+        ),
+      );
+      const countingStartedAt = new Date(Date.now() - 60_000);
+      const limit = await prisma.gatewaySpendLimit.update({
+        where: { apiKeyId_interval: { apiKeyId: key.id, interval: "TOTAL" } },
+        data: { countingStartedAt },
+      });
+      const gatewayEvent = (apiKeyId: string, startMs: number, cost: number) =>
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: startMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: apiKeyId,
+          cost_details: { total: cost },
+        });
+      await SharedServer.createEventsCh([
+        gatewayEvent(key.id, countingStartedAt.getTime() - 60_000, 100),
+        gatewayEvent(key.id, Date.now(), 4),
+        gatewayEvent(other.id, Date.now(), 50),
+      ]);
+
+      const context = await new GatewayApiKeyAuthenticator(
+        prisma,
+      ).authenticateKey({
+        fastHashedSecretKey: createShaHash(key.secretKey, env.SALT),
+        apiFormat: "openai.chat-completions",
+      });
+      const recorded = (limitId: string, startedAt: Date) =>
+        new GatewaySpendLimitService(prisma).getRecordedTotalSpend({
+          context,
+          limitId,
+          countingStartedAt: startedAt.getTime(),
+        });
+
+      expect(await recorded(limit.id, countingStartedAt)).toBe(4);
+      // Another key's limit, or this limit from an earlier counting start, is not read.
+      const otherLimit = await prisma.gatewaySpendLimit.findFirstOrThrow({
+        where: { apiKeyId: other.id },
+      });
+      await expect(
+        recorded(otherLimit.id, otherLimit.countingStartedAt),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(recorded(limit.id, new Date(0))).rejects.toMatchObject({
+        status: 404,
+      });
+    },
+  );
+
   it("returns only the caller's own user budget (explicit or default) with own-key spend", async () => {
     const owner = await prepare();
     await owner.caller.aiGateway.updateConfig({
@@ -4283,60 +4399,6 @@ describe("AI gateway control plane", () => {
       (await owner.caller.aiGateway.listApiKeys({ orgId: owner.org.id })).data,
     ).toEqual([]);
   });
-
-  it.each(["legacy", "shadow"] as const)(
-    "keeps gateway API key creation admin-only when API_AUTH_MIGRATION is %s",
-    async (migration) => {
-      const originalMigration = env.API_AUTH_MIGRATION;
-      Object.assign(env, { API_AUTH_MIGRATION: migration });
-      try {
-        const owner = await prepare();
-        const member = await createCallerForOrganizationRole(
-          owner,
-          Role.MEMBER,
-        );
-
-        const admin = await createCallerForOrganizationRole(owner, Role.ADMIN);
-
-        await expect(
-          member.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Test key",
-            metadata: {},
-          }),
-        ).rejects.toMatchObject({ code: "FORBIDDEN" });
-        await expect(
-          owner.caller.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Test key",
-            metadata: {},
-          }),
-        ).resolves.toMatchObject({
-          secretKey: expect.stringMatching(/^sk-lf-/),
-        });
-        await expect(
-          admin.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Service key",
-            metadata: {},
-            issuedAs: "serviceAccount",
-          }),
-        ).rejects.toMatchObject({ code: "FORBIDDEN" });
-        await expect(
-          owner.caller.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Service key",
-            metadata: {},
-            issuedAs: "serviceAccount",
-          }),
-        ).resolves.toMatchObject({
-          secretKey: expect.stringMatching(/^sk-lf-/),
-        });
-      } finally {
-        Object.assign(env, { API_AUTH_MIGRATION: originalMigration });
-      }
-    },
-  );
 
   it("rejects gateway API key expiration dates in the past", async () => {
     const { caller, org } = await prepare();
@@ -5820,8 +5882,7 @@ describe("AI gateway control plane", () => {
     lookup.mockRestore();
   });
 
-  it("enforces gateway:invoke regardless of API key role enforcement", async () => {
-    const originalMigration = env.API_AUTH_MIGRATION;
+  it("enforces gateway:invoke on the API key's roles", async () => {
     const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
     Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "false" });
     try {
@@ -5847,18 +5908,14 @@ describe("AI gateway control plane", () => {
         where: { apiKeyId: gatewayKey.id },
         data: { systemRole: "INGEST", roleId: "system/INGEST" },
       });
-      for (const migration of ["enforce", "legacy"] as const) {
-        Object.assign(env, { API_AUTH_MIGRATION: migration });
-        await expect(
-          authenticator.authenticateModelsRequest(request),
-        ).rejects.toMatchObject({
-          status: 403,
-          message: "API key is not allowed to invoke the gateway",
-        });
-      }
+      await expect(
+        authenticator.authenticateModelsRequest(request),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: "API key is not allowed to invoke the gateway",
+      });
     } finally {
       Object.assign(env, {
-        API_AUTH_MIGRATION: originalMigration,
         LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: originalCache,
       });
     }

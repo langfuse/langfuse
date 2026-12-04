@@ -9,6 +9,7 @@
 //! to.
 mod alert;
 mod cost;
+mod restore;
 mod store;
 mod tasks;
 mod window;
@@ -37,6 +38,7 @@ use cost::{
     CalculateModelUsageCostsParams, Model, ModelWithPrices, PricingAttributes,
     calculate_model_usage_costs,
 };
+use restore::{RestoreCaller, Restores};
 use store::RedisCounters;
 use tasks::TaskTracker;
 
@@ -80,6 +82,7 @@ pub(crate) struct SpendLimits {
     counters: Option<Arc<RedisCounters>>,
     control_plane: Option<Arc<ControlPlaneClient>>,
     tasks: Arc<TaskTracker>,
+    restores: Arc<Restores>,
 }
 
 /// Counter writes and limit reports still running in the background.
@@ -101,6 +104,7 @@ impl SpendLimits {
             counters: config.map(|config| Arc::new(RedisCounters::new(config))),
             control_plane: Some(control_plane),
             tasks: Arc::default(),
+            restores: Arc::default(),
         }
     }
 
@@ -143,7 +147,13 @@ impl SpendLimits {
         };
         let now = DateTime::<Utc>::from(SystemTime::now());
         let organization_id = context.attribution().organization_id().as_str();
-        let usage = current_usage(store, limits, organization_id, now)
+        let caller = RestoreCaller {
+            control_plane: self.control_plane.as_ref(),
+            gateway_key,
+            api_format: context.connection().api_format(),
+            request_id,
+        };
+        let usage = current_usage(store, &self.restores, &caller, limits, organization_id, now)
             .await
             .map_err(|_| ResolutionError::SpendLimitUnavailable)?;
         let alerts = self
@@ -189,9 +199,12 @@ impl SpendLimits {
 }
 
 /// What each limit's scope has spent in its current window, and which alert
-/// thresholds were already reported, read in one round trip.
+/// thresholds were already reported, read in one round trip. A total counter that
+/// expired while its limit was idle is restored first.
 async fn current_usage<'a>(
-    store: &RedisCounters,
+    store: &Arc<RedisCounters>,
+    restores: &Arc<Restores>,
+    caller: &RestoreCaller<'_>,
     limits: &'a [SpendLimit],
     organization_id: &str,
     now: DateTime<Utc>,
@@ -222,8 +235,22 @@ async fn current_usage<'a>(
                 .flat_map(|entries| entries.iter().map(|(_, flag)| flag.clone())),
         )
         .collect();
-    let mut values = store.read(keys).await?;
+    let mut values = store
+        .read(keys, windows.iter().map(|window| &window.counter))
+        .await?;
     let mut flags = values.split_off(windows.len()).into_iter();
+    let values = futures_util::future::try_join_all(limits.iter().zip(&windows).zip(values).map(
+        |((limit, window), counted)| async move {
+            match counted {
+                None if Window::may_have_expired(limit, now) => restores
+                    .restore(store, caller, limit, &window.counter)
+                    .await
+                    .map(Some),
+                counted => Ok(counted),
+            }
+        },
+    ))
+    .await?;
     Ok(limits
         .iter()
         .zip(windows)
@@ -307,7 +334,7 @@ impl<'a> LimitUsage<'a> {
             id: self.limit.id.clone(),
             counting_started_at: self.limit.counting_started_at,
             window_start: self.window.start.timestamp_millis(),
-            expires_at: self.window.counter.expires_at,
+            expiry: self.window.counter.expiry,
             threshold_percent: highest.percent,
             alerted_flag: highest.flag.clone(),
         })
@@ -439,7 +466,15 @@ impl SpendRecording {
         let spawned = tasks.spawn(async move {
             // A retry after a timeout may count the cost twice; overcounting keeps the key
             // within its limit. A cost still unwritten after the last retry is lost.
-            let counters = || self.limits.iter().map(|limit| &limit.counter);
+            let counters = || {
+                self.limits.iter().map(|limit| {
+                    let flags = limit
+                        .thresholds
+                        .iter()
+                        .map(|threshold| threshold.flag.as_str());
+                    (&limit.counter, flags)
+                })
+            };
             let mut added = self.store.add(counters(), cost).await;
             for delay in COUNTER_WRITE_RETRY_DELAYS {
                 if added.is_ok() {

@@ -26,9 +26,13 @@ import { default as storybookPlayNoImplementationDetailAssertions } from "./rule
 
 import noInternalBarrelFiles from "./rules/no-internal-barrel-files.js";
 import exportRules from "./rules/export-rules.js";
+import noComputedImports from "./rules/no-computed-imports.js";
+import noImpureBrowserApis from "./rules/no-impure-browser-apis.js";
 
 const plugin = {
   rules: {
+    "no-computed-imports": noComputedImports,
+    "no-impure-browser-apis": noImpureBrowserApis,
     "no-internal-barrel-files": noInternalBarrelFiles,
     "export-rules": exportRules,
     "component-file-structure": componentFileStructure,

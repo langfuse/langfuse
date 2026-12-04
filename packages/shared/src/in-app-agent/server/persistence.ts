@@ -302,8 +302,13 @@ export function createSandboxToolCallFileAccumulator(
       request: string;
     }
   >();
-  const files: Array<{ path: string; content: string }> = [];
+  const files: Array<{ path: string; content: string; mtimeMs: number }> = [];
   const completedToolCallIds = new Set<string>();
+
+  // Files arrive in completion order, but persisted results flushed together
+  // share one `createdAt`. Strictly increasing mtimes keep `ls -t` in order.
+  const nextMtimeMs = (completedAt: Date) =>
+    Math.max(completedAt.getTime(), (files.at(-1)?.mtimeMs ?? -Infinity) + 1);
 
   const processToolCall = (toolCall: CompletedInAppAgentMcpToolCall) => {
     if (completedToolCallIds.has(toolCall.toolCallId)) {
@@ -337,6 +342,7 @@ export function createSandboxToolCallFileAccumulator(
         null,
         2,
       ),
+      mtimeMs: nextMtimeMs(new Date()),
     });
   };
 
@@ -410,6 +416,7 @@ export function createSandboxToolCallFileAccumulator(
         null,
         2,
       ),
+      mtimeMs: nextMtimeMs(createdAt),
     });
   };
 

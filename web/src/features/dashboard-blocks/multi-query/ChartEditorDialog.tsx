@@ -2,7 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "@langfuse/icons";
 import { useRef, useState, type ReactNode } from "react";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { cn } from "@/src/utils/tailwind";
 import motionStyles from "@/src/components/design-system/Dialog/Dialog.module.css";
