@@ -206,7 +206,7 @@ export class GatewayApiKeyService {
     }
     const [deleted] = await deleteApiKeys(
       withPrisma(params.session, this.prisma),
-      { apiKeyId: params.apiKeyId, orgId: params.organizationId },
+      { id: params.apiKeyId, orgId: params.organizationId },
     );
     if (!deleted) {
       throw new LangfuseNotFoundError("Gateway API key not found");

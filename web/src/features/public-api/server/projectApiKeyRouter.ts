@@ -169,7 +169,7 @@ export const projectApiKeysRouter = createTRPCRouter({
       const [deleted] = await deleteApiKeys(
         withPrisma(ctx.session, ctx.prisma),
         {
-          apiKeyId: input.id,
+          id: input.id,
           projectId: input.projectId,
         },
       );

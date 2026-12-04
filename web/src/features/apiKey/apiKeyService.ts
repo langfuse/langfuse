@@ -49,9 +49,8 @@ export async function deleteApiKeys(
 function toRepoDeleteApiKeyParams(
   params: DeleteApiKeyParams,
 ): RepoDeleteApiKeyParams {
-  if (!("apiKeyId" in params)) return params;
-  const { apiKeyId, ...owner } = params;
-  return { id: apiKeyId, isInAppAgentKey: false, ...owner };
+  if (!("id" in params)) return params;
+  return { ...params, isInAppAgentKey: false };
 }
 
 /** auditActor names the caller in the organization and project of one deleted key */
@@ -81,8 +80,8 @@ function deletionReason(params: DeleteApiKeyParams) {
 /** DeleteApiKeyParams names one key, the keys of one or several projects, or a user's keys in one or every organization */
 type DeleteApiKeyParams =
   // the owner keeps a delete by id inside the project or organization the caller was authorized for
-  | { apiKeyId: string; projectId: string }
-  | { apiKeyId: string; orgId: string }
+  | { id: string; projectId: string }
+  | { id: string; orgId: string }
   | { projectId: string }
   | { projectIds: string[] }
   | { userId: string; orgId?: string };
