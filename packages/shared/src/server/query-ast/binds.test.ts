@@ -123,31 +123,6 @@ describe("typedValue", () => {
     expect(new Set(names).size).toBe(4);
   });
 
-  it("binds containers that differ only in a nested typedValue type as separate placeholders", () => {
-    const map = "Map(String, String)";
-    const withInner = (type: string) =>
-      typedValue<Record<string, string>>(
-        new Map([["k", new TypedParam("a", type)]]),
-        map,
-      );
-    const { sql } = compile(
-      getClickhouseKysely()
-        .selectFrom("scores")
-        .select("id")
-        .where((eb) =>
-          eb.or([
-            eb("metadata", "=", withInner("String")),
-            eb("metadata", "=", withInner("LowCardinality(String)")),
-          ]),
-        ),
-    );
-    const names = [...sql.matchAll(/\{(p\d+):Map\(String, String\)\}/g)].map(
-      ([, name]) => name,
-    );
-    expect(names).toHaveLength(2);
-    expect(new Set(names).size).toBe(2);
-  });
-
   it("rejects a type that could close the placeholder and splice SQL", () => {
     expect(() => typedValue<string>("a", "String} or 1=1 --")).toThrow(
       QueryCompileError,
@@ -191,6 +166,24 @@ describe("typedValue", () => {
           ),
       ),
     ).toThrow(/typedValue\(\.\.\.\) inside an IN list or tuple/);
+  });
+
+  it("rejects a typed value inside a Map bind, which would send the wrapper as the entry", () => {
+    expect(() =>
+      compile(
+        getClickhouseKysely()
+          .selectFrom("scores")
+          .select("id")
+          .where(
+            "metadata",
+            "=",
+            typedValue<Record<string, string>>(
+              new Map([["k", new TypedParam("a", "String")]]),
+              "Map(String, String)",
+            ),
+          ),
+      ),
+    ).toThrow(/typedValue\(\.\.\.\) inside/);
   });
 });
 

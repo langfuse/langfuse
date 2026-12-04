@@ -1327,20 +1327,34 @@ function assertNotMixedValueList(node: ValueListNode): void {
 }
 
 /**
- * A {@link TypedParam} binds with its own type only as a whole value. As an
- * element of one array bind (`name in [typedValue("a", "LowCardinality(String)")]`
- * → `{p:Array(String)}`), its type would be dropped and the wrapper object
- * sent as the value.
+ * A {@link TypedParam} binds with its own type only as a whole value. Nested
+ * at any depth, as an element of an array bind
+ * (`name in [typedValue("a", "LowCardinality(String)")]` → `{p:Array(String)}`),
+ * a tuple element, or a Map key or value, its type would be dropped and the
+ * wrapper object sent as the value.
  */
 function assertNoNestedTypedParam(value: unknown): void {
-  let elements: readonly unknown[] = [];
-  if (value instanceof TupleParam) elements = value.values;
-  else if (Array.isArray(value)) elements = value;
-  if (elements.some((element) => element instanceof TypedParam)) {
+  const root = value instanceof TypedParam ? value.value : value;
+  if (containsTypedParam(root)) {
     throw new QueryCompileError(
-      "A typedValue(...) inside an IN list or tuple loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole array.",
+      "A typedValue(...) inside an IN list or tuple, or anywhere inside another bound value, loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole value.",
     );
   }
+}
+
+function containsTypedParam(value: unknown): boolean {
+  if (value instanceof TypedParam) return true;
+  if (value instanceof TupleParam) return value.values.some(containsTypedParam);
+  if (Array.isArray(value)) return value.some(containsTypedParam);
+  if (value instanceof Map) {
+    return [...value].some(
+      ([k, v]) => containsTypedParam(k) || containsTypedParam(v),
+    );
+  }
+  if (value instanceof Date || value === null || typeof value !== "object") {
+    return false;
+  }
+  return Object.values(value).some(containsTypedParam);
 }
 
 function isImmediateValue(node: OperationNode): boolean {
