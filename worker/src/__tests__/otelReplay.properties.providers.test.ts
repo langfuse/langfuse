@@ -1179,8 +1179,9 @@ const processorAttributeReplayArbitrary: Arbitrary<ProviderReplaySeed> =
   });
 
 // Spans the two paths must read the same way: one without attributes, model
-// parameters encoded three times, an integer above 2^53, and a generation
-// whose prompt version is the number 1e21.
+// parameters encoded three times, an integer above 2^53, a generation whose
+// prompt version is the number 1e21, and a cost object whose only key is
+// `__proto__`.
 const directedEvaluationExamples: ProviderReplaySeed[][] = [
   [genericProviderSeed([])],
   ...[
@@ -1199,6 +1200,15 @@ const directedEvaluationExamples: ProviderReplaySeed[][] = [
       ]),
       scope: "ai",
     },
+  ],
+  [
+    aiProviderSeed([
+      {
+        key: "langfuse.observation.cost_details",
+        value: '{"__proto__":0}',
+      },
+    ]),
+    aiProviderSeed([]),
   ],
 ];
 
