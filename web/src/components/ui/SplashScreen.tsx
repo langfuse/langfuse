@@ -187,6 +187,7 @@ export function SplashScreen({
               title={step.title}
               headerEnd={step.badge}
               isCollapsible={false}
+              headingLevel={3}
               size="md"
             >
               {step.description && (

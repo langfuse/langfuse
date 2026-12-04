@@ -98,12 +98,15 @@ type StepperProps = {
       defaultOpen?: boolean;
       open?: boolean;
       onOpenChange?: (open: boolean) => void;
+      headingLevel?: never;
     }
   | {
       isCollapsible: false;
       defaultOpen?: never;
       open?: never;
       onOpenChange?: never;
+      /** Renders the title as a heading, for pages that list steps as sections. */
+      headingLevel?: 2 | 3 | 4;
     }
 );
 
@@ -125,6 +128,7 @@ export function Stepper({
   size = "default",
   status = "current",
   compactBottomSpacing = false,
+  headingLevel,
   isCollapsible = true,
   defaultOpen = true,
   open,
@@ -136,8 +140,10 @@ export function Stepper({
   const hasBody = Boolean(description) || Boolean(children);
   const titleClassName = cn(
     titleVariants({ size, status }),
-    headerEnd ? "min-w-16 shrink-0 text-left" : null,
+    headerEnd ? "min-w-16 text-left" : null,
   );
+
+  const TitleTag = headingLevel ? (`h${headingLevel}` as const) : "span";
 
   const toggle = () => {
     const nextOpen = !expanded;
@@ -170,7 +176,7 @@ export function Stepper({
               type="button"
               className={cn(
                 "inline-flex items-center gap-1.5",
-                headerEnd ? "shrink-0" : null,
+                headerEnd ? "min-w-0" : null,
               )}
               aria-label={`Step ${number}: ${title}`}
               aria-expanded={expanded}
@@ -187,7 +193,7 @@ export function Stepper({
               <span className={titleClassName}>{title}</span>
             </button>
           ) : (
-            <span className={titleClassName}>{title}</span>
+            <TitleTag className={titleClassName}>{title}</TitleTag>
           )}
           {tooltipText ? (
             <Tooltip label={tooltipText}>
@@ -204,7 +210,7 @@ export function Stepper({
             </Tooltip>
           ) : null}
           {headerEnd ? (
-            <div className="-my-1 ml-0.5 flex min-w-0 flex-1 items-center">
+            <div className="-my-1 ml-0.5 flex flex-1 items-center">
               {headerEnd}
             </div>
           ) : null}
