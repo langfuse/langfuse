@@ -4,8 +4,13 @@ import { logger } from "@langfuse/shared/src/server";
 import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects/createProject";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import {
+  __dangerouslySkipAuthz,
+  enforceAuth,
+  type AccessResult,
+} from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import { checkAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 export default async function handler(
   req: NextApiRequest,
@@ -21,17 +26,16 @@ export default async function handler(
   }
 
   if (req.method === "GET") {
-    const auth = await enforceAuth({
-      req,
-      action: "project:read",
-    });
-    if (!auth.success) {
-      return res
-        .status(auth.error.httpCode)
-        .json({ message: auth.error.message });
+    const auth = await enforceAuth({ req, action: __dangerouslySkipAuthz });
+    if (!auth.success) return writeProjectError(res, auth.error);
+    if (auth.scope.projectId) {
+      const access = checkAccess({
+        ctx: auth.ctx,
+        action: "project:read",
+        projectId: auth.scope.projectId,
+      });
+      if (!access.success) return writeProjectError(res, access.error);
     }
-    // project:read guarantees a project-scoped key, so projectId is always set.
-    const projectId = auth.scope.projectId as string;
 
     try {
       // Do not apply rate limits as it can break applications on lower tier plans when using auth_check in prod
@@ -50,7 +54,7 @@ export default async function handler(
           },
         },
         where: {
-          id: projectId,
+          id: { in: getProjectIds(auth) },
           deletedAt: null,
         },
       });
@@ -97,4 +101,15 @@ export default async function handler(
 
     return handleCreateProject(req, res, authCheck.scope);
   }
+}
+
+/** getProjectIds is the request's project, or every project of the key's organizations it may read. */
+function getProjectIds({ ctx, scope }: AccessResult): string[] {
+  if (scope.projectId) return [scope.projectId];
+  if (!("organizations" in ctx.principal)) return [];
+  return ctx.principal.organizations
+    .flatMap((org) => org.projectIds)
+    .filter((projectId) =>
+      hasAccess({ ctx, action: "project:read", projectId }),
+    );
 }
