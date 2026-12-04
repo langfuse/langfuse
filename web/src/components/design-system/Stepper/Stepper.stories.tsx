@@ -26,14 +26,14 @@ export const Collapsed = meta.story({
   },
 });
 
-export const SoftStatic = meta.story({
+export const OutlineStatic = meta.story({
   render: () => (
     <div className="flex max-w-xl flex-col">
       <Stepper
         number={1}
         title="Log out of any existing session"
         description="An existing login sends conflicting credentials."
-        variant="soft"
+        variant="outline"
         size="sm"
         isCollapsible={false}
         compactBottomSpacing
@@ -45,7 +45,7 @@ export const SoftStatic = meta.story({
       <Stepper
         number={2}
         title="Start the agent"
-        variant="soft"
+        variant="outline"
         size="sm"
         isCollapsible={false}
         compactBottomSpacing

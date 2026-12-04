@@ -17,7 +17,8 @@ const markerVariants = cva(
     variants: {
       variant: {
         filled: "bg-primary text-primary-foreground",
-        soft: "bg-secondary text-secondary-foreground",
+        outline:
+          "bg-background text-foreground border-border-contrast border font-bold",
       },
       size: {
         default: "size-7 rounded-lg text-sm",
@@ -84,7 +85,7 @@ type StepperProps = {
   // TODO: typed API
   // eslint-disable-next-line @repo/no-node-slot-props -- one caller places a tabs toggle in the header
   headerEnd?: ReactNode;
-  variant?: "filled" | "soft";
+  variant?: "filled" | "outline";
   size?: "default" | "md" | "sm";
   /** Complete swaps the number for a check; upcoming mutes the step. */
   status?: "current" | "complete" | "upcoming";
