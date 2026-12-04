@@ -1,9 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CodeEvalTemplateFormBody } from "./CodeEvalTemplateFormBody";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 
 const mocks = vi.hoisted(() => ({
@@ -35,14 +33,6 @@ beforeAll(() => {
   });
 });
 
-function TestTooltipProvider({ children }: PropsWithChildren) {
-  return (
-    <LayerProvider>
-      <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
-    </LayerProvider>
-  );
-}
-
 describe("CodeEvalTemplateFormBody", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -59,7 +49,7 @@ describe("CodeEvalTemplateFormBody", () => {
         validationResult={null}
         ctxSample={null}
       />,
-      { wrapper: TestTooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     const editorContent = container.querySelector<HTMLElement>(".cm-content");
@@ -86,7 +76,7 @@ describe("CodeEvalTemplateFormBody", () => {
         validationResult={null}
         ctxSample={null}
       />,
-      { wrapper: TestTooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     expect(container.querySelector(".ph-no-capture")).toContainElement(
@@ -106,7 +96,7 @@ describe("CodeEvalTemplateFormBody", () => {
     };
     const { container, rerender } = render(
       <CodeEvalTemplateFormBody {...props} validationResult={null} />,
-      { wrapper: TestTooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     rerender(
@@ -152,7 +142,7 @@ describe("CodeEvalTemplateFormBody", () => {
         }}
         ctxSample={null}
       />,
-      { wrapper: TestTooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Format/ }));
@@ -192,7 +182,7 @@ describe("CodeEvalTemplateFormBody", () => {
         }}
         ctxSample={null}
       />,
-      { wrapper: TestTooltipProvider },
+      { wrapper: LayerProvider },
     );
 
     const formatButton = screen.getByRole("button", { name: /Format/ });

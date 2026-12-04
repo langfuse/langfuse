@@ -149,3 +149,36 @@ export function toPublicInAppAgentEvent(event: AgUiEvent): AgUiEvent {
 
   return event;
 }
+
+/**
+ * An MCP `CallToolResult` without its `_meta`, which holds UI-only data such
+ * as `renderWidget`'s chart rows. The persisted result keeps it for the
+ * drawer; the model never sees it.
+ */
+export function toModelVisibleMcpToolResult<T>(result: T): T {
+  if (
+    !isRecord(result) ||
+    !Array.isArray(result.content) ||
+    !("_meta" in result)
+  ) {
+    return result;
+  }
+
+  const { _meta: _omitted, ...visible } = result;
+  return visible as T;
+}
+
+/** {@link toModelVisibleMcpToolResult} for a persisted tool result string. */
+export function toModelVisibleMcpToolResultContent(content: string): string {
+  if (!content.includes('"_meta"')) {
+    return content;
+  }
+
+  try {
+    const parsed = JSON.parse(content) as unknown;
+    const visible = toModelVisibleMcpToolResult(parsed);
+    return visible === parsed ? content : JSON.stringify(visible);
+  } catch {
+    return content;
+  }
+}

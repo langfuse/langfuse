@@ -39,6 +39,7 @@ import {
   arrayReverse,
   assumeNotNull,
   avgIf,
+  cast,
   cityHash64,
   count,
   cube,
@@ -47,7 +48,9 @@ import {
   firstMetadataValue,
   grouping,
   groupingSets,
+  has,
   histogram,
+  ifElse,
   interval,
   latestNonEmpty,
   leftUTF8,
@@ -74,6 +77,7 @@ import {
   toStartOfMonth,
   tupleArrayField,
   tupleElement,
+  typedNull,
   typedValue,
   uniq,
   uniqCombined,
@@ -123,6 +127,16 @@ describe("schema-typed selection (condition 7)", () => {
       TypeCompatibilityError,
     );
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(/environment/);
+  });
+
+  it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topics as t")
+      .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
+
+    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
+      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+    );
   });
 
   it("does not type a column named like an Object prototype key", () => {
@@ -1074,6 +1088,65 @@ describe("literal", () => {
         projectId,
       ),
     ).toThrow(QueryCompileError);
+  });
+});
+
+describe("cast", () => {
+  const scoreVariant = "Variant(Array(Float64), Array(String))";
+
+  // The Variant lets the numeric and the string branch of `if` share a type,
+  // as the formatted events export needs for its score arrays.
+  it("inlines the target type so two branches of different types share it", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap<string, number[] | string[]>(
+          (name) =>
+            ifElse(
+              has(eb.ref("e.tags"), name),
+              cast<number[] | string[]>(
+                arrayMap<string, number>(
+                  (tag) => toFloat64(tag),
+                  eb.ref("e.tags"),
+                ),
+                scoreVariant,
+              ),
+              cast<number[] | string[]>(eb.ref("e.tags"), scoreVariant),
+            ),
+          eb.ref("e.metadata_names"),
+        ).as("scores"),
+      ]);
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toContain(
+      "arrayMap(v -> if(has(e.tags, v), CAST(arrayMap(v1 -> toFloat64(v1), e.tags), 'Variant(Array(Float64), Array(String))'), CAST(e.tags, 'Variant(Array(Float64), Array(String))')), e.metadata_names) as scores",
+    );
+    expect(Object.values(params)).not.toContain(scoreVariant);
+  });
+
+  it("casts NULL for typedNull", () => {
+    expect(renderClickhouseExpression(typedNull("Nullable(Int64)"))).toBe(
+      "CAST(null, 'Nullable(Int64)')",
+    );
+  });
+
+  it("types the result as the caller names it, unknown otherwise", () => {
+    const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+    expectTypeOf(
+      cast<number[] | string[]>(eb.ref("e.tags"), scoreVariant).expressionType,
+    ).toEqualTypeOf<number[] | string[] | undefined>();
+    expectTypeOf(
+      cast(eb.ref("e.tags"), scoreVariant).expressionType,
+    ).toEqualTypeOf<unknown>();
+  });
+
+  // `assertValueType` rejects anything but a type name with optional
+  // arguments, so it catches a malformed type at the call.
+  it("rejects a type that is not a type name, at the call", () => {
+    const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+    expect(() => cast(eb.ref("e.name"), "String} or 1=1")).toThrow(
+      QueryCompileError,
+    );
   });
 });
 

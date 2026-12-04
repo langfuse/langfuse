@@ -65,12 +65,14 @@
   - `src/server/repositories/events-predicate.ts` lowers a `Predicate` and its free-text `search`:
     - to Kysely conditions over `events as e`: `lowerEventsPredicate`, `lowerEventsSearch`;
     - to `{ sql, params, requiresEventsFull }` for the raw-SQL builders: `compileEventsPredicate`, `compileEventsSearch`.
-  - Per-field expressions live in `events-predicate-fields.ts`; `eventsTableUiColumnDefinitions` renders its column SQL from them (`eventsFieldSql`).
+  - Per-field expressions live in `events-predicate-fields.ts`, keyed by `EventsPredicateFieldId` (the field ids of `eventsPredicateSource`), so a source field without a lowering, or one not listed as having none, fails `tsc`. `eventsTableUiColumnDefinitions` derives each native row (column SQL, number bind type, empty-equals-null) from them; it only adds the UI column spellings, also keyed by field id.
   - The routing verdict (`requiresEventsFull`) comes from the routing pass via `compileClickhouseCondition`.
   - Events row-selection planner (`src/server/queries/clickhouse-sql/events-observation-row-selection.ts`): compiles its non-score filters and search through these functions; its score filters stay `FilterList` text.
   - Batch export read (`buildEventsBlobExportStreamQuery` in `src/server/queries/clickhouse-sql/events-stream-query.ts`): a query-AST query instead.
     - Events filters: `lowerEventsPredicate` / `lowerEventsSearch`.
     - Score filters (level-agnostic): `lowerEventsScoreCondition` in `src/server/repositories/events-score-predicate.ts`, over the joined score aggregates `s` (observation scores) and `ts` (trace scores).
+    - ClickHouse-formatted file: `buildEventsBatchExportFormattedQuery` (`src/server/queries/clickhouse-sql/events-batch-export-format.ts`) wraps that read so ClickHouse writes the CSV/JSON/JSONL file itself, column for column like the worker's JS transforms minus `comments`. The worker uses it for all projects except those in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS` (`*` turns it off).
+  - Filter grouping, the lowerability check, `startTime` bounds, the `positionInTrace` strip and the legacy `scores` column resolution live in `events-row-selection.ts` (repositories), shared by the export and the legacy planner, which re-exports what other modules import from it.
   - Score aggregates: the `s` / `ts` CTEs, their row types and the `score_booleans` / `score_categories` entry encodings live in `src/server/repositories/events-score-aggregates.ts`. A query that joins only one aggregate passes that alias to `lowerEventsScoreCondition`, which rejects a condition reading the other.
   - Observations public API row filter (`compilePublicApiObservationsFilter` in `src/server/queries/clickhouse-sql/events-public-api-observation-filter.ts`):
     - used by v1/v2 list, v2 scan, v1 count and the MCP observation tools;

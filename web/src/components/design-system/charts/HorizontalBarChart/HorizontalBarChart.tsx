@@ -1,5 +1,6 @@
 "use client";
 
+import { clsx } from "clsx";
 import { scaleLinear } from "d3-scale";
 import { truncateWithSuffix } from "@langfuse/shared";
 
@@ -14,7 +15,6 @@ import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/charts/in
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
 import { estimateChartLabelWidth } from "@/src/components/design-system/charts/internal/fns/estimateChartLabelWidth";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
-import { cn } from "@/src/utils/tailwind";
 
 const MIN_ROW_PX = 14;
 const CHARACTER_WIDTH = 7;
@@ -155,7 +155,7 @@ export function HorizontalBarChart({
               <div
                 ref={register}
                 onScroll={recompute}
-                className={cn(
+                className={clsx(
                   "size-full overflow-x-hidden overflow-y-auto",
                   hasHiddenRowsAbove && "scroll-pt-8",
                   hasHiddenRowsBelow && "scroll-pb-8",
