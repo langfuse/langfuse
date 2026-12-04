@@ -10,7 +10,7 @@ import { type PrismaContext } from "@/src/features/context/withPrisma";
 export function withTransaction<C extends PrismaContext, Result>(
   ctx: C,
   fn: (
-    ctx: C & TransactionContext,
+    ctx: C & PrismaTransactionContext,
     tx: Prisma.TransactionClient,
   ) => Promise<Result>,
   options?: TransactionOptions,
@@ -22,5 +22,5 @@ export function withTransaction<C extends PrismaContext, Result>(
   );
 }
 
-/** TransactionContext is a context whose writes go through an open transaction */
-type TransactionContext = { prisma: Prisma.TransactionClient };
+/** PrismaTransactionContext is a context whose writes go through an open transaction */
+type PrismaTransactionContext = { prisma: Prisma.TransactionClient };
