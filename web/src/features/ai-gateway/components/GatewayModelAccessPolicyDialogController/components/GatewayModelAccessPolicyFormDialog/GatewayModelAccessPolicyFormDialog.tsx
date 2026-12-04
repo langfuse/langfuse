@@ -8,9 +8,9 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
+import { PolicyToggleRow } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/components/PolicyToggleRow/PolicyToggleRow";
 import {
   GatewayTargetsInput,
   type GatewayEveryoneOptionOverride,
@@ -131,6 +131,13 @@ export function GatewayModelAccessPolicyFormDialog({
       .filter((connection) => connection.isCatalogUnknown)
       .map((connection) => connection.name) ?? [];
 
+  const handleOnlyPricedModelsChange = (checked: boolean) => {
+    form.setValue("onlyPricedModels", checked, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
+
   const handleValidSubmit = (values: GatewayModelAccessPolicyFormValues) => {
     onSubmit(values);
   };
@@ -210,34 +217,13 @@ export function GatewayModelAccessPolicyFormDialog({
             ) : null}
           </div>
 
-          <FormField
-            control={form.control}
-            name="onlyPricedModels"
+          <PolicyToggleRow
             label="Only allow models with a price"
-          >
-            {({
-              id,
-              inputDescribedById,
-              error,
-              name,
-              value,
-              onChange,
-              onBlur,
-              ref,
-            }) => (
-              <SwitchInput
-                id={id}
-                description="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
-                name={name}
-                checked={value}
-                onBlur={onBlur}
-                onCheckedChange={onChange}
-                ref={ref}
-                aria-describedby={inputDescribedById}
-                aria-invalid={Boolean(error)}
-              />
-            )}
-          </FormField>
+            description="Require configured pricing to call a model."
+            tooltip="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
+            checked={onlyPricedModels}
+            onCheckedChange={handleOnlyPricedModelsChange}
+          />
 
           <FormField control={form.control} name="targets" label="Applies to">
             {({ id, inputDescribedById, error, value, onChange }) => (
