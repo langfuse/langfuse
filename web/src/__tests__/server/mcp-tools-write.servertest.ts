@@ -161,6 +161,7 @@ import {
   handleUpdateDashboard,
   handleUpdateDashboardWidget,
 } from "@/src/features/mcp/server/dashboardWidgets/tools/dashboardCrud";
+import { dashboardWidgetsFeature } from "@/src/features/mcp/server/dashboardWidgets";
 import { DashboardSchema } from "@/src/features/public-api/types/unstable-dashboards";
 
 const createScoreConfig = async (projectId: string) =>
@@ -1726,6 +1727,167 @@ describe("MCP Write Tools", () => {
         },
         setup.context,
       )) as { id: string };
+    const dashboardToolNames = (action: "dashboards:read" | "dashboards:CUD") =>
+      dashboardWidgetsFeature.tools
+        .filter(({ definition }) => definition.action === action)
+        .map(({ definition }) => definition.name)
+        .sort();
+    const deniedWithout = (action: "dashboards:read" | "dashboards:CUD") =>
+      `Access denied. The "${action}" permission is required to access this resource.`;
+    const connectKeyWithRole = async (
+      setup: Awaited<ReturnType<typeof createMcpTestSetup>>,
+      role: "VIEWER" | "INGEST",
+    ) => {
+      const keyCreator = await prisma.user.create({
+        data: { email: `mcp-dashboards-${role}-${nanoid()}@example.com` },
+      });
+      const key = await createApiKey(prisma, {
+        tenant: OrganizationId(setup.orgId),
+        scope: ProjectId(setup.projectId),
+        role: SystemRoleId(role),
+        createdBy: UserId(keyCreator.id),
+      });
+      const authenticated = await authenticator.authenticate({
+        headers: {
+          authorization: createBasicAuthHeader(key.publicKey, key.secretKey),
+        },
+      });
+      if (!authenticated.success) throw authenticated.error;
+      const { id: apiKeyId } = await prisma.apiKey.findUniqueOrThrow({
+        where: { publicKey: key.publicKey },
+        select: { id: true },
+      });
+      const server = await createMcpServer({
+        ...setup.context,
+        apiKeyId,
+        publicKey: key.publicKey,
+        auth: authenticated.context,
+      });
+      const client = new Client({
+        name: `dashboard-${role}-scope-test`,
+        version: "1.0.0",
+      });
+      const [serverTransport, clientTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      return client;
+    };
+
+    it("denies dashboard and widget reads to a key without dashboards:read", async () => {
+      const setup = await createMcpTestSetup();
+      const created = await createWidgetForTest(setup);
+      const dashboard = (await handleCreateDashboard(
+        { name: `mcp-dashboard-${nanoid()}`, description: "" },
+        setup.context,
+      )) as { id: string };
+      const reads = {
+        listDashboards: { page: 1, limit: 50 },
+        getDashboard: { dashboardId: dashboard.id },
+        listDashboardWidgets: { page: 1, limit: 50 },
+        getDashboardWidget: { widgetId: created.id },
+      };
+      // A new dashboard read tool must join the table.
+      expect(Object.keys(reads).sort()).toEqual(
+        dashboardToolNames("dashboards:read"),
+      );
+
+      // VIEWER holds dashboards:read; INGEST holds no dashboard permission.
+      const viewer = await connectKeyWithRole(setup, "VIEWER");
+      const ingest = await connectKeyWithRole(setup, "INGEST");
+      try {
+        for (const [name, args] of Object.entries(reads)) {
+          const allowed = await viewer.callTool({ name, arguments: args });
+          expect(allowed.isError, name).not.toBe(true);
+          expect(JSON.stringify(allowed.content), name).toMatch(
+            new RegExp(`${dashboard.id}|${created.id}`),
+          );
+
+          await expect(
+            ingest.callTool({ name, arguments: args }),
+            name,
+          ).rejects.toThrow(deniedWithout("dashboards:read"));
+        }
+      } finally {
+        await viewer.close();
+        await ingest.close();
+      }
+    });
+
+    it("denies dashboard, widget, and placement writes to a key without dashboards:CUD", async () => {
+      const setup = await createMcpTestSetup();
+      const { projectId } = setup;
+      const created = await createWidgetForTest(setup);
+      const dashboard = (await handleCreateDashboard(
+        { name: `mcp-dashboard-${nanoid()}`, description: "" },
+        setup.context,
+      )) as { id: string };
+      const placement = (await handleAddDashboardPlacement(
+        { dashboardId: dashboard.id, type: "widget", widgetId: created.id },
+        setup.context,
+      )) as { id: string };
+      const writes = {
+        createDashboardWidget: {
+          name: "Denied widget",
+          description: "",
+          view: "observations",
+          dimensions: [],
+          metrics: [{ measure: "count", agg: "count" }],
+          filters: [],
+          chartType: "NUMBER",
+          chartConfig: { type: "NUMBER" },
+        },
+        updateDashboardWidget: { widgetId: created.id, name: "Denied rename" },
+        deleteDashboardWidget: { widgetId: created.id },
+        createDashboard: { name: "Denied dashboard", description: "" },
+        updateDashboard: { dashboardId: dashboard.id, name: "Denied rename" },
+        deleteDashboard: { dashboardId: dashboard.id },
+        addDashboardPlacement: {
+          dashboardId: dashboard.id,
+          type: "preset",
+          presetId: "home-score-analytics",
+        },
+        updateDashboardPlacement: {
+          dashboardId: dashboard.id,
+          placementId: placement.id,
+          x: 3,
+        },
+        deleteDashboardPlacement: {
+          dashboardId: dashboard.id,
+          placementId: placement.id,
+        },
+      };
+      // A new dashboard write tool must join the table.
+      expect(Object.keys(writes).sort()).toEqual(
+        dashboardToolNames("dashboards:CUD"),
+      );
+      const snapshot = async () => ({
+        dashboards: await prisma.dashboard.findMany({
+          where: { projectId },
+          select: { id: true, name: true, definition: true },
+        }),
+        widgets: await prisma.dashboardWidget.findMany({
+          where: { projectId },
+          select: { id: true, name: true },
+        }),
+        auditLogs: await prisma.auditLog.count({ where: { projectId } }),
+      });
+      const before = await snapshot();
+
+      // VIEWER holds dashboards:read but not dashboards:CUD.
+      const viewer = await connectKeyWithRole(setup, "VIEWER");
+      try {
+        for (const [name, args] of Object.entries(writes))
+          await expect(
+            viewer.callTool({ name, arguments: args }),
+            name,
+          ).rejects.toThrow(deniedWithout("dashboards:CUD"));
+      } finally {
+        await viewer.close();
+      }
+
+      expect(await snapshot()).toEqual(before);
+    });
 
     it("runs the dashboard and placement write lifecycle", async () => {
       const setup = await createMcpTestSetup();

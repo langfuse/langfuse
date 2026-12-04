@@ -33,7 +33,7 @@ describe("project dashboard blocks", () => {
   };
 
   function caller(
-    project: string,
+    project: string | string[],
     role: "ADMIN" | "VIEWER" = "ADMIN",
     {
       email = "author@example.com",
@@ -60,7 +60,7 @@ describe("project dashboard blocks", () => {
         {
           id: orgId,
           role: "NONE",
-          projects: [{ id: project, role }],
+          projects: [project].flat().map((id) => ({ id, role })),
           ...(organizationDashboardPreview !== undefined
             ? {
                 featureFlags: testFeatureFlags({
@@ -530,6 +530,80 @@ describe("project dashboard blocks", () => {
     expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
       before + 4,
     );
+  });
+
+  it("resolves widget and dashboard ids only in the input project for a member of both projects", async () => {
+    const author = caller([projectId, otherProjectId]);
+    const placement = {
+      id: "cross-project-card",
+      type: "preset" as const,
+      presetId: "home-model-costs",
+      x: 0,
+      y: 0,
+      x_size: 6,
+      y_size: 4,
+    };
+    const dashboard = await prisma.dashboard.create({
+      data: {
+        projectId,
+        name: "Project A dashboard",
+        description: "",
+        definition: { widgets: [placement] },
+      },
+    });
+    const markdown = (content: string) => ({
+      schemaVersion: 1 as const,
+      kind: "markdown" as const,
+      config: { title: "", content },
+    });
+    const { widget } = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      definition: markdown("Project A widget"),
+    });
+    const requests = [
+      (project: string) =>
+        author.dashboardWidgets.saveDefinition({
+          projectId: project,
+          widgetId: widget.id,
+          expectedRevision: 1,
+          definition: markdown("Edited"),
+        }),
+      (project: string) =>
+        author.dashboardWidgets.saveDefinition({
+          projectId: project,
+          dashboardId: dashboard.id,
+          definition: markdown("Inserted"),
+        }),
+      (project: string) =>
+        author.dashboardWidgets.convertToCharts({
+          projectId: project,
+          dashboardId: dashboard.id,
+          placement,
+          definitions: [
+            { schemaVersion: 1, kind: "multiQuery", config: multiQueryConfig },
+          ],
+        }),
+    ];
+    const snapshot = async () => ({
+      widgets: await prisma.dashboardWidget.findMany({
+        where: { projectId: { in: [projectId, otherProjectId] } },
+        orderBy: { id: "asc" },
+      }),
+      dashboard: await prisma.dashboard.findUniqueOrThrow({
+        where: { id: dashboard.id },
+      }),
+    });
+    const before = await snapshot();
+
+    for (const request of requests)
+      await expect(request(otherProjectId)).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+    expect(await snapshot()).toEqual(before);
+
+    // Positive control: the same requests succeed in the resources' project.
+    for (const request of requests)
+      await expect(request(projectId)).resolves.toBeDefined();
   });
 
   it("stores rich content with organization preview access and replaces a Home placement atomically", async () => {
