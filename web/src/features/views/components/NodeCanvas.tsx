@@ -354,7 +354,7 @@ export function NodeCanvas({
         {(["query", "transform", "visual", "router"] as const).map(
           (category) => (
             <div key={category} className="flex flex-col gap-1">
-              <p className="px-1 text-xs capitalize text-muted-foreground">
+              <p className="text-muted-foreground px-1 text-xs capitalize">
                 {category}
               </p>
               {nodeTypes
@@ -423,7 +423,7 @@ export function NodeCanvas({
               );
             })}
           </svg>
-          <svg className="pointer-events-none absolute inset-0 h-full w-full text-foreground/70">
+          <svg className="text-foreground/70 pointer-events-none absolute inset-0 h-full w-full">
             {patch.connections.map((connection) => {
               const from = outletPoint(
                 patch,
@@ -462,9 +462,9 @@ export function NodeCanvas({
               <article
                 key={node.id}
                 data-card={node.id}
-                className={`absolute rounded-md border bg-background shadow-sm ${
+                className={`bg-background absolute rounded-md border shadow-sm ${
                   selected?.kind === "node" && selected.id === node.id
-                    ? "ring-2 ring-primary"
+                    ? "ring-primary ring-2"
                     : ""
                 }`}
                 style={{
@@ -488,7 +488,7 @@ export function NodeCanvas({
                     data-node={node.id}
                     data-inlet={port.name}
                     aria-label={`${spec.label} ${port.name} inlet`}
-                    className="absolute -left-1.5 h-3.5 w-3.5 rounded-full border-2 border-background bg-foreground"
+                    className="border-background bg-foreground absolute -left-1.5 h-3.5 w-3.5 rounded-full border-2"
                     style={{ top: portCenter(index) - 7 }}
                   />
                 ))}
@@ -500,12 +500,12 @@ export function NodeCanvas({
                     data-node={node.id}
                     data-outlet={port.name}
                     aria-label={`${spec.label} ${port.name} outlet`}
-                    className="absolute -right-1.5 h-3.5 w-3.5 rounded-full border-2 border-background bg-foreground"
+                    className="border-background bg-foreground absolute -right-1.5 h-3.5 w-3.5 rounded-full border-2"
                     style={{ top: portCenter(index) - 7 }}
                   />
                 ))}
                 <p
-                  className="pointer-events-none absolute inset-x-2 bottom-1.5 truncate text-[11px] text-muted-foreground"
+                  className="text-muted-foreground pointer-events-none absolute inset-x-2 bottom-1.5 truncate text-[11px]"
                   title={live}
                 >
                   {live}
@@ -532,12 +532,12 @@ export function NodeCanvas({
             onRemove={removeNode}
           />
         ) : (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground text-xs">
             Drag a port to wire it. Click a wire to remove it. Delete removes
             the selected node.
           </p>
         )}
-        {message ? <p className="text-xs text-destructive">{message}</p> : null}
+        {message ? <p className="text-destructive text-xs">{message}</p> : null}
       </aside>
     </div>
   );
@@ -886,7 +886,7 @@ function Params({
     );
   }
   return (
-    <p className="text-xs text-muted-foreground">This node has no settings.</p>
+    <p className="text-muted-foreground text-xs">This node has no settings.</p>
   );
 }
 

@@ -65,7 +65,8 @@ export type Patch = {
 type PatchConnection = z.infer<typeof connectionSchema>;
 
 export type PatchParse =
-  { ok: true; patch: Patch } | { ok: false; error: string };
+  | { ok: true; patch: Patch }
+  | { ok: false; error: string };
 
 export function parsePatch(input: unknown): PatchParse {
   const encoded = JSON.stringify(input);

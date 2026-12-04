@@ -70,7 +70,10 @@ export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
 
 export type Route = {
   id?:
-    "v4-migration" | "ai-gateway" | "gateway-ingestion-project" | "book-a-call";
+    | "v4-migration"
+    | "ai-gateway"
+    | "gateway-ingestion-project"
+    | "book-a-call";
   title: string;
   menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
   featureFlag?: Flag;
@@ -90,7 +93,8 @@ export type Route = {
   productModule?: ProductModule; // Product module this route belongs to. Used to show/hide modules via ui customization.
   show?: (p: {
     organization:
-      NonNullable<Session["user"]>["organizations"][number] | undefined;
+      | NonNullable<Session["user"]>["organizations"][number]
+      | undefined;
     projectId: string | undefined;
     canViewTopics: boolean;
     visibleGatewayPages: Record<GatewayPageSlug, boolean>;

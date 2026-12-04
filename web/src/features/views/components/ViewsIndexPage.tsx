@@ -70,13 +70,13 @@ function ViewsIndex({ projectId }: { projectId: string }) {
       }}
     >
       {create.error ? (
-        <p className="mb-3 text-sm text-destructive">{create.error.message}</p>
+        <p className="text-destructive mb-3 text-sm">{create.error.message}</p>
       ) : null}
       {views.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading</p>
+        <p className="text-muted-foreground text-sm">Loading</p>
       ) : null}
       {views.data && views.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No views yet.</p>
+        <p className="text-muted-foreground text-sm">No views yet.</p>
       ) : null}
       <ul className="flex max-w-2xl flex-col gap-2">
         {views.data?.map((view) => (
@@ -91,7 +91,7 @@ function ViewsIndex({ projectId }: { projectId: string }) {
               <span className="block truncate font-bold" title={view.name}>
                 {view.name}
               </span>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-muted-foreground text-xs">
                 Updated {new Date(view.updatedAt).toLocaleString()}
               </span>
             </Link>

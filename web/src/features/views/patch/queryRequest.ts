@@ -20,7 +20,8 @@ export type QueryRequest =
     };
 
 export type ResolvedQuery =
-  { ok: true; signal: Signal } | { ok: false; message: string };
+  | { ok: true; signal: Signal }
+  | { ok: false; message: string };
 
 export function queryRequestKey(request: QueryRequest) {
   return JSON.stringify(request);

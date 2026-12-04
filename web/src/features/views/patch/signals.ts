@@ -11,7 +11,13 @@ export type Signal =
   | { t: "series"; points: Array<{ t: string; v: number }> };
 
 export type PortType =
-  "boolean" | "string" | "number" | "list" | "table" | "series" | "any";
+  | "boolean"
+  | "string"
+  | "number"
+  | "list"
+  | "table"
+  | "series"
+  | "any";
 
 export function asNumber(signal: Signal | undefined): number | null {
   if (!signal) return 0;

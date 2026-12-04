@@ -43,14 +43,14 @@ function ViewLoader({
   if (view.isLoading) {
     return (
       <Page headerProps={{ title: "Views" }}>
-        <p className="p-6 text-sm text-muted-foreground">Loading</p>
+        <p className="text-muted-foreground p-6 text-sm">Loading</p>
       </Page>
     );
   }
   if (!view.data) {
     return (
       <Page headerProps={{ title: "Views" }}>
-        <p className="p-6 text-sm text-muted-foreground">View not found.</p>
+        <p className="text-muted-foreground p-6 text-sm">View not found.</p>
       </Page>
     );
   }
@@ -58,7 +58,7 @@ function ViewLoader({
   if (!parsed.ok) {
     return (
       <Page headerProps={{ title: view.data.name }}>
-        <p className="p-6 text-sm text-destructive">{parsed.error}</p>
+        <p className="text-destructive p-6 text-sm">{parsed.error}</p>
       </Page>
     );
   }
@@ -157,7 +157,7 @@ function ViewEditor({
       }}
     >
       {update.error ? (
-        <p className="px-3 py-2 text-sm text-destructive">
+        <p className="text-destructive px-3 py-2 text-sm">
           {update.error.message}
         </p>
       ) : null}

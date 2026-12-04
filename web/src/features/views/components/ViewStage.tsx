@@ -42,7 +42,7 @@ function SeriesChart({
 }) {
   if (!signal || signal.t !== "series" || signal.points.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">No data in this range.</p>
+      <p className="text-muted-foreground text-sm">No data in this range.</p>
     );
   }
   const width = 640;
@@ -69,7 +69,7 @@ function SeriesChart({
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
-      className="h-44 w-full text-primary"
+      className="text-primary h-44 w-full"
       role="img"
     >
       {kind === "line" ? (
@@ -107,13 +107,13 @@ function SeriesChart({
 
 function DataTable({ signal }: { signal: Signal | undefined }) {
   if (!signal || signal.t !== "table" || signal.rows.length === 0) {
-    return <p className="text-sm text-muted-foreground">No rows.</p>;
+    return <p className="text-muted-foreground text-sm">No rows.</p>;
   }
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b text-left text-muted-foreground">
+          <tr className="text-muted-foreground border-b text-left">
             {signal.columns.map((column) => (
               <th key={column} className="px-2 py-1">
                 {column}
@@ -125,7 +125,7 @@ function DataTable({ signal }: { signal: Signal | undefined }) {
           {signal.rows.map((row, index) => (
             <tr
               key={`${row[signal.columns[0] ?? ""] ?? index}`}
-              className="border-b border-border/60"
+              className="border-border/60 border-b"
             >
               {signal.columns.map((column) => (
                 <td key={column} className="px-2 py-1 tabular-nums">
@@ -222,7 +222,7 @@ function VisualBlock({
     if (node.params.tone === "title") {
       return <h2 className="text-2xl font-bold tracking-tight">{text}</h2>;
     }
-    return <p className="text-sm text-muted-foreground">{text}</p>;
+    return <p className="text-muted-foreground text-sm">{text}</p>;
   }
   if (node.type === "visual.link") {
     const label = asString(inlets.label) || node.params.label || "Open";
@@ -239,8 +239,8 @@ function VisualBlock({
   }
   if (node.type === "visual.number") {
     return (
-      <figure className="rounded-lg border bg-background p-4">
-        <figcaption className="text-sm text-muted-foreground">
+      <figure className="bg-background rounded-lg border p-4">
+        <figcaption className="text-muted-foreground text-sm">
           {node.params.title}
         </figcaption>
         <p className="text-3xl font-bold tabular-nums">
@@ -253,10 +253,10 @@ function VisualBlock({
   }
   if (node.type === "visual.chart") {
     return (
-      <figure className="rounded-lg border bg-background p-4">
+      <figure className="bg-background rounded-lg border p-4">
         <figcaption className="mb-2 text-sm">{node.params.title}</figcaption>
         {evaluation.status === "pending" ? (
-          <p className="text-sm text-muted-foreground">Loading</p>
+          <p className="text-muted-foreground text-sm">Loading</p>
         ) : (
           <SeriesChart signal={inlets.series} kind={node.params.kind} />
         )}
@@ -265,10 +265,10 @@ function VisualBlock({
   }
   if (node.type === "visual.table") {
     return (
-      <figure className="rounded-lg border bg-background p-4">
+      <figure className="bg-background rounded-lg border p-4">
         <figcaption className="mb-2 text-sm">{node.params.title}</figcaption>
         {evaluation.status === "pending" ? (
-          <p className="text-sm text-muted-foreground">Loading</p>
+          <p className="text-muted-foreground text-sm">Loading</p>
         ) : (
           <DataTable signal={inlets.table} />
         )}
@@ -276,7 +276,7 @@ function VisualBlock({
     );
   }
   return (
-    <p className="text-sm text-muted-foreground">This block has no preview.</p>
+    <p className="text-muted-foreground text-sm">This block has no preview.</p>
   );
 }
 
@@ -303,20 +303,20 @@ export function ViewStage({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 p-6">
       {loading && !evaluation ? (
-        <p className="text-sm text-muted-foreground">Loading</p>
+        <p className="text-muted-foreground text-sm">Loading</p>
       ) : null}
       {evaluation?.route.page === "unknown" ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-muted-foreground text-sm">
           This page is not in the view.
         </p>
       ) : null}
       {warnings.map((notice) => (
-        <p key={notice} className="text-sm text-muted-foreground">
+        <p key={notice} className="text-muted-foreground text-sm">
           {notice}
         </p>
       ))}
       {errors.map((notice) => (
-        <p key={notice} className="text-sm text-destructive">
+        <p key={notice} className="text-destructive text-sm">
           {notice}
         </p>
       ))}
@@ -334,7 +334,7 @@ export function ViewStage({
         );
       })}
       {evaluation && visuals.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-muted-foreground text-sm">
           Nothing on this page yet.
         </p>
       ) : null}
