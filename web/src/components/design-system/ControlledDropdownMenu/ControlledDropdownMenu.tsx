@@ -1082,9 +1082,15 @@ function DropdownMenuNode({
 }
 
 function DropdownSubmenu(
-  props: Omit<
+  props: Pick<
     React.ComponentProps<typeof ControlledDropdownMenu>,
-    "open" | "onOpenChange"
+    | "items"
+    | "disabled"
+    | "maxHeight"
+    | "placement"
+    | "ariaLabel"
+    | "search"
+    | "children"
   >,
 ) {
   const [open, onOpenChange] = React.useState(false);

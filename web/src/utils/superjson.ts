@@ -22,11 +22,7 @@ const isReservedPlainObject = (
   }
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) return false;
-  if (
-    !SUPERJSON_RESERVED_KEYS.some((key) =>
-      Object.prototype.hasOwnProperty.call(value, key),
-    )
-  ) {
+  if (!SUPERJSON_RESERVED_KEYS.some((key) => Object.hasOwn(value, key))) {
     return false;
   }
   return Object.values(value).every(isJsonPrimitive);

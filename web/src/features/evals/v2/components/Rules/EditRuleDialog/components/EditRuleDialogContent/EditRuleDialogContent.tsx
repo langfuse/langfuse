@@ -16,6 +16,7 @@ import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetup
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
@@ -71,6 +72,11 @@ export function EditRuleDialogContent({
       { targetObject: rule.targetObject },
     ),
   );
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "edit_rule",
+    targetObject: rule.targetObject,
+  });
   const update = api.evalsV2.rules.update.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.update"),
   });

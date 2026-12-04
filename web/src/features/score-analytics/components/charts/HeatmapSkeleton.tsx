@@ -1,5 +1,3 @@
-/* eslint-disable @repo/no-style-props */
-import { cn } from "@/src/utils/tailwind";
 import { useMemo } from "react";
 
 export interface HeatmapSkeletonProps {
@@ -8,7 +6,6 @@ export interface HeatmapSkeletonProps {
   cellHeight?: number;
   showLabels?: boolean;
   showAxisLabels?: boolean;
-  className?: string;
 }
 
 /**
@@ -90,7 +87,6 @@ export function HeatmapSkeleton({
   cellHeight: cellHeightProp,
   showLabels = true,
   showAxisLabels = true,
-  className,
 }: HeatmapSkeletonProps) {
   // Generate random seed once on component mount for pattern variation
   const randomSeed = useMemo(() => Math.random() * 1000, []);
@@ -106,7 +102,7 @@ export function HeatmapSkeleton({
 
   return (
     <div
-      className={cn("flex w-full flex-1 flex-col gap-4", className)}
+      className="flex w-full flex-1 flex-col gap-4"
       role="status"
       aria-label="Loading heatmap visualization"
     >

@@ -868,7 +868,10 @@ function DesktopTraceWorkspace({
   isLoading?: boolean;
 }) {
   return (
-    <div className="h-full" data-trace-review-open={reviewOpen || undefined}>
+    <div
+      className="h-full min-h-0 flex-1"
+      data-trace-review-open={reviewOpen || undefined}
+    >
       <TraceLayoutDesktop
         key={desktopLayout.groupId}
         {...desktopLayout}

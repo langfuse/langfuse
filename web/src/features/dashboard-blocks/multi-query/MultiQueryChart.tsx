@@ -12,6 +12,7 @@ import {
   singleChart,
   getWidgetQueryView,
 } from "@langfuse/shared/dashboards";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -25,10 +26,18 @@ type ChartProps = MultiQueryWidgetContext & {
   config: MultiQueryConfig;
   actions?: DataCardActions;
 };
+type MenuItem = NonNullable<DataCardActions["menu"]>[number];
+const isDownload = (item: MenuItem) => item.id.startsWith("download");
+const isDestructive = (item: MenuItem) =>
+  item.type === "item" && item.variant === "destructive";
+
 export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+  const callerMenu = actions?.menu ?? [];
   const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
   const capture = usePostHogClientCapture();
+  // Filters that do not reach every query, e.g. a query's own environment filter winning over the dashboard's.
+  const scopeNotes = runtime.plan?.warnings ?? [];
   const plot = (
     <MultiQueryResultView
       key={active.id}
@@ -128,89 +137,103 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
     >
       {({ openDialog }) => (
         <section
-          className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col gap-2 rounded-lg border p-4"
+          className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col rounded-lg border"
           aria-label={config.title}
         >
-          <div className="flex min-w-0 items-center justify-between gap-2">
-            <h3
-              className="min-w-0 truncate text-base font-bold"
-              title={config.title}
-            >
-              {config.title}
-            </h3>
-            <DataCardActionBar
-              placement="inline"
-              noCapture
-              actions={{
-                ...actions,
-                menu: [
-                  ...(actions?.menu ?? []),
-                  {
-                    id: "result-data",
-                    type: "item",
-                    title: "View result data",
-                    icon: TableIcon,
-                    onClick: () => {
-                      openDialog("data");
-                      capture("dashboard:block_interaction", {
-                        blockKind: "multiQuery",
-                        action: "view_result_data",
-                        isV4: runtime.isV4,
-                      });
+          <div className="flex shrink-0 flex-col gap-0.5 p-4">
+            <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h3
+                  className="min-w-0 truncate text-base leading-5 font-bold tracking-tight"
+                  title={config.title}
+                >
+                  {config.title}
+                </h3>
+                {scopeNotes.length > 0 ? (
+                  <InfoHint
+                    label="Filter scope"
+                    content={scopeNotes.join(" ")}
+                  />
+                ) : null}
+              </div>
+              <DataCardActionBar
+                noCapture
+                actions={{
+                  ...actions,
+                  // The card's own items first, downloads together, destructive items last.
+                  menu: [
+                    ...callerMenu.filter(
+                      (item) => !isDownload(item) && !isDestructive(item),
+                    ),
+                    {
+                      id: "result-data",
+                      type: "item",
+                      title: "View result data",
+                      icon: TableIcon,
+                      onClick: () => {
+                        openDialog("data");
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "view_result_data",
+                          isV4: runtime.isV4,
+                        });
+                      },
                     },
-                  },
-                  {
-                    id: "source-records",
-                    type: "item",
-                    title: "Explore source records",
-                    icon: ListIcon,
-                    onClick: () => {
-                      openDialog("sources");
-                      capture("dashboard:block_interaction", {
-                        blockKind: "multiQuery",
-                        action: "explore_source_records",
-                        isV4: runtime.isV4,
-                      });
+                    {
+                      id: "source-records",
+                      type: "item",
+                      title: "Explore source records",
+                      icon: ListIcon,
+                      onClick: () => {
+                        openDialog("sources");
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "explore_source_records",
+                          isV4: runtime.isV4,
+                        });
+                      },
                     },
-                  },
-                  {
-                    id: "csv",
-                    type: "item",
-                    title: "Download as CSV",
-                    icon: DownloadIcon,
-                    disabled: runtime.result.pending
-                      ? { reason: "Chart data is still loading" }
-                      : undefined,
-                    onClick: () => {
-                      downloadChartDataCsv(
-                        runtime.result.values.map((row) => ({
-                          Time: row.time ?? "",
-                          Series: row.queryLabel,
-                          Metric: row.metricLabel,
-                          Breakdown: JSON.stringify(row.dimensions),
-                          Bin: row.bin ?? "",
-                          Value: row.value,
-                          Unit: row.unit ?? "",
-                          Evaluations: row.evaluationCount ?? "",
-                        })),
-                        config.title,
-                      );
-                      capture("dashboard:block_interaction", {
-                        blockKind: "multiQuery",
-                        action: "download_csv",
-                        isV4: runtime.isV4,
-                      });
+                    ...callerMenu.filter(isDownload),
+                    {
+                      id: "download-csv",
+                      type: "item",
+                      title: "Download as CSV",
+                      icon: DownloadIcon,
+                      disabled: runtime.result.pending
+                        ? { reason: "Chart data is still loading" }
+                        : undefined,
+                      onClick: () => {
+                        downloadChartDataCsv(
+                          runtime.result.values.map((row) => ({
+                            Time: row.time ?? "",
+                            Series: row.queryLabel,
+                            Metric: row.metricLabel,
+                            Breakdown: JSON.stringify(row.dimensions),
+                            Bin: row.bin ?? "",
+                            Value: row.value,
+                            Unit: row.unit ?? "",
+                            Evaluations: row.evaluationCount ?? "",
+                          })),
+                          config.title,
+                        );
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "download_csv",
+                          isV4: runtime.isV4,
+                        });
+                      },
                     },
-                  },
-                ],
-              }}
-            />
+                    ...callerMenu.filter(isDestructive),
+                  ],
+                }}
+              />
+            </div>
+            {config.description ? (
+              <p className="text-muted-foreground line-clamp-2 text-sm">
+                {config.description}
+              </p>
+            ) : null}
           </div>
-          {config.description ? (
-            <p className="text-muted-foreground line-clamp-2 text-sm">
-              {config.description}
-            </p>
-          ) : null}
           {plot}
         </section>
       )}

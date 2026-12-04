@@ -1,8 +1,9 @@
 import { type KeyboardEvent, type SyntheticEvent, useState } from "react";
-import { SendHorizontal, Sparkles } from "@langfuse/icons";
+import { SendHorizontal } from "@langfuse/icons";
 
-import { Button } from "@/src/components/ui/button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Textarea } from "@/src/components/ui/textarea";
+import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 import type { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 
 const MAX_TEXTAREA_HEIGHT_PX = 160;
@@ -67,42 +68,32 @@ export function InAppAgentWidgetComposer({
   return (
     <form
       onSubmit={handleSubmit}
-      className="bg-muted/30 flex flex-col gap-2 rounded-lg border p-3"
+      className="bg-card border-border-contrast focus-within:border-foreground/40 focus-within:ring-foreground/10 flex items-end gap-2 rounded-xl border py-1.5 pr-1.5 pl-3 shadow-md focus-within:ring-3"
     >
-      <div className="flex items-center gap-2 font-bold">
-        <Sparkles size="base" />
-        Add with Langfuse Halo
-      </div>
-      <p className="text-muted-foreground text-xs">
-        Describe the chart you need. Halo will create it as a widget and add it
-        to this dashboard.
-      </p>
-      <div className="flex items-end gap-2">
-        <Textarea
-          aria-label="Describe the widget you want"
-          autoComplete="off"
-          maxLength={2000}
-          rows={1}
-          placeholder="e.g. Show p95 latency by model over the last 7 days"
-          value={request}
-          onChange={(event) => {
-            setRequest(event.target.value);
-            resizeTextarea(event.currentTarget);
-          }}
-          onKeyDown={handleKeyDown}
-          className="max-h-40 min-h-8 resize-none px-2 py-1 leading-5"
-        />
-        <Button
-          type="submit"
-          size="icon"
-          className="h-8 w-8 shrink-0 rounded-md border"
-          variant="outline"
-          aria-label="Add with Langfuse Halo"
-          disabled={!request.trim()}
-        >
-          <SendHorizontal size="base" color="default" />
-        </Button>
-      </div>
+      <span className="text-muted-foreground flex h-8 shrink-0 items-center self-start">
+        <HaloIcon variant="field" />
+      </span>
+      <Textarea
+        aria-label="Describe the widget you want"
+        autoComplete="off"
+        maxLength={2000}
+        rows={1}
+        placeholder="Ask Halo to create a chart, e.g. p95 latency by model over the last 7 days"
+        value={request}
+        onChange={(event) => {
+          setRequest(event.target.value);
+          resizeTextarea(event.currentTarget);
+        }}
+        onKeyDown={handleKeyDown}
+        className="max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-1.5 leading-5 focus-visible:ring-0"
+      />
+      <IconButton
+        type="submit"
+        variant="plain"
+        icon={SendHorizontal}
+        label="Add with Langfuse Halo"
+        disabled={!request.trim()}
+      />
     </form>
   );
 }

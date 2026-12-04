@@ -23,7 +23,6 @@ type DropzoneControllerProps = Pick<
   isDisabled: boolean;
   onDrop: (files: File[]) => void | Promise<void>;
   onError: ((error: Error) => void) | undefined;
-  onProcessingChange?: (isProcessing: boolean) => void;
   children: (controls: DropzoneControls) => ReactNode;
 };
 
@@ -31,14 +30,12 @@ export function DropzoneController({
   isDisabled,
   onDrop,
   onError,
-  onProcessingChange,
   children,
   ...options
 }: DropzoneControllerProps) {
   const [isDragActive, setIsDragActive] = useState(false);
   const handleError = (error: Error) => {
     setIsDragActive(false);
-    onProcessingChange?.(false);
     onError?.(error);
   };
   const zone = useDropzone({
@@ -54,14 +51,11 @@ export function DropzoneController({
             rejections[0]?.errors[0]?.message ?? "Could not read files.",
           );
         }
-        onProcessingChange?.(true);
         await onDrop(files);
       } catch (error) {
         onError?.(
           error instanceof Error ? error : new Error("Could not read files."),
         );
-      } finally {
-        onProcessingChange?.(false);
       }
     },
   });
@@ -77,14 +71,7 @@ export function DropzoneController({
     open: () => openPicker(false),
     openDirectory: () => openPicker(true),
     isDragActive: isDragActive && !isDisabled,
-    getInputProps: (props) =>
-      zone.getInputProps({
-        ...props,
-        onChange: (event) => {
-          if (event.target.files?.length) onProcessingChange?.(true);
-          props?.onChange?.(event);
-        },
-      }),
+    getInputProps: (props) => zone.getInputProps(props),
     getRootProps: (props) =>
       zone.getRootProps({
         ...props,
@@ -104,8 +91,6 @@ export function DropzoneController({
         },
         onDrop: (event) => {
           event.preventDefault();
-          if (event.dataTransfer.types.includes("Files"))
-            onProcessingChange?.(true);
           props?.onDrop?.(event);
         },
       }),

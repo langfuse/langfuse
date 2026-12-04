@@ -1,6 +1,7 @@
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { GATEWAY_MODELS_TABS } from "@/src/features/ai-gateway/constants/gatewayModelsTabs";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { GatewayModelAccessPoliciesTab } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/GatewayModelAccessPoliciesTab";
 import { ManagedModelsTab } from "./components/GatewayModelsTab/ManagedModelsTab";
 import { ReadOnlyModelsTab } from "./components/GatewayModelsTab/ReadOnlyModelsTab";
 import { ManagedProvidersTab } from "./components/GatewayProvidersTab/ManagedProvidersTab";
@@ -37,6 +38,9 @@ function ManagedModelsPage({ organizationId }: { organizationId: string }) {
         priceFilter={priceFilter}
       />
     );
+  }
+  if (activeTab === GATEWAY_MODELS_TABS.policies) {
+    return <GatewayModelAccessPoliciesTab organizationId={organizationId} />;
   }
   return <ManagedProvidersTab organizationId={organizationId} />;
 }

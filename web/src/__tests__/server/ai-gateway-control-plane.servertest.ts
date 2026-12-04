@@ -71,6 +71,7 @@ import {
   type OrgAuthedContext,
 } from "@/src/server/api/trpc";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { MAX_TEAM_INVITES } from "@/src/features/ai-gateway/constants/gatewayTeamInvites";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import {
@@ -109,6 +110,7 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import {
+  AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "@langfuse/shared";
@@ -252,6 +254,17 @@ async function prepare(
     data: { name: "Gateway ingestion", orgId: org.id },
   });
   await createOrgMembership(prisma, { orgId: org.id, userId: user.id, role });
+  await prisma.gatewayModelAccessPolicy.create({
+    data: {
+      organizationId: org.id,
+      name: "Default",
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      assignments: {
+        create: [{ organizationId: org.id, scope: "ORGANIZATION" }],
+      },
+    },
+  });
   cleanupOrganizations.push(org.id);
   cleanupUsers.push(user.id);
   env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(org.id);
@@ -900,12 +913,6 @@ describe("AI gateway control plane", () => {
         provider: "OPENAI",
         credential: "sk-test-openai",
       });
-      await setup.caller.aiGateway.updateConnectionModels({
-        orgId: setup.org.id,
-        id: connection.id,
-        allowedModels: ["enabled-model", "unlisted-model"],
-        expectedUpdatedAt: connection.updatedAt,
-      });
       const readCaller = await createCallerForOrganizationRole(setup, readRole);
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
@@ -949,7 +956,7 @@ describe("AI gateway control plane", () => {
     },
   );
 
-  it("calls a rejecting provider once per window for a MEMBER and shows the allowlist without marking ERROR", async () => {
+  it("calls a rejecting provider once per window for a MEMBER and shows custom models without marking ERROR", async () => {
     const setup = await prepare();
     const connection = await setup.caller.aiGateway.createConnection({
       orgId: setup.org.id,
@@ -957,10 +964,10 @@ describe("AI gateway control plane", () => {
       provider: "OPENAI",
       credential: "sk-test-openai",
     });
-    await setup.caller.aiGateway.updateConnectionModels({
+    await setup.caller.aiGateway.addConnectionCustomModel({
       orgId: setup.org.id,
       id: connection.id,
-      allowedModels: ["gpt-5"],
+      model: "gpt-5",
       expectedUpdatedAt: connection.updatedAt,
     });
     const memberCaller = await createCallerForOrganizationRole(
@@ -1084,12 +1091,6 @@ describe("AI gateway control plane", () => {
       provider: "OPENAI",
       credential: "sk-shared-openai",
     });
-    await setup.caller.aiGateway.updateConnectionModels({
-      orgId: setup.org.id,
-      id: connection.id,
-      allowedModels: ["enabled-model"],
-      expectedUpdatedAt: connection.updatedAt,
-    });
     const viewerCaller = await createCallerForOrganizationRole(
       setup,
       Role.VIEWER,
@@ -1107,7 +1108,7 @@ describe("AI gateway control plane", () => {
           id: connection.id,
           name: "Shared-OpenAI",
           provider: "OPENAI",
-          allowedModels: ["enabled-model"],
+          allowedModels: null,
         },
       ]);
       await expect(
@@ -3950,6 +3951,179 @@ describe("AI gateway control plane", () => {
     },
   );
 
+  itWithEventsTable(
+    "reads a group's shared total limit spend since counting started, for restoring its expired counter",
+    async () => {
+      const previousCloudRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+      try {
+        const owner = await prepare(Role.OWNER, "cloud:enterprise");
+        await prisma.organization.update({
+          where: { id: owner.org.id },
+          data: { cloudConfig: { plan: "Enterprise" } },
+        });
+        await owner.caller.aiGateway.updateConfig({
+          orgId: owner.org.id,
+          defaultIngestionProjectId: owner.project.id,
+          ingestionMode: "USAGE",
+        });
+
+        const [memberCaller, coMemberCaller] = await Promise.all([
+          createCallerForOrganizationRole(owner, Role.MEMBER),
+          createCallerForOrganizationRole(owner, Role.MEMBER),
+        ]);
+        const [memberKey, coMemberKey] = await Promise.all([
+          memberCaller.aiGateway.createApiKey({
+            orgId: owner.org.id,
+            name: "Member key",
+            metadata: {},
+          }),
+          coMemberCaller.aiGateway.createApiKey({
+            orgId: owner.org.id,
+            name: "Co-member key",
+            metadata: {},
+          }),
+        ]);
+        const [memberKeyRow, coMemberKeyRow] = await Promise.all([
+          prisma.apiKey.findUniqueOrThrow({
+            where: { id: memberKey.id },
+            select: { userId: true },
+          }),
+          prisma.apiKey.findUniqueOrThrow({
+            where: { id: coMemberKey.id },
+            select: { userId: true },
+          }),
+        ]);
+        const [memberMembership, coMemberMembership] = await Promise.all([
+          prisma.organizationMembership.findUniqueOrThrow({
+            where: {
+              orgId_userId: {
+                orgId: owner.org.id,
+                userId: memberKeyRow.userId!,
+              },
+            },
+            select: { id: true },
+          }),
+          prisma.organizationMembership.findUniqueOrThrow({
+            where: {
+              orgId_userId: {
+                orgId: owner.org.id,
+                userId: coMemberKeyRow.userId!,
+              },
+            },
+            select: { id: true },
+          }),
+        ]);
+
+        const [sharedGroup, otherGroup] = await Promise.all([
+          prisma.group.create({
+            data: {
+              orgId: owner.org.id,
+              displayName: "Engineering",
+              source: "MANUAL",
+              members: {
+                create: [
+                  { orgMembershipId: memberMembership.id },
+                  { orgMembershipId: coMemberMembership.id },
+                ],
+              },
+            },
+          }),
+          prisma.group.create({
+            data: {
+              orgId: owner.org.id,
+              displayName: "Other group",
+              source: "MANUAL",
+            },
+          }),
+        ]);
+
+        await owner.caller.aiGateway.setSpendLimits({
+          orgId: owner.org.id,
+          scope: "GROUP",
+          subjects: {
+            type: "ids",
+            subjectIds: [sharedGroup.id, otherGroup.id],
+          },
+          spendLimit: { interval: "TOTAL", limitUsd: 100 },
+        });
+        const countingStartedAt = new Date(Date.now() - 60_000);
+        const [sharedLimit, otherLimit] = await Promise.all([
+          prisma.gatewaySpendLimit.update({
+            where: {
+              organizationId_groupId_scope: {
+                organizationId: owner.org.id,
+                groupId: sharedGroup.id,
+                scope: "GROUP",
+              },
+            },
+            data: { countingStartedAt },
+          }),
+          prisma.gatewaySpendLimit.findUniqueOrThrow({
+            where: {
+              organizationId_groupId_scope: {
+                organizationId: owner.org.id,
+                groupId: otherGroup.id,
+                scope: "GROUP",
+              },
+            },
+          }),
+        ]);
+
+        const groupEvent = (
+          apiKeyId: string,
+          limitId: string,
+          startMs: number,
+          cost: number,
+        ) =>
+          SharedServer.createEvent({
+            project_id: owner.project.id,
+            type: "GENERATION",
+            start_time: startMs * 1000,
+            service_name: AI_GATEWAY_SERVICE_NAME,
+            ingestion_api_key: apiKeyId,
+            cost_details: { total: cost },
+            metadata_names: [`${AI_GATEWAY_BUDGET_METADATA_PREFIX}${limitId}`],
+            metadata_values: ["charged"],
+          });
+        await SharedServer.createEventsCh([
+          groupEvent(
+            memberKey.id,
+            sharedLimit.id,
+            countingStartedAt.getTime() - 60_000,
+            100,
+          ),
+          groupEvent(memberKey.id, sharedLimit.id, Date.now(), 4),
+          groupEvent(coMemberKey.id, sharedLimit.id, Date.now(), 6),
+          groupEvent(memberKey.id, otherLimit.id, Date.now(), 50),
+        ]);
+
+        const context = await new GatewayApiKeyAuthenticator(
+          prisma,
+        ).authenticateKey({
+          fastHashedSecretKey: createShaHash(memberKey.secretKey, env.SALT),
+          apiFormat: "openai.chat-completions",
+        });
+        const recorded = (limitId: string, startedAt: Date) =>
+          new GatewaySpendLimitService(prisma).getRecordedTotalSpend({
+            context,
+            limitId,
+            countingStartedAt: startedAt.getTime(),
+          });
+
+        expect(await recorded(sharedLimit.id, countingStartedAt)).toBe(10);
+        await expect(
+          recorded(otherLimit.id, otherLimit.countingStartedAt),
+        ).rejects.toMatchObject({ status: 404 });
+        await expect(
+          recorded(sharedLimit.id, new Date(0)),
+        ).rejects.toMatchObject({ status: 404 });
+      } finally {
+        sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = previousCloudRegion;
+      }
+    },
+  );
+
   it("returns only the caller's own user budget (explicit or default) with own-key spend", async () => {
     const owner = await prepare();
     await owner.caller.aiGateway.updateConfig({
@@ -5285,11 +5459,16 @@ describe("AI gateway control plane", () => {
       connection: { id: connection.id, provider_model: "gpt-4o" },
     });
 
-    await caller.aiGateway.updateConnectionModels({
+    const initialPolicies = await caller.aiGateway.modelAccessPolicies.list({
       orgId: org.id,
-      id: connection.id,
-      allowedModels: ["gpt-4o-mini"],
-      expectedUpdatedAt: connection.updatedAt,
+    });
+    const defaultPolicy = initialPolicies.policies[0]!;
+    await caller.aiGateway.modelAccessPolicies.update({
+      orgId: org.id,
+      id: defaultPolicy.id,
+      name: defaultPolicy.name,
+      allowedModels: ["OpenAI:gpt-4o-mini"],
+      assignments: [{ scope: "ORGANIZATION" }],
     });
 
     await expect(
@@ -5346,19 +5525,17 @@ describe("AI gateway control plane", () => {
       data: [{ id: "OpenAI:gpt-4o-mini" }],
     });
 
-    const listed = await caller.aiGateway.listConnections({ orgId: org.id });
-    expect(listed.data[0]?.allowedModels).toEqual(["gpt-4o-mini"]);
-    await caller.aiGateway.updateConnectionModels({
+    await caller.aiGateway.modelAccessPolicies.update({
       orgId: org.id,
-      id: connection.id,
-      allowedModels: null,
-      expectedUpdatedAt: listed.data[0]!.updatedAt,
+      id: defaultPolicy.id,
+      name: defaultPolicy.name,
+      allowedModels: ["*"],
+      assignments: [{ scope: "ORGANIZATION" }],
     });
-    const allowAll = await caller.aiGateway.getConnection({
+    const listedPolicies = await caller.aiGateway.modelAccessPolicies.list({
       orgId: org.id,
-      id: connection.id,
     });
-    expect(allowAll.allowedModels).toBeNull();
+    expect(listedPolicies.policies[0]?.allowedModels).toEqual(["*"]);
   });
 
   it("enforces key model patterns and keeps them through a connection rename", async () => {
@@ -5413,7 +5590,7 @@ describe("AI gateway control plane", () => {
     ).rejects.toMatchObject({ status: 403, code: "model_not_allowed" });
   });
 
-  it("rejects stale concurrent model allowlist updates", async () => {
+  it("rejects stale concurrent custom model updates", async () => {
     const { caller, org } = await prepare();
     const connection = await caller.aiGateway.createConnection({
       orgId: org.id,
@@ -5422,17 +5599,17 @@ describe("AI gateway control plane", () => {
       credential: "sk-test-openai",
     });
 
-    await caller.aiGateway.updateConnectionModels({
+    await caller.aiGateway.addConnectionCustomModel({
       orgId: org.id,
       id: connection.id,
-      allowedModels: ["gpt-4o"],
+      model: "ft:gpt-4o:acme",
       expectedUpdatedAt: connection.updatedAt,
     });
     await expect(
-      caller.aiGateway.updateConnectionModels({
+      caller.aiGateway.addConnectionCustomModel({
         orgId: org.id,
         id: connection.id,
-        allowedModels: ["gpt-4o-mini"],
+        model: "ft:gpt-4o-mini:acme",
         expectedUpdatedAt: connection.updatedAt,
       }),
     ).rejects.toThrow(
@@ -5444,7 +5621,7 @@ describe("AI gateway control plane", () => {
         orgId: org.id,
         id: connection.id,
       }),
-    ).resolves.toMatchObject({ allowedModels: ["gpt-4o"] });
+    ).resolves.toMatchObject({ customModels: [{ id: "ft:gpt-4o:acme" }] });
   });
 
   it("rejects connection names that are not safe as model slug prefixes", async () => {
@@ -6956,5 +7133,231 @@ describe("AI gateway control plane", () => {
     } finally {
       sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = previousCloudRegion;
     }
+  });
+
+  it("rejects group reads without the groups entitlement, gateway:manage scope, or organization membership", async () => {
+    const owner = await prepare(Role.OWNER, "cloud:enterprise");
+    const unentitledOwner = await prepare(Role.OWNER, "cloud:pro");
+    const otherOrg = await prepare(Role.OWNER, "cloud:enterprise");
+    for (const { caller, org, project } of [owner, unentitledOwner, otherOrg]) {
+      await caller.aiGateway.updateConfig({
+        orgId: org.id,
+        defaultIngestionProjectId: project.id,
+        ingestionMode: "USAGE",
+      });
+    }
+    const viewer = await createCallerForOrganizationRole(owner, Role.VIEWER);
+    const member = await createCallerForOrganizationRole(
+      owner,
+      Role.MEMBER,
+      Role.OWNER,
+    );
+    const memberKey = await member.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Member Key",
+      metadata: {},
+    });
+    const { userId: memberUserId } = await prisma.apiKey.findUniqueOrThrow({
+      where: { id: memberKey.id },
+      select: { userId: true },
+    });
+    const memberOrgMembership =
+      await prisma.organizationMembership.findUniqueOrThrow({
+        where: {
+          orgId_userId: { orgId: owner.org.id, userId: memberUserId! },
+        },
+        select: { id: true },
+      });
+    // Also place the same user in a group in `otherOrg`, so cross-tenant
+    // `groupIds` filters only stay empty if the query pins the organization.
+    const memberOtherOrgMembership = await createOrgMembership(prisma, {
+      orgId: otherOrg.org.id,
+      userId: memberUserId!,
+      role: Role.MEMBER,
+    });
+    const [ownerGroup, unentitledGroup, otherOrgGroup] = await Promise.all([
+      prisma.group.create({
+        data: {
+          orgId: owner.org.id,
+          displayName: "Engineering",
+          source: "MANUAL",
+          members: { create: [{ orgMembershipId: memberOrgMembership.id }] },
+        },
+      }),
+      prisma.group.create({
+        data: {
+          orgId: unentitledOwner.org.id,
+          displayName: "Unentitled Group",
+          source: "MANUAL",
+        },
+      }),
+      prisma.group.create({
+        data: {
+          orgId: otherOrg.org.id,
+          displayName: "Foreign Group",
+          source: "MANUAL",
+          members: {
+            create: [{ orgMembershipId: memberOtherOrgMembership.id }],
+          },
+        },
+      }),
+    ]);
+
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const spendWindow = {
+      fromTimestamp: weekAgo.toISOString(),
+      toTimestamp: now.toISOString(),
+      granularity: "day" as const,
+    };
+
+    type Caller = typeof member;
+    const groupReadRequests = (
+      caller: Caller,
+      orgId: string,
+      groupId: string,
+    ) => [
+      caller.aiGateway.executeGroupSpendQuery({
+        orgId,
+        groupIds: [groupId],
+        ...spendWindow,
+      }),
+      caller.aiGateway.searchFilterOptions({
+        orgId,
+        kind: "groups",
+        searchQuery: "Eng",
+      }),
+      caller.aiGateway.listMatchingBudgetSubjects({
+        orgId,
+        scope: "GROUP",
+      }),
+      caller.aiGateway.listBudgets({
+        orgId,
+        scope: "GROUP",
+      }),
+    ];
+    const groupFilterReadRequests = (
+      caller: Caller,
+      orgId: string,
+      groupId: string,
+    ) => [
+      caller.aiGateway.listApiKeys({ orgId, groupIds: [groupId] }),
+      caller.aiGateway.listBudgets({
+        orgId,
+        scope: "USER",
+        groupIds: [groupId],
+      }),
+      caller.aiGateway.listMatchingBudgetSubjects({
+        orgId,
+        scope: "USER",
+        groupIds: [groupId],
+      }),
+    ];
+    const expectAllRejected = (
+      requests: Promise<unknown>[],
+      error: { code: string; message?: string },
+    ) =>
+      Promise.all(
+        requests.map((request) => expect(request).rejects.toMatchObject(error)),
+      );
+
+    await expectAllRejected(
+      [
+        ...groupReadRequests(otherOrg.caller, owner.org.id, ownerGroup.id),
+        ...groupFilterReadRequests(
+          otherOrg.caller,
+          owner.org.id,
+          ownerGroup.id,
+        ),
+      ],
+      {
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      },
+    );
+
+    const missingEntitlement = {
+      code: "FORBIDDEN",
+      message: `Unauthorized, user does not have access to entitlement: ${GATEWAY_GROUPS_ENTITLEMENT}`,
+    };
+    await expectAllRejected(
+      [
+        ...groupReadRequests(
+          unentitledOwner.caller,
+          unentitledOwner.org.id,
+          unentitledGroup.id,
+        ),
+        ...groupFilterReadRequests(
+          unentitledOwner.caller,
+          unentitledOwner.org.id,
+          unentitledGroup.id,
+        ),
+      ],
+      missingEntitlement,
+    );
+
+    const missingScope = {
+      code: "FORBIDDEN",
+      message:
+        "Forbidden, user does not have access to this resource or action",
+    };
+    await expectAllRejected(
+      [
+        ...groupReadRequests(viewer, owner.org.id, ownerGroup.id),
+        ...groupReadRequests(member, owner.org.id, ownerGroup.id),
+        ...groupFilterReadRequests(viewer, owner.org.id, ownerGroup.id),
+      ],
+      missingScope,
+    );
+    await expectAllRejected(
+      [
+        member.aiGateway.listApiKeys({
+          orgId: owner.org.id,
+          groupIds: [ownerGroup.id],
+        }),
+        member.aiGateway.listBudgets({
+          orgId: owner.org.id,
+          scope: "API_KEY",
+          groupIds: [ownerGroup.id],
+        }),
+        member.aiGateway.listMatchingBudgetSubjects({
+          orgId: owner.org.id,
+          scope: "API_KEY",
+          groupIds: [ownerGroup.id],
+        }),
+      ],
+      {
+        code: "FORBIDDEN",
+        message: "Only gateway admins can filter by users or groups.",
+      },
+    );
+
+    // In their own entitled organization, a foreign group ID returns no keys, users, or groups.
+    expect(
+      await owner.caller.aiGateway.listApiKeys({
+        orgId: owner.org.id,
+        groupIds: [otherOrgGroup.id],
+      }),
+    ).toEqual({ data: [], totalCount: 0 });
+    expect(
+      await owner.caller.aiGateway.listMatchingBudgetSubjects({
+        orgId: owner.org.id,
+        scope: "USER",
+        groupIds: [otherOrgGroup.id],
+      }),
+    ).toEqual([]);
+    expect(
+      await owner.caller.aiGateway.listMatchingBudgetSubjects({
+        orgId: owner.org.id,
+        scope: "GROUP",
+      }),
+    ).toEqual([{ id: ownerGroup.id, name: "Engineering" }]);
+    expect(
+      await owner.caller.aiGateway.searchFilterOptions({
+        orgId: owner.org.id,
+        kind: "groups",
+        searchQuery: "Foreign",
+      }),
+    ).toEqual([]);
   });
 });
