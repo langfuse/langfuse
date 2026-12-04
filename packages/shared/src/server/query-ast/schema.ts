@@ -4,8 +4,10 @@
  *
  *  - `ClickHouseDatabase` — the Kysely row types (column autocomplete and typed
  *    comparisons).
- *  - `TABLE_DATA_TYPES` — the coarse runtime type per column, per table, the
- *    aggregate type-check pass consults (`typecheck.ts`).
+ *  - `REGISTRY_COLUMN_NAMES` — every column name, which no FROM/JOIN alias
+ *    may take (`shadowing.ts`).
+ *  - `NUMERIC_BIND_TYPES` — the bind types `sum()` / `avg()` accept
+ *    (`compiler.ts`).
  *  - `TABLE_BIND_TYPES` — the ClickHouse bind types the compiler uses when a
  *    value is compared to a known column (`compiler.ts`).
  *  - `DEDUP_SPECS` — the per-table read idiom the lowering pass applies
@@ -28,7 +30,8 @@
 
 /**
  * ClickHouse column types the registry understands. Each maps to a TS row type
- * (for Kysely) and a coarse runtime category (for the type-check pass).
+ * (for Kysely), a bind type (for the compiler) and a coarse runtime category
+ * (for the `sum()` / `avg()` check).
  */
 export type ChColumnType =
   | "String"
@@ -100,8 +103,8 @@ type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
                           ? (SkillRef & { filePath: string })[]
                           : never;
 
-/** Coarse runtime category the aggregate type-check pass reasons about. */
-export type ColumnDataType = "string" | "number" | "date" | "array" | "map";
+/** Coarse runtime category of a column type; `NUMERIC_BIND_TYPES` keeps the `number` ones. */
+type ColumnDataType = "string" | "number" | "date" | "array" | "map";
 
 const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
   String: "string",
@@ -614,16 +617,6 @@ export const UNMODELED_COLUMNS: Record<
 };
 
 /**
- * Coarse runtime type per column, per registry table, consumed by the aggregate
- * type-check pass: `TABLE_DATA_TYPES.scores.metadata` → `"map"`,
- * `TABLE_DATA_TYPES.topics.metadata` → `"string"`.
- */
-export const TABLE_DATA_TYPES: Record<
-  string,
-  Record<string, ColumnDataType>
-> = perTableColumns(RUNTIME_TYPE);
-
-/**
  * Column names of all registry tables together. The shadowing pass rejects a
  * FROM/JOIN alias in this set: ClickHouse may read `<alias>.<field>` as a
  * subcolumn of the column with that name.
@@ -649,7 +642,7 @@ export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
 
 /**
  * ClickHouse bind type for a JS value compared against this column. Wider than
- * the coarse {@link TABLE_DATA_TYPES} category, so an integer literal compared
+ * the coarse {@link RUNTIME_TYPE} category, so an integer literal compared
  * to `value` still becomes `{p:Float64}`.
  */
 const BIND_TYPE: Record<ChColumnType, string> = {
@@ -680,6 +673,18 @@ const BIND_TYPE: Record<ChColumnType, string> = {
   "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))":
     "Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))",
 };
+
+/**
+ * Bind types of the numeric registry column types, the ones `sum()` / `avg()`
+ * accept: `Float64` and `UInt16` are in, `Map(String, String)` is not.
+ */
+export const NUMERIC_BIND_TYPES: ReadonlySet<string> = new Set(
+  Object.values(TABLE_REGISTRY).flatMap((table) =>
+    Object.values(table.columns).flatMap((chType) =>
+      RUNTIME_TYPE[chType] === "number" ? [BIND_TYPE[chType]] : [],
+    ),
+  ),
+);
 
 /** Bind type per column, per registry table. */
 export const TABLE_BIND_TYPES: Record<
