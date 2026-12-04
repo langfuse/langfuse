@@ -4,7 +4,7 @@ import { expect, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { FormField } from "./FormField";
 import { Form } from "../Form/Form";
 

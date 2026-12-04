@@ -11,7 +11,7 @@
 @font-face {
   font-family: "IBM Plex Mono";
   src: url("../../web/public/fonts/IBMPlexMono-Bold.woff2") format("woff2");
-  font-weight: 600;
+  font-weight: 500;
   font-style: normal;
   font-display: swap;
 }

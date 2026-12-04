@@ -122,7 +122,6 @@ export const ScoreRow = ({
 
   return (
     <HoverCard
-      openDelay={700}
       closeDelay={100}
       onOpenChange={setIsHovered}
       placement="top-start"

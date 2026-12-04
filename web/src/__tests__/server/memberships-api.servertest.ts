@@ -1007,13 +1007,8 @@ describe("Project membership safeguards", () => {
   let legacyKeyId: string;
   let projectAdminKeyId: string;
   let adminContext: AuthorizationContext;
-  const mutableEnv = env as {
-    API_AUTH_MIGRATION: typeof env.API_AUTH_MIGRATION;
-  };
-  const originalMode = env.API_AUTH_MIGRATION;
 
   beforeEach(async () => {
-    mutableEnv.API_AUTH_MIGRATION = "enforce";
     const org = await prisma.organization.create({
       data: { name: randomUUID(), cloudConfig: { plan: "Team" } },
     });
@@ -1065,7 +1060,6 @@ describe("Project membership safeguards", () => {
 
   afterEach(async () => {
     vi.restoreAllMocks();
-    mutableEnv.API_AUTH_MIGRATION = originalMode;
     await prisma.auditLog.deleteMany({ where: { orgId } });
     await prisma.organization.delete({ where: { id: orgId } });
     await prisma.user.delete({ where: { id: userId } });
@@ -1133,24 +1127,6 @@ describe("Project membership safeguards", () => {
     },
   );
 
-  it.each(["legacy", "shadow"] as const)(
-    "enforces ownership and write grants in %s mode",
-    async (mode) => {
-      mutableEnv.API_AUTH_MIGRATION = mode;
-      expect((await request("PUT", Role.OWNER)).statusCode).toBe(403);
-      const viewer = await createApiKey(prisma, {
-        tenant: OrganizationId(orgId),
-        scope: OrganizationId(orgId),
-        role: SystemRoleId("VIEWER"),
-        createdBy: UserId(userId),
-      });
-      const auth = createBasicAuthHeader(viewer.publicKey, viewer.secretKey);
-      expect((await request("PUT", Role.MEMBER, auth)).statusCode).toBe(403);
-      expect(await membership()).toBeNull();
-      expect(await logs()).toEqual([]);
-    },
-  );
-
   it("allows ordinary project ADMIN mutations and attributes every audit to its caller", async () => {
     expect(
       (await request("PUT", Role.VIEWER, projectAdminAuth)).statusCode,
@@ -1186,31 +1162,21 @@ describe("Project membership safeguards", () => {
     expect(JSON.parse(records[2]!.before!)).toEqual(serialized(updated));
   });
 
-  it.each(["legacy", "shadow", "enforce"] as const)(
-    "keeps legacy organization owner authority and permits zero direct project owners in %s mode",
-    async (mode) => {
-      mutableEnv.API_AUTH_MIGRATION = mode;
-      expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("PUT", Role.MEMBER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect((await request("DELETE", undefined, legacyAuth)).statusCode).toBe(
-        200,
-      );
-      expect(await membership()).toBeNull();
-      expect(
-        (await logs()).every(({ apiKeyId }) => apiKeyId === legacyKeyId),
-      ).toBe(true);
-    },
-  );
+  it("keeps legacy organization owner authority and permits zero direct project owners", async () => {
+    expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(200);
+    expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(200);
+    expect((await request("PUT", Role.MEMBER, legacyAuth)).statusCode).toBe(
+      200,
+    );
+    expect((await request("PUT", Role.OWNER, legacyAuth)).statusCode).toBe(200);
+    expect((await request("DELETE", undefined, legacyAuth)).statusCode).toBe(
+      200,
+    );
+    expect(await membership()).toBeNull();
+    expect(
+      (await logs()).every(({ apiKeyId }) => apiKeyId === legacyKeyId),
+    ).toBe(true);
+  });
 
   it("combines membership and ownership policy grants across roles", async () => {
     const context: AuthorizationContext = {

@@ -1,17 +1,15 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { TopicsTargetObject } from "@langfuse/shared";
-import { useStore } from "zustand";
 import { Button } from "@/src/components/ui/button";
 import { DialogFooter } from "@/src/components/ui/dialog";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { needsTraceMapping } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import {
-  type createRuleSetupStore,
+  findUnreadableAssignments,
   isRuleDraftDirty,
 } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 
 export function RuleDialogFooter({
-  ruleSetupStore,
   mutationPending,
   nameGenerationPending,
   isEditing,
@@ -20,7 +18,6 @@ export function RuleDialogFooter({
   onCancel,
   onSave,
 }: {
-  ruleSetupStore: ReturnType<typeof createRuleSetupStore>;
   mutationPending: boolean;
   nameGenerationPending: boolean;
   isEditing: boolean;
@@ -29,19 +26,20 @@ export function RuleDialogFooter({
   onCancel: () => void;
   onSave: () => void;
 }) {
-  const name = useStore(ruleSetupStore, (state) => state.name);
-  const dirty = useStore(ruleSetupStore, isRuleDraftDirty);
-  const unmappedTraceEvaluator = useStore(ruleSetupStore, (state) =>
-    state.targetObject === TopicsTargetObject
-      ? (state.assignments.find(needsTraceMapping)?.evaluatorName ?? null)
-      : null,
+  const name = useRuleSetupStore((state) => state.name);
+  const dirty = useRuleSetupStore(isRuleDraftDirty);
+  const isTraceTranscript = useRuleSetupStore(
+    (state) => state.targetObject === TopicsTargetObject,
+  );
+  const unreadableEvaluator = useRuleSetupStore(
+    (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
   );
   const nameMissing = !name.trim();
   const nameBlocksSave = nameMissing && !nameAIAssistanceAvailable;
   const mappingBlockedReason =
-    unmappedTraceEvaluator === null
+    unreadableEvaluator === null
       ? null
-      : `Map every variable of ${unmappedTraceEvaluator} to trace messages before saving.`;
+      : `Map every variable of ${unreadableEvaluator} to ${isTraceTranscript ? "trace threads" : "observation fields"} before saving.`;
   const blockedReason = nameBlocksSave
     ? "Add a rule name before saving."
     : mappingBlockedReason;

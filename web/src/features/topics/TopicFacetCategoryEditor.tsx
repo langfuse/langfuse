@@ -3,7 +3,7 @@ import { Eye, EyeOff, Plus, X } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { cn } from "@/src/utils/tailwind";
 import { topicLabelBadgeColor } from "./prepare-topic-display";
 import {

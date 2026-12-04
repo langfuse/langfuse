@@ -9,10 +9,10 @@ import {
 import {
   deleteUserBoundApiKeys,
   evictRevokedApiKeys,
-  evictUserGatewayResolveCache,
 } from "@/src/features/ai-gateway/server/apiKey/userBoundApiKeys";
 import { Prisma, prisma, type User, type Role } from "@langfuse/shared/src/db";
 import { logger, withSerializableRetry } from "@langfuse/shared/src/server";
+import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import {
   isBaseError,
   LangfuseConflictError,
@@ -24,7 +24,7 @@ import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/owners
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
 
 // Parse the first valid role from a SCIM `roles` array. Returns undefined when
@@ -71,7 +71,7 @@ async function provisionMembership({
   apiKeyId: string;
   email: string | null;
   role?: Role;
-  ctx: AuthorizationContext | undefined;
+  ctx: AuthorizationContext;
 }): Promise<ProvisionOutcome> {
   // Apply an explicit role to an existing membership. The membership is
   // re-read INSIDE the Serializable transaction so the no-op check, the
@@ -123,7 +123,7 @@ async function provisionMembership({
         return { kind: "unchanged", role: result.role };
       }
 
-      await evictUserGatewayResolveCache(prisma, { orgId, userId });
+      await evictUserAccessCaches(prisma, { orgId, userIds: [userId] });
       await auditLog({
         resourceType: "orgMembership",
         resourceId: result.after.id,
@@ -259,7 +259,7 @@ async function deprovisionOrReject(
   orgId: string,
   apiKeyId: string,
   email: string | null,
-  ctx: AuthorizationContext | undefined,
+  ctx: AuthorizationContext,
 ): Promise<void> {
   try {
     const outcome = await withSerializableRetry(prisma, async (tx) => {
@@ -336,13 +336,12 @@ export default async function handler(
   }
 
   // CHECK AUTH
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action:
       req.method === "GET"
         ? "organizationMembers:read"
         : "organizationMembers:CUD",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     return writeScimError(res, authCheck.error);
@@ -507,7 +506,7 @@ async function handlePatch(
   user: User,
   orgId: string,
   apiKeyId: string,
-  ctx: AuthorizationContext | undefined,
+  ctx: AuthorizationContext,
 ) {
   let body = req.body;
 
@@ -606,7 +605,7 @@ async function handlePut(
   user: User,
   orgId: string,
   apiKeyId: string,
-  ctx: AuthorizationContext | undefined,
+  ctx: AuthorizationContext,
 ) {
   let body = req.body;
 
@@ -709,7 +708,7 @@ async function handleDelete(
   user: User,
   orgId: string,
   apiKeyId: string,
-  ctx: AuthorizationContext | undefined,
+  ctx: AuthorizationContext,
 ) {
   if (!(await requireOrgMembership(res, orgId, user.id))) {
     return;

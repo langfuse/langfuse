@@ -1,5 +1,4 @@
 import type { EvalTemplateType } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import {
   TestResultPanelView,
@@ -11,7 +10,7 @@ import { TestResultActions } from "@/src/features/evals/v2/components/EvaluatorT
 import { TestRunCard } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestRunCard/TestRunCard";
 import { toTestResultPanelState } from "@/src/features/evals/v2/fns/evaluatorTesting/toTestResultPanelState";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 const RESULT_TITLES: Record<
   Exclude<EvalTemplateType, "FACET">,
@@ -24,21 +23,20 @@ const RESULT_TITLES: Record<
 
 export function TestSectionContainer({
   projectId,
-  store,
-  hasValidModel,
   testResult,
   testPending,
   onRunTest,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
-  hasValidModel: boolean;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
 }) {
-  const type = useStore(store, (state) => state.type);
-  const rawResultOpen = useStore(store, (state) => state.rawResultOpen);
+  const type = useEvaluatorSetupStore((state) => state.type);
+  const rawResultOpen = useEvaluatorSetupStore((state) => state.rawResultOpen);
+  const setRawResultOpen = useEvaluatorSetupStore(
+    (state) => state.actions.setRawResultOpen,
+  );
   const { openPeek } = useSampleTracePeekNavigation(projectId);
   const executionTraceId =
     testResult &&
@@ -54,12 +52,7 @@ export function TestSectionContainer({
     <TestSection
       content={
         testResult === null && !testPending ? (
-          <TestRunCard
-            projectId={projectId}
-            store={store}
-            hasValidModel={hasValidModel}
-            onRunTest={onRunTest}
-          />
+          <TestRunCard projectId={projectId} onRunTest={onRunTest} />
         ) : (
           <TestResultPanelView
             title={RESULT_TITLES[type]}
@@ -72,7 +65,7 @@ export function TestSectionContainer({
             estimatedCostUsd={estimatedCostUsd}
             rawOutput={testResult}
             rawOpen={rawResultOpen}
-            onRawOpenChange={store.getState().actions.setRawResultOpen}
+            onRawOpenChange={setRawResultOpen}
             traceActions={
               executionTraceId ? (
                 <TestResultActions
@@ -84,8 +77,6 @@ export function TestSectionContainer({
             rerunAction={
               <TestRerunAction
                 projectId={projectId}
-                store={store}
-                hasValidModel={hasValidModel}
                 isPending={testPending}
                 onRerun={onRunTest}
               />

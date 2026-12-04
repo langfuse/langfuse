@@ -12,9 +12,10 @@ import { RuleDialogFooter } from "@/src/features/evals/v2/components/Rules/RuleD
 import { RuleSetup } from "@/src/features/evals/v2/components/Rules/RuleSetup/RuleSetup";
 import { RuleFilterStep } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleFilterStep";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
@@ -39,7 +40,7 @@ export function EditRuleDialogContent({
   hasWriteAccess: boolean;
   onClose: () => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const [ruleSetupStore] = useState(() =>
     createRuleSetupStore(
@@ -82,12 +83,12 @@ export function EditRuleDialogContent({
     const nextIds = new Set(
       draft.assignments.map((assignment) => assignment.evaluatorId),
     );
-    const attachedCount = draft.assignments.filter(
-      (assignment) => !initialIds.has(assignment.evaluatorId),
-    ).length;
-    const detachedCount = rule.assignments.filter(
-      (assignment) => !nextIds.has(assignment.evaluator.id),
-    ).length;
+    const attachedTypes = draft.assignments
+      .filter((assignment) => !initialIds.has(assignment.evaluatorId))
+      .map(({ evaluatorType }) => evaluatorType);
+    const detachedTypes = rule.assignments
+      .filter((assignment) => !nextIds.has(assignment.evaluator.id))
+      .map(({ evaluator }) => evaluator.type);
     await update.mutateAsync({
       projectId,
       ruleId: rule.id,
@@ -107,17 +108,25 @@ export function EditRuleDialogContent({
       ...getFilterAnalyticsProperties(draft.filter),
       samplingPercent: Math.round(draft.sampling * 100),
       isEnabled: rule.enabled,
+      targetObject: rule.targetObject,
+      evaluatorTypes: [
+        ...new Set(draft.assignments.map(({ evaluatorType }) => evaluatorType)),
+      ],
     });
-    if (attachedCount > 0) {
+    if (attachedTypes.length > 0) {
       capture("evaluation_rules:attach_evaluator", {
-        evaluatorCount: attachedCount,
+        evaluatorCount: attachedTypes.length,
         source: "rule_detail",
+        targetObject: rule.targetObject,
+        evaluatorTypes: [...new Set(attachedTypes)],
       });
     }
-    if (detachedCount > 0) {
+    if (detachedTypes.length > 0) {
       capture("evaluation_rules:detach_evaluator", {
-        evaluatorCount: detachedCount,
+        evaluatorCount: detachedTypes.length,
         source: "rule_detail",
+        targetObject: rule.targetObject,
+        evaluatorTypes: [...new Set(detachedTypes)],
       });
     }
     showSuccessToast({
@@ -135,29 +144,21 @@ export function EditRuleDialogContent({
   };
 
   return (
-    <>
+    <RuleSetupStoreProvider store={ruleSetupStore}>
       <DialogBody>
         <fieldset disabled={!hasWriteAccess} className="contents">
           <RuleSetup
-            filterStep={
-              <RuleFilterStep
-                projectId={projectId}
-                store={ruleSetupStore}
-                mode="edit"
-              />
-            }
+            filterStep={<RuleFilterStep projectId={projectId} mode="edit" />}
             projectId={projectId}
             evaluatorOptions={evaluatorOptions}
             evaluatorSearch={evaluatorSearch}
             onEvaluatorSearchChange={onEvaluatorSearchChange}
-            store={ruleSetupStore}
             nameAIAssistance={{ state: "unavailable" }}
             onNameStepOpenChange={() => undefined}
           />
         </fieldset>
       </DialogBody>
       <RuleDialogFooter
-        ruleSetupStore={ruleSetupStore}
         mutationPending={update.isPending}
         nameGenerationPending={false}
         isEditing
@@ -166,6 +167,6 @@ export function EditRuleDialogContent({
         onCancel={onClose}
         onSave={() => save().catch(() => undefined)}
       />
-    </>
+    </RuleSetupStoreProvider>
   );
 }

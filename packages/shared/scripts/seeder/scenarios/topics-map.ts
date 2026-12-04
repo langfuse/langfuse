@@ -13,6 +13,7 @@ import {
   createTopicRun,
   getTopicRuleMapCosts,
   ensureDefaultTopicFacets,
+  invalidateTopicsProcessingActive,
   listTopicFacets,
   listTopicRules,
   saveTopicRule,
@@ -20,7 +21,6 @@ import {
   writeTopicSummaries,
 } from "../../../src/server/topics";
 import {
-  DEFAULT_TOPIC_FACETS,
   TOPICS_MIN_EMBEDDING_DIMENSIONS,
   type TopicAssignment,
   type TopicDefinition,
@@ -272,7 +272,6 @@ const ESCALATION_RISK_OUTPUT_DEFINITION: TopicFacetOutputDefinition = {
     defaultHidden: ["Low"],
   },
   clusteringMode: "per_label",
-  embedWithLabel: true,
 };
 const ESCALATION_TOPICS: SeedTopic[] = [
   {
@@ -352,7 +351,15 @@ export const topicsMapScenario: ScenarioDefinition = {
   description:
     "Published Intent, Issues, Sentiment, Outcome, and custom Escalation risk maps for 116 traces, two live rules with shared processing costs, and two snapshots with fully or partially priced results. Includes per-label clusters, default-hidden categories, disjoint 2D label islands, long topic names, outliers and traces awaiting a map. Needs Topics enabled for the project. Makes no model calls.",
   supportsV4: true,
-  flags: [],
+  flags: [
+    {
+      flag: "processing-on",
+      type: "boolean",
+      default: false,
+      description:
+        "turn automatic processing on without testing the synthetic models, so New live map and New snapshot open; runs that call a model then fail",
+    },
+  ],
   run: async (ctx, params) => {
     const startedAt = Date.now();
     const rng = new Rng(ctx.seed);
@@ -481,27 +488,9 @@ export const topicsMapScenario: ScenarioDefinition = {
       ]),
     );
 
-    let facets = await ensureDefaultTopicFacets(ctx.projectId);
-    // Ensure Sentiment & Outcome built-in facets carry the latest categorical
-    // outputDefinition even when seeding an existing local DB that had v1 rows.
-    for (const def of DEFAULT_TOPIC_FACETS) {
-      if (!def.outputDefinition) continue;
-      const existing = facets.find(
-        (item) => item.isBuiltIn && item.name === def.name,
-      );
-      const latest = existing?.versions[0];
-      if (existing && latest && !latest.outputDefinition) {
-        await prisma.evaluatorVersion.create({
-          data: {
-            evaluatorId: existing.id,
-            version: latest.version + 1,
-            prompt: def.prompt.trim(),
-            outputDefinition: def.outputDefinition,
-          },
-        });
-      }
-    }
-    facets = await listTopicFacets(ctx.projectId);
+    // Built-ins start on their released version; the update dialog offers newer ones.
+    await ensureDefaultTopicFacets(ctx.projectId);
+    const facets = await listTopicFacets(ctx.projectId);
     const builtInFacet = (name: string) => {
       const found = facets.find((item) => item.isBuiltIn && item.name === name);
       if (!found?.versions[0])
@@ -529,8 +518,7 @@ export const topicsMapScenario: ScenarioDefinition = {
           "Summarize the escalation risk in one concise sentence, focusing on urgency, customer impact, and whether a human needs to step in.",
         outputDefinition: ESCALATION_RISK_OUTPUT_DEFINITION,
       });
-      facets = await listTopicFacets(ctx.projectId);
-      customEscalation = facets.find(
+      customEscalation = (await listTopicFacets(ctx.projectId)).find(
         (item) => !item.isBuiltIn && item.name === ESCALATION_RISK_FACET_NAME,
       );
     }
@@ -544,6 +532,19 @@ export const topicsMapScenario: ScenarioDefinition = {
       dimensions: TOPICS_MIN_EMBEDDING_DIMENSIONS,
     };
     await prepareTopicsCostEstimate(ctx.projectId, geometry);
+    if (params["processing-on"] === true) {
+      // The synthetic connection fails a model check, so this skips it.
+      await prisma.topicConfig.update({
+        where: { projectId: ctx.projectId },
+        data: {
+          enabled: true,
+          blockedAt: null,
+          blockReason: null,
+          blockMessage: null,
+        },
+      });
+      await invalidateTopicsProcessingActive(ctx.projectId);
+    }
     const intent = builtInFacet("Intent");
     const issues = builtInFacet("Issues");
     const sentiment = builtInFacet("Sentiment");
@@ -774,7 +775,7 @@ export const topicsMapScenario: ScenarioDefinition = {
       ...outcomeSummaries,
       ...escalationSummaries,
     ]);
-    summary.links.push(`${summary.links[0]}?map=rule:${rules[0]!.id}`);
+    summary.links.push(`${summary.links[0]}?map=live_${rules[0]!.id}`);
     const snapshotRunIds: string[] = [];
     for (const map of maps) {
       const config = {
@@ -881,7 +882,7 @@ export const topicsMapScenario: ScenarioDefinition = {
         summary.links.push(
           ...snapshots.map(
             ({ id }) =>
-              `${summary.links[0]}?map=analysis:${id}&executionId=${id}`,
+              `${summary.links[0]}?map=snapshot_${id}&executionId=${id}`,
           ),
         );
       }

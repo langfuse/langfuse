@@ -63,7 +63,6 @@ export const OtelIngestionEvent = z.object({
     validKey: z.literal(true),
     scope: z.object({
       projectId: z.string(),
-      accessLevel: z.literal("project"),
       orgId: z.string().optional(),
     }),
   }),
@@ -380,6 +379,11 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
         email: z.string(),
       }),
       z.object({
+        type: z.literal("GROUP"),
+        groupId: z.string(),
+        name: z.string(),
+      }),
+      z.object({
         type: z.literal("ORGANIZATION"),
       }),
     ]),
@@ -658,11 +662,12 @@ export type TQueueJobTypes = {
     timestamp: Date;
     id: string;
     name: QueueJobs.TopicsSetup;
-    // A rule's setup, a snapshot's summarizing before it groups, a one-shot cost estimate, or a draft facet test.
+    // A rule's setup, a snapshot's summarizing before it groups, a one-shot cost estimate, a facet update's backfill, or a draft facet test.
     payload:
       | { projectId: string; ruleId: string }
       | { projectId: string; executionId: string }
       | { projectId: string; estimateKey: string }
+      | { projectId: string; facetBackfillId: string }
       | { projectId: string; facetTestId: string };
   };
   [QueueName.TraceUpsert]: {

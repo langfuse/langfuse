@@ -1,22 +1,30 @@
+import type { Decorator } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../../../../../../.storybook/preview";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { EvaluatorTestStripView } from "./EvaluatorTestStripView";
 
-const meta = preview.meta({ component: EvaluatorTestStripView });
-
-function setupStore({ rawResultOpen = false } = {}) {
+function withSetupStore({ rawResultOpen = false } = {}): Decorator {
   const store = createEvaluatorSetupStore({
     initialEvaluator: null,
     mode: "create",
   });
   store.getState().actions.setRawResultOpen(rawResultOpen);
-  return store;
+  return (Story) => (
+    <EvaluatorSetupStoreProvider store={store}>
+      <Story />
+    </EvaluatorSetupStoreProvider>
+  );
 }
 
+const meta = preview.meta({
+  component: EvaluatorTestStripView,
+  decorators: [withSetupStore()],
+});
+
 const baseArgs = {
-  store: setupStore(),
   open: true,
   onOpenChange: fn(),
   testResult: null,
@@ -143,9 +151,9 @@ export const RequestError = meta.story({
 });
 
 export const RawOutput = meta.story({
+  decorators: [withSetupStore({ rawResultOpen: true })],
   args: {
     ...baseArgs,
-    store: setupStore({ rawResultOpen: true }),
     executionTraceId: "trace-1",
     testResult: {
       success: true,
@@ -165,9 +173,9 @@ export const RawOutput = meta.story({
 
 export const ResizesWithArrowKeys = meta.story({
   name: "(Test) Resizes with arrow keys",
+  decorators: [withSetupStore()],
   args: {
     ...baseArgs,
-    store: setupStore(),
     state: { status: "llm-success", score: "0.65", reasoning: longReasoning },
   },
   // Narrow enough that the long reasoning needs more than three lines.

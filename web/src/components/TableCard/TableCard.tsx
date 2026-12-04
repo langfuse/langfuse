@@ -1,5 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { useState, type ComponentProps, type ReactNode } from "react";
+import { cva } from "class-variance-authority";
 import {
   ActionButton,
   type ActionButtonProps,
@@ -12,10 +13,13 @@ import {
   Table,
   type TableProps,
 } from "@/src/components/design-system/table/Table";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
-import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import {
+  TableCardContainer,
+  type TableCardHeight,
+} from "@/src/components/layouts/TableCardContainer";
 import { DataTableColumnVisibilityFilter } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
 import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
@@ -35,6 +39,7 @@ export type TableCardToolbarAction = ActionButtonProps extends infer TAction
     ? Omit<TAction, "children" | "size"> & {
         id: string;
         label: string;
+        trailingIcon?: ReactNode;
         size?: Exclude<NonNullable<ActionButtonProps["size"]>, "icon">;
         dropdown?: Omit<ComponentProps<typeof DropdownMenu>, "children">;
       }
@@ -54,7 +59,12 @@ type TableCardFilter =
       muted?: boolean;
       /** The trigger's minimum width in px; the open menu is as wide as the trigger, so this also widens the menu. */
       minWidth?: number;
-    });
+    })
+  | {
+      id: string;
+      type: "custom";
+      content: ReactNode;
+    };
 
 type TableCardFilterBase = {
   id: string;
@@ -86,7 +96,33 @@ export type TableCardProps<TData extends object> = Omit<
   pagination?: PaginationBarProps;
   /** Offers selecting every matching row across pages once the whole first page is selected. */
   multiSelect?: MultiSelect;
+  /** `"capped"` bounds scrollable-page cards to `60dvh` with bottom margin; `"fill"` lets a bounded flex parent size the card. */
+  height?: TableCardHeight;
 };
+
+const tableCardVariants = cva("flex min-h-0 flex-col gap-2", {
+  variants: {
+    height: {
+      capped: "",
+      fill: "flex-1",
+    },
+  },
+  defaultVariants: {
+    height: "capped",
+  },
+});
+
+const tableCardBodyVariants = cva("flex min-h-0 flex-col", {
+  variants: {
+    height: {
+      capped: "mb-4",
+      fill: "",
+    },
+  },
+  defaultVariants: {
+    height: "capped",
+  },
+});
 
 export function TableCard<TData extends object>({
   columns,
@@ -100,6 +136,7 @@ export function TableCard<TData extends object>({
   rowHeightControl,
   pagination,
   multiSelect,
+  height = "capped",
   ...tableProps
 }: TableCardProps<TData>) {
   const capture = usePostHogClientCapture();
@@ -135,11 +172,11 @@ export function TableCard<TData extends object>({
     tableProps.data.data.length === 0;
 
   return (
-    <div className="flex min-h-0 flex-col gap-2">
+    <div className={tableCardVariants({ height })}>
       {hasToolbar && (
         <div
           className={cn(
-            "flex items-center justify-between gap-2",
+            "flex shrink-0 items-center justify-between gap-2",
             hasFilters && "flex-wrap",
           )}
         >
@@ -221,25 +258,36 @@ export function TableCard<TData extends object>({
                 )}
               </DropdownMenu>
             )}
-            {toolbarActions?.map(({ id, label, dropdown, ...action }) => {
-              if (dropdown) {
-                return (
-                  <DropdownMenu key={id} {...dropdown}>
-                    {({ getTriggerProps }) => (
-                      <ActionButton {...action} {...getTriggerProps()}>
-                        {label}
-                      </ActionButton>
-                    )}
-                  </DropdownMenu>
+            {toolbarActions?.map(
+              ({ id, label, trailingIcon, dropdown, ...action }) => {
+                const content = trailingIcon ? (
+                  <span className="inline-flex items-center gap-1">
+                    {label}
+                    {trailingIcon}
+                  </span>
+                ) : (
+                  label
                 );
-              }
 
-              return (
-                <ActionButton key={id} {...action}>
-                  {label}
-                </ActionButton>
-              );
-            })}
+                if (dropdown) {
+                  return (
+                    <DropdownMenu key={id} {...dropdown}>
+                      {({ getTriggerProps }) => (
+                        <ActionButton {...action} {...getTriggerProps()}>
+                          {content}
+                        </ActionButton>
+                      )}
+                    </DropdownMenu>
+                  );
+                }
+
+                return (
+                  <ActionButton key={id} {...action}>
+                    {content}
+                  </ActionButton>
+                );
+              },
+            )}
           </div>
         </div>
       )}
@@ -251,8 +299,8 @@ export function TableCard<TData extends object>({
       {showEmptyState ? (
         emptyState
       ) : (
-        <div className="mb-4 flex min-h-0 flex-col">
-          <TableCardContainer>
+        <div className={tableCardBodyVariants({ height })}>
+          <TableCardContainer height={height}>
             <Table
               columns={columns}
               columnVisibility={columnVisibility}
@@ -270,6 +318,10 @@ export function TableCard<TData extends object>({
 }
 
 function TableCardFilterInput({ filter }: { filter: TableCardFilter }) {
+  if (filter.type === "custom") {
+    return filter.content;
+  }
+
   const ariaLabel = `Filter by ${filter.label.toLowerCase()}`;
 
   if (filter.type === "select") {

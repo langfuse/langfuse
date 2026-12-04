@@ -51,7 +51,11 @@ vi.mock(
 import { EvaluatorBlockReason, prisma, Role } from "@langfuse/shared/src/db";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { LLMAdapter, SkillVersionSchema } from "@langfuse/shared";
+import {
+  LLMAdapter,
+  PROMPT_LABELS_MAX_COUNT,
+  SkillVersionSchema,
+} from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
 import { handleUpdateSkillTags } from "@/src/features/mcp/server/skills/tools/updateSkillTags";
 import { handleGetSkill } from "@/src/features/mcp/server/skills/tools/getSkill";
@@ -144,6 +148,8 @@ import {
 } from "@/src/features/mcp/server/evals/tools/manageEvaluationRuleEvaluators";
 import { handleCreateDashboardWidget } from "@/src/features/mcp/server/dashboardWidgets/tools/createDashboardWidget";
 import {
+  createDashboardTool,
+  updateDashboardTool,
   handleAddDashboardPlacement,
   handleCreateDashboard,
   handleDeleteDashboard,
@@ -155,6 +161,7 @@ import {
   handleUpdateDashboard,
   handleUpdateDashboardWidget,
 } from "@/src/features/mcp/server/dashboardWidgets/tools/dashboardCrud";
+import { DashboardSchema } from "@/src/features/public-api/types/unstable-dashboards";
 
 const createScoreConfig = async (projectId: string) =>
   prisma.scoreConfig.create({
@@ -1486,14 +1493,10 @@ describe("MCP Write Tools", () => {
     it("should deny setting and deleting the default model to a key without evalDefaultModel:CUD", async () => {
       const mutableEnv = env as unknown as {
         LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "true" | "false";
-        API_AUTH_MIGRATION: typeof env.API_AUTH_MIGRATION;
       };
       const originalPreviewOptIn =
         mutableEnv.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN;
-      const originalAuthMode = mutableEnv.API_AUTH_MIGRATION;
       mutableEnv.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN = "true";
-      // Shadow and legacy modes report denials without enforcing them.
-      mutableEnv.API_AUTH_MIGRATION = "enforce";
 
       const setup = await createMcpTestSetup();
       const { projectId, orgId } = setup;
@@ -1587,7 +1590,6 @@ describe("MCP Write Tools", () => {
         await client.close();
         mutableEnv.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN =
           originalPreviewOptIn;
-        mutableEnv.API_AUTH_MIGRATION = originalAuthMode;
       }
 
       expect(llmServerRequests).toBe(requestsBefore);
@@ -1738,18 +1740,41 @@ describe("MCP Write Tools", () => {
       ).resolves.toMatchObject({ id: created.id, name: newName });
 
       const dashboard = (await handleCreateDashboard(
-        { name: `mcp-dashboard-${nanoid()}`, description: "" },
+        {
+          name: `mcp-dashboard-${nanoid()}`,
+          description: "",
+          definition: { widgets: [] },
+        },
         setup.context,
       )) as { id: string };
 
+      const edit = {
+        dashboardId: dashboard.id,
+        name: "MCP dashboard updated",
+        definition: { widgets: [] },
+      };
+      for (const [tool, input] of [
+        [createDashboardTool, { name: edit.name, definition: edit.definition }],
+        [updateDashboardTool, edit],
+      ] as const) {
+        const schema: ReturnType<typeof z.toJSONSchema> = JSON.parse(
+          JSON.stringify(tool.inputSchema),
+        );
+        const fields = z.fromJSONSchema(schema);
+        expect(fields.safeParse(input).success).toBe(true);
+        expect(
+          fields.safeParse({
+            ...input,
+            definition: { widgets: [], blocks: [] },
+          }).success,
+        ).toBe(false);
+      }
       await expect(
-        handleUpdateDashboard(
-          { dashboardId: dashboard.id, name: "MCP dashboard updated" },
-          setup.context,
-        ),
+        handleUpdateDashboard(edit, setup.context),
       ).resolves.toMatchObject({
         id: dashboard.id,
         name: "MCP dashboard updated",
+        definition: { widgets: [] },
       });
 
       const added = (await handleAddDashboardPlacement(
@@ -1765,6 +1790,26 @@ describe("MCP Write Tools", () => {
         y: 0,
         width: 6,
         height: 6,
+      });
+
+      const snapshot = (await handleGetDashboard(
+        { dashboardId: dashboard.id },
+        setup.context,
+      )) as { definition: unknown };
+      const definition = DashboardSchema.shape.definition.parse(
+        snapshot.definition,
+      );
+      const resized = { ...definition.widgets[0], height: 3 };
+      await expect(
+        handleUpdateDashboard(
+          {
+            dashboardId: dashboard.id,
+            definition: { ...definition, widgets: [resized] },
+          },
+          setup.context,
+        ),
+      ).resolves.toMatchObject({
+        definition: { widgets: [resized] },
       });
 
       await expect(
@@ -1881,6 +1926,29 @@ describe("MCP Write Tools", () => {
   });
 
   describe("createTextPrompt tool", () => {
+    it("counts the latest label toward the label limit", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `create-label-limit-${nanoid()}`;
+
+      await expect(
+        handleCreateTextPrompt(
+          {
+            name: promptName,
+            prompt: "Test",
+            labels: Array.from(
+              { length: PROMPT_LABELS_MAX_COUNT },
+              (_, i) => `label-${i}`,
+            ),
+          },
+          context,
+        ),
+      ).rejects.toThrow(/at most/);
+
+      expect(
+        await prisma.prompt.count({ where: { projectId, name: promptName } }),
+      ).toBe(0);
+    });
+
     it("should create a simple text prompt", async () => {
       const { context } = await createMcpTestSetup();
       const promptName = `text-prompt-${nanoid()}`;
@@ -2534,6 +2602,62 @@ describe("MCP Write Tools", () => {
       expect(result.labels).toContain("latest");
       expect(result.labels).toContain("stable");
       expect(result.labels).toContain("staging");
+    });
+
+    it("rejects additions that push a version past the label limit", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `label-limit-${nanoid()}`;
+      const existingLabels = Array.from(
+        { length: PROMPT_LABELS_MAX_COUNT },
+        (_, i) => `label-${i}`,
+      );
+
+      const prompt = await createPromptInDb({
+        name: promptName,
+        prompt: "Test",
+        projectId,
+        labels: existingLabels,
+        version: 1,
+      });
+
+      await expect(
+        handleUpdatePromptLabels(
+          { name: promptName, version: 1, newLabels: ["one-too-many"] },
+          context,
+        ),
+      ).rejects.toThrow(/at most/);
+
+      const stored = await prisma.prompt.findUniqueOrThrow({
+        where: { id: prompt.id },
+      });
+      expect(stored.labels).toHaveLength(PROMPT_LABELS_MAX_COUNT);
+    });
+
+    it("lets a version stored above the label limit shrink", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `label-shrink-${nanoid()}`;
+      const existingLabels = Array.from(
+        { length: PROMPT_LABELS_MAX_COUNT + 5 },
+        (_, i) => `label-${i}`,
+      );
+
+      const prompt = await createPromptInDb({
+        name: promptName,
+        prompt: "Test",
+        projectId,
+        labels: existingLabels,
+        version: 1,
+      });
+
+      await handleUpdatePromptLabels(
+        { name: promptName, version: 1, removeLabels: ["label-0"] },
+        context,
+      );
+
+      const stored = await prisma.prompt.findUniqueOrThrow({
+        where: { id: prompt.id },
+      });
+      expect(stored.labels).toHaveLength(PROMPT_LABELS_MAX_COUNT + 4);
     });
 
     it("should throw error for non-existent prompt", async () => {

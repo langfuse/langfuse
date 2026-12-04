@@ -34,10 +34,8 @@ import {
   SelectValue,
 } from "@/src/components/ui/select";
 import { useOptionalPlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
-import {
-  useOptionalMessageSearchActions,
-  useOptionalMessageSearchPageId,
-} from "@/src/components/ChatMessages/messageSearch/context";
+import { useOptionalMessageSearchActions } from "@/src/components/ChatMessages/messageSearch/MessageSearchProvider";
+import { useOptionalMessageSearchPageId } from "@/src/components/ChatMessages/messageSearch/MessageSearchPageProvider";
 
 export type MessageRowRefs = {
   rowRef: RefObject<HTMLDivElement | null>;

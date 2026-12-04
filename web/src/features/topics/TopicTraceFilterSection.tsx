@@ -131,6 +131,7 @@ export function TopicTraceFilterSection({
             tableName="topics-setup-trace-filter"
             store={model.search.store}
             commit={model.search.commit}
+            hiddenFilters={model.search.hiddenFilters}
             observed={model.observed}
             erroredColumns={model.erroredColumns}
             onRequestColumns={model.requestColumns}

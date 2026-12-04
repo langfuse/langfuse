@@ -334,7 +334,7 @@ Recordings come from many frameworks and can be messy. Repeated, partial, or pas
 - Write in English, whatever language the transcript uses.
 - Keep the kind of thing involved (a SQL query, a refund, a CSV export) and drop instance details: people, organizations, IDs, amounts, dates, URLs, file paths, and quoted user data. Instance details split one pattern into many clusters and can expose private data. Tool names and the application's own domain terms are fine. Never reproduce secrets or personal data.
 - Write one sentence of at most 30 words. Add a second sentence only when a material distinction would otherwise be lost.
-- Follow the facet's format exactly. When a facet defines categories in <categories>, choose one exact category in the label field (or "" when status is not applicable) and write the summary itself without repeating the label prefix. No preamble, no reasoning, and no mention of "the transcript" or "the trace".
+- Follow the facet's format exactly. When it defines labels, start with one of them, spelled exactly as listed, followed by a colon. When it defines categories in <categories>, instead put one exact category in the label field ("" when status is not applicable) and write the summary without the label prefix. No preamble, no reasoning, and no mention of "the transcript" or "the trace".
 </rules>
 
 <status>

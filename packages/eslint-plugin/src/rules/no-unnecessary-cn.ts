@@ -38,7 +38,7 @@ const rule = createRule<Options, MessageIds>({
 
     return {
       ImportDeclaration(node) {
-        if (node.source.value !== importPath) return;
+        if (node.source.value.replace(/\.pure$/, "") !== importPath) return;
 
         for (const specifier of node.specifiers) {
           if (

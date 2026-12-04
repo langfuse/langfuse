@@ -1,19 +1,16 @@
 import type { ReactNode } from "react";
 import { FlaskConical, PanelRightClose, PanelRightOpen } from "@langfuse/icons";
-import { useStore } from "zustand";
 
 import { Button } from "@/src/components/ui/button";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { cn } from "@/src/utils/tailwind";
 
 export function EvaluatorTestPanel({
-  store,
   sampleSelector,
   testSection,
   heading,
   pinTestSection = false,
 }: {
-  store: EvaluatorSetupStore;
   sampleSelector: ReactNode;
   testSection: ReactNode;
   /** Replaces the default title, e.g. with a sample scope switcher. */
@@ -21,10 +18,12 @@ export function EvaluatorTestPanel({
   /** Lets the sample fill the panel and keeps the test row at the bottom. */
   pinTestSection?: boolean;
 }) {
-  const open = useStore(store, (state) => state.testPanelOpen);
+  const open = useEvaluatorSetupStore((state) => state.testPanelOpen);
+  const setTestPanelOpen = useEvaluatorSetupStore(
+    (state) => state.actions.setTestPanelOpen,
+  );
   // A test strip the user made taller gets a higher height cap.
-  const testSectionResized = useStore(
-    store,
+  const testSectionResized = useEvaluatorSetupStore(
     (state) => state.testResultSize !== null,
   );
   const title = heading ?? (
@@ -54,7 +53,7 @@ export function EvaluatorTestPanel({
           size="icon"
           aria-label={open ? "Collapse test panel" : "Expand test panel"}
           title={open ? "Collapse test panel" : "Expand test panel"}
-          onClick={() => store.getState().actions.setTestPanelOpen(!open)}
+          onClick={() => setTestPanelOpen(!open)}
         >
           {open ? (
             <PanelRightClose size="base" color="default" />

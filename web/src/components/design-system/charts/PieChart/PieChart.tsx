@@ -5,8 +5,8 @@ import clsx from "clsx";
 import { scaleOrdinal } from "d3-scale";
 import { arc, pie, type PieArcDatum } from "d3-shape";
 
-import { ChartContainer } from "@/src/components/design-system/internal/charts/ChartContainer";
-import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
+import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
 import { useElementSize } from "@/src/hooks/useElementSize";
 import {
   chartFillColors,
@@ -15,6 +15,7 @@ import {
 } from "@/src/components/design-system/charts/constants";
 
 type PieChartDatum = {
+  color?: string;
   label: string;
   value: number;
 };
@@ -159,7 +160,7 @@ function PieChartContent({
             index,
             path,
             activePath,
-            color: colorScale(slice.data.id),
+            color: slice.data.color ?? colorScale(slice.data.id),
           },
         ];
       });
@@ -275,8 +276,8 @@ function PieChartContent({
                       label: slice.data.label,
                       value: `${valueFormatter(slice.data.value)} (${percentageFormatter.format(slice.data.value / totalValue)})`,
                       color,
+                      hint: "Click to copy label",
                       copyLabel: slice.data.label,
-                      hint: "Click or press Enter to copy label",
                       details: slice.data.details?.map((datum) => ({
                         label: datum.label,
                         value: `${valueFormatter(datum.value)} (${percentageFormatter.format(datum.value / totalValue)})`,

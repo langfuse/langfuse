@@ -1,11 +1,9 @@
 import type { TopicsModels } from "@langfuse/shared/topics/server";
 import {
   DEFAULT_TOPIC_FACETS,
-  primaryTopicLabel,
   stripLeadingTopicLabel,
   topicProcessingConfigSchema,
   type TopicFacet,
-  type TopicFacetOutputDefinition,
   type TopicProcessingConfig,
   type TopicFacetVersion,
   type TopicRule,
@@ -47,21 +45,6 @@ type FacetOutput = {
   status: "applicable" | "not_applicable" | "insufficient_input";
   label?: string;
 };
-
-/** @internal */
-export function topicEmbeddingInput(
-  summary: string,
-  labels: readonly string[],
-  outputDefinition?: TopicFacetOutputDefinition | null,
-): string {
-  const cleanSummary = stripLeadingTopicLabel(summary, labels);
-  const label = primaryTopicLabel(labels);
-  const shouldPrefix =
-    Boolean(label) &&
-    (outputDefinition?.embedWithLabel ??
-      outputDefinition?.clusteringMode === "global");
-  return shouldPrefix && label ? `${label}: ${cleanSummary}` : cleanSummary;
-}
 const NO_USAGE: TopicModelUsage = {
   providedUsageDetails: {},
   usageDetails: {},
@@ -251,19 +234,17 @@ async function summarizeEnabledTrace(
         }
         return [];
       }
-      const facetVersion = pending[index].version;
       const labels =
         result.output.status === "applicable" && result.output.label?.trim()
           ? [result.output.label.trim()]
           : [];
       const cleanSummary =
         result.output.status === "applicable"
-          ? stripLeadingTopicLabel(result.output.summary, labels)
+          ? stripLeadingTopicLabel(result.output.summary.trim(), labels)
           : "";
       return [
         {
           base: bases[index],
-          facetVersion,
           output: result.output,
           labels,
           cleanSummary,
@@ -279,12 +260,9 @@ async function summarizeEnabledTrace(
         embedded = await metrics.measure("embedding", () =>
           embedTopicSummaries(
             models.embedding,
-            applicable.map(({ cleanSummary, labels, facetVersion }) =>
-              topicEmbeddingInput(
-                cleanSummary,
-                labels,
-                facetVersion.outputDefinition,
-              ),
+            // The label is always embedded, so per-label and global fits share one vector space.
+            applicable.map(({ cleanSummary, labels }) =>
+              labels[0] ? `${labels[0]}: ${cleanSummary}` : cleanSummary,
             ),
             models.embedding.dimensions,
             models.projectId,

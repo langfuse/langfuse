@@ -31,19 +31,23 @@ export function GatewayBudgetsTabContent({
   return (
     <>
       {chart && (
-        <GatewaySpendChart
-          {...chart}
-          tab={tab}
-          selection={spendSelection.selection}
-          tags={spendSelection.tags}
-          onRemoveTag={spendSelection.removeTag}
-        />
+        <div className="shrink-0">
+          <GatewaySpendChart
+            {...chart}
+            tab={tab}
+            selection={spendSelection.selection}
+            tags={spendSelection.tags}
+            onRemoveTag={spendSelection.removeTag}
+          />
+        </div>
       )}
-      <ConnectedGatewayBudgetsTable
-        organizationId={organizationId}
-        tab={tab}
-        table={table}
-      />
+      <div className="flex min-h-64 flex-1 flex-col">
+        <ConnectedGatewayBudgetsTable
+          organizationId={organizationId}
+          tab={tab}
+          table={table}
+        />
+      </div>
     </>
   );
 }

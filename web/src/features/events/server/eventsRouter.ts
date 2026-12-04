@@ -13,7 +13,7 @@ import {
   getContextualFeatureFlags,
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
-import { canUseTraceTranscriptEvals } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -64,6 +64,7 @@ import {
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   applyCommentFilters,
+  isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
 } from "@langfuse/shared/src/server";
 
@@ -198,6 +199,7 @@ export const eventsRouter = createTRPCRouter({
             orderBy: normalizedOrderBy,
             page: input.page,
             limit: input.limit,
+            toolData: "counts",
           });
           audit.refs(observationRefs(events.observations));
           audit.count(events.observations.length);
@@ -213,8 +215,7 @@ export const eventsRouter = createTRPCRouter({
       const filter = isProjectMember(ctx.session?.user, input.projectId)
         ? (input.filter ?? [])
         : (input.filter ?? []).filter(
-            ({ column }) =>
-              column !== "commentContent" && column !== "commentCount",
+            ({ column }) => !isCommentFilterColumn(column),
           );
 
       if (filter.some(isTopicFilter))
@@ -531,6 +532,7 @@ export const eventsRouter = createTRPCRouter({
             zodSchema.object({
               context: zodSchema.literal("other"),
               filter: zodSchema.never().optional(),
+              checkSizeLimit: zodSchema.boolean().optional(),
             }),
           ]),
         ),
@@ -551,7 +553,7 @@ export const eventsRouter = createTRPCRouter({
         !(
           ctx.session?.user &&
           ctx.session.environment &&
-          canUseTraceTranscriptEvals(
+          canViewTraceTranscriptsEvals(
             {
               ...ctx.session,
               user: ctx.session.user,
@@ -590,18 +592,22 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const transcript = await loadTraceTranscript({
+          const loaded = await loadTraceTranscript({
             ...input,
             timestamp,
+            checkSizeLimit:
+              input.context === "other" && input.checkSizeLimit
+                ? { trace: ctx.trace }
+                : undefined,
           });
           audit.refs(
-            (transcript.transcript?.threads ?? []).flatMap((thread) =>
+            (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>
                 refsIf("observation", message.observationId),
               ),
             ),
           );
-          return transcript;
+          return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
         },
       );
     },

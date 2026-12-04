@@ -1,4 +1,4 @@
-import { ChevronDown } from "@langfuse/icons";
+import { ListFilter } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { PopoverController } from "@/src/components/ui/popover";
@@ -82,13 +82,14 @@ export function TopicCategoryFilter({
                 <span className="min-w-0 flex-1 truncate" title={c}>
                   {c}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onChange([c])}
-                  className="text-muted-foreground hover:text-foreground hidden cursor-pointer text-xs group-hover:inline"
-                >
-                  Only
-                </button>
+                <span className="hidden group-hover:inline">
+                  <Button
+                    text="Only"
+                    variant="text"
+                    size="sm"
+                    onClick={() => onChange([c])}
+                  />
+                </span>
                 <span className="text-muted-foreground font-mono text-xs tabular-nums">
                   {count.toLocaleString()} ·{" "}
                   {total ? Math.round((count / total) * 100) : 0}%
@@ -119,28 +120,16 @@ export function TopicCategoryFilter({
     >
       {({ Trigger }) => (
         <Trigger asChild>
-          <button
-            type="button"
-            className="ph-no-capture border-border bg-background text-foreground hover:bg-accent inline-flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-xs whitespace-nowrap"
-          >
-            <span aria-hidden className="flex -space-x-0.5">
-              {categories.map((c) => (
-                <span
-                  key={c}
-                  className={cn(
-                    "ring-background size-2 rounded-full ring-1",
-                    visible.has(c)
-                      ? DOT_CLASS[topicLabelBadgeColor(c, categories)]
-                      : "bg-muted-foreground/25",
-                  )}
-                />
-              ))}
-            </span>
-            {visible.size === categories.length
-              ? "All categories"
-              : `${visible.size} of ${categories.length} categories`}
-            <ChevronDown size="sm" color="muted" aria-hidden />
-          </button>
+          <Button
+            text={
+              visible.size === categories.length
+                ? "All categories"
+                : `${visible.size} of ${categories.length} categories`
+            }
+            icon={ListFilter}
+            variant="outline"
+            size="sm"
+          />
         </Trigger>
       )}
     </PopoverController>

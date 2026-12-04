@@ -93,7 +93,11 @@ it("keeps the queue dialog visible and preserves its draft when opening, dismiss
             </ConnectedAnnotationQueueSessionViewSettings>
           )}
         >
-          {({ openDialog }) => <button onClick={openDialog}>Open queue</button>}
+          {({ openDialogFrom }) => (
+            <button onClick={(event) => openDialogFrom(event.currentTarget)}>
+              Open queue
+            </button>
+          )}
         </DialogController>
       </TooltipProvider>
     </LayerProvider>,
@@ -121,4 +125,16 @@ it("keeps the queue dialog visible and preserves its draft when opening, dismiss
   );
   fireEvent.click(screen.getByRole("button", { name: "Create view" }));
   expect(screen.getByRole("textbox", { name: "View name" })).toHaveValue("");
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "View editor" }), {
+    key: "Escape",
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Create view" })).toHaveFocus(),
+  );
+  fireEvent.keyDown(screen.getByRole("dialog", { name: "Queue settings" }), {
+    key: "Escape",
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Open queue" })).toHaveFocus(),
+  );
 });

@@ -3,7 +3,6 @@ import type { TopicRun, TopicSummary } from "@langfuse/shared/topics";
 import { topicAssignmentRows } from "./assignments";
 import { buildTopicSummaryRequest } from "./llm/models";
 import { topicSummaryOutputError } from "./summaryResult";
-import { topicEmbeddingInput } from "./summarizeAssembledTrace";
 
 describe("categorical label summarization and embedding helpers", () => {
   it("adds a scalar label enum only for facets with categorical outputDefinition", () => {
@@ -38,7 +37,6 @@ describe("categorical label summarization and embedding helpers", () => {
                 defaultHidden: ["Neutral"],
               },
               clusteringMode: "per_label",
-              embedWithLabel: true,
             },
           },
         },
@@ -112,43 +110,6 @@ describe("categorical label summarization and embedding helpers", () => {
         ["Positive", "Negative"],
       ),
     ).toBeUndefined();
-  });
-
-  it("prefixes embedding input with label when embedWithLabel or global mode is active", () => {
-    expect(
-      topicEmbeddingInput("User angry about billing.", ["Negative"], {
-        labels: {
-          categories: ["Positive", "Negative"],
-          shouldAllowMultipleMatches: false,
-          defaultHidden: [],
-        },
-        clusteringMode: "per_label",
-        embedWithLabel: true,
-      }),
-    ).toBe("Negative: User angry about billing.");
-
-    expect(
-      topicEmbeddingInput("User angry about billing.", ["Negative"], {
-        labels: {
-          categories: ["Positive", "Negative"],
-          shouldAllowMultipleMatches: false,
-          defaultHidden: [],
-        },
-        clusteringMode: "per_label",
-        embedWithLabel: false,
-      }),
-    ).toBe("User angry about billing.");
-
-    expect(
-      topicEmbeddingInput("User angry about billing.", ["Negative"], {
-        labels: {
-          categories: ["Positive", "Negative"],
-          shouldAllowMultipleMatches: false,
-          defaultHidden: [],
-        },
-        clusteringMode: "global",
-      }),
-    ).toBe("Negative: User angry about billing.");
   });
 
   it("scopes online classification to matching category prototypes in per_label mode", () => {

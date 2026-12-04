@@ -1,7 +1,7 @@
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import { fn } from "storybook/test";
-import { KeyRound, User } from "@langfuse/icons";
+import { KeyRound, User, Users } from "@langfuse/icons";
 
 import preview from "@/.storybook/preview";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
@@ -12,6 +12,12 @@ import {
 } from "./GatewayBulkGuardrailTargetsDialog";
 
 const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
+  {
+    value: "group:1",
+    label: "Engineering",
+    secondaryLabel: "12 members",
+    icon: Users,
+  },
   {
     value: "user:1",
     label: "Priya Raman",
@@ -65,6 +71,15 @@ export const Default = meta.story({
   args: {
     selectedCount: 3,
     initialTargets: [EVERYONE_TARGET_OPTION],
+    isSubmitting: false,
+    errorMessage: null,
+  },
+});
+
+export const GroupTarget = meta.story({
+  args: {
+    selectedCount: 2,
+    initialTargets: [TARGET_OPTIONS[0]!],
     isSubmitting: false,
     errorMessage: null,
   },

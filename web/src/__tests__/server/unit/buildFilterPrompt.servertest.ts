@@ -11,7 +11,9 @@ describe("buildFieldCatalog / nullableFieldIds", () => {
   it("builds one catalog line per registered field", () => {
     const catalog = buildFieldCatalog();
     const lines = catalog.split("\n");
-    expect(lines).toHaveLength(FIELDS.length);
+    // Events compares metadata numbers, so it adds one numeric metadata line.
+    expect(lines).toHaveLength(FIELDS.length + 1);
+    expect(lines.at(-1)).toMatch(/^- metadata\.<key> \(numeric\)/);
     // Spot-check a well-known field renders its id and emitted type.
     expect(catalog).toContain("- level");
     expect(catalog).toMatch(/Emit as type "stringOptions"/);

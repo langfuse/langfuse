@@ -4,7 +4,15 @@ import { TopicsTargetObject } from "../features/evals/types";
 import { validateEvaluatorFiltersForTarget } from "../features/evals/validateEvaluatorFilters";
 import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 
-export { DEFAULT_TOPIC_FACETS };
+export {
+  BUILT_IN_TOPIC_FACETS,
+  DEFAULT_TOPIC_FACETS,
+  latestReleasedBuiltInTopicFacetVersion,
+  resolveBuiltInTopicFacetUpdate,
+  type BuiltInTopicFacet,
+  type BuiltInTopicFacetVersion,
+  type TopicFacetUpdate,
+} from "./default-facets";
 
 const BUILT_IN_FACET_ORDER = new Map<string, number>(
   DEFAULT_TOPIC_FACETS.map((facet, index) => [facet.name, index]),
@@ -359,20 +367,10 @@ export const topicExecutionInputSchema = z
     exploratory: z.boolean().default(false),
     minimumTraceCount: topicMinimumTraceCountSchema.optional(),
     // One-off clustering of a filtered slice; never serves online assignment.
-    analysis: topicAnalysisConfigSchema.optional(),
+    analysis: topicAnalysisConfigSchema,
   })
   .strict();
 export type TopicExecutionInput = z.infer<typeof topicExecutionInputSchema>;
-/** Settings of a stored manual run, read for History only. */
-export type TopicManualRunInput = {
-  operation: "process";
-  projectId: string;
-  requestId: string;
-  facets: TopicFacetRef[];
-  embeddingConfig: TopicEmbeddingConfig;
-  thenUpdate?: { timeRange: { from: string; to: string } };
-};
-export type TopicOperation = TopicExecutionSummary["input"]["operation"];
 export type TopicExecutionStatus =
   | "queued"
   | "running"
@@ -456,8 +454,6 @@ export type TopicFacetLabelsDefinition = z.infer<
 export const topicFacetOutputDefinitionSchema = z.object({
   labels: topicFacetLabelsDefinitionSchema.optional(),
   clusteringMode: topicFacetClusteringModeSchema.default("per_label"),
-  /** Embeds "<Label>: <summary>" while storing unprefixed summary text (keeps v1/v2 vector parity). */
-  embedWithLabel: z.boolean().optional(),
 });
 export type TopicFacetOutputDefinition = z.infer<
   typeof topicFacetOutputDefinitionSchema
@@ -645,9 +641,20 @@ export interface TopicExecution {
   error: string | null;
 }
 
-export type TopicExecutionSummary = Omit<TopicExecution, "input"> & {
-  input: TopicManualRunInput | TopicExecutionInput;
-};
-
 export * from "./cost-estimate";
+
+/** A project's re-summarize of recent traces after built-in facet updates, as the update notice shows it. */
+export type TopicFacetBackfill = {
+  id: string;
+  status: "selecting" | "summarizing" | "fitting" | "done" | "failed";
+  facetIds: string[];
+  ruleIds: string[];
+  /** Traces dispatched, and how many of them have a result at every new version. */
+  total: number;
+  done: number;
+  /** Epoch milliseconds. */
+  startedAt: number;
+  deadlineAt: number;
+  error: string | null;
+};
 export * from "./facet-test";

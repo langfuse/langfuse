@@ -1,7 +1,9 @@
-import { Job, Processor } from "bullmq";
+import { Job, Processor, UnrecoverableError } from "bullmq";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import type { EarlyOtelBatch } from "@langfuse/native";
 import { z } from "zod";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   createIngestionEventSchema,
   getClickhouseEntityType,
@@ -52,6 +54,7 @@ import {
   parsePreparedOtelBatch,
   prepareOtelBatch,
 } from "../features/otel-ingestion/prepareOtelBatch";
+import { otelDirectImplementation } from "../features/otel-ingestion/directImplementation";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
 import { productionRustOtelWrites } from "../features/otel-ingestion/otelWrites";
 import {
@@ -561,6 +564,7 @@ export const otelIngestionQueueProcessorBuilder = (
     let inputPreparationDurationMs: number | undefined;
     // The downloaded input, kept only for batches the Rust shadow also processes.
     let shadowInput: Buffer | undefined;
+    let shadowParseMs: number | undefined;
     const span = getCurrentSpan();
     try {
       const projectId = job.data.payload.authCheck.scope.projectId;
@@ -634,7 +638,7 @@ export const otelIngestionQueueProcessorBuilder = (
       );
       const retainNativeBatch =
         earlyMediaEnabled &&
-        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" &&
+        otelDirectImplementation(projectId) === "rust" &&
         v4WritesToEventsTable(env);
       const writesToLegacyTables = v4WritesToLegacyTables(env);
       // Priority 0: deployment-level override.
@@ -656,8 +660,13 @@ export const otelIngestionQueueProcessorBuilder = (
           inputByteLength,
           { skippedS3List: "true", otel: "true" },
         );
+        const input = Buffer.from(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        );
         const prepared = await prepareOtelBatch({
-          bytes: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+          bytes: input,
           projectId,
           orgId: job.data.payload.authCheck.scope.orgId,
           propagatedHeaders: job.data.payload.propagatedHeaders,
@@ -675,11 +684,7 @@ export const otelIngestionQueueProcessorBuilder = (
           return;
         }
         if (admitOtelShadowBatch(projectId, fileKey)) {
-          shadowInput = Buffer.from(
-            bytes.buffer,
-            bytes.byteOffset,
-            bytes.byteLength,
-          );
+          shadowInput = input;
         }
         if (retainNativeBatch) {
           earlyBatch = prepared.batch;
@@ -696,8 +701,15 @@ export const otelIngestionQueueProcessorBuilder = (
         } else {
           // Parse the prepared JSON, or reuse unchanged download bytes, for
           // TypeScript processing.
-          ({ batch: earlyBatch, resourceSpans: parsedSpans } =
-            await parsePreparedOtelBatch(prepared, bytes));
+          ({
+            batch: earlyBatch,
+            resourceSpans: parsedSpans,
+            parseMs: shadowParseMs,
+          } = await parsePreparedOtelBatch(
+            prepared,
+            bytes,
+            shadowInput !== undefined,
+          ));
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       } else {
@@ -965,6 +977,16 @@ export const otelIngestionQueueProcessorBuilder = (
         ingestionSdkName: attribution.ingestionSdkName,
         ingestionSdkVersion: attribution.ingestionSdkVersion,
       };
+      if (shouldWriteToEventsTable) {
+        const implementation = retainNativeBatch && earlyBatch ? "rust" : "ts";
+        span?.setAttribute(
+          "langfuse.ingestion.otel.direct_implementation",
+          implementation,
+        );
+        recordIncrement("langfuse.ingestion.otel.direct_implementation", 1, {
+          implementation,
+        });
+      }
       if (retainNativeBatch && earlyBatch && shouldWriteToEventsTable) {
         const directMediaPresence = await processRustOtelEvents({
           batch: earlyBatch,
@@ -998,6 +1020,7 @@ export const otelIngestionQueueProcessorBuilder = (
             ? await withOtelShadow(
                 {
                   input: shadowInput,
+                  parseMs: shadowParseMs,
                   context: nativeContext,
                   fallbackTime,
                   extractMedia,
@@ -1028,6 +1051,15 @@ export const otelIngestionQueueProcessorBuilder = (
         source: "otel_ingestion_queue",
         reason: "processing_error",
       });
+
+      if (isDecryptionError(e)) {
+        // Wrong key, or a modified or moved object: every attempt fails alike.
+        logger.error(
+          `Failed to decrypt OTel event file for ${job.data.payload.authCheck.scope.projectId}; not retrying`,
+          { error: e.message, fileKey },
+        );
+        throw new UnrecoverableError(e.message);
+      }
 
       logRetryableJobFailure({
         message: `Failed job otel ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,

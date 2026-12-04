@@ -333,9 +333,9 @@
         "playground-organizationdropdownmenu--test-search"
       ]
     },
-    "AsyncSelectInput": {
+      "ControlledSelectInput": {
       "skip": [
-        "design-components-asyncselectinput--external-results"
+          "design-components-controlledselectinput--external-results"
       ]
     },
     "TabBar": {

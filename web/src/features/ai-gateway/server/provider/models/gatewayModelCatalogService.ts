@@ -10,6 +10,7 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
+  findOrganizationModelPrices,
   logger,
   redis as defaultRedis,
   safeMultiDel,
@@ -215,6 +216,16 @@ export class GatewayModelCatalogService {
       forceRefresh: false,
       explicitRetry: false,
       readOnly: false,
+    });
+  }
+
+  getModelPrices(params: {
+    organizationId: string;
+    models: readonly string[];
+  }) {
+    return findOrganizationModelPrices({
+      ...params,
+      prismaClient: this.prisma,
     });
   }
 

@@ -39,6 +39,7 @@ import {
   type ExpressionBuilder,
   type KyselyPlugin,
   type OperationNode,
+  type Operator,
   type PluginTransformQueryArgs,
   type PluginTransformResultArgs,
   type RootOperationNode,
@@ -50,6 +51,7 @@ import {
   ArrayIndexNode,
   ArrayJoinNode,
   FinalTableNode,
+  GroupingSetsNode,
   LimitByNode,
   MetadataPrefilterNode,
   ParametricAggregateNode,
@@ -204,45 +206,121 @@ export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
   return aggregate("uniqCombined", [value]);
 }
 
-/** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
-export function count(): ExpressionWrapper<
-  ClickHouseDatabase,
-  keyof ClickHouseDatabase,
-  number
-> {
-  return new ExpressionWrapper(AggregateFunctionNode.create("count", []));
+/**
+ * ClickHouse `GROUPING SETS ((a, b), (a))`, the one item of a GROUP BY:
+ * `.groupBy((eb) => [groupingSets([[eb.ref("t.a"), eb.ref("t.b")], [eb.ref("t.a")]])])`.
+ * Each set groups the rows on its own; the result holds the rows of every
+ * set; an empty set `[]` is the grand total. Anywhere else, or beside another
+ * GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function groupingSets(
+  sets: ReadonlyArray<ReadonlyArray<Expression<unknown>>>,
+): ChExpression<unknown> {
+  if (sets.length === 0) {
+    throw new QueryCompileError(
+      "groupingSets needs at least one set; write [[]] for the grand total only.",
+    );
+  }
+  return new ExpressionWrapper(
+    asOperationNode(
+      GroupingSetsNode.create(
+        "sets",
+        sets.map((set) => set.map((key) => key.toOperationNode())),
+      ),
+    ),
+  );
 }
 
-/** ClickHouse `medianExact(expression)`. */
-export function medianExact(
-  expression: Expression<unknown>,
-): ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, number> {
+/**
+ * ClickHouse `ROLLUP(a, b)`, the one item of a GROUP BY: the sets `(a, b)`,
+ * `(a)` and `()`, each key list prefix down to the grand total, without
+ * spelling them out in {@link groupingSets}. With no matching row it returns
+ * no rows, while `groupingSets` with `[]` still returns the grand total.
+ * Anywhere else, or beside another GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function rollup(
+  keys: ReadonlyArray<Expression<unknown>>,
+): ChExpression<unknown> {
+  return groupingKeyList("rollup", keys);
+}
+
+/**
+ * ClickHouse `CUBE(a, b)`, the one item of a GROUP BY: one set per subset of
+ * the keys, `(a, b)`, `(a)`, `(b)` and `()`. With no matching row it returns
+ * no rows, while `groupingSets` with `[]` still returns the grand total.
+ * Anywhere else, or beside another GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function cube(
+  keys: ReadonlyArray<Expression<unknown>>,
+): ChExpression<unknown> {
+  return groupingKeyList("cube", keys);
+}
+
+/** The {@link GroupingSetsNode} of {@link rollup} or {@link cube}; its `create` throws on no key, which ClickHouse rejects as a syntax error. */
+function groupingKeyList(
+  form: "rollup" | "cube",
+  keys: ReadonlyArray<Expression<unknown>>,
+): ChExpression<unknown> {
   return new ExpressionWrapper(
-    AggregateFunctionNode.create("medianExact", [expression.toOperationNode()]),
+    asOperationNode(
+      GroupingSetsNode.create(form, [keys.map((key) => key.toOperationNode())]),
+    ),
   );
+}
+
+/**
+ * ClickHouse `grouping(a, b)` under {@link groupingSets}, {@link rollup} or
+ * {@link cube}: a bit per argument, the first argument the highest, set when
+ * the row's set does not group by that key (`grouping(b)` is 1 on the rows of
+ * set `(a)`). A rolled-up key reads its type's default there, `''` for a
+ * String, so `grouping` tells those rows apart from a real `''`. ClickHouse
+ * rejects an argument that is not a GROUP BY key.
+ *
+ * @example
+ * // groupingSets([[a, b], [a], []]) or rollup([a, b]) → grouping(a, b)
+ * // (a, b) rows: 0 · (a) rows: 1 · () grand total: 3
+ * // cube([a, b]) also has (b) rows: 2
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function grouping(
+  ...columns: Expression<unknown>[]
+): ChExpression<number> {
+  return functionCall("grouping", columns);
+}
+
+/** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
+export function count(): ChExpression<number> {
+  return aggregate("count", []);
+}
+
+/**
+ * ClickHouse `medianExact(expression)`. NULL when every value is NULL; over
+ * no rows a float median is NaN, which JSON sends as `null`.
+ */
+export function medianExact(
+  expression: Expression<number | null>,
+): ChExpression<number | null> {
+  return aggregate("medianExact", [expression]);
 }
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
 
-/** ClickHouse `dateDiff(unit, start, end)`. */
-export function dateDiff(
+/** ClickHouse `dateDiff(unit, start, end)`, NULL when either date is NULL. */
+export function dateDiff<S, E>(
   unit: DateDiffUnit,
-  start: Expression<unknown>,
-  end: Expression<unknown>,
-): ChExpression<number> {
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    // ClickHouse requires the unit to be a constant, so it is inlined rather
-    // than bound. `DateDiffUnit` keeps it to known keywords.
-    FunctionNode.create("dateDiff", [
-      ValueNode.createImmediate(unit),
-      start.toOperationNode(),
-      end.toOperationNode(),
-    ]),
-  );
+  start: Expression<S>,
+  end: Expression<E>,
+): ChExpression<number | Extract<S | E, null>> {
+  // ClickHouse requires the unit to be a constant, so it is inlined rather
+  // than bound. `DateDiffUnit` keeps it to known keywords.
+  return functionCall("dateDiff", [literal(unit), start, end]);
 }
 
 /**
@@ -264,7 +342,7 @@ function subscript<V>(
   key: string | Expression<string>,
   metadataLookup: boolean,
 ): ChExpression<V> {
-  return new ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, V>(
+  return new ExpressionWrapper(
     asOperationNode(
       ArrayIndexNode.create(
         container.toOperationNode(),
@@ -277,39 +355,26 @@ function subscript<V>(
 
 /**
  * Sum of the map values whose key contains `needle`, case-insensitively:
- * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`.
- * The lambda is built as a `->` binary operation; Kysely has no lambda node.
- * Pass a code constant as `literal(...)` so it is inlined.
+ * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`,
+ * the lambda parameter named as {@link mapFilter} names it. Pass a code
+ * constant as `literal(...)` so it is inlined.
  */
 export function sumMapValuesWhereKeyContains(
-  map: Expression<Record<string, unknown>>,
+  map: Expression<Record<string, number>>,
   needle: Expression<string>,
 ): ChExpression<number> {
-  // `positionCaseInsensitive(x.1, needle) > 0`
-  const keyMatches = BinaryOperationNode.create(
-    FunctionNode.create("positionCaseInsensitive", [
-      qualifiedColumn("x", "1"),
-      needle.toOperationNode(),
-    ]),
-    OperatorNode.create(">"),
-    ValueNode.createImmediate(0),
-  );
-  // `x -> <keyMatches>`
-  const lambda = BinaryOperationNode.create(
-    ColumnNode.create("x"),
-    OperatorNode.create("->"),
-    keyMatches,
-  );
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    FunctionNode.create("arraySum", [
-      FunctionNode.create("mapValues", [
-        FunctionNode.create("mapFilter", [lambda, map.toOperationNode()]),
-      ]),
-    ]),
+  return arraySum(
+    mapValues(
+      mapFilter(
+        (entry) =>
+          binaryOperation<SqlBool>(
+            positionCaseInsensitive(tupleElement(entry, "1"), needle),
+            ">",
+            literal(0),
+          ),
+        map,
+      ),
+    ),
   );
 }
 
@@ -325,6 +390,21 @@ type ChExpression<T> = ExpressionWrapper<
   keyof ClickHouseDatabase,
   T
 >;
+
+/** `left <operator> right`, e.g. `a > 0`, `x -> body`, `cols in {p}`. */
+function binaryOperation<T>(
+  left: OperationNodeSource,
+  operator: Operator,
+  right: OperationNodeSource,
+): ChExpression<T> {
+  return new ExpressionWrapper(
+    BinaryOperationNode.create(
+      toNode(left),
+      OperatorNode.create(operator),
+      toNode(right),
+    ),
+  );
+}
 
 function functionCall<T>(
   fn: string,
@@ -373,8 +453,9 @@ export function typedValue<T>(value: unknown, type: string): ChExpression<T> {
 /**
  * A `Date` bound as `{p:DateTime64(3, 'UTC')}` with its UTC wall-clock
  * string, as the string builder binds time bounds; ClickHouse compares it
- * exactly against the `DateTime64(6)` / `DateTime64(3)` columns, and against
- * the ledger's `DateTime('UTC')` `ingested_at` with its milliseconds kept.
+ * exactly against the `DateTime64(6)` / `DateTime64(3)` columns. A
+ * `DateTime('UTC')` column takes a plain whole-second `Date`, which the
+ * compiler binds as the column's type.
  */
 export const utcDateTime = (date: Date): ChExpression<Date> =>
   typedValue<Date>(
@@ -466,7 +547,14 @@ export function greatest<T>(...values: Expression<T>[]): ChExpression<T> {
 }
 
 /** ClickHouse `concat(a, b, …)`. */
-export function concat(...values: Expression<string>[]): ChExpression<string> {
+export function concat(...values: Expression<string>[]): ChExpression<string>;
+/** ClickHouse `concat(a, b, …)` over a nullable string: NULL if one is NULL. */
+export function concat(
+  ...values: Expression<string | null>[]
+): ChExpression<string | null>;
+export function concat(
+  ...values: Expression<string | null>[]
+): ChExpression<string | null> {
   return functionCall("concat", values);
 }
 
@@ -504,9 +592,11 @@ export function arraySort<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arraySort", [array]);
 }
 
-/** ClickHouse `notEmpty(array)`. */
-export function notEmpty(array: Expression<unknown[]>): ChExpression<SqlBool> {
-  return functionCall("notEmpty", [array]);
+/** ClickHouse `notEmpty(value)`: a non-empty array or string. */
+export function notEmpty(
+  value: Expression<unknown[] | string | null>,
+): ChExpression<SqlBool> {
+  return functionCall("notEmpty", [value]);
 }
 
 /** ClickHouse `empty(array)`. */
@@ -514,26 +604,36 @@ export function empty(array: Expression<unknown[]>): ChExpression<SqlBool> {
   return functionCall("empty", [array]);
 }
 
-/** ClickHouse `has(array, element)`. */
+/**
+ * ClickHouse `has(array, element)`. `T` comes from `array` alone, so an
+ * element of a wider type (a plain `string` against a branded entry array)
+ * does not type-check; a nullable element does, as ClickHouse accepts it.
+ */
 export function has<T>(
   array: Expression<T[]>,
-  element: Expression<T>,
+  element: Expression<NoInfer<T> | null>,
 ): ChExpression<SqlBool> {
   return functionCall("has", [array, element]);
 }
 
-/** ClickHouse `hasAny(a, b)`: the arrays share an element. */
+/**
+ * ClickHouse `hasAny(a, b)`: the arrays share an element. `T` comes from `a`
+ * alone, as in {@link has}, so a branded array is checked only as `a`.
+ */
 export function hasAny<T>(
   a: Expression<T[]>,
-  b: Expression<T[]>,
+  b: Expression<(NoInfer<T> | null)[]>,
 ): ChExpression<SqlBool> {
   return functionCall("hasAny", [a, b]);
 }
 
-/** ClickHouse `hasAll(set, subset)`: every element of `subset` is in `set`. */
+/**
+ * ClickHouse `hasAll(set, subset)`: every element of `subset` is in `set`.
+ * `T` comes from `set` alone, as in {@link has}.
+ */
 export function hasAll<T>(
   set: Expression<T[]>,
-  subset: Expression<T[]>,
+  subset: Expression<(NoInfer<T> | null)[]>,
 ): ChExpression<SqlBool> {
   return functionCall("hasAll", [set, subset]);
 }
@@ -576,6 +676,13 @@ export function endsWith(
 /** ClickHouse `lower(value)`: lowercases ASCII letters only. */
 export function lower(value: Expression<string>): ChExpression<string> {
   return functionCall("lower", [value]);
+}
+
+/** ClickHouse `lowerUTF8(value)`: lowercases every UTF-8 letter. */
+export function lowerUTF8<T extends string | null>(
+  value: Expression<T>,
+): ChExpression<T> {
+  return functionCall("lowerUTF8", [value]);
 }
 
 /** ClickHouse `toString(value)`. */
@@ -695,6 +802,18 @@ export function arrayExists<T>(
   return functionCall("arrayExists", [lambda(["x"], predicate), array]);
 }
 
+/**
+ * ClickHouse `arrayFilter(x -> predicate, array)`: the elements `predicate`
+ * keeps. `predicate` receives the lambda parameter named like
+ * {@link arrayExists} names its own.
+ */
+export function arrayFilter<T>(
+  predicate: (element: Expression<T>) => Expression<SqlBool>,
+  array: Expression<T[]>,
+): ChExpression<T[]> {
+  return functionCall("arrayFilter", [lambda(["x"], predicate), array]);
+}
+
 /** ClickHouse `any(value)`: some value of the group. */
 export function anyValue<T>(value: Expression<T>): ChExpression<T> {
   return aggregate("any", [value]);
@@ -741,11 +860,14 @@ export function uniqCombinedIf(
   return aggregate("uniqCombinedIf", [value, condition]);
 }
 
-/** ClickHouse `avgIf(value, condition)`. */
+/**
+ * ClickHouse `avgIf(value, condition)`: NULL when no row matches (NaN, which
+ * the JSON output sends as `null`) or every matching value is NULL.
+ */
 export function avgIf(
-  value: Expression<number>,
+  value: Expression<number | null>,
   condition: Expression<SqlBool>,
-): ChExpression<number> {
+): ChExpression<number | null> {
   return aggregate("avgIf", [value, condition]);
 }
 
@@ -794,6 +916,14 @@ export function flatten<T>(arrays: Expression<T[][]>): ChExpression<T[]> {
   return functionCall("flatten", [arrays]);
 }
 
+/** ClickHouse `groupArrayIf(value, condition)`. */
+export function groupArrayIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T[]> {
+  return aggregate("groupArrayIf", [value, condition]);
+}
+
 /** ClickHouse `groupUniqArray(value)`. */
 export function groupUniqArray<T>(value: Expression<T>): ChExpression<T[]> {
   return aggregate("groupUniqArray", [value]);
@@ -820,6 +950,16 @@ export function groupUniqArrayArrayIf<T>(
   condition: Expression<SqlBool>,
 ): ChExpression<T[]> {
   return aggregate("groupUniqArrayArrayIf", [array, condition]);
+}
+
+/**
+ * ClickHouse `sum(value)`, NULL for a `Nullable` `value` when every value is
+ * NULL. Kysely's `eb.fn.sum` types the result `string | number | bigint`.
+ */
+export function sum<T extends number | null>(
+  value: Expression<T>,
+): ChExpression<T> {
+  return aggregate("sum", [value]);
 }
 
 /** ClickHouse `sumMap(map)`: per-key sums over the group. */
@@ -961,6 +1101,13 @@ export function byteLength(
   return functionCall("length", [expression]);
 }
 
+/** ClickHouse `lengthUTF8(expression)`: length of a String in code points. */
+export function lengthUTF8(
+  expression: Expression<string>,
+): ChExpression<number> {
+  return functionCall("lengthUTF8", [expression]);
+}
+
 /** ClickHouse `xxHash32(expression)`. */
 export function xxHash32(expression: Expression<string>): ChExpression<number> {
   return functionCall("xxHash32", [expression]);
@@ -1058,6 +1205,18 @@ export function interval(
 }
 
 /**
+ * `value - step`: the time `step` earlier, as ClickHouse computes it
+ * (`{p:DateTime64(3)} - toIntervalHour(1)`); a JS `Date` is bound. Chain
+ * calls for several steps.
+ */
+export function minusInterval(
+  value: Expression<Date> | Date,
+  step: Expression<IntervalValue>,
+): ChExpression<Date> {
+  return binaryOperation(dateArg(value), "-", step);
+}
+
+/**
  * ClickHouse `toStartOfInterval(value, step)`, the start of the `step`-long
  * bucket `value` falls in. A JS `Date` binds as `DateTime64(3)`, not as the
  * type of the column it is bucketed beside; to bind another type, pass
@@ -1106,12 +1265,13 @@ function parametricAggregate<T>(
 
 /**
  * ClickHouse `quantile(level)(value)`, an approximate quantile. `level` is
- * inlined and must be in [0, 1].
+ * inlined and must be in [0, 1]. Over no rows it is NaN, which JSON sends
+ * as `null`.
  */
 export function quantile(
   level: number,
   value: Expression<unknown>,
-): ChExpression<number> {
+): ChExpression<number | null> {
   if (!(level >= 0 && level <= 1)) {
     throw new QueryCompileError(
       `quantile level must be in [0, 1], got ${level}.`,
@@ -1214,11 +1374,11 @@ function lambda<U>(
   } finally {
     lambdaDepth--;
   }
-  return BinaryOperationNode.create(
+  return binaryOperation(
     params.length === 1 ? params[0] : TupleNode.create(params),
-    OperatorNode.create("->"),
+    "->",
     bodyNode,
-  );
+  ).toOperationNode();
 }
 
 /**
@@ -1249,24 +1409,12 @@ export function tupleIn(
   columns: Expression<unknown>,
   tuples: ReadonlyArray<TupleParam>,
 ): ChExpression<SqlBool> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      columns.toOperationNode(),
-      OperatorNode.create("in"),
-      ValueNode.create(tuples),
-    ),
-  );
+  return binaryOperation(columns, "in", ValueNode.create(tuples));
 }
 
 /** `expression != ''`, with the empty string inlined rather than bound. */
 function nonEmpty(expression: Expression<string>): ChExpression<SqlBool> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      expression.toOperationNode(),
-      OperatorNode.create("!="),
-      ValueNode.createImmediate(""),
-    ),
-  );
+  return binaryOperation(expression, "!=", literal(""));
 }
 
 /** ClickHouse `argMaxIf(value, by, condition)`. */
@@ -1275,13 +1423,7 @@ export function argMaxIf<T>(
   by: Expression<unknown>,
   condition: Expression<SqlBool>,
 ): ChExpression<T> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("argMaxIf", [
-      value.toOperationNode(),
-      by.toOperationNode(),
-      condition.toOperationNode(),
-    ]),
-  );
+  return aggregate("argMaxIf", [value, by, condition]);
 }
 
 /**

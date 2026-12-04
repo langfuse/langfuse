@@ -12,14 +12,12 @@ vi.mock("next-auth/react", () => ({
 
 const mockSession = ({
   aiGateway,
-  traceTranscriptEvals = false,
   email,
   enableExperimentalFeatures = false,
   internalFeatures,
   unifiedTraceSessionView = false,
 }: {
   aiGateway: boolean;
-  traceTranscriptEvals?: boolean;
   email?: string;
   enableExperimentalFeatures?: boolean;
   internalFeatures?: boolean;
@@ -32,14 +30,13 @@ const mockSession = ({
         email,
         featureFlags: testFeatureFlags({
           aiGateway: false,
-          traceTranscriptEvals,
           unifiedTraceSessionView,
           [INTERNAL_FEATURE_FLAG]: internalFeatures,
         }),
         organizations: [
           {
             id: "org-1",
-            featureFlags: testFeatureFlags({ aiGateway, traceTranscriptEvals }),
+            featureFlags: testFeatureFlags({ aiGateway }),
             projects: [],
           },
         ],
@@ -140,35 +137,26 @@ describe("useIsFeatureEnabled", () => {
     const { result } = renderHook(() => ({
       internal: useInternalFeaturesEnabled(),
       aiGateway: useIsFeatureEnabled("aiGateway"),
-      traceTranscriptEvals: useIsFeatureEnabled("traceTranscriptEvals"),
     }));
     expect(result.current).toEqual({
       internal: expected,
       aiGateway: false,
-      traceTranscriptEvals: false,
     });
   });
 
-  it("requires explicit opt-in for restricted and internal preview flags even for internal users on experimental deployments", () => {
+  it("requires explicit opt-in for restricted flags even for internal users on experimental deployments", () => {
     mockSession({
       aiGateway: false,
       email: "staff@clickhouse.com",
       enableExperimentalFeatures: true,
     });
-    const { result, rerender } = renderHook(() => ({
-      aiGateway: useIsFeatureEnabled("aiGateway", { organizationId: "org-1" }),
-      traceTranscriptEvals: useIsFeatureEnabled("traceTranscriptEvals"),
-    }));
-    expect(result.current).toEqual({
-      aiGateway: false,
-      traceTranscriptEvals: false,
-    });
+    const { result, rerender } = renderHook(() =>
+      useIsFeatureEnabled("aiGateway", { organizationId: "org-1" }),
+    );
+    expect(result.current).toBe(false);
 
-    mockSession({ aiGateway: true, traceTranscriptEvals: true });
+    mockSession({ aiGateway: true });
     rerender();
-    expect(result.current).toEqual({
-      aiGateway: true,
-      traceTranscriptEvals: true,
-    });
+    expect(result.current).toBe(true);
   });
 });

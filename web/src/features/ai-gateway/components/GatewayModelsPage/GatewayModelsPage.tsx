@@ -27,13 +27,14 @@ export function GatewayModelsPage({ organizationId }: GatewayModelsPageProps) {
 }
 
 function ManagedModelsPage({ organizationId }: { organizationId: string }) {
-  const { activeTab, connectionId } = useGatewayModelsPageState();
+  const { activeTab, connectionId, priceFilter } = useGatewayModelsPageState();
 
   if (activeTab === GATEWAY_MODELS_TABS.models) {
     return (
       <ManagedModelsTab
         organizationId={organizationId}
         connectionId={connectionId}
+        priceFilter={priceFilter}
       />
     );
   }

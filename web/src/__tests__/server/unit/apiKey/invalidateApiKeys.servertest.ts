@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { type ApiKey } from "@langfuse/shared/src/db";
 import {
-  API_KEY_CACHE_KEY_PREFIX,
-  AUTHZ_CONTEXT_CACHE_KEY_PREFIX,
   createShaHash,
   createAuthzContextCacheKey,
   invalidateCachedApiKeys,
@@ -40,24 +38,18 @@ function delSpy() {
   return { redis, deletedKeys };
 }
 
-describe("invalidateCachedApiKeys clears both cache namespaces", () => {
-  it("deletes the legacy key plus both authz:context presentations per row", async () => {
+describe("invalidateCachedApiKeys clears every cached presentation", () => {
+  it("deletes the basic and both bearer authz:context presentations per row", async () => {
     const { redis, deletedKeys } = delSpy();
     const key = apiKey({ fastHashedSecretKey: "fh1", publicKey: "pk-lf-1" });
 
     await invalidateCachedApiKeys([key], "test", redis);
 
-    const keys = deletedKeys();
-    expect(keys).toContain(`${API_KEY_CACHE_KEY_PREFIX}fh1`);
-    expect(keys).toContain(`${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}fh1`);
-    expect(keys).toContain(createAuthzContextCacheKey("basic", "fh1"));
-    expect(keys).toContain(createAuthzContextCacheKey("bearer", "fh1"));
-    expect(keys).toContain(
+    expect(deletedKeys()).toEqual([
+      createAuthzContextCacheKey("basic", "fh1"),
+      createAuthzContextCacheKey("bearer", "fh1"),
       createAuthzContextCacheKey("bearer", createShaHash("pk-lf-1", env.SALT!)),
-    );
-    expect(keys).toContain(
-      `${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${createShaHash("pk-lf-1", env.SALT!)}`,
-    );
+    ]);
   });
 
   it("covers a public-key-only row that never got a fast hash", async () => {
@@ -66,13 +58,8 @@ describe("invalidateCachedApiKeys clears both cache namespaces", () => {
 
     await invalidateCachedApiKeys([key], "test", redis);
 
-    const keys = deletedKeys();
-    expect(keys).toEqual([
-      `${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${createShaHash("pk-lf-2", env.SALT!)}`,
+    expect(deletedKeys()).toEqual([
       createAuthzContextCacheKey("bearer", createShaHash("pk-lf-2", env.SALT!)),
     ]);
-    expect(keys.some((k) => k.startsWith(API_KEY_CACHE_KEY_PREFIX))).toBe(
-      false,
-    );
   });
 });

@@ -1,7 +1,10 @@
 import dns from "node:dns/promises";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
+import { env } from "@/src/env.mjs";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
+import { AZURE_USE_DEFAULT_CREDENTIALS } from "@langfuse/shared";
 
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import { GatewayModelsService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelsService";
@@ -23,6 +26,18 @@ const session = {
   orgId: "org-1",
 } as OrgAuthedContext["session"];
 
+const getAzureEntraAccessToken = vi.hoisted(() =>
+  vi.fn(async () => "entra-access-token"),
+);
+
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof SharedServer>();
+  return {
+    ...actual,
+    getAzureEntraAccessToken,
+  };
+});
+
 vi.mock(
   "@/src/features/ai-gateway/server/provider/getGatewayFetch",
   async (importOriginal) => {
@@ -33,6 +48,8 @@ vi.mock(
 
 afterEach(() => {
   vi.mocked(getGatewayFetch).mockReset();
+  getAzureEntraAccessToken.mockReset();
+  getAzureEntraAccessToken.mockResolvedValue("entra-access-token");
 });
 
 describe("AI gateway provider registry", () => {
@@ -60,12 +77,65 @@ describe("AI gateway provider registry", () => {
     ).toEqual(["OPENAI", "VERCEL"]);
   });
 
-  it("routes Embeddings to OpenAI, Azure, aggregators and Google AI Studio", () => {
+  it("routes Embeddings to OpenAI, Azure, aggregators, Google AI Studio and Alibaba Cloud", () => {
     expect(
       gatewayProviders.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.embeddings"),
       ),
-    ).toEqual(["OPENAI", "OPENROUTER", "VERCEL", "AZURE", "GOOGLE_AI_STUDIO"]);
+    ).toEqual([
+      "OPENAI",
+      "OPENROUTER",
+      "VERCEL",
+      "AZURE",
+      "GOOGLE_AI_STUDIO",
+      "ALIBABA_CLOUD",
+    ]);
+  });
+
+  it("routes Alibaba Cloud to legacy or workspace-dedicated hosts per API format", () => {
+    expect(
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "openai.responses",
+        config: { region: "ap-southeast-1" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toEqual({
+      baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      authType: "bearer",
+    });
+    expect(
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "anthropic.messages",
+        config: { region: "eu-central-1", workspaceId: "llm-abc123" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toEqual({
+      baseUrl:
+        "https://llm-abc123.eu-central-1.maas.aliyuncs.com/apps/anthropic/v1",
+      authType: "x-api-key",
+    });
+    expect(() =>
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "openai.chat-completions",
+        config: { region: "eu-central-1" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toThrow();
+    expect(() =>
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "openai.chat-completions",
+        config: { region: "ap-southeast-1", workspaceId: "evil.example" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toThrow();
   });
 
   it("rejects xAI keys that are disabled or blocked", () => {
@@ -224,6 +294,153 @@ describe("AI gateway provider registry", () => {
       baseUrl: "https://contoso.services.ai.azure.com/anthropic/v1",
       authType: "x-api-key",
     });
+    expect(
+      getGatewayUpstream({
+        provider: "AZURE",
+        apiFormat: "anthropic.messages",
+        config: null,
+        baseURL:
+          "https://contoso.services.ai.azure.com/api/projects/my-project",
+        credential: JSON.stringify({
+          tenantId: "00000000-0000-0000-0000-000000000001",
+          clientId: "11111111-1111-1111-1111-111111111111",
+          clientSecret: "sp-secret",
+        }),
+      }),
+    ).toEqual({
+      baseUrl: "https://contoso.services.ai.azure.com/anthropic/v1",
+      authType: "bearer",
+    });
+  });
+
+  it("validates, redacts, and gates Azure Entra ID service principal and managed identity credentials", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ data: [] }));
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+    const dnsSpies = [
+      vi.spyOn(dns, "resolve4").mockResolvedValue(["20.0.0.1"]),
+      vi.spyOn(dns, "resolve6").mockRejectedValue(new Error("ENODATA")),
+      vi
+        .spyOn(dns, "lookup")
+        .mockResolvedValue([{ address: "20.0.0.1", family: 4 }] as never),
+    ];
+
+    const createdRows: Array<Record<string, unknown>> = [];
+    const prisma = {
+      gatewayAiConnection: {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockImplementation(async ({ data }) => {
+          createdRows.push(data);
+          return {
+            id: "conn-azure-sp",
+            organizationId: data.organizationId,
+            name: data.name,
+            provider: data.provider,
+            displaySecret: data.displaySecret,
+            createdById: data.createdById,
+            status: data.status,
+            allowedModels: null,
+            customModels: [],
+            config: null,
+            baseURL: data.baseURL,
+            extraHeaderKeys: [],
+            createdAt: new Date(0),
+            updatedAt: new Date(0),
+          };
+        }),
+      },
+      auditLog: {
+        create: vi.fn().mockResolvedValue({
+          id: "audit-1",
+          createdAt: new Date(0),
+        }),
+      },
+    } as unknown as PrismaClient;
+
+    const service = new GatewayProviderService(prisma);
+    const spSecret = "super-secret-value-never-exposed";
+    const spCredential = JSON.stringify({
+      tenantId: "00000000-0000-0000-0000-000000000001",
+      clientId: "11111111-1111-1111-1111-111111111111",
+      clientSecret: spSecret,
+    });
+
+    const saved = await service.create({
+      organizationId: "org-1",
+      name: "azure-entra",
+      provider: "AZURE",
+      credential: spCredential,
+      baseURL: "https://contoso.services.ai.azure.com/api/projects/prod",
+      session: {
+        ...session,
+        policies: [],
+        user: {
+          ...session.user,
+          organizations: [{ id: "org-1", role: "OWNER", projects: [] }],
+        },
+      } as unknown as OrgAuthedContext["session"],
+    });
+
+    expect(saved.azureAuthMethod).toBe("service_principal");
+    expect(saved.displaySecret).toBe(
+      "Service principal (11111111-1111-1111-1111-111111111111)",
+    );
+    expect(saved.displaySecret).not.toContain(spSecret);
+    expect(
+      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("authorization"),
+    ).toBe("Bearer entra-access-token");
+
+    const originalMiFlag =
+      env.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED;
+    const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    try {
+      // Managed identity is blocked on self-hosted when the opt-in env var is false.
+      Object.assign(env, {
+        LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: "false",
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+      });
+      await expect(
+        service.testCredential({
+          organizationId: "org-1",
+          provider: "AZURE",
+          credential: AZURE_USE_DEFAULT_CREDENTIALS,
+          baseURL: "https://contoso.services.ai.azure.com",
+        }),
+      ).rejects.toThrow("LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED");
+
+      // Self-hosted opt-in enables system- and user-assigned managed identity,
+      // while Cloud still rejects it.
+      Object.assign(env, {
+        LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: "true",
+      });
+      await expect(
+        service.testCredential({
+          organizationId: "org-1",
+          provider: "AZURE",
+          credential: JSON.stringify({
+            managedIdentityClientId: "22222222-2222-2222-2222-222222222222",
+          }),
+          baseURL: "https://contoso.services.ai.azure.com",
+        }),
+      ).resolves.toEqual({ modelListingDenied: false });
+
+      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
+      await expect(
+        service.testCredential({
+          organizationId: "org-1",
+          provider: "AZURE",
+          credential: AZURE_USE_DEFAULT_CREDENTIALS,
+          baseURL: "https://contoso.services.ai.azure.com",
+        }),
+      ).rejects.toThrow("self-hosted deployments");
+    } finally {
+      Object.assign(env, {
+        LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: originalMiFlag,
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+      });
+      for (const spy of dnsSpies) spy.mockRestore();
+    }
   });
 
   it("checks an Azure key against the resource's models list", async () => {
@@ -715,6 +932,57 @@ describe("AI gateway provider registry", () => {
     expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({
       "api-key": "azure-key",
     });
+  });
+
+  it("discovers Azure Foundry deployments using an Entra ID Bearer token", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        value: [
+          {
+            name: "claude-sonnet",
+            type: "ModelDeployment",
+            modelName: "claude-sonnet-4-6",
+            modelPublisher: "Anthropic",
+          },
+        ],
+      }),
+    );
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "connection-1",
+          organizationId: "org-1",
+          provider: "AZURE",
+          baseURL:
+            "https://contoso.services.ai.azure.com/api/projects/my-project",
+          encryptedCredential: encrypt(
+            JSON.stringify({
+              tenantId: "00000000-0000-0000-0000-000000000001",
+              clientId: "11111111-1111-1111-1111-111111111111",
+              clientSecret: "sp-secret",
+            }),
+          ),
+          status: "ENABLED",
+          allowedModels: null,
+          customModels: [],
+        }),
+      },
+    } as unknown as PrismaClient;
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    await expect(
+      new GatewayModelCatalogService(prisma, null).getModelCatalog({
+        organizationId: "org-1",
+        connectionId: "connection-1",
+      }),
+    ).resolves.toMatchObject({
+      success: true,
+      models: [{ id: "claude-sonnet", apiFormats: ["anthropic.messages"] }],
+    });
+    expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({
+      authorization: "Bearer entra-access-token",
+    });
+    expect(fetcher.mock.calls[0]?.[1]?.headers).not.toHaveProperty("api-key");
   });
 
   it("keeps Azure custom models when the default project can't be listed", async () => {
