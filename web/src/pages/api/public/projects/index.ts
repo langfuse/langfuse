@@ -4,31 +4,23 @@ import { logger } from "@langfuse/shared/src/server";
 import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects/createProject";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import {
-  type BaseError,
   type ForbiddenError,
-  type InvalidRequestError,
   type LangfuseNotFoundError,
   hasEntitlementBasedOnPlan,
-  publicKeyPrefix,
-  secretKeyPrefix,
 } from "@langfuse/shared";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import {
+  __dangerouslySkipAuthz,
+  enforceAuth,
+} from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
-import { authenticator } from "@/src/features/apiKey/authenticator";
-import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import {
-  forbiddenError,
-  invalidRequestError,
   notFoundError,
   type AuthorizationContext,
   type ErrorResult,
   type Success,
 } from "@/src/features/auth/policy/types";
 import { authorize } from "@/src/features/rbac/authorize";
-
-/** projectIdHeader names the project an organization key selects. */
-const projectIdHeader = "langfuse-project-id";
 
 export default async function handler(
   req: NextApiRequest,
@@ -44,12 +36,20 @@ export default async function handler(
   }
 
   if (req.method === "GET") {
-    try {
-      const auth = await authenticator.authenticate({ headers: req.headers });
-      if (!auth.success) return writeAuthError(res, auth.error);
-      const readable = readableProjectIds(auth.context, req);
-      if (!readable.success) return writeAuthError(res, readable.error);
+    const auth = await enforceAuth({ req, action: __dangerouslySkipAuthz });
+    if (!auth.success) {
+      return res
+        .status(auth.error.httpCode)
+        .json({ message: auth.error.message });
+    }
+    const readable = readableProjectIds(auth.ctx, auth.scope.projectId);
+    if (!readable.success) {
+      return res
+        .status(readable.error.httpCode)
+        .json({ message: readable.error.message });
+    }
 
+    try {
       // Do not apply rate limits as it can break applications on lower tier plans when using auth_check in prod
 
       const projects = await prisma.project.findMany({
@@ -115,100 +115,16 @@ export default async function handler(
   }
 }
 
-/** writeAuthError writes an authentication or authorization failure, hiding the detail of a server error. */
-function writeAuthError(res: NextApiResponse, error: BaseError) {
-  if (error.httpCode < 500) {
-    return res.status(error.httpCode).json({ message: error.message });
-  }
-  logger.error("Public API authentication failed", { error: error.message });
-  return res.status(error.httpCode).json({ message: "Internal server error" });
-}
-
-/** readableProjectIds lists the projects a request may read, or the error refusing it. */
+/** readableProjectIds is the project a request names when the key may read it, else every project of the key's organizations it may read. */
 function readableProjectIds(
   ctx: AuthorizationContext,
-  req: NextApiRequest,
+  projectId: string | null,
 ): ReadableProjectIds {
-  const selected = selectedProjectId(ctx, req);
-  if (!selected.success) return selected;
-  if (selected.projectId) return readSelectedProject(ctx, selected.projectId);
+  if (projectId) return readSelectedProject(ctx, projectId);
   const projectIds = organizationProjectIds(ctx).filter(
-    (projectId) => readProject(ctx, projectId).success,
+    (id) => readProject(ctx, id).success,
   );
   return { success: true, projectIds };
-}
-
-/** selectedProjectId is the project a request is limited to, if any. */
-function selectedProjectId(
-  ctx: AuthorizationContext,
-  req: NextApiRequest,
-): SelectedProjectId {
-  const bound = boundProjectId(ctx);
-  if (bound) return boundKeyProjectId(bound, req);
-  return namedProjectId(req);
-}
-
-/** boundKeyProjectId limits a bound key to its project, ignoring the header but refusing a Basic auth username naming another. */
-function boundKeyProjectId(
-  bound: string,
-  req: NextApiRequest,
-): SelectedProjectId {
-  const username = basicAuthProjectId(req);
-  if (username && username !== bound) {
-    return forbiddenError(
-      `The API Key is not authorized to access project '${username}'`,
-    );
-  }
-  return { success: true, projectId: bound };
-}
-
-/** boundProjectId is the project an API key is bound to, if any. */
-function boundProjectId(ctx: AuthorizationContext): string | undefined {
-  if (ctx.principal.kind !== "apiKey") return undefined;
-  return ctx.principal.boundResource.projectId;
-}
-
-/** namedProjectId reads the project a key without one names in its header or Basic auth username, refusing the two when they disagree. */
-function namedProjectId(req: NextApiRequest): SelectedProjectId {
-  const header = headerProjectId(req);
-  const username = basicAuthProjectId(req);
-  if (header && username && header !== username) {
-    return invalidRequestError(
-      `Project ids from the '${projectIdHeader}' header and authorization header disagree`,
-    );
-  }
-  return { success: true, projectId: header ?? username };
-}
-
-/** headerProjectId reads the project named in the project id header or its x- alias, treating a blank header as absent. */
-function headerProjectId(req: NextApiRequest): string | undefined {
-  const header = firstValue(
-    req.headers[`x-${projectIdHeader}`] ?? req.headers[projectIdHeader],
-  );
-  if (!header) return undefined;
-  return header;
-}
-
-/** basicAuthProjectId reads a project id sent as the Basic auth username, skipping a key. */
-function basicAuthProjectId(req: NextApiRequest): string | undefined {
-  const credential = parseAuthorizationHeader(req.headers.authorization);
-  if (credential.kind !== "basic" || isApiKey(credential.publicKey)) {
-    return undefined;
-  }
-  return credential.publicKey;
-}
-
-/** firstValue normalizes a repeated header to its first value. */
-function firstValue(value: string | string[] | undefined): string | undefined {
-  if (Array.isArray(value)) return value[0];
-  return value;
-}
-
-/** isApiKey reports whether a Basic auth username is a key rather than a project id. */
-function isApiKey(username: string): boolean {
-  return (
-    username.startsWith(publicKeyPrefix) || username.startsWith(secretKeyPrefix)
-  );
 }
 
 /** readSelectedProject limits the result to the selected project when the key may read it. */
@@ -259,8 +175,3 @@ function owningOrgId(
 type ReadableProjectIds =
   | (Success & { projectIds: string[] })
   | ErrorResult<ForbiddenError | LangfuseNotFoundError>;
-
-/** SelectedProjectId is the project a request is limited to, if any, or the error refusing it. */
-type SelectedProjectId =
-  | (Success & { projectId: string | undefined })
-  | ErrorResult<ForbiddenError | InvalidRequestError>;

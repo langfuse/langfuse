@@ -288,9 +288,9 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
       });
     });
     it("ignores a public-key Basic auth username", () => {
-      expect(getProjectId(orgKey(), req({}, basic("pk-lf-1")))).toMatchObject({
-        success: false,
-        error: expect.any(ForbiddenError),
+      expect(getProjectId(orgKey(), req({}, basic("pk-lf-1")))).toEqual({
+        success: true,
+        projectId: undefined,
       });
     });
     it("ignores a secret-key Basic auth username instead of echoing it", () => {
@@ -344,18 +344,53 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
         ),
       ).toEqual({ success: true, projectId: PRJ });
     });
-    it("403s when neither URL, header, nor bound project exists", () => {
-      const result = getProjectId(orgKey(), req());
-      expect(result).toMatchObject({
-        success: false,
-        error: expect.any(ForbiddenError),
+    it("resolves no project when neither URL, header, nor bound project exists", () => {
+      expect(getProjectId(orgKey(), req())).toEqual({
+        success: true,
+        projectId: undefined,
       });
-      expect(!result.success && result.error.message).toBe(
-        "Multi-project API keys require the 'langfuse-project-id' header to select a project",
-      );
     });
   },
 );
+
+describe("enforceAuth without a named project", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(authorize).mockReturnValue({ success: true });
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: orgKey(),
+    });
+  });
+
+  it("403s an organization key's project action", async () => {
+    expect(
+      await enforceAuth({ req: req(), action: "traces:read" }),
+    ).toMatchObject(
+      forbidden(
+        "Multi-project API keys require the 'langfuse-project-id' header to select a project",
+      ),
+    );
+  });
+
+  it("scopes a skipped-authorization request to the key's organization", async () => {
+    expect(
+      await enforceAuth({ req: req(), action: __dangerouslySkipAuthz }),
+    ).toMatchObject({ success: true, scope: { orgId: ORG, projectId: null } });
+  });
+
+  it("404s a skipped-authorization request naming a project outside the key's organizations", async () => {
+    expect(
+      await enforceAuth({
+        req: req({}, { "langfuse-project-id": "foreign" }),
+        action: __dangerouslySkipAuthz,
+      }),
+    ).toMatchObject({
+      success: false,
+      error: expect.any(LangfuseNotFoundError),
+    });
+  });
+});
 
 describe("enforceAuth access-audit opt-in", () => {
   beforeEach(() => {
