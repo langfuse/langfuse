@@ -234,7 +234,7 @@ export function DataCard({
   );
 
   return (
-    <Card padding="none" layout="fill">
+    <Card layout="fill">
       <div className="flex h-full min-h-0 w-full flex-col">
         {tabs ? (
           <Tabs

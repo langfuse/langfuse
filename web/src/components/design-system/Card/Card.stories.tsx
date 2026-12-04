@@ -11,25 +11,25 @@ const meta = preview.meta({
 export const Default = meta.story({
   render: () => (
     <Card>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 p-4">
         <h3 className="text-base font-bold">Card title</h3>
         <p className="text-muted-foreground text-sm">
-          Card content sits inside the standard padded surface.
+          Callers own internal padding on the child container.
         </p>
       </div>
     </Card>
   ),
 });
 
-export const WithoutPadding = meta.story({
+export const WithFullBleedDivider = meta.story({
   render: () => (
-    <Card padding="none">
+    <Card>
       <div className="border-b px-4 py-3 text-sm font-bold">
         Full-bleed header
       </div>
       <div className="p-4 text-sm">
-        Use <code>padding=&quot;none&quot;</code> when sections manage their own
-        padding or edge-to-edge dividers.
+        Edge-to-edge dividers work without a padding override because Card adds
+        no padding of its own.
       </div>
     </Card>
   ),
@@ -39,7 +39,7 @@ export const FillLayout = meta.story({
   render: () => (
     <div className="h-48 w-80">
       <Card layout="fill">
-        <div className="flex h-full min-h-0 flex-col justify-between">
+        <div className="flex h-full min-h-0 flex-col justify-between p-4">
           <h3 className="text-base font-bold">Full-height card</h3>
           <p className="text-muted-foreground text-sm">
             Fills its parent container height via{" "}
@@ -57,7 +57,7 @@ export const HoverActions = meta.story({
     const onEdit = fn();
     return (
       <Card>
-        <div className="flex w-80 items-center justify-between gap-3">
+        <div className="flex w-80 items-center justify-between gap-3 p-4">
           <h3 className="text-base font-bold">Scores Analytics</h3>
           <DataCardActionBar
             actions={{
@@ -75,7 +75,7 @@ export const HoverActions = meta.story({
     const heading = canvas.getByRole("heading", { name: "Scores Analytics" });
     const card = heading.closest(".group");
     if (!card) throw new Error("Card container not found");
-    await expect(getComputedStyle(card).paddingTop).toBe("16px");
+    await expect(getComputedStyle(card).paddingTop).toBe("0px");
     const editButton = canvas.getByRole("button", { name: "Edit" });
     await userEvent.tab();
     await expect(editButton).toHaveFocus();
