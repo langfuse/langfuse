@@ -23,7 +23,11 @@ import {
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
 import type { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { deleteApiKeys, withPrisma } from "@/src/features/apiKey/apiKeyService";
+import {
+  type CallerContext,
+  deleteApiKeys,
+  withPrisma,
+} from "@/src/features/apiKey/apiKeyService";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 
 type DeleteProjectParams = {
@@ -31,7 +35,7 @@ type DeleteProjectParams = {
   projectId: string;
   actor: AuditLogActor;
   /** context is the caller the project's deleted api keys are audited as */
-  context: Parameters<typeof deleteApiKeys>[0];
+  context: CallerContext;
   /** Whether the actor holds `gateway:manage`, required to delete the gateway's ingestion project. */
   canManageGateway: boolean;
 };
