@@ -29,7 +29,6 @@ export type GatewayTargetsInputProps = {
   picker: GatewayTargetPicker;
   everyoneOption?: GatewayEveryoneOptionOverride;
   error?: boolean;
-  disabled?: boolean;
 };
 
 /**
@@ -45,7 +44,6 @@ export function GatewayTargetsInput({
   picker,
   everyoneOption,
   error,
-  disabled,
 }: GatewayTargetsInputProps) {
   const resolvedEveryoneOption = useMemo<AsyncAutocompleteOption>(
     () => ({
@@ -62,7 +60,6 @@ export function GatewayTargetsInput({
       everyoneOption?.secondaryLabel,
     ],
   );
-
   const options = useMemo(() => {
     const trimmed = picker.search.trim().toLowerCase();
     const includeEveryone =
@@ -109,7 +106,6 @@ export function GatewayTargetsInput({
       emptyMessage={emptyMessage}
       clearLabel="Clear targets"
       error={error}
-      disabled={disabled}
     />
   );
 }

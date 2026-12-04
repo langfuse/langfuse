@@ -131,13 +131,11 @@ function getStoredConfigFields(
 
 export function ProviderDialogController({
   organizationId,
-  connection,
   surface,
   onAfterCreate,
   children,
 }: {
   organizationId: string;
-  connection?: GatewayConnection;
   surface: GatewayCredentialSurface;
   onAfterCreate?: (created: { provider: GatewayProvider }) => void;
   children: (control: {
@@ -147,24 +145,14 @@ export function ProviderDialogController({
     openEditDialog: (connection: GatewayConnection) => void;
   }) => ReactNode;
 }) {
-  const [provider, setProvider] = useState<GatewayProvider>(
-    connection?.provider ?? "OPENAI",
-  );
+  const [provider, setProvider] = useState<GatewayProvider>("OPENAI");
   /** `null` until the user types, so the name follows the provider's suggestion. */
-  const [nameDraft, setNameDraft] = useState<string | null>(
-    connection?.name ?? null,
-  );
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [credential, setCredential] = useState("");
   const [awsRegion, setAwsRegion] = useState("");
   const [bedrockAuthMethod, setBedrockAuthMethod] =
-    useState<GatewayBedrockAuthMethod>(
-      connection?.bedrockAuthMethod ?? "api_key",
-    );
-  const [bedrockRoleArn, setBedrockRoleArn] = useState(
-    connection?.bedrockAuthMethod === "iam_role"
-      ? connection.displaySecret
-      : "",
-  );
+    useState<GatewayBedrockAuthMethod>("api_key");
+  const [bedrockRoleArn, setBedrockRoleArn] = useState("");
   const [bedrockExternalIdNonce, setBedrockExternalIdNonce] = useState(() =>
     crypto.randomUUID(),
   );
@@ -177,16 +165,12 @@ export function ProviderDialogController({
   const [azureResource, setAzureResource] =
     useState<AzureResourceFieldValue>(EMPTY_AZURE_RESOURCE);
   const [azureAuthMethod, setAzureAuthMethod] =
-    useState<GatewayAzureAuthMethod>(connection?.azureAuthMethod ?? "api_key");
+    useState<GatewayAzureAuthMethod>("api_key");
   const [azureTenantId, setAzureTenantId] = useState("");
   const [azureClientId, setAzureClientId] = useState("");
   const [azureClientSecret, setAzureClientSecret] = useState("");
   const [azureManagedIdentityClientId, setAzureManagedIdentityClientId] =
-    useState(
-      connection?.azureAuthMethod === "managed_identity"
-        ? parseAzureDisplayClientId(connection.displaySecret)
-        : "",
-    );
+    useState("");
   const [extraHeaders, setExtraHeaders] = useState<ExtraHeaderRow[]>([]);
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
@@ -846,21 +830,20 @@ export function ProviderDialogController({
       {({ openDialog }) => {
         const openAddDialogFor = (selectedProvider: GatewayProvider) => {
           setProvider(selectedProvider);
-          setNameDraft(connection?.name ?? null);
+          setNameDraft(null);
           setCredential("");
           setAwsRegion("");
-          loadBedrockRoleState(connection ?? null);
-          loadAzureAuthState(connection ?? null);
+          loadBedrockRoleState(null);
+          loadAzureAuthState(null);
           setVertexLocation(DEFAULT_VERTEX_LOCATION);
           setAlibabaRegion(ALIBABA_CLOUD_DEFAULT_REGION);
           setAlibabaWorkspaceId("");
-          loadEndpoint(connection ?? null);
+          loadEndpoint(null);
           resetMutations();
-          openDialog(connection ?? null);
+          openDialog(null);
         };
         return children({
-          openAddDialog: () =>
-            openAddDialogFor(connection?.provider ?? "OPENAI"),
+          openAddDialog: () => openAddDialogFor("OPENAI"),
           openAddDialogFor,
           openEditDialog: (selectedConnection) => {
             setProvider(selectedConnection.provider);
