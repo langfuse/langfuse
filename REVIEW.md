@@ -29,6 +29,7 @@ Use their technical rules, not their implementation or handoff workflows.
 
 ### Components and state
 
+- Use `web/src/components/design-system/` primitives and their styling rules. Add variants instead of custom `className` values.
 - Keep variants of one component close to each other. Flag a new variant that changes the layout, the actions, or the interaction enough to be a different component; a small duplicated copy of markup is acceptable then. When the shared part is chrome around a specialized control, ask for a slot that styles the caller's element, as `InputControl` does with Radix `Slot`.
 - Flag selectors that style another component's descendants from outside, whatever the target (tags, classes, roles, data attributes): CSS descendant and child combinators (`.parent .child`, `.parent > button`) and Tailwind variants such as `[&_button]:…`, `[&_[data-state=active]]:…`, `[&>span]:…`, `*:…`, `**:…`. For our components, add or use variants instead. Allow them only for external libraries with no other styling option, and for a component styling markup it owns (a `MarkdownRenderer` styling its paragraphs with `> p`).
 - Importing raw primitives (`@radix-ui/*`, cmdk, etc.) in feature code is an exception, only when the design system has no suitable option.
