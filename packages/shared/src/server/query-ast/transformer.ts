@@ -74,6 +74,8 @@ export class ClickHouseOperationNodeTransformer extends OperationNodeTransformer
       ...(extra.withFill
         ? { withFill: this.transformWithFill(extra.withFill) }
         : {}),
+      // Table names and reasons only, no child nodes to transform.
+      ...(extra.withoutDedup ? { withoutDedup: extra.withoutDedup } : {}),
     } as ClickHouseSelectQueryNode;
   }
 

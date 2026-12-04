@@ -22,6 +22,7 @@ import {
 import { ClickHouseQueryCompiler } from "./compiler";
 import { CteNamePlugin } from "./ctes";
 import { DedupLoweringPlugin } from "./dedup";
+import { DedupChoicePlugin } from "./dedupChoice";
 import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import { PARAM_NAME } from "./extensions";
@@ -66,6 +67,9 @@ export type ClickhouseCompilable = {
  *   `events_full`.
  * - Tenancy is injected from `projectId`, and per-table dedup is applied from
  *   the registry.
+ * - Every read of a `perRead` table (traces, observations, scores, the topic
+ *   tables) states its dedup: FINAL, a LIMIT BY, or `withoutDedup`
+ *   (`dedupChoice.ts`).
  * - The dialect compiler refuses to emit SQL unless the tenancy and dedup
  *   passes identity-stamped the tree (a copied property is not enough).
  *
@@ -107,6 +111,7 @@ export function compilerPasses(projectId: string): KyselyPlugin[] {
     new FunctionAllowlistPlugin(),
     new EventsTableRoutingPlugin(),
     new TenancyInjectionPlugin(requireProjectId(projectId)),
+    new DedupChoicePlugin(),
     new DedupLoweringPlugin(),
   ];
 }
@@ -164,6 +169,8 @@ export type CompiledCondition = CompiledClickhouseQuery & {
  *   DISTINCT, FINAL, a subquery or dedup-wrapped FROM): only the WHERE is
  *   emitted, so the rest would be dropped;
  * - a subquery or raw relation in the condition (`UnscopedRelationError`);
+ * - a FROM of a `perRead` table without `withoutDedup` (FINAL and LIMIT BY
+ *   are not emitted, so that is the only way to state its dedup);
  * - a prefix that is not a plain identifier or ends in a digit;
  * - `sum()`/`avg()` over a non-numeric column (`TypeCompatibilityError`).
  *
@@ -246,6 +253,8 @@ const CONDITION_SELECT_FIELDS: ReadonlySet<string> = new Set([
   "kind",
   "from",
   "where",
+  // Emits nothing: the `withoutDedup` statement of a WHERE over a perRead table.
+  "withoutDedup",
 ]);
 
 /**

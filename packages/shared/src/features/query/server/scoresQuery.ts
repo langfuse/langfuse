@@ -46,7 +46,8 @@ import {
   eventsTraceAttributes,
   TRACE_ATTRIBUTE_COLUMNS,
 } from "./eventsTraceAttributes";
-import { useFinal } from "../../../server/query-ast/extensions";
+import { useFinal, withoutDedup } from "../../../server/query-ast/extensions";
+import { SKIP_SCORES_DEDUP_REASON } from "../../../server/clickhouse/queryOptions";
 import {
   defineAstView,
   type PlanInput,
@@ -232,7 +233,11 @@ function astScoresSource({
     scoresJoins(scope, joined, traceDimensions),
     scoresWhere(scope, joined),
   );
-  return skipScoresFinal ? filtered : filtered.$call(useFinal(["scores"]));
+  return filtered.$call(
+    skipScoresFinal
+      ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+      : useFinal(["scores"]),
+  );
 }
 
 /**
@@ -341,7 +346,15 @@ function traceSemiJoin(scope: ScoresSourceScope) {
  */
 function scoredTraceIds(scope: ScoresSourceScope) {
   return whereAll(
-    getClickhouseKysely().selectFrom("scores").select("scores.trace_id"),
+    getClickhouseKysely()
+      .selectFrom("scores")
+      .select("scores.trace_id")
+      .$call(
+        withoutDedup(
+          ["scores"],
+          "narrows trace ids only; the outer scores read states its own dedup",
+        ),
+      ),
     [
       ...lowerScoreFilters(
         scope.filters.filter((f) => f.relation === undefined),

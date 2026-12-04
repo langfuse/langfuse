@@ -41,6 +41,7 @@ import {
   toFloat64OrNull,
   typedValue,
   useFinal,
+  withoutDedup,
 } from "./extensions";
 import { finalTable } from "./nodes";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
@@ -282,6 +283,7 @@ describe("logical events routing", () => {
       () =>
         untypedDb
           .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], "test fixture"))
           .innerJoin("events_full as f", "f.span_id", "s.id")
           .select("s.id"),
     ],
@@ -295,6 +297,7 @@ describe("logical events routing", () => {
       () =>
         db
           .selectFrom("scores as s")
+          .$call(withoutDedup(["scores"], "test fixture"))
           .select(sql.ref<string>("events_core.input").as("x")),
     ],
     [
@@ -443,16 +446,15 @@ describe("logical events routing", () => {
   it("rejects an unqualified truncated column in a subquery under a select that reads events", () => {
     expect(() =>
       routeAlone(
-        db
-          .selectFrom("events as e")
-          .select((eb) => [
-            "e.span_id",
-            eb
-              .selectFrom("scores as s")
-              .select(sql.ref<string>("input").as("i"))
-              .limit(1)
-              .as("x"),
-          ]),
+        db.selectFrom("events as e").select((eb) => [
+          "e.span_id",
+          eb
+            .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], "test fixture"))
+            .select(sql.ref<string>("input").as("i"))
+            .limit(1)
+            .as("x"),
+        ]),
       ),
     ).toThrow(QueryCompileError);
   });
@@ -521,6 +523,7 @@ describe("logical events routing", () => {
         routeAlone(
           db
             .selectFrom("scores as s")
+            .$call(withoutDedup(["scores"], "test fixture"))
             .innerJoin("events as e", (join) =>
               join.onRef("e.trace_id", "=", "s.trace_id"),
             )
@@ -1348,6 +1351,7 @@ describe("routing pass alone", () => {
       (readsInput: boolean) =>
         db
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], "test fixture"))
           .innerJoin("events as e", "e.trace_id", "t.id")
           .select("t.id")
           .$if(readsInput, (qb) => qb.where("e.input", "=", "x")),
@@ -1362,13 +1366,17 @@ describe("routing pass alone", () => {
       (readsInput: boolean) =>
         db
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], "test fixture"))
           .select("t.id")
           .where("t.id", "in", eventsRead(readsInput)),
     ],
     [
       "a scalar subquery",
       (readsInput: boolean) =>
-        db.selectFrom("traces as t").select(eventsRead(readsInput).as("s")),
+        db
+          .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], "test fixture"))
+          .select(eventsRead(readsInput).as("s")),
     ],
     [
       "a CTE body",

@@ -18,6 +18,7 @@ import {
   toDate,
   useFinal,
   withFill,
+  withoutDedup,
 } from "./extensions";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { type ClickHouseDatabase } from "./schema";
@@ -47,6 +48,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("observations")
+      .$call(withoutDedup(["observations"], "test fixture"))
       .select("environment")
       .$call(costArrayJoin());
 
@@ -62,6 +64,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
       .with("aj", (qb) =>
         qb
           .selectFrom("observations")
+          .$call(withoutDedup(["observations"], "test fixture"))
           .select("environment")
           .$call(costArrayJoin()),
       )
@@ -87,6 +90,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
       .selectFrom(
         db
           .selectFrom("observations")
+          .$call(withoutDedup(["observations"], "test fixture"))
           .select("environment")
           .$call(costArrayJoin())
           .as("sub"),
@@ -103,6 +107,7 @@ describe("ARRAY JOIN composition across nesting positions", () => {
     const view = defineView("aj_view")<{ environment: string }>(() =>
       db
         .selectFrom("observations")
+        .$call(withoutDedup(["observations"], "test fixture"))
         .select("environment")
         .$call(costArrayJoin()),
     );
@@ -298,8 +303,14 @@ describe("builder plugins alone", () => {
 
   it.each(cases)(
     "%s alone keeps %s in %s",
-    (_name, _clause, _position, pass, attach, emitted, place, selectSql) => {
-      const query = place(attach(joinedRead()));
+    (_name, clause, _position, pass, attach, emitted, place, selectSql) => {
+      // FINAL states the scores dedup itself; the other clauses read scores
+      // without it.
+      const read =
+        clause === "FINAL"
+          ? joinedRead()
+          : joinedRead().$call(withoutDedup(["scores"], "test fixture"));
+      const query = place(attach(read));
       const { sql } = renderPassOutput(applyPassOnly(query, pass));
       expect(selectSql(sql)).toMatch(emitted);
     },
@@ -308,9 +319,17 @@ describe("builder plugins alone", () => {
   it("marks FINAL only on the named tables of the select it is called on", () => {
     const query = db
       .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], "test fixture"))
       .innerJoin("scores as s", "s.trace_id", "t.id")
       .select("t.id")
-      .where("t.id", "in", db.selectFrom("scores as i").select("i.trace_id"))
+      .where(
+        "t.id",
+        "in",
+        db
+          .selectFrom("scores as i")
+          .$call(withoutDedup(["scores"], "test fixture"))
+          .select("i.trace_id"),
+      )
       .$call(useFinal(["scores"]));
     expect(renderPassOutput(query.toOperationNode()).sql).toBe(
       "select t.id from traces as t inner join scores as s final on s.trace_id = t.id where t.id in (select i.trace_id from scores as i)",
@@ -319,7 +338,10 @@ describe("builder plugins alone", () => {
 
   it("declares a view as a WITH of its name over its body", () => {
     const view = defineView("v")<{ id: string }>(() =>
-      db.selectFrom("scores").select("trace_id as id"),
+      db
+        .selectFrom("scores")
+        .$call(withoutDedup(["scores"], "test fixture"))
+        .select("trace_id as id"),
     );
     expect(
       renderPassOutput(fromView(view).select("id").toOperationNode()).sql,

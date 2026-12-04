@@ -2,7 +2,11 @@ import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { env } from "../../env";
 import { queryClickhouseAst } from "../query-ast/exec";
 import { getClickhouseKysely } from "../query-ast/dialect";
-import { literal } from "../query-ast/extensions";
+import { literal, withoutDedup } from "../query-ast/extensions";
+
+/** Why the DISTINCT environment reads below skip dedup. */
+const DISTINCT_VALUES_REASON =
+  "distinct environments: an old row version adds at most an environment the project once used";
 
 export type EnvironmentFilterProps = {
   projectId: string;
@@ -28,6 +32,7 @@ export const getEnvironmentsForProject = async (
           .selectFrom("traces")
           .select("environment")
           .distinct()
+          .$call(withoutDedup(["traces"], DISTINCT_VALUES_REASON))
           .$if(fromTimestamp != null, (qb) =>
             qb.where("timestamp", ">=", fromTimestamp!),
           )
@@ -36,6 +41,7 @@ export const getEnvironmentsForProject = async (
               .selectFrom("observations")
               .select("environment")
               .distinct()
+              .$call(withoutDedup(["observations"], DISTINCT_VALUES_REASON))
               .$if(fromTimestamp != null, (qb) =>
                 qb.where("start_time", ">=", fromTimestamp!),
               ),
@@ -52,6 +58,7 @@ export const getEnvironmentsForProject = async (
     .selectFrom("scores")
     .select("environment")
     .distinct()
+    .$call(withoutDedup(["scores"], DISTINCT_VALUES_REASON))
     .where(
       "data_type",
       "in",

@@ -4,19 +4,20 @@
  * The physical idiom is the one already used in production SQL for that
  * table ({@link DEDUP_SPECS}) — never a new collapse invented here.
  *
- *  - **none** — immutable at read time (`events_core` / `events_full`).
- *    Leave the query unchanged. No FINAL, no LIMIT BY.
+ *  - **none** — nothing to collapse (`events_core` / `events_full`,
+ *    `billable_events`). Leave the query unchanged. No FINAL, no LIMIT BY.
+ *  - **perRead** — the read owns its dedup (`useFinal`, `$call(limitBy)` or
+ *    `withoutDedup`); `dedupChoice.ts` has already rejected a select that
+ *    states none. Leave the query unchanged.
  *  - **limitBy** — existing legacy idiom: `ORDER BY <version> DESC`
  *    `LIMIT 1 BY <key>` on row reads; wrap the FROM first for
- *    aggregates / DISTINCT so LIMIT BY runs on input rows. Used by
- *    traces / observations / scores point and list reads. A caller
+ *    aggregates / DISTINCT so LIMIT BY runs on input rows. A caller
  *    ORDER BY on another column wraps so the version sort is the
- *    LIMIT BY input order.
+ *    LIMIT BY input order. No table declares it today.
  *  - **final** — existing `FROM <table> FINAL` idiom. Declaring it
  *    without an emitter is a compile error (fail-closed).
  *
- * Omit the spec until a family is migrated. `$call(limitBy)` remains
- * for non-version LIMIT BY the registry does not own.
+ * A name outside the registry (a CTE) has no spec and is left unchanged.
  */
 import {
   AggregateFunctionNode,
@@ -92,7 +93,9 @@ function lowerSelect(
   if (!from) return node;
 
   const spec = DEDUP_SPECS[from.tableName];
-  if (!spec || spec.strategy === "none") return node;
+  if (!spec || spec.strategy === "none" || spec.strategy === "perRead") {
+    return node;
+  }
   assertLowerable(from, spec);
 
   if (node.limitBy) {

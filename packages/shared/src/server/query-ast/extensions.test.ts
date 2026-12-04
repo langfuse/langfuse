@@ -22,6 +22,7 @@ import {
 import { ClickHouseQueryCompiler } from "./compiler";
 import { CteNamePlugin } from "./ctes";
 import { DedupLoweringPlugin } from "./dedup";
+import { DedupChoicePlugin } from "./dedupChoice";
 import { getClickhouseKysely } from "./dialect";
 import {
   QueryCompileError,
@@ -85,6 +86,7 @@ import {
   uniqIf,
   useFinal,
   withFill,
+  withoutDedup,
 } from "./extensions";
 import { FunctionAllowlistPlugin } from "./functionGuard";
 import {
@@ -144,6 +146,7 @@ describe("schema-typed selection (condition 7)", () => {
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("scores")
+      .$call(withoutDedup(["scores"], "test fixture"))
       .select((eb) => [eb.fn.sum(db.dynamic.ref("constructor")).as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
@@ -695,6 +698,7 @@ describe("compiler passes in production", () => {
       FunctionAllowlistPlugin,
       EventsTableRoutingPlugin,
       TenancyInjectionPlugin,
+      DedupChoicePlugin,
       DedupLoweringPlugin,
     ]);
   });
@@ -796,7 +800,10 @@ describe("compileClickhouseCondition", () => {
     expect(() =>
       compileClickhouseCondition(
         events().where("e.trace_id", "in", (eb) =>
-          eb.selectFrom("traces").select("id"),
+          eb
+            .selectFrom("traces")
+            .$call(withoutDedup(["traces"], "test fixture"))
+            .select("id"),
         ),
         projectId,
         "f_",
@@ -854,6 +861,7 @@ describe("compileClickhouseCondition", () => {
       "a JOIN",
       events()
         .innerJoin("traces as t", "t.id", "e.trace_id")
+        .$call(withoutDedup(["traces"], "test fixture"))
         .where("e.name", "=", "x"),
     ],
     [
@@ -1083,6 +1091,7 @@ describe("literal", () => {
       compileClickhouseQuery(
         getClickhouseKysely()
           .selectFrom("traces as t")
+          .$call(withoutDedup(["traces"], "test fixture"))
           .select("t.id")
           .where("t.id", "=", literal("a\\")),
         projectId,
@@ -1307,7 +1316,10 @@ describe("time buckets", () => {
 });
 
 describe("grouping sets", () => {
-  const traces = () => getClickhouseKysely().selectFrom("traces as t");
+  const traces = () =>
+    getClickhouseKysely()
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], "test fixture"));
 
   it("groups by each set and reads which keys a row rolled up", () => {
     const { sql: compiled } = compileClickhouseQuery(

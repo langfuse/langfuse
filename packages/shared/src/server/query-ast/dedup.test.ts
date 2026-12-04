@@ -7,9 +7,12 @@ import { compileClickhouseQuery, type ClickhouseCompilable } from "./compile";
 import { ClickHouseQueryCompiler } from "./compiler";
 import { DedupLoweringPlugin } from "./dedup";
 import { getClickhouseKysely } from "./dialect";
-import { limitBy, useFinal } from "./extensions";
+import { limitBy, useFinal, withoutDedup } from "./extensions";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
+
+/** The registry declarations, restored after a test redeclares a table. */
+const REGISTRY_SPECS = { ...DEDUP_SPECS };
 
 // The dedup pass alone, so the physical `events_core` is read directly and no
 // tenancy scope appears in the SQL.
@@ -23,13 +26,6 @@ const eventsCoreDb = getClickhouseKysely() as unknown as Kysely<{
 }>;
 
 describe("per-table dedup lowering", () => {
-  it("declares events_core as immutable (no query-time collapse)", () => {
-    expect(DEDUP_SPECS.events_core).toEqual({ strategy: "none" });
-    expect(DEDUP_SPECS.traces).toBeUndefined();
-    expect(DEDUP_SPECS.observations).toBeUndefined();
-    expect(DEDUP_SPECS.scores).toBeUndefined();
-  });
-
   it("does not inject LIMIT BY or FINAL on events_core row reads", () => {
     const { sql } = compile(
       eventsCoreDb.selectFrom("events_core").select(["span_id", "project_id"]),
@@ -91,7 +87,7 @@ describe("per-table dedup lowering", () => {
         "select t.id from traces as t order by t.event_ts desc limit 1 by t.id",
       );
     } finally {
-      delete DEDUP_SPECS.traces;
+      DEDUP_SPECS.traces = REGISTRY_SPECS.traces;
     }
   });
 
@@ -123,7 +119,7 @@ describe("per-table dedup lowering", () => {
     try {
       expect(compile(build()).sql).toBe(expected);
     } finally {
-      delete DEDUP_SPECS.traces;
+      DEDUP_SPECS.traces = REGISTRY_SPECS.traces;
     }
   });
 
@@ -145,7 +141,7 @@ describe("per-table dedup lowering", () => {
         /order by t\.environment, t\.event_ts desc limit 1 by t\.id$/,
       );
     } finally {
-      delete DEDUP_SPECS.traces;
+      DEDUP_SPECS.traces = REGISTRY_SPECS.traces;
     }
   });
 
@@ -156,7 +152,7 @@ describe("per-table dedup lowering", () => {
         compile(getClickhouseKysely().selectFrom("traces").select("id")),
       ).toThrow(/Dedup strategy "final" is declared on traces/);
     } finally {
-      delete DEDUP_SPECS.traces;
+      DEDUP_SPECS.traces = REGISTRY_SPECS.traces;
     }
   });
 
@@ -176,7 +172,7 @@ describe("per-table dedup lowering", () => {
         "select count(*) as n from (select * from scores as s order by s.event_ts desc limit 1 by s.id) as s",
       );
     } finally {
-      delete DEDUP_SPECS.scores;
+      DEDUP_SPECS.scores = REGISTRY_SPECS.scores;
     }
   });
 
@@ -198,7 +194,7 @@ describe("per-table dedup lowering", () => {
         ),
       ).toThrow(/FINAL cannot be combined with the limitBy dedup/);
     } finally {
-      delete DEDUP_SPECS.scores;
+      DEDUP_SPECS.scores = REGISTRY_SPECS.scores;
     }
   });
 
@@ -223,7 +219,7 @@ describe("per-table dedup lowering", () => {
       );
       expect(sql).toMatch(/order by t\.event_ts desc limit 1 by t\.id$/);
     } finally {
-      delete DEDUP_SPECS.traces;
+      DEDUP_SPECS.traces = REGISTRY_SPECS.traces;
     }
   });
 
@@ -244,11 +240,11 @@ describe("per-table dedup lowering", () => {
       // The pass did rewrite the tree it left unstamped.
       expect(renderPassOutput(lowered).sql).toContain("limit 1 by t.id");
     } finally {
-      delete DEDUP_SPECS.traces;
+      DEDUP_SPECS.traces = REGISTRY_SPECS.traces;
     }
   });
 
-  it("does not rewrite undeclared tables", () => {
+  it("leaves a perRead table to the read", () => {
     const { sql } = compile(
       getClickhouseKysely().selectFrom("traces").select("id"),
     );
@@ -286,7 +282,7 @@ describe("dedup lowering with every compile pass", () => {
     try {
       expect(compileClickhouseQuery(build(), "proj-1").sql).toBe(expected);
     } finally {
-      delete DEDUP_SPECS[table];
+      DEDUP_SPECS[table] = REGISTRY_SPECS[table];
     }
   });
 
@@ -294,6 +290,7 @@ describe("dedup lowering with every compile pass", () => {
   it("compiles a Topics cost sum unwrapped, with column-typed binds", () => {
     const query = getClickhouseKysely()
       .selectFrom("topic_facet_summaries as s")
+      .$call(withoutDedup(["topic_facet_summaries"], "test fixture"))
       .select((eb) => [
         "s.execution_id as id",
         eb.fn.sum("s.total_cost").as("cost"),

@@ -2,7 +2,7 @@
 
 Server-only half of the query-builder AST module: the Kysely-based ClickHouse compiler, validation passes, physical registry, execution context, and exec integration. It is internal to `packages/shared`: neither the `@langfuse/shared/src/server` barrel nor the package exports reach it (only `query-ast/schema` is exported), so web and worker reach AST reads through shared repository functions. The client-safe half (predicate AST, `FilterState` codec, semantic source registry) lives under `packages/shared/src/query-ast/`.
 
-This folder is a compile-only ClickHouse dialect on Kysely 0.29: real `OperationNode`s for ARRAY JOIN, LIMIT BY, FINAL, and metadata map subscripts; a mandatory tenancy injection pass keyed on one `projectId`; per-table dedup lowering from the registry; schema-typed selection; virtual views as WITH CTEs; catalog parity.
+This folder is a compile-only ClickHouse dialect on Kysely 0.29: real `OperationNode`s for ARRAY JOIN, LIMIT BY, FINAL, and metadata map subscripts; a mandatory tenancy injection pass keyed on one `projectId`; a per-read dedup choice on ReplacingMergeTree tables and per-table dedup lowering from the registry; schema-typed selection; virtual views as WITH CTEs; catalog parity.
 
 Two audiences: **[Using it](#using-it)** if you are calling the compiler from a
 repository, **[Developing the dialect](#developing-the-dialect)** if you are
@@ -21,8 +21,9 @@ changing how it emits SQL.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the per-table runtime column types (`TABLE_DATA_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect.
-- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
+- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`, `withoutDedup`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
 - `views.ts` / `dedup.ts` — virtual views as CTEs and per-table dedup lowering.
+- `dedupChoice.ts` — the pass that rejects a read of a `perRead` table that states no dedup.
 - `__tests__/fixtures/catalog.ts` — test-only catalog of builder queries exercising the
   dialect's expressivity.
 - `__tests__/passHarness.ts` — test-only: applies one compiler pass alone, for the pass suites ([Testing a pass](#testing-a-pass)).
@@ -92,13 +93,15 @@ must carry the `.golden.test.ts` suffix to run there.
   element access and compiles as is. `collate` is not supported.
 - **Qualify every column of a SELECT that reads several relations.** ClickHouse binds an unqualified column there to the left-most relation that has it, without an ambiguity error. So when a SELECT has more than one FROM item or JOIN (subqueries and CTE reads count; ARRAY JOIN does not), a bare name must be an output alias of that SELECT (ARRAY JOIN aliases included) or a lambda parameter; anything else throws `QueryCompileError`. An alias read inside its own expression reads the relations, so `max(timestamp) AS timestamp` throws too. Each SELECT is checked on its own relations: a single-relation subquery may use bare names.
 - **Do not filter `is_deleted` on the events tables.** Deletions are lightweight `DELETE`s, which ClickHouse hides from every read; nothing writes `is_deleted = 1`.
-- **Dedup is declared per table and must be an existing production idiom.**
-  `events_core` and `events_full` are `none` (immutable at read time — no
-  LIMIT BY, no FINAL).
-  `limitBy` is the legacy `ORDER BY <version> DESC LIMIT 1 BY <key>` already
-  used on traces / observations / scores. `$call(limitBy(...))` remains for
-  explicit non-version LIMIT BY. Auto-lowering does not declare scores as
-  `{ strategy: "final" }`; callers opt in with `$call(useFinal(["scores"]))`.
+- **Every table declares who owns its dedup (`dedup` in `defineTable`, required).**
+  - `none`: nothing to collapse. `events_core` and `events_full` (immutable at read time) and `billable_events` (a plain MergeTree). No LIMIT BY, no FINAL; `useFinal` on them throws.
+  - `perRead`: a ReplacingMergeTree whose reads collapse versions differently per query: `traces`, `observations`, `scores` and the three topic tables. Every select that reads one states its choice, or the compile throws `QueryCompileError` naming the relation (`dedupChoice.ts`):
+    - `$call(useFinal(["scores"]))`, FINAL on that table;
+    - a `$call(limitBy(...))` on a select whose only relation is that table (with a JOIN it does not count: the LIMIT BY would collapse the joined rows, not the table's versions);
+    - `$call(withoutDedup(["scores"], "<why old versions are fine here>"))`, which emits nothing. The reason is required. Naming a table that is not `perRead`, one the select does not read, or one it reads with FINAL throws.
+
+    The choice is per select: a subquery, CTE body or union operand that reads the table states its own.
+  - `limitBy` (the legacy `ORDER BY <version> DESC LIMIT 1 BY <key>`, lowered by `dedup.ts`) and `final` (fail-closed, no emitter) are declared by no table.
 - **Value binds take their ClickHouse type from the compared column** in the table registry (`scores.value > 1` emits `{p:Float64}`, not inferred `{p:Int64}`). A `sql.ref` column is typed the same way, and a column tuple (`refTuple`, `tupleIn`) per position. Same-value binds still intern to one placeholder. A value compared to a column the compiler can't type throws `QueryCompileError`: a subcolumn or tuple element of a column (`metadata.a`), a table outside the registry (or a CTE that reads one), and an unqualified column that a relation outside the registry may provide. Bind the value with `typedValue(...)`, qualify the column with the alias of a registry relation, or add the table to the registry. A SELECT alias takes the type of the column it names, also through another alias; a computed alias, an ARRAY JOIN alias, or a column no relation has, binds by value. A `*` over a join types a shared column name from the leftmost relation, as ClickHouse does.
 - **Bind dates as JS `Date`**, never as pre-formatted strings. The compiler sends a `Date` as the UTC wall-clock string ingestion writes (`toClickhouseDateTime`), so binds match stored rows whatever the server timezone. Use `toDate` / `toStartOfMinute` from `extensions.ts` for date-truncated comparisons. Against a `DateTime` column (`billable_events.ingested_at`) a `Date`, alone or in an `in` list, binds in whole seconds, and one with a sub-second part or outside 1970 to 2106 throws `QueryCompileError`: round or clamp the bound first, as `ingestedAtCondition` does. A `Date` in `typedValue(...)` or a tuple goes to the client as is.
 - **Inline code constants with `literal(...)`, bind everything else.**
@@ -210,6 +213,7 @@ Every `ts` code block here is a `// #region <name>` of `query-ast-readme.types.a
 
 ```ts
 db.selectFrom("observations")
+  .$call(withoutDedup(["observations"], "example: reads every row version"))
   .select("environment")
   .$call(
     arrayJoin((eb) => ({
@@ -237,7 +241,7 @@ db.selectFrom("events")
 // … order by event_ts desc limit 1 by span_id, project_id
 ```
 
-**Write FINAL** (`useFinal` — ReplacingMergeTree reads; never on the events relations):
+**State a read's dedup** (every read of a `perRead` table, see the dedup rule above). FINAL with `useFinal`, never on the events relations:
 
 <!-- region: final -->
 
@@ -249,6 +253,23 @@ db.selectFrom("scores as s")
 ```
 
 **Filter on a metadata value** (`metadataValue` — lowers `metadata[key]` to a subscript of `metadataMap`, so the last duplicate key wins; like `mapValue`, a string key is bound and a `literal(...)` key is inlined; `names` / `values` must be one relation's `metadata_names` / `metadata_values` refs, anything else throws. Events reads use `eventsMetadataValue(eb, key)` from `../repositories/events-selects.ts`):
+
+Or say why this read may see old row versions (`withoutDedup`). A flag that turns FINAL off for some projects is a ternary: `$call(skip ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON) : useFinal(["scores"]))`.
+
+<!-- region: without-dedup -->
+
+```ts
+db.selectFrom("scores")
+  .select("environment")
+  .distinct()
+  .$call(
+    withoutDedup(
+      ["scores"],
+      "distinct environments: an old row version adds at most an environment the project once used",
+    ),
+  );
+// … from scores, no FINAL: the reason is for the reader, nothing is emitted
+```
 
 <!-- region: metadata-value -->
 
@@ -293,6 +314,7 @@ db.selectFrom("events as e")
 
 ```ts
 db.selectFrom("traces as t")
+  .$call(withoutDedup(["traces"], "example: reads every row version"))
   .select((eb) => [
     "t.id",
     "t.environment",
@@ -314,10 +336,12 @@ db.selectFrom("traces as t")
 
 ```ts
 db.selectFrom("traces as t")
+  .$call(withoutDedup(["traces"], "example: reads every row version"))
   .select(["t.id", "t.environment", count().as("n")])
   .groupBy((eb) => [rollup([eb.ref("t.id"), eb.ref("t.environment")])]);
 // … group by rollup(t.id, t.environment): sets (t.id, t.environment), (t.id), ()
 db.selectFrom("traces as t")
+  .$call(withoutDedup(["traces"], "example: reads every row version"))
   .select(["t.id", "t.environment", count().as("n")])
   .groupBy((eb) => [cube([eb.ref("t.id"), eb.ref("t.environment")])]);
 // … group by cube(t.id, t.environment): adds (t.environment)
@@ -406,7 +430,7 @@ preserve it:
 | LIMIT BY           | Plugin attaches `LimitByNode` the same way. Compiler emits it after ORDER BY / before LIMIT.                                                                                                                                                                                                                                                                                                                         | no    |
 | WITH FILL          | `$call(withFill({ from, to, step }))` attaches `WithFillNode` the same way. Compiler emits it right after ORDER BY, so it fills the last ORDER BY item; without an ORDER BY the compile throws.                                                                                                                                                                                                                      | no    |
 | parametric agg     | `quantile` / `histogram` build a `ParametricAggregateNode`: `quantile(0.95)(x)`, the parameters inlined constants. Its name is an `IdentifierNode`, checked like any identifier. No plugin.                                                                                                                                                                                                                          | no    |
-| FINAL              | Plugin wraps a FROM/JOIN table expression in `FinalTableNode`. Compiler emits `final` after that expression (`scores as s final`). `$call(useFinal(["scores"]))`. Tables declared `dedup: none` throw; so does FINAL on a `limitBy` table at compile (drop the `useFinal`).                                                                                                                                          | no    |
+| FINAL              | Plugin wraps a FROM/JOIN table expression in `FinalTableNode`. Compiler emits `final` after that expression (`scores as s final`). `$call(useFinal(["scores"]))`. Tables declared `dedup: none` throw; so does FINAL on a `limitBy` table at compile (drop the `useFinal`). `$call(withoutDedup(tables, reason))` instead attaches a `WithoutDedupNode` field that only `dedupChoice.ts` reads; the compiler emits nothing for it.                                                                                                                                          | no    |
 | metadata subscript | Helper builds an `ArrayIndexNode` over the `metadataMap` `FunctionNode`, indexed by a string key expression (a bound value or a `literal(...)`). Transformer + compiler special-case the node. No plugin.                                                                                                                                                                                                            | no    |
 | tuple subcolumn    | `tupleArrayField` builds a `TupleSubcolumnNode` over the `q.col` `ReferenceNode` and the field name. Compiler emits `q.col.field`. Transformer walks `q.col` as an ordinary reference, so every pass counts it as a read of `col` (routing, tenancy, physical-name checks). No plugin.                                                                                                                               | no    |
 | GROUPING SETS      | `groupingSets` builds a `GroupingSetsNode` over the key expressions of each set; `rollup` / `cube` build one with `form: "rollup"` / `"cube"` over one key list. Compiler emits `grouping sets ((a, b), (a))`, `rollup(a, b)` or `cube(a, b)`, and throws unless it is the one GROUP BY item. Transformer walks every key, so every pass reads it like a plain GROUP BY key; dedup still sees a GROUP BY. No plugin. | no    |
@@ -447,10 +471,12 @@ and it is where tenancy is enforced:
    `langfuseTenancy` property is not a valid stamp.
    Only inner and left joins take the scope in their ON clause; a right or full join on a tenanted table must be scoped in WHERE or behind a subquery, else it throws `UnscopedRelationError`. Every other join type throws it: a cross join, since ClickHouse has no `CROSS JOIN … ON`, and lateral, apply and USING joins, which are not ClickHouse SQL.
    A select with more than one FROM item (`selectFrom([a, b])`) throws it too: ClickHouse reads `from a, b` as a cross join, so write an inner join with an explicit ON condition.
-3. `DedupLoweringPlugin` applies the table's declared read idiom
-   (`none` / `limitBy` / `final`). `events_core` and `events_full` are
+3. `DedupChoicePlugin` rejects a select that reads a `perRead` table without stating its dedup (FINAL, a LIMIT BY over that table alone, or `withoutDedup`), and a `withoutDedup` it cannot honour. It only checks, so the stamp survives.
+   `DedupLoweringPlugin` then applies the table's declared read idiom
+   (`none` / `perRead` / `limitBy` / `final`). `none` and `perRead` tables
+   are left as written: `events_core` and `events_full` are
    `none` — immutable at read time, so the pass does not inject LIMIT BY or
-   FINAL. `limitBy` is
+   FINAL — and a `perRead` read has stated its own dedup. `limitBy` is
    the existing legacy `ORDER BY <version> DESC LIMIT 1 BY <key>`.
    `final` remains fail-closed on the auto-lowering pass; callers opt in
    with `$call(useFinal(["scores"]))`. FINAL on a table that declares
@@ -523,6 +549,7 @@ A pass's guarantee is tested with only that pass applied, so another pass cannot
 
 - tenancy, `new TenancyInjectionPlugin(projectId)` from `./tenancy`: `tenancy.golden.test.ts`, every join type × FROM table or subquery × ON scope, caller WHERE scope or a caller WHERE on `project_id` that does not scope, plus reads in an IN subquery, a scalar subquery and a CTE body, each rejected or executed with no other project's row surviving; the other tenancy rejections in "tenancy injection" in `nodes.test.ts`;
 - dedup, `new DedupLoweringPlugin()` from `./dedup`: `dedup.golden.test.ts`, one row per key, the latest version, per read shape;
+- dedup choice, `new DedupChoicePlugin()` from `./dedupChoice`: `dedupChoice.test.ts`, every relation slot and statement, and each misuse rejected;
 - routing, `new EventsTableRoutingPlugin()` from `./eventsRouting`: "routing pass alone" in `eventsRouting.test.ts`;
 - CTE names, `new CteNamePlugin()` from `./ctes`: the CTE-name rejections in `nodes.test.ts`;
 - schema references, `new SchemaReferencePlugin()` from `./schemaReferences`: `schemaReferences.test.ts`;

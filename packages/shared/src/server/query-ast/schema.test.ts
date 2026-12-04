@@ -96,12 +96,20 @@ describe("table registry derivation", () => {
     expect(clashes).toEqual([]);
   });
 
-  it("declares events_core and events_full as immutable and leaves legacy tables undeclared", () => {
+  it("declares the events tables and billable_events none, the other ReplacingMergeTree tables perRead", () => {
     expect(DEDUP_SPECS.events_core).toEqual({ strategy: "none" });
     expect(DEDUP_SPECS.events_full).toEqual({ strategy: "none" });
-    expect(DEDUP_SPECS.traces).toBeUndefined();
-    expect(DEDUP_SPECS.observations).toBeUndefined();
-    expect(DEDUP_SPECS.scores).toBeUndefined();
+    expect(DEDUP_SPECS.billable_events).toEqual({ strategy: "none" });
+    for (const table of [
+      "traces",
+      "observations",
+      "scores",
+      "topics",
+      "topic_facet_summaries",
+      "topic_assignments",
+    ]) {
+      expect(DEDUP_SPECS[table]).toEqual({ strategy: "perRead" });
+    }
   });
 
   it("derives ClickHouse bind types from the same column declarations", () => {

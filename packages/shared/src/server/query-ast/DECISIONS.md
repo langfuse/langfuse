@@ -123,3 +123,15 @@ Decided: 2026-11-10 · PRs: #19908
 **Consequences:** A kind without an entry is a `tsc` error. See [How ClickHouse clauses land](./README.md#how-clickhouse-clauses-land-no-fork).
 
 **Enforced in:** `nodes.ts:CUSTOM_NODE_OPS`, `nodes.ts:asOperationNode`; the mapped type on `CUSTOM_NODE_OPS` (checked by `pnpm --filter @langfuse/shared run typecheck`).
+
+## DR-011 · Every read of a ReplacingMergeTree table states its dedup
+
+Decided: 2026-12-04
+
+**Context:** A scores read that forgot `useFinal` compiled and returned every row version. Tables without a registry dedup spec were left unchanged, so nothing told a forgotten FINAL from a deliberate read of all versions, and the registry did not say which tables keep versions at all.
+
+**Decision:** `dedup` is required in `defineTable`. A ReplacingMergeTree table whose reads collapse versions differently per query is `perRead`; every select reading it states FINAL, a LIMIT BY over that table alone, or `withoutDedup(tables, reason)` with a non-empty reason. The check adds no SQL: the choice is the caller's, and an override names its reason where it is made. The lowering pass leaves `perRead` tables as written.
+
+**Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`. Moving dedup into the registry later (`limitBy`, `final`) stays possible per table.
+
+**Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `schema.ts:defineTable`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`.

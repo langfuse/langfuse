@@ -58,6 +58,7 @@ import {
   TypedParam,
   TupleSubcolumnNode,
   WithFillNode,
+  WithoutDedupNode,
   asOperationNode,
   assertValueType,
   finalTable,
@@ -70,7 +71,11 @@ import { escapeSqlLikePattern } from "../utils/sqlLike";
 import { QueryCompileError } from "./errors";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { describeRelation } from "./relations";
-import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
+import {
+  DEDUP_SPECS,
+  type ClickHouseDatabase,
+  type PerReadDedupTable,
+} from "./schema";
 import { ClickHouseOperationNodeTransformer } from "./transformer";
 
 type OperationNodeSource = OperationNode | { toOperationNode(): OperationNode };
@@ -1810,4 +1815,49 @@ export function useFinal(tables: ReadonlyArray<keyof ClickHouseDatabase>) {
   return <DB, TB extends keyof DB, O>(
     qb: SelectQueryBuilder<DB, TB, O>,
   ): SelectQueryBuilder<DB, TB, O> => qb.withPlugin(new FinalPlugin(names));
+}
+
+/**
+ * Plugin that adds overrides to this select's {@link WithoutDedupNode},
+ * after the ones an earlier `withoutDedup` step added.
+ */
+class WithoutDedupPlugin implements KyselyPlugin {
+  constructor(private readonly overrides: WithoutDedupNode["overrides"]) {}
+
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    if (!SelectQueryNode.is(args.node)) return args.node;
+    const node: ClickHouseSelectQueryNode =
+      new ClickHouseOperationNodeTransformer().transformNode(args.node);
+    return {
+      ...node,
+      withoutDedup: WithoutDedupNode.create([
+        ...(node.withoutDedup?.overrides ?? []),
+        ...this.overrides,
+      ]),
+    } as RootOperationNode;
+  }
+
+  async transformResult(args: PluginTransformResultArgs) {
+    return args.result;
+  }
+}
+
+/**
+ * States that this select reads `tables` without collapsing their row
+ * versions, and why duplicates are fine there:
+ * `qb.$call(withoutDedup(["scores"], "distinct environments"))`. Emits no
+ * SQL. Every select reading a `perRead` table (`schema.ts`) states one of
+ * `useFinal`, a LIMIT BY, or this; `dedupChoice.ts` rejects a blank reason, a
+ * table that is not `perRead`, one this select does not read, and one it
+ * also reads with FINAL.
+ */
+export function withoutDedup(
+  tables: ReadonlyArray<PerReadDedupTable>,
+  reason: string,
+) {
+  const overrides = tables.map((table) => ({ table, reason }));
+  return <DB, TB extends keyof DB, O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> =>
+    qb.withPlugin(new WithoutDedupPlugin(overrides));
 }

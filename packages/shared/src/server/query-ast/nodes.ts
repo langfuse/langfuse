@@ -198,6 +198,32 @@ export const WithFillNode = {
   },
 };
 
+/**
+ * The tables a select reads on purpose without collapsing row versions, each
+ * with why duplicates are fine: `[{ table: "scores", reason: "distinct
+ * values" }]`. An extra field of {@link ClickHouseSelectQueryNode}, set by
+ * `withoutDedup(...)`; `dedupChoice.ts` checks it and the compiler emits
+ * nothing for it.
+ */
+export type WithoutDedupNode = {
+  readonly kind: "WithoutDedupNode";
+  readonly overrides: ReadonlyArray<{
+    readonly table: string;
+    readonly reason: string;
+  }>;
+};
+
+export const WithoutDedupNode = {
+  create(overrides: WithoutDedupNode["overrides"]): WithoutDedupNode {
+    return Object.freeze({
+      kind: "WithoutDedupNode",
+      overrides: Object.freeze(
+        overrides.map((override) => Object.freeze({ ...override })),
+      ),
+    });
+  },
+};
+
 /** A name ClickHouse reads without quotes, which the compiler writes as is. */
 export const PLAIN_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
@@ -334,6 +360,8 @@ export type ClickHouseSelectQueryNode = SelectQueryNode & {
   readonly limitBy?: LimitByNode;
   /** Set by `withFill(...)`: the fill of the last ORDER BY item. */
   readonly withFill?: WithFillNode;
+  /** Set by `withoutDedup(...)`: tables this select reads uncollapsed. */
+  readonly withoutDedup?: WithoutDedupNode;
 };
 
 /** @internal */

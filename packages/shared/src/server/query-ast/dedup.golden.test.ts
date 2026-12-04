@@ -14,6 +14,9 @@ import { count, grouping, groupingSets, limitBy } from "./extensions";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { DEDUP_SPECS } from "./schema";
 
+/** The registry declarations, restored after a test redeclares a table. */
+const REGISTRY_SPECS = { ...DEDUP_SPECS };
+
 // The dedup pass alone, on a table that declares `limitBy` dedup: every read
 // shape it lowers sees one row per key, the latest version, so a stale
 // version neither shows up nor counts twice. No registry table declares
@@ -77,7 +80,7 @@ describeWithClickhouseLocal("dedup pass alone: one row per key", () => {
     };
   });
   afterEach(() => {
-    delete DEDUP_SPECS.traces;
+    DEDUP_SPECS.traces = REGISTRY_SPECS.traces;
   });
 
   it("reads the stale version without the pass", () => {

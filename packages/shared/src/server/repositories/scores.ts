@@ -103,7 +103,10 @@ import {
 } from "../queries/clickhouse-sql/query-fragments";
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
+import {
+  SKIP_SCORES_DEDUP_REASON,
+  shouldSkipScoresDedup,
+} from "../clickhouse/queryOptions";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
   limitBy,
@@ -111,6 +114,7 @@ import {
   mapKeys,
   notEmpty,
   useFinal,
+  withoutDedup,
 } from "../query-ast/extensions";
 import { scoresTableCols } from "../../tableDefinitions/scoresTable";
 import { promptGenerationEvents } from "./prompt-events";
@@ -478,7 +482,11 @@ const scoresForExperimentItemsQuery = (
         .onRef("e.trace_id", "=", "s.trace_id")
         .onRef("e.project_id", "=", "s.project_id"),
     )
-    .$if(!skipDedup, useFinal(["scores"]))
+    .$call(
+      skipDedup
+        ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+        : useFinal(["scores"]),
+    )
     .select((eb) => [
       "s.id as id",
       "s.timestamp as timestamp",
@@ -2379,7 +2387,11 @@ const aggregatedScoresForPromptsFromEventsQuery = (
       ),
     )
     .selectFrom("scores as s")
-    .$if(!skipDedup, useFinal(["scores"]))
+    .$call(
+      skipDedup
+        ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+        : useFinal(["scores"]),
+    )
     .innerJoin("prompt_events as e", (join) => {
       const base = join
         .onRef("s.project_id", "=", "e.project_id")

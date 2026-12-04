@@ -11,6 +11,7 @@ import {
   mapValues,
   uniq,
   useFinal,
+  withoutDedup,
 } from "./extensions";
 import { defineView, fromView } from "./views";
 import { type WireRow } from "./wireRow";
@@ -63,6 +64,12 @@ export function schemaTypeAssertions(): void {
   db.selectFrom("events_core");
   // @ts-expect-error physical events tables are reached through `events` / `events_truncated`
   db.selectFrom("events_full as e");
+
+  withoutDedup(["scores", "traces"], "reads every row version");
+  // @ts-expect-error only a perRead table's reads choose their dedup
+  withoutDedup(["events"], "events is immutable");
+  // @ts-expect-error billable_events is declared none
+  withoutDedup(["billable_events"], "plain MergeTree");
 
   const view = defineView("environments_view")<{ environment: string }>(() =>
     db.selectFrom("events").select("environment").distinct(),
