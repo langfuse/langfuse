@@ -11,6 +11,8 @@ import {
   type ViewDefinition,
 } from "@/src/features/views/definition/schema";
 import { ViewRenderer } from "@/src/features/views/page/ViewRenderer";
+import { resolvePage } from "@/src/features/views/page/location";
+import { resolveTemplate } from "@/src/features/views/data/template";
 import { usePathViewNavigation } from "@/src/features/views/page/useViewNavigation";
 import {
   useViewTimeRange,
@@ -92,6 +94,15 @@ function ViewDetail({
       ),
   });
   const editing = canWrite && router.query.mode === "edit";
+  const { page, params } = resolvePage(
+    definition,
+    navigation.location.slug,
+    navigation.location.param,
+  );
+  const isDetail = !editing && page.id !== definition.pages[0]!.id;
+  const title = isDetail
+    ? resolveTemplate(page.title, params) || view.name
+    : view.name;
   const setMode = (mode: "edit" | undefined) => {
     const query = Object.fromEntries(
       Object.entries(router.query).filter(([key]) => key !== "mode"),
@@ -108,12 +119,19 @@ function ViewDetail({
       withPadding
       scrollable
       headerProps={{
-        title: view.name,
+        title,
         breadcrumb: [
           {
             name: "Views",
             href: `/project/${encodeURIComponent(projectId)}/views`,
           },
+          {
+            name: view.name,
+            href: isDetail
+              ? navigation.hrefFor({ slug: definition.pages[0]!.slug })
+              : undefined,
+          },
+          ...(isDetail ? [{ name: title }] : []),
         ],
         help: view.description ? { description: view.description } : undefined,
         actionButtonsRight:

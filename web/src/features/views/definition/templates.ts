@@ -41,7 +41,6 @@ const AGENTS: ViewDefinition = {
           metrics: [
             { measure: "count", aggregation: "count", as: "runs" },
             { measure: "latency", aggregation: "avg", as: "avg_latency" },
-            { measure: "totalCost", aggregation: "sum", as: "cost" },
           ],
           dimensions: ["name"],
           timeSeries: false,
@@ -96,14 +95,6 @@ const AGENTS: ViewDefinition = {
           title: "Overview",
           blocks: [
             {
-              id: "intro",
-              kind: "markdown",
-              title: "",
-              content:
-                "Every observation of type `AGENT` is one agent run, grouped by its name. Open an agent for its own dashboard and runs.",
-              layout: { x: 0, y: 0, w: 12, h: 2 },
-            },
-            {
               id: "agent_cards",
               kind: "cards",
               title: "Agents",
@@ -113,10 +104,9 @@ const AGENTS: ViewDefinition = {
                 { column: "runs", label: "Runs", unit: "none" },
                 { column: "avg_latency", label: "Avg latency", unit: "ms" },
                 { column: "error_rate", label: "Error rate", unit: "percent" },
-                { column: "cost", label: "Cost", unit: "usd" },
               ],
               link: { page: "agent", param: "name", open: "navigate" },
-              layout: { x: 0, y: 2, w: 12, h: 8 },
+              layout: { x: 0, y: 0, w: 12, h: 4 },
             },
             {
               id: "runs_chart",
@@ -128,7 +118,7 @@ const AGENTS: ViewDefinition = {
               series: "name",
               y: "runs",
               unit: "none",
-              layout: { x: 0, y: 10, w: 8, h: 6 },
+              layout: { x: 0, y: 4, w: 8, h: 6 },
             },
             {
               id: "error_chart",
@@ -139,7 +129,7 @@ const AGENTS: ViewDefinition = {
               x: "name",
               y: "error_rate",
               unit: "percent",
-              layout: { x: 8, y: 10, w: 4, h: 6 },
+              layout: { x: 8, y: 4, w: 4, h: 6 },
             },
           ],
         },
@@ -160,7 +150,6 @@ const AGENTS: ViewDefinition = {
           metrics: [
             { measure: "count", aggregation: "count", as: "runs" },
             { measure: "latency", aggregation: "p95", as: "p95_latency" },
-            { measure: "totalCost", aggregation: "sum", as: "cost" },
           ],
           dimensions: [],
           timeSeries: false,
@@ -231,7 +220,7 @@ const AGENTS: ViewDefinition = {
               chartType: "NUMBER",
               y: "runs",
               unit: "none",
-              layout: { x: 0, y: 0, w: 3, h: 4 },
+              layout: { x: 0, y: 0, w: 4, h: 2 },
             },
             {
               id: "errors_number",
@@ -241,7 +230,7 @@ const AGENTS: ViewDefinition = {
               chartType: "NUMBER",
               y: "errors",
               unit: "none",
-              layout: { x: 3, y: 0, w: 3, h: 4 },
+              layout: { x: 4, y: 0, w: 4, h: 2 },
             },
             {
               id: "latency_number",
@@ -251,17 +240,7 @@ const AGENTS: ViewDefinition = {
               chartType: "NUMBER",
               y: "p95_latency",
               unit: "ms",
-              layout: { x: 6, y: 0, w: 3, h: 4 },
-            },
-            {
-              id: "cost_number",
-              kind: "chart",
-              title: "Cost",
-              input: "summary",
-              chartType: "NUMBER",
-              y: "cost",
-              unit: "usd",
-              layout: { x: 9, y: 0, w: 3, h: 4 },
+              layout: { x: 8, y: 0, w: 4, h: 2 },
             },
             {
               id: "runs_over_time",
@@ -272,7 +251,7 @@ const AGENTS: ViewDefinition = {
               x: "time",
               y: "runs",
               unit: "none",
-              layout: { x: 0, y: 4, w: 6, h: 6 },
+              layout: { x: 0, y: 2, w: 6, h: 6 },
             },
             {
               id: "latency_over_time",
@@ -283,7 +262,7 @@ const AGENTS: ViewDefinition = {
               x: "time",
               y: "p95_latency",
               unit: "ms",
-              layout: { x: 6, y: 4, w: 6, h: 6 },
+              layout: { x: 6, y: 2, w: 6, h: 6 },
             },
             {
               id: "models_chart",
@@ -294,7 +273,7 @@ const AGENTS: ViewDefinition = {
               x: "providedModelName",
               y: "tokens",
               unit: "none",
-              layout: { x: 0, y: 10, w: 4, h: 6 },
+              layout: { x: 0, y: 8, w: 4, h: 6 },
             },
             {
               id: "recent_runs_table",
@@ -309,7 +288,7 @@ const AGENTS: ViewDefinition = {
                 { column: "totalCost", label: "Cost", unit: "usd" },
               ],
               link: { page: "run", param: "traceId", open: "popup" },
-              layout: { x: 4, y: 10, w: 8, h: 6 },
+              layout: { x: 4, y: 8, w: 8, h: 6 },
             },
           ],
         },

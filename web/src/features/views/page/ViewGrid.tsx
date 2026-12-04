@@ -29,7 +29,7 @@ function useIsSmallScreen() {
   return matches;
 }
 
-/** Full-width text reports its rendered height so the grid can fit it. */
+/** Content-sized blocks report their rendered height so the grid can fit them. */
 function MeasuredContent({
   id,
   onHeight,
@@ -54,7 +54,10 @@ function MeasuredContent({
 }
 
 function isContentSized(block: ViewBlock) {
-  return block.kind === "markdown" && block.layout.w === 12;
+  return (
+    (block.kind === "markdown" || block.kind === "cards") &&
+    block.layout.w === 12
+  );
 }
 
 /** The dashboard grid, over view blocks instead of saved widgets. */

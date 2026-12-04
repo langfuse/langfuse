@@ -1,6 +1,4 @@
 import { useState } from "react";
-import Link from "next/link";
-import { ChevronRightIcon } from "@langfuse/icons";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import {
@@ -18,36 +16,6 @@ import {
 } from "@/src/features/views/page/location";
 import { ViewPageProvider } from "@/src/features/views/page/ViewPageProvider";
 import { PageBody } from "@/src/features/views/page/PageBody";
-
-function PageTrail({
-  definition,
-  navigation,
-  title,
-}: {
-  definition: ViewDefinition;
-  navigation: ViewNavigation;
-  title: string;
-}) {
-  const entry = definition.pages[0]!;
-  return (
-    <nav
-      aria-label="View pages"
-      className="text-muted-foreground flex min-w-0 items-center gap-1 text-sm"
-    >
-      <Link
-        href={navigation.hrefFor({ slug: entry.slug })}
-        className="hover:text-foreground truncate"
-        title={entry.title}
-      >
-        {entry.title}
-      </Link>
-      <ChevronRightIcon size="sm" aria-hidden="true" />
-      <span className="text-foreground truncate" title={title}>
-        {title}
-      </span>
-    </nav>
-  );
-}
 
 /** A popup keeps its tab locally: closing it should leave no trace in the URL. */
 function PopupPageBody() {
@@ -80,7 +48,6 @@ export function ViewRenderer({
     location.param,
   );
   const base = { ...location, popup: undefined };
-  const isEntry = page.id === definition.pages[0]!.id;
 
   return (
     <DialogController<Popup>
@@ -117,13 +84,6 @@ export function ViewRenderer({
     >
       {({ openDialog }) => (
         <div className="flex flex-col gap-3">
-          {isEntry ? null : (
-            <PageTrail
-              definition={definition}
-              navigation={navigation}
-              title={resolveTemplate(page.title, params)}
-            />
-          )}
           <ViewPageProvider
             key={`${page.id}:${location.param ?? ""}`}
             projectId={projectId}

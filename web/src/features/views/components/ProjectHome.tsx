@@ -9,6 +9,8 @@ import {
   type ViewDefinition,
 } from "@/src/features/views/definition/schema";
 import { ViewRenderer } from "@/src/features/views/page/ViewRenderer";
+import { resolvePage } from "@/src/features/views/page/location";
+import { resolveTemplate } from "@/src/features/views/data/template";
 import { useHomeViewNavigation } from "@/src/features/views/page/useViewNavigation";
 import {
   useViewTimeRange,
@@ -59,12 +61,28 @@ function HomeView({
   const canWrite = useHasProjectAccess({ projectId, scope: "dashboards:CUD" });
   const navigation = useHomeViewNavigation(projectId);
   const { timeRange, setTimeRange, absolute } = useViewTimeRange();
+  const { page, params } = resolvePage(
+    definition,
+    navigation.location.slug,
+    navigation.location.param,
+  );
+  const isDetail = page.id !== definition.pages[0]!.id;
+  const title = isDetail ? resolveTemplate(page.title, params) || name : name;
   return (
     <Page
       withPadding
       scrollable
       headerProps={{
-        title: name,
+        title,
+        breadcrumb: [
+          {
+            name: "Home",
+            href: isDetail
+              ? navigation.hrefFor({ slug: definition.pages[0]!.slug })
+              : undefined,
+          },
+          ...(isDetail ? [{ name: title }] : []),
+        ],
         help: { description: "This view is set as the project Home." },
         actionButtonsRight: canWrite ? (
           <Button
