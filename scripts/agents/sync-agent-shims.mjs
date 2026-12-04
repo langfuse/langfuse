@@ -9,6 +9,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
@@ -371,16 +372,6 @@ const findBrokenReferences = () => {
 // `AGENTS.md` it finds inside a `.agents/skills/**` bundle into every session
 // as an always-applied rule, so a vendored skill that ships one silently costs
 // every agent its whole text.
-const walkedDirectorySkips = new Set([
-  ".git",
-  ".next",
-  ".turbo",
-  "node_modules",
-  "dist",
-  "build",
-  "target",
-  "generated",
-]);
 const strayInstructionFileNames = new Set([
   "CLAUDE.md",
   "GEMINI.md",
@@ -389,53 +380,49 @@ const strayInstructionFileNames = new Set([
   "copilot-instructions.md",
 ]);
 
+// Only files git would commit are judged, so ignored local trees such as
+// `.claude/worktrees` checkouts of other branches never fail the check.
+const listRepoFiles = () =>
+  execFileSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    { cwd: repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+  )
+    .split("\0")
+    .filter(
+      (path) =>
+        path &&
+        lstatSync(resolve(repoRoot, path), { throwIfNoEntry: false })?.isFile(),
+    );
+
 const findInstructionFileViolations = () => {
   const violations = [];
+  let hasCursorRules = false;
 
-  const walk = (directory) => {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (entry.isSymbolicLink()) {
-        continue;
-      }
-
-      const child = resolve(directory, entry.name);
-
-      const relativePath = relative(repoRoot, child);
-
-      if (entry.isDirectory()) {
-        if (relativePath === ".cursor/rules") {
-          violations.push({
-            path: relativePath,
-            reason: "write rules in AGENTS.md or a skill under .agents/skills",
-          });
-        } else if (
-          !walkedDirectorySkips.has(entry.name) &&
-          relativePath !== ".claude/skills"
-        ) {
-          walk(child);
-        }
-        continue;
-      }
-
-      if (strayInstructionFileNames.has(entry.name)) {
-        violations.push({
-          path: relativePath,
-          reason: "write instructions in AGENTS.md instead",
-        });
-      } else if (
-        entry.name === "AGENTS.md" &&
-        /(^|\/)\.agents\/skills\//.test(relativePath)
-      ) {
-        violations.push({
-          path: relativePath,
-          reason:
-            "Cursor loads every AGENTS.md inside a skill bundle as an always-applied rule; keep skill text in SKILL.md and its references",
-        });
-      }
+  for (const path of listRepoFiles()) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (path.startsWith(".cursor/rules/")) {
+      hasCursorRules = true;
+    } else if (strayInstructionFileNames.has(name)) {
+      violations.push({
+        path,
+        reason: "write instructions in AGENTS.md instead",
+      });
+    } else if (name === "AGENTS.md" && /(^|\/)\.agents\/skills\//.test(path)) {
+      violations.push({
+        path,
+        reason:
+          "Cursor loads every AGENTS.md inside a skill bundle as an always-applied rule; keep skill text in SKILL.md and its references",
+      });
     }
-  };
+  }
 
-  walk(repoRoot);
+  if (hasCursorRules) {
+    violations.push({
+      path: ".cursor/rules",
+      reason: "write rules in AGENTS.md or a skill under .agents/skills",
+    });
+  }
 
   return violations;
 };

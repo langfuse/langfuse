@@ -17,6 +17,7 @@ import { test } from "node:test";
 const createFixture = (t) => {
   const root = mkdtempSync(join(tmpdir(), "agent-sync-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  assertSuccess(spawnSync("git", ["init", "--quiet"], { cwd: root }));
   const write = (path, contents) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), contents);
@@ -111,6 +112,12 @@ test("instructions outside AGENTS.md and skills are rejected", (t) => {
     rmSync(join(root, path));
   }
   rmSync(join(root, ".cursor/rules"), { recursive: true });
+  write(".gitignore", ".claude/worktrees\n");
+  write(".claude/worktrees/old/.git", "gitdir: elsewhere\n");
+  write(
+    ".claude/worktrees/old/web/.agents/skills/vendor/AGENTS.md",
+    "# Compiled rules\n",
+  );
   assertSuccess(run("--check", "--check-paths"));
 });
 
