@@ -452,13 +452,6 @@ const EnvSchema = z.object({
   QUEUE_CONSUMER_DEAD_LETTER_RETRY_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  // Retries per failed job by the dead letter retry sweep, counted separately
-  // from the queue's own BullMQ attempts.
-  LANGFUSE_DEAD_LETTER_RETRY_MAX_RETRIES: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .default(5),
   QUEUE_CONSUMER_WEBHOOK_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
     .default("true"),
