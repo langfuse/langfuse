@@ -151,15 +151,18 @@ describe("DlqRetryService", () => {
     expect(job.updateData).not.toHaveBeenCalled();
   });
 
-  it("keeps the persisted retry count across subsequent sweeps", async () => {
+  it("keeps the persisted retry count across sweeps and stops at the limit", async () => {
     const job = createFailedJob({ timestamp: Date.now() });
     configureProjectDeleteQueue(job);
 
     await DlqRetryService.retryDeadLetterQueue();
-    job.data.dlqRetryCount = 2;
+    expect(job.data.dlqRetryCount).toBe(1);
+
+    await DlqRetryService.retryDeadLetterQueue();
+    expect(job.data.dlqRetryCount).toBe(2);
 
     await DlqRetryService.retryDeadLetterQueue();
 
-    expect(job.retry).toHaveBeenCalledOnce();
+    expect(job.retry).toHaveBeenCalledTimes(2);
   });
 });
