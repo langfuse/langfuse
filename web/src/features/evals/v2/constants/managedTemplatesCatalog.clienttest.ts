@@ -1,3 +1,10 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import {
+  initSync as initRuffWasm,
+  PositionEncoding,
+  Workspace,
+} from "@astral-sh/ruff-wasm-web";
 import {
   DecisionModelQuestionsSchema,
   observationVariableMappingList,
@@ -74,8 +81,16 @@ describe("managed evaluator templates catalog", () => {
         }
       }
       if (template.evaluator.type === "CODE") {
+        const sourcesByLanguage = {
+          ...template.evaluator.sourceByLanguage,
+          [template.evaluator.language]: template.evaluator.source,
+        };
+        expect(sourcesByLanguage.TYPESCRIPT).toBeTruthy();
+        expect(sourcesByLanguage.PYTHON).toBeTruthy();
+
         for (const { name } of template.previewScores) {
-          expect(template.evaluator.source).toContain(`name: "${name}"`);
+          expect(sourcesByLanguage.TYPESCRIPT).toContain(`name: "${name}"`);
+          expect(sourcesByLanguage.PYTHON).toContain(`name="${name}"`);
         }
       }
     }
@@ -314,19 +329,64 @@ describe("managed evaluator templates catalog", () => {
     expect(noKeywords.scores).toEqual([]);
   });
 
-  it("ships code evaluator templates that pass client validation", async () => {
+  it("ships code evaluator templates that pass client validation in TypeScript and Python", async () => {
+    const require = createRequire(import.meta.url);
+    initRuffWasm({
+      module: readFileSync(
+        require.resolve("@astral-sh/ruff-wasm-web/ruff_wasm_bg.wasm"),
+      ),
+    });
+
+    // Mirror scripts/code-eval-runners/python/code_based_eval_handler.py, which
+    // only exposes the contract dataclasses in the exec() namespace.
+    const pythonRunnerScopeWorkspace = new Workspace(
+      {
+        "target-version": "py313",
+        builtins: [
+          "EvaluationContext",
+          "ObservationContext",
+          "ExperimentContext",
+          "TraceContext",
+          "EvaluationResult",
+          "Score",
+          "ToolCall",
+        ],
+        lint: {
+          select: ["F821"],
+        },
+      },
+      PositionEncoding.Utf16,
+    );
+
     for (const template of MANAGED_TEMPLATES_CATALOG.templates) {
       if (template.evaluator.type !== "CODE") continue;
 
-      const result = await validateCodeEvalSourceWithLanguage({
-        source: template.evaluator.source,
-        sourceCodeLanguage: template.evaluator.language,
-      });
+      const sourcesByLanguage = {
+        ...template.evaluator.sourceByLanguage,
+        [template.evaluator.language]: template.evaluator.source,
+      };
 
-      expect(
-        result.diagnostics.filter(({ severity }) => severity === "error"),
-        template.key,
-      ).toEqual([]);
+      for (const sourceCodeLanguage of ["TYPESCRIPT", "PYTHON"] as const) {
+        const source = sourcesByLanguage[sourceCodeLanguage];
+        expect(source, `${template.key}:${sourceCodeLanguage}`).toBeTruthy();
+
+        const result = await validateCodeEvalSourceWithLanguage({
+          source: source!,
+          sourceCodeLanguage,
+        });
+
+        expect(
+          result.diagnostics,
+          `${template.key}:${sourceCodeLanguage}`,
+        ).toEqual([]);
+
+        if (sourceCodeLanguage === "PYTHON") {
+          expect(
+            pythonRunnerScopeWorkspace.check(source!),
+            `${template.key}:PYTHON runner scope`,
+          ).toEqual([]);
+        }
+      }
     }
   });
 });

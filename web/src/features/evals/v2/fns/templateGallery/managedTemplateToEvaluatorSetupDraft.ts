@@ -49,9 +49,18 @@ function managedTemplateDefinition(
 export function managedTemplateToEvaluatorSetupDraft(
   template: ManagedTemplate,
 ): EvaluatorSetupDraft {
+  const sourceCodeDrafts =
+    template.evaluator.type === "CODE"
+      ? {
+          ...template.evaluator.sourceByLanguage,
+          [template.evaluator.language]: template.evaluator.source,
+        }
+      : undefined;
+
   return {
     name: template.name,
     description: template.description,
     definition: managedTemplateDefinition(template.evaluator),
+    ...(sourceCodeDrafts ? { sourceCodeDrafts } : {}),
   };
 }
