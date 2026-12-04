@@ -174,7 +174,9 @@ export function TopicFacetTestPanel({
         </div>
         <div className="flex items-center justify-end gap-3">
           <span className="text-muted-foreground mr-auto text-xs">
-            Uses the project&apos;s summary model. Nothing is stored.
+            {prompt.trim().length < 10
+              ? "Write the instructions first, then run a test."
+              : "Uses the project's summary model. Nothing is stored."}
           </span>
           <Button
             text={
