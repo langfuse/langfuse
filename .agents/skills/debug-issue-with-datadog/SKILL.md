@@ -25,8 +25,7 @@ analysis should make the right patch obvious.
   `LFE-8837`) and similar — these expect the structured analysis output below.
 
 If the task is "implement this fix" rather than "figure out what's broken",
-this is the wrong skill — go to `backend-dev-guidelines` or the relevant
-package guide.
+this is the wrong skill — go to the relevant package `AGENTS.md`.
 
 ## Workflow
 
@@ -113,9 +112,5 @@ do not invent root causes.
 - Production telemetry query recipes, tenant/public API usage, and queue
   consumer measurements:
   [`datadog-query-recipes`](../datadog-query-recipes/SKILL.md)
-- Backend layout, queue contracts, instrumentation patterns:
-  [`backend-dev-guidelines`](../backend-dev-guidelines/SKILL.md)
-- ClickHouse-related findings (memory ceilings, JOIN spills, slow queries):
-  [`clickhouse-best-practices`](../clickhouse-best-practices/SKILL.md)
 - Once a fix is identified and you switch to implementation, hand off to the
   package `AGENTS.md` for the affected directory.

@@ -108,6 +108,5 @@ For `.agents/**` changes, also run:
 
 - `pnpm run agents:sync`
 - `pnpm run agents:check`
-- The skill-creator quick validator for new or changed skills.
 
 For domain files, run the domain-specific validators and targeted tests named by the domain skill.

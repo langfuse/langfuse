@@ -25,7 +25,7 @@ Outside `EmptyState`, wrap a card or link in `<IllustrationHost>` so hovering an
 
 `engine/` holds the parts both families use: the projection, `Frame` (the svg root), `Block` (the raised hero), `Chip`, `slots.ts` (`label()`, `identifier()`, `asWritten()`), `SlotContent`, `usePlayback`, `useIllustrationId`, `motion.ts` (`at()`) and the shared `Scene.module.css`. Parts only scenes use sit beside them, and the drawing path never imports them: `Scene` (the frame read from a layout: label, plate, generated keyframes, defs), `useScene`, `keyframes.ts` (`packetKeyframes`, `stepKeyframes`, `play`), `Packet` (a packet along a wire), `StatusDot` (a dot and its halo), `values.ts`, `useStepper`, `activeIndex`, `CountUp`, `TypeOut`.
 
-Read [references/style.md](references/style.md) and [references/motion.md](references/motion.md) before drawing anything; every illustration must look and move like its siblings. Component and story rules are the repo's: [react-component-guidelines](../react-component-guidelines/SKILL.md), [storybook](../storybook/SKILL.md) and `web/src/components/design-system/README.md`.
+Read [references/style.md](references/style.md) and [references/motion.md](references/motion.md) before drawing anything; every illustration must look and move like its siblings. Component and story rules are the repo's: `web/src/components/design-system/README.md` and `web/src/components/design-system/WritingGoodStories.mdx`.
 
 ## Route A: a new empty-state drawing
 
