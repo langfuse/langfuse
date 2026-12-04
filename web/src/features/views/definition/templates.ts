@@ -1,17 +1,34 @@
 import { type ViewDefinition } from "@/src/features/views/definition/schema";
+import {
+  GALLERY_TEMPLATE_IDS,
+  GALLERY_TEMPLATES,
+  galleryTemplate,
+} from "@/src/features/views/gallery/templates";
+import {
+  RESOURCE_TEMPLATE_IDS,
+  RESOURCE_TEMPLATES,
+  resourceTemplate,
+} from "./resourceTemplates";
 
-export const VIEW_TEMPLATE_IDS = ["agents", "blank"] as const;
+export const VIEW_TEMPLATE_IDS = [
+  ...RESOURCE_TEMPLATE_IDS,
+  "agents",
+  ...GALLERY_TEMPLATE_IDS,
+  "blank",
+] as const;
 export type ViewTemplateId = (typeof VIEW_TEMPLATE_IDS)[number];
 
 export const VIEW_TEMPLATES: Record<
   ViewTemplateId,
   { label: string; description: string }
 > = {
+  ...RESOURCE_TEMPLATES,
   agents: {
     label: "Agents",
     description:
       "Lists every agent with its runs, latency and error rate, then a page per agent with an overview and its runs.",
   },
+  ...GALLERY_TEMPLATES,
   blank: {
     label: "Blank",
     description: "One empty page to start from.",
@@ -25,13 +42,12 @@ const thisAgent = [
 ] as const;
 
 const AGENTS: ViewDefinition = {
-  version: 2,
+  version: 3,
   pages: [
     {
       id: "agents",
       title: "Agents",
       slug: "agents",
-      filterBar: true,
       requests: [
         {
           id: "agents",
@@ -45,7 +61,6 @@ const AGENTS: ViewDefinition = {
           dimensions: ["name"],
           timeSeries: false,
           filters: [agentFilter],
-          applyPageFilters: true,
         },
         {
           id: "agent_errors",
@@ -56,7 +71,6 @@ const AGENTS: ViewDefinition = {
           dimensions: ["name"],
           timeSeries: false,
           filters: [agentFilter, { column: "level", value: "ERROR" }],
-          applyPageFilters: true,
         },
         {
           id: "runs_over_time",
@@ -67,7 +81,6 @@ const AGENTS: ViewDefinition = {
           dimensions: ["name"],
           timeSeries: true,
           filters: [agentFilter],
-          applyPageFilters: true,
         },
       ],
       transforms: [
@@ -140,7 +153,6 @@ const AGENTS: ViewDefinition = {
       title: "{{agent}}",
       slug: "agent",
       param: { name: "agent", label: "Agent" },
-      filterBar: true,
       requests: [
         {
           id: "summary",
@@ -154,7 +166,6 @@ const AGENTS: ViewDefinition = {
           dimensions: [],
           timeSeries: false,
           filters: [...thisAgent],
-          applyPageFilters: true,
         },
         {
           id: "errors",
@@ -165,7 +176,6 @@ const AGENTS: ViewDefinition = {
           dimensions: [],
           timeSeries: false,
           filters: [...thisAgent, { column: "level", value: "ERROR" }],
-          applyPageFilters: true,
         },
         {
           id: "over_time",
@@ -179,7 +189,6 @@ const AGENTS: ViewDefinition = {
           dimensions: [],
           timeSeries: true,
           filters: [...thisAgent],
-          applyPageFilters: true,
         },
         {
           id: "models",
@@ -195,7 +204,6 @@ const AGENTS: ViewDefinition = {
             { column: "type", value: "GENERATION" },
             { column: "name", value: "{{agent}} completion" },
           ],
-          applyPageFilters: false,
         },
         {
           id: "recent_runs",
@@ -203,7 +211,6 @@ const AGENTS: ViewDefinition = {
           label: "Recent runs",
           filters: [...thisAgent],
           limit: 20,
-          applyPageFilters: true,
         },
       ],
       transforms: [],
@@ -312,7 +319,6 @@ const AGENTS: ViewDefinition = {
       title: "Run",
       slug: "run",
       param: { name: "traceId", label: "Trace" },
-      filterBar: false,
       requests: [
         {
           id: "trace",
@@ -356,13 +362,12 @@ const AGENTS: ViewDefinition = {
 };
 
 const BLANK: ViewDefinition = {
-  version: 2,
+  version: 3,
   pages: [
     {
       id: "home",
       title: "Overview",
       slug: "overview",
-      filterBar: true,
       requests: [],
       transforms: [],
       tabs: [
@@ -386,5 +391,8 @@ const BLANK: ViewDefinition = {
 };
 
 export function viewTemplate(id: ViewTemplateId): ViewDefinition {
-  return structuredClone(id === "agents" ? AGENTS : BLANK);
+  if (id === "project_explorer") return resourceTemplate(id);
+  if (id === "agents") return structuredClone(AGENTS);
+  if (id === "blank") return structuredClone(BLANK);
+  return galleryTemplate(id);
 }

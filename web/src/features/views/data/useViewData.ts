@@ -1,3 +1,5 @@
+import { RESOURCE_CATALOG, resourceRows, runResourceCall } from "./resources";
+import { sampleRequestTable } from "@/src/features/views/gallery/sampleRequest";
 import { useQueries } from "@tanstack/react-query";
 import { api } from "@/src/utils/api";
 import { type ViewPage } from "@/src/features/views/definition/schema";
@@ -10,7 +12,11 @@ import {
   type RequestContext,
 } from "@/src/features/views/data/requests";
 import { computeTable, joinTables } from "@/src/features/views/data/transforms";
-import { EMPTY_TABLE, type DataTable } from "@/src/features/views/data/table";
+import {
+  tableFromRows,
+  EMPTY_TABLE,
+  type DataTable,
+} from "@/src/features/views/data/table";
 
 type NodeStatus = "waiting" | "loading" | "ready" | "error";
 
@@ -35,6 +41,24 @@ async function runCall(
   request: ViewPage["requests"][number],
   utils: Utils,
 ): Promise<DataTable> {
+  if (call.procedure === "resource") {
+    const rows = resourceRows(
+      call.input.resource,
+      await runResourceCall(call.input.call, utils),
+    ).slice(0, call.input.limit);
+    const hints =
+      rows.length === 0
+        ? Object.fromEntries(
+            RESOURCE_CATALOG[call.input.resource].fields.map((field) => [
+              field,
+              "string" as const,
+            ]),
+          )
+        : {};
+    return tableFromRows(rows, hints);
+  }
+  if (call.procedure === "invalid") throw new Error(call.error);
+  if (call.procedure === "sample") return sampleRequestTable(call.input);
   if (call.procedure === "dashboard.executeQuery") {
     if (request.kind !== "metrics") return EMPTY_TABLE;
     const rows = await utils.dashboard.executeQuery.fetch(call.input);

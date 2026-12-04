@@ -1,10 +1,11 @@
+import { ScoreTag } from "@/src/components/ScoreTag";
 import { ArrowRightIcon } from "@langfuse/icons";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
 import { type ViewBlock } from "@/src/features/views/definition/schema";
 import { useViewRuntime } from "@/src/features/views/runtime";
 import { BlockFrame, nodeStatus } from "@/src/features/views/blocks/BlockFrame";
-import { formatCell } from "@/src/features/views/blocks/format";
+import { formatCell, readScoreLevel } from "@/src/features/views/blocks/format";
 import { CardSummary } from "@/src/features/views/blocks/CardSummary.pure";
 
 type CardsConfig = Extract<ViewBlock, { kind: "cards" }>;
@@ -42,6 +43,9 @@ export function CardsBlock({
           {node.table.rows.map((row, index) => {
             const title = String(row[block.titleColumn] ?? "—");
             const link = block.link;
+            const scoreLevel = block.scoreLevelColumn
+              ? readScoreLevel(row[block.scoreLevelColumn])
+              : undefined;
             const summary = (
               <CardSummary
                 title={title}
@@ -50,9 +54,12 @@ export function CardsBlock({
                   value: formatCell(row[stat.column], stat.unit),
                 }))}
               >
-                {link ? (
-                  <ArrowRightIcon size="base" color="tertiary" aria-hidden />
-                ) : null}
+                <span className="flex shrink-0 items-center gap-2">
+                  {scoreLevel ? <ScoreTag level={scoreLevel} /> : null}
+                  {link ? (
+                    <ArrowRightIcon size="base" color="tertiary" aria-hidden />
+                  ) : null}
+                </span>
               </CardSummary>
             );
             return (

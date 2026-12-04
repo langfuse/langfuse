@@ -92,7 +92,10 @@ export function ViewPartEditorDialog({
     [...page.requests, ...page.transforms].map((item) => item.id),
   );
   const missingSource =
-    block && "input" in block && !sourceIds.has(block.input);
+    block &&
+    "input" in block &&
+    block.input !== undefined &&
+    !sourceIds.has(block.input);
 
   const remove = () => {
     const original = initial.page;

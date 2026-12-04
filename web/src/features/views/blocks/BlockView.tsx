@@ -5,6 +5,7 @@ import { MarkdownBlock } from "@/src/features/views/blocks/MarkdownBlock";
 import { CardsBlock } from "@/src/features/views/blocks/CardsBlock";
 import { TableBlock } from "@/src/features/views/blocks/TableBlock";
 import { EventsTableBlock } from "@/src/features/views/blocks/EventsTableBlock";
+import { FilterBlock } from "@/src/features/views/blocks/FilterBlock";
 import { TraceBlock } from "@/src/features/views/blocks/TraceBlock";
 
 export function BlockView({
@@ -15,6 +16,8 @@ export function BlockView({
   actions?: DataCardActions;
 }) {
   switch (block.kind) {
+    case "filter":
+      return <FilterBlock block={block} actions={actions} />;
     case "chart":
       return <ChartBlock block={block} actions={actions} />;
     case "markdown":

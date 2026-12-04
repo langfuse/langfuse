@@ -1,3 +1,4 @@
+import { type ScoreLevel } from "@/src/components/ScoreTag";
 import {
   formatMetric,
   toFullMetricString,
@@ -30,7 +31,23 @@ export function formatCell(value: Cell | undefined, unit: ViewUnit): string {
   }
   const { unit: metricUnit, scale } = chartUnit(unit);
   const formatted = toFullMetricString(
-    formatMetric(number * scale, { unit: metricUnit, style: "compact" }),
+    formatMetric(number * scale, {
+      unit: metricUnit,
+      style: "compact",
+      maxCharacters: unit === "percent" ? 4 : undefined,
+    }),
   );
   return unit === "percent" ? `${formatted}%` : formatted;
+}
+
+export function readScoreLevel(
+  value: Cell | undefined,
+): ScoreLevel | undefined {
+  const level = String(value ?? "").toLowerCase();
+  return level === "trace" ||
+    level === "observation" ||
+    level === "session" ||
+    level === "experiment"
+    ? level
+    : undefined;
 }

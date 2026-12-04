@@ -1,4 +1,8 @@
-import { useMemo, type ReactNode } from "react";
+import { RESOURCE_CATALOG, RESOURCE_IDS } from "../data/resources";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { VIEW_FILTER_REGISTRY } from "../data/filterRegistry";
+import { SAMPLE_DATASET_IDS } from "@/src/features/views/gallery/datasets";
+import { useMemo, useRef, type ReactNode } from "react";
 import { PlusIcon, TrashIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
@@ -12,6 +16,7 @@ import {
   METRIC_VIEWS,
   UNITS,
   VIEW_LIMITS,
+  acceptsDataInput,
   type FilterTemplate,
   type ViewBlock,
   type ViewLink,
@@ -353,7 +358,9 @@ function BlockInspector({
   onEditSource: (id: string) => void;
 }) {
   const { page, nodes } = useViewRuntime();
-  const input = "input" in block ? nodes.get(block.input) : undefined;
+  const sourceId = "input" in block ? block.input : undefined;
+  const input = sourceId ? nodes.get(sourceId) : undefined;
+  const markdownInput = useRef<HTMLTextAreaElement>(null);
   const columns = input?.table.columns.map((column) => column.key) ?? [];
   const dataOptions = [
     ...page.requests.map((node) => ({
@@ -368,21 +375,30 @@ function BlockInspector({
 
   return (
     <div className="flex flex-col gap-4">
-      {"input" in block ? (
+      {acceptsDataInput(block) ? (
         <Section
           title="Data source"
           description="Connect this widget to an API request or a transform. Its result provides the columns below."
         >
           <Field.Select
             label="Data source"
-            value={block.input || NONE}
+            value={sourceId || NONE}
             options={[
-              { value: NONE, label: "Choose a data source" },
+              {
+                value: NONE,
+                label:
+                  block.kind === "markdown"
+                    ? "Static text (no data source)"
+                    : "Choose a data source",
+              },
               ...dataOptions,
             ]}
-            onChange={(value) =>
-              onChange({ ...block, input: value === NONE ? "" : value })
-            }
+            onChange={(value) => {
+              if (value !== NONE) return onChange({ ...block, input: value });
+              if (block.kind === "markdown")
+                return onChange({ ...block, input: undefined });
+              onChange({ ...block, input: "" });
+            }}
           />
           <DropdownMenu
             items={Object.entries(REQUEST_CATALOG).map(([kind, request]) => ({
@@ -405,14 +421,14 @@ function BlockInspector({
               />
             )}
           </DropdownMenu>
-          {block.input ? (
+          {sourceId ? (
             <Button
               text="Edit data source"
               variant="text"
               disabled={
-                !dataOptions.some((option) => option.value === block.input)
+                !dataOptions.some((option) => option.value === sourceId)
               }
-              onClick={() => onEditSource(block.input)}
+              onClick={() => onEditSource(sourceId)}
             />
           ) : null}
         </Section>
@@ -485,7 +501,72 @@ function BlockInspector({
             label="Markdown"
             value={block.content}
             onChange={(content) => onChange({ ...block, content })}
+            inputRef={markdownInput}
           />
+          {sourceId ? (
+            <>
+              <Field.Select
+                label="Render rows"
+                value={block.renderRows ?? "first"}
+                options={[
+                  { value: "first", label: "First row" },
+                  { value: "each", label: "Repeat for each row" },
+                ]}
+                onChange={(renderRows) => onChange({ ...block, renderRows })}
+              />
+              <DropdownMenu
+                items={[
+                  ...columns.map((column) => ({
+                    id: column,
+                    title: column,
+                    token: `{{row.${column}}}`,
+                  })),
+                  {
+                    id: "row_count",
+                    title: "Row count",
+                    token: "{{rows.length}}",
+                  },
+                ].map((item) => ({
+                  id: item.id,
+                  type: "item" as const,
+                  title: item.title,
+                  description: item.token,
+                  onClick: () => {
+                    const input = markdownInput.current;
+                    const start = input?.selectionStart ?? block.content.length;
+                    const end = input?.selectionEnd ?? start;
+                    onChange({
+                      ...block,
+                      content:
+                        block.content.slice(0, start) +
+                        item.token +
+                        block.content.slice(end),
+                    });
+                    requestAnimationFrame(() => {
+                      input?.focus();
+                      input?.setSelectionRange(
+                        start + item.token.length,
+                        start + item.token.length,
+                      );
+                    });
+                  },
+                }))}
+              >
+                {({ getTriggerProps }) => (
+                  <Button
+                    text="Insert result field"
+                    icon={PlusIcon}
+                    variant="outline"
+                    {...getTriggerProps()}
+                  />
+                )}
+              </DropdownMenu>
+              <p className="text-muted-foreground text-xs">
+                Use {"{{row.column}}"} for values. Bindings insert text; link
+                and image destinations stay static.
+              </p>
+            </>
+          ) : null}
         </Section>
       ) : null}
 
@@ -532,13 +613,35 @@ function BlockInspector({
         </>
       ) : null}
 
+      {block.kind === "filter" ? (
+        <Section
+          title="Filter output"
+          description="Only connected requests consume these filters. Set defaults here; changes made while viewing the page are temporary."
+        >
+          <TableSearchBar
+            tableName={`view-default-${block.id}`}
+            registry={VIEW_FILTER_REGISTRY}
+            filterState={block.defaultFilters ?? []}
+            setFilterState={(defaultFilters) =>
+              onChange({ ...block, defaultFilters })
+            }
+            observed={undefined}
+            isV4
+            inset
+          />
+        </Section>
+      ) : null}
+
       {block.kind === "eventsTable" ? (
         <>
           <Section
             title="Observations table"
-            description="Runs events.all itself, with the page filters and time range on top of these filters."
+            description="Runs events.all with its connected filter widget and the time range."
           >
-            {null}
+            <FilterSourceField
+              value={block.filterSource}
+              onChange={(filterSource) => onChange({ ...block, filterSource })}
+            />
           </Section>
           <FiltersEditor
             filters={block.filters}
@@ -561,12 +664,36 @@ function BlockInspector({
         </Section>
       ) : null}
 
-      {"input" in block ? (
+      {sourceId ? (
         <Section title="Source preview">
           <DataPreview node={input} />
         </Section>
       ) : null}
     </div>
+  );
+}
+
+function FilterSourceField({
+  value,
+  onChange,
+}: {
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+}) {
+  const { page } = useViewRuntime();
+  const filters = page.tabs.flatMap((tab) =>
+    tab.blocks.filter((block) => block.kind === "filter"),
+  );
+  return (
+    <Field.Select
+      label="Filter widget"
+      value={value ?? NONE}
+      options={[
+        { value: NONE, label: "None" },
+        ...filters.map((block) => ({ value: block.id, label: block.title })),
+      ]}
+      onChange={(next) => onChange(next === NONE ? undefined : next)}
+    />
   );
 }
 
@@ -615,13 +742,6 @@ function MetricsFields({
           label="Split into time buckets"
           checked={request.timeSeries}
           onChange={(timeSeries) => onChange({ ...request, timeSeries })}
-        />
-        <Field.Switch
-          label="Apply the page filter bar"
-          checked={request.applyPageFilters}
-          onChange={(applyPageFilters) =>
-            onChange({ ...request, applyPageFilters })
-          }
         />
       </Section>
       <Section
@@ -717,6 +837,113 @@ function RequestInspector({
           onChange={(label) => onChange({ ...request, label })}
         />
       </Section>
+      {request.kind !== "trace" &&
+      (request.kind !== "resource" ||
+        RESOURCE_CATALOG[request.resource].supportsFilters) ? (
+        <Section title="Filter input">
+          <FilterSourceField
+            value={request.filterSource}
+            onChange={(filterSource) => onChange({ ...request, filterSource })}
+          />
+        </Section>
+      ) : null}
+      {request.kind === "resource" ? (
+        <Section
+          title="Project API"
+          description={RESOURCE_CATALOG[request.resource].description}
+        >
+          <Field.Select
+            label="Resource"
+            value={request.resource}
+            options={RESOURCE_IDS.map((value) => ({
+              value,
+              label: RESOURCE_CATALOG[value].label,
+            }))}
+            onChange={(resource) =>
+              onChange({
+                ...request,
+                resource,
+                resourceId: undefined,
+                label: RESOURCE_CATALOG[resource].label,
+                limit: Math.min(
+                  request.limit,
+                  RESOURCE_CATALOG[resource].maxLimit,
+                ),
+              })
+            }
+          />
+          {RESOURCE_CATALOG[request.resource].resourceIdLabel ? (
+            <Field
+              label={RESOURCE_CATALOG[request.resource].resourceIdLabel!}
+              description="May use a page parameter, for example {{datasetId}}."
+              value={request.resourceId ?? ""}
+              onChange={(resourceId) =>
+                onChange({ ...request, resourceId: resourceId || undefined })
+              }
+            />
+          ) : null}
+          <Field.Number
+            label="Maximum rows"
+            value={request.limit}
+            min={1}
+            max={RESOURCE_CATALOG[request.resource].maxLimit}
+            onChange={(limit) => onChange({ ...request, limit })}
+          />
+          <p className="text-muted-foreground text-xs">
+            First page only.{" "}
+            {RESOURCE_CATALOG[request.resource].dateRange
+              ? "Uses the selected date range."
+              : "Includes all dates."}{" "}
+            {RESOURCE_CATALOG[request.resource].supportsFilters
+              ? "Accepts connected filters supported by this resource."
+              : "This resource does not accept a filter cable."}
+          </p>
+        </Section>
+      ) : null}
+      {request.kind === "sample" ? (
+        <Section
+          title="Synthetic dataset"
+          description="Curated demo rows. This source makes no network request."
+        >
+          <Field.Select
+            label="Dataset"
+            value={request.dataset}
+            options={SAMPLE_DATASET_IDS.map((value) => ({
+              value,
+              label: value.replaceAll("_", " "),
+            }))}
+            onChange={(dataset) => onChange({ ...request, dataset })}
+          />
+          {request.filters.map((filter, index) => (
+            <div key={index} className="flex gap-2">
+              <Field
+                label="Column"
+                value={filter.column}
+                onChange={(column) =>
+                  onChange({
+                    ...request,
+                    filters: request.filters.map((current, at) =>
+                      at === index ? { ...current, column } : current,
+                    ),
+                  })
+                }
+              />
+              <Field
+                label="Equals"
+                value={filter.value}
+                onChange={(value) =>
+                  onChange({
+                    ...request,
+                    filters: request.filters.map((current, at) =>
+                      at === index ? { ...current, value } : current,
+                    ),
+                  })
+                }
+              />
+            </div>
+          ))}
+        </Section>
+      ) : null}
       {request.kind === "metrics" ? (
         <MetricsFields request={request} onChange={onChange} />
       ) : null}
@@ -729,13 +956,6 @@ function RequestInspector({
               min={1}
               max={VIEW_LIMITS.maxObservationRows}
               onChange={(limit) => onChange({ ...request, limit })}
-            />
-            <Field.Switch
-              label="Apply the page filter bar"
-              checked={request.applyPageFilters}
-              onChange={(applyPageFilters) =>
-                onChange({ ...request, applyPageFilters })
-              }
             />
           </Section>
           <FiltersEditor
@@ -756,11 +976,17 @@ function RequestInspector({
       ) : null}
       <Section
         title="Exact call"
-        description="What this request sends, after templates and page filters."
+        description="What this request sends after resolving templates and connected filters."
       >
         {node?.call ? (
           <CodeSection
-            content={JSON.stringify(node.call, null, 2)}
+            content={JSON.stringify(
+              node.call.procedure === "resource"
+                ? node.call.input.call
+                : node.call,
+              null,
+              2,
+            )}
             language="json"
             isCollapsible
             defaultCollapsed
@@ -991,11 +1217,6 @@ function PageInspector({
           label="Path"
           value={page.slug}
           onChange={(slug) => onChange({ ...page, slug })}
-        />
-        <Field.Switch
-          label="Show the filter bar"
-          checked={page.filterBar}
-          onChange={(filterBar) => onChange({ ...page, filterBar })}
         />
       </Section>
       <Section

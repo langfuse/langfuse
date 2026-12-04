@@ -2,8 +2,6 @@ import { Settings2Icon, TrashIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
-import { EVENTS_FIELD_REGISTRY } from "@/src/features/search-bar/lib/fields";
 import {
   type ViewBlock,
   type ViewTab,
@@ -19,21 +17,6 @@ export type PageEditing = {
   onBlocksChange: (tabId: string, blocks: ViewBlock[]) => void;
   onRemoveBlock: (tabId: string, blockId: string) => void;
 };
-
-function PageFilterBar() {
-  const { projectId, page, pageFilters, setPageFilters } = useViewRuntime();
-  return (
-    <TableSearchBar
-      projectId={projectId}
-      tableName={`view-${page.id}`}
-      registry={EVENTS_FIELD_REGISTRY}
-      filterState={pageFilters}
-      setFilterState={setPageFilters}
-      observed={undefined}
-      isV4
-    />
-  );
-}
 
 function TabGrid({ tab, editing }: { tab: ViewTab; editing?: PageEditing }) {
   const actionsFor = (block: ViewBlock): DataCardActions | undefined =>
@@ -97,7 +80,7 @@ function TabGrid({ tab, editing }: { tab: ViewTab; editing?: PageEditing }) {
   );
 }
 
-/** A page: its filter bar, then one grid per tab. */
+/** A page renders the widgets of its active tab. */
 export function PageBody({
   tabId,
   onTabChange,
@@ -111,8 +94,7 @@ export function PageBody({
   const activeTab = page.tabs.find((tab) => tab.id === tabId) ?? page.tabs[0]!;
 
   return (
-    <div className="flex flex-col gap-3">
-      {page.filterBar ? <PageFilterBar /> : null}
+    <div className="ph-no-capture flex flex-col gap-3">
       {page.tabs.length > 1 ? (
         <Tabs value={activeTab.id} onValueChange={onTabChange}>
           <Tabs.List variant="underline">

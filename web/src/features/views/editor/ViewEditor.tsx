@@ -83,7 +83,12 @@ export function ViewEditor({
     );
     return item.tabs.flatMap((currentTab) =>
       currentTab.blocks
-        .filter((block) => "input" in block && !sources.has(block.input))
+        .filter(
+          (block) =>
+            "input" in block &&
+            block.input !== undefined &&
+            !sources.has(block.input),
+        )
         .map((block) => block.title || BLOCK_CATALOG[block.kind].label),
     );
   });
@@ -313,8 +318,9 @@ export function ViewEditor({
                       <div className="flex flex-col gap-1">
                         <h2 className="text-sm font-bold">Data map</h2>
                         <p className="text-muted-foreground text-sm">
-                          API requests supply data. Transforms reshape it. Open
-                          a widget and choose its data source to connect them.
+                          Drag cables between matching sockets. Rows feed
+                          widgets; filter outputs feed only the requests you
+                          connect.
                         </p>
                       </div>
                       {page.tabs.length > 1 ? (
@@ -330,39 +336,35 @@ export function ViewEditor({
                           />
                         </div>
                       ) : null}
-                      <div className="overflow-x-auto pb-2">
-                        <div className="min-w-[48rem]">
-                          <DataMap
-                            tabId={tab.id}
-                            selection={null}
-                            onSelect={(next) => {
-                              if (next) editPart(next);
-                            }}
-                            onAddRequest={(kind) => {
-                              const request = newRequest(page, kind);
-                              openDialog({
-                                page: {
-                                  ...page,
-                                  requests: [...page.requests, request],
-                                },
-                                selection: { type: "node", id: request.id },
-                                intent: "create",
-                              });
-                            }}
-                            onAddTransform={(kind) => {
-                              const transform = newTransform(page, kind);
-                              openDialog({
-                                page: {
-                                  ...page,
-                                  transforms: [...page.transforms, transform],
-                                },
-                                selection: { type: "node", id: transform.id },
-                                intent: "create",
-                              });
-                            }}
-                          />
-                        </div>
-                      </div>
+                      <DataMap
+                        onPageChange={setPage}
+                        tabId={tab.id}
+                        onSelect={(next) => {
+                          if (next) editPart(next);
+                        }}
+                        onAddRequest={(kind) => {
+                          const request = newRequest(page, kind);
+                          openDialog({
+                            page: {
+                              ...page,
+                              requests: [...page.requests, request],
+                            },
+                            selection: { type: "node", id: request.id },
+                            intent: "create",
+                          });
+                        }}
+                        onAddTransform={(kind) => {
+                          const transform = newTransform(page, kind);
+                          openDialog({
+                            page: {
+                              ...page,
+                              transforms: [...page.transforms, transform],
+                            },
+                            selection: { type: "node", id: transform.id },
+                            intent: "create",
+                          });
+                        }}
+                      />
                     </div>
                   )}
                 </div>

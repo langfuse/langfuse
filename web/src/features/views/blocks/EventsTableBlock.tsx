@@ -15,13 +15,16 @@ export function EventsTableBlock({
   block: Extract<ViewBlock, { kind: "eventsTable" }>;
   actions?: DataCardActions;
 }) {
-  const { projectId, params, pageFilters, timeRange } = useViewRuntime();
+  const { projectId, params, filterValues, timeRange } = useViewRuntime();
   const ready = block.filters.every((filter) =>
     templateReady(filter.value, params),
   );
   const filterState = useMemo(
-    () => [...resolveFilters(block.filters, params), ...pageFilters],
-    [block.filters, params, pageFilters],
+    () => [
+      ...resolveFilters(block.filters, params),
+      ...(block.filterSource ? (filterValues[block.filterSource] ?? []) : []),
+    ],
+    [block.filters, block.filterSource, params, filterValues],
   );
   const dateRange = useMemo(
     () => ({ from: timeRange.from, to: timeRange.to }),

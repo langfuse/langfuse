@@ -1,66 +1,171 @@
 # Views
 
-A view is a saved, routed set of pages built from a curated list of parts. Users combine the parts and route between pages freely. They cannot add new queries, code, or endpoints. Every row in the `views` table holds one JSON definition, validated by `definition/schema.ts` on read and on write.
+A view is a saved JSON document of routed pages composed from curated requests,
+transforms and widgets. The renderer and visual editor consume the same document.
+There is no generated application code or arbitrary endpoint execution.
 
-## Definition
+## Protocol
 
-- **Pages** have a `slug` (the URL path), an optional `param` (for example `agent` or `traceId`), an optional filter bar, and one or more **tabs**.
-- **Requests** are the only way a page reads data. Each one maps to an existing tRPC procedure:
-  - `metrics` → `dashboard.executeQuery` (the dashboard query engine; curated measures and dimensions in `catalog.ts`)
-  - `observations` → `events.all`
-  - `trace` → `events.byTraceId`
-- **Transforms** reshape request results in the browser: `join`, `compute` (a small formula grammar in `data/formula.ts`), and `top`. A transform reads only earlier nodes, so the data graph has no cycles.
-- **Blocks** sit on a dashboard grid in a tab: chart (the dashboard widget chart), cards, table, markdown, events table (the product observations table), and trace (the product trace view).
-- **Links** on cards and table rows open another page, either in place or as a pop-up, and pass one cell as that page's parameter.
+`definition/schema.ts` validates version 3 documents on read and write. Unknown
+keys, cross-project overrides, unknown references and transform cycles are rejected.
+The project is supplied by the route, never by the document. Version 2 documents
+are upgraded on read; their implicit page filter bar is removed. Add a filter
+widget and explicit connections to opt into filtering.
 
-Templates (`{{agent}}`) only fill string values from the page parameter.
+- A page has an ID, URL `slug`, optional named parameter, requests, ordered
+  transforms and tabs of widgets.
+- Requests output rows: `metrics` uses `dashboard.executeQuery`, `observations`
+  uses `events.all`, and `trace` uses `events.byTraceId` plus bounded batch IO.
+  `resource` selects a project API from `data/resources.ts`: datasets and items,
+  dataset runs and experiments, prompts and versions, skills and versions,
+  sessions, scores, users, models, score configurations, annotation queues,
+  dashboards, widgets and evaluators. `resourceId` accepts a page parameter for
+  detail reads. Each adapter declares its date/filter capabilities and projects
+  a bounded set of fields. `sample` selects a named synthetic dataset without a
+  network call.
+- Transforms output rows: `join` combines tables on a key; `compute` evaluates
+  bounded arithmetic, sorts and limits rows. A transform reads requests or
+  earlier transforms, so cycles are impossible.
+- Charts, cards, tables and Markdown reference a row source through `input`.
+  Markdown's input is optional. Its template uses `{{row.column}}` and
+  `{{rows.length}}`; `renderRows: "each"` repeats it for every result row.
+  Values are inserted as text after Markdown parsing, including in code blocks.
+  Result values cannot create links, images, HTML or prompt references.
+- A `filter` widget outputs filters. Only a request or observations-table widget
+  with `filterSource: "<widget-id>"` consumes that output. Disconnected controls
+  affect nothing. One filter can feed several requests; each request has one
+  filter input. Unsupported filters produce an error rather than being dropped.
+- Cards and tables have optional `link: {page, param, open}`. `param` names the
+  clicked row column passed into the destination page; `open` is `navigate` or
+  `popup`. Request filter values and trace IDs may use `{{pageParameter}}`.
+- `layout` describes each widget's dashboard position. Optional `patchLayout`
+  stores module positions in the cable editor. Connections are derived from
+  references, never stored as a second edge list.
 
-## Security
+For example, the same protocol connects a filter, a metrics request and Markdown:
 
-- The project always comes from the route. The schema is strict, so a definition that names a `projectId` (or any unknown key) is rejected; `data/requests.clienttest.ts` covers this.
-- Requests run through the existing procedures, with their existing RBAC and project scoping.
-- `server/viewsRouter.ts` is project-scoped CRUD plus `setHome`/`home`. Reads use `dashboards:read`; writes use `dashboards:CUD`. Definitions are size-limited (`VIEW_LIMITS`).
+```json
+{
+  "version": 3,
+  "pages": [
+    {
+      "id": "overview",
+      "title": "Overview",
+      "slug": "overview",
+      "requests": [
+        {
+          "id": "activity",
+          "kind": "metrics",
+          "label": "Observation count",
+          "view": "observations",
+          "metrics": [
+            { "measure": "count", "aggregation": "count", "as": "count" }
+          ],
+          "dimensions": [],
+          "timeSeries": false,
+          "filters": [],
+          "filterSource": "controls"
+        }
+      ],
+      "transforms": [],
+      "tabs": [
+        {
+          "id": "main",
+          "title": "Main",
+          "blocks": [
+            {
+              "id": "controls",
+              "kind": "filter",
+              "title": "Scope",
+              "layout": { "x": 0, "y": 0, "w": 12, "h": 2 },
+              "defaultFilters": []
+            },
+            {
+              "id": "summary",
+              "kind": "markdown",
+              "title": "Activity",
+              "layout": { "x": 0, "y": 2, "w": 12, "h": 2 },
+              "input": "activity",
+              "content": "**{{row.count}}** observations"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+This explicit document is the authoring boundary for both visual and agent
+clients. There is no Views MCP tool in this prototype yet. CRUD and validation
+currently live in the project-scoped `views` tRPC router; reads require
+`dashboards:read`, writes require `dashboards:CUD`.
 
 ## Editing
 
-`?mode=edit` opens the editor. **Layout** edits the grid. **Page settings** opens a separate sidebar for the path, parameter, filter bar, and tabs. Widgets, API requests, and transforms open in dialogs. **Apply changes** updates the view draft; **Cancel** discards that dialog's edits. **Save changes** saves the entire view.
+`?mode=edit` opens the editor. Layout edits the grid. Page settings opens a
+separate sidebar for the path, parameter and tabs. Individual widgets, requests
+and transforms edit in dialogs. Apply changes updates the draft; Cancel discards
+that dialog's edits. Save changes validates and saves the entire document.
 
-**Data map** shows three lanes: API requests, transforms, and widgets, with the connections between them. Open a widget and choose its **Data source** to connect it to a request or transform. **New API request** inside the widget dialog creates a request and connects that widget automatically. Requests show their exact procedure call and result rows. Drafts may contain disconnected widgets so authors can connect them one at a time; the final save validates the entire view.
+Data map is a module canvas. Drag an output socket to an input, or select the
+output then the input with mouse or keyboard. Rows connect to widget/transform
+inputs; filters connect to request filters inputs. Selecting a cable permits
+removing it. Module headers drag; positions persist on save. Editing a widget's
+Data source changes the same reference as connecting a cable. New API request
+inside a widget dialog creates and connects that source.
 
-A view can be set as the project home; `/project/<id>` then renders it.
+## Demo gallery and local setup
 
-## Local setup
-
-1. Start the stack (`bash scripts/agents/start-cursor-cloud.sh` in Cursor Cloud, or `pnpm run dev` locally).
-2. Seed the demo project:
+Start the local stack and seed actual trace drilldowns:
 
 ```bash
+pnpm run dev
 pnpm run seed -- views-agents-demo
 ```
 
-This writes 14 days of v4 events for six agents. Sign in as `demo@langfuse.com` / `password` and open `http://localhost:3000/project/7a88fb47-b4e2-43b8-a06c-a5ce950dc53a/views`.
+Sign in as `demo@langfuse.com` / `password` and open
+`http://localhost:3000/project/7a88fb47-b4e2-43b8-a06c-a5ce950dc53a/views`.
+New view offers live Project explorer and Agents templates, plus 14 synthetic examples.
+Examples compose the same request, transform, chart, card, table, Markdown and
+trace blocks. Sample data is explicitly labeled; it does not pretend to be
+measured project data. Sample trends cover the two weeks before the selected
+range end. Default seeded trace IDs power real trace previews; illustrative
+scores and business aggregates are separate sample data.
 
-3. Choose **New view**, select the **Agents** template, and create the view. The first page lists agents; an agent page has an overview tab and a runs tab; a run opens as a pop-up with the trace view.
+Gallery scenarios include investigation economics, user activity, agent costs,
+score libraries and score detail, regressions, experiment reports, calibration,
+classification, session outcomes, feedback, reliability, responsiveness,
+automation, retention, model efficiency and tenant health. Each example is
+editable through the same protocol. No demo-specific rendering components exist.
 
-## Layout
+## Owners
 
-- `definition/` — schema, reference checks, templates.
-- `data/` — request building, transforms, formulas, page data hook.
-- `blocks/` — the block library.
-- `page/` — renderer, grid, tabs, routing, pop-ups.
-- `editor/` — editor, data map, inspector.
-- `components/` — list, view screen, project home.
+- `definition/` — strict schema, reference validation, templates and gallery.
+- `data/` — request preparation, safe Markdown bindings, transforms and execution.
+- `gallery/` — bounded synthetic datasets and sample request adapter.
+- `blocks/` — widget adapters to existing Langfuse components.
+- `page/` — renderer, grid, navigation and runtime controls.
+- `editor/` — dialogs, settings sidebar, patch connections and canvas/store.
+- `components/` — list, view screen and project home.
 
-## Known limits
+## Limits
 
-- Agent summaries omit cost: cost is on generations, which do not carry the agent name. An agent-level cost needs a trace-level join. Run tables can still show the cost recorded directly on each observation.
-- The browser back button does not close an open pop-up. A pop-up link inside a pop-up opens that page full-size instead of stacking.
-- Drilldowns from a view set as Home can update the URL while leaving the previous page rendered until reload. Regular view routes update correctly.
-- `METRIC_FIELDS` in `catalog.ts` is a hand-picked subset of the dashboard query registry. Extending it widens what a view can query, so treat it as a reviewed list.
-- At most one view per project is Home (partial unique index). When set, `/project/<id>` renders the view instead of the Home dashboard.
-
-## Extending
-
-- New request kind: add it to `requestSchema` in `definition/schema.ts`, map it to an existing procedure in `data/requests.ts` (`buildRequestCall`) and `data/useViewData.ts`, and describe it in `REQUEST_CATALOG`. The project must come from `RequestContext`, never from the definition.
-- New block: add the schema in `definition/schema.ts`, an entry in `BLOCK_CATALOG`, a component in `blocks/`, a case in `blocks/BlockView.tsx`, and a default in `editor/editDefinition.ts` (`newBlock`).
-- New transform: schema, `data/transforms.ts`, `TRANSFORM_CATALOG`, and an inspector section in `editor/Inspector.tsx`.
+- Live resource reads use their existing authorization and query semantics.
+  Lists display a bounded first page, without continuation fetching. Resource
+  metadata queries include all dates; sessions, scores, users and experiments
+  apply their native date fields. Each adapter states whether it accepts filters.
+  Synthetic score, session and business aggregates remain illustrative; a live
+  list adapter does not implement those higher-level aggregations. Arbitrary
+  external URLs and user code are not supported.
+- Agent spans alone have no generation spend. Live agent summaries omit cost;
+  synthetic agent costs explicitly model direct generation attribution.
+  Investigation cost is the sum of its modeled generation steps.
+- Filter widget preview values are transient. `defaultFilters` in the definition
+  supplies reproducible initial values. Time range remains page-level runtime
+  context. Filter scope does not automatically propagate through drilldowns.
+- Browser Back does not dismiss a popup. Popup links inside popups navigate to
+  full pages. A view set as Home may need reload after a drilldown URL changes;
+  regular view routes update normally.
+- Size, row and node limits are centralized in `VIEW_LIMITS`. The sample gallery
+  is bounded and deterministic; it is not a production analytics source.

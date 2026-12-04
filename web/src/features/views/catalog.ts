@@ -13,6 +13,18 @@ export const REQUEST_CATALOG: Record<
   ViewRequest["kind"],
   { label: string; procedure: string; description: string }
 > = {
+  resource: {
+    label: "Project data",
+    procedure: "Curated project API",
+    description:
+      "Datasets, experiments, prompts, skills, sessions, scores, users and more.",
+  },
+  sample: {
+    label: "Sample data",
+    procedure: "sample",
+    description:
+      "Curated synthetic rows for exploring the gallery. No network request.",
+  },
   metrics: {
     label: "Metrics query",
     procedure: "dashboard.executeQuery",
@@ -95,6 +107,12 @@ export const BLOCK_CATALOG: Record<
     defaultSize: { w: number; h: number };
   }
 > = {
+  filter: {
+    label: "Filters",
+    description: "Filter controls that affect only connected requests.",
+    reads: "nothing",
+    defaultSize: { w: 12, h: 2 },
+  },
   chart: {
     label: "Chart",
     description: "Any dashboard chart: line, area, bars, pie, or a number.",
@@ -103,7 +121,7 @@ export const BLOCK_CATALOG: Record<
   },
   markdown: {
     label: "Text",
-    description: "Markdown that grows with its content. Use {{param}}.",
+    description: "Markdown with optional result fields and row repetition.",
     reads: "nothing",
     defaultSize: { w: 12, h: 2 },
   },

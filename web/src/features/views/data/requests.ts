@@ -1,3 +1,4 @@
+import { resourceCall, type ResourceCall, type ResourceId } from "./resources";
 import { type FilterState } from "@langfuse/shared";
 import { type QueryType } from "@langfuse/shared/query";
 import {
@@ -22,11 +23,32 @@ export type RequestContext = {
   params: PageParams;
   from: Date;
   to: Date;
-  pageFilters: FilterState;
+  filterValues: Record<string, FilterState>;
 };
 
 /** The exact procedure and input a request sends, shown verbatim in the editor. */
 export type RequestCall =
+  | {
+      procedure: "resource";
+      input: {
+        projectId: string;
+        resource: ResourceId;
+        limit: number;
+        call: ResourceCall;
+      };
+    }
+  | {
+      procedure: "sample";
+      input: {
+        projectId: string;
+        dataset: Extract<ViewRequest, { kind: "sample" }>["dataset"];
+        filters: { column: string; value: string }[];
+        connectedFilters: FilterState;
+        from: Date;
+        to: Date;
+      };
+    }
+  | { procedure: "invalid"; input: { projectId: string }; error: string }
   | {
       procedure: "dashboard.executeQuery";
       input: { projectId: string; version: "v2"; query: QueryType };
@@ -89,6 +111,57 @@ export function buildRequestCall(
   request: ViewRequest,
   context: RequestContext,
 ): RequestCall | null {
+  if (request.kind === "resource") {
+    if (
+      request.resourceId !== undefined &&
+      !templateReady(request.resourceId, context.params)
+    )
+      return null;
+    return {
+      procedure: "resource",
+      input: {
+        projectId: context.projectId,
+        resource: request.resource,
+        limit: request.limit,
+        call: resourceCall(request.resource, {
+          projectId: context.projectId,
+          resourceId: request.resourceId
+            ? resolveTemplate(request.resourceId, context.params)
+            : undefined,
+          limit: request.limit,
+          from: context.from,
+          to: context.to,
+          filters: request.filterSource
+            ? (context.filterValues[request.filterSource] ?? [])
+            : [],
+        }),
+      },
+    };
+  }
+  if (request.kind === "sample") {
+    if (
+      !request.filters.every((filter) =>
+        templateReady(filter.value, context.params),
+      )
+    )
+      return null;
+    return {
+      procedure: "sample",
+      input: {
+        projectId: context.projectId,
+        dataset: request.dataset,
+        filters: request.filters.map((filter) => ({
+          column: filter.column,
+          value: resolveTemplate(filter.value, context.params),
+        })),
+        connectedFilters: request.filterSource
+          ? (context.filterValues[request.filterSource] ?? [])
+          : [],
+        from: context.from,
+        to: context.to,
+      },
+    };
+  }
   if (request.kind === "trace") {
     if (!templateReady(request.traceId, context.params)) return null;
     return {
@@ -102,6 +175,9 @@ export function buildRequestCall(
   if (!request.filters.every((f) => templateReady(f.value, context.params)))
     return null;
   const filters = resolveFilters(request.filters, context.params);
+  const connectedFilters = request.filterSource
+    ? (context.filterValues[request.filterSource] ?? [])
+    : [];
   if (request.kind === "observations") {
     return {
       procedure: "events.all",
@@ -109,7 +185,7 @@ export function buildRequestCall(
         projectId: context.projectId,
         filter: [
           ...filters,
-          ...(request.applyPageFilters ? context.pageFilters : []),
+          ...connectedFilters,
           {
             type: "datetime",
             column: "startTime",
@@ -131,6 +207,15 @@ export function buildRequestCall(
       },
     };
   }
+  const unsupported = connectedFilters.find(
+    (filter) => !METRIC_FILTER_COLUMNS.has(filter.column),
+  );
+  if (unsupported)
+    return {
+      procedure: "invalid",
+      input: { projectId: context.projectId },
+      error: `Metrics query does not support the connected filter “${unsupported.column}”. Use an observation request or choose a supported filter.`,
+    };
   return {
     procedure: "dashboard.executeQuery",
     input: {
@@ -143,14 +228,7 @@ export function buildRequestCall(
           measure,
           aggregation,
         })),
-        filters: [
-          ...filters,
-          ...(request.applyPageFilters
-            ? context.pageFilters.filter((filter) =>
-                METRIC_FILTER_COLUMNS.has(filter.column),
-              )
-            : []),
-        ],
+        filters: [...filters, ...connectedFilters],
         timeDimension: request.timeSeries ? { granularity: "auto" } : null,
         fromTimestamp: context.from.toISOString(),
         toTimestamp: context.to.toISOString(),

@@ -55,7 +55,9 @@ function MeasuredContent({
 
 function isContentSized(block: ViewBlock) {
   return (
-    (block.kind === "markdown" || block.kind === "cards") &&
+    (block.kind === "markdown" ||
+      block.kind === "cards" ||
+      block.kind === "filter") &&
     block.layout.w === 12
   );
 }

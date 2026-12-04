@@ -30,13 +30,24 @@ export function ViewPageProvider({
   selectedBlockId?: string | null;
   children: ReactNode;
 }) {
-  const [pageFilters, setPageFilters] = useState<FilterState>([]);
+  const [overrides, setOverrides] = useState<Record<string, FilterState>>({});
+  const filterValues = Object.fromEntries(
+    page.tabs.flatMap((tab) =>
+      tab.blocks.flatMap((block) =>
+        block.kind === "filter"
+          ? [[block.id, overrides[block.id] ?? block.defaultFilters ?? []]]
+          : [],
+      ),
+    ),
+  );
+  const setFilterValue = (id: string, filters: FilterState) =>
+    setOverrides((current) => ({ ...current, [id]: filters }));
   const nodes = useViewData(page, {
     projectId,
     params,
     from: timeRange.from,
     to: timeRange.to,
-    pageFilters,
+    filterValues,
   });
   return (
     <ViewRuntimeProvider
@@ -47,8 +58,8 @@ export function ViewPageProvider({
         params,
         nodes,
         timeRange,
-        pageFilters,
-        setPageFilters,
+        filterValues,
+        setFilterValue,
         open,
         selectedBlockId,
       }}

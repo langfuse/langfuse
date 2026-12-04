@@ -16,8 +16,8 @@ export type ViewRuntime = {
   params: PageParams;
   nodes: Map<string, DataNodeState>;
   timeRange: { from: Date; to: Date };
-  pageFilters: FilterState;
-  setPageFilters: (filters: FilterState) => void;
+  filterValues: Record<string, FilterState>;
+  setFilterValue: (id: string, filters: FilterState) => void;
   /** Follows a block link with the clicked row. */
   open: (link: ViewLink, row?: Record<string, Cell>) => void;
   /** Present while editing: the block the inspector shows. */

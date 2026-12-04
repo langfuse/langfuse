@@ -57,6 +57,7 @@ export function ViewRenderer({
         const popup = resolvePage(definition, state.slug, state.param);
         return (
           <Dialog
+            noCapture
             size="xxl"
             title={resolveTemplate(popup.page.title, popup.params)}
             closeLabel="Close"

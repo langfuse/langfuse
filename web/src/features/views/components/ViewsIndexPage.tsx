@@ -17,7 +17,7 @@ import { DialogController } from "@/src/components/design-system/DialogControlle
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { RadioCardGroup } from "@/src/components/design-system/RadioCardGroup/RadioCardGroup";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
@@ -107,7 +107,7 @@ function NewViewDialog({
             description={VIEW_TEMPLATES[template].description}
           >
             {({ id, inputDescribedById }) => (
-              <RadioCardGroup
+              <SelectInput
                 id={id}
                 aria-label="Template"
                 aria-describedby={inputDescribedById}
@@ -116,7 +116,16 @@ function NewViewDialog({
                   label: VIEW_TEMPLATES[value].label,
                 }))}
                 value={template}
-                onValueChange={setTemplate}
+                placeholder="Choose a template"
+                search={{ placeholder: "Search examples…" }}
+                onValueChange={(next) => {
+                  if (
+                    name === VIEW_TEMPLATES[template].label ||
+                    name === "Agents"
+                  )
+                    setName(VIEW_TEMPLATES[next].label);
+                  setTemplate(next);
+                }}
               />
             )}
           </FormField>

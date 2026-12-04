@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type Ref } from "react";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -101,16 +101,19 @@ function TextAreaField({
   value,
   onChange,
   description,
+  inputRef,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   description?: string;
+  inputRef?: Ref<HTMLTextAreaElement>;
 }) {
   return (
     <FormField label={label} description={description}>
       {() => (
         <Textarea
+          ref={inputRef}
           aria-label={label}
           value={value}
           onChange={(event) => onChange(event.target.value)}

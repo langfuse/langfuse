@@ -1,4 +1,5 @@
 import {
+  acceptsDataInput,
   type BlockKind,
   type ViewBlock,
   type ViewDefinition,
@@ -128,8 +129,10 @@ export function newBlock(
         y: "value",
         unit: "none",
       };
+    case "filter":
+      return { id, kind, layout, title: "Filters", defaultFilters: [] };
     case "markdown":
-      return { id, kind, layout, title: "", content: "Write markdown here." };
+      return { id, kind, layout, title: "", content: "" };
     case "cards":
       return {
         id,
@@ -167,6 +170,16 @@ export function newRequest(
   kind: ViewRequest["kind"],
 ): ViewRequest {
   const id = uniqueId(kind, dataIds(page));
+  if (kind === "resource")
+    return { id, kind, label: "Project data", resource: "datasets", limit: 50 };
+  if (kind === "sample")
+    return {
+      id,
+      kind,
+      label: "Sample data",
+      dataset: "quality_catalog",
+      filters: [],
+    };
   if (kind === "metrics")
     return {
       id,
@@ -177,7 +190,6 @@ export function newRequest(
       dimensions: ["name"],
       timeSeries: false,
       filters: [],
-      applyPageFilters: true,
     };
   if (kind === "observations")
     return {
@@ -186,7 +198,6 @@ export function newRequest(
       label: "New observation list",
       filters: [],
       limit: 20,
-      applyPageFilters: true,
     };
   return {
     id,
@@ -207,7 +218,8 @@ export function addRequestForBlock(
     page: updateBlock(
       { ...page, requests: [...page.requests, request] },
       blockId,
-      (block) => ("input" in block ? { ...block, input: request.id } : block),
+      (block) =>
+        acceptsDataInput(block) ? { ...block, input: request.id } : block,
     ),
     request,
   };
@@ -272,7 +284,6 @@ export function newPage(definition: ViewDefinition): ViewPage {
     id,
     title: "New page",
     slug,
-    filterBar: true,
     requests: [],
     transforms: [],
     tabs: [{ id: "main", title: "Main", blocks: [] }],

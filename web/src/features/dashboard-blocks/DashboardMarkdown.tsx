@@ -8,11 +8,13 @@ export function DashboardMarkdown({
   content,
   actions,
   fillContainer = false,
+  textBindings,
 }: {
   title: string;
   content: string;
   actions?: DataCardActions;
   fillContainer?: boolean;
+  textBindings?: Readonly<Record<string, string>>;
 }) {
   return (
     <section
@@ -37,7 +39,12 @@ export function DashboardMarkdown({
         aria-label={fillContainer ? "Markdown content" : undefined}
       >
         {content.trim() ? (
-          <MarkdownView markdown={content} variant="muted" className="p-0" />
+          <MarkdownView
+            markdown={content}
+            textBindings={textBindings}
+            variant="muted"
+            className="p-0"
+          />
         ) : (
           <p className="text-muted-foreground text-sm">No content.</p>
         )}

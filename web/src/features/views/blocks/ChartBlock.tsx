@@ -1,10 +1,22 @@
 import { useMemo } from "react";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
-import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
+import { formatMetric } from "@/src/features/widgets/chart-library/utils";
+import {
+  type MetricFormatterFunction,
+  type DataPoint,
+} from "@/src/features/widgets/chart-library/chart-props";
 import { type ViewBlock } from "@/src/features/views/definition/schema";
 import { type DataTable, toNumber } from "@/src/features/views/data/table";
 import { useViewRuntime } from "@/src/features/views/runtime";
 import { chartUnit } from "@/src/features/views/blocks/format";
+
+const formatPercent: MetricFormatterFunction = (value, options) => ({
+  ...formatMetric(value, {
+    ...options,
+    maxCharacters: Math.min(options.maxCharacters ?? 5, 5),
+  }),
+  suffix: "%",
+});
 
 type ChartBlockConfig = Extract<ViewBlock, { kind: "chart" }>;
 
@@ -101,6 +113,7 @@ export function ChartBlock({
       chartType={block.chartType}
       data={data}
       unit={unit}
+      metricFormatter={block.unit === "percent" ? formatPercent : undefined}
       label={block.y}
       legendPosition={multiSeries ? "below" : "none"}
       missingValue="zero"

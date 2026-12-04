@@ -1,3 +1,6 @@
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
+import { ScoreTag } from "@/src/components/ScoreTag";
+import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { useMemo } from "react";
 import { Table } from "@/src/components/design-system/table/Table";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
@@ -7,7 +10,7 @@ import { type Cell } from "@/src/features/views/data/table";
 import { type DataNodeState } from "@/src/features/views/data/useViewData";
 import { useViewRuntime } from "@/src/features/views/runtime";
 import { BlockFrame } from "@/src/features/views/blocks/BlockFrame";
-import { formatCell } from "@/src/features/views/blocks/format";
+import { formatCell, readScoreLevel } from "@/src/features/views/blocks/format";
 
 type Row = Record<string, Cell>;
 
@@ -30,13 +33,24 @@ export function TableBlock({
   const node = nodes.get(block.input);
   const columns = useMemo(
     () =>
-      block.columns.map((column) =>
-        createTextTableColumn<Row, string>({
+      block.columns.map((column) => {
+        if (column.display === "scoreLevel")
+          return createTableColumn<Row, string>({
+            id: column.column,
+            header: column.label,
+            accessorFn: (row) => String(row[column.column] ?? ""),
+            loadingCell: <SkeletonText length={12} />,
+            renderCell: (value) => {
+              const level = readScoreLevel(value);
+              return level ? <ScoreTag level={level} /> : "—";
+            },
+          });
+        return createTextTableColumn<Row, string>({
           id: column.column,
           header: column.label,
           accessorFn: (row) => formatCell(row[column.column], column.unit),
-        }),
-      ),
+        });
+      }),
     [block.columns],
   );
   const data = tableData(node);
