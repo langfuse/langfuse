@@ -1142,11 +1142,11 @@
 
   &::-webkit-scrollbar-thumb {
     border-radius: 9999px;
-    background-color: hsl(var(--border));
+    background-color: hsl(var(--muted-foreground) / 0.5);
   }
 
   &::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.4);
+    background-color: hsl(var(--muted-foreground) / 0.7);
   }
 
   /* Firefox has no `::-webkit-scrollbar`, so the standard properties are its
@@ -1155,7 +1155,7 @@
      Hence the gate rather than declaring both unconditionally. */
   @supports not selector(::-webkit-scrollbar) {
     scrollbar-width: thin;
-    scrollbar-color: hsl(var(--border)) transparent;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.5) transparent;
   }
 }
 
