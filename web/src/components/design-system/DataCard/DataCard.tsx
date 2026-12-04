@@ -1,5 +1,6 @@
 import { type ComponentProps } from "react";
 import { Info } from "@langfuse/icons";
+import { Card } from "../Card/Card";
 import { DataCardActionBar } from "../DataCardActionBar/DataCardActionBar";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -233,36 +234,38 @@ export function DataCard({
   );
 
   return (
-    <div className="bg-background text-card-foreground group relative flex h-full min-h-0 w-full flex-col overflow-hidden rounded-lg border shadow-xs">
-      {tabs ? (
-        <Tabs
-          layout="fill"
-          value={tabs.value}
-          onValueChange={tabs.onValueChange}
-        >
-          {header}
-          {!isToggle && (
-            <div className="mb-4 h-9 shrink-0 border-b px-4 sm:px-0">
-              <Tabs.List
-                variant="underline"
-                overflow="menu"
-                aria-label={`${title} tabs`}
-              >
-                {tabTriggers}
-              </Tabs.List>
-            </div>
-          )}
-          <Tabs.Content value={tabs.value} layout="fill">
+    <Card asChild padding="none">
+      <div className="flex h-full min-h-0 w-full flex-col">
+        {tabs ? (
+          <Tabs
+            layout="fill"
+            value={tabs.value}
+            onValueChange={tabs.onValueChange}
+          >
+            {header}
+            {!isToggle && (
+              <div className="mb-4 h-9 shrink-0 border-b px-4 sm:px-0">
+                <Tabs.List
+                  variant="underline"
+                  overflow="menu"
+                  aria-label={`${title} tabs`}
+                >
+                  {tabTriggers}
+                </Tabs.List>
+              </div>
+            )}
+            <Tabs.Content value={tabs.value} layout="fill">
+              {cardContent}
+            </Tabs.Content>
+          </Tabs>
+        ) : (
+          <>
+            {header}
             {cardContent}
-          </Tabs.Content>
-        </Tabs>
-      ) : (
-        <>
-          {header}
-          {cardContent}
-        </>
-      )}
-    </div>
+          </>
+        )}
+      </div>
+    </Card>
   );
 }
 
