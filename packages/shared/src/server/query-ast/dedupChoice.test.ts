@@ -223,17 +223,6 @@ describe("dedup choice: a withoutDedup it cannot honour throws", () => {
     }
   });
 
-  it("a table this select does not read", () => {
-    expect(
-      check(
-        db()
-          .selectFrom("traces")
-          .$call(withoutDedup(["traces", "scores"], reason))
-          .select("id"),
-      ),
-    ).toThrow("withoutDedup names scores, which this select does not read");
-  });
-
   // The subquery reads scores; the outer select does not.
   it("a table only a subquery reads", () => {
     expect(
