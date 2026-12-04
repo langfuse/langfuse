@@ -52,6 +52,7 @@ import {
   literal,
   mapExists,
   mapFilter,
+  mapLength,
   mapValue,
   medianExact,
   metadataMap,
@@ -962,6 +963,9 @@ describe("64-bit results", () => {
     expectTypeOf(arrayLength(eb.ref("e.tags")).expressionType).toEqualTypeOf<
       number | undefined
     >();
+    expectTypeOf(
+      mapLength(eb.ref("e.tool_definitions")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
