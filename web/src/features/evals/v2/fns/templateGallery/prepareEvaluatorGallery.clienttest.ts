@@ -41,7 +41,11 @@ describe("prepareEvaluatorGallery", () => {
       recommendedSection?.templates.map((template) =>
         template.source === "managed" ? template.key : null,
       ),
-    ).toEqual(["topic-decision-model", "quality-criterion"]);
+    ).toEqual([
+      "topic-decision-model",
+      "conversation-signals",
+      "quality-criterion",
+    ]);
     const conversationSection = gallery.sections.find(
       ({ key }) => key === "conversation",
     );
@@ -51,12 +55,12 @@ describe("prepareEvaluatorGallery", () => {
       ),
     ).toEqual([
       "chat-intent",
+      "conversation-signals",
       "out-of-scope-request",
       "user-disagreement",
       "all-caps",
       "user-distress",
       "frustration-decision-model",
-      "conversation-signals",
     ]);
     const qualitySection = gallery.sections.find(
       ({ key }) => key === "quality",

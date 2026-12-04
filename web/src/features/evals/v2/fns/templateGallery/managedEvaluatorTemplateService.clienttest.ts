@@ -16,6 +16,7 @@ describe("managedEvaluatorTemplateService", () => {
       "exact-match",
     ]);
     expect(recommendedTemplates.templates.map(({ key }) => key)).toEqual([
+      "conversation-signals",
       "quality-criterion",
       "topic-classifier",
       "topic-decision-model",

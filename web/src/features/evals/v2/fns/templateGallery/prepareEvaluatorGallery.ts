@@ -9,7 +9,7 @@ import { EVALUATOR_GALLERY_PROJECT_SECTION_KEY } from "@/src/features/evals/v2/c
 const RECOMMENDED_TEMPLATE_ORDER = [
   "topic-decision-model",
   "topic-classifier",
-  "out-of-scope-request",
+  "conversation-signals",
   "quality-criterion",
 ] as const;
 

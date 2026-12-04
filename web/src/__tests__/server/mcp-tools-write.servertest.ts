@@ -68,6 +68,7 @@ import {
   createPromptInDb,
   createUserWithOrgRole,
   mcpEvalOutputDefinition,
+  mcpWidgetDefinition,
   protectPromptLabel,
   verifyAuditLog,
   verifyToolAnnotations,
@@ -161,6 +162,8 @@ import {
   handleUpdateDashboard,
   handleUpdateDashboardWidget,
 } from "@/src/features/mcp/server/dashboardWidgets/tools/dashboardCrud";
+import { dashboardWidgetsFeature } from "@/src/features/mcp/server/dashboardWidgets";
+import { dashboardWidgetAuthoringFeature } from "@/src/features/mcp/server/dashboardWidgets/authoring";
 import { DashboardSchema } from "@/src/features/public-api/types/unstable-dashboards";
 
 const createScoreConfig = async (projectId: string) =>
@@ -1647,14 +1650,7 @@ describe("MCP Write Tools", () => {
 
       const result = (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
       )) as { id: string; name: string; url: string };
@@ -1686,26 +1682,141 @@ describe("MCP Write Tools", () => {
       ).resolves.toMatchObject({ resourceId: result.id, action: "create" });
     });
 
-    it("should list supported fields when widget dimensions are invalid", async () => {
+    it("rejects unsupported query filters before creating or updating a widget", async () => {
+      const setup = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition("Filtered observations");
+      const created = (await handleCreateDashboardWidget(
+        { definition },
+        setup.context,
+      )) as { id: string; revision: number };
+      definition.config.queries[0].filters = [
+        { column: "notAViewFilter", type: "string", operator: "=", value: "x" },
+      ];
+      await expect(
+        handleCreateDashboardWidget({ definition }, setup.context),
+      ).rejects.toThrow(/Unsupported filter.*notAViewFilter/i);
+      await expect(
+        handleUpdateDashboardWidget(
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition,
+          },
+          setup.context,
+        ),
+      ).rejects.toThrow(/Unsupported filter.*notAViewFilter/i);
+      expect(
+        await prisma.dashboardWidget.count({
+          where: { projectId: setup.projectId },
+        }),
+      ).toBe(1);
+      await expect(
+        prisma.dashboardWidget.findUnique({ where: { id: created.id } }),
+      ).resolves.toMatchObject({
+        revision: created.revision,
+        definition: { config: { queries: [{ filters: [] }] } },
+      });
+    });
+
+    it("keeps observation and trace filter labels distinct on new writes", async () => {
+      const setup = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition("Version-specific observations");
+      definition.config.queries[0].filters = [
+        {
+          column: "Release",
+          type: "string",
+          operator: "=",
+          value: "observation-release",
+        },
+        {
+          column: "Version",
+          type: "string",
+          operator: "=",
+          value: "observation-version",
+        },
+        {
+          column: "Trace Release",
+          type: "string",
+          operator: "=",
+          value: "trace-release",
+        },
+        {
+          column: "Trace Version",
+          type: "string",
+          operator: "=",
+          value: "trace-version",
+        },
+      ];
+      const result = await handleCreateDashboardWidget(
+        { definition },
+        setup.context,
+      );
+      expect(result).toMatchObject({
+        definition: {
+          config: {
+            queries: [
+              {
+                filters: [
+                  { column: "release", value: "observation-release" },
+                  { column: "version", value: "observation-version" },
+                  { column: "traceRelease", value: "trace-release" },
+                  { column: "traceVersion", value: "trace-version" },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    });
+
+    it("preserves score-summary views while normalizing their supported filters", async () => {
+      const setup = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition("Score records");
+      definition.config.queries[0].view = "scores";
+      definition.config.queries[0].filters = [
+        {
+          column: "Score Name",
+          type: "string",
+          operator: "=",
+          value: "quality",
+        },
+      ];
+      const result = await handleCreateDashboardWidget(
+        { definition },
+        setup.context,
+      );
+      expect(result).toMatchObject({
+        definition: {
+          config: {
+            queries: [
+              {
+                view: "scores",
+                filters: [
+                  {
+                    column: "name",
+                    type: "string",
+                    operator: "=",
+                    value: "quality",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    });
+
+    it("rejects an unknown widget breakdown field", async () => {
       const { context } = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition(`mcp-widget-${nanoid()}`);
+      definition.config.queries[0].dimensions = [
+        { field: "notAViewDimension" },
+      ];
+      definition.config.display.chartType = "BAR_TIME_SERIES";
 
       await expect(
-        handleCreateDashboardWidget(
-          {
-            name: `mcp-widget-${nanoid()}`,
-            description: "Created by MCP",
-            view: "observations",
-            dimensions: [{ field: "notAViewDimension" }],
-            metrics: [{ measure: "count", agg: "count" }],
-            filters: [],
-            chartType: "BAR_TIME_SERIES",
-            chartConfig: { type: "BAR_TIME_SERIES" },
-          },
-          context,
-        ),
-      ).rejects.toThrow(
-        /supported dimensions for "observations":.*name.*getMetricsSchema/i,
-      );
+        handleCreateDashboardWidget({ definition }, context),
+      ).rejects.toThrow(/Unknown breakdown field: notAViewDimension/i);
     });
   });
 
@@ -1715,17 +1826,187 @@ describe("MCP Write Tools", () => {
     ) =>
       (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
+      )) as { id: string; revision: number };
+    const dashboardToolNames = (action: "dashboards:read" | "dashboards:CUD") =>
+      [
+        ...dashboardWidgetsFeature.tools,
+        ...dashboardWidgetAuthoringFeature.tools,
+      ]
+        .filter(({ definition }) => definition.action === action)
+        .map(({ definition }) => definition.name)
+        .sort();
+    const deniedWithout = (action: "dashboards:read" | "dashboards:CUD") =>
+      `Access denied. The "${action}" permission is required to access this resource.`;
+    const connectKeyWithRole = async (
+      setup: Awaited<ReturnType<typeof createMcpTestSetup>>,
+      role: "VIEWER" | "INGEST",
+    ) => {
+      const keyCreator = await prisma.user.create({
+        data: { email: `mcp-dashboards-${role}-${nanoid()}@example.com` },
+      });
+      const key = await createApiKey(prisma, {
+        tenant: OrganizationId(setup.orgId),
+        scope: ProjectId(setup.projectId),
+        role: SystemRoleId(role),
+        createdBy: UserId(keyCreator.id),
+      });
+      const authenticated = await authenticator.authenticate({
+        headers: {
+          authorization: createBasicAuthHeader(key.publicKey, key.secretKey),
+        },
+      });
+      if (!authenticated.success) throw authenticated.error;
+      const { id: apiKeyId } = await prisma.apiKey.findUniqueOrThrow({
+        where: { publicKey: key.publicKey },
+        select: { id: true },
+      });
+      const server = await createMcpServer({
+        ...setup.context,
+        apiKeyId,
+        publicKey: key.publicKey,
+        auth: authenticated.context,
+      });
+      const client = new Client({
+        name: `dashboard-${role}-scope-test`,
+        version: "1.0.0",
+      });
+      const [serverTransport, clientTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      return client;
+    };
+
+    it("denies dashboard and widget reads to a key without dashboards:read", async () => {
+      const setup = await createMcpTestSetup();
+      const created = await createWidgetForTest(setup);
+      const dashboard = (await handleCreateDashboard(
+        { name: `mcp-dashboard-${nanoid()}`, description: "" },
+        setup.context,
       )) as { id: string };
+      const resource = new RegExp(`${dashboard.id}|${created.id}`);
+      const reads = {
+        listDashboards: [{ page: 1, limit: 50 }, resource],
+        getDashboard: [{ dashboardId: dashboard.id }, resource],
+        listDashboardWidgets: [{ page: 1, limit: 50 }, resource],
+        getDashboardWidget: [{ widgetId: created.id }, resource],
+        getDashboardWidgetGuide: [{}, /schemaVersion/],
+      } as const;
+      // A new dashboard read tool must join the table.
+      expect(Object.keys(reads).sort()).toEqual(
+        dashboardToolNames("dashboards:read"),
+      );
+
+      // VIEWER holds dashboards:read; INGEST holds no dashboard permission.
+      const viewer = await connectKeyWithRole(setup, "VIEWER");
+      const ingest = await connectKeyWithRole(setup, "INGEST");
+      try {
+        for (const [name, [args, shows]] of Object.entries(reads)) {
+          const allowed = await viewer.callTool({ name, arguments: args });
+          expect(allowed.isError, name).not.toBe(true);
+          expect(JSON.stringify(allowed.content), name).toMatch(shows);
+
+          await expect(
+            ingest.callTool({ name, arguments: args }),
+            name,
+          ).rejects.toThrow(deniedWithout("dashboards:read"));
+        }
+      } finally {
+        await viewer.close();
+        await ingest.close();
+      }
+    });
+
+    it("denies dashboard, widget, and placement writes to a key without dashboards:CUD", async () => {
+      const setup = await createMcpTestSetup();
+      const { projectId } = setup;
+      const created = await createWidgetForTest(setup);
+      const dashboard = (await handleCreateDashboard(
+        { name: `mcp-dashboard-${nanoid()}`, description: "" },
+        setup.context,
+      )) as { id: string };
+      const placement = (await handleAddDashboardPlacement(
+        { dashboardId: dashboard.id, type: "widget", widgetId: created.id },
+        setup.context,
+      )) as { id: string };
+      const writes = {
+        createDashboardWidget: {
+          definition: mcpWidgetDefinition("Denied widget"),
+        },
+        saveDashboardWidget: {
+          definition: mcpWidgetDefinition("Denied saved widget"),
+        },
+        updateDashboardWidget: {
+          widgetId: created.id,
+          expectedRevision: created.revision,
+          definition: mcpWidgetDefinition("Denied rename"),
+        },
+        deleteDashboardWidget: { widgetId: created.id },
+        createDashboard: { name: "Denied dashboard", description: "" },
+        updateDashboard: { dashboardId: dashboard.id, name: "Denied rename" },
+        deleteDashboard: { dashboardId: dashboard.id },
+        addDashboardPlacement: {
+          dashboardId: dashboard.id,
+          type: "preset",
+          presetId: "home-score-analytics",
+        },
+        updateDashboardPlacement: {
+          dashboardId: dashboard.id,
+          placementId: placement.id,
+          x: 3,
+        },
+        deleteDashboardPlacement: {
+          dashboardId: dashboard.id,
+          placementId: placement.id,
+        },
+        convertDashboardPlacement: {
+          dashboardId: dashboard.id,
+          queryVersion: "v2",
+          expectedPlacement: {
+            type: "preset",
+            id: "denied-preset",
+            presetId: "home-model-costs",
+            x: 0,
+            y: 0,
+            x_size: 6,
+            y_size: 4,
+          },
+        },
+      };
+      // A new dashboard write tool must join the table.
+      expect(Object.keys(writes).sort()).toEqual(
+        dashboardToolNames("dashboards:CUD"),
+      );
+      const snapshot = async () => ({
+        dashboards: await prisma.dashboard.findMany({
+          where: { projectId },
+          select: { id: true, name: true, definition: true },
+        }),
+        widgets: await prisma.dashboardWidget.findMany({
+          where: { projectId },
+          select: { id: true, name: true },
+        }),
+        auditLogs: await prisma.auditLog.count({ where: { projectId } }),
+      });
+      const before = await snapshot();
+
+      // VIEWER holds dashboards:read but not dashboards:CUD.
+      const viewer = await connectKeyWithRole(setup, "VIEWER");
+      try {
+        for (const [name, args] of Object.entries(writes))
+          await expect(
+            viewer.callTool({ name, arguments: args }),
+            name,
+          ).rejects.toThrow(deniedWithout("dashboards:CUD"));
+      } finally {
+        await viewer.close();
+      }
+
+      expect(await snapshot()).toEqual(before);
+    });
 
     it("runs the dashboard and placement write lifecycle", async () => {
       const setup = await createMcpTestSetup();
@@ -1734,10 +2015,38 @@ describe("MCP Write Tools", () => {
 
       await expect(
         handleUpdateDashboardWidget(
-          { widgetId: created.id, name: newName },
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition: mcpWidgetDefinition(newName),
+          },
           setup.context,
         ),
       ).resolves.toMatchObject({ id: created.id, name: newName });
+
+      const audit = await verifyAuditLog({
+        projectId: setup.projectId,
+        apiKeyId: setup.apiKeyId,
+        resourceType: "dashboardWidget",
+        resourceId: created.id,
+        action: "update",
+      });
+      const before =
+        typeof audit.before === "string"
+          ? JSON.parse(audit.before)
+          : audit.before;
+      const after =
+        typeof audit.after === "string" ? JSON.parse(audit.after) : audit.after;
+      expect(before).toMatchObject({
+        id: created.id,
+        revision: created.revision,
+      });
+      expect(after).toMatchObject({
+        id: created.id,
+        name: newName,
+        revision: created.revision + 1,
+      });
+      expect(before.name).not.toBe(newName);
 
       const dashboard = (await handleCreateDashboard(
         {
@@ -1866,7 +2175,11 @@ describe("MCP Write Tools", () => {
       ).rejects.toThrow(/not found/i);
       await expect(
         handleUpdateDashboardWidget(
-          { widgetId: created.id, name: "Cross-project widget rename" },
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition: mcpWidgetDefinition("Cross-project widget rename"),
+          },
           other.context,
         ),
       ).rejects.toThrow(/not found/i);

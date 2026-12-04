@@ -9,6 +9,7 @@ import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/
 export function buildGatewayModelsTabs(
   organizationId: string,
   activeTab: GatewayModelsTab,
+  canManageGateway: boolean,
 ): PageTabsProps {
   const href = buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models);
   return {
@@ -21,6 +22,16 @@ export function buildGatewayModelsTabs(
         href,
         querySelector: () => ({ tab: GATEWAY_MODELS_TABS.models }),
       },
+      ...(canManageGateway
+        ? [
+            {
+              value: GATEWAY_MODELS_TABS.policies,
+              label: "Access policies",
+              href,
+              querySelector: () => ({ tab: GATEWAY_MODELS_TABS.policies }),
+            },
+          ]
+        : []),
     ],
   };
 }

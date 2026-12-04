@@ -561,6 +561,29 @@ async function seedAiGateway(params: {
     });
   }
 
+  if (
+    (await prisma.gatewayModelAccessPolicy.count({
+      where: { organizationId: params.organizationId },
+    })) === 0
+  ) {
+    await prisma.gatewayModelAccessPolicy.create({
+      data: {
+        id: "seed-gateway-default-model-access",
+        organizationId: params.organizationId,
+        name: "Default",
+        allowedModels: ["*"],
+        onlyPricedModels: true,
+        createdBy: params.userId,
+        assignments: {
+          create: {
+            organizationId: params.organizationId,
+            scope: "ORGANIZATION",
+          },
+        },
+      },
+    });
+  }
+
   const publicKey = "pk-lf-gateway-seed";
   const existingKey = await prisma.apiKey.findUnique({
     where: { publicKey },

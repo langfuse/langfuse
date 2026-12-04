@@ -39,8 +39,6 @@ import {
   GATEWAY_GUARDRAIL_UNSUPPORTED_BACKREFERENCE_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import {
   GatewayGuardrailRepository,
@@ -66,6 +64,7 @@ import {
   type GatewayProviderName,
   type GatewayResolveGuardrailAction,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GATEWAY_USER_SCOPE } from "@/src/features/ai-gateway/server/team/gatewayTeamService";
 import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
@@ -834,7 +833,7 @@ export class GatewayGuardrailService {
           existingApiKeyIds,
           existingUserIds,
           existingGroupIds,
-          repository: repo,
+          prismaClient: tx,
         },
       );
 
@@ -1020,7 +1019,7 @@ export class GatewayGuardrailService {
   private async requireDecisionModelConnection(
     organizationId: string,
     connectionId: string | null,
-    model: string,
+    _model: string,
   ): Promise<ResolvedGuardrailConnection> {
     if (!connectionId) {
       throw new InvalidRequestError("Select a gateway connection");
@@ -1042,16 +1041,6 @@ export class GatewayGuardrailService {
     if (!providerSupportsApiFormat(provider, "openai.decisions")) {
       throw new InvalidRequestError(
         "Selected gateway connection does not support decision models",
-      );
-    }
-    if (
-      !isGatewayModelAllowed(
-        toGatewayAllowedModelsSet(connection.allowedModels),
-        model,
-      )
-    ) {
-      throw new InvalidRequestError(
-        "Selected model is not enabled on this gateway connection",
       );
     }
     return {
@@ -1104,73 +1093,25 @@ export class GatewayGuardrailService {
     return ids;
   }
 
-  private async normalizeAndValidateAssignments(
+  private normalizeAndValidateAssignments(
     organizationId: string,
     assignments: GatewayGuardrailAssignmentInput[],
     existing?: {
       existingApiKeyIds: ReadonlySet<string>;
       existingUserIds: ReadonlySet<string>;
       existingGroupIds: ReadonlySet<string>;
-      repository?: GatewayGuardrailRepository;
+      prismaClient?: Prisma.TransactionClient;
     },
   ): Promise<GatewayGuardrailAssignmentInput[]> {
-    const deduped = deduplicateAssignments(assignments);
-    if (deduped.length === 0) {
-      throw new InvalidRequestError("Select who this guardrail applies to");
-    }
-    const hasOrgScope = deduped.some(
-      (assignment) => assignment.scope === "ORGANIZATION",
+    return normalizeAndValidateGatewayTargetAssignments(
+      existing?.prismaClient ?? this.prisma,
+      {
+        organizationId,
+        assignments,
+        emptyMessage: "Select who this guardrail applies to",
+        existing,
+      },
     );
-    if (hasOrgScope && deduped.length > 1) {
-      throw new InvalidRequestError(
-        "Everyone cannot be combined with specific groups, users, or API keys",
-      );
-    }
-    if (hasOrgScope) return [{ scope: "ORGANIZATION" }];
-
-    // Only validate targets being newly added; existing assignments stay editable even if a member was removed.
-    const apiKeyIds = deduped.flatMap((assignment) =>
-      assignment.scope === "API_KEY" &&
-      !existing?.existingApiKeyIds.has(assignment.apiKeyId)
-        ? [assignment.apiKeyId]
-        : [],
-    );
-    const userIds = deduped.flatMap((assignment) =>
-      assignment.scope === "USER" &&
-      !existing?.existingUserIds.has(assignment.userId)
-        ? [assignment.userId]
-        : [],
-    );
-    const groupIds = deduped.flatMap((assignment) =>
-      assignment.scope === "GROUP" &&
-      !existing?.existingGroupIds.has(assignment.groupId)
-        ? [assignment.groupId]
-        : [],
-    );
-    if (
-      apiKeyIds.length === 0 &&
-      userIds.length === 0 &&
-      groupIds.length === 0
-    ) {
-      return deduped;
-    }
-    const repo = existing?.repository ?? this.repository;
-    const valid = await repo.findValidTargetIds({
-      organizationId,
-      apiKeyIds,
-      userIds,
-      groupIds,
-    });
-    if (apiKeyIds.some((id) => !valid.apiKeyIds.has(id))) {
-      throw new LangfuseNotFoundError("Selected gateway key not found");
-    }
-    if (userIds.some((id) => !valid.userIds.has(id))) {
-      throw new LangfuseNotFoundError("Selected organization member not found");
-    }
-    if (groupIds.some((id) => !valid.groupIds.has(id))) {
-      throw new LangfuseNotFoundError("Selected group not found");
-    }
-    return deduped;
   }
 
   private async writeGuardrail<T>(
@@ -1226,33 +1167,6 @@ function decryptStoredApiKey(
   return EXTERNAL_GUARDRAIL_PROVIDERS[type].decodeCredential(
     decrypt(encryptedCredential),
   );
-}
-
-function deduplicateAssignments(
-  assignments: GatewayGuardrailAssignmentInput[],
-): GatewayGuardrailAssignmentInput[] {
-  const seen = new Set<string>();
-  const result: GatewayGuardrailAssignmentInput[] = [];
-  for (const assignment of assignments) {
-    const key = assignmentKey(assignment);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(assignment);
-  }
-  return result;
-}
-
-function assignmentKey(assignment: GatewayGuardrailAssignmentInput): string {
-  switch (assignment.scope) {
-    case "ORGANIZATION":
-      return "ORGANIZATION";
-    case "API_KEY":
-      return `API_KEY:${assignment.apiKeyId}`;
-    case "USER":
-      return `USER:${assignment.userId}`;
-    case "GROUP":
-      return `GROUP:${assignment.groupId}`;
-  }
 }
 
 function normalizeGuardrailConfig(input: {

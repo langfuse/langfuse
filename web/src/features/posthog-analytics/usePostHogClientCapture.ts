@@ -2,7 +2,10 @@ import { type CaptureResult, type CaptureOptions } from "posthog-js";
 import { usePostHog } from "posthog-js/react";
 import { useCallback } from "react";
 import type { AnnotationEventMap } from "@/src/features/scores/lib/annotationAnalytics";
-import type { EvalOnboardingEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type {
+  EvalOnboardingEventMap,
+  EvalTargetEventMap,
+} from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
 import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
@@ -240,6 +243,9 @@ const events = {
     "alert_create_clicked",
     "setup_feedback_click",
     "setup_feedback_dismiss",
+    "test_target_changed",
+    "trace_sample_unavailable",
+    "trace_sample_docs_click",
   ],
   evaluation_rules: [
     "create",
@@ -249,6 +255,7 @@ const events = {
     "attach_evaluator",
     "detach_evaluator",
     "filter_reused",
+    "target_mismatch_shown",
   ],
   // Evaluator creation funnel (gallery -> setup page -> saved dialog). Props
   // are typed in EvalOnboardingEventMap: metadata only, never search text,
@@ -526,6 +533,9 @@ const events = {
   app_shell: ["sidebar_pin_toggled", "sidebar_expansion_toggled"],
   spend_alert: ["created", "updated", "deleted"],
   billing_coupon: ["submitted"],
+  // Who asks for help from the billing page. Props are the plan, the billing
+  // provider and which control was used.
+  billing_page: ["contact_support_clicked"],
   // Launch surfaces answer "which entry point and state lead people into
   // gateway setup or key creation?" Props are state enums and counts only.
   ai_gateway_launch: [
@@ -608,6 +618,7 @@ type EventName = {
 
 type TypedEventMap = AnnotationEventMap &
   EvalOnboardingEventMap &
+  EvalTargetEventMap &
   AiGatewayEventMap &
   TopicsEventMap &
   MembersEventMap &

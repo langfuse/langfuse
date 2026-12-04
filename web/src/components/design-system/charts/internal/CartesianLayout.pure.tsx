@@ -10,6 +10,8 @@ export const CARTESIAN_CHART_INSETS = {
 };
 
 const Y_TICK_HEIGHT = 28;
+/** Space between the y-axis labels and the plot. */
+export const Y_AXIS_LABEL_GAP = 8;
 
 function getCartesianPlotHeight(height: number, showXAxisLabels: boolean) {
   return Math.max(
@@ -26,7 +28,7 @@ function getCartesianTickCount(plotHeight: number) {
   return Math.min(5, Math.max(1, Math.floor(plotHeight / Y_TICK_HEIGHT)));
 }
 
-/** getMinLeft picks the y-axis gutter floor; compact fits short tick labels. */
+/** getMinLeft is the y-axis gutter while the tick labels are unknown. */
 function getMinLeft(compactYAxis: boolean) {
   if (compactYAxis) return CARTESIAN_CHART_INSETS.compactMinLeft;
   return CARTESIAN_CHART_INSETS.minLeft;
@@ -38,21 +40,25 @@ function getCartesianLayout({
   showXAxisLabels,
   compactYAxis,
   yTickLabels,
+  measureYTickLabel,
 }: {
   width: number;
   height: number;
   showXAxisLabels: boolean;
   compactYAxis: boolean;
   yTickLabels: string[];
+  measureYTickLabel: (label: string) => number;
 }) {
-  const left = Math.max(
-    getMinLeft(compactYAxis),
-    ...yTickLabels.map((label) => label.length * 7 + 16),
-  );
+  // The labels start at the chart's left edge and the plot ends at its right edge.
+  const left =
+    yTickLabels.length > 0
+      ? Math.ceil(Math.max(...yTickLabels.map(measureYTickLabel))) +
+        Y_AXIS_LABEL_GAP
+      : getMinLeft(compactYAxis);
   return {
     left,
     top: CARTESIAN_CHART_INSETS.top,
-    width: Math.max(0, width - left - CARTESIAN_CHART_INSETS.right),
+    width: Math.max(0, width - left),
     height: getCartesianPlotHeight(height, showXAxisLabels),
   };
 }
@@ -64,12 +70,15 @@ export function CartesianLayout({
   height,
   showXAxisLabels,
   compactYAxis = false,
+  measureYTickLabel,
   children,
 }: {
   width: number;
   height: number;
   showXAxisLabels: boolean;
   compactYAxis?: boolean;
+  /** The drawn width of a y-axis label. */
+  measureYTickLabel: (label: string) => number;
   children: (layout: {
     measuredPlot: CartesianPlot;
     maxYTicks: number;
@@ -85,6 +94,7 @@ export function CartesianLayout({
     showXAxisLabels,
     compactYAxis,
     yTickLabels: [],
+    measureYTickLabel,
   });
   return children({
     measuredPlot,
@@ -96,6 +106,7 @@ export function CartesianLayout({
         showXAxisLabels: options?.showXAxisLabels ?? showXAxisLabels,
         compactYAxis,
         yTickLabels,
+        measureYTickLabel,
       }),
   });
 }

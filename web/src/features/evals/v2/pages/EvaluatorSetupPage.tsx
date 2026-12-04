@@ -936,8 +936,14 @@ export function EvaluatorSetupPage(
   };
 
   const changeSampleTarget = (targetObject: EvaluatorTargetObject) => {
-    if (evaluatorSetupStore.getState().targetObject === targetObject) return;
-    evaluatorSetupStore.getState().actions.setTargetObject(targetObject);
+    const state = evaluatorSetupStore.getState();
+    if (state.targetObject === targetObject) return;
+    state.actions.setTargetObject(targetObject);
+    capture("evaluators:test_target_changed", {
+      targetObject,
+      evaluatorType: state.type,
+      isEditing: Boolean(initialEvaluator),
+    });
     setObservationParam(undefined, "replaceIn");
     resetTestState();
   };

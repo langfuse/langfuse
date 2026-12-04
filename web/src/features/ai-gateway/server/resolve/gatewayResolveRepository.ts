@@ -109,7 +109,6 @@ export class GatewayResolveRepository {
                 provider: true,
                 encryptedCredential: true,
                 externalId: true,
-                allowedModels: true,
                 config: true,
                 baseURL: true,
                 extraHeaders: true,

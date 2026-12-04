@@ -116,8 +116,9 @@ export function MobileTopicsView({
         : new Set<string>(JSON.parse(matchingTraceKey)),
     [matchingTraceKey],
   );
+  const traceSource = useContext(FacetTraceSource);
   // Mobile lists the active facet only, so sibling-facet filters stay out of the link too.
-  const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
+  const isAnalysis = Boolean(traceSource?.analysisId);
   const { activeFacetFilters, traceFieldFilters } = partitionTopicTraceFilters(
     filters,
     facet,
@@ -136,6 +137,7 @@ export function MobileTopicsView({
     projectId,
     isV4,
     tracingFilters ? { facet, filters: tracingFilters } : undefined,
+    traceSource?.defaultToRootObservations,
   );
 
   function showAllTraces() {

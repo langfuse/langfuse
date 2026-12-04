@@ -73,6 +73,9 @@ type TooltipData = {
     }
 );
 
+/** A tooltip lists this many series; the rest are counted in one line. */
+const MAX_TOOLTIP_ITEMS = 8;
+
 export function ChartTooltip({
   children,
   placementStrategy = "chart-top",
@@ -392,7 +395,7 @@ export function ChartTooltip({
     };
   };
 
-  const tooltipRows = useMemo(() => {
+  const { tooltipRows, hiddenCount } = useMemo(() => {
     const tooltipRows: Array<
       TooltipItem & {
         id: string;
@@ -400,11 +403,20 @@ export function ChartTooltip({
         kind: "peer" | "primary" | "detail";
       }
     > = [];
+    let hiddenCount = 0;
     if (activeTooltip?.type === "items") {
-      for (const item of activeTooltip.items) {
+      const emphasizedId = activeTooltip.emphasizedItemId;
+      const shown = activeTooltip.items.slice(0, MAX_TOOLTIP_ITEMS);
+      // The emphasized series stays listed when it falls outside the first rows.
+      const emphasized = activeTooltip.items
+        .slice(MAX_TOOLTIP_ITEMS)
+        .find((item) => item.id === emphasizedId);
+      if (emphasized) shown.push(emphasized);
+      hiddenCount = activeTooltip.items.length - shown.length;
+      for (const item of shown) {
         let emphasis: "default" | "emphasized" | "dimmed" = "dimmed";
-        if (activeTooltip.emphasizedItemId === undefined) emphasis = "default";
-        else if (activeTooltip.emphasizedItemId === item.id) {
+        if (emphasizedId === undefined) emphasis = "default";
+        else if (emphasizedId === item.id) {
           emphasis = "emphasized";
         }
         tooltipRows.push({ ...item, emphasis, kind: "peer" });
@@ -427,7 +439,7 @@ export function ChartTooltip({
         })),
       );
     }
-    return tooltipRows;
+    return { tooltipRows, hiddenCount };
   }, [activeTooltip]);
 
   const activeCopyStatus =
@@ -479,26 +491,31 @@ export function ChartTooltip({
                   ) : null}
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-x-3">
                     <span
-                      className={`${item.kind === "primary" || item.emphasis === "emphasized" ? "text-foreground" : "text-muted-foreground"} truncate`}
+                      className={`${item.kind === "detail" ? "text-muted-foreground" : "text-foreground"} truncate`}
                       title={item.label}
                     >
                       {item.label}
                     </span>
-                    <span
-                      className={`text-foreground shrink-0 font-mono whitespace-nowrap tabular-nums ${item.kind === "detail" ? "" : "font-bold"}`}
-                    >
+                    <span className="text-muted-foreground shrink-0 font-mono whitespace-nowrap tabular-nums">
                       {item.value}
                     </span>
                   </div>
                 </div>
               </Fragment>
             ))}
+            {hiddenCount > 0 ? (
+              <div
+                className={`text-muted-foreground leading-tight ${tooltipRows[0]?.color ? "pl-4.5" : ""}`}
+              >
+                +{hiddenCount} more
+              </div>
+            ) : null}
             {activeTooltip.type === "empty" ? (
               <div className="text-muted-foreground">No data available</div>
             ) : null}
             {activeTooltip.hint ? (
               <div
-                className="border-border/50 text-muted-foreground/70 grid border-t pt-1.5 text-[10px]"
+                className="border-border/50 text-muted-foreground/70 grid border-t pt-1.5 text-xs"
                 role="status"
               >
                 <span

@@ -1,90 +1,96 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { type ComponentProps, useState } from "react";
-import { BarChart3, type IconComponent } from "@langfuse/icons";
+import {
+  LayoutGrid,
+  LayoutTemplate,
+  type IconComponent,
+} from "@langfuse/icons";
+import { type ComponentProps, useId, useState } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
+import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
+import { cn } from "@/src/utils/tailwind";
+import { WidgetTypeIllustration } from "./WidgetTypeIllustration";
 
 type AddWidgetOption = {
   id: string;
   name: string;
-  description: string;
-  /** Keys into ChartTypeIllustration. */
+  description?: string;
+  /** Keys into WidgetTypeIllustration. */
   illustration: string;
   disabled?: boolean;
 };
 
-type AddWidgetTab = "home-cards" | "project";
+type AddWidgetList = "home-cards" | "project";
 
-const optionClassName =
-  "hover:bg-accent/50 focus-visible:ring-ring rounded-lg border text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset";
+const tileClassName =
+  "hover:bg-accent focus-visible:ring-ring flex focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:*:opacity-50";
 
-function Tile({
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  icon: IconComponent;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`${optionClassName} flex h-13 items-center gap-2.5 px-3 font-bold`}
-    >
-      <span className="bg-muted text-foreground-secondary flex size-7 shrink-0 items-center justify-center rounded-md">
-        <Icon aria-hidden />
-      </span>
-      {label}
-    </button>
-  );
-}
-
-function OptionGrid({
-  options,
-  query,
-  onSelect,
-}: {
-  options: AddWidgetOption[] | undefined;
-  query: string;
-  onSelect: (id: string) => void;
-}) {
+function matching(options: AddWidgetOption[] | undefined, query: string) {
   const needle = query.trim().toLowerCase();
-  const visible = (options ?? []).filter(
+  return (options ?? []).filter(
     (option) =>
       !needle ||
       option.name.toLowerCase().includes(needle) ||
-      option.description.toLowerCase().includes(needle),
+      option.description?.toLowerCase().includes(needle),
   );
+}
+
+/** Every chart type side by side, art above the name. */
+function ChartTypeRow({
+  options,
+  onSelect,
+}: {
+  options: AddWidgetOption[];
+  onSelect: (id: string) => void;
+}) {
   return (
-    <div className="mt-3 grid h-100 grid-cols-2 content-start gap-2 overflow-y-auto md:grid-cols-3">
-      {visible.map((option) => (
+    <div className="grid grid-cols-3 gap-2 md:auto-cols-fr md:grid-flow-col md:grid-cols-none">
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => onSelect(option.id)}
+          className={`${tileClassName} flex-col items-center gap-1.5 rounded-lg p-2 text-center`}
+        >
+          <WidgetTypeIllustration type={option.illustration} />
+          <span className="text-xs">{option.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One row per option, split by hairlines: art, name, then description in its own column. */
+function OptionList({
+  options,
+  onSelect,
+}: {
+  options: AddWidgetOption[];
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <div className="grid content-start divide-y">
+      {options.map((option) => (
         <button
           key={option.id}
           type="button"
           disabled={option.disabled}
           onClick={() => onSelect(option.id)}
-          className={`${optionClassName} flex flex-col gap-1.5 p-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`}
+          className={`${tileClassName} items-center gap-3 py-2 pr-3 pl-1.5 text-left`}
         >
-          <span className="bg-muted flex h-14 items-center justify-center rounded-md">
-            <ChartTypeIllustration
-              type={
-                option.illustration as ComponentProps<
-                  typeof ChartTypeIllustration
-                >["type"]
-              }
-              className="h-11 w-16"
-            />
-          </span>
-          <span className="flex flex-col">
-            <span className="font-bold">{option.name}</span>
-            <span className="text-muted-foreground line-clamp-2 min-h-9 text-xs">
-              {option.description}
-            </span>
+          <WidgetTypeIllustration type={option.illustration} />
+          <span className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-3">
+            <span className="md:w-72 md:shrink-0">{option.name}</span>
+            {option.description && (
+              <span
+                className="text-muted-foreground truncate"
+                title={option.description}
+              >
+                {option.description}
+              </span>
+            )}
           </span>
         </button>
       ))}
@@ -92,15 +98,72 @@ function OptionGrid({
   );
 }
 
+/** Opens or closes the list it names, shown below the cards. */
+function ListCard({
+  icon: Icon,
+  title,
+  count,
+  noun,
+  expanded,
+  controls,
+  onClick,
+}: {
+  icon: IconComponent;
+  title: string;
+  /** Undefined while the list is loading. */
+  count: number | undefined;
+  noun: string;
+  expanded: boolean;
+  controls: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      aria-controls={expanded ? controls : undefined}
+      onClick={onClick}
+      className={cn(
+        "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 flex min-w-0 flex-1 items-center gap-3 rounded-lg border p-2 text-left transition-colors focus-visible:ring-3 focus-visible:outline-hidden",
+        expanded
+          ? "bg-background"
+          : "bg-muted hover:bg-border border-transparent",
+      )}
+    >
+      <span
+        className={cn(
+          "flex size-9 shrink-0 items-center justify-center rounded-md",
+          expanded ? "bg-muted" : "bg-background",
+        )}
+      >
+        <Icon size="base" color="default" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span>{title}</span>
+        <span className="text-muted-foreground text-xs">
+          {count === undefined
+            ? "\u00a0"
+            : `${count} ${noun}${count === 1 ? "" : "s"}`}
+        </span>
+      </span>
+      <DropdownIndicator direction={expanded ? "down" : "right"} />
+    </button>
+  );
+}
+
 type AddWidgetContentProps = {
-  onNewChart: () => void;
+  /** Shows the Halo prompt field; left out when the assistant is unavailable. */
+  halo?: Omit<ComponentProps<typeof InAppAgentWidgetComposer>, "onSubmitted">;
+  chartTypes: AddWidgetOption[];
   /** Undefined while the lists are loading. */
   templates: AddWidgetOption[] | undefined;
   widgets: AddWidgetOption[] | undefined;
   error?: string;
+  onSelectChartType: (id: string) => void;
   onSelectTemplate: (id: string) => void;
   onSelectWidget: (id: string) => void;
-  onTabChange: (tab: AddWidgetTab) => void;
+  /** Called when one of the two lists is opened. */
+  onOpenList: (list: AddWidgetList) => void;
 };
 
 export function AddWidgetDialog({
@@ -114,7 +177,10 @@ export function AddWidgetDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <Dialog title="Add widget" size="lg" noCapture>
-        <AddWidgetContent {...content} />
+        <AddWidgetContent
+          {...content}
+          onHaloSubmitted={() => onOpenChange(false)}
+        />
         <div className="flex shrink-0 justify-end p-4">
           <Button
             variant="outline"
@@ -127,77 +193,99 @@ export function AddWidgetDialog({
   );
 }
 
-/** Mounted with the open dialog, so the tab and search start fresh each time. */
+/** Mounted with the open dialog, so both lists start closed and the search empty. */
 function AddWidgetContent({
-  onNewChart,
+  halo,
+  onHaloSubmitted,
+  chartTypes,
   templates,
   widgets,
   error,
+  onSelectChartType,
   onSelectTemplate,
   onSelectWidget,
-  onTabChange,
-}: AddWidgetContentProps) {
-  const [tab, setTab] = useState<AddWidgetTab>("home-cards");
+  onOpenList,
+}: AddWidgetContentProps & { onHaloSubmitted: () => void }) {
+  const [list, setList] = useState<AddWidgetList | null>(null);
   const [query, setQuery] = useState("");
+  const listId = useId();
+  const toggle = (next: AddWidgetList) => {
+    if (list === next) {
+      setList(null);
+      return;
+    }
+    setList(next);
+    onOpenList(next);
+  };
+  const listClassName = "h-72 overflow-y-auto";
   return (
     <Dialog.Body separators="both">
-      <div className="flex flex-col gap-3">
-        <Tile
-          icon={BarChart3}
-          label="Start from scratch"
-          onClick={onNewChart}
-        />
-        <Tabs
-          value={tab}
-          onValueChange={(value) => {
-            const next = value as AddWidgetTab;
-            setTab(next);
-            onTabChange(next);
-          }}
-        >
-          <div className="flex items-center justify-between gap-3">
-            <Tabs.List variant="inset" size="md" aria-label="Widget lists">
-              <Tabs.Trigger
-                value="home-cards"
-                label="Templates"
-                count={templates?.length}
-              />
-              <Tabs.Trigger
-                value="project"
-                label="Your widgets"
-                count={widgets?.length}
-              />
-            </Tabs.List>
-            <div className="w-56 shrink-0">
+      <div className="flex flex-col gap-6">
+        {halo && (
+          <InAppAgentWidgetComposer {...halo} onSubmitted={onHaloSubmitted} />
+        )}
+        <section>
+          <h3 className="text-muted-foreground mb-2 text-xs font-bold">
+            Start from scratch
+          </h3>
+          <ChartTypeRow options={chartTypes} onSelect={onSelectChartType} />
+        </section>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2 md:flex-row">
+            <ListCard
+              icon={LayoutTemplate}
+              title="Start from a template"
+              count={templates?.length}
+              noun="template"
+              expanded={list === "home-cards"}
+              controls={listId}
+              onClick={() => toggle("home-cards")}
+            />
+            <ListCard
+              icon={LayoutGrid}
+              title="Add one of your widgets"
+              count={widgets?.length}
+              noun="widget"
+              expanded={list === "project"}
+              controls={listId}
+              onClick={() => toggle("project")}
+            />
+          </div>
+          {list && (
+            <div
+              id={listId}
+              role="region"
+              aria-label={list === "home-cards" ? "Templates" : "Your widgets"}
+              className="flex flex-col gap-3"
+            >
               <SearchInput
                 value={query}
                 onChange={setQuery}
                 onSubmit={setQuery}
-                placeholder="Search"
+                placeholder={
+                  list === "home-cards" ? "Search templates" : "Search widgets"
+                }
               />
+              {list === "project" && error ? (
+                <p className={`text-destructive ${listClassName}`} role="alert">
+                  {error}
+                </p>
+              ) : (
+                <div className={listClassName}>
+                  <OptionList
+                    options={matching(
+                      list === "home-cards" ? templates : widgets,
+                      query,
+                    )}
+                    onSelect={
+                      list === "home-cards" ? onSelectTemplate : onSelectWidget
+                    }
+                  />
+                </div>
+              )}
             </div>
-          </div>
-          <Tabs.Content value="home-cards">
-            <OptionGrid
-              options={templates}
-              query={query}
-              onSelect={onSelectTemplate}
-            />
-          </Tabs.Content>
-          <Tabs.Content value="project">
-            {error ? (
-              <p className="text-destructive mt-3 h-100" role="alert">
-                {error}
-              </p>
-            ) : (
-              <OptionGrid
-                options={widgets}
-                query={query}
-                onSelect={onSelectWidget}
-              />
-            )}
-          </Tabs.Content>
-        </Tabs>
+          )}
+        </div>
       </div>
     </Dialog.Body>
   );

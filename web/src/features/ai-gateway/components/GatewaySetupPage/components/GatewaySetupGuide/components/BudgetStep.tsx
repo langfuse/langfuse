@@ -43,6 +43,7 @@ export function BudgetStep({ status, ...bodyProps }: BudgetStepProps) {
       title="Set spend budgets"
       status={status}
       isCollapsible={false}
+      size="md"
       description="Cap what the whole organization and each member can spend through the gateway. Requests are blocked once a budget is reached."
     >
       {status === "current" ? <BudgetStepBody {...bodyProps} /> : null}
