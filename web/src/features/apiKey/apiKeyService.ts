@@ -1,6 +1,5 @@
 import { type Session } from "next-auth";
 
-import { type Prisma } from "@langfuse/shared/src/db";
 import { withTransaction } from "@langfuse/shared/src/server";
 import * as apiKeyRepository from "@langfuse/shared/src/server/auth/apiKeys";
 
@@ -20,7 +19,10 @@ export async function deleteApiKeys(
   params: DeleteApiKeyParams,
 ): Promise<DeletedApiKey[]> {
   return withTransaction(ctx.prisma, async (tx) => {
-    const apiKeys = await deleteApiKeyRows(tx, params);
+    const apiKeys = await apiKeyRepository.deleteApiKeys(
+      tx,
+      toRepoDeleteApiKeyParams(params),
+    );
     for (const apiKey of apiKeys) {
       const orgId = apiKey.orgId ?? apiKey.project?.orgId;
       if (!orgId) continue;
@@ -43,19 +45,13 @@ export async function deleteApiKeys(
   });
 }
 
-/** deleteApiKeyRows deletes the keys the params name; a key deleted by id is never an in-app agent key */
-async function deleteApiKeyRows(
-  tx: Prisma.TransactionClient,
+/** toRepoDeleteApiKeyParams translates the service params for the repository; a key deleted by id is never an in-app agent key */
+function toRepoDeleteApiKeyParams(
   params: DeleteApiKeyParams,
-): Promise<DeletedApiKey[]> {
-  if (!("apiKeyId" in params))
-    return apiKeyRepository.deleteApiKeys(tx, params);
+): RepoDeleteApiKeyParams {
+  if (!("apiKeyId" in params)) return params;
   const { apiKeyId, ...owner } = params;
-  return apiKeyRepository.deleteApiKeys(tx, {
-    id: apiKeyId,
-    isInAppAgentKey: false,
-    ...owner,
-  });
+  return { id: apiKeyId, isInAppAgentKey: false, ...owner };
 }
 
 /** auditActor names the caller in the organization and project of one deleted key */
@@ -90,6 +86,11 @@ type DeleteApiKeyParams =
   | { projectId: string }
   | { projectIds: string[] }
   | { userId: string; orgId?: string };
+
+/** RepoDeleteApiKeyParams are the params the repository deletes api keys by */
+type RepoDeleteApiKeyParams = Parameters<
+  typeof apiKeyRepository.deleteApiKeys
+>[1];
 
 /** DeletedApiKey is the non-secret snapshot of a deleted key */
 type DeletedApiKey = Awaited<
