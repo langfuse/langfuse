@@ -5,6 +5,7 @@
  * create a module in /server/[feature-name]/ and list it in MCP_FEATURES.
  */
 
+import { canCallWithoutWriteApproval } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
 import type { ServerContext } from "../types";
 import { promptsFeature } from "./prompts";
@@ -29,6 +30,7 @@ import { monitorsFeature } from "./monitors";
 import { topicsFeature } from "./topics";
 import { v4MigrationFeature } from "./v4Migration";
 import { appsFeature } from "./apps";
+import { notebooksFeature } from "./notebooks";
 
 /** A tool's definition (for the MCP protocol) and its handler. */
 export interface RegisteredTool<TName extends string = string> {
@@ -89,6 +91,7 @@ const MCP_FEATURES = [
   topicsFeature,
   v4MigrationFeature,
   appsFeature,
+  notebooksFeature,
 ] as const satisfies readonly McpFeatureModule[];
 
 export type McpToolName =
@@ -160,6 +163,11 @@ export function canCallTool(
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||
+    (canCallWithoutWriteApproval(tool.definition.name) &&
+      Boolean(
+        context.auth?.principal.kind === "apiKey" &&
+        context.auth.principal.isInAppAgentKey,
+      )) ||
     (inAppAgent.permissions === "tool-allowlist" &&
       inAppAgent.allowedToolNames.some((name) => name === tool.definition.name))
   );

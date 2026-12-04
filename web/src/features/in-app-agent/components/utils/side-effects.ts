@@ -22,6 +22,7 @@ export type InAppAgentTrpcInvalidationTarget =
   | "experiments"
   | "externalMediaStorage"
   | "models"
+  | "notebooks"
   | "prompts"
   | "scoreAnalytics"
   | "scoreConfigs"
@@ -31,6 +32,10 @@ export type InAppAgentTrpcInvalidationTarget =
 type InAppAgentMcpToolName = `langfuse_${InAppAgentLangfuseMcpToolName}`;
 
 const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
+  langfuse_get_notebook: [],
+  langfuse_save_notebook_draft: ["notebooks"],
+  langfuse_validate_notebook: [],
+  langfuse_publish_notebook: ["notebooks"],
   langfuse_listAnnotationQueues: [],
   langfuse_createAnnotationQueue: ["annotationQueues"],
   langfuse_getAnnotationQueue: [],
@@ -236,6 +241,9 @@ function performTargetInvalidation(
   }
   if (target === "models") {
     return utils.models.invalidate();
+  }
+  if (target === "notebooks") {
+    return utils.notebooks.invalidate();
   }
   if (target === "prompts") {
     return utils.prompts.invalidate();
