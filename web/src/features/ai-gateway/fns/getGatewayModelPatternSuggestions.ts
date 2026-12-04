@@ -13,7 +13,7 @@ const MAX_EMPTY_MODEL_EXAMPLES = 2;
 const DATED_MODEL_SUFFIX = /-\d{4}-\d{2}-\d{2}|-\d{8}(?:$|-)|-v\d+(?::\d+)?$/i;
 const IGNORED_EXAMPLE_MODEL =
   /^ft:|(?:^|[-_/:.])(embedding|moderation|whisper|tts|dall-e|babbage|davinci|audio|realtime|transcribe|search|image|video|sora)(?:$|[-_/:.])/i;
-const DOT_NAMESPACE_CHAR = /\.[a-z]/i;
+const WILDCARD_PREFIX_RE = /^([^/-]+\/|[^./-]+-|[a-z0-9]+(?:\.[a-z0-9]+)*\.)/i;
 
 const toConnectionName = (slug: string) => slug.split(":")[0];
 
@@ -54,11 +54,7 @@ export function getGatewayModelPatternSuggestions(
     .map((connection) => connection.name);
   const trimmed = query.trim();
   if (!trimmed) {
-    return buildEmptyQuerySuggestions(
-      connectionNames,
-      suggestableModels,
-      patterns,
-    );
+    return buildEmptySuggestions(connectionNames, suggestableModels, patterns);
   }
 
   const prefix = trimmed.startsWith(EXCLUDE_PREFIX) ? EXCLUDE_PREFIX : "";
@@ -99,15 +95,13 @@ export function getGatewayModelPatternSuggestions(
   );
   const queryPatterns = hasWildcard
     ? []
-    : buildQueryPatternSuggestions({
+    : buildTypedSyntaxSuggestions(
         term,
         prefix,
         connections,
         matchingModels,
-        includeExcludeVariants:
-          !prefix &&
-          patterns.some((pattern) => !isGatewayModelExcludePattern(pattern)),
-      });
+        !prefix && patterns.some((p) => !isGatewayModelExcludePattern(p)),
+      );
   const models = matchingModels
     .slice(0, MAX_MODEL_SUGGESTIONS)
     .map((model) => ({
@@ -116,85 +110,90 @@ export function getGatewayModelPatternSuggestions(
       provider: model.provider,
     }));
 
-  const showTypedPattern = !term.endsWith(":");
-  const matches = [
-    ...allModelsMatch,
-    ...connections,
-    ...queryPatterns,
-    ...models,
-  ];
-  const seen = new Set<string>();
-  const uniqueMatches = matches.filter((suggestion) => {
-    if (suggestion.pattern === null) return true;
-    const key = suggestion.pattern.toLowerCase();
-    if (hasWildcard && key === typedPattern.toLowerCase()) return false;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  if (!showTypedPattern) return uniqueMatches;
+  const matches = dedupeSuggestions(
+    [...allModelsMatch, ...connections, ...queryPatterns, ...models],
+    hasWildcard ? typedPattern : null,
+  );
+  if (term.endsWith(":")) return matches;
   const typed = { kind: "typed-pattern" as const, pattern: typedPattern };
-  if (hasWildcard) return [typed, ...uniqueMatches];
-  return seen.has(typedPattern.toLowerCase())
-    ? uniqueMatches
-    : [...uniqueMatches, typed];
+  if (hasWildcard) return [typed, ...matches];
+  const hasTyped = matches.some(
+    (s) => s.pattern?.toLowerCase() === typedPattern.toLowerCase(),
+  );
+  return hasTyped ? matches : [...matches, typed];
 }
 
-function buildQueryPatternSuggestions({
-  term,
-  prefix,
-  connections,
-  matchingModels,
-  includeExcludeVariants,
-}: {
-  term: string;
-  prefix: string;
-  connections: readonly Extract<
-    GatewayModelPatternSuggestion,
-    { kind: "connection" }
-  >[];
-  matchingModels: readonly GatewayEnabledModel[];
-  includeExcludeVariants: boolean;
-}): GatewayModelPatternSuggestion[] {
-  const suggestions: GatewayModelPatternSuggestion[] = [];
+function buildEmptySuggestions(
+  connectionNames: readonly string[],
+  suggestableModels: readonly GatewayEnabledModel[],
+  patterns: readonly string[],
+): GatewayModelPatternSuggestion[] {
+  const suggestions: GatewayModelPatternSuggestion[] = [
+    ...(patterns.length === 0
+      ? [{ kind: "all-models" as const, pattern: null }]
+      : []),
+    ...connectionNames.map((name) => ({
+      kind: "connection" as const,
+      pattern: `${name}:*`,
+    })),
+  ];
+  if (suggestableModels.length === 0) return suggestions;
 
-  if (includeExcludeVariants) {
-    for (const connection of connections) {
-      suggestions.push({
-        kind: "connection",
-        pattern: `${EXCLUDE_PREFIX}${connection.pattern}`,
-      });
-    }
+  const representatives = pickRepresentativeModels(
+    connectionNames,
+    suggestableModels,
+  );
+  const wildcardPrefix = pickWildcardPrefix(representatives, suggestableModels);
+  if (wildcardPrefix !== null) {
+    suggestions.push({ kind: "pattern", pattern: `*:${wildcardPrefix}` });
   }
+  for (const model of representatives.slice(0, MAX_EMPTY_MODEL_EXAMPLES)) {
+    suggestions.push({
+      kind: "model",
+      pattern: model.slug,
+      provider: model.provider,
+    });
+  }
+  return suggestions;
+}
 
-  const wildcardPattern = buildTypedWildcardPattern(
+function buildTypedSyntaxSuggestions(
+  term: string,
+  prefix: string,
+  connections: readonly { pattern: string }[],
+  matchingModels: readonly GatewayEnabledModel[],
+  includeExcludes: boolean,
+): GatewayModelPatternSuggestion[] {
+  const suggestions: GatewayModelPatternSuggestion[] = includeExcludes
+    ? connections.map(({ pattern }) => ({
+        kind: "connection" as const,
+        pattern: `${EXCLUDE_PREFIX}${pattern}`,
+      }))
+    : [];
+
+  const wildcard = buildTypedWildcard(
     term,
     connections.length > 0,
     matchingModels,
   );
-  if (wildcardPattern !== null) {
+  if (wildcard === null) return suggestions;
+
+  suggestions.push({ kind: "pattern", pattern: `${prefix}${wildcard}` });
+  if (includeExcludes && connections.length === 0) {
     suggestions.push({
       kind: "pattern",
-      pattern: `${prefix}${wildcardPattern}`,
+      pattern: `${EXCLUDE_PREFIX}${wildcard}`,
     });
-    if (includeExcludeVariants && connections.length === 0) {
-      suggestions.push({
-        kind: "pattern",
-        pattern: `${EXCLUDE_PREFIX}${wildcardPattern}`,
-      });
-    }
   }
-
   return suggestions;
 }
 
-function buildTypedWildcardPattern(
+function buildTypedWildcard(
   term: string,
   hasConnectionMatch: boolean,
   matchingModels: readonly GatewayEnabledModel[],
 ) {
   if (matchingModels.length === 0) return null;
-
   const colonIndex = term.indexOf(":");
   if (colonIndex === -1) {
     return !hasConnectionMatch && matchingModels.length >= 2
@@ -211,156 +210,80 @@ function buildTypedWildcardPattern(
   const connectionName = toConnectionName(prefixMatches[0]!.slug);
   const modelPart = term.slice(colonIndex + 1);
   if (modelPart.length === 0) {
-    const modelPrefix = pickDominantWildcardPrefix(prefixMatches);
+    const modelPrefix = pickWildcardPrefix(
+      pickRepresentativeModels([connectionName], prefixMatches),
+      prefixMatches,
+    );
     return modelPrefix === null ? null : `${connectionName}:${modelPrefix}`;
   }
-
   if (
     prefixMatches.length >= 2 ||
-    (prefixMatches.length === 1 &&
-      prefixMatches[0]!.slug.length > lowerTerm.length)
+    prefixMatches[0]!.slug.length > lowerTerm.length
   ) {
     return `${connectionName}:${modelPart}*`;
   }
   return null;
 }
 
-function buildEmptyQuerySuggestions(
+function pickRepresentativeModels(
   connectionNames: readonly string[],
   suggestableModels: readonly GatewayEnabledModel[],
-  patterns: readonly string[],
-): GatewayModelPatternSuggestion[] {
-  const suggestions: GatewayModelPatternSuggestion[] = [
-    ...(patterns.length === 0
-      ? [{ kind: "all-models" as const, pattern: null }]
-      : []),
-    ...connectionNames.map((name) => ({
-      kind: "connection" as const,
-      pattern: `${name}:*`,
-    })),
-  ];
-  if (suggestableModels.length === 0) return suggestions;
-
-  const wildcardPrefix = pickDominantWildcardPrefix(suggestableModels);
-  if (wildcardPrefix !== null) {
-    suggestions.push({ kind: "pattern", pattern: `*:${wildcardPrefix}` });
-  }
-  suggestions.push(
-    ...pickEmptyModelExamples(connectionNames, suggestableModels),
-  );
-  return suggestions;
-}
-
-function pickDominantWildcardPrefix(
-  suggestableModels: readonly GatewayEnabledModel[],
 ) {
-  const primary = suggestableModels.filter(
-    (model) => !IGNORED_EXAMPLE_MODEL.test(model.model),
-  );
-  const candidates = primary.length > 0 ? primary : suggestableModels;
-  const groups = new Map<string, WildcardGroup>();
-
-  for (const model of candidates) {
-    const prefix = toWildcardPrefix(model.model);
-    if (prefix === null) continue;
-    const key = prefix.toLowerCase();
-    const connection = toConnectionName(model.slug);
-    const existing = groups.get(key);
-    if (existing) {
-      existing.count += 1;
-      existing.connections.add(connection);
-    } else {
-      groups.set(key, {
-        prefix,
-        count: 1,
-        connections: new Set([connection]),
-        direct: !prefix.includes("."),
-      });
-    }
-  }
-
-  let best: WildcardGroup | null = null;
-  for (const entry of groups.values()) {
-    if (best === null || isBetterWildcardGroup(entry, best)) {
-      best = entry;
-    }
-  }
-  return best?.prefix ?? null;
-}
-
-function isBetterWildcardGroup(
-  candidate: WildcardGroup,
-  current: WildcardGroup,
-) {
-  if (candidate.direct !== current.direct) return candidate.direct;
-  if (candidate.connections.size !== current.connections.size) {
-    return candidate.connections.size > current.connections.size;
-  }
-  return candidate.count > current.count;
-}
-
-function toWildcardPrefix(modelId: string) {
-  if (modelId.length === 0 || modelId.includes("*") || /^ft:/i.test(modelId)) {
-    return null;
-  }
-  const slashIndex = modelId.indexOf("/");
-  if (slashIndex > 0) return `${modelId.slice(0, slashIndex + 1)}*`;
-
-  const dashIndex = modelId.indexOf("-");
-  const head = dashIndex === -1 ? modelId : modelId.slice(0, dashIndex);
-  if (DOT_NAMESPACE_CHAR.test(head)) {
-    const lastDot = head.lastIndexOf(".");
-    return lastDot > 0 ? `${head.slice(0, lastDot + 1)}*` : null;
-  }
-  if (dashIndex > 0) return `${head}-*`;
-
-  const dotIndex = modelId.indexOf(".");
-  return dotIndex > 0 ? `${modelId.slice(0, dotIndex)}*` : null;
-}
-
-function pickEmptyModelExamples(
-  connectionNames: readonly string[],
-  suggestableModels: readonly GatewayEnabledModel[],
-): Extract<GatewayModelPatternSuggestion, { kind: "model" }>[] {
   const bestByConnection = new Map<string, GatewayEnabledModel>();
   for (const model of suggestableModels) {
     const connection = toConnectionName(model.slug);
     const current = bestByConnection.get(connection);
-    if (!current || isPreferredExampleModel(model.model, current.model)) {
+    if (!current || compareExampleModels(model.model, current.model) > 0) {
       bestByConnection.set(connection, model);
     }
   }
-
-  const examples: Extract<GatewayModelPatternSuggestion, { kind: "model" }>[] =
-    [];
-  for (const name of connectionNames) {
+  return connectionNames.flatMap((name) => {
     const model = bestByConnection.get(name);
-    if (!model) continue;
-    examples.push({
-      kind: "model",
-      pattern: model.slug,
-      provider: model.provider,
-    });
-    if (examples.length >= MAX_EMPTY_MODEL_EXAMPLES) break;
+    return model ? [model] : [];
+  });
+}
+
+function compareExampleModels(candidate: string, current: string) {
+  const rank = (id: string) => {
+    if (IGNORED_EXAMPLE_MODEL.test(id)) return 0;
+    return DATED_MODEL_SUFFIX.test(id) ? 1 : 2;
+  };
+  const rankDiff = rank(candidate) - rank(current);
+  return rankDiff !== 0 ? rankDiff : current.length - candidate.length;
+}
+
+function pickWildcardPrefix(
+  preferred: readonly GatewayEnabledModel[],
+  fallback: readonly GatewayEnabledModel[] = [],
+) {
+  let dottedFallback: string | null = null;
+  for (const model of [...preferred, ...fallback]) {
+    const prefix = toWildcardPrefix(model.model);
+    if (prefix === null) continue;
+    if (!prefix.includes(".")) return prefix;
+    if (dottedFallback === null) dottedFallback = prefix;
   }
-  return examples;
+  return dottedFallback;
 }
 
-function isPreferredExampleModel(candidate: string, current: string) {
-  const candidateRank = exampleModelRank(candidate);
-  const currentRank = exampleModelRank(current);
-  if (candidateRank !== currentRank) return candidateRank > currentRank;
-  return candidate.length < current.length;
+function toWildcardPrefix(modelId: string) {
+  if (!modelId || modelId.includes("*") || /^ft:/i.test(modelId)) return null;
+  const match = WILDCARD_PREFIX_RE.exec(modelId);
+  return match ? `${match[1]}*` : null;
 }
 
-function exampleModelRank(modelId: string) {
-  if (IGNORED_EXAMPLE_MODEL.test(modelId)) return 0;
-  return DATED_MODEL_SUFFIX.test(modelId) ? 1 : 2;
+function dedupeSuggestions(
+  suggestions: readonly GatewayModelPatternSuggestion[],
+  excludePattern: string | null,
+) {
+  const seen = new Set(
+    excludePattern === null ? [] : [excludePattern.toLowerCase()],
+  );
+  return suggestions.filter((suggestion) => {
+    if (suggestion.pattern === null) return true;
+    const key = suggestion.pattern.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
-
-type WildcardGroup = {
-  prefix: string;
-  count: number;
-  connections: Set<string>;
-  direct: boolean;
-};

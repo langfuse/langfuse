@@ -222,7 +222,7 @@ describe("getGatewayModelPatternSuggestions", () => {
     ).toEqual([
       { kind: "all-models", pattern: null },
       { kind: "connection", pattern: "amazon-bedrock:*" },
-      { kind: "pattern", pattern: "*:us.anthropic.*" },
+      { kind: "pattern", pattern: "*:us.openai.*" },
       {
         kind: "model",
         pattern: "amazon-bedrock:us.openai.gpt-5.4",
