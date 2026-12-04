@@ -1,6 +1,7 @@
 import { ChevronDown, Clock, PlusIcon, X } from "@langfuse/icons";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
+import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -15,6 +16,12 @@ import {
   useForm,
 } from "react-hook-form";
 import { Textarea } from "@/src/components/design-system/fields/Textarea/Textarea";
+
+const utcAliases = new Set(["Etc/UTC", "Etc/GMT", "GMT", "UTC"]);
+const timeZones = [
+  "UTC",
+  ...Intl.supportedValuesOf("timeZone").filter((zone) => !utcAliases.has(zone)),
+];
 
 const triggerOptions = [
   { id: "daily", title: "Daily", cron: "0 9 * * *" },
@@ -59,11 +66,36 @@ export function HaloAutomationDialog({
     name: "triggers",
   });
   const advancedRef = useRef<HTMLDetailsElement>(null);
+  const [timeZoneOpen, setTimeZoneOpen] = useState(false);
+  const [timeZoneSearch, setTimeZoneSearch] = useState("");
+  const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const localTimeZone = utcAliases.has(browserTimeZone)
+    ? "UTC"
+    : browserTimeZone;
+  const timeZoneSearchTerm = timeZoneSearch.trim().toLowerCase();
+  const timeZoneOptions = [...new Set([localTimeZone, ...timeZones])]
+    .filter((zone) =>
+      zone.toLowerCase().replaceAll("_", " ").includes(timeZoneSearchTerm),
+    )
+    .map((zone) => ({ label: zone, value: zone }));
 
   const submit = handleSubmit((values) => {
     const name = values.name.trim();
     if (!name || !values.instruction.trim()) return;
-    if (!values.timeZone.trim()) {
+    const timeZone = values.timeZone.trim();
+    try {
+      if (timeZone) new Intl.DateTimeFormat("en", { timeZone });
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      if (advancedRef.current) advancedRef.current.open = true;
+      setError(
+        "timeZone",
+        { message: "Enter a valid time zone, such as Europe/Berlin." },
+        { shouldFocus: true },
+      );
+      return;
+    }
+    if (!timeZone) {
       if (advancedRef.current) advancedRef.current.open = true;
       setError("timeZone", { message: "Enter a time zone." });
       return;
@@ -78,6 +110,7 @@ export function HaloAutomationDialog({
     onSubmit({
       ...values,
       name,
+      timeZone,
       triggers: values.triggers.map(({ cron }) => cron.trim()),
     });
   });
@@ -178,13 +211,46 @@ export function HaloAutomationDialog({
               />
             </summary>
             <div className="border-t p-3">
-              <Form.InputField
+              <Form.Field
                 control={control}
                 name="timeZone"
                 label="Time zone"
-                placeholder="e.g. Europe/Berlin"
                 required
-              />
+              >
+                {({
+                  inputDescribedById,
+                  error,
+                  value,
+                  onChange,
+                  id,
+                  ref,
+                  onBlur,
+                }) => (
+                  <ControlledSelectInput
+                    id={id}
+                    ref={ref}
+                    onBlur={onBlur}
+                    aria-describedby={inputDescribedById}
+                    aria-invalid={Boolean(error)}
+                    error={Boolean(error)}
+                    value={value ? { label: value, value } : null}
+                    onValueChange={(option) => onChange(option.value)}
+                    placeholder="Select a time zone"
+                    options={timeZoneOptions}
+                    emptyMessage="No matching time zones."
+                    openState={{
+                      open: timeZoneOpen,
+                      onOpenChange: setTimeZoneOpen,
+                    }}
+                    search={{
+                      placeholder: "Search time zones",
+                      value: timeZoneSearch,
+                      onValueChange: setTimeZoneSearch,
+                    }}
+                    virtualized
+                  />
+                )}
+              </Form.Field>
             </div>
           </details>
           <Form.Error announce message={error} />
@@ -203,6 +269,16 @@ const weekdays = [
   { value: "6", label: "Saturday" },
   { value: "0", label: "Sunday" },
 ];
+
+function getTriggerLabel(isCustom: boolean, repeat: string | undefined) {
+  if (isCustom) {
+    return "Cron Schedule";
+  }
+  if (repeat === "*") {
+    return "Daily";
+  }
+  return "Weekly";
+}
 
 function HaloAutomationTrigger({
   control,
@@ -227,14 +303,13 @@ function HaloAutomationTrigger({
     ? `${builderMatch[2].padStart(2, "0")}:${builderMatch[1].padStart(2, "0")}`
     : "";
   const [isCustom] = useState(() => !builderMatch);
+  const triggerLabel = getTriggerLabel(isCustom, repeat);
   return (
     <div className="px-3 py-2">
       <div className="flex items-center gap-2">
         <div className="flex w-28 shrink-0 items-center gap-1 text-sm whitespace-nowrap">
           <Clock size="sm" color="muted" />
-          <span>
-            {isCustom ? "Cron Schedule" : repeat === "*" ? "Daily" : "Weekly"}
-          </span>
+          <span>{triggerLabel}</span>
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {isCustom || !builderMatch ? (

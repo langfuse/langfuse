@@ -616,17 +616,12 @@ export const haloAutomationCapabilitySchema = z.enum(
 
 export function createHaloAutomationToolPolicy(
   capabilities: readonly string[],
-  role: Role,
 ): InAppAgentToolPolicy {
   const allowed = new Set(
     [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
       const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
       const { scope } = policy.availability;
-      return (
-        policy.approval === "auto" &&
-        capabilities.includes(scope) &&
-        hasProjectAccessByRole({ role, scope })
-      );
+      return policy.approval === "auto" && capabilities.includes(scope);
     }),
   );
   return { available: allowed, autoApproved: allowed };

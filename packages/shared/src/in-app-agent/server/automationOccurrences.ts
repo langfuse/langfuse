@@ -1,4 +1,4 @@
-import type { HaloAutomation, Prisma } from "../../db";
+import type { HaloAutomation, HaloAutomationTrigger, Prisma } from "../../db";
 import {
   automationOccurrences,
   parseAutomationTriggers,
@@ -9,7 +9,9 @@ export const HALO_AUTOMATION_SWEEP_INTERVAL_MS = 15_000;
 
 export async function recordHaloAutomationOccurrences(
   tx: Prisma.TransactionClient,
-  automation: HaloAutomation,
+  automation: HaloAutomation & {
+    triggers: Pick<HaloAutomationTrigger, "type" | "cron" | "timeZone">[];
+  },
   through: Date,
 ) {
   if (
@@ -34,44 +36,51 @@ export async function recordHaloAutomationOccurrences(
   });
   if (advanced.count === 0) return false;
 
+  const schedulesByTimeZone = Map.groupBy(
+    automation.triggers.filter((trigger) => trigger.type === "SCHEDULE"),
+    (trigger) => trigger.timeZone,
+  );
+
   const pendingRuns = [];
   const startWindowExpiredThrough =
     through.getTime() - HALO_AUTOMATION_START_WINDOW_MS;
-  const schedule = parseAutomationTriggers(
-    automation.triggers,
-    automation.timeZone,
-  );
-  for (const occurrence of automationOccurrences(
-    schedule,
-    automation.evaluatedThrough,
-    through,
-  )) {
-    const { scheduledAt } = occurrence;
-    const reason = (() => {
-      if (!scheduledAt) return "DAYLIGHT_SAVING_TIME";
-      if (scheduledAt.getTime() <= startWindowExpiredThrough)
-        return "SCHEDULER_UNAVAILABLE";
-      return null;
-    })();
-    pendingRuns.push({
-      ...occurrence,
-      automationId: automation.id,
-      occurrenceKey:
-        scheduledAt?.toISOString() ??
-        `${occurrence.timeZone}:${occurrence.intendedLocalTime}`,
-      instruction: automation.instruction,
-      capabilities: automation.capabilities,
-      requestedDurationSeconds: automation.maxDurationSeconds,
-      status: reason ? "SKIPPED" : "QUEUED",
-      reason,
-      finishedAt: reason ? through : null,
-    });
-    if (pendingRuns.length === 500) {
-      await tx.haloAutomationRun.createMany({
-        data: pendingRuns,
-        skipDuplicates: true,
+  for (const [timeZone, triggers] of schedulesByTimeZone) {
+    const schedule = await parseAutomationTriggers(
+      triggers.map(({ cron }) => cron),
+      timeZone,
+    );
+    for (const occurrence of automationOccurrences(
+      schedule,
+      automation.evaluatedThrough,
+      through,
+    )) {
+      const { scheduledAt } = occurrence;
+      const reason = (() => {
+        if (!scheduledAt) return "DAYLIGHT_SAVING_TIME";
+        if (scheduledAt.getTime() <= startWindowExpiredThrough)
+          return "SCHEDULER_UNAVAILABLE";
+        return null;
+      })();
+      pendingRuns.push({
+        ...occurrence,
+        automationId: automation.id,
+        occurrenceKey:
+          scheduledAt?.toISOString() ??
+          `${occurrence.timeZone}:${occurrence.intendedLocalTime}`,
+        instruction: automation.instruction,
+        capabilities: automation.capabilities,
+        requestedDurationSeconds: automation.maxDurationSeconds,
+        status: reason ? "SKIPPED" : "QUEUED",
+        reason,
+        finishedAt: reason ? through : null,
       });
-      pendingRuns.length = 0;
+      if (pendingRuns.length === 500) {
+        await tx.haloAutomationRun.createMany({
+          data: pendingRuns,
+          skipDuplicates: true,
+        });
+        pendingRuns.length = 0;
+      }
     }
   }
   if (pendingRuns.length > 0) {

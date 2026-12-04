@@ -41,7 +41,6 @@ import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-a
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { prisma } from "@langfuse/shared/src/db";
 import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/server/automationExecution";
-import { env } from "@/src/env.mjs";
 
 /**
  * MCP API Route Handler
@@ -121,27 +120,16 @@ export default async function handler(
       return rateLimitCheck.sendRestResponseIfLimited(res);
     }
 
-    // Build ServerContext from authenticated scope. In-app-agent keys need a
-    // run override for mutating tools; read-only tools remain available
-    // without it via their MCP readOnlyHint annotation.
-    const automationRun = scope.isInAppAgentKey
-      ? await prisma.haloAutomationRun.findUnique({
-          where: { mcpApiKeyId: scope.apiKeyId },
-          select: { id: true, automationId: true },
-        })
-      : null;
-    const inAppAgent = automationRun
-      ? await getHaloAutomationContext(scope.projectId, automationRun)
-      : getInAppAgentContext(req, scope.isInAppAgentKey);
+    const credentialContext = await resolveMcpCredentialContext(req, {
+      projectId: scope.projectId,
+      apiKeyId: scope.apiKeyId,
+      isInAppAgentKey: scope.isInAppAgentKey,
+    });
     const context: ServerContext = {
       projectId: scope.projectId,
       orgId: scope.orgId,
       userId: undefined, // API keys don't have associated users
-      // Authentication uses a short-lived run credential; tool audit records
-      // use the durable automation identity.
-      apiKeyId: automationRun
-        ? `halo-automation:${automationRun.automationId}`
-        : scope.apiKeyId,
+      ...credentialContext,
       accessLevel: "project",
       publicKey: scope.publicKey,
       plan: scope.plan,
@@ -152,7 +140,6 @@ export default async function handler(
         req.headers,
         req.socket.remoteAddress,
       ),
-      inAppAgent,
       auth: ctx,
     };
 
@@ -214,17 +201,52 @@ export default async function handler(
   }
 }
 
+async function resolveMcpCredentialContext(
+  req: NextApiRequest,
+  scope: Pick<ServerContext, "projectId" | "apiKeyId"> & {
+    isInAppAgentKey?: boolean;
+  },
+): Promise<Pick<ServerContext, "apiKeyId" | "inAppAgent">> {
+  const { projectId, apiKeyId, isInAppAgentKey } = scope;
+  if (!isInAppAgentKey) return { apiKeyId };
+  if (!apiKeyId) throw new ForbiddenError("Missing Halo credential identity.");
+
+  const run = await prisma.inAppAgentRun.findFirst({
+    where: {
+      projectId,
+      mcpApiKeyId: apiKeyId,
+      haloAutomationRunId: { not: null },
+    },
+    select: {
+      haloAutomationRun: { select: { id: true, automationId: true } },
+    },
+  });
+  const occurrence = run?.haloAutomationRun;
+  if (!occurrence) {
+    // System-issued automation keys must never fall back to interactive permissions.
+    const interactiveKey = await prisma.apiKey.findFirst({
+      where: { id: apiKeyId, projectId, createdByUserId: { not: null } },
+      select: { id: true },
+    });
+    if (!interactiveKey) {
+      throw new ForbiddenError("The Halo automation credential is inactive.");
+    }
+    return { apiKeyId, inAppAgent: getInAppAgentContext(req, isInAppAgentKey) };
+  }
+
+  return {
+    // Audit records use the durable automation identity, not the temporary key.
+    apiKeyId: `halo-automation:${occurrence.automationId}`,
+    inAppAgent: await getHaloAutomationContext(projectId, occurrence),
+  };
+}
+
 async function getHaloAutomationContext(
   projectId: string,
   run: { id: string; automationId: string },
 ): Promise<ServerContext["inAppAgent"]> {
   const getAllowedTools = () =>
-    authorizeHaloAutomationTools(
-      prisma,
-      projectId,
-      run.id,
-      env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-    );
+    authorizeHaloAutomationTools(prisma, projectId, run.id);
   return {
     permissions: "automation",
     automationId: run.automationId,

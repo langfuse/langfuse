@@ -8,16 +8,8 @@ import {
   redis,
   traceException,
 } from "@langfuse/shared/src/server";
-import {
-  createApiKey,
-  deleteInAppAgentMcpApiKeyFromDb,
-} from "@langfuse/shared/src/server/auth/apiKeys";
-import {
-  OrganizationId,
-  ProjectId,
-  SystemRoleId,
-  UserId,
-} from "@langfuse/shared/rbac";
+import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunRequestSchema,
@@ -68,10 +60,8 @@ import {
   getDefaultInAppAgentSandboxProviderType,
 } from "./runtime/sandbox/config";
 import { createInAppAgentSandbox } from "./runtime/sandbox/service";
-import { createAgUiStream } from "./runtime/agent";
-import { getInAppAgentPromptClient } from "./runtime/promptClient";
-import { InAppAgentSkillSource } from "./runtime/skill-source";
-import { env as sharedEnv } from "@langfuse/shared/src/env";
+import { executeAgentRun } from "./executeAgentRun";
+import { getInAppAgentPromptAndSkills } from "./runtime/promptAndSkills";
 import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
 import type { AgUiRunAgentInput } from "./runtime/types";
 
@@ -163,7 +153,7 @@ export async function executeInAppAgentRun(params: {
   let mcpApiKeyCleanup: Promise<void> | undefined;
   let isApprovedContinuation = false;
   let approvedToolResultPersisted = false;
-  // True once createAgUiStream returned: from here on, errors reaching the
+  // True once the agent stream starts: from here on, errors reaching the
   // outer catch are loop failures surfaced through the errored stream, not
   // initialization failures.
   let agentLoopStarted = false;
@@ -183,7 +173,7 @@ export async function executeInAppAgentRun(params: {
 
   // Single-flight (same shape as web's withInAppAgentMcpApiKeyCleanup):
   // onFinish cleans up before the stream errors, then the outer catch
-  // runs after drainStream rejects and may call this again.
+  // runs after executeAgentRun rejects and may call this again.
   const cleanupMcpApiKey = (): Promise<void> => {
     if (!mcpApiKey) return Promise.resolve();
     const keyId = mcpApiKey.id;
@@ -222,9 +212,6 @@ export async function executeInAppAgentRun(params: {
     if (!modelConfig) {
       throw new InAppAgentRunInitError(LANGFUSE_AI_MODEL_UNCONFIGURED_MESSAGE);
     }
-
-    const useBundledPrompt =
-      env.NODE_ENV === "development" || !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
 
     const conversation = await prisma.inAppAgentConversation.findFirst({
       where: { id: run.conversationId, projectId, deletedAt: null },
@@ -399,17 +386,15 @@ export async function executeInAppAgentRun(params: {
 
     // Link the key atomically to prevent orphan credentials.
     mcpApiKey = await prisma.$transaction(async (tx) => {
-      const key = await createApiKey(tx, {
-        tenant: OrganizationId(project.orgId),
-        scope: ProjectId(projectId),
-        role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
-        createdBy: UserId(triggeredByUserId),
+      const key = await createTemporaryMcpKey(tx, {
+        orgId: project.orgId,
+        projectId,
+        userId: triggeredByUserId,
         name: inAppAgentApiKeyName,
         expiresAt: new Date(
           (run.claimedAt ?? run.createdAt).getTime() +
             IN_APP_AGENT_RUN_MAX_DURATION_MS,
         ),
-        isInAppAgentKey: true,
       });
 
       await tx.inAppAgentRun.updateMany({
@@ -461,7 +446,7 @@ export async function executeInAppAgentRun(params: {
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
 
-    const stream = await createAgUiStream({
+    const execution = {
       input: agentInput,
       signal: abortController.signal,
       options: {
@@ -621,17 +606,7 @@ export async function executeInAppAgentRun(params: {
           projectId,
           isV4Enabled: access.v4BetaEnabled,
         },
-        useLocalPrompt: useBundledPrompt,
-        skillSource: new InAppAgentSkillSource({
-          tag: env.LANGFUSE_IN_APP_AGENT_SKILLS_TAG,
-          baseUrl: sharedEnv.LANGFUSE_AI_FEATURES_HOST,
-          publicKey: sharedEnv.LANGFUSE_AI_FEATURES_PUBLIC_KEY,
-          secretKey: sharedEnv.LANGFUSE_AI_FEATURES_SECRET_KEY,
-          signal: abortController.signal,
-        }),
-        ...(useBundledPrompt
-          ? {}
-          : { langfuseClient: getInAppAgentPromptClient() }),
+        ...getInAppAgentPromptAndSkills(abortController.signal),
         langfuseTracing: buildTracingConfig({
           aiTelemetryEnabled: project.organization.aiTelemetryEnabled,
           projectId,
@@ -648,10 +623,10 @@ export async function executeInAppAgentRun(params: {
         // History still shows this agent's own earlier writes, so it needs telling.
         sandboxWorkspaceWasReset: sandboxState?.workspaceWasReset,
       },
+    } satisfies Parameters<typeof executeAgentRun>[0];
+    await executeAgentRun(execution, () => {
+      agentLoopStarted = true;
     });
-
-    agentLoopStarted = true;
-    await drainStream(stream);
   } catch (error) {
     // Two classes land here: pre-loop failures (revalidation, input build,
     // key minting) and loop failures surfaced through the errored stream
@@ -834,17 +809,4 @@ function buildTracingConfig(params: {
         metadata: traceSinkParams.metadata ?? {},
       }
     : undefined;
-}
-
-async function drainStream(stream: {
-  getReader: () => { read: () => Promise<{ done: boolean }> };
-}): Promise<void> {
-  const reader = stream.getReader();
-
-  // The SSE frames have no consumer on the background path; reading drives
-  // the loop to completion and the onEvent callbacks persist everything.
-  for (;;) {
-    const { done } = await reader.read();
-    if (done) return;
-  }
 }

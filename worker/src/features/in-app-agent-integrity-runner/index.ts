@@ -8,6 +8,7 @@ import {
 } from "@langfuse/shared/in-app-agent";
 import {
   classifyStaleRun,
+  cleanupRunMcpApiKey,
   cleanupTerminalRunMcpApiKeys,
   reconcileConversationRuns,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
@@ -74,6 +75,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
   protected async execute(): Promise<number | void> {
     return await this.withLock(async () => {
       await this.reconcileAndReportUnsettledRuns();
+      await this.cleanupAutomationMcpApiKeys();
       await this.reportOrphanedMcpApiKeys();
     });
   }
@@ -188,6 +190,46 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
     }
   }
 
+  private async cleanupAutomationMcpApiKeys(): Promise<void> {
+    const runs = await prisma.inAppAgentRun.findMany({
+      where: {
+        haloAutomationRunId: { not: null },
+        finishedAt: { not: null },
+        mcpApiKeyId: { not: null },
+      },
+      select: { id: true, projectId: true, mcpApiKeyId: true },
+      take: SCAN_LIMIT,
+    });
+    for (const run of runs) {
+      if (!run.mcpApiKeyId) continue;
+      try {
+        await this.extendLockOnProgress();
+        await cleanupRunMcpApiKey({
+          prisma,
+          projectId: run.projectId,
+          runId: run.id,
+          apiKeyId: run.mcpApiKeyId,
+          deleteApiKey: async (id) => {
+            await deleteInAppAgentMcpApiKeyFromDb({
+              prisma,
+              id,
+              projectId: run.projectId,
+              redis,
+            });
+          },
+        });
+      } catch (error) {
+        logger.error(
+          `${this.instanceName}: failed to clean automation MCP key`,
+          {
+            runId: run.id,
+            error,
+          },
+        );
+      }
+    }
+  }
+
   /**
    * Scoped MCP keys are deleted best-effort when a run ends, and the pointer is
    * cleared only after the delete confirms. Two different problems hide behind a
@@ -243,6 +285,7 @@ function staleRunWhere(now: number): Prisma.InAppAgentRunWhereInput {
   const approvalCutoff = new Date(now - IN_APP_AGENT_APPROVAL_TTL_MS);
 
   return {
+    haloAutomationRunId: null,
     OR: [
       {
         status: InAppAgentRunStatus.QUEUED,

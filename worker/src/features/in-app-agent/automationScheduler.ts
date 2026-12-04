@@ -3,11 +3,7 @@ import {
   type HaloAutomation,
   type Prisma,
 } from "@langfuse/shared/src/db";
-import { hasInternalAccess } from "@langfuse/shared";
-import {
-  logger,
-  userHasEffectiveProjectRead,
-} from "@langfuse/shared/src/server";
+import { logger } from "@langfuse/shared/src/server";
 import {
   claimHaloAutomationRun,
   cancelHaloAutomationRuns,
@@ -20,25 +16,17 @@ import {
 } from "@langfuse/shared/in-app-agent/server/automationOccurrences";
 import { IN_APP_AGENT_RUN_MAX_DURATION_MS } from "@langfuse/shared/in-app-agent/server/tunables";
 import { executeHaloAutomation } from "./executeHaloAutomation";
-import { env } from "../../env";
 
-const isExperimentalFeaturesEnabled =
-  env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true";
-
-async function stopIneligibleAutomation(
+async function deleteAutomationForDeletedProject(
   tx: Prisma.TransactionClient,
-  { id, projectId, pausedAt }: HaloAutomation,
+  { id, projectId }: HaloAutomation,
   now: Date,
-  action: "delete" | "pause",
 ) {
-  const isDeleted = action === "delete";
-  const reason = isDeleted ? "AUTOMATION_DELETED" : "AUTOMATION_PAUSED";
-  if (isDeleted || !pausedAt) {
-    await tx.haloAutomation.update({
-      where: { id },
-      data: isDeleted ? { deletedAt: now } : { pausedAt: now },
-    });
-  }
+  const reason = "AUTOMATION_DELETED";
+  await tx.haloAutomation.update({
+    where: { id },
+    data: { deletedAt: now },
+  });
   await tx.haloAutomationRun.updateMany({
     where: { automationId: id, status: "QUEUED" },
     data: { status: "SKIPPED", reason, finishedAt: now },
@@ -115,7 +103,6 @@ export class HaloAutomationScheduler {
             automation.projectId,
             id,
             IN_APP_AGENT_RUN_MAX_DURATION_MS / 1_000,
-            isExperimentalFeaturesEnabled,
           ),
         );
         if (!claimed) continue;
@@ -167,33 +154,14 @@ export class HaloAutomationScheduler {
       const automation = await tx.haloAutomation.findFirst({
         where: { id, deletedAt: null },
         include: {
-          creator: { select: { email: true } },
-          project: { select: { orgId: true, deletedAt: true } },
+          triggers: { select: { type: true, cron: true, timeZone: true } },
+          project: { select: { deletedAt: true } },
         },
       });
       if (!automation) return;
 
-      const { creatorId, project } = automation;
-      const creatorHasAccess =
-        creatorId !== null &&
-        !project.deletedAt &&
-        (await userHasEffectiveProjectRead(
-          tx,
-          creatorId,
-          projectId,
-          project.orgId,
-        ));
-      if (!creatorHasAccess) {
-        return stopIneligibleAutomation(tx, automation, through, "delete");
-      }
-
-      if (
-        !hasInternalAccess({
-          email: automation.creator?.email,
-          isExperimentalFeaturesEnabled,
-        })
-      ) {
-        return stopIneligibleAutomation(tx, automation, through, "pause");
+      if (automation.project.deletedAt) {
+        return deleteAutomationForDeletedProject(tx, automation, through);
       }
 
       await recordHaloAutomationOccurrences(tx, automation, through);

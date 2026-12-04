@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   runGroupBy: vi.fn(),
   apiKeyCount: vi.fn(),
   reconcileConversationRuns: vi.fn(),
+  cleanupRunMcpApiKey: vi.fn(),
   cleanupTerminalRunMcpApiKeys: vi.fn(),
 }));
 
@@ -43,6 +44,7 @@ vi.mock(
       typeof import("@langfuse/shared/in-app-agent/server/runLifecycle")
     >()),
     reconcileConversationRuns: mocks.reconcileConversationRuns,
+    cleanupRunMcpApiKey: mocks.cleanupRunMcpApiKey,
     cleanupTerminalRunMcpApiKeys: mocks.cleanupTerminalRunMcpApiKeys,
   }),
 );
@@ -139,5 +141,24 @@ describe("InAppAgentIntegrityRunner", () => {
 
     expect(mocks.reconcileConversationRuns).not.toHaveBeenCalled();
     expect(mocks.cleanupTerminalRunMcpApiKeys).not.toHaveBeenCalled();
+  });
+
+  it("cleans up a terminal automation's key after its worker is lost", async () => {
+    mocks.runFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: "run-1", projectId: "project-1", mcpApiKeyId: "key-1" },
+      ])
+      .mockResolvedValueOnce([]);
+
+    await runnerWithStubbedLock().runner.processBatch();
+
+    expect(mocks.cleanupRunMcpApiKey).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "run-1",
+        projectId: "project-1",
+        apiKeyId: "key-1",
+      }),
+    );
   });
 });

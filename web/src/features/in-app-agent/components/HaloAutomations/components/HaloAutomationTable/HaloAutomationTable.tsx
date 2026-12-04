@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { useMemo } from "react";
+import { Pause, Play, Square, Trash2 } from "@langfuse/icons";
+import { useMemo, useState } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
   TableCard,
@@ -31,6 +32,16 @@ const buildColumns = (
     ),
   },
   {
+    id: "status",
+    accessorKey: "pausedAt",
+    header: "Status",
+    cell: ({ row: { original: automation } }) => {
+      if (automation.deletedAt) return <Badge text="Deleted" color="filled" />;
+      if (automation.pausedAt) return <Badge text="Paused" color="warning" />;
+      return <Badge text="Active" color="success" />;
+    },
+  },
+  {
     id: "schedule",
     accessorKey: "triggers",
     header: "Schedule",
@@ -40,8 +51,8 @@ const buildColumns = (
         (cron) => describeSchedule(cron) ?? cron,
       );
       return (
-        <div className="ph-no-capture min-w-0">
-          <div className="flex gap-2" title={summaries.join("; ")}>
+        <div className="ph-no-capture flex min-w-0 items-baseline gap-2 whitespace-nowrap">
+          <div className="flex min-w-0 gap-2" title={summaries.join("; ")}>
             <span className="truncate">{summaries[0]}</span>
             {summaries.length > 1 && (
               <span className="text-muted-foreground shrink-0">
@@ -50,7 +61,7 @@ const buildColumns = (
             )}
           </div>
           <div
-            className="text-muted-foreground mt-0.5 truncate text-xs"
+            className="text-muted-foreground min-w-0 truncate text-xs"
             title={automation.timeZone}
           >
             {automation.timeZone}
@@ -60,13 +71,12 @@ const buildColumns = (
     },
   },
   {
-    id: "status",
-    accessorKey: "pausedAt",
-    header: "Status",
-    cell: ({ row: { original: automation } }) => {
-      if (automation.deletedAt) return <Badge text="Deleted" color="filled" />;
-      if (automation.pausedAt) return <Badge text="Paused" color="warning" />;
-      return "Active";
+    id: "latestRun",
+    accessorKey: "runs",
+    header: "Latest run",
+    cell: ({ row }) => {
+      const latest = row.original.runs[0];
+      return latest ? <HaloRunStatus status={latest.status} /> : "—";
     },
   },
   {
@@ -78,15 +88,6 @@ const buildColumns = (
     accessorKey: "runCount30d",
     header: "Runs (30d)",
     size: 110,
-  },
-  {
-    id: "latestRun",
-    accessorKey: "runs",
-    header: "Latest run",
-    cell: ({ row }) => {
-      const latest = row.original.runs[0];
-      return latest ? <HaloRunStatus status={latest.status} /> : "—";
-    },
   },
 ];
 
@@ -124,6 +125,7 @@ function buildAutomationActions(
       id: "schedule",
       type: "item",
       title: automation.pausedAt ? "Resume" : "Pause",
+      icon: automation.pausedAt ? Play : Pause,
       disabled,
       onClick: () => {
         onAction(automation.id, automation.pausedAt ? "resume" : "pause");
@@ -133,6 +135,7 @@ function buildAutomationActions(
       id: "run",
       type: "item",
       title: "Run now",
+      icon: Play,
       disabled,
       onClick: () => {
         onAction(automation.id, "runNow");
@@ -142,6 +145,7 @@ function buildAutomationActions(
       id: "cancel",
       type: "item",
       title: "Cancel run",
+      icon: Square,
       disabled,
       onClick: () => {
         onAction(automation.id, "cancel");
@@ -151,6 +155,7 @@ function buildAutomationActions(
       id: "delete",
       type: "item",
       title: "Delete",
+      icon: Trash2,
       variant: "destructive",
       disabled,
       onClick: () => {
@@ -162,14 +167,33 @@ function buildAutomationActions(
 
 export function HaloAutomationTable(props: HaloAutomationTableProps) {
   const { data, getDetailHref } = props;
+  const [search, setSearch] = useState("");
+  const searchTerm = search.trim().toLowerCase();
+  const filteredData =
+    data.status === "success" && searchTerm
+      ? {
+          ...data,
+          data: data.data.filter((automation) =>
+            automation.name.toLowerCase().includes(searchTerm),
+          ),
+        }
+      : data;
   const columns = useMemo(() => buildColumns(getDetailHref), [getDetailHref]);
   return (
     <TableCard
+      enableColumnResizing={false}
       toolbarActions={props.toolbarActions}
       tableName="Halo automations"
       columns={columns}
-      data={data}
-      noResultsMessage="No Halo automations yet"
+      data={filteredData}
+      search={{
+        value: search,
+        placeholder: "Search automations",
+        onChange: setSearch,
+      }}
+      noResultsMessage={
+        searchTerm ? "No matching automations" : "No Halo automations yet"
+      }
       actions={(automation) =>
         automation.deletedAt ? [] : buildAutomationActions(automation, props)
       }

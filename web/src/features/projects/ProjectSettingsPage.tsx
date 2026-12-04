@@ -49,8 +49,8 @@ import { useExternalMediaStorage } from "@/src/ee/features/external-media-storag
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
-import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
+import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
+import { useSession } from "next-auth/react";
 
 type ProjectSettingsPageEntry = {
   title: string;
@@ -61,6 +61,7 @@ type ProjectSettingsPageEntry = {
 } & ({ content: React.ReactNode } | { href: string });
 
 export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
+  const { data: session } = useSession();
   const router = useRouter();
   const { project, organization } = useQueryProject();
   const showBillingSettings = useHasEntitlement("cloud-billing");
@@ -82,7 +83,9 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "projectGroups:read",
   });
   const showGroups = canReadGroups;
-  const showHaloAutomations = useIsFeatureEnabled(INTERNAL_FEATURE_FLAG);
+  const hasInternalFeatures = useInternalFeaturesEnabled();
+  const showHaloAutomations =
+    hasInternalFeatures && session?.environment?.inAppAgentEnabled === true;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }

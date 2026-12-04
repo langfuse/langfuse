@@ -13,10 +13,132 @@ import {
   lockHaloAutomationProject,
 } from "@langfuse/shared/in-app-agent/server/automationExecution";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { haloAutomationCapabilitySchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import {
+  haloAutomationCapabilities,
+  haloAutomationCapabilitySchema,
+} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 
 import { assertUnreachable } from "@langfuse/shared";
 import type { Session } from "next-auth";
+import {
+  InAppAgentRunErrorCode,
+  InAppAgentRunStatus,
+} from "@langfuse/shared/in-app-agent";
+
+const DEFAULT_MAX_DURATION_SECONDS = 600;
+export const scheduleTriggers = {
+  where: { type: "SCHEDULE" },
+  orderBy: { position: "asc" },
+  select: { cron: true, timeZone: true },
+} as const;
+
+export async function listHaloAutomations(
+  prisma: PrismaClient,
+  projectId: string,
+) {
+  const now = Date.now();
+  const countRuns = (days: number) =>
+    prisma.haloAutomationRun.groupBy({
+      by: ["automationId"],
+      where: {
+        automation: { projectId },
+        createdAt: { gte: new Date(now - days * 86_400_000) },
+      },
+      _count: { _all: true },
+    });
+  const [automations, counts7d, counts30d] = await Promise.all([
+    prisma.haloAutomation.findMany({
+      where: { projectId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        name: true,
+        pausedAt: true,
+        deletedAt: true,
+        triggers: scheduleTriggers,
+        runs: {
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 1,
+          select: { status: true, reason: true },
+        },
+      },
+    }),
+    countRuns(7),
+    countRuns(30),
+  ]);
+  const runs7d = new Map(
+    counts7d.map((row) => [row.automationId, row._count._all]),
+  );
+  const runs30d = new Map(
+    counts30d.map((row) => [row.automationId, row._count._all]),
+  );
+  return automations.map((automation) => ({
+    ...automation,
+    triggers: automation.triggers.map(({ cron }) => cron),
+    timeZone: automation.triggers[0]?.timeZone ?? "UTC",
+    runCount7d: runs7d.get(automation.id) ?? 0,
+    runCount30d: runs30d.get(automation.id) ?? 0,
+  }));
+}
+
+export async function createHaloAutomation(
+  prisma: PrismaClient,
+  session: Session & { user: NonNullable<Session["user"]> },
+  input: {
+    projectId: string;
+    name: string;
+    instruction: string;
+    triggers: string[];
+    timeZone: string;
+    capabilities?: z.infer<typeof haloAutomationCapabilitySchema>[];
+  },
+) {
+  const { triggers, timeZone, capabilities, ...config } = input;
+  if (capabilities) validateCapabilities(session, { ...config, capabilities });
+  const automation = await prisma.haloAutomation.create({
+    data: {
+      ...config,
+      triggers: {
+        create: triggers.map((cron, position) => ({
+          type: "SCHEDULE",
+          cron,
+          timeZone,
+          position,
+        })),
+      },
+      capabilities: capabilities
+        ? [...new Set(capabilities)]
+        : haloAutomationCapabilities.filter(
+            (scope) =>
+              scope.endsWith(":read") &&
+              hasProjectAccess({ session, scope, projectId: config.projectId }),
+          ),
+      creatorId: session.user.id,
+      evaluatedThrough: new Date(),
+      maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
+    },
+  });
+  return { ...automation, triggers, timeZone };
+}
+
+function executionStatus(
+  agentRun: { status: string | null; errorCode: string | null } | null,
+  fallback: string,
+) {
+  if (!agentRun) {
+    return fallback;
+  }
+  if (agentRun.status === InAppAgentRunStatus.CANCELLED) {
+    return "CANCELED";
+  }
+  if (
+    agentRun.status === InAppAgentRunStatus.FAILED &&
+    agentRun.errorCode === InAppAgentRunErrorCode.RUN_TIMEOUT
+  ) {
+    return "TIMED_OUT";
+  }
+  return agentRun.status ?? fallback;
+}
 
 export const haloAutomationActionSchema = z.enum([
   "pause",
@@ -26,11 +148,14 @@ export const haloAutomationActionSchema = z.enum([
   "runNow",
 ]);
 
-function ownedAutomation(
-  { projectId, automationId }: { projectId: string; automationId: string },
-  creatorId: string,
-) {
-  return { id: automationId, projectId, creatorId };
+function projectAutomation({
+  projectId,
+  automationId,
+}: {
+  projectId: string;
+  automationId: string;
+}) {
+  return { id: automationId, projectId };
 }
 
 function notFound() {
@@ -39,7 +164,7 @@ function notFound() {
 
 async function stopSchedule(
   tx: Prisma.TransactionClient,
-  automation: HaloAutomation,
+  automation: Parameters<typeof recordHaloAutomationOccurrences>[1],
   now: Date,
   action: "pause" | "delete",
 ) {
@@ -124,13 +249,10 @@ export function validateCapabilities(
   }
 }
 
-function validateSavedCapabilities(
-  session: Parameters<typeof hasProjectAccess>[0]["session"],
-  automation: HaloAutomation,
-) {
+function parseSavedCapabilities(capabilities: string[]) {
   const parsed = z
     .array(haloAutomationCapabilitySchema)
-    .safeParse(automation.capabilities);
+    .safeParse(capabilities);
   if (!parsed.success) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -138,10 +260,7 @@ function validateSavedCapabilities(
         "Update the automation's unsupported capabilities before running it.",
     });
   }
-  validateCapabilities(session, {
-    projectId: automation.projectId,
-    capabilities: parsed.data,
-  });
+  return parsed.data;
 }
 
 export function applyHaloAutomationAction(
@@ -154,12 +273,17 @@ export function applyHaloAutomationAction(
   },
 ) {
   const where = {
-    ...ownedAutomation(input, session.user.id),
+    ...projectAutomation(input),
     deletedAt: null,
   };
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, input.projectId);
-    const automation = await tx.haloAutomation.findFirst({ where });
+    const automation = await tx.haloAutomation.findFirst({
+      where,
+      include: {
+        triggers: { select: { type: true, cron: true, timeZone: true } },
+      },
+    });
     if (!automation) throw notFound();
     const now = new Date();
     const { action } = input;
@@ -176,11 +300,14 @@ export function applyHaloAutomationAction(
       );
     }
     if (action === "runNow") {
-      validateSavedCapabilities(session, automation);
+      validateCapabilities(session, {
+        projectId: input.projectId,
+        capabilities: parseSavedCapabilities(automation.capabilities),
+      });
       return reserveManualRun(tx, automation, session.user.id);
     }
     if (action === "resume") {
-      validateSavedCapabilities(session, automation);
+      parseSavedCapabilities(automation.capabilities);
       if (!automation.pausedAt) return;
       await tx.haloAutomation.update({
         where: { id: automation.id },
@@ -194,10 +321,9 @@ export function applyHaloAutomationAction(
 
 export async function getHaloAutomationHistory(
   prisma: PrismaClient,
-  userId: string,
   input: { projectId: string; automationId: string; cursor?: string },
 ) {
-  const where = ownedAutomation(input, userId);
+  const where = projectAutomation(input);
   const automation = await prisma.haloAutomation.findFirst({ where });
   if (!automation) throw notFound();
   if (input.cursor) {
@@ -220,6 +346,14 @@ export async function getHaloAutomationHistory(
       reason: true,
       effectiveDurationSeconds: true,
       conversationId: true,
+      agentRun: {
+        select: {
+          status: true,
+          errorCode: true,
+          claimedAt: true,
+          finishedAt: true,
+        },
+      },
     },
     where: { automation: where },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -232,14 +366,20 @@ export async function getHaloAutomationHistory(
     where: {
       id: { in: page.flatMap((run) => run.conversationId ?? []) },
       projectId: input.projectId,
-      createdByUserId: userId,
       deletedAt: null,
     },
     select: { id: true },
   });
   const available = new Set(conversations.map(({ id }) => id));
-  const runs = page.map((run) => ({
+  const runs = page.map(({ agentRun, ...run }) => ({
     ...run,
+    status: executionStatus(agentRun, run.status),
+    startedAt: agentRun?.claimedAt ?? run.startedAt,
+    finishedAt: agentRun?.finishedAt ?? run.finishedAt,
+    reason:
+      agentRun?.errorCode === InAppAgentRunErrorCode.WORKER_LOST
+        ? "WORKER_LOST"
+        : run.reason,
     conversationId:
       run.conversationId && available.has(run.conversationId)
         ? run.conversationId
@@ -253,22 +393,30 @@ export async function getHaloAutomationHistory(
 
 export async function getHaloAutomationTranscript(
   prisma: PrismaClient,
-  userId: string,
+  session: Session,
   input: { projectId: string; automationId: string; runId: string },
 ) {
   const run = await prisma.haloAutomationRun.findFirst({
     where: {
       id: input.runId,
-      automation: ownedAutomation(input, userId),
+      automation: projectAutomation(input),
     },
-    select: { conversationId: true, status: true },
+    select: {
+      conversationId: true,
+      status: true,
+      capabilities: true,
+      agentRun: { select: { status: true, errorCode: true } },
+    },
   });
   if (!run?.conversationId) throw notFound();
+  validateCapabilities(session, {
+    projectId: input.projectId,
+    capabilities: parseSavedCapabilities(run.capabilities),
+  });
   const conversation = await prisma.inAppAgentConversation.findFirst({
     where: {
       id: run.conversationId,
       projectId: input.projectId,
-      createdByUserId: userId,
       deletedAt: null,
     },
     select: { id: true },
@@ -280,26 +428,49 @@ export async function getHaloAutomationTranscript(
     projectId: input.projectId,
     conversationId: conversation.id,
   });
-  return { messages, isRunning: run.status === "RUNNING" };
+  return {
+    messages,
+    isRunning: executionStatus(run.agentRun, run.status) === "RUNNING",
+  };
 }
 
 export function saveHaloAutomation(
   prisma: PrismaClient,
-  userId: string,
-  input: Pick<
-    HaloAutomation,
-    "projectId" | "triggers" | "timeZone" | "instruction" | "name"
-  > & { automationId: string; capabilities?: HaloAutomation["capabilities"] },
+  session: Session,
+  input: Pick<HaloAutomation, "projectId" | "instruction" | "name"> & {
+    automationId: string;
+    triggers: string[];
+    timeZone: string;
+    capabilities?: HaloAutomation["capabilities"];
+  },
 ) {
-  const { projectId, automationId, capabilities, ...config } = input;
+  const {
+    projectId,
+    automationId,
+    capabilities,
+    triggers,
+    timeZone,
+    ...config
+  } = input;
   const where = {
-    ...ownedAutomation({ projectId, automationId }, userId),
+    ...projectAutomation({ projectId, automationId }),
     deletedAt: null,
   };
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, projectId);
-    const automation = await tx.haloAutomation.findFirst({ where });
+    const automation = await tx.haloAutomation.findFirst({
+      where,
+      include: {
+        triggers: { select: { type: true, cron: true, timeZone: true } },
+      },
+    });
     if (!automation) throw notFound();
+    validateCapabilities(session, {
+      projectId,
+      capabilities: parseSavedCapabilities(
+        capabilities ?? automation.capabilities,
+      ),
+    });
     const now = new Date();
     if (
       !automation.pausedAt &&
@@ -327,5 +498,17 @@ export function saveHaloAutomation(
         message: "The automation changed. Reload and try again.",
       });
     }
+    await tx.haloAutomationTrigger.deleteMany({
+      where: { automationId, type: "SCHEDULE" },
+    });
+    await tx.haloAutomationTrigger.createMany({
+      data: triggers.map((cron, position) => ({
+        automationId,
+        type: "SCHEDULE",
+        cron,
+        timeZone,
+        position,
+      })),
+    });
   });
 }

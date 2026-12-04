@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { useHaloAutomationHistory } from "../../hooks/useHaloAutomationHistory";
 import { ConnectedHaloTranscript } from "./components/HaloTranscript/ConnectedHaloTranscript";
 
@@ -12,7 +13,6 @@ export function ConnectedHaloRunHistory({
   projectId: string;
   automationId: string;
 }) {
-  const [runId, setRunId] = useState<string>();
   const history = useHaloAutomationHistory({ projectId, automationId });
   const data = useMemo(() => {
     if (history.error) {
@@ -29,8 +29,21 @@ export function ConnectedHaloRunHistory({
 
   return (
     <section className="space-y-3">
-      <h2>Run history</h2>
-      <HaloRunTable data={data} onViewTranscript={setRunId} />
+      <h2 className="text-base font-semibold">Run history</h2>
+      <DialogController<string>
+        renderDialog={({ state: runId, isOpen }) => (
+          <ConnectedHaloTranscript
+            projectId={projectId}
+            automationId={automationId}
+            runId={runId}
+            isOpen={isOpen}
+          />
+        )}
+      >
+        {({ openDialog }) => (
+          <HaloRunTable data={data} onViewTranscript={openDialog} />
+        )}
+      </DialogController>
       {history.hasNextPage && (
         <Button
           variant="outline"
@@ -38,17 +51,6 @@ export function ConnectedHaloRunHistory({
           loading={history.isFetchingNextPage}
           onClick={async () => {
             await history.fetchNextPage();
-          }}
-        />
-      )}
-      {runId && (
-        <ConnectedHaloTranscript
-          key={runId}
-          projectId={projectId}
-          automationId={automationId}
-          runId={runId}
-          onClose={() => {
-            setRunId(undefined);
           }}
         />
       )}

@@ -1,5 +1,6 @@
 import { type ComponentProps } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 
 const statuses: Record<
   string,
@@ -24,12 +25,18 @@ export function HaloRunStatus({
 }) {
   const badge = Object.hasOwn(statuses, status) ? statuses[status] : undefined;
   const reasonText = reason?.toLowerCase().replaceAll("_", " ");
+  const statusBadge = (
+    <Badge color={badge?.color ?? "filled"} text={badge?.text ?? status} />
+  );
+  if (!reasonText) return statusBadge;
+
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <Badge color={badge?.color ?? "filled"} text={badge?.text ?? status} />
-      {reasonText && (
-        <span>{reasonText[0].toUpperCase() + reasonText.slice(1)}</span>
+    <Tooltip label={reasonText[0].toUpperCase() + reasonText.slice(1)}>
+      {({ getTriggerProps }) => (
+        <span {...getTriggerProps()} tabIndex={0} className="inline-flex">
+          {statusBadge}
+        </span>
       )}
-    </div>
+    </Tooltip>
   );
 }

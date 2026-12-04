@@ -1,6 +1,10 @@
+import { setImmediate } from "node:timers/promises";
+
 const MINUTE = 60_000;
 const DAY = 1_440 * MINUTE;
 const MINIMUM_SPACING = 360 * MINUTE;
+// Keep cold calendar and time-zone scans from monopolizing the event loop.
+const VALIDATION_BATCH_DAYS = 512;
 const schedules = new Map<string, AutomationSchedule>();
 const forwardTransitions = new Map<
   string,
@@ -68,7 +72,7 @@ function parseField(
   return values;
 }
 
-export function parseAutomationSchedule(cron: string, timeZone: string) {
+async function parseAutomationSchedule(cron: string, timeZone: string) {
   const key = JSON.stringify([cron, timeZone]);
   const cached = schedules.get(key);
   if (cached) return cached;
@@ -116,7 +120,7 @@ export function parseAutomationSchedule(cron: string, timeZone: string) {
     formatter,
     timeZone,
   };
-  validateScheduleSpacing(schedule);
+  await validateScheduleSpacing(schedule);
   if (schedules.size >= 256) schedules.clear();
   schedules.set(key, schedule);
   return schedule;
@@ -128,16 +132,17 @@ type AutomationSchedule = {
   timeZone: string;
 };
 
-export function parseAutomationTriggers(
+export async function parseAutomationTriggers(
   triggers: readonly string[],
   timeZone: string,
 ) {
   const key = JSON.stringify([triggers, timeZone]);
   const cached = schedules.get(key);
   if (cached) return cached;
-  const parsed = [...new Set(triggers)].map((cron) =>
-    parseAutomationSchedule(cron, timeZone),
-  );
+  const parsed: AutomationSchedule[] = [];
+  for (const cron of new Set(triggers)) {
+    parsed.push(await parseAutomationSchedule(cron, timeZone));
+  }
   const first = parsed[0];
   if (!first) throw new Error("Add at least one trigger.");
   if (parsed.length === 1) return first;
@@ -149,13 +154,13 @@ export function parseAutomationTriggers(
         (a, b) => a - b,
       ),
   };
-  validateScheduleSpacing(schedule);
+  await validateScheduleSpacing(schedule);
   if (schedules.size >= 256) schedules.clear();
   schedules.set(key, schedule);
   return schedule;
 }
 
-function validateScheduleSpacing(schedule: AutomationSchedule) {
+async function validateScheduleSpacing(schedule: AutomationSchedule) {
   // Gregorian dates and weekdays repeat every 400 years.
   const cycleStart = Date.UTC(2000, 0, 1);
   const cycleEnd = Date.UTC(2400, 0, 1);
@@ -169,13 +174,22 @@ function validateScheduleSpacing(schedule: AutomationSchedule) {
     }
     minimumLocalSpacing = Math.min(minimumLocalSpacing, spacing);
   }
-  for (let date = cycleStart; date < cycleEnd; date += DAY) {
-    for (const time of schedule.timesOnDay(new Date(date))) {
-      const tick = date + time * MINUTE;
-      firstTick ??= tick;
-      if (previousTick !== undefined) checkSpacing(previousTick, tick);
-      previousTick = tick;
+  const batchDuration = VALIDATION_BATCH_DAYS * DAY;
+  for (
+    let batchStart = cycleStart;
+    batchStart < cycleEnd;
+    batchStart += batchDuration
+  ) {
+    const batchEnd = Math.min(batchStart + batchDuration, cycleEnd);
+    for (let date = batchStart; date < batchEnd; date += DAY) {
+      for (const time of schedule.timesOnDay(new Date(date))) {
+        const tick = date + time * MINUTE;
+        firstTick ??= tick;
+        if (previousTick !== undefined) checkSpacing(previousTick, tick);
+        previousTick = tick;
+      }
     }
+    await setImmediate();
   }
   if (firstTick === undefined || previousTick === undefined) {
     throw new Error("The schedule has no occurrences.");
@@ -183,11 +197,11 @@ function validateScheduleSpacing(schedule: AutomationSchedule) {
   checkSpacing(previousTick, firstTick + cycleEnd - cycleStart);
 
   if (minimumLocalSpacing < DAY + MINIMUM_SPACING) {
-    validateTransitionSpacing(schedule, minimumLocalSpacing);
+    await validateTransitionSpacing(schedule, minimumLocalSpacing);
   }
 }
 
-function validateTransitionSpacing(
+async function validateTransitionSpacing(
   schedule: AutomationSchedule,
   minimumLocalSpacing: number,
 ) {
@@ -215,6 +229,9 @@ function validateTransitionSpacing(
     };
     let precedingOffset = offsetAt(start - DAY);
     for (let instant = start; instant < end; instant += DAY) {
+      if ((instant - start) % (VALIDATION_BATCH_DAYS * DAY) === 0) {
+        await setImmediate();
+      }
       const offset = offsetAt(instant);
       if (offset > precedingOffset) {
         transitions.push({
@@ -230,6 +247,7 @@ function validateTransitionSpacing(
 
   for (const { day, advance } of transitions) {
     if (minimumLocalSpacing - advance >= MINIMUM_SPACING) continue;
+    await setImmediate();
     let previous: number | undefined;
     for (const tick of automationOccurrences(
       schedule,

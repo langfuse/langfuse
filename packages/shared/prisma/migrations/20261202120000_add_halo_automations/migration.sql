@@ -5,8 +5,6 @@ CREATE TABLE "halo_automations" (
     "creator_id" TEXT,
     "name" TEXT NOT NULL,
     "instruction" TEXT NOT NULL,
-    "triggers" TEXT[] NOT NULL,
-    "time_zone" TEXT NOT NULL,
     "capabilities" TEXT[],
     "max_duration_seconds" INTEGER NOT NULL,
     "evaluated_through" TIMESTAMP(3) NOT NULL,
@@ -18,9 +16,27 @@ CREATE TABLE "halo_automations" (
     CONSTRAINT "halo_automations_pkey" PRIMARY KEY ("id")
 );
 
+-- CreateEnum
+CREATE TYPE "HaloAutomationTriggerType" AS ENUM ('SCHEDULE');
+
+-- CreateTable
+CREATE TABLE "halo_automation_triggers" (
+    "id" TEXT NOT NULL,
+    "automation_id" TEXT NOT NULL,
+    "type" "HaloAutomationTriggerType" NOT NULL,
+    "position" INTEGER NOT NULL,
+    "cron" TEXT NOT NULL,
+    "time_zone" TEXT NOT NULL,
+
+    CONSTRAINT "halo_automation_triggers_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "halo_automation_triggers_automation_id_fkey" FOREIGN KEY ("automation_id") REFERENCES "halo_automations"("id") ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX "halo_automation_triggers_automation_id_type_position_key" ON "halo_automation_triggers"("automation_id", "type", "position");
+
 -- CreateTable
 CREATE TABLE "halo_automation_runs" (
-    "mcp_api_key_id" TEXT,
     "id" TEXT NOT NULL,
     "automation_id" TEXT NOT NULL,
     "occurrence_key" TEXT,
@@ -37,7 +53,6 @@ CREATE TABLE "halo_automation_runs" (
     "dispatched_at" TIMESTAMP(3),
     "started_at" TIMESTAMP(3),
     "finished_at" TIMESTAMP(3),
-    "lease_expires_at" TIMESTAMP(3),
     "conversation_id" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -48,7 +63,14 @@ CREATE TABLE "halo_automation_runs" (
 CREATE INDEX "halo_automations_project_id_creator_id_deleted_at_idx" ON "halo_automations"("project_id", "creator_id", "deleted_at");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "halo_automation_runs_mcp_api_key_id_key" ON "halo_automation_runs"("mcp_api_key_id");
+ALTER TABLE "in_app_agent_runs"
+    ADD COLUMN "halo_automation_run_id" TEXT,
+    ADD COLUMN "lease_expires_at" TIMESTAMP(3),
+    ADD COLUMN "expires_at" TIMESTAMP(3);
+
+CREATE UNIQUE INDEX "in_app_agent_runs_halo_automation_run_id_key" ON "in_app_agent_runs"("halo_automation_run_id");
+CREATE INDEX "in_app_agent_runs_project_id_mcp_api_key_id_idx" ON "in_app_agent_runs"("project_id", "mcp_api_key_id");
+ALTER TABLE "in_app_agent_runs" ADD CONSTRAINT "in_app_agent_runs_halo_automation_run_id_fkey" FOREIGN KEY ("halo_automation_run_id") REFERENCES "halo_automation_runs"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- CreateIndex
 CREATE INDEX "halo_automation_runs_automation_id_created_at_id_idx" ON "halo_automation_runs"("automation_id", "created_at", "id");

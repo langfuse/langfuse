@@ -1,5 +1,6 @@
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import type { HaloAutomation, Prisma } from "../../db";
+import type { Prisma } from "../../db";
 import { recordHaloAutomationOccurrences } from "./automationOccurrences";
 import { parseAutomationTriggers } from "./automationSchedule";
 
@@ -8,8 +9,7 @@ describe("recordHaloAutomationOccurrences", () => {
     id: "automation",
     projectId: "project",
     creatorId: "creator",
-    triggers: ["0 9 * * *"],
-    timeZone: "UTC",
+    triggers: [{ type: "SCHEDULE", cron: "0 9 * * *", timeZone: "UTC" }],
     name: "Project activity summary",
     instruction: "Summarize project activity",
     maxDurationSeconds: 60,
@@ -19,12 +19,22 @@ describe("recordHaloAutomationOccurrences", () => {
     createdAt: new Date("2026-12-01T08:00:00Z"),
     updatedAt: new Date("2026-12-02T08:59:50Z"),
     evaluatedThrough: new Date("2026-12-02T08:59:50Z"),
-  } satisfies HaloAutomation;
+  } satisfies Parameters<typeof recordHaloAutomationOccurrences>[1];
 
-  it("enforces minimum spacing across triggers", () => {
-    expect(() =>
+  it("enforces minimum spacing across triggers", async () => {
+    await expect(
       parseAutomationTriggers(["0 9 * * *", "0 10 * * *"], "UTC"),
-    ).toThrow("An automation can run at most once every six hours.");
+    ).rejects.toThrow("An automation can run at most once every six hours.");
+  });
+
+  it("yields to the event loop before cold schedule validation finishes", async () => {
+    const validation = parseAutomationTriggers(["0 11 17 * *"], "UTC");
+    const first = await Promise.race([
+      validation.then(() => "validation"),
+      setImmediate("event loop"),
+    ]);
+    await validation;
+    expect(first).toBe("event loop");
   });
 
   it("records different trigger times and deduplicates overlapping triggers", async () => {
@@ -36,7 +46,13 @@ describe("recordHaloAutomationOccurrences", () => {
 
     await recordHaloAutomationOccurrences(
       tx,
-      { ...automation, triggers: ["0 9 * * *", "0 9,17 * * *"] },
+      {
+        ...automation,
+        triggers: [
+          ...automation.triggers,
+          { type: "SCHEDULE", cron: "0 9,17 * * *", timeZone: "UTC" },
+        ],
+      },
       new Date("2026-12-02T17:02:00Z"),
     );
 

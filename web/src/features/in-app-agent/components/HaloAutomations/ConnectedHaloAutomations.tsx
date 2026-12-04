@@ -11,7 +11,11 @@ export function ConnectedHaloAutomations({ projectId }: { projectId: string }) {
   if (typeof automationId === "string" && automationId) {
     return (
       <div className="space-y-4">
-        <Link href={overviewHref} className="text-sm underline">
+        <Link
+          href={overviewHref}
+          className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm hover:underline"
+        >
+          <span aria-hidden="true">←</span>
           Back to Halo Automations
         </Link>
         <ConnectedHaloAutomationDetail

@@ -37,7 +37,7 @@ function HaloAutomationDialogContent({
 }: {
   projectId: string;
   automation?: Pick<
-    RouterOutputs["inAppAgent"]["automations"]["list"][number],
+    RouterOutputs["inAppAgent"]["automations"]["detail"],
     "id" | "triggers" | "timeZone" | "instruction" | "name"
   >;
   onClose: () => void;
