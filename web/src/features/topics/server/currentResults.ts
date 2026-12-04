@@ -214,8 +214,8 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
     });
     const members = count.assigned + count.outliers;
     const outputDefinition = facet.versions[0]?.outputDefinition ?? null;
-    const excludedLabels =
-      outputDefinition?.clusteringSettings.excludedLabels ?? [];
+    const { clustering, display } = facet.settings;
+    const excludedLabels = clustering.excludedLabels;
     // Excluded labels never get a topic, so they are not awaiting one.
     const awaiting = Math.max(
       0,
@@ -231,11 +231,11 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       labelDefinition: outputDefinition?.labels
         ? {
             categories: topicFacetLabelValues(outputDefinition),
-            hiddenLabels: outputDefinition.displaySettings.hiddenLabels,
+            hiddenLabels: display.hiddenLabels,
             excludedLabels,
           }
         : null,
-      clusteringMode: outputDefinition?.clusteringSettings.mode ?? null,
+      clusteringMode: outputDefinition?.labels ? clustering.mode : null,
       labelCounts: count.labelCounts,
       window,
       usableCount: membersOnly ? members : count.usable,

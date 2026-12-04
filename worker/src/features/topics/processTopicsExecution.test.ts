@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   runs: new Map<string, TopicRun>(),
   assignments: new Map<string, TopicAssignment>(),
   facets: new Map<string, TopicFacetVersion>(),
+  excludedLabels: [] as string[],
   visible: true,
   hiddenSources: 0,
   resultReads: vi.fn(),
@@ -171,6 +172,13 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         description: "",
         isBuiltIn: false,
         versions: [version],
+        settings: {
+          clustering: {
+            mode: "per_label",
+            excludedLabels: state.excludedLabels,
+          },
+          display: { hiddenLabels: [] },
+        },
       })),
     createTopicRun: async (
       input: Pick<
@@ -564,6 +572,7 @@ beforeEach(() => {
   state.runs.clear();
   state.assignments.clear();
   state.facets.clear();
+  state.excludedLabels = [];
   state.visible = true;
   state.hiddenSources = 0;
   state.sampleNaming = false;
@@ -872,10 +881,9 @@ describe("Topics execution", () => {
           ],
           shouldAllowMultipleMatches: false,
         },
-        clusteringSettings: { mode: "per_label", excludedLabels: ["Neutral"] },
-        displaySettings: { hiddenLabels: [] },
       },
     };
+    state.excludedLabels = ["Neutral"];
     seedSummaries(150, undefined, [labeled]);
     for (const summary of state.summaries.values())
       summary.labels = [

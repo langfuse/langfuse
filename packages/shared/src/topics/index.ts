@@ -425,22 +425,7 @@ const topicFacetLabelsDefinitionSchema = z.object({
 });
 
 export const topicFacetOutputDefinitionSchema = z
-  .object({
-    labels: topicFacetLabelsDefinitionSchema.optional(),
-    clusteringSettings: z
-      .object({
-        mode: topicFacetClusteringModeSchema.default("per_label"),
-        /** Labeled, but left out of the map. */
-        excludedLabels: z.array(topicLabelValueSchema).default([]),
-      })
-      .default({ mode: "per_label", excludedLabels: [] }),
-    displaySettings: z
-      .object({
-        /** Hidden in views until picked. */
-        hiddenLabels: z.array(topicLabelValueSchema).default([]),
-      })
-      .default({ hiddenLabels: [] }),
-  })
+  .object({ labels: topicFacetLabelsDefinitionSchema.optional() })
   .superRefine((value, ctx) => {
     const values = new Set<string>();
     value.labels?.options.forEach(({ value: label }, index) => {
@@ -452,28 +437,29 @@ export const topicFacetOutputDefinitionSchema = z
         });
       values.add(label.toLowerCase());
     });
-    const known = new Set(value.labels?.options.map((option) => option.value));
-    const subset = (path: string[], labels: string[]) =>
-      labels.forEach((label, index) => {
-        if (!known.has(label))
-          ctx.addIssue({
-            code: "custom",
-            message: "Labels must match an option.",
-            path: [...path, index],
-          });
-      });
-    subset(
-      ["clusteringSettings", "excludedLabels"],
-      value.clusteringSettings.excludedLabels,
-    );
-    subset(
-      ["displaySettings", "hiddenLabels"],
-      value.displaySettings.hiddenLabels,
-    );
   });
 export type TopicFacetOutputDefinition = z.infer<
   typeof topicFacetOutputDefinitionSchema
 >;
+
+/** How maps are built from a facet's summaries and how views show them; unversioned. */
+export const topicFacetSettingsSchema = z.object({
+  clustering: z
+    .object({
+      mode: topicFacetClusteringModeSchema.default("per_label"),
+      /** Labeled, but left out of the map. */
+      excludedLabels: z.array(topicLabelValueSchema).default([]),
+    })
+    .default({ mode: "per_label", excludedLabels: [] }),
+  display: z
+    .object({
+      /** Hidden in views until picked. */
+      hiddenLabels: z.array(topicLabelValueSchema).default([]),
+    })
+    .default({ hiddenLabels: [] }),
+});
+export type TopicFacetSettings = z.infer<typeof topicFacetSettingsSchema>;
+export const DEFAULT_TOPIC_FACET_SETTINGS = topicFacetSettingsSchema.parse({});
 
 /** The label values a facet version lets the model pick, in their defined order. */
 export function topicFacetLabelValues(
@@ -518,6 +504,8 @@ export interface TopicFacet {
   description: string;
   isBuiltIn: boolean;
   versions: TopicFacetVersion[];
+  /** Stored settings, else the built-in defaults; only labels of the newest version. */
+  settings: TopicFacetSettings;
 }
 export const topicSourceSchema = z.union([
   z.object({

@@ -10,6 +10,7 @@ import {
   crossFacetTopicFilterSchema,
   topicIdSchema,
   topicFacetOutputDefinitionSchema,
+  topicFacetSettingsSchema,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -549,6 +550,7 @@ export const topicsRouter = createTRPCRouter({
         outputDefinition: topicFacetOutputDefinitionSchema
           .nullable()
           .optional(),
+        settings: topicFacetSettingsSchema.optional(),
       }),
     )
     .mutation(async ({ input }) => {

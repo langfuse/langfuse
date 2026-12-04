@@ -1,15 +1,19 @@
 import { JobConfigState, prisma, Prisma } from "../../db";
 import {
   BUILT_IN_TOPIC_FACETS,
+  DEFAULT_TOPIC_FACET_SETTINGS,
   DEFAULT_TOPIC_RULE_NAME,
   latestReleasedBuiltInTopicFacetVersion,
   TOPICS_MAX_RULES,
+  topicFacetLabelValues,
   topicFacetOutputDefinitionSchema,
+  topicFacetSettingsSchema,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
   type TopicFacet,
   type TopicFacetOutputDefinition,
+  type TopicFacetSettings,
   type TopicFacetVersion,
   type TopicRun,
   type TopicRule,
@@ -74,6 +78,52 @@ function facetVersion(
   };
 }
 
+/** Stored settings, else the built-in or plain defaults, limited to the newest version's labels. */
+function facetSettings(row: FacetRow): TopicFacetSettings {
+  const newest = row.versions.reduce<FacetVersionRow | undefined>(
+    (max, version) => (!max || version.version > max.version ? version : max),
+    undefined,
+  );
+  const stored = topicFacetSettingsSchema.safeParse(row.settings);
+  const builtIn = row.isBuiltIn
+    ? BUILT_IN_TOPIC_FACETS.find(
+        ({ name }) => name === row.name,
+      )?.versions.find(({ version }) => version === newest?.version)?.settings
+    : undefined;
+  const settings = stored.success
+    ? stored.data
+    : (builtIn ?? DEFAULT_TOPIC_FACET_SETTINGS);
+  // Labels a newer version removed are ignored.
+  const values = topicFacetLabelValues(
+    parseFacetOutputDefinition(newest?.outputDefinition),
+  );
+  const known = (labels: string[]) =>
+    labels.filter((label) => values.includes(label));
+  return {
+    clustering: {
+      mode: settings.clustering.mode,
+      excludedLabels: known(settings.clustering.excludedLabels),
+    },
+    display: { hiddenLabels: known(settings.display.hiddenLabels) },
+  };
+}
+
+/** Rejects settings that name labels the facet version does not define. */
+function serializeFacetSettings(
+  settings: TopicFacetSettings,
+  outputDefinition: TopicFacetOutputDefinition | null,
+): Prisma.InputJsonValue {
+  const parsed = topicFacetSettingsSchema.parse(settings);
+  const values = topicFacetLabelValues(outputDefinition);
+  if (
+    [...parsed.clustering.excludedLabels, ...parsed.display.hiddenLabels].some(
+      (label) => !values.includes(label),
+    )
+  )
+    throw new InvalidRequestError("Settings name a label the facet lacks.");
+  return parsed;
+}
+
 function topicFacet(row: FacetRow): TopicFacet {
   return {
     id: row.id,
@@ -84,6 +134,7 @@ function topicFacet(row: FacetRow): TopicFacet {
     versions: row.versions.map((version) =>
       facetVersion(version, row.projectId),
     ),
+    settings: facetSettings(row),
   };
 }
 
@@ -119,6 +170,8 @@ interface FacetVersionInput {
   prompt: string;
   /** Undefined keeps the latest version's definition; null removes it. */
   outputDefinition?: TopicFacetOutputDefinition | null;
+  /** Unversioned; undefined keeps the stored settings. */
+  settings?: TopicFacetSettings;
 }
 
 export async function createTopicFacet(
@@ -130,6 +183,14 @@ export async function createTopicFacet(
       type: "FACET",
       name: input.name.trim(),
       description: input.description.trim(),
+      ...(input.settings
+        ? {
+            settings: serializeFacetSettings(
+              input.settings,
+              normalizeFacetOutputDefinition(input.outputDefinition),
+            ),
+          }
+        : {}),
       versions: {
         create: {
           version: 1,
@@ -168,6 +229,11 @@ export async function createTopicFacetVersion(
       input.outputDefinition === undefined
         ? lastDefinition
         : normalizeFacetOutputDefinition(input.outputDefinition);
+    if (input.settings)
+      await tx.evaluator.update({
+        where: { id: input.facetId },
+        data: { settings: serializeFacetSettings(input.settings, definition) },
+      });
     if (last?.prompt === prompt && isEqual(lastDefinition, definition))
       return last;
     return tx.evaluatorVersion.create({

@@ -1,10 +1,12 @@
-import type { TopicFacetOutputDefinition } from "./index";
+import type { TopicFacetOutputDefinition, TopicFacetSettings } from "./index";
 
 export type BuiltInTopicFacetVersion = {
   version: number;
   prompt: string;
   /** Categories and clustering settings, for versions that define them. */
   outputDefinition?: TopicFacetOutputDefinition;
+  /** Defaults until the project stores its own settings. */
+  settings?: TopicFacetSettings;
   /** Why to update to this version, as the update notice lists it. */
   changes: string[];
   /** False ships a version unseen: no project gets or is offered it. Defaults to true. */
@@ -114,8 +116,10 @@ Examples:
             ],
             shouldAllowMultipleMatches: false,
           },
-          clusteringSettings: { mode: "per_label", excludedLabels: [] },
-          displaySettings: { hiddenLabels: ["Neutral"] },
+        },
+        settings: {
+          clustering: { mode: "per_label", excludedLabels: [] },
+          display: { hiddenLabels: ["Neutral"] },
         },
         prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
 
@@ -231,8 +235,10 @@ Examples:
             ],
             shouldAllowMultipleMatches: false,
           },
-          clusteringSettings: { mode: "per_label", excludedLabels: [] },
-          displaySettings: { hiddenLabels: ["Completed"] },
+        },
+        settings: {
+          clustering: { mode: "per_label", excludedLabels: [] },
+          display: { hiddenLabels: ["Completed"] },
         },
         prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
 

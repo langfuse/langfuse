@@ -42,8 +42,6 @@ describe("categorical label summarization and embedding helpers", () => {
                 ],
                 shouldAllowMultipleMatches: false,
               },
-              clusteringSettings: { mode: "per_label", excludedLabels: [] },
-              displaySettings: { hiddenLabels: ["Neutral"] },
             },
           },
         },

@@ -35,6 +35,7 @@ import {
 import {
   type TopicEmbeddingConfig,
   type TopicExecution,
+  type TopicFacet,
   type TopicFacetVersion,
   type TopicSummary,
   type TopicRun,
@@ -260,15 +261,15 @@ async function clusterFacet(
   models: TopicsModels,
   scope: FitScope,
   facet: TopicFacetVersion,
-  facetName: string | undefined,
+  definition: TopicFacet | undefined,
   progress: TopicFacetProgress,
   labeledSummaries: TopicSummary[],
   attempt: TopicRun | null,
   previous: TopicRun | null,
 ) {
   // Excluded labels are summarized but stay off the map.
-  const excludedLabels =
-    facet.outputDefinition?.clusteringSettings.excludedLabels ?? [];
+  const facetName = definition?.name;
+  const excludedLabels = definition?.settings.clustering.excludedLabels ?? [];
   const summaries = labeledSummaries.filter(
     (summary) =>
       !excludedLabels.includes(primaryTopicLabel(summary.labels) ?? ""),
@@ -286,7 +287,7 @@ async function clusterFacet(
   const perLabel =
     env.LANGFUSE_TOPICS_LABEL_CLUSTERING === "true" &&
     labelCategories.length > 0 &&
-    facet.outputDefinition?.clusteringSettings.mode === "per_label";
+    definition?.settings.clustering.mode === "per_label";
   const config = {
     ...numericConfig,
     exploratory,
@@ -894,10 +895,10 @@ async function updateTopics(
   models: TopicsModels,
   execution: TopicExecution,
 ) {
-  const facetNames = new Map(
+  const definitions = new Map(
     (await listTopicFacets(execution.projectId)).map((facet) => [
       facet.id,
-      facet.name,
+      facet,
     ]),
   );
   const scope: FitScope = {
@@ -994,7 +995,7 @@ async function updateTopics(
             models,
             scope,
             facet,
-            facetNames.get(facet.facetId),
+            definitions.get(facet.facetId),
             progress,
             summaries,
             accepted,
@@ -1335,7 +1336,7 @@ export async function processTopicRuleRefit({
           facet,
           (await listTopicFacets(projectId)).find(
             ({ id }) => id === facet.facetId,
-          )?.name,
+          ),
           progress,
           summaries,
           run,
