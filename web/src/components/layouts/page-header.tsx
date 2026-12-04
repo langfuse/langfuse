@@ -27,6 +27,8 @@ const containerLayoutClassName =
 
 export type PageHeaderProps = {
   title: string;
+  /** Desktop only: rendered in place of the title text, e.g. a rename field. `title` stays the plain string. */
+  titleContent?: ReactNode;
   breadcrumb?: { name: string; href?: string }[];
   actionButtonsLeft?: React.ReactNode; // Right-side actions (buttons, etc.)
   actionButtonsRight?: React.ReactNode; // Right-side actions (buttons, etc.)
@@ -68,6 +70,7 @@ export type PageHeaderProps = {
 
 const PageHeader = ({
   title,
+  titleContent,
   itemType,
   titleTabs,
   actionButtonsLeft,
@@ -175,6 +178,7 @@ const PageHeader = ({
                     as="h2"
                     type={titleTabs ? undefined : itemType}
                     title={title}
+                    titleContent={titleContent}
                     tooltip={titleTooltip}
                     help={help}
                     data-testid="page-header-title"

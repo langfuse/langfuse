@@ -18,6 +18,8 @@ type EntityTitleProps = {
   type?: LangfuseItemType;
   /** Plain title; also the native tooltip. */
   title: string;
+  /** Rendered in place of the title text, e.g. a rename field. */
+  titleContent?: ReactNode;
   /** Explains the title on hover, e.g. why it cannot be renamed. */
   tooltip?: string;
   /** Doc popup right after the title text. */
@@ -37,6 +39,7 @@ type EntityTitleProps = {
 export function EntityTitle({
   type,
   title,
+  titleContent,
   tooltip,
   help,
   level,
@@ -52,27 +55,29 @@ export function EntityTitle({
       <Heading
         className={cn(
           // Explicit colour: titles are the emphasis tier and never inherit a container tint.
-          "ph-no-capture text-primary min-w-0 truncate pt-px pb-0.75 font-bold",
+          "ph-no-capture text-primary min-w-0 pt-px pb-0.75 font-bold",
+          titleContent ? "flex items-center" : "truncate",
           // A leading class must follow the font size, or tailwind-merge drops it.
           size === "sm" ? "text-base" : "text-lg leading-6",
           isFocusable && "focus:outline-hidden",
           badges && "self-baseline",
         )}
-        title={tooltip ? undefined : title}
+        title={tooltip || titleContent ? undefined : title}
         tabIndex={isFocusable ? 0 : undefined}
         data-testid={testId}
       >
-        {tooltip ? (
-          <Tooltip label={tooltip} placement="bottom">
-            {({ getTriggerProps }) => (
-              <span className="cursor-help" {...getTriggerProps()}>
-                {title}
-              </span>
-            )}
-          </Tooltip>
-        ) : (
-          title
-        )}
+        {titleContent ??
+          (tooltip ? (
+            <Tooltip label={tooltip} placement="bottom">
+              {({ getTriggerProps }) => (
+                <span className="cursor-help" {...getTriggerProps()}>
+                  {title}
+                </span>
+              )}
+            </Tooltip>
+          ) : (
+            title
+          ))}
         {help && (
           <span className="whitespace-nowrap">
             &nbsp;

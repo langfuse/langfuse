@@ -69,6 +69,7 @@ import {
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
 import { EditDialogDashboardContent } from "@/src/features/dashboard/components/EditDialogDashboardContent";
+import { DashboardNameField } from "@/src/features/dashboard/components/DashboardNameField";
 import { DialogController } from "@/src/components/ui/dialog";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
@@ -352,6 +353,7 @@ function DashboardDetailView({
         utils.dashboard.invalidate();
       },
       onError: (error) => {
+        utils.dashboard.getDashboard.invalidate({ projectId, dashboardId });
         showErrorToast(
           "Error renaming dashboard",
           error.message,
@@ -359,6 +361,21 @@ function DashboardDetailView({
         );
       },
     });
+
+  // The header shows the new name at once; a failed save refetches the old one.
+  const renameDashboard = (name: string) => {
+    const description = dashboard.data?.description ?? "";
+    utils.dashboard.getDashboard.setData(
+      { projectId, dashboardId },
+      (current) => (current ? { ...current, name } : current),
+    );
+    updateDashboardMetadata.mutate({
+      projectId,
+      dashboardId,
+      name,
+      description,
+    });
+  };
 
   // Mutation for updating dashboard filters
   const updateDashboardFilters =
@@ -1556,6 +1573,13 @@ function DashboardDetailView({
           applyDashboardDefinition(updatedDefinition);
         };
 
+        // One add button per page: an empty dashboard shows it in the content area.
+        const showEmptyState =
+          hasRbacCUDAccess &&
+          !dashboard.isPending &&
+          !dashboard.isError &&
+          dashboardDefinition?.widgets.length === 0;
+
         const handleAddWidget = () => {
           if (isLockedEditable) {
             openCloneFirst("add_widget");
@@ -1608,6 +1632,14 @@ function DashboardDetailView({
                         (dashboard.data?.owner === "LANGFUSE"
                           ? " (Langfuse Maintained)"
                           : ""),
+                      titleContent:
+                        hasCUDAccess && dashboard.data ? (
+                          <DashboardNameField
+                            key={dashboard.data.name}
+                            name={dashboard.data.name}
+                            onRename={renameDashboard}
+                          />
+                        ) : undefined,
                       breadcrumb: [
                         {
                           name: "Dashboards",
@@ -1664,8 +1696,9 @@ function DashboardDetailView({
                                 : "Save Filters"}
                             </Button>
                           )}
-                          {hasRbacCUDAccess && (
+                          {hasRbacCUDAccess && !showEmptyState && (
                             <DashboardBlocksAddMenu
+                              text="Add widget"
                               onExistingWidget={handleAddWidget}
                             />
                           )}
@@ -1810,9 +1843,21 @@ function DashboardDetailView({
                         </div>
                       </div>
                     )}
+                    {showEmptyState && (
+                      <div className="flex flex-1 flex-col items-center justify-center gap-3 pb-24">
+                        <p className="text-muted-foreground text-sm">
+                          No widgets yet
+                        </p>
+                        <DashboardBlocksAddMenu
+                          text="Add your first widget"
+                          onExistingWidget={handleAddWidget}
+                        />
+                      </div>
+                    )}
                     {!dashboard.isPending &&
                       dashboardDefinition &&
-                      !dashboard.isError && (
+                      !dashboard.isError &&
+                      !showEmptyState && (
                         <div>
                           <DashboardWidgetsGrid
                             key={gridResetKey}

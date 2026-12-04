@@ -330,6 +330,8 @@ const events = {
     "date_range_changed",
     "new_widget_form_open",
     "new_dashboard_form_open",
+    // Fired from the New dashboard dialog; `source` is blank | template | halo.
+    "new_dashboard_started",
     "delete_widget_form_open",
     "delete_dashboard_form_open",
     "delete_dashboard_button_click",
