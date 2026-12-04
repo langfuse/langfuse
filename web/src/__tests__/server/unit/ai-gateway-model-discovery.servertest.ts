@@ -15,6 +15,7 @@ import {
 import { alibabaCloudModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/alibabaCloud";
 import { anthropicModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/anthropic";
 import { bedrockModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/bedrock";
+import { fireworksModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/fireworks";
 import { googleAiStudioModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/googleAiStudio";
 import { openAiModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/openAi";
 import { openRouterModelDiscoveryAdapter } from "@/src/features/ai-gateway/server/provider/models/adapters/openRouter";
@@ -867,6 +868,280 @@ describe("AI Gateway model discovery", () => {
     expect(result.success && result.expiresAt).toBe(
       Date.parse("2026-11-18T00:00:00Z"),
     );
+  });
+
+  it("lists Fireworks serverless chat, embedding and account deployed models while skipping rerankers and deprecations", async () => {
+    const requests: string[] = [];
+    const pages: Record<string, unknown> = {
+      "": {
+        models: [
+          {
+            name: "accounts/fireworks/models/deepseek-v3p1",
+            displayName: "DeepSeek V3.1",
+            createTime: "2026-08-21T12:00:00.123456Z",
+            state: "READY",
+            kind: "HF_BASE_MODEL",
+            conversationConfig: { style: "auto" },
+          },
+          {
+            name: "accounts/fireworks/models/kimi-k3p1-pro",
+            displayName: "Kimi K3.1 Pro",
+            createTime: "2026-11-02T00:00:00Z",
+            state: "READY",
+            kind: "HF_BASE_MODEL",
+            useHfApplyChatTemplate: true,
+          },
+          {
+            name: "accounts/fireworks/models/retiring-soon",
+            displayName: "Retiring Soon",
+            kind: "HF_BASE_MODEL",
+            conversationConfig: { style: "auto" },
+            deprecationDate: { year: 2026, month: 11, day: 18 },
+          },
+          {
+            name: "accounts/fireworks/models/deprecated-model",
+            kind: "HF_BASE_MODEL",
+            conversationConfig: { style: "auto" },
+            deprecationDate: { year: 2026, month: 11, day: 3 },
+          },
+          {
+            name: "accounts/fireworks/models/uploading-model",
+            state: "UPLOADING",
+            kind: "HF_BASE_MODEL",
+            conversationConfig: { style: "auto" },
+          },
+          {
+            name: "accounts/fireworks/models/flux-1-schnell",
+            kind: "FLUMINA_BASE_MODEL",
+          },
+          {
+            name: "accounts/fireworks/models/base-only",
+            kind: "HF_BASE_MODEL",
+          },
+          {
+            name: "accounts/fireworks/models/qwen3-reranker-8b",
+            kind: "EMBEDDING_MODEL",
+            conversationConfig: { style: "auto" },
+          },
+          { invalid: true },
+        ],
+        nextPageToken: "page-2",
+      },
+      "page-2": {
+        models: [
+          {
+            name: "accounts/fireworks/models/qwen3-embedding-8b",
+            displayName: "Qwen3 Embedding 8B",
+            createTime: "2026-09-01T00:00:00Z",
+            state: "READY",
+            kind: "EMBEDDING_MODEL",
+            deprecationDate: { year: 0, month: 0, day: 0 },
+          },
+        ],
+      },
+    };
+    const result = await fireworksModelDiscoveryAdapter.fetchCatalog({
+      credential: "fw-test",
+      config: null,
+      baseURL: "https://us.api.fireworks.ai/inference/v1",
+      extraHeaders: {},
+      fetcher: async (input) => {
+        const url = new URL(String(input));
+        requests.push(url.toString());
+        if (url.pathname === "/v1/accounts") {
+          return Response.json({
+            accounts: [
+              { name: "accounts/fireworks" },
+              { name: "accounts/acme" },
+            ],
+          });
+        }
+        if (url.pathname === "/v1/accounts/acme/deployments") {
+          return Response.json({
+            deployments: [
+              {
+                name: "accounts/acme/deployments/prod-llama",
+                displayName: "Prod Llama",
+                baseModel: "accounts/fireworks/models/llama-v3p3-70b-instruct",
+                createTime: "2026-10-01T00:00:00Z",
+                state: "READY",
+              },
+              {
+                name: "accounts/acme/deployments/starting-up",
+                state: "CREATING",
+              },
+            ],
+          });
+        }
+        if (url.pathname === "/v1/accounts/acme/deployedModels") {
+          return Response.json({
+            deployedModels: [
+              {
+                name: "accounts/acme/deployedModels/lora-copy-1",
+                displayName: "Acme LoRA",
+                model: "accounts/acme/models/my-lora",
+                default: true,
+                createTime: "2026-10-15T00:00:00Z",
+                state: "DEPLOYED",
+              },
+              {
+                name: "accounts/acme/deployedModels/lora-copy-2",
+                model: "accounts/acme/models/my-lora",
+                default: false,
+                state: "DEPLOYED",
+              },
+              {
+                name: "accounts/acme/deployedModels/loading-lora",
+                model: "accounts/acme/models/loading",
+                default: true,
+                state: "DEPLOYING",
+              },
+            ],
+          });
+        }
+        return Response.json(pages[url.searchParams.get("pageToken") ?? ""]);
+      },
+    });
+
+    expect(requests).toEqual(
+      expect.arrayContaining([
+        "https://us.api.fireworks.ai/v1/accounts/fireworks/models?filter=supports_serverless%3Dtrue&pageSize=200",
+        "https://us.api.fireworks.ai/v1/accounts/fireworks/models?filter=supports_serverless%3Dtrue&pageSize=200&pageToken=page-2",
+        "https://us.api.fireworks.ai/v1/accounts?pageSize=200",
+        "https://us.api.fireworks.ai/v1/accounts/acme/deployments?pageSize=200",
+        "https://us.api.fireworks.ai/v1/accounts/acme/deployedModels?pageSize=200",
+      ]),
+    );
+    expect(result).toEqual({
+      success: true,
+      models: [
+        {
+          id: "accounts/fireworks/models/deepseek-v3p1",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/fireworks/models/deepseek-v3p1",
+          displayName: "DeepSeek V3.1",
+          createdAt: "2026-08-21T12:00:00.123Z",
+          apiFormats: [
+            "openai.responses",
+            "openai.chat-completions",
+            "anthropic.messages",
+          ],
+        },
+        {
+          id: "accounts/fireworks/models/kimi-k3p1-pro",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/fireworks/models/kimi-k3p1-pro",
+          displayName: "Kimi K3.1 Pro",
+          createdAt: "2026-11-02T00:00:00.000Z",
+          apiFormats: [
+            "openai.responses",
+            "openai.chat-completions",
+            "anthropic.messages",
+          ],
+        },
+        {
+          id: "accounts/fireworks/models/retiring-soon",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/fireworks/models/retiring-soon",
+          displayName: "Retiring Soon",
+          createdAt: new Date(0).toISOString(),
+          apiFormats: [
+            "openai.responses",
+            "openai.chat-completions",
+            "anthropic.messages",
+          ],
+        },
+        {
+          id: "accounts/fireworks/models/qwen3-embedding-8b",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/fireworks/models/qwen3-embedding-8b",
+          displayName: "Qwen3 Embedding 8B",
+          createdAt: "2026-09-01T00:00:00.000Z",
+          apiFormats: ["openai.embeddings"],
+        },
+        {
+          id: "accounts/acme/deployments/prod-llama",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/fireworks/models/llama-v3p3-70b-instruct",
+          displayName: "Prod Llama",
+          createdAt: "2026-10-01T00:00:00.000Z",
+        },
+        {
+          id: "accounts/acme/models/my-lora",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/acme/models/my-lora",
+          displayName: "Acme LoRA",
+          createdAt: "2026-10-15T00:00:00.000Z",
+        },
+        {
+          id: "accounts/acme/deployedModels/lora-copy-2",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/acme/models/my-lora",
+          displayName: "accounts/acme/deployedModels/lora-copy-2",
+          createdAt: new Date(0).toISOString(),
+        },
+      ],
+      expiresAt: Date.parse("2026-11-18T00:00:00Z"),
+    });
+  });
+
+  it("keeps Fireworks serverless models when account discovery is denied", async () => {
+    const result = await fireworksModelDiscoveryAdapter.fetchCatalog({
+      credential: "fw-test",
+      config: null,
+      baseURL: null,
+      extraHeaders: {},
+      fetcher: async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname === "/v1/accounts") {
+          return new Response(null, { status: 403 });
+        }
+        return Response.json({
+          models: [
+            {
+              name: "accounts/fireworks/models/kimi-k3p1-pro",
+              displayName: "Kimi K3.1 Pro",
+              useHfApplyChatTemplate: true,
+            },
+          ],
+        });
+      },
+    });
+
+    expect(result).toEqual({
+      success: true,
+      models: [
+        {
+          id: "accounts/fireworks/models/kimi-k3p1-pro",
+          provider: "FIREWORKS",
+          canonicalSlug: "accounts/fireworks/models/kimi-k3p1-pro",
+          displayName: "Kimi K3.1 Pro",
+          createdAt: new Date(0).toISOString(),
+          apiFormats: [
+            "openai.responses",
+            "openai.chat-completions",
+            "anthropic.messages",
+          ],
+        },
+      ],
+      expiresAt: undefined,
+    });
+  });
+
+  it("treats Fireworks 401 as unauthorized", async () => {
+    const result = await fireworksModelDiscoveryAdapter.fetchCatalog({
+      credential: "fw-revoked",
+      config: null,
+      baseURL: null,
+      extraHeaders: {},
+      fetcher: async () =>
+        Response.json(
+          { error: { message: "The API key you provided is invalid." } },
+          { status: 401 },
+        ),
+    });
+
+    expect(result).toEqual({ success: false, error: "unauthorized" });
   });
 });
 

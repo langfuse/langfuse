@@ -100,3 +100,13 @@ export const BaseURLBlockedFromReplay = meta.story({
     await expect(baseURL.closest(".ph-no-capture")).not.toBeNull();
   },
 });
+
+export const FireworksUsEndpoint = meta.story({
+  args: {
+    provider: "FIREWORKS",
+    baseURL: "https://us.api.fireworks.ai/inference/v1",
+    headers: [],
+    storedHeaderKeys: [],
+    isEditing: false,
+  },
+});

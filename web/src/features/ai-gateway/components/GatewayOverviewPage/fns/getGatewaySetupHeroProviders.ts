@@ -11,6 +11,7 @@ const HERO_PROVIDER_ORDER: GatewayProvider[] = [
   "GOOGLE_AI_STUDIO",
   "VERTEX",
   "ALIBABA_CLOUD",
+  "FIREWORKS",
 ];
 
 /** The providers the setup banner shows, in display order, with whether each is connected. */
