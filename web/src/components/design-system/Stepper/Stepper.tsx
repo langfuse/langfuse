@@ -151,13 +151,7 @@ export function Stepper({
           {status === "complete" ? (
             <Check size="sm" aria-label="Completed" />
           ) : (
-            <span className="flex items-baseline">
-              {/* Zero-width strut in the title's type puts the number on the title's baseline. */}
-              <span aria-hidden className={titleVariants({ size })}>
-                {"\u200b"}
-              </span>
-              {number}
-            </span>
+            number
           )}
         </div>
         <div className="border-border-contrast my-1 w-0 flex-1 border-l border-dotted mask-y-from-[calc(100%-var(--spacing)*4)] group-last/step:hidden" />
