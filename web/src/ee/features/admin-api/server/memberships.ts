@@ -16,7 +16,7 @@ import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/owners
 import { Role } from "@langfuse/shared";
 import { OrganizationId } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
-import { withTransaction } from "@langfuse/shared/src/server";
+import { withTransaction } from "@/src/features/context/withTransaction";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 
@@ -165,7 +165,8 @@ export async function handleDeleteMembership(
     });
   }
 
-  const deleted = await withTransaction(prisma, async (tx) => {
+  const callerCtx = withPrisma(context);
+  const deleted = await withTransaction(callerCtx, async (txCtx, tx) => {
     const before = await tx.organizationMembership.findUnique({
       where: { orgId_userId: { orgId, userId: validatedBody.data.userId } },
     });
@@ -189,7 +190,7 @@ export async function handleDeleteMembership(
       },
       tx,
     );
-    await deleteApiKeys(withPrisma(context, tx), {
+    await deleteApiKeys(txCtx, {
       userId: before.userId,
       orgId,
     });

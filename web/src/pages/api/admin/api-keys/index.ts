@@ -6,10 +6,10 @@ import {
   invalidateCachedApiKeys,
   logger,
   redis,
-  withTransaction,
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
 /* 
@@ -73,8 +73,8 @@ export default async function handler(
 
       const { projectIds } = body.data;
       await withTransaction(
-        prisma,
-        (tx) => deleteApiKeys(withPrisma(adminContext(), tx), { projectIds }),
+        withPrisma(adminContext()),
+        (txCtx) => deleteApiKeys(txCtx, { projectIds }),
         { timeout: deleteProjectApiKeysTimeoutMs },
       );
 

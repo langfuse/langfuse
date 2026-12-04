@@ -49,7 +49,7 @@ async function newTransaction<T>(
 type AfterCommitHook = () => Promise<void>;
 
 /** TransactionOptions are the options of the transaction withTransaction opens; ignored when joining */
-type TransactionOptions = {
+export type TransactionOptions = {
   maxWait?: number;
   timeout?: number;
   isolationLevel?: Prisma.TransactionIsolationLevel;

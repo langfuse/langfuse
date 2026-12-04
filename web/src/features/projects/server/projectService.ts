@@ -9,7 +9,6 @@ import {
   invalidateCachedProjectApiKeys,
   ProjectDeleteQueue,
   QueueJobs,
-  withTransaction,
 } from "@langfuse/shared/src/server";
 import { deleteProjectMemberships } from "@langfuse/shared/memberships";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
@@ -29,6 +28,7 @@ import {
   deleteApiKeys,
 } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 
 type DeleteProjectParams = {
@@ -158,8 +158,8 @@ export class ProjectService {
 
   private async softDeleteAndUnlinkGateway(params: DeleteProjectParams) {
     const { project, clearedGateway } = await withTransaction(
-      this.prisma,
-      async (tx) => {
+      withPrisma(params.context, this.prisma),
+      async (txCtx, tx) => {
         const clearedGateway = await new GatewayConfigService(
           tx,
         ).clearIngestionProject(params);
@@ -170,7 +170,7 @@ export class ProjectService {
             "Deleting the AI Gateway ingestion project requires the gateway:manage permission.",
           );
         }
-        await deleteApiKeys(withPrisma(params.context, tx), {
+        await deleteApiKeys(txCtx, {
           projectId: params.projectId,
         });
         const project = await tx.project.update({

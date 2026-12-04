@@ -23,7 +23,6 @@ import {
   getUserProjectRolesCount,
   escapeSqlLikePattern,
   invalidateCachedUserApiKeys,
-  withTransaction,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
@@ -38,6 +37,7 @@ import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
 import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
 import {
   deleteOrgMembership,
@@ -148,7 +148,8 @@ export const membersRouter = createTRPCRouter({
           message: "You do not have access to delete organization members",
         });
 
-      const deleted = await withTransaction(ctx.prisma, async (tx) => {
+      const callerCtx = withPrisma(ctx.session, ctx.prisma);
+      const deleted = await withTransaction(callerCtx, async (txCtx, tx) => {
         await assertValidOrgOwnershipChange({
           tx,
           session: ctx.session,
@@ -159,7 +160,7 @@ export const membersRouter = createTRPCRouter({
           orgId: input.orgId,
           userId: orgMembership.userId,
         });
-        await deleteApiKeys(withPrisma(ctx.session, tx), {
+        await deleteApiKeys(txCtx, {
           userId: orgMembership.userId,
           orgId: input.orgId,
         });
