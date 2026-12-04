@@ -1,8 +1,28 @@
 import { type InferResult } from "kysely";
 
 import { getClickhouseKysely } from "./dialect";
-import { arrayJoin, limitBy, mapKeys, mapValues, useFinal } from "./extensions";
+import { queryClickhouseAst } from "./exec";
+import {
+  arrayJoin,
+  count,
+  groupArray,
+  limitBy,
+  mapKeys,
+  mapValues,
+  uniq,
+  useFinal,
+} from "./extensions";
 import { defineView, fromView } from "./views";
+import { type WireRow } from "./wireRow";
+
+/**
+ * `true` iff `A` and `B` are the same type, optional keys and `readonly`
+ * included: `Equal<{ a?: string }, { a: string }>` is `false`.
+ */
+export type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
 
 /**
  * Compile-time assertions that the typed schema and virtual views enforce their
@@ -135,4 +155,56 @@ export function extensionTypeAssertions(): void {
   type _Id = FinalRow["id"];
   // @ts-expect-error useFinal adds no columns
   type _NoFinalExtra = FinalRow["cost_key"];
+}
+
+/**
+ * Compile-time assertions that `WireRow` turns a builder's logical row into
+ * the JSON a read returns: every `Date` a string, at any depth, the rest as
+ * inferred. `tsc` is the test.
+ */
+export function wireRowTypeAssertions(withStartTime: boolean): void {
+  const db = getClickhouseKysely();
+
+  // Plain columns: `Nullable(DateTime64(6))` → `string | null`,
+  // `Map(String, UInt64)` → numbers, a `$if` select → an optional key.
+  const _columns = db
+    .selectFrom("events as e")
+    .select(["e.span_id as id", "e.completion_start_time", "e.usage_details"])
+    .$if(withStartTime, (qb) => qb.select("e.start_time"));
+  const _columnsRow: Equal<
+    WireRow<typeof _columns>,
+    {
+      id: string;
+      completion_start_time: string | null;
+      usage_details: Record<string, number>;
+      start_time?: string;
+    }
+  > = true;
+
+  // Computed columns: dates inside aggregates and arrays turn into strings,
+  // 64-bit counts stay numbers.
+  const _aggregates = db
+    .selectFrom("events as e")
+    .select((eb) => [
+      eb.fn.max("e.start_time").as("last_start"),
+      groupArray(eb.ref("e.start_time")).as("starts"),
+      count().as("n"),
+      uniq(eb.ref("e.trace_id")).as("trace_count"),
+    ]);
+  const _aggregatesRow: Equal<
+    WireRow<typeof _aggregates>,
+    { last_start: string; starts: string[]; n: number; trace_count: number }
+  > = true;
+}
+
+/**
+ * `queryClickhouseAst` infers its rows from the builder it compiles, so a call
+ * site cannot type them from another builder. `tsc` is the test.
+ */
+export async function queryClickhouseAstTypeAssertions(): Promise<void> {
+  const builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select(["e.span_id as id", "e.start_time"]);
+  const rows = await queryClickhouseAst(builder, { projectId: "p" });
+  const _rows: Equal<typeof rows, { id: string; start_time: string }[]> = true;
 }

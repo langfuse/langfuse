@@ -22,7 +22,7 @@ import type { McpToolName } from "./server/tools";
  *
  * PII Protection: userId is PII - use sanitized logging
  *
- * RBAC: Check accessLevel and scope before operations
+ * RBAC: Each tool authorizes its action against `auth` before operating
  *
  * Rate Limiting: Use RateLimitService from public API
  *
@@ -46,12 +46,6 @@ export interface ServerContext {
   /** API Key ID for audit logging */
   apiKeyId: string;
 
-  /**
-   * Access level from API key
-   * MCP enforces "project" level access only
-   */
-  accessLevel: "project";
-
   /** Public key used for authentication */
   publicKey: string;
 
@@ -73,8 +67,8 @@ export interface ServerContext {
   /** In-app-agent-specific MCP authorization state. */
   inAppAgent?: InAppAgentContext;
 
-  /** Resolved policy-core context, present only once the new authz path resolves the connection (enforce). */
-  auth?: AuthorizationContext;
+  /** Resolved policy context that authorized the connection; each tool call is checked against it. */
+  auth: AuthorizationContext;
 }
 
 /** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */

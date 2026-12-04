@@ -32,6 +32,7 @@ import {
 } from "@prisma/client";
 import { prisma, JobExecutionStatus } from "@langfuse/shared/src/db";
 import { UnrecoverableError } from "../../../errors/UnrecoverableError";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
   EvalFailureError,
   EvalFailureReason,
@@ -297,6 +298,12 @@ async function downloadObservationForEval(
       observationS3Path as string,
     );
   } catch (e) {
+    if (isDecryptionError(e)) {
+      throw new UnrecoverableEvalFailureError(
+        `Invalid observation data from S3 at ${observationS3Path}: ${e.message}`,
+        EvalFailureReason.InvalidObservationData,
+      );
+    }
     // S3 download failures are retryable (network issues, temporary unavailability)
     throw new EvalFailureError(
       `Failed to download observation from S3 at ${observationS3Path}: ${e}`,
@@ -438,7 +445,11 @@ function transcriptTarget(
       } catch (error) {
         if (error instanceof UnsupportedTraceTranscriptVersionError)
           throw error;
-        if (error instanceof SyntaxError || error instanceof z.ZodError) {
+        if (
+          error instanceof SyntaxError ||
+          error instanceof z.ZodError ||
+          isDecryptionError(error)
+        ) {
           throw new UnrecoverableEvalFailureError(
             `Invalid transcript at ${path}: ${error}`,
             EvalFailureReason.InvalidObservationData,

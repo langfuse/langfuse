@@ -434,8 +434,8 @@ describe("createEvaluatorSetupStore", () => {
       "def evaluate(ctx):\n  return EvaluationResult(scores=[])";
     const store = createEvaluatorSetupStore({
       initialEvaluator: {
-        name: "Required tool usage",
-        description: "Checks required tools.",
+        name: "Check if Output Is an Exact Match",
+        description: "Checks exact match.",
         definition: {
           type: "CODE",
           sourceCode: tsTemplate,
@@ -446,13 +446,12 @@ describe("createEvaluatorSetupStore", () => {
           PYTHON: pyTemplate,
         },
       },
-      initialTargetObject: TopicsTargetObject,
       mode: "create",
     });
 
     store.getState().actions.setSourceCodeLanguage("PYTHON");
     expect(store.getState()).toMatchObject({
-      name: "Required tool usage",
+      name: "Check if Output Is an Exact Match",
       sourceCodeLanguage: "PYTHON",
       sourceCode: pyTemplate,
     });

@@ -111,7 +111,6 @@ describe("ingestion queue payload compatibility", () => {
         validKey: true,
         scope: {
           projectId: "project-01",
-          accessLevel: "project",
         },
       },
     });

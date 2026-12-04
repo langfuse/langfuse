@@ -33,6 +33,7 @@ pnpm run seed -- score-distributions  # numeric distribution shapes: 0–1, 0.91
 pnpm run seed -- topics --batch all  # 12 discovery + 3 assignment traces for Topics; v4 on, no model calls
 pnpm run seed -- topics --batch evaluation --id-prefix topics-eval-s42  # 100 diverse requests, tool failures and successful outcomes
 pnpm run seed -- topics-map  # 116 traces with PUBLISHED Intent/Issues maps on two rules (long names, tiny tiles, outliers); no model calls, for Topics results UI checks
+pnpm run seed -- topics-map --processing-on  # same, with automatic processing on (no model check), so New live map/New snapshot open, e.g. after deleting every map
 pnpm run seed -- custom-models --v4  # project-level model definitions (tiered + single-tier, one price at 0) + a trace whose generations link to them, plus one unpriced model
 pnpm run seed -- custom-models --v4 --usage-states  # same model fixtures plus root/child inferred, empty, zero, and error usage/cost states
 pnpm run seed -- experiment-io  # one v4 experiment with three chat/nested JSON items

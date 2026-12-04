@@ -29,8 +29,8 @@ import { type MobileTopicsVisualization } from "./TopicsResultsViewSelect";
 import { useTopicsCapture } from "./useTopicsCapture";
 
 const VISUALIZATIONS = [
-  { value: "treemap", label: "Treemap" },
   { value: "map", label: "Scatter" },
+  { value: "treemap", label: "Treemap" },
 ] as const;
 
 type MobileTopicsViewProps = {

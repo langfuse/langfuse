@@ -3,7 +3,7 @@ import { type NextApiRequest } from "next";
 import { ForbiddenError, hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { type ApiAccessScope } from "@langfuse/shared/src/server";
 
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 
 /**
  * authorizeBlobStorageRequest gates a blob-storage request on an organization key and, unless
@@ -15,10 +15,9 @@ export async function authorizeBlobStorageRequest(
   req: NextApiRequest,
   { requireEntitlement = true }: { requireEntitlement?: boolean } = {},
 ): Promise<ApiAccessScope> {
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action: "projects:read",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     throw authCheck.error;

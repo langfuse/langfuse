@@ -878,6 +878,8 @@ function buildOrderByClause(
  * the query AST (`AST_VIEWS`): the `sql` strings of the v2 declarations are
  * not a query of their own, since v2 trace attributes need the per-trace
  * aggregation only the AST views build.
+ *
+ * @deprecated Add an `AstView` (`defineAstView`) instead.
  */
 export async function buildSqlText(
   query: QueryType,

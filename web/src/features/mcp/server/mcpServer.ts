@@ -19,7 +19,8 @@ import {
   type ClientCapabilities,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
-import { shadowAuthorize } from "@/src/features/public-api/server/shadowAuth";
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import { checkAccess } from "@/src/features/rbac/utils/checkAccess";
 import { formatErrorForUser } from "../core/error-formatting";
 import type { ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
@@ -206,19 +207,16 @@ export async function createMcpServer(
   return server;
 }
 
-/** assertToolAuthorized reports enforce-mode denials as MCP errors. */
+/** assertToolAuthorized reports policy denials as MCP errors. */
 function assertToolAuthorized(
   definition: ToolDefinition,
   context: ServerContext,
 ): void {
-  const decision = shadowAuthorize({
+  if (definition.action === __dangerouslySkipAuthz) return;
+  const decision = checkAccess({
     ctx: context.auth,
     action: definition.action,
-    resource: { projectId: context.projectId },
-    legacyDecision: {
-      success: true,
-      scope: { accessLevel: context.accessLevel },
-    },
+    projectId: context.projectId,
   });
   if (!decision.success) {
     const { code, message } = formatErrorForUser(decision.error);
