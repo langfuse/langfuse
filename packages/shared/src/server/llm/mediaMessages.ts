@@ -2,6 +2,8 @@ import type { FilePart, ModelMessage } from "ai";
 
 import { env } from "../../env";
 import { OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE } from "../../domain/media";
+import { parseS3Uri } from "../../utils/s3Uri";
+import { createExternalMediaObjectResolver } from "../ee/externalMediaStorage/client";
 import { prisma } from "../../db";
 import {
   MEDIA_REFERENCE_PATTERN,
@@ -11,6 +13,8 @@ import { getMediaDownloadUrl } from "../media/getMediaDownloadUrl";
 import { getS3MediaStorageClient } from "../s3";
 import { mapChatMessagesToModelMessages } from "./ai-sdk/messages";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { OutboundUrlValidationError } from "../outbound-url/parse";
 import { LLMValidationError } from "./errors";
 import type { ChatMessage } from "./types";
 import { LLMAdapter } from "./types";
@@ -30,33 +34,44 @@ const MEDIA_TYPE_ALIASES: Record<string, string> = {
 // OpenAI: https://platform.openai.com/docs/guides/images-vision
 // Anthropic: https://platform.claude.com/docs/en/build-with-claude/vision
 // Gemini: https://ai.google.dev/gemini-api/docs/file-input-methods
-const EVALUATOR_MEDIA_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-  "image/heic",
-  "image/heif",
-  "application/pdf",
-  "text/plain",
-  "text/csv",
-  "text/markdown",
-  "audio/mpeg",
-  "audio/mp4",
-  "audio/wav",
-  "audio/aac",
-  "audio/flac",
-  "audio/ogg",
-  "audio/aiff",
-  "video/mp4",
-  "video/mpeg",
-  "video/quicktime",
-  "video/webm",
-  "video/x-flv",
-  "video/x-msvideo",
-  "video/x-ms-wmv",
-  "video/3gpp",
-]);
+const MEDIA_TYPE_BY_EXTENSION = new Map(
+  Object.entries({
+    jpeg: "image/jpeg",
+    jpg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    gif: "image/gif",
+    heic: "image/heic",
+    heif: "image/heif",
+    pdf: "application/pdf",
+    txt: "text/plain",
+    csv: "text/csv",
+    md: "text/markdown",
+    mp3: "audio/mpeg",
+    m4a: "audio/mp4",
+    wav: "audio/wav",
+    aac: "audio/aac",
+    flac: "audio/flac",
+    ogg: "audio/ogg",
+    aiff: "audio/aiff",
+    mp4: "video/mp4",
+    mpeg: "video/mpeg",
+    mov: "video/quicktime",
+    webm: "video/webm",
+    flv: "video/x-flv",
+    avi: "video/x-msvideo",
+    wmv: "video/x-ms-wmv",
+    "3gp": "video/3gpp",
+  }),
+);
+const EVALUATOR_MEDIA_TYPES = new Set(MEDIA_TYPE_BY_EXTENSION.values());
+// Only match at the start of a token so URLs that merely contain `s3://`
+// (e.g. `...?uri=s3://...`) are not split apart.
+const S3_URI_PATTERN = /(?<![^\s"'(\[{<`])s3:\/\/[^\s"'<>`\\)\]}]+/;
+const REFERENCE_PATTERN = new RegExp(
+  [MEDIA_REFERENCE_PATTERN.source, S3_URI_PATTERN.source].join("|"),
+  "g",
+);
 
 const EVALUATOR_MEDIA_URL_UNSUPPORTED_ADAPTERS = new Set<LLMAdapter>([
   // Bedrock Converse accepts inline bytes and S3 locations, but not HTTP(S) URLs.
@@ -81,6 +96,7 @@ type ResolvedMedia = {
   contentLength?: number;
   bucketName?: string;
   bucketPath?: string;
+  downloadBytes?: (maxBytes: number) => Promise<Uint8Array>;
 };
 export type EvaluatorMediaResolver = (params: {
   projectId: string;
@@ -196,6 +212,7 @@ export async function compileLangfuseMediaMessages(params: {
   adapter: LLMAdapter;
   transport?: EvaluatorMediaTransport;
   resolveMedia?: EvaluatorMediaResolver;
+  resolveExternalMedia?: ReturnType<typeof createExternalMediaObjectResolver>;
   fetchMedia?: (url: string) => Promise<Uint8Array>;
   maxInlineMediaBytes?: number;
 }): Promise<{
@@ -221,6 +238,12 @@ export async function compileLangfuseMediaMessages(params: {
     adapter: params.adapter,
   });
   const resolveMedia = params.resolveMedia ?? resolveProjectMedia;
+  const resolveExternalMedia =
+    params.resolveExternalMedia ??
+    createExternalMediaObjectResolver(params.projectId);
+  const skipFiles =
+    transport === "url" &&
+    EVALUATOR_MEDIA_URL_UNSUPPORTED_ADAPTERS.has(params.adapter);
   const maxInlineMediaBytes =
     params.maxInlineMediaBytes ?? env.LANGFUSE_EVALUATOR_MEDIA_INLINE_MAX_BYTES;
   const fetchMedia =
@@ -238,40 +261,41 @@ export async function compileLangfuseMediaMessages(params: {
         return { providerMessage: message, traceMessage: message };
       }
 
-      // Trace content retains Langfuse references, while supported references
-      // are expanded only in the provider-bound payload.
-      const traceContent = buildTraceContent(message.content);
-      const matches = getSupportedReferences(message.content);
-      if (matches.length === 0) {
-        return {
-          providerMessage: message,
-          traceMessage: { ...message, content: traceContent },
-        };
+      const references = getReferences(message.content);
+      if (references.length === 0) {
+        return { providerMessage: message, traceMessage: message };
       }
-      if (
-        transport === "url" &&
-        EVALUATOR_MEDIA_URL_UNSUPPORTED_ADAPTERS.has(params.adapter)
-      ) {
-        return {
-          providerMessage: message,
-          traceMessage: { ...message, content: traceContent },
-        };
-      }
+      const matches = skipFiles
+        ? []
+        : references.filter((reference) => reference.supported);
 
-      // Resolve and load independent media objects concurrently. Promise.all
-      // keeps the results in source order even if downloads finish out of order.
+      // Promise.all keeps files in source order even when downloads finish out of order.
       const resolvedFiles = await Promise.all(
         matches.map(async (match) => {
-          const resolved = await resolveMedia({
-            projectId: params.projectId,
-            mediaId: match.id,
-            mediaType: match.mediaType,
-          });
-          if (!resolved) {
-            throw new LLMValidationError({
-              code: "media-not-found",
-              message: `Media asset ${match.id} was not found in this project`,
+          let resolved: ResolvedMedia | null;
+          if (match.mediaId === undefined) {
+            try {
+              const external = await resolveExternalMedia({
+                uri: match.referenceString,
+                ttlSeconds: EVALUATOR_MEDIA_SIGNED_URL_TTL_SECONDS,
+              });
+              if (!external) return null;
+              resolved = { ...external, mediaType: match.mediaType };
+            } catch (error) {
+              throw toExternalMediaError(error);
+            }
+          } else {
+            resolved = await resolveMedia({
+              projectId: params.projectId,
+              mediaId: match.mediaId,
+              mediaType: match.mediaType,
             });
+            if (!resolved) {
+              throw new LLMValidationError({
+                code: "media-not-found",
+                message: `Media asset ${match.mediaId} was not found in this project`,
+              });
+            }
           }
 
           let data: URL | Uint8Array;
@@ -280,24 +304,38 @@ export async function compileLangfuseMediaMessages(params: {
           } else {
             try {
               if (
-                resolved.contentLength !== undefined &&
-                resolved.contentLength > maxInlineMediaBytes
+                (match.mediaId === undefined &&
+                  resolved.contentLength === undefined) ||
+                (resolved.contentLength !== undefined &&
+                  resolved.contentLength > maxInlineMediaBytes)
               ) {
-                throw new Error("Media object exceeds the inline byte limit");
+                throw new InvalidRequestError(
+                  "Media object exceeds the inline byte limit",
+                );
               }
-              data =
-                !params.fetchMedia && resolved.bucketName && resolved.bucketPath
-                  ? await getS3MediaStorageClient(
-                      resolved.bucketName,
-                    ).downloadBytes(resolved.bucketPath)
-                  : await fetchMedia(resolved.url);
+              if (!params.fetchMedia && resolved.downloadBytes) {
+                data = await resolved.downloadBytes(maxInlineMediaBytes);
+              } else if (
+                !params.fetchMedia &&
+                resolved.bucketName &&
+                resolved.bucketPath
+              ) {
+                data = await getS3MediaStorageClient(
+                  resolved.bucketName,
+                ).downloadBytes(resolved.bucketPath, maxInlineMediaBytes);
+              } else {
+                data = await fetchMedia(resolved.url);
+              }
               if (data.byteLength > maxInlineMediaBytes) {
-                throw new Error("Media download exceeds the inline byte limit");
+                throw new InvalidRequestError(
+                  "Media download exceeds the inline byte limit",
+                );
               }
             } catch (cause) {
+              if (match.mediaId === undefined) throw toExternalMediaError(cause);
               throw new LLMValidationError({
                 code: "invalid-request",
-                message: `Media asset ${match.id} could not be loaded for inline model input`,
+                message: `Media asset ${match.mediaId} could not be loaded for inline model input`,
                 cause,
               });
             }
@@ -314,33 +352,27 @@ export async function compileLangfuseMediaMessages(params: {
         }),
       );
 
-      // Rebuild the mixed text/file content after loading so the original
-      // message order is independent of download completion order.
-      const content: Array<FilePart | { type: "text"; text: string }> = [];
-      let cursor = 0;
-      for (const { match, file } of resolvedFiles) {
-        if (match.index > cursor) {
-          content.push({
-            type: "text",
-            text: message.content.slice(cursor, match.index),
-          });
-        }
-        content.push(file);
-        cursor = match.index + match.referenceString.length;
+      const files = new Map<MediaReference, FilePart>();
+      for (const entry of resolvedFiles) {
+        if (entry) files.set(entry.match, entry.file);
       }
-      if (cursor < message.content.length) {
-        content.push({
-          type: "text",
-          text: message.content.slice(cursor),
-        });
-      }
-
+      const content = buildContent<FilePart>(
+        message.content,
+        references,
+        (match) => files.get(match),
+      );
+      const traceContent = buildContent(message.content, references, (match) =>
+        match.mediaId !== undefined
+          ? {
+              type: "file" as const,
+              data: match.referenceString,
+              mediaType: match.mediaType,
+            }
+          : undefined,
+      );
       return {
-        providerMessage:
-          message.role === "user"
-            ? ({ role: "user", content } satisfies ModelMessage)
-            : ({ role: "assistant", content } satisfies ModelMessage),
-        traceMessage: { role: message.role, content: traceContent },
+        providerMessage: { ...message, content } satisfies ModelMessage,
+        traceMessage: { ...message, content: traceContent },
       };
     }),
   );
@@ -353,62 +385,111 @@ export async function compileLangfuseMediaMessages(params: {
   };
 }
 
-type SupportedReference = {
+/**
+ * Maps permanent external media failures to terminal validation errors. Any
+ * other failure (database, DNS, 5xx, throttling, STS) is returned unchanged so
+ * the caller's retry policy still applies.
+ */
+function toExternalMediaError(error: unknown): unknown {
+  if (error instanceof LLMValidationError) return error;
+
+  // Storage clients wrap the original failure in `cause`, so inspect the chain.
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (current instanceof LangfuseNotFoundError) {
+      return new LLMValidationError({
+        code: "media-not-found",
+        message: "External media object was not found in storage",
+        cause: error,
+      });
+    }
+    const status = (current as { $metadata?: { httpStatusCode?: number } })
+      .$metadata?.httpStatusCode;
+    const permanent =
+      current instanceof InvalidRequestError ||
+      (current instanceof OutboundUrlValidationError &&
+        current.code !== "dns-lookup-failed") ||
+      (status !== undefined &&
+        status >= 400 &&
+        status < 500 &&
+        status !== 408 &&
+        status !== 429);
+    if (permanent) {
+      return new LLMValidationError({
+        code: "invalid-request",
+        message: "External media object could not be loaded for model input",
+        cause: error,
+      });
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error;
+}
+
+type MediaReference = {
   index: number;
-  id: string;
+  mediaId?: string;
   mediaType: string;
   referenceString: string;
+  supported: boolean;
 };
 
-type TraceContentPart =
-  | { type: "text"; text: string }
-  | { type: "file"; data: string; mediaType: string };
-
-function buildTraceContent(content: string): string | TraceContentPart[] {
-  const parts: TraceContentPart[] = [];
+function buildContent<T>(
+  content: string,
+  references: MediaReference[],
+  fileFor: (match: MediaReference) => T | undefined,
+): string | Array<T | { type: "text"; text: string }> {
+  const parts: Array<T | { type: "text"; text: string }> = [];
   let cursor = 0;
-
-  for (const match of content.matchAll(
-    new RegExp(MEDIA_REFERENCE_PATTERN.source, MEDIA_REFERENCE_PATTERN.flags),
-  )) {
-    const parsed = MediaReferenceStringSchema.safeParse(match[0]);
-    if (!parsed.success || match.index === undefined) continue;
-    if (match.index > cursor) {
-      parts.push({ type: "text", text: content.slice(cursor, match.index) });
+  for (const reference of references) {
+    const file = fileFor(reference);
+    if (file === undefined) continue;
+    if (reference.index > cursor) {
+      parts.push({
+        type: "text",
+        text: content.slice(cursor, reference.index),
+      });
     }
-    parts.push({
-      type: "file",
-      data: match[0],
-      mediaType: normalizeEvaluatorMediaType(parsed.data.type),
-    });
-    cursor = match.index + match[0].length;
+    parts.push(file);
+    cursor = reference.index + reference.referenceString.length;
   }
-
-  if (parts.length === 0) return content;
+  if (!parts.length) return content;
   if (cursor < content.length) {
     parts.push({ type: "text", text: content.slice(cursor) });
   }
   return parts;
 }
 
-function getSupportedReferences(content: string): SupportedReference[] {
-  const references: SupportedReference[] = [];
-  for (const match of content.matchAll(
-    new RegExp(MEDIA_REFERENCE_PATTERN.source, MEDIA_REFERENCE_PATTERN.flags),
-  )) {
-    const parsed = MediaReferenceStringSchema.safeParse(match[0]);
-    if (!parsed.success || match.index === undefined) continue;
-    const mediaType = normalizeEvaluatorMediaType(parsed.data.type);
-    if (
-      !EVALUATOR_MEDIA_TYPES.has(mediaType) ||
-      parsed.data.source === OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE
-    )
+function getReferences(content: string): MediaReference[] {
+  const references: MediaReference[] = [];
+  for (const match of content.matchAll(REFERENCE_PATTERN)) {
+    if (match[0].startsWith("s3://")) {
+      const uri = match[0].replace(/[.,;:!?]+$/, "");
+      const parsed = parseS3Uri(uri);
+      const extension = parsed?.key.match(/\.([a-z0-9]+)$/i)?.[1];
+      const mediaType =
+        extension && MEDIA_TYPE_BY_EXTENSION.get(extension.toLowerCase());
+      if (mediaType) {
+        references.push({
+          index: match.index,
+          mediaType,
+          referenceString: uri,
+          supported: true,
+        });
+      }
       continue;
+    }
+    const parsed = MediaReferenceStringSchema.safeParse(match[0]);
+    if (!parsed.success) continue;
+    const mediaType = normalizeEvaluatorMediaType(parsed.data.type);
     references.push({
       index: match.index,
-      id: parsed.data.id,
+      mediaId: parsed.data.id,
       mediaType,
       referenceString: match[0],
+      supported:
+        EVALUATOR_MEDIA_TYPES.has(mediaType) &&
+        parsed.data.source !== OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE,
     });
   }
   return references;

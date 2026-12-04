@@ -31,6 +31,8 @@ import { GCPServiceAccountKeySchema } from "../../interfaces/customLLMProviderCo
 import { normalizeBlobStorageRegion } from "../../utils/stringChecks";
 import { backOff } from "exponential-backoff";
 import { ServiceUnavailableError } from "../../errors/ServiceUnavailableError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import {
   BufferedStreamUploader,
   type UploadPartStats,
@@ -318,48 +320,69 @@ function createSecureAzureBlobRequestPolicyFactory(
   };
 }
 
-async function storageBodyToBytes(body: unknown): Promise<Uint8Array> {
+async function storageBodyToBytes(
+  body: unknown,
+  maxBytes?: number,
+): Promise<Uint8Array> {
+  function checkSize(length: number) {
+    if (maxBytes !== undefined && length > maxBytes) {
+      throw new InvalidRequestError(
+        "Storage object exceeds the download byte limit",
+      );
+    }
+  }
+
   if (!body) return new Uint8Array();
-  if (body instanceof Uint8Array) return body;
-  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  if (body instanceof Uint8Array || body instanceof ArrayBuffer) {
+    checkSize(body.byteLength);
+    return body instanceof Uint8Array ? body : new Uint8Array(body);
+  }
 
   const candidate = body as {
     transformToByteArray?: () => Promise<Uint8Array>;
     arrayBuffer?: () => Promise<ArrayBuffer>;
+    stream?: () => ReadableStream<Uint8Array>;
     getReader?: () => ReadableStreamDefaultReader<Uint8Array>;
     [Symbol.asyncIterator]?: () => AsyncIterator<unknown>;
   };
-  if (candidate.transformToByteArray) {
-    return candidate.transformToByteArray();
-  }
-  if (candidate.arrayBuffer) {
-    return new Uint8Array(await candidate.arrayBuffer());
+  // A bounded read must check each chunk before buffering the next one.
+  if (maxBytes === undefined) {
+    if (candidate.transformToByteArray) return candidate.transformToByteArray();
+    if (candidate.arrayBuffer)
+      return new Uint8Array(await candidate.arrayBuffer());
   }
 
   const chunks: Uint8Array[] = [];
-  if (candidate[Symbol.asyncIterator]) {
-    for await (const chunk of body as AsyncIterable<unknown>) {
-      chunks.push(
-        chunk instanceof Uint8Array
-          ? chunk
-          : new Uint8Array(Buffer.from(chunk as string)),
-      );
-    }
-  } else if (candidate.getReader) {
-    const reader = candidate.getReader();
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-    }
-  } else {
-    throw new TypeError("Unsupported storage download body");
+  let byteLength = 0;
+  function append(chunk: Uint8Array) {
+    byteLength += chunk.byteLength;
+    checkSize(byteLength);
+    chunks.push(chunk);
   }
 
-  const byteLength = chunks.reduce(
-    (total, chunk) => total + chunk.byteLength,
-    0,
-  );
+  if (candidate[Symbol.asyncIterator]) {
+    for await (const chunk of body as AsyncIterable<unknown>) {
+      append(
+        chunk instanceof Uint8Array ? chunk : Buffer.from(chunk as string),
+      );
+    }
+  } else {
+    const reader = candidate.getReader?.() ?? candidate.stream?.().getReader();
+    if (!reader) throw new TypeError("Unsupported storage download body");
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        append(value);
+      }
+    } catch (error) {
+      await reader.cancel();
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
+  }
+
   const bytes = new Uint8Array(byteLength);
   let offset = 0;
   for (const chunk of chunks) {
@@ -394,7 +417,7 @@ export interface StorageService {
 
   download(path: string): Promise<string>;
 
-  downloadBytes(path: string): Promise<Uint8Array>;
+  downloadBytes(path: string, maxBytes?: number): Promise<Uint8Array>;
 
   listFiles(prefix: string): Promise<{ file: string; createdAt: Date }[]>;
 
@@ -748,12 +771,15 @@ class AzureBlobStorageService implements StorageService {
     }
   }
 
-  public async downloadBytes(path: string): Promise<Uint8Array> {
+  public async downloadBytes(
+    path: string,
+    maxBytes?: number,
+  ): Promise<Uint8Array> {
     try {
       await this.createContainerIfNotExists();
       const response = await this.client.getBlobClient(path).download();
       if (!response.readableStreamBody) throw Error("No stream body available");
-      return storageBodyToBytes(response.readableStreamBody);
+      return await storageBodyToBytes(response.readableStreamBody, maxBytes);
     } catch (err) {
       logger.error(
         `Failed to download bytes from Azure Blob Storage ${path}`,
@@ -1218,13 +1244,17 @@ class S3StorageService implements StorageService {
     }
   }
 
-  public async downloadBytes(path: string): Promise<Uint8Array> {
+  public async downloadBytes(
+    path: string,
+    maxBytes?: number,
+  ): Promise<Uint8Array> {
     try {
       const response = await this.client.send(
         new GetObjectCommand({ Bucket: this.bucketName, Key: path }),
       );
-      return storageBodyToBytes(response.Body);
+      return await storageBodyToBytes(response.Body, maxBytes);
     } catch (err) {
+      if (isObjectNotFoundError(err)) throw new LangfuseNotFoundError();
       this.logClientFailure(`Failed to download bytes from S3 ${path}`, err);
       handleStorageError(err, "download bytes from S3");
     }
@@ -1332,6 +1362,7 @@ class S3StorageService implements StorageService {
       );
       return response.ContentLength;
     } catch (err) {
+      if (isObjectNotFoundError(err)) throw new LangfuseNotFoundError();
       this.logClientFailure(`Failed to read S3 object metadata ${path}`, err);
       handleStorageError(err, "read S3 object metadata");
     }
@@ -1558,9 +1589,16 @@ class GoogleCloudStorageService implements StorageService {
     }
   }
 
-  public async downloadBytes(path: string): Promise<Uint8Array> {
+  public async downloadBytes(
+    path: string,
+    maxBytes?: number,
+  ): Promise<Uint8Array> {
     try {
-      const [content] = await this.bucket.file(path).download();
+      const file = this.bucket.file(path);
+      if (maxBytes !== undefined) {
+        return await storageBodyToBytes(file.createReadStream(), maxBytes);
+      }
+      const [content] = await file.download();
       return new Uint8Array(content);
     } catch (err) {
       logger.error(
@@ -2115,7 +2153,10 @@ class OCIObjectStorageService implements StorageService {
     }
   }
 
-  public async downloadBytes(path: string): Promise<Uint8Array> {
+  public async downloadBytes(
+    path: string,
+    maxBytes?: number,
+  ): Promise<Uint8Array> {
     try {
       const { client, namespaceName } = await this.getClientAndNamespace();
       const response = await client.getObject({
@@ -2123,7 +2164,7 @@ class OCIObjectStorageService implements StorageService {
         bucketName: this.bucketName,
         objectName: path,
       });
-      return storageBodyToBytes((response as any).value);
+      return await storageBodyToBytes((response as any).value, maxBytes);
     } catch (err) {
       logger.error(
         `Failed to download bytes from OCI Object Storage ${path}`,
