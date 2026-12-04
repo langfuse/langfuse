@@ -146,7 +146,7 @@ describe("getObservationsForTraceFromEventsTable root flag", () => {
 
       const query = captureQuery();
       expect(query).toContain(
-        "toBool((e.parent_span_id = '' or e.is_app_root = true)) as \"is_root_observation\"",
+        "toBool((e.parent_span_id = '' or e.is_app_root = true)) as is_root_observation",
       );
     },
   );

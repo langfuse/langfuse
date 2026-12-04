@@ -581,6 +581,13 @@ export function arrayLength(
   return functionCall("length", [array]);
 }
 
+/** ClickHouse `length(map)`: the number of entries in a map. */
+export function mapLength(
+  map: Expression<Record<string, unknown>>,
+): ChExpression<number> {
+  return functionCall("length", [map]);
+}
+
 /** ClickHouse `arrayConcat(a, b, …)`: the elements of each array in turn. */
 export function arrayConcat<T>(
   ...arrays: Expression<T[]>[]
