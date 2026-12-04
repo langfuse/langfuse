@@ -4,7 +4,7 @@ import { ArrowUpRight } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
-import { apiKeyRolesForScope } from "@langfuse/shared/rbac";
+import { getSystemRoles } from "@langfuse/shared/rbac";
 
 import { Button } from "@/src/components/ui/button";
 import {
@@ -96,7 +96,15 @@ function ApiKeyCreateForm({
   onSubmit,
   isPending,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
-  const roles = sortApiKeyRoles(withoutGatewayRole(apiKeyRolesForScope(scope)));
+  const roles = sortApiKeyRoles(
+    withoutGatewayRole(
+      getSystemRoles({
+        forOwner: scope,
+        forPrincipal: "apiKey",
+        isLegacy: false,
+      }),
+    ),
+  );
   const { data: session } = useSession();
   const roleSelectionEnabled =
     (scope === "project"

@@ -12,7 +12,7 @@ import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseE
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { legacyApiKeyRoleForScope } from "@langfuse/shared/rbac";
+import { getSystemRoles } from "@langfuse/shared/rbac";
 import { Check, Copy, LockIcon, Sparkles } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
@@ -113,7 +113,9 @@ export function TracesSetupOnboardingCard({
   const createApiKey = async () => {
     const input = onboardingApiKeyCreateInput(projectId, roleSelectionEnabled);
     capture("onboarding:tracing_api_key_create_clicked", {
-      role: input.role ?? legacyApiKeyRoleForScope("project"),
+      role:
+        input.role ??
+        getSystemRoles({ forOwner: "project", isLegacy: true })[0],
     });
 
     try {
