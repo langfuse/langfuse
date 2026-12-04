@@ -1,6 +1,7 @@
 import { type ReactNode, useRef } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
+import { LANGFUSE_HOME_DASHBOARD_ID } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
@@ -8,11 +9,16 @@ import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { getNewDashboardName } from "@/src/features/dashboard/utils/newDashboardName";
+import {
+  getNewDashboardName,
+  getTemplateDisplayName,
+} from "@/src/features/dashboard/utils/newDashboardName";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { NewDashboardDialog } from "./NewDashboardDialog";
 
 type NewDashboardTemplate = { id: string; name: string };
+
+const MAX_TEMPLATES = 4;
 
 /** Starts a dashboard without a name step: from a Halo prompt, a Langfuse-maintained dashboard, or blank. */
 export function ConnectedNewDashboardDialogController({
@@ -37,9 +43,14 @@ export function ConnectedNewDashboardDialogController({
     },
     { enabled: Boolean(projectId) && hasCUDAccess },
   );
-  const templates = (dashboards.data?.dashboards ?? []).filter(
-    (dashboard) => dashboard.owner === "LANGFUSE",
-  );
+  const templates = (dashboards.data?.dashboards ?? [])
+    .filter(
+      (dashboard) =>
+        dashboard.owner === "LANGFUSE" &&
+        dashboard.id !== LANGFUSE_HOME_DASHBOARD_ID,
+    )
+    .slice(0, MAX_TEMPLATES)
+    .map(({ id, name }) => ({ id, name: getTemplateDisplayName(name) }));
 
   return (
     <DialogController
