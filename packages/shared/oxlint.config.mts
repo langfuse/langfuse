@@ -23,13 +23,14 @@ const sharedDependencyDirectionImports = [
 
 const clientSafeSubpathRestrictions = [
   {
-    regex: "^@langfuse/shared/src/(server|db)(/|$)",
+    regex:
+      "^@langfuse/shared/(src/(server|db)|rbac/server|topics/server|in-app-agent/(persistence|runLifecycle|tunables|eventCompaction|mcpPolicy|toolResults|toolErrors|systemPrompt|modelProvider))(/|$)",
     allowTypeImports: true,
     message:
       "Client-safe shared subpaths must not runtime-import server or db modules.",
   },
   {
-    regex: "^(\\.\\./)+(server|db)(/|$)",
+    regex: "^(\\.\\.?/)+(server|db|roleAssignmentService)(/|$)",
     allowTypeImports: true,
     message:
       "Client-safe shared subpaths must not runtime-import server or db modules.",
@@ -115,10 +116,12 @@ const config: OxlintConfig = {
         "src/features/dashboards/**/*.{ts,tsx}",
         "src/topics/**/*.{ts,tsx}",
         "src/utils/normalized-io/**/*.{ts,tsx}",
-        "src/features/rbac/index.ts",
+        "src/features/rbac/**/*.{ts,tsx}",
       ],
       excludeFiles: [
         "src/in-app-agent/server/**",
+        "src/features/rbac/server.ts",
+        "src/features/rbac/roleAssignmentService.ts",
         "**/*.test.{ts,tsx}",
         "**/__tests__/**",
       ],

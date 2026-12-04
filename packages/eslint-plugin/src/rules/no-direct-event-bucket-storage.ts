@@ -5,17 +5,41 @@ import { createRule } from "../util.js";
 const ALLOWED_PATH_SUFFIX = "packages/shared/src/server/s3/index.ts";
 const EVENT_BUCKET_ENV = "LANGFUSE_S3_EVENT_UPLOAD_BUCKET";
 
+function isAstNode(value: unknown): value is TSESTree.Node {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    typeof (value as { type: unknown }).type === "string"
+  );
+}
+
 function referencesEventBucketEnv(node: TSESTree.Node): boolean {
-  if (node.type === "Identifier") {
-    return node.name === EVENT_BUCKET_ENV;
+  if (node.type === "Identifier" && node.name === EVENT_BUCKET_ENV) {
+    return true;
   }
   if (
     node.type === "MemberExpression" &&
-    !node.computed &&
-    node.property.type === "Identifier"
+    node.computed &&
+    node.property.type === "Literal" &&
+    node.property.value === EVENT_BUCKET_ENV
   ) {
-    return node.property.name === EVENT_BUCKET_ENV;
+    return true;
   }
+
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    if (Array.isArray(value)) {
+      if (
+        value.some((item) => isAstNode(item) && referencesEventBucketEnv(item))
+      ) {
+        return true;
+      }
+    } else if (isAstNode(value) && referencesEventBucketEnv(value)) {
+      return true;
+    }
+  }
+
   return false;
 }
 
