@@ -1696,6 +1696,32 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
+
+  // Session observations card: the size cap owns the I/O and metadata selects.
+  it("planner ioSizeCap=set selectIOAndMetadata", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      selectIOAndMetadata: true,
+      ioSizeCap: { inlineChars: 300_000, previewChars: 4_000 },
+      dedupeBySpanId: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Events table list: tool counts replace the full tool columns.
+  it("planner toolData=counts", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      toolData: "counts",
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 });
 
 describe("events row-selection planner guards", () => {
