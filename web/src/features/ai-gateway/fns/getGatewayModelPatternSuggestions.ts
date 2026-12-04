@@ -80,16 +80,10 @@ export function getGatewayModelPatternSuggestions(
     "all models".startsWith(needle)
       ? [{ kind: "all-models" as const, pattern: null }]
       : [];
-  const connections = connectionNames
-    .filter((name) =>
-      needle.endsWith(":")
-        ? `${name.toLowerCase()}:` === needle
-        : name.toLowerCase().includes(needle),
-    )
-    .map((name) => ({
-      kind: "connection" as const,
-      pattern: `${prefix}${name}:*`,
-    }));
+  const connections = matchConnections(connectionNames, needle).map((name) => ({
+    kind: "connection" as const,
+    pattern: `${prefix}${name}:*`,
+  }));
   const matchingModels = suggestableModels.filter((model) =>
     model.slug.toLowerCase().includes(needle),
   );
@@ -114,13 +108,30 @@ export function getGatewayModelPatternSuggestions(
     [...allModelsMatch, ...connections, ...queryPatterns, ...models],
     hasWildcard ? typedPattern : null,
   );
-  if (term.endsWith(":")) return matches;
+  if (term.endsWith(":") && matches.length > 0) return matches;
   const typed = { kind: "typed-pattern" as const, pattern: typedPattern };
   if (hasWildcard) return [typed, ...matches];
   const hasTyped = matches.some(
     (s) => s.pattern?.toLowerCase() === typedPattern.toLowerCase(),
   );
   return hasTyped ? matches : [...matches, typed];
+}
+
+function matchConnections(connectionNames: readonly string[], needle: string) {
+  if (!needle.endsWith(":")) {
+    return connectionNames.filter((name) =>
+      name.toLowerCase().includes(needle),
+    );
+  }
+  const connectionQuery = needle.slice(0, -1);
+  if (connectionQuery.length === 0) return [];
+  const exact = connectionNames.filter(
+    (name) => name.toLowerCase() === connectionQuery,
+  );
+  if (exact.length > 0) return exact;
+  return connectionNames.filter((name) =>
+    name.toLowerCase().startsWith(connectionQuery),
+  );
 }
 
 function buildEmptySuggestions(

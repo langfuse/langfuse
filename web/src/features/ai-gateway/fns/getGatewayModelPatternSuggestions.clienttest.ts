@@ -123,6 +123,13 @@ describe("getGatewayModelPatternSuggestions", () => {
       "anthropic:claude-opus-4-6",
       "anthropic:claude-sonnet-4-6",
     ]);
+
+    // A partial connection prefix with trailing colon falls back to prefix matching.
+    expect(
+      getGatewayModelPatternSuggestions("anth:", anthropicModels, []).map(
+        (suggestion) => suggestion.pattern,
+      ),
+    ).toEqual(["anthropic:*"]);
   });
 
   it("builds empty-state wildcard and model examples from available org connections and models", () => {
