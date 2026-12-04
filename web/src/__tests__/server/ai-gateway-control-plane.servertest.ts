@@ -108,6 +108,7 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import {
+  AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "@langfuse/shared";
@@ -3913,6 +3914,157 @@ describe("AI gateway control plane", () => {
       const otherLimit = await prisma.gatewaySpendLimit.findFirstOrThrow({
         where: { apiKeyId: other.id },
       });
+      await expect(
+        recorded(otherLimit.id, otherLimit.countingStartedAt),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(recorded(limit.id, new Date(0))).rejects.toMatchObject({
+        status: 404,
+      });
+    },
+  );
+
+  itWithEventsTable(
+    "reads a group's total limit spend since counting started, for restoring its expired counter",
+    async () => {
+      const owner = await prepare(Role.OWNER, "cloud:enterprise");
+      await prisma.organization.update({
+        where: { id: owner.org.id },
+        data: { cloudConfig: { plan: "Enterprise" } },
+      });
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "USAGE",
+      });
+      const member = await createCallerForOrganizationRole(owner, Role.MEMBER);
+      const [memberKey, otherMemberKey] = await Promise.all(
+        ["Member key", "Other member key"].map((name) =>
+          member.aiGateway.createApiKey({
+            orgId: owner.org.id,
+            name,
+            metadata: {},
+          }),
+        ),
+      );
+      const outsider = await createCallerForOrganizationRole(
+        owner,
+        Role.MEMBER,
+      );
+      const outsiderKey = await outsider.aiGateway.createApiKey({
+        orgId: owner.org.id,
+        name: "Outsider key",
+        metadata: {},
+      });
+      const { userId: memberUserId } = await prisma.apiKey.findUniqueOrThrow({
+        where: { id: memberKey.id },
+        select: { userId: true },
+      });
+      const memberOrgMembership =
+        await prisma.organizationMembership.findUniqueOrThrow({
+          where: {
+            orgId_userId: { orgId: owner.org.id, userId: memberUserId! },
+          },
+          select: { id: true },
+        });
+      const [engineeringGroup, otherGroup] = await Promise.all([
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Engineering",
+            source: "MANUAL",
+            members: {
+              create: [{ orgMembershipId: memberOrgMembership.id }],
+            },
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Support",
+            source: "MANUAL",
+          },
+        }),
+      ]);
+      await owner.caller.aiGateway.setSpendLimits({
+        orgId: owner.org.id,
+        scope: "GROUP",
+        subjects: { type: "ids", subjectIds: [engineeringGroup.id] },
+        spendLimit: { interval: "TOTAL", limitUsd: 20 },
+      });
+      await owner.caller.aiGateway.setSpendLimits({
+        orgId: owner.org.id,
+        scope: "GROUP",
+        subjects: { type: "ids", subjectIds: [otherGroup.id] },
+        spendLimit: { interval: "TOTAL", limitUsd: 20 },
+      });
+      const countingStartedAt = new Date(Date.now() - 60_000);
+      const existing = await Promise.all(
+        [engineeringGroup.id, otherGroup.id].map((groupId) =>
+          prisma.gatewaySpendLimit.findFirstOrThrow({
+            where: {
+              organizationId: owner.org.id,
+              groupId,
+              scope: "GROUP",
+              interval: "TOTAL",
+            },
+          }),
+        ),
+      );
+      const [limit, otherLimit] = await Promise.all(
+        existing.map((row) =>
+          prisma.gatewaySpendLimit.update({
+            where: { id: row.id },
+            data: { countingStartedAt },
+          }),
+        ),
+      );
+
+      const gatewayEvent = (
+        apiKeyId: string,
+        limitIds: string[],
+        startMs: number,
+        cost: number,
+      ) =>
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: startMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: apiKeyId,
+          cost_details: { total: cost },
+          metadata_names: limitIds.map(
+            (id) => `${AI_GATEWAY_BUDGET_METADATA_PREFIX}${id}`,
+          ),
+          metadata_values: limitIds.map(() => "charged"),
+        });
+      await SharedServer.createEventsCh([
+        gatewayEvent(
+          memberKey.id,
+          [limit.id],
+          countingStartedAt.getTime() - 60_000,
+          100,
+        ),
+        gatewayEvent(memberKey.id, [limit.id], Date.now(), 4),
+        gatewayEvent(otherMemberKey.id, [limit.id], Date.now(), 3),
+        gatewayEvent(outsiderKey.id, [otherLimit.id], Date.now(), 50),
+      ]);
+
+      const context = await new GatewayApiKeyAuthenticator(
+        prisma,
+      ).authenticateKey({
+        fastHashedSecretKey: createShaHash(memberKey.secretKey, env.SALT),
+        apiFormat: "openai.chat-completions",
+      });
+      const recorded = (limitId: string, startedAt: Date) =>
+        new GatewaySpendLimitService(prisma).getRecordedTotalSpend({
+          context,
+          limitId,
+          countingStartedAt: startedAt.getTime(),
+        });
+
+      expect(await recorded(limit.id, countingStartedAt)).toBe(7);
+      // A group total that does not apply to this key, or this limit from an
+      // earlier counting start, is not read.
       await expect(
         recorded(otherLimit.id, otherLimit.countingStartedAt),
       ).rejects.toMatchObject({ status: 404 });
