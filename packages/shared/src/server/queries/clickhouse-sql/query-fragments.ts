@@ -26,7 +26,9 @@ import { eventsTableTraceNameSql } from "../../../eventsTable";
  * Lightweight trace metadata query: one row per trace with name, user_id, tags.
  * Picks one row with a resolved trace name via LIMIT 1 BY trace_id.
  */
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export const eventsTraceMetadata = (projectId: string): EventsQueryBuilder =>
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new EventsQueryBuilder({ projectId })
     .selectRaw(
       "e.trace_id AS id",
@@ -60,7 +62,9 @@ interface EventsTracesAggregationParams {
  */
 export const eventsTracesAggregation = (
   params: EventsTracesAggregationParams,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): EventsAggregationQueryBuilder => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const builder = new EventsAggregationQueryBuilder({
     projectId: params.projectId,
   })
@@ -318,7 +322,9 @@ export const eventsSessionsAggregation = (params: {
   includeTools?: boolean;
   fullTable?: boolean;
   metadataSessionPrefilter?: ClickhouseFilter | null;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 }): EventsSessionAggregationQueryBuilder => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new EventsSessionAggregationQueryBuilder({
     projectId: params.projectId,
   })
@@ -342,7 +348,9 @@ export const eventsSessionsAggregation = (params: {
 export const eventsExperiments = (params: {
   projectId: string;
   experimentIds?: string[];
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 }): EventsQueryBuilder =>
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new EventsQueryBuilder({ projectId: params.projectId })
     .when(
       Boolean(params.experimentIds && params.experimentIds.length > 0),
@@ -379,6 +387,7 @@ export const eventsExperimentsForItems = (params: {
   projectId: string;
   experimentIds?: string[];
   experimentItemIds?: string[];
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 }): EventsQueryBuilder =>
   eventsExperiments({
     projectId: params.projectId,
@@ -398,6 +407,7 @@ export const eventsExperimentsRootSpans = (params: {
   projectId: string;
   experimentIds?: string[];
   experimentItemIds?: string[];
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 }): EventsQueryBuilder =>
   eventsExperimentsForItems(params).whereRaw(
     "e.experiment_item_root_span_id = e.span_id",
@@ -412,6 +422,7 @@ export const experimentItemLevelsAggregation = (params: {
   projectId: string;
   experimentIds: string[];
 }): { query: string; params: Record<string, any> } =>
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "e.experiment_id, e.experiment_item_id",
@@ -495,6 +506,7 @@ export const eventsSessionScoresAggregation = (params: {
  */
 export const eventsExperimentTraceIds = (
   projectId: string,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): EventsQueryBuilder =>
   eventsExperiments({ projectId })
     .selectRaw("e.project_id", "e.experiment_id", "e.trace_id")

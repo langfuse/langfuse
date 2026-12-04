@@ -23,10 +23,9 @@ import {
   isInternalViewEnabled,
 } from "@/src/features/feature-flags/utils";
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
-import {
-  deleteUserBoundApiKeys,
-  evictRevokedApiKeys,
-} from "@/src/features/ai-gateway/server/apiKey/userBoundApiKeys";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
 
 // Deleting a user fires a foreign-key action on every table that references
 // users, and many of those columns are unindexed, so the delete scans those
@@ -209,8 +208,9 @@ export const userAccountRouter = createTRPCRouter({
 
     // Wrap check and delete in a serializable transaction to prevent race conditions
     // when organization owners are removed concurrently
-    const { sfdcRemovals, revokedKeys } = await ctx.prisma.$transaction(
-      async (tx) => {
+    const { sfdcRemovals } = await withTransaction(
+      withPrisma(ctx.session, ctx.prisma),
+      async (txCtx, tx) => {
         // Verify user can be deleted
         const { canDelete } = await checkUserCanBeDeleted(userId, tx);
 
@@ -234,7 +234,7 @@ export const userAccountRouter = createTRPCRouter({
           select: { orgId: true },
         });
 
-        const revokedKeys = await deleteUserBoundApiKeys(tx, { userId });
+        await deleteApiKeys(txCtx, { userId });
 
         // Delete the user (cascade will handle related records)
         await tx.sessionView.deleteMany({
@@ -249,7 +249,6 @@ export const userAccountRouter = createTRPCRouter({
             orgId,
             email: user?.email,
           })),
-          revokedKeys,
         };
       },
       {
@@ -257,8 +256,6 @@ export const userAccountRouter = createTRPCRouter({
         timeout: DELETE_ACCOUNT_TRANSACTION_TIMEOUT_MS,
       },
     );
-
-    await evictRevokedApiKeys(revokedKeys, { userId });
 
     // SFDC: remove every org-member bridge the cascade just deleted. After
     // commit so a rolled-back delete never desyncs SFDC; removeUser never

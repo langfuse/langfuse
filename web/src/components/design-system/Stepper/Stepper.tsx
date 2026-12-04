@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
 import { cva } from "class-variance-authority";
 import { Check, ChevronDown, Info } from "@langfuse/icons";
@@ -7,7 +8,6 @@ import {
   type RichDescription,
 } from "@/src/components/design-system/internal/RichDescription/RichDescription";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 export type { RichDescription };
 
@@ -15,19 +15,14 @@ const markerVariants = cva(
   "flex shrink-0 items-center justify-center font-bold",
   {
     variants: {
-      variant: {
-        filled: "bg-primary text-primary-foreground",
-        outline:
-          "bg-background text-foreground border-border-contrast border font-bold",
-      },
       size: {
         default: "size-7 rounded-lg text-sm",
         md: "size-6 rounded-lg text-xs",
         sm: "size-5 rounded-md text-xs",
       },
-      status: {
-        current: null,
-        complete: null,
+      appearance: {
+        filled: "bg-primary text-primary-foreground",
+        outline: "bg-background text-foreground border-border-contrast border",
         upcoming: "bg-background text-muted-foreground border-border border",
       },
     },
@@ -79,8 +74,9 @@ type StepperProps = {
   descriptionNoCapture?: boolean;
   /**
    * A control after the title; stays visible when collapsed and gets the rest
-   * of the header row. The title then takes a field label's width, so the
-   * control lines up with labelled rows.
+   * of the header row. On collapsible steps the title takes a field label's
+   * width and the control shrinks, so it lines up with labelled rows. On
+   * static steps the control keeps its width and the title wraps.
    */
   // TODO: typed API
   // eslint-disable-next-line @repo/no-node-slot-props -- one caller places a tabs toggle in the header
@@ -98,12 +94,15 @@ type StepperProps = {
       defaultOpen?: boolean;
       open?: boolean;
       onOpenChange?: (open: boolean) => void;
+      headingLevel?: never;
     }
   | {
       isCollapsible: false;
       defaultOpen?: never;
       open?: never;
       onOpenChange?: never;
+      /** Renders the title as a heading, for pages that list steps as sections. */
+      headingLevel?: 2 | 3 | 4;
     }
 );
 
@@ -125,6 +124,7 @@ export function Stepper({
   size = "default",
   status = "current",
   compactBottomSpacing = false,
+  headingLevel,
   isCollapsible = true,
   defaultOpen = true,
   open,
@@ -134,10 +134,13 @@ export function Stepper({
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const expanded = !isCollapsible || (open ?? internalOpen);
   const hasBody = Boolean(description) || Boolean(children);
-  const titleClassName = cn(
+  const titleClassName = clsx(
     titleVariants({ size, status }),
-    headerEnd ? "min-w-16 shrink-0 text-left" : null,
+    headerEnd && "min-w-16 text-left",
+    headerEnd && isCollapsible && "shrink-0",
   );
+
+  const TitleTag = headingLevel ? (`h${headingLevel}` as const) : "span";
 
   const toggle = () => {
     const nextOpen = !expanded;
@@ -146,9 +149,16 @@ export function Stepper({
   };
 
   return (
-    <div className="group/step flex gap-1.5">
+    <div
+      className={clsx("group/step flex", isCollapsible ? "gap-1.5" : "gap-3")}
+    >
       <div className="flex flex-col items-center">
-        <div className={cn(markerVariants({ variant, size, status }))}>
+        <div
+          className={markerVariants({
+            appearance: status === "upcoming" ? "upcoming" : variant,
+            size,
+          })}
+        >
           {status === "complete" ? (
             <Check size="sm" aria-label="Completed" />
           ) : (
@@ -159,7 +169,7 @@ export function Stepper({
       </div>
 
       <div
-        className={cn(
+        className={clsx(
           "flex min-w-0 flex-1 flex-col group-last/step:pb-0",
           compactBottomSpacing ? "pb-3" : "pb-8",
         )}
@@ -168,7 +178,7 @@ export function Stepper({
           {isCollapsible ? (
             <button
               type="button"
-              className={cn(
+              className={clsx(
                 "inline-flex items-center gap-1.5",
                 headerEnd ? "shrink-0" : null,
               )}
@@ -179,7 +189,7 @@ export function Stepper({
               <ChevronDown
                 size="base"
                 color="tertiary"
-                __rawClassName={cn(
+                __rawClassName={clsx(
                   "translate-y-px transition-transform",
                   !expanded && "-rotate-90",
                 )}
@@ -187,7 +197,7 @@ export function Stepper({
               <span className={titleClassName}>{title}</span>
             </button>
           ) : (
-            <span className={titleClassName}>{title}</span>
+            <TitleTag className={titleClassName}>{title}</TitleTag>
           )}
           {tooltipText ? (
             <Tooltip label={tooltipText}>
@@ -204,21 +214,26 @@ export function Stepper({
             </Tooltip>
           ) : null}
           {headerEnd ? (
-            <div className="-my-1 ml-0.5 flex min-w-0 flex-1 items-center">
+            <div
+              className={clsx(
+                "-my-1 ml-0.5 flex flex-1 items-center",
+                isCollapsible && "min-w-0",
+              )}
+            >
               {headerEnd}
             </div>
           ) : null}
         </div>
         {expanded && hasBody ? (
           <div
-            className={cn(
+            className={clsx(
               "flex flex-col",
               isCollapsible ? "gap-4 pl-5" : "gap-2",
             )}
           >
             {description ? (
               <p
-                className={cn(
+                className={clsx(
                   descriptionVariants({ size }),
                   descriptionNoCapture && "ph-no-capture",
                 )}

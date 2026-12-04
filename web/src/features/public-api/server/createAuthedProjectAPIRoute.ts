@@ -47,8 +47,7 @@ import {
   isLegacyIngestionScoreOnlyOrg,
   recordLegacyIngestionScoreOnlyRejection,
 } from "@/src/features/public-api/server/legacyIngestionScoreOnlyCutoff";
-import { type RouteAccessLevel } from "@/src/features/public-api/server/verifyProjectApiKeyAuth";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { type ProjectAction } from "@langfuse/shared/rbac";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
@@ -127,7 +126,6 @@ export type AuthedProjectAPIRouteConfig<
    *
    * Admin API key authentication requires:
    * - Authorization: Bearer <ADMIN_API_KEY>
-   * - x-langfuse-admin-api-key: <ADMIN_API_KEY> (must match exactly for redundancy)
    * - x-langfuse-project-id or langfuse-project-id: <project-id> (target project)
    *
    * This authentication method is ONLY available when NEXT_PUBLIC_LANGFUSE_CLOUD_REGION is not set (self-hosted).
@@ -136,12 +134,6 @@ export type AuthedProjectAPIRouteConfig<
    */
   isAdminApiKeyAuthAllowed?: boolean;
   errorContract?: PublicApiErrorContract;
-  /**
-   * Access levels accepted for this route. Defaults to ["project"] (Basic auth only).
-   * Set to ["project", "scores"] to also allow Bearer auth with a public key
-   * (which receives accessLevel "scores").
-   */
-  allowedAccessLevels?: RouteAccessLevel[];
   /**
    * Whether in-app agent API keys can call this route without additional confirmation. Defaults to false.
    */
@@ -179,11 +171,10 @@ export type AuthedProjectAPIRouteConfig<
     req: NextApiRequest;
     res: NextApiResponse;
     auth: AuthHeaderValidVerificationResult & {
-      scope: { projectId: string; accessLevel: RouteAccessLevel };
+      scope: { projectId: string };
     };
     /**
-     * Policy context from the new auth pipeline. Present in shadow and
-     * enforce; absent in legacy and on gateway-token auth.
+     * Policy context from the auth pipeline. Absent on gateway-token auth.
      */
     ctx?: AuthorizationContext;
   }) => Promise<z.infer<TResponse>>;
@@ -256,12 +247,11 @@ export const createAuthedProjectAPIRoute = <
       }
     }
 
-    // The route's action guarantees a project scope; narrow off the phantom org level.
+    // The route's action guarantees a project scope; narrow projectId to a string.
     let auth: {
       validKey: true;
       scope: ApiAccessScopeWithOptionalApiKeyId & {
         projectId: string;
-        accessLevel: RouteAccessLevel;
       };
     };
     let authzCtx: AuthorizationContext | undefined;
@@ -269,11 +259,10 @@ export const createAuthedProjectAPIRoute = <
     if (gatewayAuth) {
       auth = gatewayAuth;
     } else {
-      const result = await shadowAuth({
+      const result = await enforceAuth({
         req,
         action: routeConfig.action,
         isAdminApiKeyAuthAllowed: routeConfig.isAdminApiKeyAuthAllowed || false,
-        allowedAccessLevels: routeConfig.allowedAccessLevels ?? ["project"],
         allowInAppAgentKey: routeConfig.allowInAppAgentKey === true,
       });
 
@@ -286,7 +275,6 @@ export const createAuthedProjectAPIRoute = <
         validKey: true,
         scope: result.scope as ApiAccessScopeWithOptionalApiKeyId & {
           projectId: string;
-          accessLevel: RouteAccessLevel;
         },
       };
       authzCtx = result.ctx;
@@ -414,7 +402,7 @@ export const createAuthedProjectAPIRoute = <
     // A gateway-token scope carries no apiKeyId; route handlers that need
     // one gate on the api-key path, so narrow to the required shape here.
     const routeAuth = auth as AuthHeaderValidVerificationResult & {
-      scope: { projectId: string; accessLevel: RouteAccessLevel };
+      scope: { projectId: string };
     };
 
     return opentelemetry.context.with(otelCtx, async () => {

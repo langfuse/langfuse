@@ -718,6 +718,28 @@ mod tests {
             }
         }
 
+        // A short last line with no padding may be the rest of the attachment. Each
+        // prefix of this one-pixel GIF is a cut-off file.
+        let gif = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs";
+        for split in 1..gif.len() {
+            let (first_line, rest) = gif.split_at(split);
+            let content = format!("data:image/gif;base64,{first_line}\n{rest}");
+            let mut value = Value::from(content.clone());
+            let mut registry = Vec::new();
+            extract_normalized_media(&mut value, &mut registry).expect("extract media");
+            assert_eq!(registry.len(), 0, "{split}");
+            assert_eq!(value.as_str().unwrap(), content);
+            let (text, media) = extract_from_stringified_message(&content);
+            assert_eq!(media.len(), 0, "{split}");
+            assert_eq!(text, serde_json::json!({ "content": content }).to_string());
+        }
+        // The same image ends where its line does when no base64 follows.
+        for after in ["", "\n", "\n(one pixel)"] {
+            let (_, media) =
+                extract_from_stringified_message(&format!("data:image/gif;base64,{gif}{after}"));
+            assert_eq!(media.len(), 1, "{after:?}");
+        }
+
         // Padding ends the base64, so whatever the next line holds is not more of it.
         for caption in ["the end", "/home/user/projects/app/out.png"] {
             let (text, media) = extract_from_stringified_message(&format!(

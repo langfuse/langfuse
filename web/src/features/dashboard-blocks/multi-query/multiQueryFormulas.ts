@@ -22,6 +22,10 @@ import { formatMultiQueryFormula } from "./formulaOperands";
 type TabQuery = MultiQueryTab["queries"][number];
 type Result = ReturnType<typeof normalizeMultiQueryResults>;
 
+const formulaSeriesPrefix = "formula:";
+export const isFormulaSeriesId = (id: string) =>
+  id.startsWith(formulaSeriesPrefix);
+
 function multiQueryMetricUnit(
   source: TabQuery,
   metric: TabQuery["metrics"][number],
@@ -155,7 +159,7 @@ export function applyMultiQueryFormulas(
         const group = Object.entries(sample.dimensions).sort(([a], [b]) =>
           a.localeCompare(b),
         );
-        const id = `formula:${formula.id}${group.length > 0 ? ":" + JSON.stringify(group) : ""}`;
+        const id = `${formulaSeriesPrefix}${formula.id}${group.length > 0 ? ":" + JSON.stringify(group) : ""}`;
         const unit = formula.format === "percent" ? "percent" : cell.unit;
         if (!lines.has(id)) {
           const colorIndex = nextColor++;

@@ -6,19 +6,36 @@ import {
   parseMetricUnit,
   toFullMetricString,
 } from "@/src/features/widgets/chart-library/utils";
+import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
 
+/** Two decimals at most. A value that would read as 0 keeps two significant digits. */
+function roundFormulaValue(value: number) {
+  const rounded = Math.round(value * 100) / 100 + 0;
+  return rounded === 0 && value !== 0 ? Number(value.toPrecision(2)) : rounded;
+}
+
 export const multiQueryFormatter =
-  (unit: string | undefined): MetricFormatterFunction =>
+  (unit: string | undefined, formula = false): MetricFormatterFunction =>
   (value, options) => {
-    const formatted = formatMetric(value, {
-      ...options,
-      unit: parseMetricUnit(unit),
-    });
+    const metricUnit = parseMetricUnit(unit);
+    // A formula's number or percentage shows two decimals at most. Dollars and durations keep their unit's precision.
+    const shown = formula && !metricUnit ? roundFormulaValue(value) : value;
+    const formatted = formatMetric(shown, { ...options, unit: metricUnit });
     return unit === "percent"
       ? { ...formatted, suffix: (formatted.suffix ?? "") + "%" }
       : formatted;
   };
+/** Prefix, number and unit as one string, so a big number draws them at one size. */
+const multiQueryNumberFormatter = (
+  unit: string | undefined,
+  formula: boolean,
+): MetricFormatterFunction => {
+  const format = multiQueryFormatter(unit, formula);
+  return (value, options) => ({
+    main: toFullMetricString(format(value, options)),
+  });
+};
 const formatMultiQueryValue = (
   value: number | null,
   unit: string | undefined,
@@ -38,7 +55,14 @@ export function prepareMultiQueryUnitVisualization(
     const value = rows[0]?.value;
     return value === null || value === undefined
       ? { type: "empty", message: "No measured value" }
-      : { type: "number", value, valueFormatter: multiQueryFormatter(unit) };
+      : {
+          type: "number",
+          value,
+          valueFormatter: multiQueryNumberFormatter(
+            unit,
+            isFormulaSeriesId(rows[0]?.seriesId ?? ""),
+          ),
+        };
   }
   if (
     series.length > 0 &&

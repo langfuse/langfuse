@@ -6,15 +6,15 @@ import { signIn } from "./utils/auth";
  * Creating the first API key from the onboarding card is the first thing a new
  * project does. The card and `/traces/setup` pick their create input from the
  * session: the Developer role where key roles are on, no role otherwise. If that input
- * carries a role the active `API_AUTH_MIGRATION` mode refuses, or leaves a
- * default role it refuses, onboarding breaks while the settings dialog and
+ * carries a role the server refuses, or leaves a default role it refuses,
+ * onboarding breaks while the settings dialog and
  * every server test that passes its own role keep passing. That is how
  * #18419's regression reached main.
  *
  * This spec therefore drives the real flow — new organization, new project,
  * click the button, read the keys off the screen — rather than calling the
  * router, and it deliberately runs under the default env: no
- * `API_AUTH_MIGRATION`, no `API_KEY_*_ROLES_ENABLE`, so key roles are on.
+ * `API_KEY_*_ROLES_ENABLE`, so key roles are on.
  */
 
 const UNIQUE = Date.now().toString(36);

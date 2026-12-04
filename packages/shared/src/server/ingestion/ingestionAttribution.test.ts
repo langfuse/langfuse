@@ -14,7 +14,6 @@ const authCheck = {
   validKey: true,
   scope: {
     projectId: "project-id",
-    accessLevel: "project",
     publicKey: "pk-lf-public",
   },
 } as AuthHeaderValidVerificationResult;
