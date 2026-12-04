@@ -16,6 +16,7 @@ import { LoaderCircle, X, type IconComponent } from "@langfuse/icons";
 import { AsyncAutocompleteChip } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteChip/AsyncAutocompleteChip";
 import { AsyncAutocompleteOptionItem } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteOptionItem/AsyncAutocompleteOptionItem";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/types/asyncAutocompleteOption";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Command, CommandList } from "@/src/components/ui/command";
 import {
@@ -241,6 +242,16 @@ export function AsyncAutocompleteInput<V extends string = string>({
     search.onValueChange("");
   };
 
+  const handleToggleOpen = () => {
+    if (disabled) return;
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    focusInput();
+  };
+
   const handleContainerMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     if (disabled) return;
     if (event.target instanceof Element && event.target.closest("button")) {
@@ -291,7 +302,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
             data-async-autocomplete-input
             onMouseDown={handleContainerMouseDown}
             className={cn(
-              "ph-no-capture bg-background border-input flex min-h-8 w-full items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
+              "ph-no-capture bg-background border-input flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
               error &&
                 "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
               disabled && "cursor-not-allowed opacity-50",
@@ -330,7 +341,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 aria-expanded={!disabled && open}
                 aria-describedby={ariaDescribedBy}
                 aria-invalid={error || undefined}
-                className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
+                className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 cursor-pointer border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:cursor-text focus:ring-0 disabled:cursor-not-allowed"
                 placeholder={placeholder}
                 value={search.value}
                 onValueChange={handleQueryChange}
@@ -339,20 +350,33 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 onBlur={handleBlur}
               />
             </div>
-            {showClearButton ? (
+            <div className="flex shrink-0 items-center self-start">
+              {showClearButton ? (
+                <button
+                  type="button"
+                  disabled={allSelectedDisabled}
+                  data-clear-selection
+                  aria-label={clearLabel}
+                  tabIndex={-1}
+                  className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-sm disabled:cursor-not-allowed disabled:opacity-50"
+                  onMouseDown={handleKeepInputFocused}
+                  onClick={handleClear}
+                >
+                  <X size="base" aria-hidden />
+                </button>
+              ) : null}
               <button
                 type="button"
-                disabled={allSelectedDisabled}
-                data-clear-selection
-                aria-label={clearLabel}
+                disabled={disabled}
+                aria-label={open ? "Close options" : "Open options"}
                 tabIndex={-1}
-                className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center self-start rounded-sm disabled:cursor-not-allowed disabled:opacity-50"
+                className="enabled:hover:bg-accent flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm disabled:cursor-not-allowed"
                 onMouseDown={handleKeepInputFocused}
-                onClick={handleClear}
+                onClick={handleToggleOpen}
               >
-                <X size="base" aria-hidden />
+                <DropdownIndicator color={error ? "destructive" : "tertiary"} />
               </button>
-            ) : null}
+            </div>
           </div>
         </PopoverAnchor>
         <PopoverContent
