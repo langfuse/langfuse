@@ -81,8 +81,9 @@ type WireValue<T> = T extends Date
  * - a scalar subquery in a select list (its column types `null`).
  * A join `ON` over the `never` relation raises no error; later clauses and
  * row reads do. False positive: a CTE named like a registry table whose
- * column has another type (`with("scores", …literal("").as("value"))`) makes
- * the relation `never` and gets this row, with no helper involved.
+ * column is a literal of another type (`with("scores", …literal("").as("value"))`)
+ * makes the relation `never` and gets this row, with no helper involved; a
+ * non-literal mismatch (`countAll<number>().as("id")`) stays typed.
  */
 type SelectHelperNeedsCallback_UseSelectEbToHelperEb = {
   wireRowError: "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
