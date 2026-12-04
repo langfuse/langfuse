@@ -21,7 +21,7 @@ changing how it emits SQL.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the runtime column-type map (`COLUMN_DATA_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect.
-- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `toNullable`, `toBool`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
+- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
 - `views.ts` / `dedup.ts` — virtual views as CTEs and per-table dedup lowering.
 - `catalog.ts` — test-only catalog of builder queries exercising the
   dialect's expressivity.
@@ -231,7 +231,7 @@ db.selectFrom("events as e").select((eb) => [
 // select e.skills_available.skillName as names from events_core as e …
 ```
 
-Arguments ClickHouse requires to be constants are inlined, never bound: pass `literal(...)` for the `formatDateTime` format, and `typedNull` takes its type as a fixed string. Value arguments such as the `mapValue` key are ordinary expressions; a JS value there goes through `literal(...)` (inlined) or a bound parameter like any other.
+Arguments ClickHouse requires to be constants are inlined, never bound: pass `literal(...)` for the `formatDateTime` format, `cast` takes its target type as a string, checked at the call (type names, integers and quoted time zones as arguments; `Enum8('a' = 1)`, `JSON(max_dynamic_paths=10)` and names containing `identifier` throw), and `typedNull` as a fixed string. Value arguments such as the `mapValue` key are ordinary expressions; a JS value there goes through `literal(...)` (inlined) or a bound parameter like any other.
 
 ## Migrating from the legacy builders
 

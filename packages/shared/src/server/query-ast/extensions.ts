@@ -59,6 +59,7 @@ import {
   TupleSubcolumnNode,
   WithFillNode,
   asOperationNode,
+  assertValueType,
   finalTable,
   type ArrayJoinVariant,
   type ClickHouseSelectQueryNode,
@@ -1025,14 +1026,36 @@ export function assumeNotNull<T>(value: Expression<T | null>): ChExpression<T> {
 }
 
 /**
+ * ClickHouse `CAST(value, 'type')`, the same expression as
+ * `CAST(value AS type)`: `cast<number[] | string[]>(scores,
+ * "Variant(Array(Float64), Array(String))")`. Not Kysely's `eb.cast`, which
+ * takes only SQL-standard type names.
+ *
+ * - `type`: a code constant, never user input, inlined as a quoted literal.
+ *   It may be a type name whose optional arguments are type names, integers
+ *   and quoted time zones (`DateTime64(3, 'UTC')`). Anything else throws
+ *   here, at the call: `String} or 1=1`, but also valid types with `=`
+ *   arguments (`Enum8('a' = 1)`, `JSON(max_dynamic_paths=10)`) and any type
+ *   containing `identifier`.
+ * - `T`: the caller's claim about the result, not checked against `type`;
+ *   without it the result is `unknown`.
+ * - A bound value compared against the result has no registry type to
+ *   borrow: pass it as `typedValue(…)`.
+ */
+export function cast<T = unknown>(
+  value: Expression<unknown>,
+  type: string,
+): ChExpression<T> {
+  assertValueType(type);
+  return functionCall("CAST", [value, ValueNode.createImmediate(type)]);
+}
+
+/**
  * A typed NULL: `CAST(NULL, 'Nullable(Int64)')`, the same expression as
  * `CAST(NULL AS Nullable(Int64))`.
  */
 export function typedNull(type: "Nullable(Int64)"): ChExpression<null> {
-  return functionCall("CAST", [
-    ValueNode.createImmediate(null),
-    ValueNode.createImmediate(type),
-  ]);
+  return cast<null>(literal(null), type);
 }
 
 /**
