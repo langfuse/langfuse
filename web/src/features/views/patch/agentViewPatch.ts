@@ -103,8 +103,14 @@ export function agentViewPatch(): Patch {
       aggregation: "avg",
       metadataKey: "gen_ai.agent.name",
     }),
-    node("latNum", "visual.number", 1260, 1360, { title: "Latency" }),
-    metrics("toolsGen", 940, 1560, {
+    metrics("latLf", 940, 1520, {
+      measure: "latency",
+      aggregation: "avg",
+      metadataKey: "langfuse.agent.name",
+    }),
+    node("latSum", "transform.formula", 1260, 1440, { expression: "a + b" }),
+    node("latNum", "visual.number", 1580, 1440, { title: "Latency" }),
+    metrics("toolsGen", 940, 1760, {
       measure: "count",
       aggregation: "count",
       metadataKey: "gen_ai.agent.name",
@@ -112,7 +118,7 @@ export function agentViewPatch(): Patch {
       columnValue: "TOOL",
       dimension: "name",
     }),
-    metrics("toolsLf", 940, 1760, {
+    metrics("toolsLf", 940, 1960, {
       measure: "count",
       aggregation: "count",
       metadataKey: "langfuse.agent.name",
@@ -120,8 +126,8 @@ export function agentViewPatch(): Patch {
       columnValue: "TOOL",
       dimension: "name",
     }),
-    node("tools", "transform.merge", 1260, 1640, {}),
-    node("toolTable", "visual.table", 1580, 1640, { title: "Tools" }),
+    node("tools", "transform.merge", 1260, 1860, {}),
+    node("toolTable", "visual.table", 1580, 1860, { title: "Tools" }),
   ];
 
   const wires: Array<[string, string, string, string]> = [
@@ -152,8 +158,11 @@ export function agentViewPatch(): Patch {
     ["route", "detail", "errNum", "page"],
     ["errs", "value", "errNum", "value"],
     ["route", "agent", "lat", "filterValue"],
+    ["route", "agent", "latLf", "filterValue"],
+    ["lat", "result", "latSum", "a"],
+    ["latLf", "result", "latSum", "b"],
     ["route", "detail", "latNum", "page"],
-    ["lat", "result", "latNum", "value"],
+    ["latSum", "value", "latNum", "value"],
     ["route", "agent", "toolsGen", "filterValue"],
     ["route", "agent", "toolsLf", "filterValue"],
     ["toolsGen", "result", "tools", "a"],
@@ -174,6 +183,22 @@ export function agentViewPatch(): Patch {
         toInlet,
       }),
     ),
+  });
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.patch;
+}
+
+/** A one-node patch so a new view can be saved before any wires exist. */
+export function blankViewPatch(): Patch {
+  const parsed = parsePatch({
+    version: 1,
+    nodes: [
+      node("title", "visual.text", 80, 80, {
+        text: "Untitled view",
+        tone: "title",
+      }),
+    ],
+    connections: [],
   });
   if (!parsed.ok) throw new Error(parsed.error);
   return parsed.patch;

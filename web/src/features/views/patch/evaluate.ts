@@ -38,7 +38,7 @@ export type Evaluation = {
 
 type Binding = Record<string, string>;
 
-export function matchRoute(path: string[]) {
+function matchRoute(path: string[]) {
   if (path.length === 0) return { page: "index" as const, agent: "" };
   if (path.length === 1) {
     return { page: "detail" as const, agent: decodeSegment(path[0] ?? "") };

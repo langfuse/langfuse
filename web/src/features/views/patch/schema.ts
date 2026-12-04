@@ -10,27 +10,32 @@ import {
 
 const idSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 
-const nodeSchema = z.discriminatedUnion(
-  "type",
-  nodeTypes.map((type) =>
-    z
-      .object({
-        id: idSchema,
-        type: z.literal(type),
-        x: z.number().min(-10_000).max(10_000),
-        y: z.number().min(-10_000).max(10_000),
-        params: nodeParams[type],
-      })
-      .strict(),
-  ) as [
-    z.ZodType<{
-      id: string;
-      type: NodeType;
-      x: number;
-      y: number;
-      params: z.infer<(typeof nodeParams)[NodeType]>;
-    }>,
-    ...z.ZodType[],
+export type PatchNode = {
+  [T in NodeType]: {
+    id: string;
+    type: T;
+    x: number;
+    y: number;
+    params: z.infer<(typeof nodeParams)[T]>;
+  };
+}[NodeType];
+
+const nodeOptions = nodeTypes.map((type) =>
+  z
+    .object({
+      id: idSchema,
+      type: z.literal(type),
+      x: z.number().min(-10_000).max(10_000),
+      y: z.number().min(-10_000).max(10_000),
+      params: nodeParams[type],
+    })
+    .strict(),
+);
+
+const nodeSchema = z.union(
+  nodeOptions as unknown as [
+    (typeof nodeOptions)[number],
+    ...(typeof nodeOptions)[number][],
   ],
 );
 
@@ -44,7 +49,7 @@ const connectionSchema = z
   })
   .strict();
 
-export const patchSchema = z
+const patchSchema = z
   .object({
     version: z.literal(1),
     nodes: z.array(nodeSchema).max(PATCH_LIMITS.maxNodes),
@@ -52,9 +57,12 @@ export const patchSchema = z
   })
   .strict();
 
-export type Patch = z.infer<typeof patchSchema>;
-export type PatchNode = Patch["nodes"][number];
-export type PatchConnection = Patch["connections"][number];
+export type Patch = {
+  version: 1;
+  nodes: PatchNode[];
+  connections: PatchConnection[];
+};
+type PatchConnection = z.infer<typeof connectionSchema>;
 
 export type PatchParse =
   { ok: true; patch: Patch } | { ok: false; error: string };
@@ -71,7 +79,7 @@ export function parsePatch(input: unknown): PatchParse {
       error: parsed.error.issues[0]?.message ?? "Invalid patch",
     };
   }
-  const patch = parsed.data;
+  const patch = parsed.data as Patch;
   const ids = new Set<string>();
   for (const node of patch.nodes) {
     if (ids.has(node.id))

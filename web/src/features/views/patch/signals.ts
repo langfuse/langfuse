@@ -13,11 +13,6 @@ export type Signal =
 export type PortType =
   "boolean" | "string" | "number" | "list" | "table" | "series" | "any";
 
-export function signalMatches(port: PortType, signal: Signal): boolean {
-  if (port === "any") return true;
-  return signal.t === port;
-}
-
 export function asNumber(signal: Signal | undefined): number | null {
   if (!signal) return 0;
   if (signal.t === "number") return signal.v;

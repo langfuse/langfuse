@@ -133,7 +133,7 @@ export const nodeParams = {
 
 export type NodeType = keyof typeof nodeParams;
 
-export type Port = { name: string; type: PortType; required?: boolean };
+type Port = { name: string; type: PortType; required?: boolean };
 
 export type NodeSpec = {
   type: NodeType;
