@@ -36,10 +36,14 @@ export const newLabelOption = (id: number): LabelOptionDraft => ({
   excluded: false,
 });
 
+/** A new facet starts from a working example, as a new evaluator does. */
+const STARTER_PROMPT =
+  "Describe why the user contacted the assistant, as a short pattern that many runs can share. Name the kind of request, not the specific user, product or data.";
+
 export const EMPTY_FACET_DRAFT: FacetDraft = {
   name: "",
   description: "",
-  prompt: "",
+  prompt: STARTER_PROMPT,
   withLabels: false,
   labelsDescription: "",
   options: [newLabelOption(1), newLabelOption(2)],
