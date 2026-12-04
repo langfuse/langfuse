@@ -49,7 +49,7 @@ If `aggregate_spans` returns no results, check:
 
 For tenant-specific public API route usage, use
 [`../../datadog-query-recipes/references/public-api-tenant-usage.md`](../../datadog-query-recipes/references/public-api-tenant-usage.md).
-The key gotcha is that tenant tags usually live on the `api-auth-verify` child
+The key gotcha is that tenant tags usually live on the `api-auth-enforce` child
 span while the HTTP route lives on the request root span, so correlate by
 `traceid` rather than relying on one combined span filter.
 

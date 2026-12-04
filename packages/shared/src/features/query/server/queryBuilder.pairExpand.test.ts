@@ -5,7 +5,7 @@ import { QueryBuilder } from "./queryBuilder";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before compiling SQL.
 // Mock it so these stay unit-level and do not need ClickHouse.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));

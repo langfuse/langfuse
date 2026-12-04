@@ -11,9 +11,10 @@ import {
   useSearchBarCommit,
 } from "../../store/SearchBarStoreProvider";
 import { draftsSemanticallyEqual } from "../../store/searchBarStore";
+import { validateQuery } from "../../lib/validate";
 import { deriveQueryTokens } from "../../lib/fns/deriveQueryTokens";
 import { EVENTS_FIELD_REGISTRY, type FieldRegistry } from "../../lib/fields";
-import type { CompareOp, Span } from "../../lib/ast";
+import type { FilterNode, Span } from "../../lib/ast";
 import { getRecentSearches } from "../../lib/recent-searches";
 import {
   scoreTypeContextFromObserved,
@@ -35,6 +36,7 @@ import { FilterValuesPopover } from "./FilterValuesPopover";
 import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
 import { PopoverController } from "@/src/components/ui/popover";
 import {
+  applyTokenFacetAction,
   createTokenFacetState,
   type TokenFacetState,
 } from "../../lib/fns/tokenFacet";
@@ -79,7 +81,10 @@ export function SearchComposer({
   onRequestColumns?: (columns: readonly string[]) => void;
   presetSections?: QueryPresetSection[];
   onQueryPresetPick?: (presetId: string) => void;
-  fieldReason?: (field: string, op?: CompareOp) => string | null;
+  fieldReason?: (
+    field: string,
+    filter?: Pick<FilterNode, "op" | "quoted" | "values">,
+  ) => string | null;
   freeTextReason?: string | null;
   registry?: FieldRegistry;
 }) {
@@ -229,6 +234,7 @@ export function SearchComposer({
     token: Span,
     anchor: HTMLButtonElement,
     openPopover: () => void,
+    valueToToggle?: string,
   ) {
     const initialState = createTokenFacetState(
       store.getState().draft,
@@ -244,12 +250,28 @@ export function SearchComposer({
       from: token.from,
     };
     restoreValuePickerFocusRef.current = false;
+    const nextState =
+      valueToToggle === undefined
+        ? initialState
+        : applyTokenFacetAction(
+            initialState,
+            [],
+            { kind: "toggle", value: valueToToggle },
+            registry,
+            managedEnvironmentPolicy,
+          );
+    const state =
+      nextState === initialState ||
+      (validateQuery(nextState.query, scoreTypes, registry).valid &&
+        applyValuePickerEdit(initialState.query, nextState))
+        ? nextState
+        : initialState;
     const base = reference.getBoundingClientRect();
     const leftOffset = rect.left - base.left;
     const topOffset = rect.top - base.top;
     setValuePicker({
-      state: initialState,
-      tokenFrom: token.from,
+      state,
+      tokenFrom: state.expression === null ? null : state.span.from,
       virtualRef: {
         current: {
           getBoundingClientRect: () => {
@@ -357,8 +379,8 @@ export function SearchComposer({
                   }
                 : undefined
             }
-            onEditToken={(token, anchor) =>
-              openValuePicker(token, anchor, openPopover)
+            onEditToken={(token, anchor, valueToToggle) =>
+              openValuePicker(token, anchor, openPopover, valueToToggle)
             }
           />
         </>

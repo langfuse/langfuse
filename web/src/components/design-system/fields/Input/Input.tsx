@@ -27,7 +27,7 @@ const valuePrefixControlVariants = cva(
   {
     variants: {
       standalone: {
-        true: "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
+        true: null,
         false: null,
       },
       error: {
@@ -35,12 +35,20 @@ const valuePrefixControlVariants = cva(
         false: null,
       },
     },
+    defaultVariants: {
+      error: false,
+    },
     compoundVariants: [
       {
         standalone: true,
-        error: true,
+        error: false,
         className:
-          "focus-within:ring-destructive/40 focus-within:ring-offset-0",
+          "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
+      },
+      {
+        standalone: true,
+        error: true,
+        className: "focus-within:ring-destructive/40 focus-within:ring-3",
       },
     ],
   },

@@ -9,10 +9,8 @@ import { z } from "zod";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import {
-  canUseTraceTranscriptEvals,
-  throwIfTraceTranscriptEvalsUnavailable,
-} from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { throwIfTraceTranscriptEvalsUnavailable } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -49,7 +47,7 @@ function serviceForContext(ctx: ProjectAuthedContext) {
         action,
       }),
     {
-      includeTraceTranscriptRules: canUseTraceTranscriptEvals(
+      includeTraceTranscriptRules: canViewTraceTranscriptsEvals(
         ctx.session,
         ctx.session.projectId,
       ),

@@ -257,13 +257,23 @@ export const TupleSubcolumnNode = {
 };
 
 /**
- * ClickHouse `GROUPING SETS ((a, b), (a))`: one GROUP BY per set, the rows
- * of all of them in one result. A {@link CustomNode} in the GroupByItem slot;
- * the compiler emits it only as the one item of a GROUP BY. Passes see each
- * key as an ordinary expression.
+ * How a {@link GroupingSetsNode} spells its sets: `sets` lists each set,
+ * `rollup` and `cube` are ClickHouse's shorthands over one key list
+ * (`rollup(a, b)` groups by `(a, b)`, `(a)` and `()`; `cube(a, b)` also by
+ * `(b)`).
+ */
+export type GroupingSetsForm = "sets" | "rollup" | "cube";
+
+/**
+ * ClickHouse `GROUPING SETS ((a, b), (a))`, `ROLLUP(a, b)` or `CUBE(a, b)`:
+ * one GROUP BY per set, the rows of all of them in one result.
+ * - `rollup` / `cube`: `sets` holds one non-empty key list; `create` throws otherwise.
+ * - A {@link CustomNode} in the GroupByItem slot, emitted only as the one item of a GROUP BY.
+ * - Passes see each key as an ordinary expression.
  */
 export type GroupingSetsNode = {
   readonly kind: "GroupingSetsNode";
+  readonly form: GroupingSetsForm;
   readonly sets: ReadonlyArray<ReadonlyArray<OperationNode>>;
 };
 
@@ -271,13 +281,36 @@ export const GroupingSetsNode = {
   is(node: { kind: string }): node is GroupingSetsNode {
     return node.kind === "GroupingSetsNode";
   },
-  create(sets: ReadonlyArray<ReadonlyArray<OperationNode>>): GroupingSetsNode {
+  create(
+    form: GroupingSetsForm,
+    sets: ReadonlyArray<ReadonlyArray<OperationNode>>,
+  ): GroupingSetsNode {
+    assertOneKeyList(form, sets);
     return Object.freeze({
       kind: "GroupingSetsNode",
+      form,
       sets: Object.freeze(sets.map((set) => Object.freeze([...set]))),
     });
   },
 };
+
+/** `rollup` and `cube` take exactly one non-empty key list; `sets` takes any. */
+function assertOneKeyList(
+  form: GroupingSetsForm,
+  sets: ReadonlyArray<ReadonlyArray<OperationNode>>,
+): void {
+  if (form === "sets") return;
+  if (sets.length > 1) {
+    throw new QueryCompileError(
+      `${form} takes one key list, got ${sets.length}.`,
+    );
+  }
+  if ((sets[0]?.length ?? 0) === 0) {
+    throw new QueryCompileError(
+      `${form} needs at least one key; use groupingSets([[]]) for the grand total only.`,
+    );
+  }
+}
 
 /**
  * Select query extended with ClickHouse-only clauses.
@@ -381,18 +414,23 @@ const CUSTOM_NODE_OPS: {
   },
   GroupingSetsNode: {
     transform: (node, child) =>
-      GroupingSetsNode.create(node.sets.map((set) => set.map(child))),
-    // `grouping sets ((a, b), (a))`
+      GroupingSetsNode.create(
+        node.form,
+        node.sets.map((set) => set.map(child)),
+      ),
+    // `grouping sets ((a, b), (a))`, or `rollup(a, b)` / `cube(a, b)` over
+    // the one key list
     compile: (node, child, sql) => {
-      sql("grouping sets (");
+      const parenthesizeSets = node.form === "sets";
+      sql(parenthesizeSets ? "grouping sets (" : `${node.form}(`);
       node.sets.forEach((set, setIndex) => {
         if (setIndex > 0) sql(", ");
-        sql("(");
+        if (parenthesizeSets) sql("(");
         set.forEach((key, keyIndex) => {
           if (keyIndex > 0) sql(", ");
           child(key);
         });
-        sql(")");
+        if (parenthesizeSets) sql(")");
       });
       sql(")");
     },

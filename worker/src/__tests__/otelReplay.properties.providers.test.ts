@@ -828,6 +828,45 @@ const directedProviderExamples: ProviderReplaySeed[][] = [
       },
     ]),
   ],
+  // A description and a call type that are not strings are stored as received.
+  [
+    genericProviderSeed([
+      {
+        key: "langfuse.observation.input",
+        value: JSON.stringify({
+          tools: [
+            { name: "weather", description: { text: "Look up weather" } },
+            { name: "time", description: null, desc: false },
+            { name: "plain" },
+          ],
+        }),
+      },
+      {
+        key: "langfuse.observation.output",
+        value: JSON.stringify({
+          tool_calls: [
+            {
+              id: "call-1",
+              type: 1,
+              function: { name: "weather", arguments: "{}" },
+            },
+            {
+              id: "call-2",
+              type: null,
+              function: { name: "time", arguments: "{}" },
+            },
+            { id: "call-3", function: "f", name: "plain", arguments: "{}" },
+            {
+              id: "call-4",
+              type: { kind: "x" },
+              name: "plain",
+              arguments: "{}",
+            },
+          ],
+        }),
+      },
+    ]),
+  ],
   // A call whose name is not a string is kept, with the name stored as JSON text.
   [
     genericProviderSeed([
@@ -1189,14 +1228,6 @@ function recordEvaluationObservations() {
       const uploaded = withoutUnportableText(
         JSON.parse(JSON.stringify(loadSnapshot())),
       ) as Record<string, Json>;
-      // Rust hands over a null experiment item metadata value as the empty
-      // string it is stored as.
-      const itemMetadata = uploaded.experiment_item_metadata;
-      if (itemMetadata && typeof itemMetadata === "object") {
-        uploaded.experiment_item_metadata = Object.fromEntries(
-          Object.entries(itemMetadata).map(([key, item]) => [key, item ?? ""]),
-        );
-      }
       recorded.set(observation.span_id, uploaded);
     },
   );

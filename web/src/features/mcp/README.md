@@ -99,8 +99,8 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
   projectId: "proj-123",      // Auto-injected from API key
   orgId: "org-456",           // Auto-injected from API key
   apiKeyId: "key-789",        // For audit logging
-  accessLevel: "project",     // Required for MCP
-  publicKey: "pk-lf-..."      // For reference
+  publicKey: "pk-lf-...",     // For reference
+  auth: { principal, policies } // Authorizes each tool call
 }
 ```
 

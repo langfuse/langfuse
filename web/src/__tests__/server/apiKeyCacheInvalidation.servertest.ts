@@ -3,8 +3,6 @@ import { LLMAdapter, type Plan, Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
-  createApiKeyCacheKey,
-  AUTHZ_CONTEXT_CACHE_KEY_PREFIX,
   createAuthzContextCacheKey,
   createShaHash,
 } from "@langfuse/shared/src/server";
@@ -108,9 +106,6 @@ function cacheKeysFor({
   publicKey: string;
 }) {
   return [
-    createApiKeyCacheKey(fastHash),
-    `${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${fastHash}`,
-    `${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${createShaHash(publicKey, env.SALT!)}`,
     createAuthzContextCacheKey("basic", fastHash),
     createAuthzContextCacheKey("bearer", fastHash),
     createAuthzContextCacheKey("bearer", createShaHash(publicKey, env.SALT!)),
@@ -420,10 +415,13 @@ describe("API-key cache invalidation on project/org lifecycle", () => {
     });
 
     const res = makeRes();
-    await handleDeleteProject({} as any, res, projectId, {
-      orgId,
-      apiKeyId: "ADMIN_KEY",
-    } as any);
+    await handleDeleteProject(
+      {} as any,
+      res,
+      projectId,
+      { orgId, apiKeyId: "ADMIN_KEY" } as any,
+      { principal: { kind: "admin", userId: null }, policies: [] },
+    );
 
     expect(res.statusCode).toBe(202);
     expect(await survivingKeys(keys)).toEqual([]);

@@ -1,3 +1,4 @@
+import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
 import { z } from "zod";
 import {
   createTRPCRouter,
@@ -12,6 +13,9 @@ import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAc
 import { DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   DashboardService,
+  SaveWidgetDefinitionInput,
+  ConvertWidgetToChartsInput,
+  convertWidgetToCharts,
   DimensionSchema,
   MetricSchema,
   ChartConfigSchema,
@@ -61,6 +65,42 @@ const GetDashboardWidgetInput = z.object({
 });
 
 export const dashboardWidgetRouter = createTRPCRouter({
+  convertToCharts: protectedProjectProcedure
+    .input(ConvertWidgetToChartsInput.and(z.object({ projectId: z.string() })))
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+      if (!canAuthorDashboardBlocks(ctx.session, input.projectId))
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Enable the New dashboards feature preview to edit this widget.",
+        });
+      return convertWidgetToCharts(input.projectId, input, ctx.session.user.id);
+    }),
+  saveDefinition: protectedProjectProcedure
+    .input(SaveWidgetDefinitionInput.and(z.object({ projectId: z.string() })))
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+      if (!canAuthorDashboardBlocks(ctx.session, input.projectId))
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Enable the New dashboards feature preview to edit this widget.",
+        });
+      return DashboardService.saveWidgetDefinition(
+        input.projectId,
+        input,
+        ctx.session.user.id,
+      );
+    }),
   create: protectedProjectProcedure
     .input(CreateDashboardWidgetInput)
     .mutation(async ({ input, ctx }) => {
@@ -126,12 +166,8 @@ export const dashboardWidgetRouter = createTRPCRouter({
         });
       }
 
-      return {
-        ...widget,
-        view: dashboardWidgetViewToQueryView[widget.view],
-        metrics: widget.metrics,
-        owner: widget.owner,
-      };
+      if (widget.invalid) return widget;
+      return { ...widget, view: dashboardWidgetViewToQueryView[widget.view] };
     }),
 
   update: protectedProjectProcedure
@@ -187,6 +223,10 @@ export const dashboardWidgetRouter = createTRPCRouter({
         projectId: input.projectId,
         dashboardId: input.dashboardId,
         placementId: input.placementId,
+        canAuthorDashboardBlocks: canAuthorDashboardBlocks(
+          ctx.session,
+          input.projectId,
+        ),
         userId: ctx.session.user?.id,
       });
 

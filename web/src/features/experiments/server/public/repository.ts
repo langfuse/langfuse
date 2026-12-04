@@ -1,11 +1,4 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import {
-  DateTimeFilter,
-  deriveFilters,
-  EventsQueryBuilder,
-  FilterList,
-  ExperimentsAggregationQueryBuilder,
-  buildEventsFullTableSplitQuery,
   parseClickhouseUTCDateTimeFormat,
   publicApiExperimentItemColumnDefinitions,
   publicApiExperimentItemColumnMappings,
@@ -13,11 +6,26 @@ import {
   publicApiExperimentColumnDefinitions,
   publicApiExperimentColumnMappings,
   publicApiExperimentSimpleFilterMappings,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   queryScoreRecordsForExperimentItems,
   queryScoreRecordsForExperiments,
   type ScoreRecordReadType,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  deriveFilters,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  EventsQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  ExperimentsAggregationQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsFullTableSplitQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { type EventsTableFilterState } from "@langfuse/shared";
 
 type ExperimentSummaryRow = {
@@ -151,6 +159,7 @@ const eventTimeBoundFilters = (fromTime?: Date, toTime?: Date) =>
  * ORDER BY clause.
  */
 const applyExperimentItemCursor = (
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   builder: EventsQueryBuilder,
   cursor?: ExperimentCursor,
 ) =>
@@ -175,6 +184,7 @@ const applyExperimentItemCursor = (
  * start_time, experiment_id, span_id.
  */
 const applyExperimentSummaryCursor = (
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   builder: EventsQueryBuilder,
   cursor?: ExperimentCursor,
 ) =>
@@ -266,6 +276,7 @@ async function queryExperimentSummaryRowsForPublicApi(
   // Reading follows the table sort key and can stop once the page is full, and
   // the id-set keeps the phase-2 GROUP BY bounded to at most `limit` groups.
   const pageQueryBuilder = applyExperimentSummaryCursor(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({
       projectId: params.projectId,
     })
@@ -400,6 +411,7 @@ async function queryExperimentItemRowsForPublicApi(
   );
 
   const queryBuilder = applyExperimentItemCursor(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({ projectId: params.projectId })
       .selectFieldSet("publicApiExperimentItemCore")
       .when(params.includeDataset, (b) =>
@@ -427,7 +439,8 @@ async function queryExperimentItemRowsForPublicApi(
 
   const builder =
     params.includeIo || params.includeMetadata
-      ? buildEventsFullTableSplitQuery({
+      ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+        buildEventsFullTableSplitQuery({
           projectId: params.projectId,
           baseBuilder: queryBuilder,
           includeIO: params.includeIo,

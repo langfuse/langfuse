@@ -1,7 +1,9 @@
-import { Job, Processor } from "bullmq";
+import { Job, Processor, UnrecoverableError } from "bullmq";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import type { EarlyOtelBatch } from "@langfuse/native";
 import { z } from "zod";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   createIngestionEventSchema,
   getClickhouseEntityType,
@@ -1049,6 +1051,15 @@ export const otelIngestionQueueProcessorBuilder = (
         source: "otel_ingestion_queue",
         reason: "processing_error",
       });
+
+      if (isDecryptionError(e)) {
+        // Wrong key, or a modified or moved object: every attempt fails alike.
+        logger.error(
+          `Failed to decrypt OTel event file for ${job.data.payload.authCheck.scope.projectId}; not retrying`,
+          { error: e.message, fileKey },
+        );
+        throw new UnrecoverableError(e.message);
+      }
 
       logRetryableJobFailure({
         message: `Failed job otel ingestion processing for ${job.data.payload.authCheck.scope.projectId}`,

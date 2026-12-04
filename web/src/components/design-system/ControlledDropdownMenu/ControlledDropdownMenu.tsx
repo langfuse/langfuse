@@ -32,7 +32,7 @@ import Link from "next/link";
 import * as React from "react";
 import { cn } from "@/src/utils/tailwind";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -699,7 +699,7 @@ function DropdownMenuNode({
           <span
             className={cn(
               "overflow-hidden text-ellipsis whitespace-nowrap",
-              item.type === "entity" && "font-medium",
+              item.type === "entity" && "font-bold",
             )}
             title={item.disabled?.reason ?? item.title}
           >

@@ -63,7 +63,6 @@ export const OtelIngestionEvent = z.object({
     validKey: z.literal(true),
     scope: z.object({
       projectId: z.string(),
-      accessLevel: z.literal("project"),
       orgId: z.string().optional(),
     }),
   }),
@@ -378,6 +377,11 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
         userId: z.string(),
         name: z.string(),
         email: z.string(),
+      }),
+      z.object({
+        type: z.literal("GROUP"),
+        groupId: z.string(),
+        name: z.string(),
       }),
       z.object({
         type: z.literal("ORGANIZATION"),

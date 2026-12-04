@@ -1,8 +1,9 @@
 import {
   generateDailyMetrics as _generateDailyMetrics,
   getDailyMetricsCount as _getDailyMetricsCount,
-  convertApiProvidedFilterToClickhouseFilter,
 } from "@langfuse/shared/src/server";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+import { convertApiProvidedFilterToClickhouseFilter } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 
 type DailyMetricsQueryProps = {
   page: number;

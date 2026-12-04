@@ -44,6 +44,7 @@ import {
   getLastTraceTimestampsByProjectsFromEventsTable,
   getLatestSdkVersionInfoFromEvents,
   getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getObservationMetricsForPromptsFromEvents,
   getObservationFullIOForSessionFromEventsTable,
   getObservationIOFieldByteLengthFromEventsTable,
@@ -111,6 +112,17 @@ async function captureObservationById(
     await getObservationByIdFromEventsTable(args);
   } catch (error) {
     // The harness returns no rows; the wrapper throws after the exec seam.
+    if (!(error instanceof LangfuseNotFoundError)) throw error;
+  }
+}
+
+async function captureObservationIdentityById(
+  args: Parameters<typeof getObservationIdentityByIdFromEventsTable>[0],
+) {
+  try {
+    await getObservationIdentityByIdFromEventsTable(args);
+  } catch (error) {
+    // The harness returns no rows; the read throws after the exec seam.
     if (!(error instanceof LangfuseNotFoundError)) throw error;
   }
 }
@@ -230,6 +242,33 @@ describeWithClickhouse("golden: events point-reads & existence family", () => {
       projectId: FIXED_PROJECT_ID,
       fetchWithInputOutput: true,
       renderingProps: { truncated: false, shouldJsonParse: true },
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable base", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable startTime", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+      startTime: FIXED_START_TIME,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable traceId+startTimeLowerBound", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+      traceId: FIXED_TRACE_ID,
+      startTimeLowerBound: FIXED_FROM_TIMESTAMP,
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
