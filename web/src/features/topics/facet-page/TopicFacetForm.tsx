@@ -62,7 +62,6 @@ export function TopicFacetForm({
             mode="text"
             value={draft.prompt}
             editable={!definitionLocked}
-            lineNumbers={false}
             minHeight={240}
             maxHeight={480}
             placeholder="Describe whether and why the user needed a human, focusing on the root cause."
