@@ -874,9 +874,15 @@ export function CreateLLMApiKeyForm({
     let config: BedrockConfig | OpenAIConfig | VertexAIConfig | undefined;
 
     if (currentAdapter === LLMAdapter.Bedrock) {
+      // An unknown stored method (unreadable secret) must not be replaced by
+      // default credentials just because no new keys were entered.
       const shouldPreserveExistingBedrockCredentials =
         mode === "update" &&
-        isMatchingBedrockAuthMethod(values.authMethod, existingKey?.authMethod);
+        (existingKey?.authMethod === undefined ||
+          isMatchingBedrockAuthMethod(
+            values.authMethod,
+            existingKey.authMethod,
+          ));
 
       switch (values.authMethod) {
         case AuthMethod.ApiKey:

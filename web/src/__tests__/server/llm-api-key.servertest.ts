@@ -2413,8 +2413,8 @@ describe("llmApiKey.all RPC", () => {
     ]);
   });
 
-  it("lists and deletes an Azure connection whose stored secret no longer decrypts", async () => {
-    const connection = await prisma.llmApiKeys.create({
+  it("lists and deletes Azure and Bedrock connections whose stored secret no longer decrypts", async () => {
+    const azure = await prisma.llmApiKeys.create({
       data: {
         projectId,
         provider: "azure-undecryptable",
@@ -2424,16 +2424,29 @@ describe("llmApiKey.all RPC", () => {
         baseURL: "https://my-instance.openai.azure.com/openai/deployments",
       },
     });
+    const bedrock = await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: "bedrock-undecryptable",
+        adapter: LLMAdapter.Bedrock,
+        secretKey: "encrypted-with-a-rotated-key",
+        displaySecretKey: "...-key",
+        config: { region: "us-east-1" },
+      },
+    });
 
     const { data } = await caller.llmApiKey.all({ projectId });
-    expect(data).toEqual([
-      expect.objectContaining({ id: connection.id, authMethod: undefined }),
-    ]);
+    expect(data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: azure.id, authMethod: undefined }),
+        expect.objectContaining({ id: bedrock.id, authMethod: undefined }),
+      ]),
+    );
 
-    await caller.llmApiKey.delete({ projectId, id: connection.id });
-    expect(
-      await prisma.llmApiKeys.findUnique({ where: { id: connection.id } }),
-    ).toBeNull();
+    for (const { id } of [azure, bedrock]) {
+      await caller.llmApiKey.delete({ projectId, id });
+      expect(await prisma.llmApiKeys.findUnique({ where: { id } })).toBeNull();
+    }
   });
 
   it("re-exchanges an Azure service principal on every connection test instead of reusing cached tokens", async () => {
