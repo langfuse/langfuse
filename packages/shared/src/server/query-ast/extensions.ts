@@ -1828,13 +1828,14 @@ class WithoutDedupPlugin implements KyselyPlugin {
     if (!SelectQueryNode.is(args.node)) return args.node;
     const node: ClickHouseSelectQueryNode =
       new ClickHouseOperationNodeTransformer().transformNode(args.node);
-    return {
+    const withOverrides: ClickHouseSelectQueryNode = {
       ...node,
       withoutDedup: WithoutDedupNode.create([
         ...(node.withoutDedup?.overrides ?? []),
         ...this.overrides,
       ]),
-    } as RootOperationNode;
+    };
+    return withOverrides;
   }
 
   async transformResult(args: PluginTransformResultArgs) {
