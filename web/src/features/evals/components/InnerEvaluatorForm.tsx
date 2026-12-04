@@ -671,7 +671,7 @@ export const InnerEvaluatorForm = (props: {
       form.setError("mapping", {
         type: "manual",
         message:
-          "Trace-level evaluators targeting observations are no longer supported. Please use observation-level evaluators or target trace IO instead.",
+          "Legacy trace evaluators targeting observations are no longer supported. Please use observation-level evaluators or target trace IO instead.",
       });
       return;
     }
@@ -1501,9 +1501,9 @@ export const InnerEvaluatorForm = (props: {
             <DialogTitle>You selected a legacy evaluator</DialogTitle>
           </DialogHeader>
           <DialogBody className="text-sm">
-            We strongly recommend using observation evaluators. Trace evaluators
-            will be deprecated in the future. Only proceed if you are sure you
-            cannot upgrade your SDK version now.
+            We strongly recommend using observation evaluators. Legacy trace
+            evaluators will be deprecated in the future. Only proceed if you are
+            sure you cannot upgrade your SDK version now.
           </DialogBody>
           <DialogFooter>
             <Button

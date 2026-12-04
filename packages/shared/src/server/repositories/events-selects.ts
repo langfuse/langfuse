@@ -4,6 +4,8 @@ import type {
   ExpressionBuilder,
   SelectCallback,
   SelectExpression,
+  SelectQueryBuilder,
+  Selection,
 } from "kysely";
 
 import { renderClickhouseSelections } from "../query-ast/compile";
@@ -38,6 +40,7 @@ import {
   multiIf,
   notEmpty,
   nullIf,
+  sum,
   sumMap,
   sumMapValuesWhereKeyContains,
   toBool,
@@ -46,35 +49,31 @@ import {
   uniqIf,
 } from "../query-ast/extensions";
 import type { ClickHouseDatabase } from "../query-ast/schema";
+import type { WireRow } from "../query-ast/wireRow";
 import {
   orderedFieldKeys,
   type EventsFieldKey,
   type FieldSetFieldKey,
 } from "./events-field-sets";
 
-/** One row of the session aggregation (`sessionAggregationSelects`). */
-export type SessionEventsMetricsRow = {
-  session_id: string;
-  max_timestamp: string;
-  min_timestamp: string;
-  trace_ids: string[];
-  user_ids: string[];
-  trace_count: number;
-  trace_tags: string[];
-  environment?: string;
-  total_observations: number;
-  duration: number;
-  session_usage_details: Record<string, number>;
-  session_cost_details: Record<string, number>;
-  session_input_cost: string;
-  session_output_cost: string;
-  session_total_cost: string;
-  session_input_usage: string;
-  session_output_usage: string;
-  session_total_usage: string;
-};
+/** A session aggregate a result row can hold. */
+export type SessionEventsField = Exclude<
+  keyof ReturnType<typeof sessionAggregationSelectMap>,
+  SessionFilterField
+>;
 
-export type SessionEventsField = keyof SessionEventsMetricsRow;
+/** One row of the session aggregation over every field, on the wire. */
+export type SessionEventsMetricsRow = WireRow<
+  SelectQueryBuilder<
+    EventsDb,
+    "e",
+    Selection<
+      EventsDb,
+      "e",
+      ReturnType<typeof sessionAggregationSelectMap>[SessionEventsField]
+    >
+  >
+>;
 
 /** Session aggregates that only filters and sorts read, never a result row. */
 type SessionFilterField =
@@ -83,8 +82,6 @@ type SessionFilterField =
   | "tool_calls_count"
   | "metadata_names"
   | "metadata_values";
-
-type SessionAggregationField = SessionEventsField | SessionFilterField;
 
 type EventsDb = { e: ClickHouseDatabase["events"] };
 type EventsRow = ClickHouseDatabase["events"];
@@ -264,8 +261,15 @@ const latestNonEmptyOf = (
   column: `e.${StringColumn}`,
 ) => latestNonEmpty(eb.ref(column), eb.ref("e.event_ts"));
 
-/** `column` of the trace's root observation. */
-const ofRootSpan = (eb: EventsExpressionBuilder, column: `e.${EventsColumn}`) =>
+/**
+ * `column` of the trace's root observation. Generic in the column, so the
+ * aggregate keeps that column's type (`e.bookmarked` → `boolean`), not the
+ * union of every events column type.
+ */
+const ofRootSpan = <C extends EventsColumn>(
+  eb: EventsExpressionBuilder,
+  column: `e.${C}`,
+) =>
   argMaxIf(
     eb.ref(column),
     eb.ref("e.event_ts"),
@@ -303,7 +307,7 @@ function traceAggregationSelectMap(eb: EventsExpressionBuilder) {
     ).as("metadata"),
     created_at: eb.fn.min("e.created_at").as("created_at"),
     updated_at: eb.fn.max("e.updated_at").as("updated_at"),
-    total_cost: eb.fn.sum("e.total_cost").as("total_cost"),
+    total_cost: sum(eb.ref("e.total_cost")).as("total_cost"),
     latency_milliseconds: ifElse(
       eb(eb.fn.max("e.end_time"), "is", null),
       literal(null),
@@ -452,7 +456,7 @@ function sessionAggregationSelectMap(eb: EventsExpressionBuilder) {
       sumMap(eb.ref("e.usage_details")),
       literal("total"),
     ).as("session_total_usage"),
-  } satisfies Record<SessionAggregationField, EventsSelection>;
+  } satisfies Record<string, EventsSelection>;
 }
 
 /** Orders a session's events by start, then write time, then span id. */
@@ -553,6 +557,11 @@ export const eventsRowFieldSelects = pickSelects(rowFieldSelectMap);
 /** One observation's fields, without input/output. */
 export const observationByIdSelects = eventsRowFieldSelects(
   OBSERVATION_BY_ID_FIELDS,
+);
+
+/** One observation's identity: `id`, `trace_id`, `type`, `start_time`. */
+export const observationIdentitySelects = eventsRowFieldSelects(
+  orderedFieldKeys(["id", "traceId", "type", "startTime"]),
 );
 
 /**
@@ -673,11 +682,14 @@ export function scopedToEvents<A extends unknown[], R>(
     build(eb as unknown as EventsExpressionBuilder, ...args);
 }
 
-/** For a keyed select map: the selects of the given keys, in their order. */
+/**
+ * Generic in the picked keys, so a query's inferred row has only the picked
+ * columns, not every key of the map.
+ */
 function pickSelects<M extends Record<string, EventsSelection>>(
   map: (eb: EventsExpressionBuilder) => M,
 ) {
-  return (keys: ReadonlyArray<keyof M>) =>
+  return <K extends keyof M>(keys: ReadonlyArray<K>) =>
     scopedToEvents((eb) => {
       const selects = map(eb);
       return keys.map((key) => selects[key]);

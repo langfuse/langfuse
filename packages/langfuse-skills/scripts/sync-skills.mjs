@@ -195,20 +195,32 @@ const main = async () => {
   const expectedSkills = await getExpectedSkills();
   const expectedModule = await renderSkillsModule(expectedSkills);
 
-  if (isCheckMode) {
-    try {
-      if (readFileSync(generatedPath, "utf8") !== expectedModule) {
-        throw new Error("Generated skill catalog differs from upstream");
-      }
-    } catch (error) {
-      if (error.code === "ENOENT") {
-        throw new Error("Generated skill catalog is missing");
-      }
+  let currentModule;
+  try {
+    currentModule = readFileSync(generatedPath, "utf8");
+  } catch (error) {
+    if (error.code !== "ENOENT") {
       throw error;
     }
+  }
 
+  // Keep the revision that produced the shipped bundle until its contents change.
+  const sourceHeader =
+    /^(\/\/[^\n]*\n\/\/[^\n]*\n\/\/ Source: langfuse\/skills@)[a-f0-9]{40}\n/;
+  if (
+    currentModule?.replace(sourceHeader, "$1\n") ===
+    expectedModule.replace(sourceHeader, "$1\n")
+  ) {
     console.log("Generated skill catalog is in sync.");
     return;
+  }
+
+  if (isCheckMode) {
+    throw new Error(
+      currentModule === undefined
+        ? "Generated skill catalog is missing"
+        : "Generated skill catalog differs from upstream",
+    );
   }
 
   mkdirSync(resolve(packageRoot, "src/generated"), { recursive: true });

@@ -1,8 +1,8 @@
 /* eslint-disable @repo/export-rules */
 import {
+  findUnreadableVariables,
   TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
-  type EvalTemplateType,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import isEqual from "lodash/isEqual";
@@ -20,7 +20,7 @@ export const TRACE_TRANSCRIPT_DEFAULT_FIELD: VariableFieldState = {
  * A trace rule reads only threads: a threads mapping keeps its JSON path, any
  * other variable stays unmapped until the rule maps it.
  */
-export function traceTranscriptMapping(mapping: ObservationVariableMapping[]) {
+function traceTranscriptMapping(mapping: ObservationVariableMapping[]) {
   return mapping.map((entry) =>
     entry.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
       ? {
@@ -36,21 +36,6 @@ export function traceTranscriptMapping(mapping: ObservationVariableMapping[]) {
   );
 }
 
-/** A trace rule cannot inherit a mapping that reads other fields, so it needs its own threads mapping. */
-export function needsTraceMapping(assignment: {
-  evaluatorType: EvalTemplateType;
-  variableMapping: ObservationVariableMapping[] | null;
-  defaultVariableMapping?: ObservationVariableMapping[] | null;
-}) {
-  // Code evaluators have no user mapping; they read the fixed threads variable.
-  if (assignment.evaluatorType === "CODE") return false;
-  return (
-    assignment.variableMapping ??
-    assignment.defaultVariableMapping ??
-    []
-  ).some((entry) => entry.selectedColumnId !== TRACE_TRANSCRIPT_EVAL_COLUMN);
-}
-
 /** The mapping the test panel runs on and a save persists. */
 export function variableFieldsForTarget(
   targetObject: EvaluatorTargetObject,
@@ -64,25 +49,6 @@ export function variableFieldsForTarget(
         ? field
         : TRACE_TRANSCRIPT_DEFAULT_FIELD,
     ]),
-  );
-}
-
-function readsOnlyThreads(mapping: ObservationVariableMapping[]) {
-  return (
-    mapping.length > 0 &&
-    mapping.every(
-      (entry) => entry.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
-    )
-  );
-}
-
-function mappingFitsTarget(
-  mapping: ObservationVariableMapping[],
-  targetObject: string,
-) {
-  if (targetObject === TopicsTargetObject) return readsOnlyThreads(mapping);
-  return mapping.every(
-    (entry) => entry.selectedColumnId !== TRACE_TRANSCRIPT_EVAL_COLUMN,
   );
 }
 
@@ -105,7 +71,8 @@ export function rulesNeedingOverride(
 ) {
   return assignments.flatMap(({ variableMapping, evaluationRule }) =>
     variableMapping === null &&
-    !mappingFitsTarget(evaluatorMapping, evaluationRule.targetObject)
+    findUnreadableVariables(evaluatorMapping, evaluationRule.targetObject)
+      .length > 0
       ? [
           {
             id: evaluationRule.id,

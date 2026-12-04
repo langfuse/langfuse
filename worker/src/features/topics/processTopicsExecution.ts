@@ -9,7 +9,7 @@ import {
   traceException,
 } from "@langfuse/shared/src/server";
 import {
-  readTopicExecutionSummary,
+  readTopicExecution,
   writeTopicExecution,
   getTopicFacetVersion,
   listTopicFacets,
@@ -21,7 +21,6 @@ import {
   readTopicRunTraceIds,
   createTopicRun,
   getTopicRun,
-  getPublishedTopicRun,
   getTopicRule,
   getTopicRuleMap,
   topicAnalysisCohort,
@@ -83,28 +82,24 @@ import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
 import { env } from "../../env";
 
-type UpdateExecution = TopicExecution & {
-  input: Extract<TopicExecution["input"], { operation: "update" }>;
-};
-
 /** Where a fit's run and assignments belong. */
 type FitScope = Pick<
-  UpdateExecution["input"],
+  TopicExecution["input"],
   | "projectId"
   | "embeddingConfig"
   | "timeRange"
   | "exploratory"
   | "minimumTraceCount"
-  | "analysis"
-> & {
-  /** Rule of a continuous map; null for a one-off snapshot. */
-  ruleId: string | null;
-  /** Execution of a one-off snapshot; null for a continuous map. */
-  batchActionId: string | null;
-  /** A setup fit on few or not yet all summaries; the next nightly refit replaces it. */
-  provisional?: boolean;
-  save: (phase: string) => Promise<void>;
-};
+> &
+  Partial<Pick<TopicExecution["input"], "analysis">> & {
+    /** Rule of a continuous map; null for a one-off snapshot. */
+    ruleId: string | null;
+    /** Execution of a one-off snapshot; null for a continuous map. */
+    batchActionId: string | null;
+    /** A setup fit on few or not yet all summaries; the next nightly refit replaces it. */
+    provisional?: boolean;
+    save: (phase: string) => Promise<void>;
+  };
 type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
 
 // Admission policy for full-cohort fitting; excludes child-process and runtime overhead.
@@ -887,7 +882,7 @@ async function pendingFacets(
 async function updateTopics(
   metrics: TopicMetrics,
   models: TopicsModels,
-  execution: UpdateExecution,
+  execution: TopicExecution,
 ) {
   const facetNames = new Map(
     (await listTopicFacets(execution.projectId)).map((facet) => [
@@ -952,24 +947,12 @@ async function updateTopics(
           }
           const { analysis } = execution.input;
           // An analysis clusters its own filtered sample and always fits fresh.
-          const current = analysis
-            ? null
-            : await getPublishedTopicRun(execution.projectId, facet.facetId);
-          const previous =
-            current?.facetVersion === facet.version ? current : null;
-          const cohort = analysis
-            ? await topicAnalysisCohort({
-                projectId: execution.projectId,
-                filter: analysis.filter,
-                timeRange: execution.input.timeRange,
-                seed: analysis.seed,
-              })
-            : {
-                sample: {
-                  seed: "topics-snapshot",
-                  limit: TOPICS_SLICE_MAX_TRACES,
-                },
-              };
+          const cohort = await topicAnalysisCohort({
+            projectId: execution.projectId,
+            filter: analysis.filter,
+            timeRange: execution.input.timeRange,
+            seed: analysis.seed,
+          });
           const summaries = await getTopicClusteringSummaries(
             execution.projectId,
             facet.facetId,
@@ -1005,7 +988,7 @@ async function updateTopics(
             progress,
             summaries,
             accepted,
-            previous,
+            null,
           );
         } catch (error) {
           if (
@@ -1053,7 +1036,7 @@ async function isDeletedExecution(
 ): Promise<boolean> {
   return (
     error instanceof LangfuseNotFoundError &&
-    !(await readTopicExecutionSummary(projectId, executionId))
+    !(await readTopicExecution(projectId, executionId))
   );
 }
 
@@ -1065,12 +1048,10 @@ export async function processTopicUpdateExecution({
   projectId: string;
   executionId: string;
 }): Promise<void> {
-  const metadata = await readTopicExecutionSummary(projectId, executionId);
+  const metadata = await readTopicExecution(projectId, executionId);
   // Snapshot may have been deleted while this job was queued.
   if (!metadata) return;
-  if (metadata.input.operation !== "update")
-    throw new Error("Manual Topics runs can no longer be processed.");
-  const execution: UpdateExecution = { ...metadata, input: metadata.input };
+  const execution = metadata;
   if (
     ["completed", "completed_with_errors"].includes(execution.status) &&
     !execution.facets.some(
@@ -1215,8 +1196,7 @@ async function refitCohort({
 
 /**
  * The map a refit continues, so its topics keep their IDs and names: the rule's
- * published map of the facet, or the snapshot no rule owns while the rule has
- * none. Another rule's map and another facet version are not continued.
+ * published map of the facet. Another rule's map and another facet version are not continued.
  */
 async function continuedMap(
   projectId: string,
@@ -1224,11 +1204,7 @@ async function continuedMap(
   facet: TopicFacetVersion,
 ): Promise<TopicRun | null> {
   const own = await getTopicRuleMap(projectId, ruleId, facet.facetId);
-  const serving = own
-    ? null
-    : await getPublishedTopicRun(projectId, facet.facetId);
-  const current = own ?? (serving?.ruleId ? null : serving);
-  return current?.facetVersion === facet.version ? current : null;
+  return own?.facetVersion === facet.version ? own : null;
 }
 
 /**

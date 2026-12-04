@@ -107,7 +107,7 @@ describe("score schema omission compatibility", () => {
 describe("/api/public/scores API Endpoint", () => {
   describe("GET /api/public/scores/:scoreId", () => {
     it("should GET a score", async () => {
-      const { projectId: projectId, auth } = await createOrgProjectAndApiKey();
+      const { projectId, auth } = await createOrgProjectAndApiKey();
 
       const scoreId = v4();
       const traceId = v4();
@@ -527,7 +527,7 @@ describe("/api/public/scores API Endpoint", () => {
     it("should create score for a trace", async () => {
       const traceId = v4();
 
-      const { projectId: projectId, auth } = await createOrgProjectAndApiKey();
+      const { projectId, auth } = await createOrgProjectAndApiKey();
 
       const trace = createTrace({
         id: traceId,
@@ -574,7 +574,7 @@ describe("/api/public/scores API Endpoint", () => {
     it("should update score for a trace", async () => {
       const traceId = v4();
 
-      const { projectId: projectId, auth } = await createOrgProjectAndApiKey();
+      const { projectId, auth } = await createOrgProjectAndApiKey();
 
       const trace = createTrace({
         id: traceId,
@@ -638,7 +638,7 @@ describe("/api/public/scores API Endpoint", () => {
       const scoreId = v4();
       const queueId = v4();
 
-      const { projectId: projectId, auth } = await createOrgProjectAndApiKey();
+      const { projectId, auth } = await createOrgProjectAndApiKey();
 
       const config = await prisma.scoreConfig.create({
         data: {

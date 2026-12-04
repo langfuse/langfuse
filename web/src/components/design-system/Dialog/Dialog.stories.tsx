@@ -362,3 +362,64 @@ export const ScrollableBodyKeepsControlsAboveFooter = meta.story({
     await expect(lowerControl).toHaveFocus();
   },
 });
+
+export const DialogFocusHandoff = meta.story({
+  name: "(Test) Focus stays in the next dialog after the first exits",
+  render: () => (
+    <DialogController
+      renderDialog={() => (
+        <Dialog title="Invite teammates">
+          <Dialog.Body>
+            <input aria-label="Email address" />
+          </Dialog.Body>
+        </Dialog>
+      )}
+    >
+      {({ openDialog: openInviteDialog }) => (
+        <DialogController
+          renderDialog={({ closeDialog }) => (
+            <>
+              <span>Sharing dialog wrapper</span>
+              <Dialog
+                title="Share trace"
+                text="Anyone with the link can view this trace."
+                actions={[
+                  {
+                    label: "Invite instead",
+                    onClick: () => {
+                      closeDialog();
+                      openInviteDialog();
+                    },
+                  },
+                ]}
+              />
+            </>
+          )}
+        >
+          {({ openDialog }) => (
+            <button type="button" onClick={() => openDialog()}>
+              Open sharing dialog
+            </button>
+          )}
+        </DialogController>
+      )}
+    </DialogController>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Open sharing dialog" }),
+    );
+    await userEvent.click(
+      await body.findByRole("button", { name: "Invite instead" }),
+    );
+    const field = await body.findByRole("textbox", { name: "Email address" });
+    await waitFor(() =>
+      expect(
+        canvas.queryByText("Sharing dialog wrapper"),
+      ).not.toBeInTheDocument(),
+    );
+    await expect(field).toHaveFocus();
+  },
+});

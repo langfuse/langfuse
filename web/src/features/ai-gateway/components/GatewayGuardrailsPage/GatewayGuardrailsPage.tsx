@@ -105,7 +105,7 @@ export function GatewayGuardrailsPage({
           triggerClassName="px-2"
         />
       </PageHeaderControlsPortal>
-      <div className="flex flex-col gap-2">
+      <div className="flex h-full min-h-0 flex-col gap-2">
         {isAtGuardrailLimit ? (
           <Banner
             variant="info"
@@ -130,7 +130,7 @@ export function GatewayGuardrailsPage({
           </Banner>
         ) : null}
         {isRecording === undefined ? (
-          <div className="bg-skeleton h-96 rounded-lg" />
+          <div className="bg-skeleton h-96 shrink-0 rounded-lg" />
         ) : null}
         {canQueryAnalytics ? (
           <GatewayGuardrailsChart
@@ -141,10 +141,12 @@ export function GatewayGuardrailsPage({
             table={table}
           />
         ) : null}
-        <ConnectedGatewayGuardrailsTable
-          organizationId={organizationId}
-          table={table}
-        />
+        <div className="flex min-h-64 flex-1 flex-col">
+          <ConnectedGatewayGuardrailsTable
+            organizationId={organizationId}
+            table={table}
+          />
+        </div>
       </div>
     </>
   );

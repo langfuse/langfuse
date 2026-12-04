@@ -35,6 +35,7 @@ import { allMembersRoutes } from "@/src/features/rbac/server/allMembersRoutes";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
+import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
 import {
   deleteUserBoundApiKeys,
   evictRevokedApiKeys,
@@ -45,7 +46,11 @@ import {
   saveProjectMembership,
   updateOrgMembership,
 } from "@langfuse/shared/memberships";
-import { inviteOrganizationMember } from "@/src/features/rbac/server/inviteOrganizationMember";
+import {
+  inviteOrganizationMembers,
+  normalizeInviteEmails,
+} from "@/src/features/rbac/server/inviteOrganizationMembers";
+import { MAX_MEMBER_INVITES_PER_REQUEST } from "@/src/features/rbac/constants/memberInvites";
 import { isSsoEnforcedForEmail } from "@/src/features/auth-credentials/server/signupApiHandler";
 import {
   assertValidOrgOwnershipChange,
@@ -77,7 +82,10 @@ export const membersRouter = createTRPCRouter({
     .input(
       z.object({
         orgId: z.string(),
-        email: z.email(),
+        emails: z
+          .array(z.string())
+          .transform(normalizeInviteEmails)
+          .pipe(z.array(z.email()).min(1).max(MAX_MEMBER_INVITES_PER_REQUEST)),
         orgRole: z.enum(Role),
         // in case a projectRole should be set for a specific project
         projectId: z.string().optional(),
@@ -85,7 +93,7 @@ export const membersRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      return inviteOrganizationMember({
+      return inviteOrganizationMembers({
         ctx,
         input,
         sendInvitationEmail: async ({ to, orgName, userExists }) =>
@@ -234,12 +242,14 @@ export const membersRouter = createTRPCRouter({
         before: invitation,
       });
 
-      return await ctx.prisma.membershipInvitation.delete({
+      const deletedInvitation = await ctx.prisma.membershipInvitation.delete({
         where: {
           id: invitation.id,
           orgId: input.orgId,
         },
       });
+      captureInviteRevoked(ctx.session.user.id, invitation);
+      return deletedInvitation;
     }),
   updateOrgMembership: protectedOrganizationProcedure
     .input(

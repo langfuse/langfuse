@@ -6,6 +6,8 @@ on:
       - opened
       - ready_for_review
 
+permissions: {}
+
 # Cancel superseded PR runs; keep other events independent with a unique group per run.
 concurrency:
   group: ${{ github.workflow }}-${{ (github.event_name == 'pull_request' || github.event_name == 'pull_request_target') && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
@@ -17,6 +19,7 @@ jobs:
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: blacksmith-2vcpu-ubuntu-2404
     permissions:
+      contents: read
       issues: write
       pull-requests: write
     steps:

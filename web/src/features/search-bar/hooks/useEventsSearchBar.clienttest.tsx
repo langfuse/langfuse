@@ -7,6 +7,7 @@ import type { FilterState, TracingSearchType } from "@langfuse/shared";
 import { DEFAULT_SEARCH_TYPE } from "@/src/features/search-bar/lib/commit";
 import {
   createFieldRegistry,
+  fieldRegistryFromColumns,
   EVENTS_FIELD_REGISTRY,
   withKeyedFieldOptions,
 } from "@/src/features/search-bar/lib/fields";
@@ -331,13 +332,13 @@ describe("useEventsSearchBar.commit", () => {
     ]);
   });
 
-  it("keeps a hidden numeric metadata equality when its key's visible comparison is unchanged", () => {
+  it("keeps a hidden numeric metadata equality the bar cannot write when its key's visible comparison is unchanged", () => {
     const equality: FilterState[number] = {
       column: "metadata",
       type: "numberObject",
       key: "attempt",
       operator: "=",
-      value: 3,
+      value: 1e21,
     };
     const { result, setFilterState } = setup({
       filterState: [
@@ -365,6 +366,72 @@ describe("useEventsSearchBar.commit", () => {
     expect(setFilterState).toHaveBeenCalledWith(
       expect.arrayContaining([equality]),
     );
+  });
+
+  it("matches skipped filters by field identity across display names and IDs", () => {
+    const registry = createFieldRegistry({
+      ...fieldRegistryFromColumns(
+        [
+          {
+            id: "metadata",
+            name: "Metadata",
+            type: "stringObject",
+            internal: "internalValue",
+          },
+          {
+            id: "level",
+            name: "Level",
+            type: "stringOptions",
+            internal: "internalValue",
+            options: [{ value: "ERROR" }],
+          },
+        ],
+        { id: "observations", metadata: true },
+      ),
+      numericMetadata: true,
+    });
+    const equality: FilterState[number] = {
+      column: "Metadata",
+      type: "numberObject",
+      key: "attempt",
+      operator: "=",
+      value: 1e21,
+    };
+    const { result, setFilterState } = setup({
+      registry,
+      searchQuery: null,
+      filterState: [equality, { ...equality, operator: ">", value: 2 }],
+    });
+    act(() =>
+      result.current.store
+        .getState()
+        .actions.setDraft("metadata.attempt:>2 level:ERROR"),
+    );
+    act(() => result.current.commit("enter"));
+    expect(setFilterState).toHaveBeenLastCalledWith(
+      expect.arrayContaining([equality]),
+    );
+    act(() =>
+      result.current.store
+        .getState()
+        .actions.setDraft("metadata.attempt:>4 level:ERROR"),
+    );
+    act(() => result.current.commit("enter"));
+    expect(setFilterState).toHaveBeenLastCalledWith([
+      {
+        column: "metadata",
+        type: "numberObject",
+        key: "attempt",
+        operator: ">",
+        value: 4,
+      },
+      {
+        column: "level",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["ERROR"],
+      },
+    ]);
   });
 
   it("fully replaces hidden filters when a query preset is picked", () => {
@@ -406,7 +473,9 @@ describe("useEventsSearchBar.applyFilters", () => {
     expect(setSearchQuery).toHaveBeenCalledWith(null);
   });
 
-  it("keeps a numeric metadata comparison the AI result cannot carry", () => {
+  it("drops a numeric metadata comparison the AI result leaves out", () => {
+    // The bar shows it (`metadata.latency_ms:>200`), so the model saw it in the
+    // refine context and chose to remove it.
     const comparison: FilterState[number] = {
       column: "metadata",
       type: "numberObject",
@@ -419,7 +488,7 @@ describe("useEventsSearchBar.applyFilters", () => {
       searchQuery: null,
     });
     act(() => result.current.applyFilters(NEW_FILTERS));
-    expect(setFilterState).toHaveBeenCalledWith([...NEW_FILTERS, comparison]);
+    expect(setFilterState).toHaveBeenCalledWith(NEW_FILTERS);
   });
 
   it("resets a non-default searchType to the default on apply", () => {

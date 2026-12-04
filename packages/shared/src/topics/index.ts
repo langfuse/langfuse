@@ -367,20 +367,10 @@ export const topicExecutionInputSchema = z
     exploratory: z.boolean().default(false),
     minimumTraceCount: topicMinimumTraceCountSchema.optional(),
     // One-off clustering of a filtered slice; never serves online assignment.
-    analysis: topicAnalysisConfigSchema.optional(),
+    analysis: topicAnalysisConfigSchema,
   })
   .strict();
 export type TopicExecutionInput = z.infer<typeof topicExecutionInputSchema>;
-/** Settings of a stored manual run, read for History only. */
-export type TopicManualRunInput = {
-  operation: "process";
-  projectId: string;
-  requestId: string;
-  facets: TopicFacetRef[];
-  embeddingConfig: TopicEmbeddingConfig;
-  thenUpdate?: { timeRange: { from: string; to: string } };
-};
-export type TopicOperation = TopicExecutionSummary["input"]["operation"];
 export type TopicExecutionStatus =
   | "queued"
   | "running"
@@ -650,10 +640,6 @@ export interface TopicExecution {
   facets: TopicFacetProgress[];
   error: string | null;
 }
-
-export type TopicExecutionSummary = Omit<TopicExecution, "input"> & {
-  input: TopicManualRunInput | TopicExecutionInput;
-};
 
 export * from "./cost-estimate";
 

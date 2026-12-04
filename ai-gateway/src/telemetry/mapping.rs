@@ -255,6 +255,7 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         }
     }
     metadata.extend(guardrail_metadata(facts));
+    metadata.extend(group_spend_limit_metadata(facts));
     for (key, value) in [
         ("model.requested", &facts.inference.requested_model),
         ("model.upstream", &facts.upstream_model),
@@ -311,6 +312,24 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
                 json!(MAX_INPUT_CAPTURE_BYTES),
             );
         }
+    }
+    metadata
+}
+
+/// Per-budget metadata keys (`langfuse.gateway.budgets.<id> = "charged"`),
+/// so `ClickHouse` sums exact spend per shared budget via `idx_metadata_names`
+/// without reading `metadata_values` or drifting when group membership changes.
+fn group_spend_limit_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let mut metadata = Map::new();
+    let Some(limit_ids) = facts
+        .metadata
+        .get("group_spend_limit_ids")
+        .and_then(Value::as_array)
+    else {
+        return metadata;
+    };
+    for id in limit_ids.iter().filter_map(Value::as_str) {
+        metadata.insert(format!("langfuse.gateway.budgets.{id}"), json!("charged"));
     }
     metadata
 }
@@ -751,6 +770,7 @@ mod tests {
         facts.metadata["organization_id"] = json!("org");
         facts.metadata["provider_connection_id"] = json!("connection");
         facts.metadata["key_owner_user_id"] = json!("user");
+        facts.metadata["group_spend_limit_ids"] = json!(["group-limit-1"]);
         facts.metadata["key_metadata"] = json!({
             "team": "search", "enabled": true, "cost_center": 42,
             "langfuse.gateway.response.status_code": 500,
@@ -775,6 +795,10 @@ mod tests {
             assert!(metadata.get(key).is_none(), "{key}");
         }
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.team"], "search");
+        assert_eq!(
+            metadata["langfuse.gateway.budgets.group-limit-1"],
+            "charged"
+        );
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],

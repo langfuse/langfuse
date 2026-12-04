@@ -403,6 +403,7 @@ export {
 export {
   observationEvalFilterColumns,
   eventsEvalFilterColumns,
+  eventFilterDefinition,
   observationEvalFilterColsWithOptions,
   type ObservationEvalOptions,
 } from "./spanFilters";

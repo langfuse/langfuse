@@ -39,12 +39,15 @@ import {
 } from "./utils";
 import { BATCH_EVAL_EVALUATOR_LIMIT } from "@/src/features/batch-actions/validation";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
-import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import {
+  createRuleSetupStore,
+  findUnreadableAssignments,
+} from "@/src/features/evals/v2/stores/createRuleSetupStore";
 import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { coverEvaluatorPromptVariables } from "@/src/features/evals/v2/fns/variableMapping/coverEvaluatorPromptVariables";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import { useDebounce } from "@/src/hooks/useDebounce";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 
 type RunEvaluationDialogProps = {
   projectId: string;
@@ -75,7 +78,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     sourceTable = SourceTable.EVENTS,
   } = props;
 
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const [step, setStep] = useState<DialogStep>("select-evaluator");
   const [selectedEvaluators, setSelectedEvaluators] = useState<
     BatchEvaluator[]
@@ -95,6 +98,10 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   const mappingAssignments = useStore(
     ruleSetupStore,
     (state) => state.assignments,
+  );
+  const unreadableEvaluator = useStore(
+    ruleSetupStore,
+    (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
   );
 
   const forceV3Query = api.v4Transition.forceV3Experience.useQuery(
@@ -236,6 +243,9 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     if (selectedCount === 0) {
       return "Select at least one evaluator.";
     }
+    if (unreadableEvaluator !== null) {
+      return `Map every variable of ${unreadableEvaluator} to observation fields before running.`;
+    }
     if (mappingsComplete) {
       return null;
     }
@@ -258,7 +268,10 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     if (selectedCount === 0) {
       return;
     }
-    if (showMappingEditor && !mappingsComplete) {
+    if (
+      showMappingEditor &&
+      (unreadableEvaluator !== null || !mappingsComplete)
+    ) {
       return;
     }
 

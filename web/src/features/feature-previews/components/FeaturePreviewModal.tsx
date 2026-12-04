@@ -20,6 +20,9 @@ import {
   type PersonalFeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
 
+import dashboardsDarkIllustration from "../assets/new-dashboards-dark.svg";
+import dashboardsLightIllustration from "../assets/new-dashboards-light.svg";
+
 import modernSessionDarkIllustration from "../assets/modern-session-dark.svg";
 import modernSessionLightIllustration from "../assets/modern-session-light.svg";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -58,12 +61,16 @@ export type PreviewState = {
 // Previews may include separate light/dark illustrations.
 const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
   {
-    flag: "traceTranscriptEvals",
+    flag: "dashboardWidgets",
+    illustration: {
+      light: dashboardsLightIllustration,
+      dark: dashboardsDarkIllustration,
+      alt: "Two chart queries and an A plus B formula with their combined result.",
+    },
     description:
-      "Evaluate a whole trace from its conversation transcript instead of a single observation.",
+      "Compare multiple queries in one chart, calculate metrics with formulas, and add context with Markdown. Start from a template or build your own widgets.",
     details:
-      "Set an evaluation rule to trace scope, map evaluator variables to the trace's messages, and test it on sample traces. Rules run once a trace has been idle.",
-    feedbackUrl: "https://github.com/orgs/langfuse/discussions",
+      "Includes refreshed built-in dashboards and an updated widget editor. Saved widgets remain visible to teammates who haven’t enabled the preview.",
   },
   {
     flag: "sessionViewV2",

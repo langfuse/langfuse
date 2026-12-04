@@ -17,7 +17,7 @@ import {
   type ChevronProps,
 } from "react-day-picker";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { InputControl } from "../internal/InputControl/InputControl";
 import { Input } from "../Input/Input";
 

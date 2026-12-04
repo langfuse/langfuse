@@ -3,8 +3,10 @@ import { TopicsTargetObject } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
 import { DialogFooter } from "@/src/components/ui/dialog";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { needsTraceMapping } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
-import { isRuleDraftDirty } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import {
+  findUnreadableAssignments,
+  isRuleDraftDirty,
+} from "@/src/features/evals/v2/stores/createRuleSetupStore";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 
 export function RuleDialogFooter({
@@ -26,17 +28,18 @@ export function RuleDialogFooter({
 }) {
   const name = useRuleSetupStore((state) => state.name);
   const dirty = useRuleSetupStore(isRuleDraftDirty);
-  const unmappedTraceEvaluator = useRuleSetupStore((state) =>
-    state.targetObject === TopicsTargetObject
-      ? (state.assignments.find(needsTraceMapping)?.evaluatorName ?? null)
-      : null,
+  const isTraceTranscript = useRuleSetupStore(
+    (state) => state.targetObject === TopicsTargetObject,
+  );
+  const unreadableEvaluator = useRuleSetupStore(
+    (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
   );
   const nameMissing = !name.trim();
   const nameBlocksSave = nameMissing && !nameAIAssistanceAvailable;
   const mappingBlockedReason =
-    unmappedTraceEvaluator === null
+    unreadableEvaluator === null
       ? null
-      : `Map every variable of ${unmappedTraceEvaluator} to trace messages before saving.`;
+      : `Map every variable of ${unreadableEvaluator} to ${isTraceTranscript ? "trace threads" : "observation fields"} before saving.`;
   const blockedReason = nameBlocksSave
     ? "Add a rule name before saving."
     : mappingBlockedReason;

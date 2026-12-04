@@ -7,7 +7,7 @@ import { prisma, Role } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import {
   createApiKey,
-  createApiKeyCacheKey,
+  createAuthzContextCacheKey,
   createOrgProjectAndApiKey,
   redis,
 } from "@langfuse/shared/src/server";
@@ -312,7 +312,7 @@ describe("user-bound API keys", () => {
       const key = await createGatewayKey(org.id, user.id);
       const hash = await fastHashOf(key.id);
       const resolveCache = new GatewayResolveCache();
-      await redis!.set(createApiKeyCacheKey(hash), "cached");
+      await redis!.set(createAuthzContextCacheKey("basic", hash), "cached");
       await resolveCache.set({
         fastHashedSecretKey: hash,
         apiFormat: "openai.responses",
@@ -324,7 +324,9 @@ describe("user-bound API keys", () => {
       );
       await evictRevokedApiKeys(deleted, { userId: user.id });
 
-      expect(await redis!.exists(createApiKeyCacheKey(hash))).toBe(0);
+      expect(
+        await redis!.exists(createAuthzContextCacheKey("basic", hash)),
+      ).toBe(0);
       expect(
         await resolveCache.get({
           fastHashedSecretKey: hash,

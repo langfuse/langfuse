@@ -167,6 +167,12 @@ async function main() {
     orgMembershipId: orgMembership.id,
   });
 
+  await seedGroups({
+    organizationId: seedOrgId,
+    ownerOrgMembershipId: orgMembership.id,
+    memberOrgMembershipId: orgMembership2.id,
+  });
+
   const summaryPrompt = await prisma.prompt.upsert({
     where: {
       projectId_name_version: {
@@ -581,6 +587,71 @@ async function seedAiGateway(params: {
     },
     update: {},
   });
+}
+
+async function seedGroups(params: {
+  organizationId: string;
+  ownerOrgMembershipId: string;
+  memberOrgMembershipId: string;
+}) {
+  const groups = [
+    {
+      id: "seed-group-engineering",
+      displayName: "Engineering",
+      source: "MANUAL" as const,
+      externalId: null,
+      orgMembershipIds: [
+        params.ownerOrgMembershipId,
+        params.memberOrgMembershipId,
+      ],
+    },
+    {
+      id: "seed-group-platform",
+      displayName: "Platform",
+      source: "SCIM" as const,
+      externalId: "scim-seed-platform",
+      orgMembershipIds: [params.ownerOrgMembershipId],
+    },
+    {
+      id: "seed-group-support",
+      displayName: "Support",
+      source: "MANUAL" as const,
+      externalId: null,
+      orgMembershipIds: [params.memberOrgMembershipId],
+    },
+    {
+      id: "seed-group-contractors",
+      displayName: "Contractors",
+      source: "SCIM" as const,
+      externalId: "scim-seed-contractors",
+      orgMembershipIds: [],
+    },
+  ];
+
+  for (const group of groups) {
+    await prisma.group.upsert({
+      where: { id: group.id },
+      create: {
+        id: group.id,
+        orgId: params.organizationId,
+        displayName: group.displayName,
+        source: group.source,
+        externalId: group.externalId,
+      },
+      update: {
+        displayName: group.displayName,
+      },
+    });
+    if (group.orgMembershipIds.length > 0) {
+      await prisma.groupMembership.createMany({
+        data: group.orgMembershipIds.map((orgMembershipId) => ({
+          groupId: group.id,
+          orgMembershipId,
+        })),
+        skipDuplicates: true,
+      });
+    }
+  }
 }
 
 async function createDashboardsAndWidgets(projects: Project[]) {

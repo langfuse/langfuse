@@ -1,5 +1,6 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   convertDateToClickhouseDateTime,
 } from "../clickhouse/client";
@@ -7,8 +8,11 @@ import { buildClickHouseLogComment } from "../clickhouse/queryTags";
 import { OBSERVATIONS_TO_TRACE_INTERVAL_DAYS } from "../repositories/constants";
 import { env } from "../../env";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
 } from "../repositories/clickhouse";
 import type {
@@ -220,6 +224,21 @@ export async function getTopicNames(
       })),
     );
   return names;
+}
+
+/** Runs that created a version of the topic; a snapshot's topics are created by its own run. */
+export async function getTopicCreatorRunIds(
+  projectId: string,
+  topicStableId: string,
+): Promise<string[]> {
+  const rows = await queryClickhouse<{ runId: string }>({
+    query: `SELECT DISTINCT created_by_run_id AS runId
+      FROM topics
+      WHERE project_id = {projectId:String} AND stable_id = {topicStableId:String}`,
+    params: { projectId, topicStableId },
+    tags: { route: "topics-creator-runs", projectId },
+  });
+  return rows.map(({ runId }) => runId);
 }
 
 /** Keep prices representable by ClickHouse Decimal(18,12) at its stored precision. */

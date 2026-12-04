@@ -15,6 +15,7 @@ import {
   compileClickhouseCondition,
   compileClickhouseQuery,
   compilerPasses,
+  mergeClickhouseParams,
   renderClickhouseExpression,
   renderClickhouseSelections,
 } from "./compile";
@@ -34,8 +35,11 @@ import {
   arrayJoinElements,
   arrayLength,
   arrayMap,
+  avgIf,
   cityHash64,
   count,
+  cube,
+  dateDiff,
   countIf,
   firstMetadataValue,
   grouping,
@@ -55,7 +59,9 @@ import {
   metadataTokenPrefilter,
   metadataValue,
   quantile,
+  rollup,
   startsWith,
+  sum,
   templateAggregate,
   toDate,
   toFloat64,
@@ -76,6 +82,7 @@ import {
 import { FunctionAllowlistPlugin } from "./functionGuard";
 import {
   ArrayIndexNode,
+  GroupingSetsNode,
   ParametricAggregateNode,
   asOperationNode,
 } from "./nodes";
@@ -657,6 +664,28 @@ describe("compiler passes in production", () => {
   });
 });
 
+describe("mergeClickhouseParams", () => {
+  it("merges equal bindings and throws on a name bound to two values", () => {
+    expect(
+      mergeClickhouseParams(
+        { st_1: ["a"], projectId: "proj" },
+        { sti_1: "s", projectId: "proj" },
+        { st_1: ["a"] },
+      ),
+    ).toEqual({ st_1: ["a"], sti_1: "s", projectId: "proj" });
+    expect(() =>
+      mergeClickhouseParams({ p1: "proj", p2: "s" }, { p1: "proj", p2: "t" }),
+    ).toThrow(/Parameter "p2" is bound to two different values/);
+    const proto = (value: string) => JSON.parse(`{"__proto__": "${value}"}`);
+    expect(Object.keys(mergeClickhouseParams(proto("a")))).toEqual([
+      "__proto__",
+    ]);
+    expect(() => mergeClickhouseParams(proto("a"), proto("b"))).toThrow(
+      /Parameter "__proto__" is bound to two different values/,
+    );
+  });
+});
+
 describe("compileClickhouseCondition", () => {
   const events = () => getClickhouseKysely().selectFrom("events as e");
 
@@ -933,15 +962,41 @@ describe("64-bit results", () => {
     expectTypeOf(arrayLength(eb.ref("e.tags")).expressionType).toEqualTypeOf<
       number | undefined
     >();
-    expectTypeOf(
-      medianExact(eb.ref("e.total_cost")).expressionType,
-    ).toEqualTypeOf<number | undefined>();
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
   });
 
-  it("types a template count or sum as number and any as its value", () => {
+  it("types a result over a Nullable date as nullable", () => {
+    const latency = dateDiff(
+      "millisecond",
+      eb.ref("e.start_time"),
+      eb.ref("e.end_time"),
+    );
+    expectTypeOf(latency.expressionType).toEqualTypeOf<
+      number | null | undefined
+    >();
+    expectTypeOf(
+      avgIf(eb.ref("e.total_cost"), isError).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+  });
+
+  it("types a median or quantile as nullable: NaN over no rows arrives as null", () => {
+    expectTypeOf(
+      medianExact(eb.ref("e.total_cost")).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+    expectTypeOf(
+      quantile(0.5, eb.ref("e.total_cost")).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+  });
+
+  it("types sum as its value, a template count or sum as number, any as its value", () => {
+    expectTypeOf(sum(eb.ref("e.total_cost")).expressionType).toEqualTypeOf<
+      number | undefined
+    >();
+    expectTypeOf(sum(eb.ref("e.prompt_version")).expressionType).toEqualTypeOf<
+      number | null | undefined
+    >();
     expectTypeOf(
       templateAggregate("count", eb.ref("e.name")).expressionType,
     ).toEqualTypeOf<number | undefined>();
@@ -1213,5 +1268,53 @@ describe("grouping sets", () => {
         .select("t.id")
         .groupBy(() => [groupingSets([])]),
     ).toThrow("groupingSets needs at least one set");
+  });
+
+  it.each([
+    ["rollup", rollup],
+    ["cube", cube],
+  ] as const)("compiles %s over its key list", (form, helper) => {
+    const { sql: compiled } = compileClickhouseQuery(
+      traces()
+        .select((eb) => [
+          "t.id",
+          grouping(eb.ref("t.id"), eb.ref("t.environment")).as("g"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [helper([eb.ref("t.id"), eb.ref("t.environment")])]),
+      projectId,
+    );
+    expect(compiled).toBe(
+      `select t.id, grouping(t.id, t.environment) as g, count() as n from traces as t where t.project_id = {p1:String} group by ${form}(t.id, t.environment)`,
+    );
+  });
+
+  // The placement check's error names the node's form.
+  it.each([
+    ["ROLLUP", rollup],
+    ["CUBE", cube],
+  ] as const)("rejects %s beside a plain GROUP BY key", (label, helper) => {
+    expect(() =>
+      compileClickhouseQuery(
+        traces()
+          .select("t.id")
+          .groupBy((eb) => [eb.ref("t.id"), helper([eb.ref("t.environment")])]),
+        projectId,
+      ),
+    ).toThrow(`${label} compiles only as the one item of a GROUP BY`);
+  });
+
+  it.each([
+    ["rollup", rollup],
+    ["cube", cube],
+  ] as const)("rejects %s without a key", (form, helper) => {
+    expect(() => helper([])).toThrow(`${form} needs at least one key`);
+  });
+
+  it("rejects a rollup node over more than one key list", () => {
+    const [a, b] = [ValueNode.create(1), ValueNode.create(2)];
+    expect(() => GroupingSetsNode.create("rollup", [[a], [b]])).toThrow(
+      "rollup takes one key list, got 2",
+    );
   });
 });
