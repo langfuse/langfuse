@@ -8,6 +8,7 @@ import {
   QueueJobs,
   recordIncrement,
   redis,
+  TRACE_TRANSCRIPT_MAX_CHARACTERS,
   type QueueName,
   type TQueueJobTypes,
   type TraceTranscriptStorage,
@@ -325,7 +326,7 @@ describe("events dispatch consumer", () => {
     streamRows(["large"]);
     inputStorage.put.mockResolvedValue({
       outcome: "too_large",
-      jsonLength: 1_000_001,
+      jsonLength: TRACE_TRANSCRIPT_MAX_CHARACTERS + 1,
     });
 
     const result = await eventsDispatchQueueProcessor(
