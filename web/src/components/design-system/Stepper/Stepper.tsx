@@ -17,7 +17,7 @@ const markerVariants = cva(
     variants: {
       variant: {
         filled: "bg-primary text-primary-foreground",
-        soft: "bg-tertiary text-tertiary-foreground",
+        soft: "bg-secondary text-secondary-foreground",
       },
       size: {
         default: "size-7 rounded-lg text-sm",
