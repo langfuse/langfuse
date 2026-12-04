@@ -406,13 +406,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
   },
 };
 
-function MarkdownRenderer({
-  markdown,
-  className,
-}: {
-  markdown: string;
-  className?: string;
-}) {
+function MarkdownRenderer({ markdown }: { markdown: string }) {
   const promptReferenceProjectId = usePromptReferenceProjectId();
   const characterLimit = useMarkdownRenderCharacterLimit();
 
@@ -427,7 +421,7 @@ function MarkdownRenderer({
 
   if (tooLargeOrDeep) {
     return (
-      <div className={cn("space-y-2 overflow-x-auto text-sm", className)}>
+      <div className="space-y-2 overflow-x-auto text-sm">
         <div className="text-muted-foreground flex items-center gap-1 text-xs">
           <Info size="sm" />
           Content is too large or deeply nested to render as markdown.
@@ -445,12 +439,7 @@ function MarkdownRenderer({
   try {
     // If parsing succeeds, render with ReactMarkdown
     return (
-      <div
-        className={cn(
-          "space-y-2 overflow-x-auto text-sm wrap-break-word",
-          className,
-        )}
-      >
+      <div className="space-y-2 overflow-x-auto text-sm wrap-break-word">
         <MemoizedReactMarkdown
           remarkPlugins={
             promptReferenceProjectId

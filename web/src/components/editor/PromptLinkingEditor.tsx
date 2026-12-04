@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { useState, useRef, useEffect } from "react";
 import { CodeMirrorEditor } from "./CodeMirrorEditor";
 import { Button } from "@/src/components/ui/button";
@@ -13,8 +12,6 @@ type PromptLinkingEditorProps = {
   onChange?: (value: string) => void;
   onBlur?: () => void;
   minHeight?: number | string;
-  maxHeight?: number | string;
-  className?: string;
 };
 
 export function PromptLinkingEditor({
@@ -22,8 +19,6 @@ export function PromptLinkingEditor({
   onChange,
   onBlur,
   minHeight,
-  maxHeight = "60vh",
-  className,
 }: PromptLinkingEditorProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const projectId = useProjectIdFromURL();
@@ -64,8 +59,7 @@ export function PromptLinkingEditor({
         onBlur={onBlur}
         mode="prompt"
         minHeight={minHeight}
-        maxHeight={maxHeight}
-        className={className}
+        maxHeight="60vh"
         editorRef={editorRef}
       />
       <div className="flex justify-end">

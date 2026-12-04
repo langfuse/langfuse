@@ -333,7 +333,6 @@ interface FilterValueCheckboxProps {
   onLabelClick?: () => void; // For "only this" behavior
   onFocusChange: (focused: boolean) => void;
   totalSelected?: number;
-  disabled?: boolean;
 }
 
 function FilterValueCheckbox({
@@ -348,7 +347,6 @@ function FilterValueCheckbox({
   onLabelClick,
   onFocusChange,
   totalSelected,
-  disabled = false,
 }: FilterValueCheckboxProps) {
   // Show "All" when clicking would reverse selection (only one item selected)
   const labelText = checked && totalSelected === 1 ? "All" : "Only";
@@ -370,7 +368,7 @@ function FilterValueCheckbox({
         {displayLabel}
       </span>
       {suffix ? <span className="shrink-0 pl-1">{suffix}</span> : null}
-      {onLabelClick && !disabled && (
+      {onLabelClick && (
         <span className="text-muted-foreground hidden shrink-0 pl-1 text-xs whitespace-nowrap group-hover/label:block group-focus-visible/label:block">
           {labelText}
         </span>
@@ -385,10 +383,7 @@ function FilterValueCheckbox({
 
   return (
     <div
-      className={cn(
-        "relative flex items-center",
-        disabled && "cursor-not-allowed opacity-50",
-      )}
+      className="relative flex items-center"
       onFocus={() => onFocusChange(true)}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget))
@@ -399,17 +394,13 @@ function FilterValueCheckbox({
       <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md pr-2 pl-1 transition-colors">
         <label
           htmlFor={id}
-          className={cn(
-            "flex size-6 shrink-0 cursor-pointer items-center justify-center",
-            disabled && "cursor-not-allowed",
-          )}
+          className="flex size-6 shrink-0 cursor-pointer items-center justify-center"
         >
           <Checkbox
             id={id}
             aria-label={displayLabel}
             checked={checked}
             onCheckedChange={onCheckedChange}
-            disabled={disabled}
           />
         </label>
 
@@ -417,7 +408,6 @@ function FilterValueCheckbox({
           <button
             type="button"
             className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-0.5 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
-            disabled={disabled}
             aria-label={
               labelText === "All"
                 ? "Select all values"

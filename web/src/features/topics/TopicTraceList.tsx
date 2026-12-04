@@ -3,9 +3,6 @@ import {
   type PointerEvent,
   type ComponentProps,
   useContext,
-  useEffect,
-  useRef,
-  type RefObject,
   type UIEvent,
   useState,
 } from "react";
@@ -85,19 +82,16 @@ export function TopicTraceList({
   swatchColor,
   traces,
   rowHeightKey = "topicTraces",
-  selectedTraceId = null,
   totalCount,
   tracingTopic,
   peekView,
   tracePanelRef,
-  headerRef,
   divider,
   search,
   topicColors,
   emptyMessage = "No trace summaries.",
 }: TopicTraceListProps) {
   const { rows } = traces;
-  const tableRef = useRef<HTMLDivElement>(null);
   const [sizeRef, tableSize] = useElementSize<HTMLDivElement>();
   // Default widths: 20% trace ID, 30% topic and the rest summary of the measured
   // list. The summary gives up what the minimums add, so the defaults fit
@@ -126,13 +120,6 @@ export function TopicTraceList({
     rowHeights.activeHeightPx,
     TRACE_ROW_HEIGHTS,
   );
-  const selectedRowLoaded = rows.some((row) => row.traceId === selectedTraceId);
-  // A trace picked on the map scrolls into view once its row is loaded.
-  useEffect(() => {
-    tableRef.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [selectedTraceId, selectedRowLoaded]);
   const onScrollCapture = (event: UIEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (
@@ -256,7 +243,7 @@ export function TopicTraceList({
       )}
     >
       {search && <TopicsTraceToolbar {...search} divider={false} />}
-      <div ref={headerRef} className="flex shrink-0 flex-col gap-1 px-4 py-3">
+      <div className="flex shrink-0 flex-col gap-1 px-4 py-3">
         <div className="flex min-h-7 items-center justify-between gap-4">
           <div className="flex min-w-0 items-baseline gap-2">
             <h3 className="flex min-w-0 items-baseline gap-2">
@@ -310,7 +297,7 @@ export function TopicTraceList({
         )}
       </div>
       <div ref={sizeRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div ref={tableRef} className="contents">
+        <div className="contents">
           {/* The table reads column sizes once, so it waits for the measured width. */}
           {tableSize && (
             <DataTable
@@ -327,7 +314,7 @@ export function TopicTraceList({
               cellPadding="relaxed"
               noResultsMessage={emptyMessage}
               peekView={peekView}
-              rowSelection={selectedTraceId ? { [selectedTraceId]: true } : {}}
+              rowSelection={{}}
               rowHeight={rowHeight}
               customRowHeights={TRACE_ROW_HEIGHTS}
               customRowHeightPx={rowHeights.activeHeightPx}
@@ -351,16 +338,12 @@ type TopicTraceListProps = {
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */
   rowHeightKey?: string;
-  /** Highlighted and scrolled into view, e.g. a trace picked on the map. */
-  selectedTraceId?: string | null;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
   /** Topic filters for the listed traces; Open in Tracing is hidden without them. */
   tracingTopic?: TopicTracingTarget;
   peekView: DataTablePeekViewProps;
   tracePanelRef?: (element: HTMLElement | null) => void;
-  /** Lets a neighbouring panel match this header's height. */
-  headerRef?: RefObject<HTMLDivElement | null>;
   /** `none` when the parent draws the divider, e.g. a resize handle. */
   divider?: "side" | "none";
   /** Search and filters above the header. */

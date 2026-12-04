@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary */
-/* eslint-disable @repo/no-style-props */
 /**
  * LazyJsonViewer — the in-memory entry point to the lazy JSON renderer
  * (LFE-11080).
@@ -19,7 +18,6 @@
 import React, { useEffect, useState } from "react";
 import { useStore } from "zustand";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { cn } from "@/src/utils/tailwind";
 import { LazyJsonList } from "./LazyJsonList";
 import { createRowModelStore, type LazyViewerMetric } from "./rowModelStore";
 import { TreeRowModel } from "../treeRowModel";
@@ -86,27 +84,14 @@ function handleMetric(
 
 export interface LazyJsonViewerProps {
   /**
-   * The already-parsed JSON value to display. Must have a STABLE identity per
-   * document: re-init (rebuild + re-index) is keyed on `value` identity, so a
-   * caller that recreates it every render (inline `JSON.parse`, spread) would
-   * re-index on every parent render. Memoize it, or pass a stable reference.
-   * Provide EITHER `value` or `serialized`, and stick to one per mount.
-   */
-  value?: unknown;
-  /**
    * The value's JSON serialization, when the caller already has it (e.g. a size
    * probe serialized it for a download). Feeding it here skips a redundant
-   * second `JSON.stringify` of a large value. Same stable-identity contract.
+   * second `JSON.stringify` of a large value.
    */
   serialized?: string;
-  className?: string;
 }
 
-export function LazyJsonViewer({
-  value,
-  serialized,
-  className,
-}: LazyJsonViewerProps) {
+export function LazyJsonViewer({ serialized }: LazyJsonViewerProps) {
   // Per-mount, view-scoped store (lazy init — created once, not per render).
   // In `serialized` mode, build the engine from the existing JSON string; the
   // document passed to init is that string (see below). `useState` reads props
@@ -132,8 +117,8 @@ export function LazyJsonViewer({
     });
   });
 
-  // The document identity re-init keys on: the serialized string, or the value.
-  const doc = usesSerialized ? serialized : value;
+  // The document identity re-init keys on the serialized string.
+  const doc = serialized;
 
   // Build the model over `doc`, and tear it down on unmount / doc change.
   // This is the feature's only effect: an external-engine lifecycle boundary
@@ -148,7 +133,7 @@ export function LazyJsonViewer({
   const error = useStore(store, (s) => s.error);
 
   return (
-    <div className={cn("h-full w-full", className)}>
+    <div className="h-full w-full">
       {status === "loading" ? (
         <div className="flex h-full items-center justify-center">
           <Spinner size="md" />
