@@ -153,16 +153,10 @@ async function openBreakdownTooltip(
   const canvas = within(canvasElement);
   const trigger = canvas.getByRole("button", { name: triggerName });
   trigger.click();
-  await waitFor(() =>
-    expect(trigger.getAttribute("data-state")).toMatch(/-open$/),
+  const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
+    "tooltip",
   );
-  await waitFor(() => expect(trigger).toHaveAttribute("aria-describedby"));
-
-  const tooltipId = trigger.getAttribute("aria-describedby");
-  const tooltip = tooltipId
-    ? canvasElement.ownerDocument.getElementById(tooltipId)
-    : null;
-  if (!tooltip) throw new Error("Tooltip content was not rendered");
+  await expect(trigger).toHaveAttribute("aria-describedby", tooltip.id);
 
   return { trigger, content: within(tooltip), tooltip };
 }
@@ -319,7 +313,7 @@ export const TestUsageWithoutShares = meta.story({
     children: <span>165 tokens</span>,
   },
   play: async ({ canvasElement }) => {
-    const { content, tooltip } = await openBreakdownTooltip(
+    const { trigger, content, tooltip } = await openBreakdownTooltip(
       canvasElement,
       "165 tokens",
     );
@@ -330,6 +324,9 @@ export const TestUsageWithoutShares = meta.story({
     await expect(
       tooltip.querySelector('[aria-hidden="true"].bg-border'),
     ).toBeNull();
+
+    trigger.click();
+    await waitFor(() => expect(tooltip).not.toBeInTheDocument());
   },
 });
 
