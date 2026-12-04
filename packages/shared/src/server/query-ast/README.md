@@ -232,6 +232,49 @@ db.selectFrom("events as e").select((eb) => [
 
 Arguments ClickHouse requires to be constants are inlined, never bound: pass `literal(...)` for the `formatDateTime` format, and `typedNull` takes its type as a fixed string. Value arguments such as the `mapValue` key are ordinary expressions; a JS value there goes through `literal(...)` (inlined) or a bound parameter like any other.
 
+## Migrating from the legacy builders
+
+The SQL-text builders in the `clickhouse-sql` query module and the dashboard SQL-text path are legacy. This table maps each one to what replaces it.
+
+| Legacy                                                                                                                                                                                                                                                                                 | AST replacement                                                                                                       | Status                                                                                                         | `@deprecated` |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------- |
+| Filter classes (`StringFilter`, `NumberFilter`, `DateTimeFilter`, `StringOptionsFilter`, `CategoryOptionsFilter`, `StringObjectFilter`, `ArrayOptionsFilter`, `NullFilter`, `NumberObjectFilter`, `BooleanObjectFilter`, `BooleanFilter`), `FilterList`, `createFilterFromFilterState` | `fromFilterState` + `lowerEventsPredicate` inside the query                                                           | partial: events only; `traces`, `observations` and `scores` have none yet                                      | no            |
+| `eventSearchCondition`, `clickhouseSearchCondition`                                                                                                                                                                                                                                    | `lowerEventsSearch`                                                                                                   | partial: events only                                                                                           | no            |
+| `buildEventsFullTableSplitQuery`                                                                                                                                                                                                                                                       | select from the logical `events` table; the compiler routes it to `events_core` or `events_full` (`eventsRouting.ts`) | replaced                                                                                                       | yes           |
+| `filtersRequireEventsFull`                                                                                                                                                                                                                                                             | the same routing (`eventsRouting.ts`)                                                                                 | replaced                                                                                                       | not yet       |
+| `EventsQueryBuilder`                                                                                                                                                                                                                                                                   | `getClickhouseKysely().selectFrom("events as e")` + `eventsRowFieldSelects` + `compileClickhouseQuery`                | replaced                                                                                                       | yes           |
+| `EventsAggregationQueryBuilder`                                                                                                                                                                                                                                                        | `traceAggregationSelects`                                                                                             | replaced                                                                                                       | yes           |
+| `EventsSessionAggregationQueryBuilder`                                                                                                                                                                                                                                                 | `sessionAggregationSelects`                                                                                           | replaced                                                                                                       | yes           |
+| `EventsAggQueryBuilder`                                                                                                                                                                                                                                                                | `.groupBy()` on `selectFrom("events as e")`                                                                           | replaced                                                                                                       | yes           |
+| `CTEQueryBuilder`                                                                                                                                                                                                                                                                      | Kysely `.with()`, or `defineView` + `fromView`                                                                        | replaced                                                                                                       | yes           |
+| `ExperimentsAggregationQueryBuilder`                                                                                                                                                                                                                                                   | none (`experimentAggregationSelects` in `events-selects.ts` is not exported)                                          | none yet                                                                                                       | no            |
+| `orderByToClickhouseSql`                                                                                                                                                                                                                                                               | none                                                                                                                  | none yet                                                                                                       | no            |
+| `buildSqlText`                                                                                                                                                                                                                                                                         | an `AstView` (`defineAstView`)                                                                                        | replaced for new views; the v1 `traces`, `observations` and scores views read the legacy tables and stay on it | yes           |
+
+**Filter events by a `FilterState`** (`fromFilterState` returns `{ predicate, search? }`; each part lowers inside a `.where` with the query's own `eb`; `eventsRowFieldSelects` takes camelCase field keys):
+
+```ts
+const { predicate, search } = fromFilterState({
+  filter,
+  searchQuery,
+  searchType,
+});
+const query = getClickhouseKysely()
+  .selectFrom("events as e")
+  .select(
+    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"])),
+  )
+  .where((eb) => lowerEventsPredicate(eb, predicate))
+  .$if(search !== undefined, (qb) =>
+    qb.where((eb) => lowerEventsSearch(eb, search!)),
+  );
+const { sql, params } = compileClickhouseQuery(query, projectId);
+```
+
+Everything else in the `clickhouse-sql` module has no AST replacement yet, and `@repo/no-restricted-clickhouse-imports` rejects new imports of it.
+
+A symbol carries `@deprecated` only when every kind of new code it serves has an AST replacement (the last column); symbols without a full replacement stay unmarked, and `@repo/no-restricted-clickhouse-imports` is what stops new value imports of them. For a marked symbol the IDE strikes through its uses and `typescript/no-deprecated` warns on new ones, except a use on a line that already carries a disable and a use through a type alias, which stay silent. Each existing use carries `// oxlint-disable-next-line typescript/no-deprecated`; once a migration removes the use, `reportUnusedDisableDirectives` flags the leftover comment, so the list of disables shrinks with the migration. To mark another symbol once its replacement is complete, add the same disable at each of its existing uses.
+
 ## Developing the dialect
 
 Several patterns here are deliberately unusual. This is the guide for anyone

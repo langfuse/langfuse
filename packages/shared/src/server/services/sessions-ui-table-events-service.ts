@@ -338,6 +338,7 @@ const getSessionsTableFromEventsGeneric = async <T>(
     }
 
     // Compose query using CTEQueryBuilder
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     let queryBuilder = new CTEQueryBuilder()
       .withCTEFromBuilder(cteName, sessionsBuilder)
       .from(cteName, "s");

@@ -443,6 +443,7 @@ export const buildEventsObservationRowSelection = ({
   searchType,
   orderBy,
 }: EventsObservationRowSelectionInput): {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder;
   filterGroups: EventsObservationFilterGroups;
   rowConditions: EventsRowConditions;
@@ -473,6 +474,7 @@ export const buildEventsObservationRowSelection = ({
     filterGroups.traceScores.length > 0 ||
     hasObservationScoreFilter ||
     ordersByTraceScore;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsQueryBuilder({ projectId });
 
   if (needsObservationScores) {
