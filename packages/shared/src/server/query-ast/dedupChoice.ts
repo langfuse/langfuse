@@ -66,7 +66,9 @@ function assertDedupStated(node: ClickHouseSelectQueryNode): void {
     if (FinalTableNode.is(relation.node) || overridden.has(table)) continue;
     // `select … from scores limit 1 by id`: the LIMIT BY collapses scores.
     if (node.limitBy && relations.length === 1) continue;
-    throw new QueryCompileError(unstatedMessage(table, relation.alias));
+    throw new QueryCompileError(
+      unstatedMessage(table, relation.alias, node.limitBy !== undefined),
+    );
   }
 }
 
@@ -103,10 +105,24 @@ function tableName(relation: Relation): string | undefined {
   return relation.table?.table.identifier.name;
 }
 
-function unstatedMessage(table: string, alias: string | undefined): string {
+/**
+ * The error for an unstated read of `table`. `hasLimitBy` is set when the
+ * select has a LIMIT BY that does not count because it reads more than
+ * `table`; the message then says so.
+ */
+function unstatedMessage(
+  table: string,
+  alias: string | undefined,
+  hasLimitBy: boolean,
+): string {
   const item = alias ? `${table} as ${alias}` : table;
   return [
     `This select reads ${item} without stating its dedup. ${table} is a ReplacingMergeTree whose reads choose their dedup (perRead in schema.ts), so the read may return each row's old versions too.`,
+    ...(hasLimitBy
+      ? [
+          `Its LIMIT BY does not count: this select reads more than ${table}, so the LIMIT BY collapses the joined rows, not ${table}'s versions.`,
+        ]
+      : []),
     `State one on this select: .$call(useFinal(["${table}"])), a LIMIT BY on a select that reads only ${table}, or .$call(withoutDedup(["${table}"], "<why old versions are fine here>")).`,
   ].join(" ");
 }

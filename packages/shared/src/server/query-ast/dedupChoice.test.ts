@@ -237,7 +237,9 @@ describe("dedup choice: an unstated read throws", () => {
           .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.id")] }))
           .select("s.id"),
       ),
-    ).toThrow(unstated("scores as s"));
+    ).toThrow(
+      /reads scores as s without stating its dedup.*LIMIT BY does not count: this select reads more than scores/,
+    );
   });
 
   it.each([
