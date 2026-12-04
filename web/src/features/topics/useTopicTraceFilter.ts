@@ -80,6 +80,13 @@ type OptionColumns = NonNullable<
 const OPTION_COLUMNS = topicsFilterRegistry.columns
   .filter(hasOptionList)
   .map((column) => optionColumn(column.id)) as OptionColumns;
+/** Loads empty-stage trace suggestions up front without scanning score catalogs. */
+const EAGER_QUERY_COLUMNS: OptionColumns = [
+  "environment",
+  "name",
+  "type",
+  "level",
+];
 
 // Matches the setup backfill window.
 const DAY_MS = 86_400_000;
@@ -109,7 +116,7 @@ function useTopicTraceSuggestions({
     projectId,
     startTimeFilter,
     lazy: !allColumns,
-    columns: allColumns ? OPTION_COLUMNS : undefined,
+    columns: allColumns ? OPTION_COLUMNS : EAGER_QUERY_COLUMNS,
     enabled,
   });
   const { filterOptions, isFilterOptionsPending, requestColumns } = options;
