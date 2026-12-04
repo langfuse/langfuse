@@ -12,6 +12,7 @@
 // `beforeinput` (plus copy/cut/paste interception) as range splices against
 // the draft string.
 
+import { clsx } from "clsx";
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { DismissableLayer } from "@radix-ui/react-dismissable-layer";
@@ -38,7 +39,6 @@ import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { InputControl } from "../internal/InputControl/InputControl";
-import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 
@@ -175,7 +175,7 @@ function TokenExplanationTooltip({
           role="tooltip"
           data-testid="search-bar-token-tooltip"
           style={{ maxHeight: position.maxHeight }}
-          className={cn(
+          className={clsx(
             "ph-no-capture bg-popover rounded-md border",
             "overflow-x-hidden overflow-y-auto px-2 py-1 font-sans text-xs leading-snug break-words shadow-md",
             error !== null
@@ -427,7 +427,7 @@ function QueryInputSurface({
       error={error}
     >
       <Slot
-        className={cn(
+        className={clsx(
           "relative",
           // Side padding matches the gap above and below a chip, so the first chip sits evenly.
           size === "large"
@@ -1656,7 +1656,7 @@ function QueryInputEditor({
         >
           {draft.length === 0 && (
             <div
-              className={cn(
+              className={clsx(
                 // Bound the right edge (not just pr-*) so `truncate` has a width
                 // to clip against — otherwise the placeholder grows to its full
                 // text width and runs under the top-right "Ask AI" button. The
@@ -1779,7 +1779,7 @@ function QueryInputEditor({
                 event.stopPropagation();
                 action.onClick();
               }}
-              className={cn(
+              className={clsx(
                 "absolute right-2 z-20 inline-flex items-center gap-1.5 rounded-md border border-transparent px-1.5 py-0.5",
                 size === "large" ? "top-1.25" : "top-0.75",
                 "bg-background text-muted-foreground font-sans text-xs",
@@ -1920,7 +1920,7 @@ function QueryInputListbox({
           key={title}
           role="group"
           aria-label={title || undefined}
-          className={cn(index > 0 && "mt-1.5 border-t pt-1.5")}
+          className={clsx(index > 0 && "mt-1.5 border-t pt-1.5")}
         >
           {title && (
             <div className="text-muted-foreground px-3 pt-1.5 pb-1 text-[10px] tracking-[0.06em] uppercase">
@@ -1940,7 +1940,7 @@ function QueryInputListbox({
                 id={optionDomId(listboxId, option.id)}
                 role="option"
                 aria-selected={option.id === highlightedId}
-                className={cn(
+                className={clsx(
                   "mx-1 flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 font-mono text-xs leading-[1.4]",
                   option.id === highlightedId
                     ? "bg-accent text-accent-foreground"
@@ -1965,7 +1965,7 @@ function QueryInputListbox({
                 <Icon __rawClassName="flex-none opacity-55" aria-hidden />
                 <span
                   title={option.label}
-                  className={cn(
+                  className={clsx(
                     "max-w-[480px] min-w-0 flex-none truncate",
                     QUERY_LABEL_COLORS[option.labelColor ?? "default"],
                   )}
@@ -2067,7 +2067,7 @@ function RemoveTokenButton({
       data-overlay-remove
       aria-label={label}
       style={{ left: position.left, top: position.top }}
-      className={cn(
+      className={clsx(
         "group/remove absolute z-20 inline-flex h-6 w-6 items-center justify-center rounded-sm",
         "focus-visible:ring-ring focus-visible:ring-2 focus-visible:outline-none",
       )}

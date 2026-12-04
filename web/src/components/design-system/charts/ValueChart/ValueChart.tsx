@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import React, {
   useLayoutEffect,
   useRef,
@@ -5,7 +6,6 @@ import React, {
   useMemo,
   type ComponentProps,
 } from "react";
-import { cn } from "@/src/utils/tailwind";
 
 // This should ideally be read based on the actual font sizes defined in Tailwind
 const baseFontSizeLookup = {
@@ -150,15 +150,16 @@ const ValueChartContent = ({
       <div className="flex items-baseline justify-center gap-1">
         {displayValue.prefix && (
           <span
-            className={cn(
+            className={clsx(
               "text-muted-foreground font-bold",
               getAffixFontSize(fontSize),
             )}
           >
             {displayValue.negative && (
               <span
-                className={cn(
+                className={clsx(
                   "text-foreground font-bold tracking-tight",
+                  // eslint-disable-next-line tailwindcss/no-custom-classname -- Selected from baseFontSizeLookup.
                   fontSize,
                 )}
               >
@@ -170,8 +171,9 @@ const ValueChartContent = ({
         )}
         <span
           ref={textRef}
-          className={cn(
+          className={clsx(
             "text-center font-bold tracking-tight",
+            // eslint-disable-next-line tailwindcss/no-custom-classname -- Selected from baseFontSizeLookup.
             fontSize,
             loading &&
               "bg-muted rounded text-transparent motion-safe:animate-pulse",
@@ -183,7 +185,7 @@ const ValueChartContent = ({
         </span>
         {displayValue.suffix && (
           <span
-            className={cn(
+            className={clsx(
               "text-muted-foreground font-bold",
               getAffixFontSize(fontSize),
             )}

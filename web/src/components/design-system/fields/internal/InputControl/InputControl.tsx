@@ -1,42 +1,20 @@
+import { clsx } from "clsx";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { type IconComponent } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef, type Ref } from "react";
-import { cn } from "@/src/utils/tailwind";
-
-const inputContentVariants = cva("", {
-  variants: {
-    contentLayout: {
-      none: null,
-      text: "min-w-14 px-3 py-2",
-      spread: "flex min-w-0 items-center justify-between gap-1 px-3 py-2",
-    },
-  },
-});
-
-const inputSlotVariants = cva(
-  "placeholder:text-muted-foreground text-sm disabled:cursor-not-allowed",
-  {
-    variants: {
-      segmented: {
-        true: "h-full min-w-0 flex-1 border-0 bg-transparent py-0 shadow-none outline-hidden focus:ring-0",
-        false: null,
-      },
-    },
-  },
-);
 
 const inputControlVariants = cva(
-  "bg-background placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       height: {
         fixed: "h-8",
         auto: "h-auto",
       },
-      focusTarget: {
-        self: null,
-        within: null,
+      showFocusWithin: {
+        true: null,
+        false: null,
       },
       focused: {
         true: null,
@@ -49,40 +27,34 @@ const inputControlVariants = cva(
       error: {
         true: "border-destructive focus-visible:ring-destructive/40 focus-visible:ring-3 [&_svg]:text-destructive",
         false:
-          "border-input focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3",
+          "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3",
       },
       disabled: {
         true: "bg-muted/50 cursor-not-allowed opacity-50",
-        false: null,
+        false: "bg-background",
       },
     },
     defaultVariants: {
+      disabled: false,
       error: false,
       height: "fixed",
-      focusTarget: "self",
     },
     compoundVariants: [
       {
-        segmented: true,
+        showFocusWithin: true,
         error: false,
         className:
           "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
       },
       {
-        segmented: true,
+        showFocusWithin: true,
         error: true,
         className: "focus-within:ring-destructive/40 focus-within:ring-3",
       },
       {
-        focusTarget: "within",
+        focused: false,
         error: false,
-        className:
-          "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
-      },
-      {
-        focusTarget: "within",
-        error: true,
-        className: "focus-within:ring-destructive/40 focus-within:ring-3",
+        className: "border-input",
       },
       {
         focused: true,
@@ -102,10 +74,8 @@ type InputControlProps = Omit<
   ComponentPropsWithoutRef<typeof Slot>,
   "className" | "prefix"
 > &
-  Pick<
-    VariantProps<typeof inputControlVariants>,
-    "height" | "focusTarget" | "focused"
-  > & {
+  Pick<VariantProps<typeof inputControlVariants>, "height" | "focused"> & {
+    focusTarget?: "self" | "within" | null;
     contentLayout: "none" | "text" | "spread";
     ref?: Ref<HTMLDivElement>;
     error?: boolean;
@@ -138,19 +108,23 @@ export function InputControl({
   ...props
 }: InputControlProps) {
   const segmented = prefix !== undefined || trailingAction !== undefined;
-  const controlClassName = inputControlVariants({
+  const controlVariants = {
     height,
-    focusTarget,
-    focused,
+    showFocusWithin: segmented || focusTarget === "within",
+    focused: focused ?? false,
     segmented,
     error,
     disabled,
-  });
+  };
   const PrefixIcon = prefix?.icon;
-  const slotClassName = cn(
-    inputContentVariants({ contentLayout }),
-    inputSlotVariants({ segmented }),
-    !segmented && controlClassName,
+  const slotClassName = clsx(
+    segmented
+      ? "placeholder:text-muted-foreground h-full min-w-0 flex-1 border-0 bg-transparent py-0 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
+      : inputControlVariants(controlVariants),
+    contentLayout === "text" && (segmented ? "px-3" : "min-w-14 px-3 py-2"),
+    contentLayout === "spread" &&
+      "flex items-center justify-between gap-1 px-3",
+    contentLayout === "spread" && !segmented && "min-w-0 py-2",
   );
 
   if (!segmented) {
@@ -161,7 +135,7 @@ export function InputControl({
   return (
     <div
       ref={ref}
-      className={cn("relative", controlClassName)}
+      className={clsx("relative", inputControlVariants(controlVariants))}
       onMouseDown={(event) => {
         if (!prefix) return;
         const input = event.currentTarget.querySelector("input");
@@ -175,7 +149,7 @@ export function InputControl({
     >
       {prefix && (
         <span
-          className={cn(
+          className={clsx(
             "text-muted-foreground flex h-full shrink-0 items-center gap-1.5 font-mono text-xs",
             prefix.appearance === "inline"
               ? "pl-2.5 after:ml-0.5 after:h-4 after:w-px after:bg-border after:content-['']"
@@ -196,7 +170,7 @@ export function InputControl({
           aria-pressed={trailingAction.pressed}
           disabled={disabled || trailingAction.disabled}
           tabIndex={trailingAction.tabIndex}
-          className={cn(
+          className={clsx(
             "focus-visible:ring-ring flex h-full shrink-0 cursor-pointer items-center justify-center px-2.5 focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed",
             trailingAction.appearance === "inline"
               ? "rounded-sm enabled:hover:bg-accent"

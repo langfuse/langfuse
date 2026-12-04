@@ -4,8 +4,6 @@ import * as React from "react";
 import * as SwitchPrimitives from "@radix-ui/react-switch";
 import { cva, type VariantProps } from "class-variance-authority";
 
-import { cn } from "@/src/utils/tailwind";
-
 const switchVariants = cva(
   "peer inline-flex shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=unchecked]:bg-control-track",
   {
@@ -52,11 +50,11 @@ const Switch = React.forwardRef<
   SwitchProps
 >(({ size, color, ...props }, ref) => (
   <SwitchPrimitives.Root
-    className={cn(switchVariants({ size, color }))}
+    className={switchVariants({ size, color })}
     {...props}
     ref={ref}
   >
-    <SwitchPrimitives.Thumb className={cn(switchThumbVariants({ size }))} />
+    <SwitchPrimitives.Thumb className={switchThumbVariants({ size })} />
   </SwitchPrimitives.Root>
 ));
 Switch.displayName = "Switch";
