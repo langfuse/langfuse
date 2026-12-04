@@ -26,7 +26,8 @@ import {
   mapWithoutUnassigned,
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
-import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import {
   FacetTraceSource,
   useFacetTopicTraces,
@@ -60,7 +61,7 @@ export function CurrentTopics({
   const mapKind = scope.analysisId ? "analysis" : "rule";
   const mapKey = `${mapKind}:${scope.analysisId ?? scope.ruleId ?? "default"}`;
   // A map switch keeps the previous map's results until its own arrive.
-  useTopicsViewCapture(
+  useViewCapture(
     topicCount > 0 && !result.isPlaceholderData ? mapKey : null,
     () =>
       capture("topics:map_viewed", {
