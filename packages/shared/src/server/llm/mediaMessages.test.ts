@@ -244,6 +244,61 @@ describe("compileLangfuseMediaMessages", () => {
     ).rejects.toBe(error);
   });
 
+  it.each([
+    [
+      "STS throttling HTTP 400",
+      new Error("Failed to read S3 object metadata", {
+        cause: { name: "Throttling", $metadata: { httpStatusCode: 400 } },
+      }),
+    ],
+    [
+      "S3 SlowDown HTTP 400",
+      new Error("Failed to read S3 object metadata", {
+        cause: { Code: "SlowDown", $metadata: { httpStatusCode: 400 } },
+      }),
+    ],
+    [
+      "SDK retryable HTTP 400",
+      new Error("Failed to read S3 object metadata", {
+        cause: {
+          $retryable: { throttling: true },
+          $metadata: { httpStatusCode: 400 },
+        },
+      }),
+    ],
+  ])("rethrows %s so the job can be retried", async (_name, error) => {
+    await expect(
+      compileLangfuseMediaMessages({
+        ...externalParams,
+        resolveExternalMedia: vi.fn().mockRejectedValue(error),
+      }),
+    ).rejects.toBe(error);
+  });
+
+  it("preserves parentheses inside S3 keys while stripping outer wrappers", async () => {
+    const uriWithParens = "s3://media-bucket/prefix/photo(1).png";
+    const resolveExternalMedia = vi.fn(
+      async ({ uri: candidate }: { uri: string }) =>
+        candidate === uriWithParens
+          ? { url: signedUrl, contentLength: 3, downloadBytes: vi.fn() }
+          : null,
+    );
+    const result = await compileLangfuseMediaMessages({
+      ...externalParams,
+      messages: [userMessage(`See (${uriWithParens}).`)],
+      resolveExternalMedia,
+    });
+    expect(resolveExternalMedia).toHaveBeenCalledExactlyOnceWith({
+      uri: uriWithParens,
+      ttlSeconds: 120,
+    });
+    expect(result.providerMessages[0].content).toEqual([
+      { type: "text", text: "See (" },
+      { type: "file", data: new URL(signedUrl), mediaType: "image/png" },
+      { type: "text", text: ")." },
+    ]);
+  });
+
   it("does not split s3:// inside a larger URL", async () => {
     const input = "https://console.example/s3?uri=s3://media-bucket/prefix/cat.png";
     const resolveExternalMedia = vi.fn();

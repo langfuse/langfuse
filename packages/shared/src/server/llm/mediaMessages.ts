@@ -11,6 +11,7 @@ import {
 } from "../../utils/IORepresentation/chatML/types";
 import { getMediaDownloadUrl } from "../media/getMediaDownloadUrl";
 import { getS3MediaStorageClient } from "../s3";
+import { isS3SlowDownError } from "../services/s3ThrottleError";
 import { mapChatMessagesToModelMessages } from "./ai-sdk/messages";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
@@ -66,8 +67,9 @@ const MEDIA_TYPE_BY_EXTENSION = new Map(
 );
 const EVALUATOR_MEDIA_TYPES = new Set(MEDIA_TYPE_BY_EXTENSION.values());
 // Only match at the start of a token so URLs that merely contain `s3://`
-// (e.g. `...?uri=s3://...`) are not split apart.
-const S3_URI_PATTERN = /(?<![^\s"'(\[{<`])s3:\/\/[^\s"'<>`\\)\]}]+/;
+// (e.g. `...?uri=s3://...`) are not split apart. Allow `)` in keys such as
+// `photo(1).png`; unmatched trailing `)` wrappers are stripped below.
+const S3_URI_PATTERN = /(?<![^\s"'(\[{<`])s3:\/\/[^\s"'<>`\\\]}]+/;
 const REFERENCE_PATTERN = new RegExp(
   [MEDIA_REFERENCE_PATTERN.source, S3_URI_PATTERN.source].join("|"),
   "g",
@@ -385,6 +387,41 @@ export async function compileLangfuseMediaMessages(params: {
   };
 }
 
+const RETRYABLE_STORAGE_ERROR_CODES = new Set([
+  "SlowDown",
+  "Throttling",
+  "ThrottlingException",
+  "ThrottledException",
+  "RequestThrottled",
+  "RequestThrottledException",
+  "TooManyRequestsException",
+  "RequestLimitExceeded",
+  "LimitExceededException",
+  "ProvisionedThroughputExceededException",
+  "PriorRequestNotComplete",
+  "RequestTimeout",
+  "RequestTimeoutException",
+  "ExpiredToken",
+  "ExpiredTokenException",
+  "IDPCommunicationError",
+]);
+
+function isRetryableStorageClientError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if (isS3SlowDownError(error)) return true;
+  const candidate = error as {
+    $retryable?: unknown;
+    name?: unknown;
+    Code?: unknown;
+    code?: unknown;
+  };
+  if (candidate.$retryable !== undefined) return true;
+  return [candidate.name, candidate.Code, candidate.code].some(
+    (code) =>
+      typeof code === "string" && RETRYABLE_STORAGE_ERROR_CODES.has(code),
+  );
+}
+
 /**
  * Maps permanent external media failures to terminal validation errors. Any
  * other failure (database, DNS, 5xx, throttling, STS) is returned unchanged so
@@ -396,6 +433,9 @@ function toExternalMediaError(error: unknown): unknown {
   // Storage clients wrap the original failure in `cause`, so inspect the chain.
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current; depth++) {
+    if (isRetryableStorageClientError(current)) {
+      return error;
+    }
     if (current instanceof LangfuseNotFoundError) {
       return new LLMValidationError({
         code: "media-not-found",
@@ -460,11 +500,36 @@ function buildContent<T>(
   return parts;
 }
 
+function countChar(value: string, char: string): number {
+  let count = 0;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === char) count++;
+  }
+  return count;
+}
+
+function trimTrailingS3Delimiters(raw: string): string {
+  let uri = raw;
+  while (uri.length > 0) {
+    const withoutPunct = uri.replace(/[.,;:!?]+$/, "");
+    if (withoutPunct !== uri) {
+      uri = withoutPunct;
+      continue;
+    }
+    if (uri.endsWith(")") && countChar(uri, "(") < countChar(uri, ")")) {
+      uri = uri.slice(0, -1);
+      continue;
+    }
+    break;
+  }
+  return uri;
+}
+
 function getReferences(content: string): MediaReference[] {
   const references: MediaReference[] = [];
   for (const match of content.matchAll(REFERENCE_PATTERN)) {
     if (match[0].startsWith("s3://")) {
-      const uri = match[0].replace(/[.,;:!?]+$/, "");
+      const uri = trimTrailingS3Delimiters(match[0]);
       const parsed = parseS3Uri(uri);
       const extension = parsed?.key.match(/\.([a-z0-9]+)$/i)?.[1];
       const mediaType =
