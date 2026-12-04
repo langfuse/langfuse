@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { getGatewayUnpricedModelCounts } from "./getGatewayUnpricedModelCounts";
 
 describe("getGatewayUnpricedModelCounts", () => {
-  it("counts only enabled models without a matching price and excludes billed-cost providers", () => {
+  it("counts only policy-allowed models without a matching price and excludes billed-cost providers", () => {
     expect(
       getGatewayUnpricedModelCounts(
         [
@@ -51,17 +51,13 @@ describe("getGatewayUnpricedModelCounts", () => {
           },
         ] as Parameters<typeof getGatewayUnpricedModelCounts>[0],
         [
-          { id: "all-enabled", provider: "OPENAI", allowedModels: null },
-          {
-            id: "restricted",
-            provider: "OPENAI",
-            allowedModels: ["gpt-4o", "chat-latest"],
-          },
-          { id: "openrouter", provider: "OPENROUTER", allowedModels: null },
-          { id: "vercel", provider: "VERCEL", allowedModels: null },
-          { id: "xai", provider: "XAI", allowedModels: null },
-          { id: "failed", provider: "OPENAI", allowedModels: null },
-          { id: "unavailable-all", provider: "OPENAI", allowedModels: null },
+          { id: "all-enabled", name: "openai-all", provider: "OPENAI" },
+          { id: "restricted", name: "openai-restricted", provider: "OPENAI" },
+          { id: "openrouter", name: "openrouter", provider: "OPENROUTER" },
+          { id: "vercel", name: "vercel", provider: "VERCEL" },
+          { id: "xai", name: "xai", provider: "XAI" },
+          { id: "failed", name: "failed", provider: "OPENAI" },
+          { id: "unavailable-all", name: "unavailable", provider: "OPENAI" },
         ],
         {
           "gpt-4o": {
@@ -69,6 +65,13 @@ describe("getGatewayUnpricedModelCounts", () => {
             prices: { input: 0.0000025, output: 0.00001 },
           },
         },
+        [
+          [
+            "openai-all:*",
+            "openai-restricted:gpt-4o",
+            "openai-restricted:chat-latest",
+          ],
+        ],
       ),
     ).toEqual({
       "all-enabled": 4,
