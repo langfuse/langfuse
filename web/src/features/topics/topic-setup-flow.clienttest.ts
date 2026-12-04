@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -62,12 +63,88 @@ it("lists embedding models first in the embedding picker only", () => {
   );
 });
 
+it("offers each connection only the embedding models it can serve", () => {
+  const connection = {
+    customModels: [],
+    withDefaultModels: true,
+    baseURL: null,
+  };
+  const groups = Object.fromEntries(
+    topicProviderGroups(
+      [
+        { ...connection, id: "o", provider: "OpenAI", adapter: "openai" },
+        {
+          ...connection,
+          id: "eu",
+          provider: "OpenAI EU",
+          adapter: "openai",
+          baseURL: "https://eu.api.openai.com/v1",
+        },
+        {
+          ...connection,
+          id: "ds",
+          provider: "DeepSeek",
+          adapter: "openai",
+          baseURL: "https://api.deepseek.com/v1",
+          customModels: ["deepseek-chat"],
+        },
+        {
+          ...connection,
+          id: "gw",
+          provider: "Gateway",
+          adapter: "openai",
+          baseURL: "https://gateway.example.com/v1",
+        },
+        {
+          ...connection,
+          id: "az",
+          provider: "Azure",
+          adapter: "azure",
+          baseURL: "https://acme.openai.azure.com/openai/deployments",
+          customModels: ["acme-embedder"],
+        },
+        {
+          ...connection,
+          id: "an",
+          provider: "Anthropic",
+          adapter: "anthropic",
+          customModels: ["claude-embed"],
+        },
+        {
+          ...connection,
+          id: "ts",
+          provider: "TypeSafe",
+          adapter: "typesafe",
+          customModels: ["decide"],
+        },
+      ],
+      "embedding",
+      { provider: "DeepSeek", model: "deepseek-embed" },
+    ),
+  );
+  expect(Object.keys(groups)).toEqual([
+    "OpenAI",
+    "OpenAI EU",
+    "DeepSeek",
+    "Azure",
+  ]);
+  for (const provider of ["OpenAI", "OpenAI EU"]) {
+    expect(groups[provider]).toContain("text-embedding-3-small");
+    expect(
+      groups[provider]!.filter((model) => !model.startsWith("text-embedding")),
+    ).toEqual([]);
+  }
+  expect(groups.DeepSeek).toEqual(["deepseek-embed", "deepseek-chat"]);
+  expect(groups.Azure).toEqual(["acme-embedder"]);
+});
+
 it("offers no retired gecko models for Google connections", () => {
   const groups = topicProviderGroups(
     ["google-ai-studio", "google-vertex-ai"].map((adapter) => ({
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
