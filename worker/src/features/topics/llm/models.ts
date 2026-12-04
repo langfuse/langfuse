@@ -28,7 +28,6 @@ import {
   TOPICS_MAX_EMBEDDING_DIMENSIONS,
   TOPICS_MIN_EMBEDDING_DIMENSIONS,
   topicEmbeddingConfigSchema,
-  type TopicFacetVersion,
   type TopicProcessingConfig,
 } from "@langfuse/shared/topics";
 import { createEventLoopYielder } from "../event-loop";
