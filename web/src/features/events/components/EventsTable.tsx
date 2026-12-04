@@ -292,7 +292,6 @@ export type EventsTableProps = {
   externalFilterState?: FilterState;
   externalDateRange?: TableDateRange;
   limitRows?: number;
-  sessionId?: string;
   /**
    * When true, render the time-range picker and auto-refresh button in the
    * page header (next to the title) via the header controls slot, instead of
@@ -350,7 +349,6 @@ export default function ObservationsEventsTable({
   externalFilterState,
   externalDateRange,
   limitRows,
-  sessionId,
   showControlsInPageHeader = false,
   enableAppRootDefault = false,
   isolateTableState = false,
@@ -362,8 +360,7 @@ export default function ObservationsEventsTable({
     scope: "batchExports:create",
   });
   const canViewTopics = useCanViewTopics(projectId);
-  // Topic filters resolve on the project-scoped endpoints only, not in a session's events.
-  const showTopicFilter = canViewTopics && !sessionId;
+  const showTopicFilter = canViewTopics;
   const eventsFilterConfig = useMemo(() => {
     // Omitting `topics` without access also drops a topic filter arriving by URL or saved view.
     const config = getObservationEventsFilterConfig(
@@ -389,7 +386,7 @@ export default function ObservationsEventsTable({
     hideControls: !showToolbar,
     isolateTableState,
     hasParentScope: Boolean(
-      peekContext || userId || sessionId || promptName || promptVersion,
+      peekContext || userId || promptName || promptVersion,
     ),
   });
   const searchQuery = tableStatePolicy.useIsolatedSearch
@@ -679,7 +676,7 @@ export default function ObservationsEventsTable({
       stateLocation: "urlAndSessionStorage",
       sessionFilterContextId: buildSidebarFilterSessionContextId(
         projectId,
-        userId ? "user" : sessionId ? "session" : undefined,
+        userId ? "user" : undefined,
       ),
     };
   }, [
@@ -687,7 +684,6 @@ export default function ObservationsEventsTable({
     peekContext,
     projectId,
     userId,
-    sessionId,
     appRootDefault.defaultExplicitFilterState,
     onExplicitFilterStateChange,
     showAllEnvironments,
@@ -698,7 +694,7 @@ export default function ObservationsEventsTable({
     filterStateOptions,
   );
 
-  // Embed scoping (user/session detail tabs, prompt linked generations): these
+  // Embed scoping (user detail tabs, prompt linked generations): these
   // conditions bound the row query, so they refine the facet counts too.
   const embedScopeFilterState: FilterState = useMemo(
     () => [
@@ -709,16 +705,6 @@ export default function ObservationsEventsTable({
               type: "string" as const,
               operator: "=" as const,
               value: userId,
-            },
-          ]
-        : []),
-      ...(sessionId
-        ? [
-            {
-              column: "Session ID",
-              type: "string" as const,
-              operator: "=" as const,
-              value: sessionId,
             },
           ]
         : []),
@@ -758,7 +744,7 @@ export default function ObservationsEventsTable({
           ]
         : []),
     ],
-    [userId, sessionId, promptName, promptVersion, skill],
+    [userId, promptName, promptVersion, skill],
   );
 
   const facetRefiningFilter = useMemo(
@@ -844,7 +830,6 @@ export default function ObservationsEventsTable({
       [
         ...(eventsFilterConfig.omittedFilterColumns ?? []),
         ...(userId ? ["userId"] : []),
-        ...(sessionId ? ["sessionId"] : []),
         ...(promptName ? ["promptName"] : []),
         ...(promptVersion ? ["promptVersion"] : []),
       ],
@@ -857,7 +842,6 @@ export default function ObservationsEventsTable({
   }, [
     eventsFilterConfig.omittedFilterColumns,
     userId,
-    sessionId,
     promptName,
     promptVersion,
     tableStatePolicy.useHostSearchScopes,
@@ -996,11 +980,11 @@ export default function ObservationsEventsTable({
     ? externalFilterState.concat(dateRangeFilter)
     : combinedFilterState;
 
-  // Offer the chart on the full (v4) surface — not embedded, not user/session
+  // Offer the chart on the full (v4) surface — not embedded or user
   // scoped. Unlike the old gate, an unsupported filter no longer HIDES the
   // chart: the chart forwards what it can and the sidebar + search bar mark the
   // rest as "not applied" (see chartFilterExclusions below).
-  const chartEnabled = showToolbar && !userId && !sessionId && !skill;
+  const chartEnabled = showToolbar && !userId && !skill;
 
   // Hide the strip where it would silently diverge from the table: prompt-version scope (not forwardable, no "not applied" affordance) or external date/filter pins.
   const outlierStripEnabled =

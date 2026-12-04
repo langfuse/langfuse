@@ -157,7 +157,7 @@ export function formulaSuggestions(
       if (prefix && op.label.toLowerCase() === prefix) choices.unshift(option);
       else choices.push(option);
     }
-    if (!prefix) {
+    if (!prefix && text.trim()) {
       choices.push({ symbol: "(", name: "Open group", section: "Grouping" });
       choices.push({ symbol: "-", name: "Negate", section: "Operators" });
     }

@@ -52,7 +52,6 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
   name?: string;
   "aria-label"?: string;
   "aria-describedby"?: string;
-  "aria-invalid"?: boolean;
   loading?: { message: string };
   /** Fallback chip rendered when `value` is empty (e.g. "All enabled models"). */
   emptyTag?: {
@@ -85,7 +84,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   name,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
-  "aria-invalid": ariaInvalid,
   loading,
   emptyTag,
   onEditItem,
@@ -331,7 +329,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 aria-controls={listId}
                 aria-expanded={!disabled && open}
                 aria-describedby={ariaDescribedBy}
-                aria-invalid={ariaInvalid ?? (error || undefined)}
+                aria-invalid={error || undefined}
                 className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
                 placeholder={placeholder}
                 value={search.value}

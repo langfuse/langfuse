@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
 import { ForbiddenError, InternalServerError } from "@langfuse/shared";
-import type { PrismaClient } from "@langfuse/shared/src/db";
+import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import {
   clearModelCacheForProject,
   DefaultEvalModelService,
@@ -31,6 +31,13 @@ import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@/src/features/context/withTransaction";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 
+type UpdateProjectParams = {
+  organizationId: string;
+  projectId: string;
+  data: Prisma.ProjectUpdateInput;
+  actor: AuditLogActor;
+};
+
 type DeleteProjectParams = {
   organizationId: string;
   projectId: string;
@@ -51,6 +58,34 @@ type TransferProjectParams = {
 
 export class ProjectService {
   constructor(private readonly prisma: PrismaClient) {}
+
+  /**
+   * update locks the project, then writes the row and an audit log of the row
+   * it replaced. Callers must check `project:update`.
+   */
+  async update(params: UpdateProjectParams) {
+    const { organizationId, projectId, data } = params;
+    return this.prisma.$transaction(async (tx) => {
+      // Hold the row until this update commits so the before snapshot is the
+      // state this write replaces, not a row a concurrent update already changed.
+      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId} AND org_id = ${organizationId} FOR UPDATE`;
+      const where = { id: projectId, orgId: organizationId };
+      const before = await tx.project.findFirst({ where });
+      const after = await tx.project.update({ where, data });
+      await auditLog(
+        {
+          ...params.actor,
+          resourceType: "project",
+          resourceId: projectId,
+          action: "update",
+          before,
+          after,
+        },
+        tx,
+      );
+      return after;
+    });
+  }
 
   /**
    * delete soft-deletes a project and queues its hard delete. If the project

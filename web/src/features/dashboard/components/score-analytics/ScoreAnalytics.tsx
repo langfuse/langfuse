@@ -129,7 +129,6 @@ export function ScoreAnalytics(props: {
           </div>
           {actions?.inline ? (
             <DataCardActionBar
-              placement="inline"
               noCapture={actions.noCapture}
               actions={actions}
             />

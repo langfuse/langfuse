@@ -92,11 +92,7 @@ function joinPromptCoreAndMetricData(
 
 export default function PromptMetricsPage({
   promptName: promptNameProp,
-  // Defaults to true because this component always renders its own `Page`, so
-  // the header controls slot is available. Set false if ever embedded without
-  // a `Page` ancestor, to fall back to the toolbar.
-  showControlsInPageHeader = true,
-}: { promptName?: string; showControlsInPageHeader?: boolean } = {}) {
+}: { promptName?: string } = {}) {
   const router = useRouter();
   const projectId = useProjectIdFromURL() ?? "";
   const promptNameFromQuery = router.query.promptName;
@@ -404,18 +400,11 @@ export default function PromptMetricsPage({
         },
       }}
     >
-      {showControlsInPageHeader && (
-        <TableHeaderControls
-          timeRange={timeRange}
-          setTimeRange={setTimeRange}
-        />
-      )}
+      <TableHeaderControls timeRange={timeRange} setTimeRange={setTimeRange} />
       <div className="gap-3">
         <DataTableToolbar
           tableName="prompt-versions"
           columns={columns}
-          timeRange={showControlsInPageHeader ? undefined : timeRange}
-          setTimeRange={showControlsInPageHeader ? undefined : setTimeRange}
           rowHeight={rowHeight}
           setRowHeight={setRowHeight}
           customRowHeight={customRowHeightMenu(rowHeights)}

@@ -51,6 +51,18 @@ export const CachedResolveContext = z.object({
    */
   keyAllowedModels: z.array(z.string()).nullable(),
   /**
+   * Model access policies matching this key; null allows every model.
+   * Required so pre-deploy cache entries reload instead of bypassing policies.
+   */
+  modelAccessPolicies: z
+    .array(
+      z.object({
+        allowedModels: z.array(z.string()),
+        onlyPricedModels: z.boolean(),
+      }),
+    )
+    .nullable(),
+  /**
    * Required, so entries cached before spend limits existed are refetched
    * instead of letting the key spend without its limits.
    */
@@ -71,7 +83,6 @@ export const CachedResolveContext = z.object({
       provider: z.enum(gatewayProviders),
       encryptedCredential: z.string(),
       externalId: z.string().nullable().default(null),
-      allowedModels: z.array(z.string()).nullable(),
       config: GatewayProviderConfigSchema.nullable().default(null),
       baseURL: z.string().nullable().default(null),
       /** Still encrypted; decrypted only when a request resolves to this connection. */
