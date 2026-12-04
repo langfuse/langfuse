@@ -105,11 +105,3 @@ export const setRedisValue = async (
   await ensureRedisReady(redisClient);
   return await redisClient.set(key, value, "EX", ttlSeconds);
 };
-
-export const getRedisTtl = async (
-  redisClient: RedisTestClient,
-  key: string,
-) => {
-  await ensureRedisReady(redisClient);
-  return await redisClient.ttl(key);
-};

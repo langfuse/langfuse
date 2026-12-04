@@ -110,7 +110,6 @@ const ApiKeyDeletionResponseSchema = z.object({
 
 describe("REST API key creation schemas", () => {
   const originalFlags = {
-    API_AUTH_MIGRATION: env.API_AUTH_MIGRATION,
     API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
     API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
   };
@@ -162,18 +161,15 @@ describe("REST API key creation schemas", () => {
     },
   ])("$scope", ({ scope, schema, legacyRole, roles, invalidRoles }) => {
     describe.each([
-      { migration: "legacy", projectEnabled: "true", orgEnabled: "true" },
-      { migration: "shadow", projectEnabled: "true", orgEnabled: "true" },
-      { migration: "enforce", projectEnabled: "false", orgEnabled: "false" },
-      { migration: "enforce", projectEnabled: "true", orgEnabled: "false" },
-      { migration: "enforce", projectEnabled: "false", orgEnabled: "true" },
-      { migration: "enforce", projectEnabled: "true", orgEnabled: "true" },
+      { projectEnabled: "false", orgEnabled: "false" },
+      { projectEnabled: "true", orgEnabled: "false" },
+      { projectEnabled: "false", orgEnabled: "true" },
+      { projectEnabled: "true", orgEnabled: "true" },
     ])(
-      "$migration, project roles $projectEnabled, organization roles $orgEnabled",
-      ({ migration, projectEnabled, orgEnabled }) => {
+      "project roles $projectEnabled, organization roles $orgEnabled",
+      ({ projectEnabled, orgEnabled }) => {
         beforeEach(() => {
           Object.assign(env, {
-            API_AUTH_MIGRATION: migration,
             API_KEY_PROJECT_ROLES_ENABLE: projectEnabled,
             API_KEY_ORG_ROLES_ENABLE: orgEnabled,
           });
@@ -191,7 +187,6 @@ describe("REST API key creation schemas", () => {
           const result = schema.safeParse({ role });
 
           const rolesEnabled =
-            migration === "enforce" &&
             (scope === "project" ? projectEnabled : orgEnabled) === "true";
           if (rolesEnabled) {
             expect(result.success).toBe(true);
@@ -897,15 +892,13 @@ describe("Projects API", () => {
       ).resolves.toMatchObject({ deletedAt: expect.any(Date) });
     });
 
-    describe("gateway ingestion project in enforce mode", () => {
-      const originalMode = env.API_AUTH_MIGRATION;
+    describe("gateway ingestion project", () => {
       let orgId: string;
       let ingestionProjectId: string;
       let auth: string;
       let context: AuthorizationContext;
 
       beforeEach(async () => {
-        Object.assign(env, { API_AUTH_MIGRATION: "enforce" });
         ({ orgId, projectId: ingestionProjectId } =
           await createOrgProjectAndApiKey({ plan: "Enterprise" }));
         const orgKey = await createApiKey(prisma, {
@@ -931,7 +924,6 @@ describe("Projects API", () => {
 
       afterEach(() => {
         vi.restoreAllMocks();
-        Object.assign(env, { API_AUTH_MIGRATION: originalMode });
       });
 
       // No system role grants project:delete without gateway:manage, so the

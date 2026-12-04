@@ -100,7 +100,6 @@ export const [createScoreTool, handleCreateScore] = defineTool({
             orgId: context.orgId,
             apiKeyId: context.apiKeyId,
             publicKey: context.publicKey,
-            accessLevel: context.accessLevel,
             isIngestionSuspended: false,
           },
         };
