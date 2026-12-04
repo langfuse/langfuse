@@ -33,6 +33,7 @@ export type TopicSetupConnection = {
   id: string;
   provider: string;
   adapter: string;
+  baseURL: string | null;
   customModels: string[];
   withDefaultModels: boolean;
 };
@@ -98,6 +99,12 @@ const GOOGLE_AI_STUDIO_EMBEDDING_MODELS = [
   "gemini-embedding-2",
 ];
 const VERTEX_AI_EMBEDDING_MODELS = ["gemini-embedding-001"];
+const ADAPTERS_WITHOUT_EMBEDDINGS: string[] = [
+  LLMAdapter.Anthropic,
+  LLMAdapter.TypeSafe,
+];
+// api.openai.com and its data-residency hosts, such as eu.api.openai.com.
+const OPENAI_API_HOST = /^(?:[a-z0-9-]+\.)?api\.openai\.com\.?$/i;
 
 export function isRecommendedTopicModel(
   slot: "summary" | "embedding" | "clustering",
@@ -127,28 +134,25 @@ export function setupWaitMinutes(
   return TOPIC_SETUP_DEFAULT_WAIT_MINUTES;
 }
 
-export function topicModelsFor(
+function topicModelsFor(
   connection: TopicSetupConnection,
   kind: "chat" | "embedding",
   savedModel?: string | null,
 ) {
-  const chat = connection.withDefaultModels
-    ? (supportedModels[connection.adapter as keyof typeof supportedModels] ??
-      [])
-    : [];
-  const embedding =
-    kind === "embedding" && connection.withDefaultModels
-      ? embeddingModelsFor(connection.adapter)
+  if (kind === "chat") {
+    const chat = connection.withDefaultModels
+      ? (supportedModels[connection.adapter as keyof typeof supportedModels] ??
+        [])
       : [];
-  const models = Array.from(
-    new Set(
-      [savedModel, ...embedding, ...connection.customModels, ...chat].filter(
-        (model): model is string => Boolean(model),
-      ),
-    ),
-  );
-  if (kind === "chat") return models;
-  // Chat models stay pickable for embedding, but embedding-named ones come first.
+    return uniqueModels([savedModel, ...connection.customModels, ...chat]);
+  }
+  if (ADAPTERS_WITHOUT_EMBEDDINGS.includes(connection.adapter)) return [];
+  const models = uniqueModels([
+    savedModel,
+    ...defaultEmbeddingModels(connection),
+    ...connection.customModels,
+  ]);
+  // Custom models can be named anything, but embedding-named ones come first.
   const isEmbedding = (model: string) => /embed/i.test(model);
   return [
     ...models.filter(isEmbedding),
@@ -156,18 +160,21 @@ export function topicModelsFor(
   ];
 }
 
+/** `saved` is offered only under the connection of its provider. */
 export function topicProviderGroups(
   connections: TopicSetupConnection[],
   kind: "chat" | "embedding",
-  savedModel?: string | null,
+  saved?: JudgeModel | null,
 ) {
-  return connections.map(
-    (connection) =>
-      [connection.provider, topicModelsFor(connection, kind, savedModel)] as [
-        string,
-        string[],
-      ],
-  );
+  return connections.flatMap((connection): Array<[string, string[]]> => {
+    const models = topicModelsFor(
+      connection,
+      kind,
+      saved?.provider === connection.provider ? saved.model : null,
+    );
+    if (kind === "embedding" && models.length === 0) return [];
+    return [[connection.provider, models]];
+  });
 }
 
 /** @internal */
@@ -240,17 +247,17 @@ export function initialTopicSetupDraft(input: {
   const summaryGroups = topicProviderGroups(
     input.connections,
     "chat",
-    input.stored.summary?.model,
+    input.stored.summary,
   );
   const embeddingGroups = topicProviderGroups(
     input.connections,
     "embedding",
-    input.stored.embedding?.model,
+    input.stored.embedding,
   );
   const clusteringGroups = topicProviderGroups(
     input.connections,
     "chat",
-    input.stored.clustering?.model,
+    input.stored.clustering,
   );
   return {
     step: "questions",
@@ -381,11 +388,29 @@ function topicQuestionDescription(name: string, stored: string | undefined) {
   );
 }
 
-function embeddingModelsFor(adapter: string) {
-  if (adapter === LLMAdapter.OpenAI || adapter === LLMAdapter.Azure)
-    return OPENAI_EMBEDDING_MODELS;
-  if (adapter === LLMAdapter.GoogleAIStudio)
+function uniqueModels(models: Array<string | null | undefined>) {
+  return Array.from(
+    new Set(models.filter((model): model is string => Boolean(model))),
+  );
+}
+
+// Azure deployments and OpenAI-compatible hosts name their own models, so only OpenAI itself gets its defaults.
+function defaultEmbeddingModels(connection: TopicSetupConnection) {
+  if (!connection.withDefaultModels) return [];
+  if (connection.adapter === LLMAdapter.OpenAI)
+    return isOpenAIHost(connection.baseURL) ? OPENAI_EMBEDDING_MODELS : [];
+  if (connection.adapter === LLMAdapter.GoogleAIStudio)
     return GOOGLE_AI_STUDIO_EMBEDDING_MODELS;
-  if (adapter === LLMAdapter.VertexAI) return VERTEX_AI_EMBEDDING_MODELS;
+  if (connection.adapter === LLMAdapter.VertexAI)
+    return VERTEX_AI_EMBEDDING_MODELS;
   return [];
+}
+
+function isOpenAIHost(baseURL: string | null) {
+  if (!baseURL) return true;
+  try {
+    return OPENAI_API_HOST.test(new URL(baseURL).hostname);
+  } catch {
+    return false;
+  }
 }
