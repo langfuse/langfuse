@@ -1,7 +1,6 @@
 /* eslint-disable @repo/no-margin-on-root-elements */
 import React, { useState } from "react";
 import { cn } from "@/src/utils/tailwind";
-import Image from "next/image";
 import { type IconComponent } from "@langfuse/icons";
 import { ActionButton } from "@/src/components/ActionButton";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -38,21 +37,12 @@ interface Step {
 export interface SplashScreenProps {
   title: string;
   description: string | React.ReactNode;
-  image?: {
-    src: string;
-    alt: string;
-    width: number;
-    height: number;
-  };
   videoSrc?: string;
   steps?: Step[];
   valuePropositions?: ValueProposition[];
   primaryAction?: ActionConfig;
   secondaryAction?: ActionConfig;
-  gettingStarted?: string | React.ReactNode;
   children?: React.ReactNode;
-  /** Where to render the video. Defaults to "top" (after header, before content) */
-  videoPosition?: "top" | "bottom";
 }
 
 function VideoPlayer({ videoSrc }: { videoSrc: string }) {
@@ -99,33 +89,13 @@ function VideoPlayer({ videoSrc }: { videoSrc: string }) {
 export function SplashScreen({
   title,
   description,
-  image,
   videoSrc,
   steps,
   valuePropositions = [],
   primaryAction,
   secondaryAction,
-  gettingStarted,
   children,
-  videoPosition = "top",
 }: SplashScreenProps) {
-  const mediaBlock = (
-    <>
-      {videoSrc && <VideoPlayer videoSrc={videoSrc} />}
-      {!videoSrc && image && (
-        <div className="my-6 w-full max-w-3xl">
-          <Image
-            src={image.src}
-            alt={image.alt}
-            width={image.width}
-            height={image.height}
-            className="rounded-md"
-          />
-        </div>
-      )}
-    </>
-  );
-
   return (
     <div className="mx-auto flex max-w-4xl flex-col items-center p-8">
       <div className="mb-6 text-center">
@@ -159,13 +129,7 @@ export function SplashScreen({
           ))}
       </div>
 
-      {gettingStarted && (
-        <div className="w-full max-w-3xl">
-          <Banner title="Getting started">{gettingStarted}</Banner>
-        </div>
-      )}
-
-      {videoPosition === "top" && mediaBlock}
+      {videoSrc && <VideoPlayer videoSrc={videoSrc} />}
 
       {/* Numbered steps */}
       {steps && steps.length > 0 && (
@@ -237,8 +201,6 @@ export function SplashScreen({
           ))}
         </div>
       )}
-
-      {videoPosition === "bottom" && mediaBlock}
     </div>
   );
 }

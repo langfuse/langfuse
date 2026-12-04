@@ -22,7 +22,6 @@ export type GatewayGuardrailTargetsInputProps = {
   onChange: (value: AsyncAutocompleteOption[]) => void;
   picker: GatewayGuardrailTargetPicker;
   error?: boolean;
-  disabled?: boolean;
 };
 
 /**
@@ -37,7 +36,6 @@ export function GatewayGuardrailTargetsInput({
   onChange,
   picker,
   error,
-  disabled,
 }: GatewayGuardrailTargetsInputProps) {
   const options = useMemo(() => {
     const trimmed = picker.search.trim().toLowerCase();
@@ -82,7 +80,6 @@ export function GatewayGuardrailTargetsInput({
       emptyMessage={emptyMessage}
       clearLabel="Clear targets"
       error={error}
-      disabled={disabled}
     />
   );
 }
