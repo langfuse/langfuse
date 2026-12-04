@@ -1846,10 +1846,18 @@ class WithoutDedupPlugin implements KyselyPlugin {
  * States that this select reads `tables` without collapsing their row
  * versions, and why duplicates are fine there:
  * `qb.$call(withoutDedup(["scores"], "distinct environments"))`. Emits no
- * SQL. Every select reading a `perRead` table (`schema.ts`) states one of
- * `useFinal`, a LIMIT BY, or this; `dedupChoice.ts` rejects a blank reason, a
- * table that is not `perRead`, one this select does not read, and one it
- * also reads with FINAL.
+ * SQL.
+ *
+ * Every select reading a `perRead` table (`schema.ts`) states one of:
+ * - `useFinal`;
+ * - a LIMIT BY on a select that reads only that table;
+ * - this.
+ *
+ * `dedupChoice.ts` rejects an entry with:
+ * - a blank reason;
+ * - a table that is not `perRead`;
+ * - a table this select does not read;
+ * - a table this select also reads with FINAL.
  */
 export function withoutDedup(
   tables: ReadonlyArray<PerReadDedupTable>,

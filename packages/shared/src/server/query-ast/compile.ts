@@ -68,8 +68,8 @@ export type ClickhouseCompilable = {
  * - Tenancy is injected from `projectId`, and per-table dedup is applied from
  *   the registry.
  * - Every read of a `perRead` table (traces, observations, scores, the topic
- *   tables) states its dedup: FINAL, a LIMIT BY, or `withoutDedup`
- *   (`dedupChoice.ts`).
+ *   tables) states its dedup: FINAL, a LIMIT BY on a select that reads only
+ *   that table, or `withoutDedup` (`dedupChoice.ts`).
  * - The dialect compiler refuses to emit SQL unless the tenancy and dedup
  *   passes identity-stamped the tree (a copied property is not enough).
  *
