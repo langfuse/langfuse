@@ -1,7 +1,9 @@
+import { EvalTargetObject } from "@langfuse/shared";
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { useStore } from "zustand";
 
 import { Button } from "@/src/components/ui/button";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import {
   createRuleSetupStore,
   findUnreadableAssignments,
@@ -55,6 +57,11 @@ export const ExperimentEvaluatorAssignmentsEditor = forwardRef<
     store,
     (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
   );
+  useTargetMismatchCapture({
+    store,
+    surface: "experiment",
+    targetObject: EvalTargetObject.EXPERIMENT,
+  });
 
   const save = async () => {
     if (disabled || !isDirty) return;

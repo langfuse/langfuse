@@ -1,4 +1,6 @@
-import { cn } from "@/src/utils/tailwind";
+import { clsx } from "clsx";
+// eslint-disable-next-line no-restricted-imports -- Preserve precedence when merging caller-supplied item classes.
+import { twMerge } from "tailwind-merge";
 import { cva, type VariantProps } from "class-variance-authority";
 import {
   Fragment,
@@ -115,7 +117,7 @@ export function OverflowList<TItem>({
         ref={measurementRowRef}
         aria-hidden="true"
         inert
-        className={cn(
+        className={clsx(
           "invisible relative col-start-1 row-start-1 h-0",
           rowVariants({ spacing }),
         )}
@@ -132,14 +134,17 @@ export function OverflowList<TItem>({
         )}
       </div>
       <div
-        className={cn(
+        className={clsx(
           "col-start-1 row-start-1 min-w-0",
           rowVariants({ spacing, alignment }),
         )}
       >
         {visibleItems.length > 0 ? (
           <div
-            className={cn("min-w-0 overflow-hidden", rowVariants({ spacing }))}
+            className={clsx(
+              "min-w-0 overflow-hidden",
+              rowVariants({ spacing }),
+            )}
           >
             {visibleItems.map((item) => (
               <Fragment key={getKey(item)}>
@@ -153,7 +158,7 @@ export function OverflowList<TItem>({
         {overflowItemCount > 0 ? (
           <div
             ref={overflowRef}
-            className={cn(
+            className={clsx(
               "flex shrink-0 items-center",
               lastVisibleItem !== undefined &&
                 isTightItem?.(lastVisibleItem) &&
@@ -328,12 +333,14 @@ function useOverflowList<TItem>({
     "data-overflow-visible-item":
       row === "visible" ? ("true" as const) : undefined,
     "data-tight": isTightItem?.(item) ? ("true" as const) : undefined,
-    className: cn(
-      "flex items-center",
-      row === "visible" && "min-w-0",
-      props?.className,
-      (row === "measurement" || minVisible === 0) && "shrink-0",
-      isTightItem?.(item) && "[[data-tight]+&]:-ml-3",
+    className: twMerge(
+      clsx(
+        "flex items-center",
+        row === "visible" && "min-w-0",
+        props?.className,
+        (row === "measurement" || minVisible === 0) && "shrink-0",
+        isTightItem?.(item) && "[[data-tight]+&]:-ml-3",
+      ),
     ),
   });
 

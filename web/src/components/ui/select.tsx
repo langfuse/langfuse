@@ -7,7 +7,7 @@ import { Check, ChevronDown, ChevronUp } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 
 import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 
 /**
  * The canonical value-picker trigger surface. Exported so a Popover trigger

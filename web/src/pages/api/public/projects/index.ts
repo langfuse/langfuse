@@ -4,7 +4,7 @@ import { logger } from "@langfuse/shared/src/server";
 import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects/createProject";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 /** projectKeyRequired is the 403 body when the project-scoped GET receives a non-project key. */
@@ -25,10 +25,9 @@ export default async function handler(
   }
 
   if (req.method === "GET") {
-    const auth = await shadowAuth({
+    const auth = await enforceAuth({
       req,
       action: "project:read",
-      allowedAccessLevels: ["project"],
     });
     if (!auth.success) {
       const status = auth.error.httpCode;
@@ -82,10 +81,9 @@ export default async function handler(
   }
 
   if (req.method === "POST") {
-    const authCheck = await shadowAuth({
+    const authCheck = await enforceAuth({
       req,
       action: "projects:create",
-      allowedAccessLevels: ["organization"],
     });
     if (!authCheck.success) {
       return writeProjectError(res, authCheck.error);

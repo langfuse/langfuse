@@ -276,7 +276,7 @@ function PieChartContent({
                       label: slice.data.label,
                       value: `${valueFormatter(slice.data.value)} (${percentageFormatter.format(slice.data.value / totalValue)})`,
                       color,
-                      hint: "Click to copy label",
+                      hint: "Click to copy",
                       copyLabel: slice.data.label,
                       details: slice.data.details?.map((datum) => ({
                         label: datum.label,
@@ -300,11 +300,12 @@ function PieChartContent({
             <div
               ref={centerTextRef}
               className={clsx(
+                // Shifted down so the number, not the number and label together, reads as centred.
                 "flex shrink-0 flex-col items-center justify-center whitespace-nowrap",
-                fittedCenterLabelSize === "2xlarge" && "gap-2",
-                fittedCenterLabelSize === "xlarge" && "gap-1.5",
-                fittedCenterLabelSize === "large" && "gap-1",
-                fittedCenterLabelSize === "medium" && "gap-0.5",
+                fittedCenterLabelSize === "2xlarge" && "translate-y-1.5 gap-2",
+                fittedCenterLabelSize === "xlarge" && "translate-y-1 gap-1.5",
+                fittedCenterLabelSize === "large" && "translate-y-1 gap-1",
+                fittedCenterLabelSize === "medium" && "translate-y-0.5 gap-0.5",
               )}
             >
               <span

@@ -1,15 +1,13 @@
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
-import { CheckIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { PopoverController } from "@/src/components/ui/popover";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
-import { dashboardWidgetChartTypeIcons } from "@/src/features/widgets/chart-library/chartTypeIcons";
+import { WidgetTypeIllustration } from "@/src/features/dashboard-blocks/WidgetTypeIllustration";
 import { cn } from "@/src/utils/tailwind";
-const chartOptions = [
+export const chartOptions = [
   { value: "VERTICAL_BAR", label: "Bar chart" },
   { value: "HORIZONTAL_BAR", label: "Top list" },
   { value: "LINE_TIME_SERIES", label: "Line chart" },
@@ -58,7 +56,6 @@ export function ChartTypePicker({
   const [focusedIndex, setFocusedIndex] = useState(selectedIndex);
   const overTimeId = useId();
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
-  const Icon = dashboardWidgetChartTypeIcons[value];
   const moveFocus = (
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
@@ -87,9 +84,9 @@ export function ChartTypePicker({
       if (option && option.value !== shown) onValueChange(option.value);
     };
     return (
-      <div className="@container flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="@container flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         {/* Keep every chart type accessible when the preview column is narrow. */}
-        <div className="hidden @3xl:block">
+        <div className="hidden @xl:block">
           <Tabs value={shown} onValueChange={select} activationMode="manual">
             <Tabs.List variant="inset" size="md" aria-label="Chart type">
               {fieldOptions.map((option) => (
@@ -97,13 +94,12 @@ export function ChartTypePicker({
                   key={option.value}
                   value={option.value}
                   label={option.label}
-                  icon={dashboardWidgetChartTypeIcons[option.value]}
                 />
               ))}
             </Tabs.List>
           </Tabs>
         </div>
-        <div className="@3xl:hidden">
+        <div className="@xl:hidden">
           <ChartTypePicker
             value={value}
             onValueChange={onValueChange}
@@ -113,7 +109,7 @@ export function ChartTypePicker({
         {shown === "VERTICAL_BAR" && (
           <label
             htmlFor={overTimeId}
-            className="text-muted-foreground hidden cursor-pointer items-center gap-1.5 text-xs @3xl:flex"
+            className="text-muted-foreground hidden cursor-pointer items-center gap-1.5 text-xs @xl:flex"
           >
             <Switch
               id={overTimeId}
@@ -172,18 +168,10 @@ export function ChartTypePicker({
                 value === option.value && "bg-accent",
               )}
             >
-              <ChartTypeIllustration
-                type={option.value}
-                className="h-10 w-16 [--color-primary:hsl(var(--chart-1))] [--primary:var(--chart-1)]"
-              />
-              <span className="flex min-h-8 items-center justify-center text-xs leading-4 font-bold whitespace-normal">
+              <WidgetTypeIllustration type={option.value} />
+              <span className="flex min-h-8 items-center justify-center text-xs leading-4 whitespace-normal">
                 {option.label}
               </span>
-              {value === option.value ? (
-                <span className="absolute top-1 right-1">
-                  <CheckIcon size="sm" aria-hidden />
-                </span>
-              ) : null}
             </Button>
           ))}
         </div>
@@ -193,9 +181,8 @@ export function ChartTypePicker({
         <Trigger
           type="button"
           aria-label="Chart type"
-          className="hover:bg-accent text-foreground-secondary hover:text-foreground focus-visible:ring-ring inline-flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-sm focus-visible:ring-2 focus-visible:outline-hidden"
+          className="hover:bg-accent focus-visible:ring-ring inline-flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-sm font-bold focus-visible:ring-2 focus-visible:outline-hidden"
         >
-          <Icon size="base" aria-hidden />
           <span
             className="min-w-0 truncate"
             title={chartOptions[selectedIndex]!.label}

@@ -43,7 +43,7 @@ describe("prepareEvaluatorGallery", () => {
       ),
     ).toEqual([
       "topic-decision-model",
-      "out-of-scope-request",
+      "conversation-signals",
       "quality-criterion",
     ]);
     const conversationSection = gallery.sections.find(
@@ -55,13 +55,13 @@ describe("prepareEvaluatorGallery", () => {
       ),
     ).toEqual([
       "chat-intent",
+      "conversation-signals",
       "out-of-scope-request",
       "user-disagreement",
       "all-caps",
       "user-distress",
       "out-of-scope-decision-model",
       "frustration-decision-model",
-      "conversation-signals",
     ]);
   });
 

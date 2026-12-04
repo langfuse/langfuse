@@ -39,7 +39,7 @@
   `src/server/**`, `src/pages/api/**`, and server tests.
 - Use `@langfuse/shared/src/db` only in backend or test code that needs direct
   Prisma access; never route it into client bundles.
-- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration. Each new chart widget has one visualization; Home-card conversion uses `HomeCardConversionDialog`. Halo authoring is a separate gated MCP module in `src/features/mcp/server/dashboardWidgets/authoring.ts`; it rechecks the key creator's policies and feature access and requires write approval.
+- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration. Each new chart widget has one visualization; Home-card conversion uses `HomeCardConversionDialog`. MCP widget writes use the current definition contract in `src/features/mcp/server/dashboardWidgets/widgetContract.ts`; external project keys need `dashboards:CUD` but no user feature flag. Halo additionally rechecks its key creator's policies and feature access and requires approval. `authoring.ts` supplies the widget guide and save tool; classic REST writes remain separate.
 - Use narrower subpaths such as `@langfuse/shared/src/env` or
   `@langfuse/shared/encryption` only when that focused surface is the clearest
   dependency.
@@ -179,10 +179,11 @@ Sentry instrumentation skill first and decide whether it should capture at all
   in `_document.tsx`, ordered by that array (later = on top), carrying NO z-index.
   `panel` is for docked side surfaces like Sheet, Drawer, and the table peek;
   `modal` is for true blocking Dialog and AlertDialog surfaces.
-  **THE RULE (see `src/context/LayerContext/LayerContext.tsx` JSDoc — source of truth): every
-  overlay portals through a layer container; never let a Radix/Vaul `*.Portal`
+  **THE RULE: every overlay portals through a layer container; never let a
+  Radix/Vaul `*.Portal`
   fall back to `<body>`.** Radix/Vaul primitives route via their `*.Portal`'s
-  `container` (the `ui/*` wrappers do this with `useLayerContainer`); bespoke
+  `container` (the `ui/*` wrappers use `useLayerContainer` from
+  `src/context/LayerContext/useLayerContainer.pure.ts`); bespoke
   imperatively-positioned content renders via `<Layer name="…">`. z-index stays
   local to a layer or component (1–2 max), never to escape the app — the
   `@repo/no-overlay-zindex` lint rule enforces it.
@@ -192,6 +193,13 @@ Sentry instrumentation skill first and decide whether it should capture at all
   Dialog as a SIBLING (trigger inside, dialog outside), as
   `useAddLlmConnectionSelect` in `src/components/ModelParameters/index.tsx` does
   (LFE-10615).
+- **Pure modules (`*.pure.ts`, `*.pure.tsx`)** must work with fixture data and
+  explicit callbacks, without app services. Runtime imports may resolve only
+  to other checked pure modules in `web`, CSS modules, or approved entry
+  points listed in `oxlint.config.mts`. Type-only imports are exempt. Use
+  literal dynamic import specifiers. Pass data and actions explicitly instead
+  of relying on ambient browser I/O such as `fetch`, storage, cookies, or
+  navigation state. The lint rules allow selected browser APIs for presentation.
 - Never import `prettier/plugins/typescript` in client code — it embeds the
   TypeScript compiler, which the SWC minifier miscompiles (dropped bindings →
   production-only `ReferenceError`; caught by the CI client-bundle scan,

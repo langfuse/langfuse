@@ -417,17 +417,17 @@ function isPlaceholderImage(
 }
 
 /**
- * Whether the base64 that ends at `end` wraps onto the next line: its line ends
- * there, and the next line starts with a long base64 run or a shorter one that
- * padding completes. A line break counts whether it is a character or still
- * written as a JSON escape. Padding ends base64, so a padded payload never wraps.
+ * Whether the base64 that ends at `end` may wrap onto the next line: its line
+ * ends there and the next line starts with a base64 character. Such a URI may be
+ * one line of a larger attachment, so it stays inline even when the next line is
+ * ordinary text. A line break counts whether it is a character or still written
+ * as a JSON escape. Padding ends base64, so a padded payload never wraps.
  */
 function wrapsOntoNextLine(
   value: string,
   base64Data: string,
   end: number,
 ): boolean {
-  const longRun = 20;
   if (base64Data.endsWith("=")) return false;
   let cursor = end;
   while (value.charCodeAt(cursor) === 32 || value.charCodeAt(cursor) === 9) {
@@ -449,25 +449,7 @@ function wrapsOntoNextLine(
     if (!escaped) break;
     cursor += escaped.length;
   }
-
-  let run = 0;
-  while (
-    run < longRun &&
-    isBase64Character(value.charCodeAt(cursor + run), false)
-  ) {
-    run += 1;
-  }
-  if (run === longRun) return true;
-  // A shorter run is the last line when its padding completes the final base64
-  // group, counted from the start of the payload.
-  let padding = 0;
-  while (value.charCodeAt(cursor + run + padding) === 61) padding += 1;
-  return (
-    run > 0 &&
-    (padding === 1 || padding === 2) &&
-    (base64Data.length + run + padding) % 4 === 0 &&
-    !isBase64Character(value.charCodeAt(cursor + run + padding))
-  );
+  return isBase64Character(value.charCodeAt(cursor), false);
 }
 
 /**

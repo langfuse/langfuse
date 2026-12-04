@@ -58,6 +58,9 @@ export function ManagedModelsTab({
 
   const handlePriceCreated = useCallback(() => {
     utils.aiGateway.getModelPrices.invalidate({ orgId: organizationId });
+    utils.aiGateway.modelAccessPolicies.getPricedModels.invalidate({
+      orgId: organizationId,
+    });
   }, [organizationId, utils]);
 
   const handlePriceDialogBeforeClose = useCallback(

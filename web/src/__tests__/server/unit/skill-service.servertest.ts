@@ -149,7 +149,6 @@ describe("SkillService versions", () => {
         projectId: "project",
         orgId: "org",
         apiKeyId: "api-key",
-        accessLevel: "project" as const,
         ctx: {
           principal: {
             kind: "apiKey",
@@ -159,7 +158,16 @@ describe("SkillService versions", () => {
             publicKey: "pk-lf-test",
             scope: "PROJECT",
             presentation: "privateKey",
-            organizations: [],
+            organizations: [
+              {
+                orgId: "org",
+                projectIds: ["project"],
+                organizationCreatedAt: "2026-01-01T00:00:00.000Z",
+                plan: "cloud:hobby",
+                rateLimitOverrides: [],
+                isIngestionSuspended: false,
+              },
+            ],
             boundResource: { orgId: "org", projectId: "project" },
           },
           policies: [

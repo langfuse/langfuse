@@ -813,11 +813,7 @@ export class GatewaySpendLimitService {
     if (!recordingProjectId) {
       throw new GatewayControlPlaneError("Gateway spend is not recorded", 503);
     }
-    const subject = getRecordedSpendSubject(
-      limit.scope,
-      context,
-      recordingProjectId,
-    );
+    const subject = getRecordedSpendSubject(limit, context, recordingProjectId);
     if (!subject) {
       throw new GatewayControlPlaneError("Unknown total spend limit", 404);
     }
@@ -1193,19 +1189,23 @@ async function readSpend(
 
 /** Whose spend a resolved limit caps, as the spend query names it. */
 function getRecordedSpendSubject(
-  scope: CachedResolveContext["spendLimits"][number]["scope"],
+  limit: Pick<CachedResolveContext["spendLimits"][number], "id" | "scope">,
   context: Pick<CachedResolveContext, "apiKeyId" | "userId">,
   recordingProjectId: string,
 ) {
-  switch (scope) {
+  switch (limit.scope) {
     case "api_key":
       return { scope: "API_KEY" as const, id: context.apiKeyId };
     case "user":
       return context.userId
         ? { scope: "USER" as const, id: context.userId }
         : null;
+    case "group":
+      return { scope: "GROUP" as const, id: limit.id };
     case "organization":
       return { scope: "ORGANIZATION" as const, id: recordingProjectId };
+    default:
+      return limit.scope satisfies never;
   }
 }
 
