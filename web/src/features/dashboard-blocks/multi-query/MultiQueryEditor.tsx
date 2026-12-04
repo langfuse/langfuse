@@ -235,7 +235,7 @@ export function MultiQueryEditor({
           </Tabs.List>
         </Tabs>
       </div>
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(24rem,3fr)_minmax(0,5fr)]">
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(24rem,2fr)_minmax(0,3fr)]">
         <div
           className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex md:border-r`}
         >
@@ -307,7 +307,7 @@ export function MultiQueryEditor({
               }
             />
           </div>
-          <div className="shrink-0">
+          <div className="shrink-0 pb-2">
             <ChartTypePicker
               field
               value={active.display.chartType}
