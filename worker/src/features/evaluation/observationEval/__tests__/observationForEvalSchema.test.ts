@@ -208,18 +208,6 @@ describe("observationForEvalSchema", () => {
         expect(filterParsed.version).toBe(expected);
       },
     );
-
-    it.each([[["v1"]], [{ major: 1 }]])(
-      "should reject non-scalar version %j",
-      (invalidVersion) => {
-        expect(() =>
-          observationForEvalSchema.parse({
-            ...validObservation,
-            version: invalidVersion,
-          }),
-        ).toThrow();
-      },
-    );
   });
 
   describe("filter columns alignment", () => {

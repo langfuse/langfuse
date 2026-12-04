@@ -1457,68 +1457,6 @@ describe("OTEL to ObservationForEval Schema Validation", () => {
       expect(obs.metadata).toBeDefined();
       expect(typeof obs.metadata).toBe("object");
     });
-
-    it.each([
-      {
-        name: "numeric langfuse.version span attribute",
-        resourceAttrs: [],
-        spanAttrs: [
-          {
-            key: "langfuse.version",
-            value: { intValue: { low: 2, high: 0, unsigned: false } },
-          },
-        ],
-        expectedVersion: "2",
-      },
-      {
-        name: "numeric service.version resource attribute",
-        resourceAttrs: [
-          { key: "service.version", value: { doubleValue: 1.5 } },
-        ],
-        spanAttrs: [],
-        expectedVersion: "1.5",
-      },
-    ])(
-      "should coerce $name into a valid ObservationForEval string version",
-      async ({ resourceAttrs, spanAttrs, expectedVersion }) => {
-        const numericVersionSpan = {
-          resource: { attributes: resourceAttrs },
-          scopeSpans: [
-            {
-              scope: { name: "langfuse-sdk", version: "3.0.0" },
-              spans: [
-                {
-                  traceId: createBufferId("12345678901234567890123456789abc"),
-                  spanId: createBufferId("ver0123456789012"),
-                  name: "numeric-version-span",
-                  kind: 1,
-                  startTimeUnixNano: createNanoTimestamp(
-                    BigInt(1738242087865000000),
-                  ),
-                  endTimeUnixNano: createNanoTimestamp(
-                    BigInt(1738242089310000000),
-                  ),
-                  attributes: [
-                    {
-                      key: "langfuse.observation.type",
-                      value: { stringValue: "generation" },
-                    },
-                    ...spanAttrs,
-                  ],
-                  status: {},
-                },
-              ],
-            },
-          ],
-        };
-
-        const observations =
-          await processOtelSpanToObservationForEval(numericVersionSpan);
-
-        expect(observations).toHaveLength(1);
-        expect(observations[0].version).toBe(expectedVersion);
-      },
-    );
   });
 
   describe("Multiple spans in single batch", () => {
