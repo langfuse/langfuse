@@ -29,6 +29,13 @@ export type InAppAgentModelConfig =
       modelId: string;
       titleModelId: string;
       region?: string;
+      /**
+       * Model id the capability checks (prompt caching, reasoning) run
+       * against. Application inference profile ARNs are opaque, so an
+       * operator-provided hint names the model actually serving the ARN.
+       * `modelId` stays the invoked model.
+       */
+      capabilityModelId?: string;
     }
   | ({
       provider: "anthropic";
@@ -69,6 +76,9 @@ const extraHeadersRecordSchema = z.record(z.string(), z.string());
  * LANGFUSE_AI_EXTRA_HEADERS apply to anthropic and openai.
  * LANGFUSE_AI_USE_RESPONSES_API applies to openai only.
  * LANGFUSE_AI_VERTEX_LOCATION applies to vertex only.
+ * LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES applies to bedrock only: it names the
+ * model that capability detection runs against when LANGFUSE_AI_MODEL is an
+ * opaque reference such as an application inference profile ARN.
  */
 export function getInAppAgentModelConfig(params?: {
   modelId?: string | null;
@@ -117,11 +127,16 @@ export function getInAppAgentModelConfig(params?: {
 
   warnIfInstanceCredentialsIgnoreKeyEnv("bedrock");
 
+  // Blank values behave as unset so Helm-style empty env vars do not blank
+  // out capability detection.
+  const capabilityModelId = env.LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES?.trim();
+
   return {
     provider: "bedrock",
     modelId,
     titleModelId: env.LANGFUSE_AI_SMALL_MODEL ?? modelId,
     region,
+    ...(capabilityModelId ? { capabilityModelId } : {}),
   };
 }
 

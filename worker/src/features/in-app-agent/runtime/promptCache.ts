@@ -1,12 +1,13 @@
 import { isRecord } from "@langfuse/shared/in-app-agent/server/toolErrors";
 
+import { isBedrockClaudeModelId } from "./bedrockCapabilities";
+
 type PromptCacheProvider =
   | "bedrock"
   | "anthropic"
   | "openai-compatible"
   | "openai-responses";
 
-const BEDROCK_CLAUDE_MODEL_ID_PART = "anthropic.claude";
 const ANTHROPIC_CLAUDE_MODEL_ID_PART = "claude";
 
 const BEDROCK_PROMPT_CACHE_POINT = { type: "default" as const };
@@ -54,13 +55,20 @@ const OPENAI_PROMPT_CACHE_BREAKPOINT = { mode: "explicit" as const };
 export function applyPromptCacheToCall<T>({
   provider,
   modelId,
+  capabilityModelId,
   options,
 }: {
   provider: string;
   modelId: string;
+  /** Opaque model references (Bedrock inference profile ARNs) detect capabilities against this id instead. */
+  capabilityModelId?: string;
   options: T;
 }): T {
-  const cacheProvider = resolvePromptCacheProvider(provider, modelId);
+  const cacheProvider = resolvePromptCacheProvider(
+    provider,
+    modelId,
+    capabilityModelId,
+  );
   if (
     cacheProvider == null ||
     !isRecord(options) ||
@@ -166,10 +174,11 @@ function canCarryPromptCache(
 function resolvePromptCacheProvider(
   provider: string,
   modelId: string,
+  capabilityModelId?: string,
 ): PromptCacheProvider | undefined {
   if (
     provider.includes("bedrock") &&
-    modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)
+    isBedrockClaudeModelId(modelId, capabilityModelId)
   ) {
     return "bedrock";
   }

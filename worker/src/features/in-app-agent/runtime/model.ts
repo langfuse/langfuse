@@ -19,7 +19,8 @@ import {
   resolveVertexProjectIdFromADC,
 } from "@langfuse/shared/src/server";
 
-const BEDROCK_CLAUDE_MODEL_ID_PART = "anthropic.claude";
+import { isBedrockClaudeModelId } from "./bedrockCapabilities";
+
 const ANTHROPIC_CLAUDE_MODEL_ID_PART = "claude";
 
 // Existing Vertex connections default the location to "global" for both model
@@ -66,7 +67,18 @@ export async function createInAppAgentLanguageModel(params: {
         ),
       });
 
-      return bedrock(params.config.modelId as Parameters<typeof bedrock>[0]);
+      // modelFamily marks models whose id does not reveal an Anthropic model,
+      // such as application inference profile ARNs, so the AI SDK uses
+      // Anthropic request features for them. The capability hint supplies
+      // what the ARN hides; non-Claude ARNs without a hint stay unnamed.
+      return isBedrockClaudeModelId(
+        params.config.modelId,
+        params.config.capabilityModelId,
+      )
+        ? bedrock(params.config.modelId as Parameters<typeof bedrock>[0], {
+            modelFamily: "anthropic",
+          })
+        : bedrock(params.config.modelId as Parameters<typeof bedrock>[0]);
     }
     default: {
       const _exhaustive: never = params.config;
@@ -151,8 +163,11 @@ function createOpenAIInAppAgentLanguageModel(config: {
 // thinking.type.enabled (e.g. haiku 4.5) reject adaptive with a 400 — the
 // in-app agent must run on a model generation that supports it.
 /** @internal */
-export function getBedrockReasoningProviderOptions(modelId: string) {
-  if (!modelId.includes(BEDROCK_CLAUDE_MODEL_ID_PART)) {
+export function getBedrockReasoningProviderOptions(
+  modelId: string,
+  capabilityModelId?: string,
+) {
+  if (!isBedrockClaudeModelId(modelId, capabilityModelId)) {
     return undefined;
   }
 
@@ -229,7 +244,10 @@ export function getInAppAgentReasoningProviderOptions(
       };
     }
     case "bedrock":
-      return getBedrockReasoningProviderOptions(config.modelId);
+      return getBedrockReasoningProviderOptions(
+        config.modelId,
+        config.capabilityModelId,
+      );
     default: {
       const _exhaustive: never = config;
       return undefined;
