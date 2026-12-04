@@ -572,8 +572,8 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder {
     | { mode: "truncated"; charLimit?: number }
     | { mode: "sizeCapped"; inlineChars: number; previewChars: number }
     | null = null;
-  // Metadata expansion config: null = use truncated (default), string[] = expand specific keys, empty array = expand all
-  private metadataExpansionKeys: string[] | null = null;
+  // Full (non-truncated) metadata values from events_full
+  private metadataExpanded = false;
   private shouldForceFullTable = false;
   // Raw SELECT expressions for custom columns (e.g., from CTEs)
   private rawSelectExpressions: string[] = [];
@@ -595,15 +595,9 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder {
 
   /**
    * Select metadata with expanded (non-truncated) values from events_full.
-   *
-   * @param keys - Keys to expand. Empty array = expand all keys.
-   *
-   * @example
-   * builder.selectMetadataExpanded(['transcript', 'transitions']) // specific keys
-   * builder.selectMetadataExpanded([]) // all keys
    */
-  selectMetadataExpanded(keys: string[] = []): this {
-    this.metadataExpansionKeys = keys;
+  selectMetadataExpanded(): this {
+    this.metadataExpanded = true;
     this.selectFields.add("metadata");
     return this;
   }
@@ -677,13 +671,6 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder {
     if (this.ioFields) {
       fieldsToExclude.push("input", "output");
     }
-    // Exclude default metadata when specific expansion keys are provided (custom SELECT expression is added below)
-    if (
-      this.metadataExpansionKeys !== null &&
-      this.metadataExpansionKeys.length > 0
-    ) {
-      fieldsToExclude.push("metadata");
-    }
     // Size-capped I/O caps metadata values too (custom SELECT expression below)
     if (this.ioFields?.mode === "sizeCapped") {
       fieldsToExclude.push("metadata");
@@ -743,19 +730,6 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder {
       );
     }
 
-    // Add metadata field with expansion if configured
-    // Note: needsFullTable() is responsible for choosing events_core/events_full
-    // Metadata expansion is handled by querying events_full directly for full values.
-    if (
-      this.metadataExpansionKeys !== null &&
-      this.metadataExpansionKeys.length > 0 &&
-      this.selectFields.has("metadata")
-    ) {
-      // For events_core/events_full, just use mapFromArrays with metadata_values directly
-      // The caller should use events_full table if full metadata is needed
-      fieldExpressions.push(eventsFieldSelect("metadata").sql);
-    }
-
     // Add raw SELECT expressions (e.g., from CTE joins)
     if (this.rawSelectExpressions.length > 0) {
       fieldExpressions.push(...this.rawSelectExpressions);
@@ -782,9 +756,8 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder {
     const needsFullIO =
       this.ioFields !== null && this.ioFields.mode !== "truncated";
 
-    // Need full metadata? (any expansion requested — specific keys or all)
     const needsFullMetadata =
-      this.metadataExpansionKeys !== null && this.selectFields.has("metadata");
+      this.metadataExpanded && this.selectFields.has("metadata");
 
     return needsFullIO || needsFullMetadata || this.shouldForceFullTable;
   }
