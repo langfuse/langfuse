@@ -472,16 +472,7 @@ and it is where tenancy is enforced:
    Only inner and left joins take the scope in their ON clause; a right or full join on a tenanted table must be scoped in WHERE or behind a subquery, else it throws `UnscopedRelationError`. Every other join type throws it: a cross join, since ClickHouse has no `CROSS JOIN … ON`, and lateral, apply and USING joins, which are not ClickHouse SQL.
    A select with more than one FROM item (`selectFrom([a, b])`) throws it too: ClickHouse reads `from a, b` as a cross join, so write an inner join with an explicit ON condition.
 3. `DedupChoicePlugin` rejects a select that reads a `perRead` table without stating its dedup (FINAL, a LIMIT BY over that table alone, or `withoutDedup`), and a `withoutDedup` it cannot honour. It only checks, so the stamp survives.
-   `DedupLoweringPlugin` then applies the table's declared read idiom
-   (`none` / `perRead` / `limitBy` / `final`). `none` and `perRead` tables
-   are left as written: `events_core` and `events_full` are
-   `none` — immutable at read time, so the pass does not inject LIMIT BY or
-   FINAL — and a `perRead` read has stated its own dedup. `limitBy` is
-   the existing legacy `ORDER BY <version> DESC LIMIT 1 BY <key>`.
-   `final` remains fail-closed on the auto-lowering pass; callers opt in
-   with `$call(useFinal(["scores"]))`. FINAL on a table that declares
-   `limitBy` throws: the registry already picks the latest version, so drop
-   the `useFinal`. The pass restamps the rewritten root only when its input root carries the tenancy stamp.
+   `DedupLoweringPlugin` then applies the table's declared read idiom (`none` / `perRead` / `limitBy` / `final`). `none` and `perRead` tables are left as written: `events_core` and `events_full` are `none` — immutable at read time, so the pass does not inject LIMIT BY or FINAL — and a `perRead` read has stated its own dedup. `limitBy` is the existing legacy `ORDER BY <version> DESC LIMIT 1 BY <key>`. `final` remains fail-closed on the auto-lowering pass; callers opt in with `$call(useFinal(["scores"]))`. FINAL on a table that declares `limitBy` throws: the registry already picks the latest version, so drop the `useFinal`. The pass restamps the rewritten root only when its input root carries the tenancy stamp.
 4. `ClickHouseQueryCompiler` refuses to emit SQL unless that identity stamp is
    present, so `qb.compile()` without the plugin also fails. Value binds take
    their ClickHouse type from the compared column's registry entry when one is
