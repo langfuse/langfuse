@@ -24,8 +24,6 @@ import {
   OrganizationId,
   ProjectId,
   type Action,
-  type ResourceId,
-  type TenantId,
 } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
@@ -38,9 +36,7 @@ import {
   invalidRequestError,
   notFoundError,
   type AuthorizationContext,
-  type Decision,
   type ErrorResult,
-  type Principal,
   type Success,
 } from "@/src/features/auth/policy/types";
 
@@ -134,13 +130,15 @@ async function enforceAdminAuthz(
   if (!org.success) return org;
   addUserToSpan({ orgId: org.orgId }, span);
 
-  const decision = authorizeAction(
-    context,
-    OrganizationId(org.orgId),
-    action,
-    ProjectId(projectId),
-  );
-  if (!decision.success) return decision;
+  if (action !== __dangerouslySkipAuthz) {
+    const decision = authorize(
+      context,
+      OrganizationId(org.orgId),
+      action,
+      ProjectId(projectId),
+    );
+    if (!decision.success) return decision;
+  }
 
   return access(context, org.orgId, projectId);
 }
@@ -174,10 +172,14 @@ function skipAuthorization(
   if (!project.success) return project;
   if (!project.projectId) return accessOrganization(context, span);
 
-  const owner = getOwningOrgId(context, req, project.projectId, span);
-  if (!owner.success) return owner;
+  addUserToSpan({ projectId: project.projectId }, span);
+  recordProjectIds(context, req, project.projectId, span);
 
-  return access(context, owner.orgId, project.projectId);
+  const org = getOrgIdForProject(context, project.projectId);
+  if (!org.success) return org;
+  addUserToSpan({ orgId: org.orgId }, span);
+
+  return access(context, org.orgId, project.projectId);
 }
 
 /** accessOrganization scopes the request to the key's bound organization. */
@@ -213,11 +215,6 @@ function enforceOrgAuthz(
   return access(context, org.orgId);
 }
 
-/** ownsProject reports whether the project belongs to one of the key's organizations. */
-const ownsProject = (principal: Principal, projectId: string) =>
-  "organizations" in principal &&
-  principal.organizations.some((o) => o.projectIds.includes(projectId));
-
 /** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
@@ -229,54 +226,47 @@ function enforceProjectAuthz(
   if (!project.success) return project;
   if (!project.projectId) return missingProjectError();
 
-  const owner = getOwningOrgId(context, req, project.projectId, span);
-  if (!owner.success) return owner;
+  addUserToSpan({ projectId: project.projectId }, span);
+  recordProjectIds(context, req, project.projectId, span);
+
+  const org = getOrgIdForProject(context, project.projectId);
+  if (!org.success) return org;
+  addUserToSpan({ orgId: org.orgId }, span);
 
   const decision = authorize(
     context,
-    OrganizationId(owner.orgId),
+    OrganizationId(org.orgId),
     action,
     ProjectId(project.projectId),
   );
   if (!decision.success) return decision;
 
-  return access(context, owner.orgId, project.projectId);
+  return access(context, org.orgId, project.projectId);
 }
 
-/** getOwningOrgId records the request's project ids and resolves the key's bound org, 404ing a project none of the key's organizations owns. */
-function getOwningOrgId(
+/** getOrgIdForProject resolves the key's bound org, 404ing a project that org does not own. */
+function getOrgIdForProject(
   context: AuthorizationContext,
-  req: NextApiRequest,
   projectId: string,
-  span: Span,
-):
-  | ResolvedOrg
-  | ErrorResult<
-      LangfuseNotFoundError | ServiceUnavailableError | InternalServerError
-    > {
-  addUserToSpan({ projectId }, span);
-  recordProjectIds(context, req, projectId, span);
-
-  if (!ownsProject(context.principal, projectId)) {
+): ResolvedOrg | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
+  const org = getOrgId(context);
+  if (!org.success) return org;
+  if (!orgOwnsProject(context, org.orgId, projectId)) {
     return notFoundError("Project not found or you don't have access to it");
   }
-
-  const orgId = getBoundOrgId(context);
-  if (!orgId) return infrastructureError(`Missing bound org on api-key`);
-  addUserToSpan({ orgId }, span);
-
-  return { success: true, orgId };
+  return org;
 }
 
-/** authorizeAction authorizes against a given action within a tenant, or passes when the route skips authz and authorizes each call itself. */
-function authorizeAction(
+/** orgOwnsProject reports whether the key's organization orgId lists the project. */
+function orgOwnsProject(
   context: AuthorizationContext,
-  tenant: TenantId,
-  action: ApiAction,
-  resource: ResourceId,
-): Decision {
-  if (action === __dangerouslySkipAuthz) return { success: true };
-  return authorize(context, tenant, action, resource);
+  orgId: string,
+  projectId: string,
+): boolean {
+  if (!("organizations" in context.principal)) return false;
+  return context.principal.organizations.some(
+    (o) => o.orgId === orgId && o.projectIds.includes(projectId),
+  );
 }
 
 /** getOrgId resolves the target org from the key's bound org. */
