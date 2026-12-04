@@ -55,41 +55,48 @@ export function topicAssignmentRows(input: {
   const topicsByVersionId = new Map(
     run.topics.map((topic) => [topic.topicVersionId, topic]),
   );
-  return input.summaries.map((summary) => {
-    if (summary.traceId === null)
-      throw new Error("Topics processing requires a trace summary.");
-    const candidatePrototypes = partitionByLabel
-      ? (() => {
-          const label = primaryTopicLabel(summary.labels);
-          return label ? (prototypesByLabel.get(label) ?? []) : [];
-        })()
-      : prototypes;
-    const assigned =
-      candidatePrototypes.length > 0
-        ? classifyTopic(summary.embedding, candidatePrototypes)
-        : { topicId: null, distance: null, runnerUpDistance: null };
-    const topic = assigned.topicId
-      ? topicsByVersionId.get(assigned.topicId)
-      : undefined;
-    return {
-      coordinates: input.coordinates?.get(summary.traceId) ?? null,
-      projectId,
-      facetId: facet.facetId,
-      facetVersion: facet.version,
-      sessionId: summary.sessionId,
-      traceId: summary.traceId,
-      environment: summary.environment,
-      traceName: summary.traceName,
-      unitStartTime: summary.unitStartTime,
-      summaryProcessedAt: summary.createdAt,
-      runId: run.id,
-      ruleId: input.ruleId,
-      topicId: topic?.topicId ?? null,
-      topicVersionId: topic?.topicVersionId ?? null,
-      distance: assigned.distance,
-      runnerUpDistance: assigned.runnerUpDistance,
-      origin: input.origin,
-      createdAt: input.createdAt,
-    };
-  });
+  const excluded = new Set(
+    Array.isArray(run.config.excludedLabels)
+      ? (run.config.excludedLabels as string[])
+      : [],
+  );
+  return input.summaries
+    .filter((summary) => !excluded.has(primaryTopicLabel(summary.labels) ?? ""))
+    .map((summary) => {
+      if (summary.traceId === null)
+        throw new Error("Topics processing requires a trace summary.");
+      const candidatePrototypes = partitionByLabel
+        ? (() => {
+            const label = primaryTopicLabel(summary.labels);
+            return label ? (prototypesByLabel.get(label) ?? []) : [];
+          })()
+        : prototypes;
+      const assigned =
+        candidatePrototypes.length > 0
+          ? classifyTopic(summary.embedding, candidatePrototypes)
+          : { topicId: null, distance: null, runnerUpDistance: null };
+      const topic = assigned.topicId
+        ? topicsByVersionId.get(assigned.topicId)
+        : undefined;
+      return {
+        coordinates: input.coordinates?.get(summary.traceId) ?? null,
+        projectId,
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        sessionId: summary.sessionId,
+        traceId: summary.traceId,
+        environment: summary.environment,
+        traceName: summary.traceName,
+        unitStartTime: summary.unitStartTime,
+        summaryProcessedAt: summary.createdAt,
+        runId: run.id,
+        ruleId: input.ruleId,
+        topicId: topic?.topicId ?? null,
+        topicVersionId: topic?.topicVersionId ?? null,
+        distance: assigned.distance,
+        runnerUpDistance: assigned.runnerUpDistance,
+        origin: input.origin,
+        createdAt: input.createdAt,
+      };
+    });
 }

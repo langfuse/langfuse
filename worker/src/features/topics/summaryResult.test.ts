@@ -32,11 +32,18 @@ describe("categorical label summarization and embedding helpers", () => {
             outputDefinition: {
               labels: {
                 description: "Overall emotional tone.",
-                categories: ["Positive", "Negative", "Neutral"],
+                options: [
+                  { value: "Positive" },
+                  {
+                    value: "Negative",
+                    description: "Unhappy with the answer.",
+                  },
+                  { value: "Neutral" },
+                ],
                 shouldAllowMultipleMatches: false,
-                defaultHidden: ["Neutral"],
               },
-              clusteringMode: "per_label",
+              clusteringSettings: { mode: "per_label", excludedLabels: [] },
+              displaySettings: { hiddenLabels: ["Neutral"] },
             },
           },
         },
@@ -78,7 +85,9 @@ describe("categorical label summarization and embedding helpers", () => {
     expect(invalidLabel.success).toBe(false);
 
     const allPromptText = request.system.map((part) => part.text).join("\n");
-    expect(allPromptText).toContain("Positive, Negative, Neutral");
+    expect(allPromptText).toContain(
+      "- Positive\n- Negative: Unhappy with the answer.\n- Neutral",
+    );
   });
 
   it("validates label presence and membership in topicSummaryOutputError", () => {

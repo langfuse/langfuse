@@ -8,6 +8,7 @@ import {
   type TopicFacetVersion,
   type TopicRule,
   type TopicSummary,
+  topicFacetLabelValues,
 } from "@langfuse/shared/topics";
 import {
   contextWithLangfuseProps,
@@ -409,7 +410,7 @@ async function summarizeTraceFacets(params: {
         const message = outputs[key]
           ? topicSummaryOutputError(
               outputs[key],
-              facet.outputDefinition?.labels?.categories,
+              topicFacetLabelValues(facet.outputDefinition),
             )
           : "The model response is missing a facet.";
         if (!message) continue;

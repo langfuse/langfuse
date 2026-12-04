@@ -47,6 +47,7 @@ import {
   sameTopicGeometry,
   topicTimeRangeSchema,
   TOPICS_SLICE_MAX_TRACES,
+  topicFacetLabelValues,
 } from "@langfuse/shared/topics";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -261,10 +262,17 @@ async function clusterFacet(
   facet: TopicFacetVersion,
   facetName: string | undefined,
   progress: TopicFacetProgress,
-  summaries: TopicSummary[],
+  labeledSummaries: TopicSummary[],
   attempt: TopicRun | null,
   previous: TopicRun | null,
 ) {
+  // Excluded labels are summarized but stay off the map.
+  const excludedLabels =
+    facet.outputDefinition?.clusteringSettings.excludedLabels ?? [];
+  const summaries = labeledSummaries.filter(
+    (summary) =>
+      !excludedLabels.includes(primaryTopicLabel(summary.labels) ?? ""),
+  );
   // A snapshot fits the summaries it has: below the standard minimum it clusters a small sample.
   const exploratory = scope.analysis
     ? summaries.length < topicClusterSettings(false).minimumCount
@@ -273,12 +281,12 @@ async function clusterFacet(
     ...topicClusterSettings(exploratory, scope.minimumTraceCount),
     numericVersion: TOPICS_NUMERIC_VERSION,
   };
-  const labelCategories = facet.outputDefinition?.labels?.categories ?? [];
+  const labelCategories = topicFacetLabelValues(facet.outputDefinition);
   // Read per fit; without the flag, labeled facets still fit globally.
   const perLabel =
     env.LANGFUSE_TOPICS_LABEL_CLUSTERING === "true" &&
     labelCategories.length > 0 &&
-    facet.outputDefinition?.clusteringMode === "per_label";
+    facet.outputDefinition?.clusteringSettings.mode === "per_label";
   const config = {
     ...numericConfig,
     exploratory,
@@ -287,6 +295,8 @@ async function clusterFacet(
     classifierVersion: "original-cosine-loo95-eps1e-12-v3",
     // Serving classifies within the summary's label only for maps fit per label.
     ...(perLabel ? { clusteringMode: "per_label" } : {}),
+    // Online assignment skips these too.
+    ...(excludedLabels.length > 0 ? { excludedLabels } : {}),
     timeRange: {
       from: scope.timeRange.from.toISOString(),
       to: scope.timeRange.to.toISOString(),

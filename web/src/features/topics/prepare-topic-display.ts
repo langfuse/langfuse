@@ -75,7 +75,7 @@ export function defaultVisibleTopicLabels(
 ): string[] {
   const categories = facet.labelDefinition?.categories ?? [];
   if (categories.length === 0) return [];
-  const hidden = new Set(facet.labelDefinition?.defaultHidden ?? []);
+  const hidden = new Set(facet.labelDefinition?.hiddenLabels ?? []);
   const visible = categories.filter((category) => !hidden.has(category));
   return visible.length > 0 ? visible : [...categories];
 }

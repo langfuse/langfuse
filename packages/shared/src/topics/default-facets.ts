@@ -95,11 +95,27 @@ Examples:
         outputDefinition: {
           labels: {
             description: "How the end user felt about the responses they got.",
-            categories: ["Negative", "Positive", "Mixed", "Neutral"],
+            options: [
+              {
+                value: "Negative",
+                description:
+                  "Dissatisfied with the assistant, even calmly: says it is wrong, corrects it, repeats a request.",
+              },
+              {
+                value: "Positive",
+                description: "Approves the result or thanks the assistant.",
+              },
+              { value: "Mixed", description: "Both of the above matter." },
+              {
+                value: "Neutral",
+                description:
+                  "Requests, answers and questions without a reaction to the assistant.",
+              },
+            ],
             shouldAllowMultipleMatches: false,
-            defaultHidden: ["Neutral"],
           },
-          clusteringMode: "per_label",
+          clusteringSettings: { mode: "per_label", excludedLabels: [] },
+          displaySettings: { hiddenLabels: ["Neutral"] },
         },
         prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
 
@@ -182,18 +198,41 @@ Examples:
         outputDefinition: {
           labels: {
             description: "Where the run ended and whether that is confirmed.",
-            categories: [
-              "Not supported",
-              "Partial",
-              "Needs input",
-              "Unconfirmed",
-              "Completed",
-              "Not completed",
+            options: [
+              {
+                value: "Not supported",
+                description:
+                  "The request needs a capability the assistant, its tools or the application lacks.",
+              },
+              {
+                value: "Partial",
+                description: "Part of the request was delivered.",
+              },
+              {
+                value: "Needs input",
+                description:
+                  "The run waits on the user for a clarification or approval.",
+              },
+              {
+                value: "Unconfirmed",
+                description:
+                  "The assistant says an action happened, but no result confirms it.",
+              },
+              {
+                value: "Completed",
+                description:
+                  "The answer was given or a tool result confirms the action.",
+              },
+              {
+                value: "Not completed",
+                description:
+                  "The run stopped, was blocked or declined a possible request.",
+              },
             ],
             shouldAllowMultipleMatches: false,
-            defaultHidden: ["Completed"],
           },
-          clusteringMode: "per_label",
+          clusteringSettings: { mode: "per_label", excludedLabels: [] },
+          displaySettings: { hiddenLabels: ["Completed"] },
         },
         prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
 

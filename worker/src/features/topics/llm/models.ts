@@ -28,6 +28,7 @@ import {
   topicEmbeddingConfigSchema,
   type TopicFacetVersion,
   type TopicProcessingConfig,
+  topicFacetLabelValues,
 } from "@langfuse/shared/topics";
 import { createEventLoopYielder } from "../event-loop";
 import {
@@ -370,9 +371,9 @@ export function buildTopicSummaryRequest(
   const schema = z.object(
     Object.fromEntries(
       facets.map(({ key, facet }) => {
-        const categories = facet.outputDefinition?.labels?.categories;
+        const categories = topicFacetLabelValues(facet.outputDefinition);
         const entry =
-          categories && categories.length > 0
+          categories.length > 0
             ? z.object({
                 notes: notesField,
                 ...summarySchema.shape,
@@ -395,10 +396,13 @@ export function buildTopicSummaryRequest(
   );
   const renderFacet = ({ key, facet }: KeyedTopicFacet) => {
     const labels = facet.outputDefinition?.labels;
-    const categoriesBlock =
-      labels && labels.categories.length > 0
-        ? `\n<categories>\n${labels.description ? `${labels.description}\n` : ""}Choose one label: ${labels.categories.join(", ")}\n</categories>`
-        : "";
+    const categoriesBlock = labels
+      ? `\n<categories>\n${labels.description ? `${labels.description}\n` : ""}Choose one label:\n${labels.options
+          .map(({ value, description }) =>
+            description ? `- ${value}: ${description}` : `- ${value}`,
+          )
+          .join("\n")}\n</categories>`
+      : "";
     return `<facet key="${key}">\n${facet.prompt}${categoriesBlock}\n</facet>`;
   };
   const facetBlock = (builtIn: boolean) =>

@@ -707,7 +707,7 @@ function TopicsWorkspaceContent({
             {!isHandheld && headerFacet && headerLabels && (
               <TopicCategoryFilter
                 categories={headerLabels.categories}
-                defaultHidden={headerLabels.defaultHidden}
+                defaultHidden={headerLabels.hiddenLabels}
                 visibleLabels={
                   visibleLabelsByFacet[headerFacet.facetId] ??
                   defaultVisibleTopicLabels(headerFacet)

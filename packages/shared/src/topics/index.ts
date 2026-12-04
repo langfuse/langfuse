@@ -406,58 +406,81 @@ export function reportedTopicSummaryState(
     : state;
 }
 
-export const topicFacetClusteringModeSchema = z.enum(["per_label", "global"]);
-export type TopicFacetClusteringMode = z.infer<
-  typeof topicFacetClusteringModeSchema
->;
+const topicFacetClusteringModeSchema = z.enum(["per_label", "global"]);
 
-export const topicFacetLabelsDefinitionSchema = z
+const topicLabelValueSchema = z.string().trim().min(1).max(64);
+
+const topicFacetLabelsDefinitionSchema = z.object({
+  description: z.string().trim().max(500).optional(),
+  options: z
+    .array(
+      z.object({
+        value: topicLabelValueSchema,
+        description: z.string().trim().max(500).optional(),
+      }),
+    )
+    .min(2, "Add at least 2 options.")
+    .max(20, "Use at most 20 options."),
+  shouldAllowMultipleMatches: z.literal(false).default(false),
+});
+
+export const topicFacetOutputDefinitionSchema = z
   .object({
-    description: z.string().trim().max(500).optional(),
-    categories: z
-      .array(z.string().trim().min(1).max(64))
-      .min(2, "Add at least 2 categories.")
-      .max(20, "Use at most 20 categories."),
-    shouldAllowMultipleMatches: z.literal(false).default(false),
-    defaultHidden: z.array(z.string().trim().min(1).max(64)).default([]),
+    labels: topicFacetLabelsDefinitionSchema.optional(),
+    clusteringSettings: z
+      .object({
+        mode: topicFacetClusteringModeSchema.default("per_label"),
+        /** Labeled, but left out of the map. */
+        excludedLabels: z.array(topicLabelValueSchema).default([]),
+      })
+      .default({ mode: "per_label", excludedLabels: [] }),
+    displaySettings: z
+      .object({
+        /** Hidden in views until picked. */
+        hiddenLabels: z.array(topicLabelValueSchema).default([]),
+      })
+      .default({ hiddenLabels: [] }),
   })
   .superRefine((value, ctx) => {
-    const seen = new Set<string>();
-    const categorySet = new Set<string>();
-    value.categories.forEach((category, index) => {
-      const normalized = category.toLowerCase();
-      if (seen.has(normalized)) {
+    const values = new Set<string>();
+    value.labels?.options.forEach(({ value: label }, index) => {
+      if (values.has(label.toLowerCase()))
         ctx.addIssue({
           code: "custom",
-          message: "Categories must be unique.",
-          path: ["categories", index],
+          message: "Options must be unique.",
+          path: ["labels", "options", index, "value"],
         });
-        return;
-      }
-      seen.add(normalized);
-      categorySet.add(category);
+      values.add(label.toLowerCase());
     });
-    value.defaultHidden.forEach((label, index) => {
-      if (!categorySet.has(label)) {
-        ctx.addIssue({
-          code: "custom",
-          message: "Default hidden labels must match a defined category.",
-          path: ["defaultHidden", index],
-        });
-      }
-    });
+    const known = new Set(value.labels?.options.map((option) => option.value));
+    const subset = (path: string[], labels: string[]) =>
+      labels.forEach((label, index) => {
+        if (!known.has(label))
+          ctx.addIssue({
+            code: "custom",
+            message: "Labels must match an option.",
+            path: [...path, index],
+          });
+      });
+    subset(
+      ["clusteringSettings", "excludedLabels"],
+      value.clusteringSettings.excludedLabels,
+    );
+    subset(
+      ["displaySettings", "hiddenLabels"],
+      value.displaySettings.hiddenLabels,
+    );
   });
-export type TopicFacetLabelsDefinition = z.infer<
-  typeof topicFacetLabelsDefinitionSchema
->;
-
-export const topicFacetOutputDefinitionSchema = z.object({
-  labels: topicFacetLabelsDefinitionSchema.optional(),
-  clusteringMode: topicFacetClusteringModeSchema.default("per_label"),
-});
 export type TopicFacetOutputDefinition = z.infer<
   typeof topicFacetOutputDefinitionSchema
 >;
+
+/** The label values a facet version lets the model pick, in their defined order. */
+export function topicFacetLabelValues(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): string[] {
+  return outputDefinition?.labels?.options.map((option) => option.value) ?? [];
+}
 
 /** Returns the primary single-select category label for a summary or topic, if any. */
 export function primaryTopicLabel(

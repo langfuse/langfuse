@@ -44,7 +44,7 @@ function parseFacetOutputDefinition(
   return parsed.success && parsed.data.labels ? parsed.data : null;
 }
 
-/** Only definitions with categories are kept; anything else is a plain facet. */
+/** Only definitions with labels are kept; anything else is a plain facet. */
 function normalizeFacetOutputDefinition(
   outputDefinition: TopicFacetOutputDefinition | null | undefined,
 ): TopicFacetOutputDefinition | null {
@@ -168,25 +168,8 @@ export async function createTopicFacetVersion(
       input.outputDefinition === undefined
         ? lastDefinition
         : normalizeFacetOutputDefinition(input.outputDefinition);
-    if (last?.prompt === prompt) {
-      if (isEqual(lastDefinition, definition)) return last;
-      // Hidden-by-default categories only change the view, so they don't need a new version.
-      const withoutHidden = (value: TopicFacetOutputDefinition | null) =>
-        value?.labels && {
-          ...value,
-          labels: { ...value.labels, defaultHidden: [] },
-        };
-      if (
-        lastDefinition &&
-        isEqual(withoutHidden(lastDefinition), withoutHidden(definition))
-      )
-        return tx.evaluatorVersion.update({
-          where: { id: last.id },
-          data: {
-            outputDefinition: serializeFacetOutputDefinition(definition),
-          },
-        });
-    }
+    if (last?.prompt === prompt && isEqual(lastDefinition, definition))
+      return last;
     return tx.evaluatorVersion.create({
       data: {
         evaluatorId: input.facetId,

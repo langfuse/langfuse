@@ -11,6 +11,7 @@ import {
   type TopicRun,
   type TopicSummary,
   type TopicTimeRange,
+  topicFacetLabelValues,
 } from "@langfuse/shared/topics";
 import {
   getTopicResultCounts,
@@ -213,16 +214,32 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
     });
     const members = count.assigned + count.outliers;
     const outputDefinition = facet.versions[0]?.outputDefinition ?? null;
+    const excludedLabels =
+      outputDefinition?.clusteringSettings.excludedLabels ?? [];
+    // Excluded labels never get a topic, so they are not awaiting one.
+    const awaiting = Math.max(
+      0,
+      count.awaiting -
+        count.labelCounts
+          .filter(({ label }) => excludedLabels.includes(label))
+          .reduce((sum, { count }) => sum + count, 0),
+    );
     return {
       facetId: facet.id,
       name: facet.name,
       facetVersion: facet.versions[0]?.version ?? null,
-      labelDefinition: outputDefinition?.labels ?? null,
-      clusteringMode: outputDefinition?.clusteringMode ?? null,
+      labelDefinition: outputDefinition?.labels
+        ? {
+            categories: topicFacetLabelValues(outputDefinition),
+            hiddenLabels: outputDefinition.displaySettings.hiddenLabels,
+            excludedLabels,
+          }
+        : null,
+      clusteringMode: outputDefinition?.clusteringSettings.mode ?? null,
       labelCounts: count.labelCounts,
       window,
       usableCount: membersOnly ? members : count.usable,
-      awaitingCount: membersOnly ? 0 : count.awaiting,
+      awaitingCount: membersOnly ? 0 : awaiting,
       counts: membersOnly
         ? {
             total: members,
@@ -238,7 +255,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
             total: count.total,
             assigned: count.assigned,
             outlier: count.outliers,
-            awaitingMap: count.awaiting,
+            awaitingMap: awaiting,
             notApplicable: count.notApplicable,
             insufficientInput: count.insufficientInput,
             emptyInput: count.emptyInput,

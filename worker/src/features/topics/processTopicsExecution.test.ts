@@ -860,22 +860,28 @@ describe("Topics execution", () => {
     }
   });
 
-  it("fits a per-label facet globally while label clustering is off", async () => {
+  it("fits a per-label facet globally while label clustering is off, leaving out excluded labels", async () => {
     const labeled: TopicFacetVersion = {
       ...facet,
       outputDefinition: {
         labels: {
-          categories: ["Negative", "Positive"],
+          options: [
+            { value: "Negative" },
+            { value: "Positive" },
+            { value: "Neutral" },
+          ],
           shouldAllowMultipleMatches: false,
-          defaultHidden: [],
         },
-        clusteringMode: "per_label",
+        clusteringSettings: { mode: "per_label", excludedLabels: ["Neutral"] },
+        displaySettings: { hiddenLabels: [] },
       },
     };
-    seedSummaries(100, undefined, [labeled]);
+    seedSummaries(150, undefined, [labeled]);
     for (const summary of state.summaries.values())
       summary.labels = [
-        Number(summary.traceId!.slice(5)) % 2 ? "Negative" : "Positive",
+        ["Negative", "Positive", "Neutral"][
+          Number(summary.traceId!.slice(5)) % 3
+        ],
       ];
     state.executions.set("labeled", execution("labeled", 0, [labeled]));
 
@@ -889,6 +895,7 @@ describe("Topics execution", () => {
     const run = [...state.runs.values()].at(-1)!;
     expect(run.status).toBe("completed");
     expect(run.config).not.toHaveProperty("clusteringMode");
+    expect(run.config.excludedLabels).toEqual(["Neutral"]);
   });
 
   it("fits a snapshot below the standard minimum as a small sample", async () => {

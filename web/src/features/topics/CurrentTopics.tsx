@@ -200,7 +200,7 @@ function CurrentFacet({
         <div className="flex shrink-0 px-4 py-2">
           <TopicCategoryFilter
             categories={categories}
-            defaultHidden={resultFacet.labelDefinition?.defaultHidden}
+            defaultHidden={resultFacet.labelDefinition?.hiddenLabels}
             visibleLabels={visibleLabels}
             labelCounts={resultFacet.labelCounts}
             onChange={(labels) =>

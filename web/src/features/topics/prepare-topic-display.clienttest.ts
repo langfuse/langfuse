@@ -14,10 +14,9 @@ describe("categorical label filtering for Topics views", () => {
       facetVersion: 2,
       clusteringMode: "per_label",
       labelDefinition: {
-        description: "Overall emotional tone",
         categories: ["Positive", "Negative", "Neutral", "Mixed"],
-        shouldAllowMultipleMatches: false,
-        defaultHidden: ["Neutral"],
+        hiddenLabels: ["Neutral"],
+        excludedLabels: [],
       },
       labelCounts: [
         { label: "Neutral", count: 50 },
@@ -58,7 +57,7 @@ describe("categorical label filtering for Topics views", () => {
     [],
   );
 
-  it("initializes visible labels excluding defaultHidden", () => {
+  it("initializes visible labels excluding hidden labels", () => {
     expect(defaultVisibleTopicLabels(sentimentFacet)).toEqual([
       "Positive",
       "Negative",
