@@ -317,23 +317,29 @@ function pickWildcardPrefix(
   preferred: readonly GatewayEnabledModel[],
   fallback: readonly GatewayEnabledModel[] = [],
 ) {
-  const fromPreferred = firstWildcardPrefix(preferred);
-  if (fromPreferred !== null) return fromPreferred;
   const nonIgnored = fallback.filter(
     (model) => !IGNORED_EXAMPLE_MODEL.test(model.model),
   );
-  return firstWildcardPrefix(nonIgnored) ?? firstWildcardPrefix(fallback);
+  return (
+    findWildcardPrefix(preferred, false) ??
+    findWildcardPrefix(nonIgnored, false) ??
+    findWildcardPrefix(preferred, true) ??
+    findWildcardPrefix(nonIgnored, true) ??
+    findWildcardPrefix(fallback, true)
+  );
 }
 
-function firstWildcardPrefix(models: readonly GatewayEnabledModel[]) {
-  let dottedFallback: string | null = null;
+function findWildcardPrefix(
+  models: readonly GatewayEnabledModel[],
+  allowDotted: boolean,
+) {
   for (const model of models) {
     const prefix = toWildcardPrefix(model.model);
-    if (prefix === null) continue;
-    if (!prefix.includes(".")) return prefix;
-    if (dottedFallback === null) dottedFallback = prefix;
+    if (prefix !== null && (allowDotted || !prefix.includes("."))) {
+      return prefix;
+    }
   }
-  return dottedFallback;
+  return null;
 }
 
 function toWildcardPrefix(modelId: string) {

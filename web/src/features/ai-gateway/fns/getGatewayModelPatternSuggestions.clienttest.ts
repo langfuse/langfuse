@@ -266,6 +266,29 @@ describe("getGatewayModelPatternSuggestions", () => {
       },
     ]);
 
+    // Non-dotted families still beat dotted representative prefixes when a shorter model like `o3` has no delimiter.
+    expect(
+      getGatewayModelPatternSuggestions(
+        "",
+        {
+          connections: [
+            { name: "oai", isCatalogUnknown: false },
+            { name: "amazon-bedrock", isCatalogUnknown: false },
+          ],
+          models: [
+            { slug: "oai:o3", model: "o3", provider: "OPENAI" },
+            { slug: "oai:gpt-4o", model: "gpt-4o", provider: "OPENAI" },
+            {
+              slug: "amazon-bedrock:us.openai.gpt-5.4",
+              model: "us.openai.gpt-5.4",
+              provider: "BEDROCK",
+            },
+          ],
+        },
+        [],
+      ),
+    ).toContainEqual({ kind: "pattern", pattern: "*:gpt-*" });
+
     // Hyphenated vendor prefixes before `/` stay intact instead of splitting at the hyphen.
     expect(
       getGatewayModelPatternSuggestions(
