@@ -19,7 +19,12 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Textarea } from "@/src/components/ui/textarea";
 import { DashboardMarkdown } from "./DashboardMarkdown";
-import { markdownEditorValues } from "./markdownEditorValues";
+import {
+  markdownEditorValues,
+  prefixLines,
+  wrap,
+  type Edit,
+} from "./markdownEditorValues";
 import { ChartEditorDialog } from "./multi-query/ChartEditorDialog";
 
 const markdownFormSchema = dashboardMarkdownConfigSchema.refine(
@@ -27,47 +32,6 @@ const markdownFormSchema = dashboardMarkdownConfigSchema.refine(
   { path: ["content"], message: "Add Markdown content." },
 );
 type MarkdownConfig = z.infer<typeof dashboardMarkdownConfigSchema>;
-
-type Edit = { value: string; from: number; to: number };
-
-/** Wraps the selection, or a placeholder word when nothing is selected. */
-function wrap(
-  value: string,
-  from: number,
-  to: number,
-  before: string,
-  after: string,
-  placeholder: string,
-): Edit {
-  const text = value.slice(from, to) || placeholder;
-  return {
-    value: value.slice(0, from) + before + text + after + value.slice(to),
-    from: from + before.length,
-    to: from + before.length + text.length,
-  };
-}
-
-/** Puts a prefix on every line the selection touches. */
-function prefixLines(
-  value: string,
-  from: number,
-  to: number,
-  prefix: (index: number) => string,
-): Edit {
-  const start = value.lastIndexOf("\n", from - 1) + 1;
-  const nextBreak = value.indexOf("\n", to);
-  const end = nextBreak === -1 ? value.length : nextBreak;
-  const lines = value
-    .slice(start, end)
-    .split("\n")
-    .map((line, index) => prefix(index) + line)
-    .join("\n");
-  return {
-    value: value.slice(0, start) + lines + value.slice(end),
-    from: start + lines.length,
-    to: start + lines.length,
-  };
-}
 
 const formats: {
   id: string;
