@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CodeEvalTemplateFormBody } from "./CodeEvalTemplateFormBody";
 import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 
 const mocks = vi.hoisted(() => ({
   formatPython: vi.fn(),
@@ -35,7 +36,11 @@ beforeAll(() => {
 });
 
 function TestTooltipProvider({ children }: PropsWithChildren) {
-  return <TooltipProvider delayDuration={0}>{children}</TooltipProvider>;
+  return (
+    <LayerProvider>
+      <TooltipProvider delayDuration={0}>{children}</TooltipProvider>
+    </LayerProvider>
+  );
 }
 
 describe("CodeEvalTemplateFormBody", () => {

@@ -15,8 +15,10 @@ import {
   useTraceSampleTranscript,
   type TraceTranscriptUnavailableReason,
 } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { usdFormatter } from "@/src/utils/numbers";
@@ -54,6 +56,24 @@ export function RuleEvaluatorsStep({
     sample: selectedObservation,
     enabled: isTraceTranscript,
   });
+  const hasAssignments = useRuleSetupStore(
+    (state) => state.assignments.length > 0,
+  );
+  const capture = useEvalCapture();
+  const { unavailableReason } = traceSample;
+  // The reason only shows inside an attached evaluator's mapping.
+  useViewCapture(
+    unavailableReason && hasAssignments
+      ? (selectedObservation?.traceId ?? null)
+      : null,
+    () => {
+      if (!unavailableReason) return;
+      capture("evaluators:trace_sample_unavailable", {
+        reason: unavailableReason,
+        surface: "rule_dialog",
+      });
+    },
+  );
   const selectedObservationDetails = api.events.experimentBatchIO.useQuery(
     {
       projectId,
@@ -87,8 +107,8 @@ export function RuleEvaluatorsStep({
           isTraceTranscriptEvalType(type),
         ),
         sampleObject: traceSample.sourceObject,
-        sourceUnavailableMessage: traceSample.unavailableReason
-          ? RULE_TRACE_UNAVAILABLE_MESSAGES[traceSample.unavailableReason]
+        sourceUnavailableMessage: unavailableReason
+          ? RULE_TRACE_UNAVAILABLE_MESSAGES[unavailableReason]
           : "No sample trace is available to validate JSON paths.",
         emptyDescription: "Attach an evaluator to run on matching traces.",
       }
@@ -103,9 +123,6 @@ export function RuleEvaluatorsStep({
         sourceUnavailableMessage: undefined,
         emptyDescription: undefined,
       };
-  const hasAssignments = useRuleSetupStore(
-    (state) => state.assignments.length > 0,
-  );
   const costEstimate = useRuleCostEstimate({ projectId });
   const availableEstimates = costEstimate.estimates.filter(
     (estimate) => estimate.estimatedCostUsd !== null,

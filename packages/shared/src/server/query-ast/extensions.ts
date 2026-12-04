@@ -300,21 +300,24 @@ export function count(): ChExpression<number> {
   return aggregate("count", []);
 }
 
-/** ClickHouse `medianExact(expression)`. */
+/**
+ * ClickHouse `medianExact(expression)`. NULL when every value is NULL; over
+ * no rows a float median is NaN, which JSON sends as `null`.
+ */
 export function medianExact(
-  expression: Expression<unknown>,
-): ChExpression<number> {
+  expression: Expression<number | null>,
+): ChExpression<number | null> {
   return aggregate("medianExact", [expression]);
 }
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
 
-/** ClickHouse `dateDiff(unit, start, end)`. */
-export function dateDiff(
+/** ClickHouse `dateDiff(unit, start, end)`, NULL when either date is NULL. */
+export function dateDiff<S, E>(
   unit: DateDiffUnit,
-  start: Expression<unknown>,
-  end: Expression<unknown>,
-): ChExpression<number> {
+  start: Expression<S>,
+  end: Expression<E>,
+): ChExpression<number | Extract<S | E, null>> {
   // ClickHouse requires the unit to be a constant, so it is inlined rather
   // than bound. `DateDiffUnit` keeps it to known keywords.
   return functionCall("dateDiff", [literal(unit), start, end]);
@@ -706,6 +709,19 @@ export function arrayDistinct<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arrayDistinct", [array]);
 }
 
+/**
+ * ClickHouse `arrayEnumerateUniq(array)`: per element, how often it has
+ * occurred so far, so `1` marks each value's first occurrence
+ * (`['a','b','a']` → `[1,1,2]`).
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function arrayEnumerateUniq(
+  array: Expression<unknown[]>,
+): ChExpression<number[]> {
+  return functionCall("arrayEnumerateUniq", [array]);
+}
+
 /** ClickHouse `arraySlice(array, offset, length)`, `offset` 1-based. */
 export function arraySlice<T>(
   array: Expression<T[]>,
@@ -857,11 +873,14 @@ export function uniqCombinedIf(
   return aggregate("uniqCombinedIf", [value, condition]);
 }
 
-/** ClickHouse `avgIf(value, condition)`. */
+/**
+ * ClickHouse `avgIf(value, condition)`: NULL when no row matches (NaN, which
+ * the JSON output sends as `null`) or every matching value is NULL.
+ */
 export function avgIf(
-  value: Expression<number>,
+  value: Expression<number | null>,
   condition: Expression<SqlBool>,
-): ChExpression<number> {
+): ChExpression<number | null> {
   return aggregate("avgIf", [value, condition]);
 }
 
@@ -946,6 +965,16 @@ export function groupUniqArrayArrayIf<T>(
   return aggregate("groupUniqArrayArrayIf", [array, condition]);
 }
 
+/**
+ * ClickHouse `sum(value)`, NULL for a `Nullable` `value` when every value is
+ * NULL. Kysely's `eb.fn.sum` types the result `string | number | bigint`.
+ */
+export function sum<T extends number | null>(
+  value: Expression<T>,
+): ChExpression<T> {
+  return aggregate("sum", [value]);
+}
+
 /** ClickHouse `sumMap(map)`: per-key sums over the group. */
 export function sumMap<V>(
   map: Expression<Record<string, V>>,
@@ -982,6 +1011,17 @@ export function countEqual<T>(
 /** ClickHouse `toNullable(value)`. */
 export function toNullable<T>(value: Expression<T>): ChExpression<T | null> {
   return functionCall("toNullable", [value]);
+}
+
+/**
+ * ClickHouse `assumeNotNull(value)`: drops `Nullable` from the type. The
+ * result for a NULL input is unspecified, so use it only where the value
+ * can't be NULL.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function assumeNotNull<T>(value: Expression<T | null>): ChExpression<T> {
+  return functionCall("assumeNotNull", [value]);
 }
 
 /**
@@ -1249,12 +1289,13 @@ function parametricAggregate<T>(
 
 /**
  * ClickHouse `quantile(level)(value)`, an approximate quantile. `level` is
- * inlined and must be in [0, 1].
+ * inlined and must be in [0, 1]. Over no rows it is NaN, which JSON sends
+ * as `null`.
  */
 export function quantile(
   level: number,
   value: Expression<unknown>,
-): ChExpression<number> {
+): ChExpression<number | null> {
   if (!(level >= 0 && level <= 1)) {
     throw new QueryCompileError(
       `quantile level must be in [0, 1], got ${level}.`,
@@ -1287,8 +1328,13 @@ export function tuple<T extends unknown[]>(
   return functionCall("tuple", values);
 }
 
-/** ClickHouse `arrayReverse(array)`. */
-function arrayReverse<T>(array: Expression<T[]>): ChExpression<T[]> {
+/**
+ * ClickHouse `arrayReverse(array)`: the array in reverse order, e.g.
+ * `arrayReverse(e.tags)`.
+ *
+ * @knipignore Part of the query compiler's helper surface for repository reads.
+ */
+export function arrayReverse<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arrayReverse", [array]);
 }
 

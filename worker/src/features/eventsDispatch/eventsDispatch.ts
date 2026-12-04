@@ -11,7 +11,6 @@ import {
   logger,
   orderObservations,
   recordIncrement,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
   traceException,
   type EventsDispatchEventSchema,
 } from "@langfuse/shared/src/server";
@@ -197,15 +196,8 @@ function dispatchTrace(
         "langfuse.events_dispatch.transcript_json_characters",
         stored.jsonLength,
       );
-      if (stored.outcome === "too_large") {
-        traceException(
-          new Error(
-            `Transcript exceeds ${TRACE_TRANSCRIPT_MAX_CHARACTERS} characters`,
-          ),
-          span,
-        );
+      if (stored.outcome === "too_large")
         return finish({ outcome: "too_large" });
-      }
 
       const failedRuleIds: string[] = [];
       await Promise.all(

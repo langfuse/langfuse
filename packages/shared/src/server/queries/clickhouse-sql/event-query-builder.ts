@@ -702,6 +702,8 @@ abstract class BaseEventsQueryBuilder<
  *   .limit(100, 0);
  *
  * const { query, params } = builder.buildWithParams();
+ *
+ * @deprecated Use `getClickhouseKysely().selectFrom("events as e")` with `eventsRowFieldSelects` and `compileClickhouseQuery`.
  */
 export class EventsQueryBuilder extends BaseEventsQueryBuilder<
   typeof EVENTS_FIELDS
@@ -997,6 +999,8 @@ type AliasedColumns<
  *   .orderBy("ORDER BY timestamp DESC");
  *
  * const { query, params } = builder.buildWithParams();
+ *
+ * @deprecated Use `traceAggregationSelects` on the query AST.
  */
 export class EventsAggregationQueryBuilder extends BaseEventsQueryBuilder<
   typeof TRACE_AGGREGATION_SQL
@@ -1143,6 +1147,8 @@ export const ALL_SESSION_EVENTS_FIELDS =
  *   .withStartTimeFrom(startTimeFrom);
  *
  * const { query, params } = builder.buildWithParams();
+ *
+ * @deprecated Use `sessionAggregationSelects` on the query AST.
  */
 export class EventsSessionAggregationQueryBuilder extends BaseEventsQueryBuilder<
   typeof SESSION_AGGREGATION_SQL
@@ -1280,6 +1286,8 @@ export class EventsSessionAggregationQueryBuilder extends BaseEventsQueryBuilder
  *   .selectColumns('t.id', 't.name', 's.score')       // Type-safe column references
  *   .select('COUNT(*) as total')                      // Raw SQL expression
  *   .from('nonexistent', 'x');                        // Compile error - CTE not registered
+ *
+ * @deprecated Use Kysely `.with()`, or `defineView` + `fromView`.
  */
 export class CTEQueryBuilder<
   RegisteredCTEs extends Record<string, CTESchema> = {},
@@ -1300,6 +1308,7 @@ export class CTEQueryBuilder<
   withCTE<Name extends string, Schema extends CTESchema>(
     name: Name,
     cteWithSchema: CTEWithSchema & { schema: Schema },
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs & Record<Name, Schema>, Aliases> {
     this.ctes.push(`${name} AS (${cteWithSchema.query})`);
     this.params = { ...this.params, ...cteWithSchema.params };
@@ -1314,6 +1323,7 @@ export class CTEQueryBuilder<
   withCTEFromBuilder<Name extends string>(
     name: Name,
     builder: { buildWithSchema(): CTEWithSchema },
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<
     RegisteredCTEs &
       Record<Name, ReturnType<typeof builder.buildWithSchema>["schema"]>,
@@ -1329,6 +1339,7 @@ export class CTEQueryBuilder<
   from<Name extends keyof RegisteredCTEs & string, Alias extends string>(
     cteName: Name,
     alias: Alias,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     if (!this.cteSchemas.has(cteName)) {
       throw new Error(
@@ -1353,6 +1364,7 @@ export class CTEQueryBuilder<
     cteName: Name,
     alias: Alias,
     onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     if (!this.cteSchemas.has(cteName)) {
       throw new Error(
@@ -1372,6 +1384,7 @@ export class CTEQueryBuilder<
     cteName: Name,
     alias: Alias,
     onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     this.join("LEFT", cteName, alias, onClause);
     return this as any;
@@ -1387,6 +1400,7 @@ export class CTEQueryBuilder<
     cteName: Name,
     alias: Alias,
     onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     this.join("LEFT ANY", cteName, alias, onClause);
     return this as any;
@@ -1400,6 +1414,7 @@ export class CTEQueryBuilder<
     cteName: Name,
     alias: Alias,
     onClause: string,
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ): CTEQueryBuilder<RegisteredCTEs, Aliases & Record<Alias, Name>> {
     this.join("INNER", cteName, alias, onClause);
     return this as any;
@@ -1528,6 +1543,8 @@ export class CTEQueryBuilder<
  *   .whereRaw("e.type = 'GENERATION'")
  *   .orderBy("ORDER BY count() DESC")
  *   .limit(1000, 0);
+ *
+ * @deprecated Use `.groupBy()` on `getClickhouseKysely().selectFrom("events as e")`.
  */
 export class EventsAggQueryBuilder extends AbstractCTEQueryBuilder {
   private projectId: string;
@@ -1741,9 +1758,12 @@ export class ExperimentsAggregationQueryBuilder extends BaseEventsQueryBuilder<
  *   .leftJoin("scores_agg", "s", "ON s.trace_id = b.trace_id AND s.observation_id = b.id")
  *   .select("s.scores_avg as scores_avg", "s.score_categories as score_categories")
  *   .orderBy("ORDER BY b.start_time DESC");
+ *
+ * @deprecated Select from the logical `events` table; the query AST routes it to `events_core` or `events_full`.
  */
 export function buildEventsFullTableSplitQuery(opts: {
   projectId: string;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   baseBuilder: EventsQueryBuilder;
   includeIO: boolean;
   includeMetadata: boolean;
@@ -1786,6 +1806,7 @@ export function buildEventsFullTableSplitQuery(opts: {
   ].join("\n");
 
   // Compose final query using CTEQueryBuilder
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const cteBuilder = new CTEQueryBuilder()
     .withCTE("base", {
       query: baseQuery,

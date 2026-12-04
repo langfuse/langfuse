@@ -41,7 +41,6 @@ type GatewayProjectAuth = {
   validKey: true;
   scope: ApiAccessScopeWithOptionalApiKeyId & {
     projectId: string;
-    accessLevel: "project";
   };
 };
 
@@ -189,7 +188,6 @@ export async function verifyGatewayIngestionAuthorization(
     validKey: true,
     scope: {
       projectId: project.id,
-      accessLevel: "project",
       orgId: project.organization.id,
       plan: getOrganizationPlanServerSide(cloudConfig),
       rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],

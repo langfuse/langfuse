@@ -2,7 +2,10 @@ import { type CaptureResult, type CaptureOptions } from "posthog-js";
 import { usePostHog } from "posthog-js/react";
 import { useCallback } from "react";
 import type { AnnotationEventMap } from "@/src/features/scores/lib/annotationAnalytics";
-import type { EvalOnboardingEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type {
+  EvalOnboardingEventMap,
+  EvalTargetEventMap,
+} from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
 import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
@@ -240,6 +243,9 @@ const events = {
     "alert_create_clicked",
     "setup_feedback_click",
     "setup_feedback_dismiss",
+    "test_target_changed",
+    "trace_sample_unavailable",
+    "trace_sample_docs_click",
   ],
   evaluation_rules: [
     "create",
@@ -249,6 +255,7 @@ const events = {
     "attach_evaluator",
     "detach_evaluator",
     "filter_reused",
+    "target_mismatch_shown",
   ],
   // Evaluator creation funnel (gallery -> setup page -> saved dialog). Props
   // are typed in EvalOnboardingEventMap: metadata only, never search text,
@@ -413,6 +420,14 @@ const events = {
   user_settings: ["theme_changed", "feature_preview_toggled"],
   // Member invite funnel; submits are the two *_settings:send_membership_invitation.
   members: ["invite_dialog_open", "invite_upgrade_click"],
+  // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
+  public_share: [
+    "dialog_open",
+    "dialog_confirm",
+    "dialog_cancel",
+    "invite_instead_click",
+    "link_copied",
+  ],
   project_settings: [
     "project_delete",
     "rename_form_submit",
@@ -600,6 +615,7 @@ type EventName = {
 
 type TypedEventMap = AnnotationEventMap &
   EvalOnboardingEventMap &
+  EvalTargetEventMap &
   AiGatewayEventMap &
   TopicsEventMap &
   MembersEventMap &

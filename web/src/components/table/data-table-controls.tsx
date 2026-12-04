@@ -1342,7 +1342,6 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
   numericValues?: boolean;
   value: StringKeyValueFilterEntry[];
   onChange: (filters: StringKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 // Non-animated accordion components for filters
@@ -2053,7 +2052,6 @@ function StringKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: StringKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -2080,7 +2078,6 @@ function StringKeyValueFacet({
           numericValues={numericValues}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
         />
       )}
     </FilterAccordionItem>
