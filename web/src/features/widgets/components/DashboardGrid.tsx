@@ -1,6 +1,7 @@
-import { Responsive } from "react-grid-layout";
+import { Responsive, type Layout } from "react-grid-layout";
 import {
   contentSizedGridLayout,
+  contentSizedResizeRows,
   dashboardGridCompactType,
   persistedGridLayout,
 } from "../dashboardGridContentHeight";
@@ -155,12 +156,24 @@ export function DashboardGrid({
         w.type === "preset" && w.presetId === "home-score-analytics"
           ? Math.max(w.y_size, contentRows)
           : measuredLayout[index]!.h,
-      isResizable: canEdit && !contentSizedIds.has(w.id),
+      isResizable: canEdit,
       isDraggable: canEdit && !isSmallScreen,
       minW: 2,
       minH: contentSizedIds.has(w.id) ? 0 : 2,
     };
   });
+
+  const holdContentSizedRows = (
+    _layout: Layout[],
+    startItem: Layout,
+    item: Layout,
+    placeholder: Layout,
+  ) => {
+    if (!contentSizedIds.has(item.i)) return;
+    const rows = contentSizedResizeRows(item, startItem.h);
+    item.h = rows;
+    placeholder.h = rows;
+  };
 
   const handleLayoutChange = (newLayout: any[]) => {
     // Safety checks: prevent layout changes on small screens and when editing is disabled
@@ -283,6 +296,7 @@ export function DashboardGrid({
           isDraggable={canEdit}
           isResizable={canEdit}
           compactType={dashboardGridCompactType}
+          onResize={holdContentSizedRows}
           onDragStop={handleLayoutChange} // Save immediately when drag stops
           onResizeStop={handleLayoutChange} // Save immediately when resize stops
           draggableHandle=".drag-handle"

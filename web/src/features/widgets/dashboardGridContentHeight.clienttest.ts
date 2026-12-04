@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { utils, type Layout } from "react-grid-layout";
 import {
   contentSizedGridLayout,
+  contentSizedResizeRows,
   dashboardGridCompactType,
   persistedGridLayout,
 } from "./dashboardGridContentHeight";
@@ -37,6 +38,25 @@ const placements: DashboardPlacement[] = [
   },
 ];
 
+const engine = utils as unknown as {
+  compact(
+    layout: Layout[],
+    compactType: "vertical" | null,
+    cols: number,
+  ): Layout[];
+  moveElement(
+    layout: Layout[],
+    item: Layout,
+    x: number,
+    y: number,
+    userAction: boolean,
+    preventCollision: boolean,
+    compactType: "vertical" | null,
+    cols: number,
+    allowOverlap: boolean,
+  ): Layout[];
+};
+
 describe("content-sized Markdown grid rows", () => {
   it("keeps neighboring widgets in place when the drag engine snaps a stationary pointer", () => {
     const original = contentSizedGridLayout(
@@ -46,24 +66,6 @@ describe("content-sized Markdown grid rows", () => {
       12,
     );
     let layout: Layout[] = original.map((item) => ({ ...item }));
-    const engine = utils as unknown as {
-      compact(
-        layout: Layout[],
-        compactType: "vertical" | null,
-        cols: number,
-      ): Layout[];
-      moveElement(
-        layout: Layout[],
-        item: Layout,
-        x: number,
-        y: number,
-        userAction: boolean,
-        preventCollision: boolean,
-        compactType: "vertical" | null,
-        cols: number,
-        allowOverlap: boolean,
-      ): Layout[];
-    };
     const pointerY = Math.round(layout[2]!.y);
     for (let tick = 0; tick < 10; tick++) {
       const dragged = layout.find((item) => item.i === "right")!;
@@ -118,5 +120,32 @@ describe("content-sized Markdown grid rows", () => {
     const saved = persistedGridLayout(placements, moved, new Set(["text"]));
     expect(saved.map((item) => item.y)).toEqual([6, 0, 0]);
     expect(saved[0]!.y_size).toBe(3);
+
+    const narrowed = moved.map((item) =>
+      item.i === "text" ? { ...item, w: 6, h: 4 } : item,
+    );
+    expect(
+      persistedGridLayout(placements, narrowed, new Set(["text"]))[0],
+    ).toMatchObject({ x_size: 6, y_size: 4 });
+  });
+  it("holds the text height at full width and gives a narrowed short row the two-row card minimum", () => {
+    const layout = contentSizedGridLayout(placements, { text: 40 }, 58, 12);
+    const text = layout[0]!;
+    // The resize engine rounds the dragged size to whole rows.
+    const dragged = { ...text, w: 6, h: Math.round(text.h) };
+    const narrowed = engine.compact(
+      layout.map((item) =>
+        item.i === "text"
+          ? { ...dragged, h: contentSizedResizeRows(dragged, text.h) }
+          : item,
+      ),
+      dashboardGridCompactType,
+      12,
+    );
+    const saved = persistedGridLayout(placements, narrowed, new Set(["text"]));
+    expect(saved[0]).toMatchObject({ x_size: 6, y_size: 2 });
+    expect(saved.find((item) => item.id === "left")!.y).toBe(2);
+
+    expect(contentSizedResizeRows({ w: 12, h: 4 }, text.h)).toBe(text.h);
   });
 });
