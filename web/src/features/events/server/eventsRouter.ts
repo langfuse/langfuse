@@ -592,19 +592,25 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const loaded = await loadTraceTranscript({
-            ...input,
-            timestamp,
-            checkSizeLimit:
-              input.context === "other" && input.checkSizeLimit
-                ? { trace: ctx.trace }
-                : undefined,
-          });
+          const loaded = await loadTraceTranscript(
+            input.context === "other" && input.checkSizeLimit
+              ? {
+                  ...input,
+                  context: "evaluation",
+                  timestamp,
+                  checkSizeLimit: { trace: ctx.trace },
+                }
+              : { ...input, timestamp, checkSizeLimit: undefined },
+          );
           audit.refs(
             (loaded.transcript?.threads ?? []).flatMap((thread) =>
-              thread.currentTurn.messages.flatMap((message) =>
-                refsIf("observation", message.observationId),
-              ),
+              thread.currentTurn.messages.flatMap((message) => [
+                ...refsIf("observation", message.observationId),
+                ...refsIf("observation", message.toolStatus?.observationId),
+                ...(message.pendingToolStatuses ?? []).flatMap((status) =>
+                  refsIf("observation", status.observationId),
+                ),
+              ]),
             ),
           );
           return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;

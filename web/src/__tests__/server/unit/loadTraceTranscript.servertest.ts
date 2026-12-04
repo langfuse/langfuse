@@ -52,7 +52,10 @@ async function evaluateTrace(observations: TranscriptObservation[]) {
     observations,
     totalCount: observations.length,
   });
-  const { transcript: preview } = await loadTraceTranscript(trace);
+  const { transcript: preview } = await loadTraceTranscript({
+    ...traceSource,
+    context: "evaluation",
+  });
   const worker = assembleTranscriptContext(orderObservations(observations));
   const { json } = serializeTraceTranscriptInputs({
     transcript: worker?.transcript ?? null,
@@ -186,15 +189,25 @@ it.each([
     const snapshot = structuredClone(observations);
     const { worker, previewVariables, workerVariables } =
       await evaluateTrace(observations);
-    const { transcript } = await loadTraceTranscript({
-      ...traceSource,
-      context: "session",
-    });
-    expect(transcript?.threads[0]?.currentTurn.messages.at(-1)).toMatchObject({
-      observationId: tool.id,
-      level,
-      statusMessage: tool.statusMessage,
-    });
+    for (const context of ["session", "other"] as const) {
+      const { transcript } = await loadTraceTranscript({
+        ...traceSource,
+        context,
+      });
+      const rows = groupTranscriptMessages(
+        transcript!.threads[0]!.currentTurn.messages,
+      );
+      expect(rows.filter(({ type }) => type === "tool")).toMatchObject([
+        {
+          message: { observationId: tool.id, level, statusMessage },
+          call: { toolCallId: "call-1" },
+          result: {
+            toolCallId: "call-1",
+            output: { type: "json", value: null },
+          },
+        },
+      ]);
+    }
     expect(workerVariables).toStrictEqual(previewVariables);
     expect(toolMessages(workerVariables)).toStrictEqual([
       searchResultMessage(
@@ -241,6 +254,44 @@ const replayedSearchGeneration = {
   ],
   output: "Try again later",
 };
+
+it.each(["session", "other"] as const)(
+  "pairs a real tool result with its warning in %s messages",
+  async (context) => {
+    const tool = {
+      ...searchTool,
+      output: "Partial results",
+      level: "WARNING" as const,
+      statusMessage: "Results truncated",
+    };
+    const { previewVariables, workerVariables } = await evaluateTrace([
+      searchGeneration,
+      tool,
+    ]);
+    const { transcript } = await loadTraceTranscript({
+      ...traceSource,
+      context,
+    });
+    const rows = groupTranscriptMessages(
+      transcript!.threads[0]!.currentTurn.messages,
+    );
+    expect(rows.filter(({ type }) => type === "tool")).toEqual([
+      expect.objectContaining({
+        message: expect.objectContaining({
+          observationId: tool.id,
+          level: tool.level,
+          statusMessage: tool.statusMessage,
+        }),
+        call: expect.objectContaining({ toolCallId: "call-1" }),
+        result: expect.objectContaining({
+          toolCallId: "call-1",
+          output: { type: "text", value: tool.output },
+        }),
+      }),
+    ]);
+    expect(previewVariables).toStrictEqual(workerVariables);
+  },
+);
 
 it("keeps the original tool warning in Sessions when evaluations use a replayed result", async () => {
   const tool = {

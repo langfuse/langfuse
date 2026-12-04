@@ -93,13 +93,11 @@ export function limitTranscript(
         );
     }
     for (const [index, thread] of threads) {
-      const contributors = new Set<string>();
-      for (const { observationId, traceId, toolStatus } of thread.currentTurn
-        .messages) {
-        contributors.add(JSON.stringify([observationId, traceId]));
-        if (toolStatus)
-          contributors.add(JSON.stringify([toolStatus.observationId, traceId]));
-      }
+      const contributors = new Set(
+        thread.currentTurn.messages.map(({ observationId, traceId }) =>
+          JSON.stringify([observationId, traceId]),
+        ),
+      );
       thread.currentTurn.observations = transcript.threads[
         index
       ].currentTurn.observations.filter(({ id, traceId }) =>

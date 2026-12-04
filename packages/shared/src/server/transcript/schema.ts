@@ -8,14 +8,16 @@ import {
   ObservationTypeDomain,
 } from "../../domain/observations";
 
+const toolStatusSchema = z.object({
+  observationId: z.string(),
+  placeholder: toolResultPartSchema,
+});
+
 const transcriptMessageSchema = normalizedMessageSchema.extend({
-  /** A matched status-only TOOL execution carries no conversation content. */
-  toolStatus: z
-    .object({
-      observationId: z.string(),
-      placeholder: toolResultPartSchema,
-    })
-    .optional(),
+  /** Status of an empty TOOL observation whose result was recovered elsewhere. */
+  toolStatus: toolStatusSchema.optional(),
+  /** Empty executions without a result, in order after this message. */
+  pendingToolStatuses: z.array(toolStatusSchema).optional(),
 });
 
 export const threadMessageSchema = transcriptMessageSchema.extend({

@@ -1,12 +1,16 @@
 import { expect, it } from "vitest";
+import { z } from "zod";
 import {
   fromStoredTranscriptV1,
+  fromStoredExecutionIssuesV1,
+  toStoredExecutionIssuesV1,
   toStoredTranscriptV1,
 } from "../../eventsDispatch/serialization";
 import { traceTranscriptV1Schema } from "../../eventsDispatch/versions/v1";
+import { extractTranscriptEvalVariables } from "../../../features/evals/traceTranscriptEval";
+import { assembleTranscriptContext } from "../../transcript/context";
 import { toEvalVariables } from "../../transcript/eval-threads";
 import { orderObservations } from "../../transcript/ordering";
-import { assembleTranscript } from "../../transcript/transcript";
 import type {
   ExecutionIssue,
   Transcript,
@@ -17,79 +21,215 @@ import {
   renderStoredTopicText,
 } from "./model-input";
 
-it("preserves pending calls and explicit JSON null results through a V1 snapshot", () => {
-  const generation: TranscriptObservation = {
-    id: "generation",
-    traceId: "trace",
-    parentObservationId: null,
-    type: "GENERATION",
-    name: "generate",
-    startTime: new Date(0),
-    endTime: new Date(1),
-    input: "Approve the operation",
-    output: {
-      role: "assistant",
-      tool_calls: [
-        {
-          id: "call-1",
-          type: "function",
-          function: { name: "approve", arguments: "{}" },
+const approvalCall = (id: string) => ({
+  id,
+  type: "function",
+  function: { name: "approve", arguments: "{}" },
+});
+
+const approvalGeneration = {
+  id: "generation",
+  traceId: "trace",
+  parentObservationId: null,
+  type: "GENERATION",
+  name: "generate",
+  startTime: new Date(0),
+  endTime: new Date(1),
+  input: "Approve the operation",
+  output: {
+    role: "assistant",
+    tool_calls: [approvalCall("call-1")],
+  },
+  metadata: {},
+} satisfies TranscriptObservation;
+
+const approvalTool = {
+  ...approvalGeneration,
+  id: "tool",
+  parentObservationId: approvalGeneration.id,
+  type: "TOOL",
+  name: "approve",
+  startTime: new Date(2),
+  endTime: null,
+  input: {},
+  output: null,
+  statusMessage: "Waiting for approval",
+} satisfies TranscriptObservation;
+
+function snapshot(observations: TranscriptObservation[]) {
+  const context = assembleTranscriptContext(orderObservations(observations))!;
+  return traceTranscriptV1Schema.parse(
+    JSON.parse(
+      JSON.stringify({
+        schemaVersion: 1,
+        transcript: toStoredTranscriptV1(context.transcript),
+        executionIssues: toStoredExecutionIssuesV1(context.executionIssues),
+        traceContext: {
+          sessionId: null,
+          traceTimestamp: approvalGeneration.startTime.toISOString(),
+          environment: "default",
+          traceName: null,
         },
+      }),
+    ),
+  );
+}
+
+function renderSnapshot(observations: TranscriptObservation[]) {
+  const stored = snapshot(observations);
+  return renderStoredTopicText(
+    fromStoredTranscriptV1(stored.transcript!),
+    fromStoredExecutionIssuesV1(stored.executionIssues),
+  );
+}
+
+const approvalResult = (toolCallId: string, output: string | null) => ({
+  type: "tool-result",
+  toolCallId,
+  toolName: "approve",
+  output,
+  isError: false,
+});
+
+it("preserves pending calls and explicit JSON null results through a V1 snapshot", () => {
+  const pending = snapshot([approvalGeneration, approvalTool]);
+  const explicitNull = {
+    ...approvalTool,
+    endTime: new Date(3),
+    output: approvalResult("call-1", null),
+    statusMessage: null,
+  };
+  const completed = snapshot([approvalGeneration, explicitNull]);
+  expect(
+    renderStoredTopicText(fromStoredTranscriptV1(pending.transcript!), [])
+      .response,
+  ).toBe("pending_tool_call");
+  expect(
+    renderStoredTopicText(fromStoredTranscriptV1(completed.transcript!), [])
+      .response,
+  ).toBe("tool_result");
+  expect(toEvalVariables(pending.transcript!.threads)).toStrictEqual(
+    toEvalVariables(completed.transcript!.threads),
+  );
+});
+
+it("keeps replayed results in their original order through V1", () => {
+  const generation = {
+    ...approvalGeneration,
+    output: {
+      ...approvalGeneration.output,
+      tool_calls: [approvalCall("call-a"), approvalCall("call-b")],
+    },
+  };
+  const replay = {
+    ...generation,
+    id: "replay",
+    startTime: new Date(4),
+    input: [
+      { role: "user", content: generation.input },
+      generation.output,
+      {
+        role: "tool",
+        content: [
+          approvalResult("call-b", "Result B"),
+          approvalResult("call-a", "Result A"),
+        ],
+      },
+    ],
+    output: "Replay complete",
+  };
+  const { text } = renderSnapshot([generation, approvalTool, replay]);
+  expect(text).toMatch(/Result B[\s\S]*Result A/);
+});
+
+it("places a late tool warning after the other thread's earlier reply through V1", () => {
+  const replay = {
+    ...approvalGeneration,
+    id: "replay",
+    startTime: new Date(2),
+    input: [
+      { role: "user", content: approvalGeneration.input },
+      approvalGeneration.output,
+      {
+        role: "tool",
+        content: [approvalResult("call-1", "Earlier tool result")],
+      },
+    ],
+    output: "Thread A reply",
+  };
+  const independent = {
+    ...approvalGeneration,
+    id: "independent",
+    startTime: new Date(3),
+    input: "Unrelated request",
+    output: "Thread B reply",
+  };
+  const warning = {
+    ...approvalTool,
+    parentObservationId: replay.id,
+    startTime: new Date(4),
+    level: "WARNING" as const,
+    statusMessage: "Late approval warning",
+  };
+  const { text } = renderSnapshot([
+    approvalGeneration,
+    replay,
+    independent,
+    warning,
+  ]);
+  expect(text).toMatch(/Thread B reply[\s\S]*Late approval warning/);
+});
+
+it("keeps legacy V1 selectors on their original message after an empty tool execution", () => {
+  const generation = {
+    ...approvalGeneration,
+    output: [
+      approvalGeneration.output,
+      { role: "assistant", content: "Last reply" },
+    ],
+  };
+  const stored = snapshot([generation, approvalTool]);
+  // A pre-metadata V1 reader strips unknown message fields before projection.
+  const legacyMessage = z.object({
+    role: z.string(),
+    parts: z.array(z.unknown()),
+  });
+  const legacyThreads = z
+    .array(
+      z.object({
+        conversationHistory: z.array(legacyMessage),
+        currentTurn: z.object({ messages: z.array(legacyMessage) }),
+      }),
+    )
+    .parse(stored.transcript!.threads);
+  const replyMapping = {
+    templateVariable: "reply",
+    selectedColumnId: "threads",
+    jsonSelector: "$[0].messages[2].parts[0].text",
+  };
+  expect(extractTranscriptEvalVariables(legacyThreads, [replyMapping])).toEqual(
+    {
+      ok: true,
+      variables: [{ var: "reply", value: "Last reply" }],
+    },
+  );
+  expect(toEvalVariables(stored.transcript!.threads)).toEqual([
+    {
+      messages: [
+        ...legacyThreads[0]!.currentTurn.messages.slice(0, 2),
+        {
+          role: "tool",
+          parts: [
+            {
+              ...approvalResult("call-1", null),
+              output: { type: "json", value: null },
+            },
+          ],
+        },
+        legacyThreads[0]!.currentTurn.messages[2],
       ],
     },
-    metadata: {},
-  };
-  const tool: TranscriptObservation = {
-    ...generation,
-    id: "tool",
-    parentObservationId: generation.id,
-    type: "TOOL",
-    name: "approve",
-    startTime: new Date(2),
-    endTime: null,
-    input: {},
-    output: null,
-    statusMessage: "Waiting for approval",
-  };
-  const result = {
-    type: "tool-result",
-    toolCallId: "call-1",
-    toolName: "approve",
-    output: { type: "json", value: null },
-    isError: false,
-  };
-  function readSnapshot(execution: TranscriptObservation) {
-    const transcript = assembleTranscript(
-      orderObservations([generation, execution]),
-    )!;
-    const stored = traceTranscriptV1Schema.parse(
-      JSON.parse(
-        JSON.stringify({
-          schemaVersion: 1,
-          transcript: toStoredTranscriptV1(transcript),
-          traceContext: {
-            sessionId: null,
-            traceTimestamp: generation.startTime.toISOString(),
-            environment: "default",
-            traceName: null,
-          },
-        }),
-      ),
-    );
-    return fromStoredTranscriptV1(stored.transcript!);
-  }
-  const pending = readSnapshot(tool);
-  const completed = readSnapshot({
-    ...tool,
-    endTime: new Date(3),
-    output: { ...result, output: null },
-    statusMessage: null,
-  });
-  expect(renderStoredTopicText(pending, []).response).toBe("pending_tool_call");
-  expect(renderStoredTopicText(completed, []).response).toBe("tool_result");
-  expect(toEvalVariables(pending.threads)).toStrictEqual(
-    toEvalVariables(completed.threads),
-  );
+  ]);
 });
 
 it("keeps canonical conversation evidence without provenance or opaque payloads", () => {

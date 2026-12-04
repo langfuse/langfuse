@@ -120,6 +120,11 @@ const finishReason = z.object({
   raw: z.string(),
 });
 
+const toolStatus = z.object({
+  observationId: z.string(),
+  placeholder: toolResultPart,
+});
+
 const message = z.object({
   id: z.string().optional(),
   role: z.enum(["system", "user", "assistant", "tool"]),
@@ -127,12 +132,9 @@ const message = z.object({
   parts: z.array(messagePart),
   finishReason: finishReason.optional(),
   source: z.enum(["input", "output"]),
-  toolStatus: z
-    .object({
-      observationId: z.string(),
-      placeholder: toolResultPart,
-    })
-    .optional(),
+  // Older V1 readers ignore this metadata on existing messages.
+  toolStatus: toolStatus.optional(),
+  pendingToolStatuses: z.array(toolStatus).optional(),
 });
 
 const threadMessage = message.extend({
