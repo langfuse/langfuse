@@ -1,15 +1,10 @@
-import { useState } from "react";
 import {
   EvalTemplateSourceCodeLanguageEnum,
   type EvalTemplateSourceCodeLanguage,
 } from "@langfuse/shared";
 
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-// eslint-disable-next-line boundaries/dependencies -- Existing standalone select trigger.
-import { SelectDropdown } from "@/src/components/design-system/fields/internal/SelectDropdown/SelectDropdown";
-import { selectTriggerClassName } from "@/src/components/ui/select";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { sourceCodeLanguageLabel } from "@/src/features/evals/v2/fns/evaluators/sourceCodeLanguageLabel";
-import { cn } from "@/src/utils/tailwind";
 
 const LANGUAGE_OPTIONS = [
   EvalTemplateSourceCodeLanguageEnum.PYTHON,
@@ -29,25 +24,14 @@ export function EvaluatorCodeLanguageSelector({
   onValueChange: (value: EvalTemplateSourceCodeLanguage) => void;
   disabled?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
   return (
-    <SelectDropdown<EvalTemplateSourceCodeLanguage>
-      openState={{ open, onOpenChange: setOpen }}
+    <SelectInput
       aria-label="Code language"
       value={value}
       options={LANGUAGE_OPTIONS}
       onValueChange={onValueChange}
       disabled={disabled}
-    >
-      {({ getTriggerProps, selectedLabel }) => (
-        <button
-          {...getTriggerProps()}
-          className={cn(selectTriggerClassName, "w-auto")}
-        >
-          {selectedLabel}
-          <DropdownIndicator />
-        </button>
-      )}
-    </SelectDropdown>
+      placeholder={sourceCodeLanguageLabel(value)}
+    />
   );
 }
