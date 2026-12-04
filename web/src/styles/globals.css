@@ -998,18 +998,6 @@
     left: 8px !important;
     cursor: nesw-resize !important;
   }
-  /* Top handles fit inside the card padding, clear of the header buttons. */
-  .react-resizable-handle-ne,
-  .react-resizable-handle-nw {
-    width: 16px !important;
-    height: 16px !important;
-  }
-  .react-resizable-handle-ne {
-    cursor: nesw-resize !important;
-  }
-  .react-resizable-handle-nw {
-    cursor: nwse-resize !important;
-  }
 
   /* Three dots in the corner: one dot, the other two are its shadows. */
   .react-resizable-handle::after {
@@ -1025,10 +1013,8 @@
       -6px 0 0 currentColor,
       0 -6px 0 currentColor;
   }
-  /* Only the bottom-right corner shows the dots; the others resize unmarked. */
-  .react-resizable-handle-sw::after,
-  .react-resizable-handle-ne::after,
-  .react-resizable-handle-nw::after {
+  /* Only the bottom-right corner shows the dots; the bottom-left resizes unmarked. */
+  .react-resizable-handle-sw::after {
     display: none;
   }
 }
