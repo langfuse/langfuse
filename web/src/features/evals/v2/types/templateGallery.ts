@@ -14,18 +14,10 @@ type ObservationColumnId =
   (typeof experimentTargetEvalVariableColumns)[number]["id"];
 
 type ManagedCodeEvaluator = {
-  [L in EvalTemplateSourceCodeLanguage]: {
-    type: Extract<EvalTemplateType, "CODE">;
-    language: L;
-    source: string;
-    /** Companion implementations for every other supported code evaluator language. */
-    sourceByLanguage: Record<
-      Exclude<EvalTemplateSourceCodeLanguage, L>,
-      string
-    > &
-      Partial<Record<L, string>>;
-  };
-}[EvalTemplateSourceCodeLanguage];
+  type: Extract<EvalTemplateType, "CODE">;
+  language: EvalTemplateSourceCodeLanguage;
+  sourceByLanguage: Record<EvalTemplateSourceCodeLanguage, string>;
+};
 
 export type EvaluatorSetupDraft = {
   name: string;

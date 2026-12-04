@@ -27,7 +27,7 @@ function managedTemplateDefinition(
     case "CODE":
       return {
         type: evaluator.type,
-        sourceCode: evaluator.source,
+        sourceCode: evaluator.sourceByLanguage[evaluator.language],
         sourceCodeLanguage: evaluator.language,
       };
     case "DECISION_MODEL":
@@ -51,10 +51,7 @@ export function managedTemplateToEvaluatorSetupDraft(
 ): EvaluatorSetupDraft {
   const sourceCodeDrafts =
     template.evaluator.type === "CODE"
-      ? {
-          ...template.evaluator.sourceByLanguage,
-          [template.evaluator.language]: template.evaluator.source,
-        }
+      ? template.evaluator.sourceByLanguage
       : undefined;
 
   return {
