@@ -153,16 +153,6 @@ export function MultiQueryEditor({
     runtime.result.status === "complete" &&
     plotUnits.length === 0 &&
     !savePending;
-  const pendingFilterQueries = active.queries.flatMap((query, index) =>
-    invalidFilters.has(query.id) ? [String.fromCharCode(65 + index)] : [],
-  );
-  const pendingFilterNoun =
-    pendingFilterQueries.length > 1 ? "queries" : "query";
-  const pendingFilterHint =
-    pendingFilterQueries.length > 0
-      ? `Apply or clear the filter in ${pendingFilterNoun} ${pendingFilterQueries.join(", ")} to save.`
-      : "Apply or clear the unfinished filter to save.";
-  const saveHint = activeFiltersComplete ? undefined : pendingFilterHint;
   const track = (action: string, count?: number) =>
     capture("dashboard:block_interaction", {
       blockKind: "multiQuery",
@@ -322,16 +312,10 @@ export function MultiQueryEditor({
       </div>
       <div className="flex shrink-0 items-center gap-2 border-t p-4">
         <div className="mr-auto min-w-0 text-xs">
-          {error ? (
+          {error && (
             <p className="text-destructive" role="alert">
               {error}
             </p>
-          ) : (
-            saveHint && (
-              <p className="text-muted-foreground" role="status">
-                {saveHint}
-              </p>
-            )
           )}
         </div>
         <Button
