@@ -8,7 +8,7 @@ const getDashboardCreationPrompt = (request: string) =>
 export function InAppAgentDashboardComposer(
   props: Pick<
     ComponentProps<typeof InAppAgentPromptComposer>,
-    "onSubmitted" | "openAssistant" | "submit"
+    "disabled" | "onSubmitted" | "openAssistant" | "submit"
   >,
 ) {
   return (

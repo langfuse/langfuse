@@ -45,6 +45,7 @@ export function NewDashboardDialog({
           {halo && (
             <InAppAgentDashboardComposer
               {...halo}
+              disabled={disabled}
               onSubmitted={onHaloSubmitted}
             />
           )}

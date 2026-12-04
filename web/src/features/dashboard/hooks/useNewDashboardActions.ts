@@ -88,11 +88,18 @@ export function useNewDashboardActions(projectId: string) {
     },
   });
 
+  // Read from the mutation cache: a second click can land before the pending state renders.
+  const isCreating = () =>
+    utils.dashboard.createDashboard.isMutating() +
+      utils.dashboard.cloneDashboard.isMutating() >
+    0;
+
   return {
     templates,
     isPending: createDashboard.isPending || cloneDashboard.isPending,
     hasCreated: createDashboard.isSuccess || cloneDashboard.isSuccess,
-    createBlank: (onCreated: () => void) =>
+    createBlank: (onCreated: () => void) => {
+      if (isCreating()) return;
       createDashboard.mutate(
         {
           projectId,
@@ -100,11 +107,14 @@ export function useNewDashboardActions(projectId: string) {
           description: "",
         },
         { onSuccess: onCreated },
-      ),
-    createFromTemplate: (dashboardId: string, onCreated: () => void) =>
+      );
+    },
+    createFromTemplate: (dashboardId: string, onCreated: () => void) => {
+      if (isCreating()) return;
       cloneDashboard.mutate(
         { projectId, dashboardId },
         { onSuccess: onCreated },
-      ),
+      );
+    },
   };
 }

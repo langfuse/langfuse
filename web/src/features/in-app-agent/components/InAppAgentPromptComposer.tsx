@@ -31,6 +31,7 @@ export function InAppAgentPromptComposer({
   source,
   entryPoint,
   buildPrompt,
+  disabled = false,
   onSubmitted,
   openAssistant,
   submit,
@@ -43,6 +44,8 @@ export function InAppAgentPromptComposer({
   source: InAppAgentEntryPoint;
   entryPoint: NonNullable<InAppAgentSubmitOptions["entryPoint"]>;
   buildPrompt: (request: string) => string;
+  /** Blocks sending; the request can still be typed. */
+  disabled?: boolean;
   onSubmitted: () => void;
 } & Pick<ReturnType<typeof useInAppAiAgent>, "openAssistant" | "submit">) {
   const [request, setRequest] = useState("");
@@ -51,7 +54,7 @@ export function InAppAgentPromptComposer({
     event.preventDefault();
     const trimmedRequest = request.trim();
 
-    if (!trimmedRequest) {
+    if (disabled || !trimmedRequest) {
       return;
     }
 
@@ -108,7 +111,7 @@ export function InAppAgentPromptComposer({
         variant="plain"
         icon={SendHorizontal}
         label={submitLabel}
-        disabled={!request.trim()}
+        disabled={disabled || !request.trim()}
       />
     </form>
   );
