@@ -15,9 +15,10 @@ changing how it emits SQL.
 - `exec.ts` — `queryClickhouseAst(query, { projectId, … })`: compiles a select, runs it through `queryClickhouse` and types its rows from the builder (`WireRow`).
 - `schemaReferences.ts` — the first pass: rejects three-part column
   references (`a.b.c`), so later passes read a qualifier as its relation.
-- `ctes.ts` — the second pass: rejects CTE and FROM/JOIN names that could
+- `relationRename.ts` — the second pass: gives a relation a fresh name (`r` → `__lf_r`) when a select-list alias names it, so an output column may take any plain name, a relation's included.
+- `ctes.ts` — the third pass: rejects CTE and FROM/JOIN names that could
   mean two relations, so later passes read every registry name as its table.
-- `shadowing.ts` — the third pass: rejects an expression alias, ARRAY JOIN alias or lambda parameter named like a FROM/JOIN relation or CTE, and a FROM/JOIN alias named like a registry column, so `t.project_id` always reads relation `t`.
+- `shadowing.ts` — the fourth pass: rejects an expression alias, ARRAY JOIN alias or lambda parameter named like a FROM/JOIN relation or CTE, and a FROM/JOIN alias named like a registry column, so `t.project_id` always reads relation `t`.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the per-table runtime column types (`TABLE_DATA_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect.
@@ -429,13 +430,7 @@ not patched.
 `compileClickhouseQuery(query, projectId)` is the only supported compile path,
 and it is where tenancy is enforced:
 
-1. A missing/empty `projectId` throws (`QueryCompileError`) — `projectId` is a
-   required parameter, so omitting it is also a compile-time type error.
-   `SchemaReferencePlugin` rejects three-part column references (`a.b.c`; use
-   `tupleArrayField` for a tuple field). `CteNamePlugin` then rejects the CTE
-   names the rules above forbid; it runs before every pass but the first. A
-   FROM/JOIN name that resolves to no registry table or CTE in scope, a schema-qualified name, and a name two FROM/JOIN items of one select share, throw `UnscopedRelationError`; naming errors throw
-   `QueryCompileError`. `NameShadowingPlugin` then rejects names ClickHouse could resolve before a relation (see `shadowing.ts`) with `UnscopedRelationError`. A root that is not a select (delete, update, insert) throws `QueryCompileError` before any pass runs.
+1. A missing/empty `projectId` throws (`QueryCompileError`) — `projectId` is a required parameter, so omitting it is also a compile-time type error. `SchemaReferencePlugin` rejects three-part column references (`a.b.c`; use `tupleArrayField` for a tuple field). `RelationRenamePlugin` renames a relation that a select-list alias names (`select r.x as r from … as r` → `select __lf_r.x as r from … as __lf_r`), and rejects with `UnscopedRelationError` a renamed relation read as a bare name in an expression (`toJSONString(r)`), and, in every select of a query that renames a relation, a select-list item with no name to alias it by (`*`, `r.*`, an unaliased expression; alias it, `<expr> as <name>`), and a qualified bare column whose name its select also reads unqualified outside the item (`r.id` with `where id = …`, or `r.metadata` with `metadata.keys`; qualify the read or alias the item). In such a query the pass aliases each bare column of every select by its own name (`r.x` → `__lf_r.x as x`), so every result key is an explicit alias and none carries the generated name; this rests on no ClickHouse rule for keying an unaliased item. `CteNamePlugin` then rejects the CTE names the rules above forbid; it runs after those two. A FROM/JOIN name that resolves to no registry table or CTE in scope, a schema-qualified name, and a name two FROM/JOIN items of one select share, throw `UnscopedRelationError`; naming errors throw `QueryCompileError`. `NameShadowingPlugin` then rejects names ClickHouse could resolve before a relation (see `shadowing.ts`) with `UnscopedRelationError`: an ARRAY JOIN alias, a lambda parameter or an alias outside a select list named like a relation, and a relation named like a registry column, which the rename leaves alone. The rename reads every qualifier as a relation qualifier, so a qualifier that reads a column is not modeled: an output alias read as `t.1` or `e.keys`, or a subquery or CTE output column named like a relation and read as `col.sub`, moves onto the renamed relation, and ClickHouse then rejects the query or reads the relation's column of that name. A root that is not a select (delete, update, insert) throws `QueryCompileError` before any pass runs.
 2. `TenancyInjectionPlugin` walks every FROM/JOIN and injects
    `project_id = {projectId}` on each tenanted physical table, unless the tree
    already carries a predicate that _proves_ that scope: the equality's value
@@ -524,6 +519,7 @@ A pass's guarantee is tested with only that pass applied, so another pass cannot
 - tenancy, `new TenancyInjectionPlugin(projectId)` from `./tenancy`: `tenancy.golden.test.ts`, every join type × FROM table or subquery × ON scope, caller WHERE scope or a caller WHERE on `project_id` that does not scope, plus reads in an IN subquery, a scalar subquery and a CTE body, each rejected or executed with no other project's row surviving; the other tenancy rejections in "tenancy injection" in `nodes.test.ts`;
 - dedup, `new DedupLoweringPlugin()` from `./dedup`: `dedup.golden.test.ts`, one row per key, the latest version, per read shape;
 - routing, `new EventsTableRoutingPlugin()` from `./eventsRouting`: "routing pass alone" in `eventsRouting.test.ts`;
+- relation rename, `new RelationRenamePlugin()` from `./relationRename`: `relationRename.golden.test.ts`, each node kind that carries a relation name renamed, the collisions left to the shadowing check, and `clickhouse local` row checks, one over the shared score aggregates the export joins;
 - CTE names, `new CteNamePlugin()` from `./ctes`: the CTE-name rejections in `nodes.test.ts`;
 - schema references, `new SchemaReferencePlugin()` from `./schemaReferences`: `schemaReferences.test.ts`;
 - ARRAY JOIN, LIMIT BY, WITH FILL, FINAL and views are builder plugins, not passes: "builder plugins alone" in `composition.test.ts` renders the builder's own tree, `renderPassOutput(query.toOperationNode())`, and checks each clause survives each pass, FINAL and views attaching where called.

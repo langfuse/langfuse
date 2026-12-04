@@ -24,7 +24,7 @@ import {
   unwrapFinalTable,
   walkNodes,
 } from "./nodes";
-import { selectRelations } from "./relations";
+import { relationName, selectRelations } from "./relations";
 import { REGISTRY_COLUMN_NAMES } from "./schema";
 
 /**
@@ -42,6 +42,11 @@ import { REGISTRY_COLUMN_NAMES } from "./schema";
  *   alias, or a lambda parameter named like a FROM/JOIN relation (its alias,
  *   else its table name) or a CTE;
  * - a FROM/JOIN alias named like a registry column.
+ *
+ * In `compilerPasses` the rename pass before this one (`relationRename.ts`)
+ * gives a relation a fresh name when only select-list aliases collide with
+ * it, so a select-list alias reaches this check named like a relation only
+ * where that pass leaves the name alone.
  */
 export class NameShadowingPlugin implements KyselyPlugin {
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
@@ -55,32 +60,68 @@ export class NameShadowingPlugin implements KyselyPlugin {
 }
 
 /**
- * Throws `UnscopedRelationError` for a FROM/JOIN alias named like a registry
- * column (`traces as metadata`), and for a relation or CTE name that is also
- * an expression name (select or ARRAY JOIN alias, lambda parameter).
+ * The relation names of a whole query, subqueries, CTE bodies and UNION
+ * branches included: `with x as (…) select … from traces as t join scores`
+ * → names `x`, `t`, `scores`; CTEs `x`; aliases `t`.
  */
-function assertNoShadowing(root: OperationNode): void {
-  const relationNames = new Set<string>();
-  // FROM/JOIN alias nodes, by identity: every other alias names an expression.
-  const relationAliases = new Set<OperationNode>();
+export type QueryRelationNames = {
+  /** Every CTE name and FROM/JOIN name (its alias, else its table name). */
+  names: Set<string>;
+  /** Every CTE name. */
+  ctes: Set<string>;
+  /** The FROM/JOIN aliases that are plain names. */
+  aliases: Set<string>;
+  /** FROM/JOIN alias nodes, by identity: every other alias names an expression. */
+  aliasNodes: Set<OperationNode>;
+};
+
+/**
+ * {@link QueryRelationNames} of `root`, read from every select of the tree.
+ * Shared by this check and the rename pass, so both see the same names.
+ */
+export function collectRelationNames(root: OperationNode): QueryRelationNames {
+  const collected: QueryRelationNames = {
+    names: new Set(),
+    ctes: new Set(),
+    aliases: new Set(),
+    aliasNodes: new Set(),
+  };
   walkNodes(root, (node) => {
     if (!SelectQueryNode.is(node)) return;
     for (const cte of node.with?.expressions ?? []) {
-      relationNames.add(cteName(cte));
+      const name = cteName(cte);
+      collected.names.add(name);
+      collected.ctes.add(name);
     }
     for (const relation of selectRelations(node)) {
       const aliasNode = relationAlias(relation.node);
-      if (aliasNode) relationAliases.add(aliasNode);
-      const name = relation.alias ?? relation.table?.table.identifier.name;
-      if (name === undefined) continue;
-      if (relation.alias && REGISTRY_COLUMN_NAMES.has(relation.alias)) {
-        throw new UnscopedRelationError(
-          `FROM/JOIN alias "${relation.alias}" is also a column name: ClickHouse reads "${relation.alias}.<field>" as a subcolumn of that column. Choose another alias.`,
-        );
-      }
-      relationNames.add(name);
+      if (aliasNode) collected.aliasNodes.add(aliasNode);
+      if (relation.alias) collected.aliases.add(relation.alias);
+      const name = relationName(relation);
+      if (name !== undefined) collected.names.add(name);
     }
   });
+  return collected;
+}
+
+/**
+ * Throws `UnscopedRelationError` for a FROM/JOIN alias named like a registry
+ * column, then for an expression name (see {@link expressionNames}) named
+ * like a relation.
+ */
+function assertNoShadowing(root: OperationNode): void {
+  const {
+    names: relationNames,
+    aliases,
+    aliasNodes: relationAliases,
+  } = collectRelationNames(root);
+  for (const alias of aliases) {
+    if (REGISTRY_COLUMN_NAMES.has(alias)) {
+      throw new UnscopedRelationError(
+        `FROM/JOIN alias "${alias}" is also a column name: ClickHouse reads "${alias}.<field>" as a subcolumn of that column. Choose another alias.`,
+      );
+    }
+  }
 
   walkNodes(root, (node) => {
     for (const name of expressionNames(node, relationAliases)) {
@@ -99,8 +140,12 @@ function relationAlias(node: OperationNode): OperationNode | undefined {
   return AliasNode.is(withoutFinal) ? withoutFinal : undefined;
 }
 
-/** The names `node` binds as an expression, if any. */
-function expressionNames(
+/**
+ * The names `node` binds as an expression, if any: `t` for `… as t` (unless
+ * `as t` is in `relationAliases`), each ARRAY JOIN alias, each lambda
+ * parameter. Throws `UnscopedRelationError` for a name that is not plain.
+ */
+export function expressionNames(
   node: OperationNode,
   relationAliases: ReadonlySet<OperationNode>,
 ): string[] {

@@ -109,7 +109,12 @@ import {
   TypedParam,
   walkNodes,
 } from "./nodes";
-import { describeRelation, selectRelations, type Relation } from "./relations";
+import {
+  describeRelation,
+  relationName,
+  selectRelations,
+  type Relation,
+} from "./relations";
 import {
   EVENTS_CORE_TRUNCATED_COLUMNS,
   EVENTS_CORE_TRUNCATIONS,
@@ -628,16 +633,11 @@ class EventsTableRouter extends ClickHouseOperationNodeTransformer {
  * Named by its alias, else by its table name: `events as e` → `e`,
  * `events` → `events`. Schema-qualified names never get here (`ctes.ts`).
  */
-function routingRelation({
-  node,
-  source,
-  table,
-  alias,
-}: Relation): RoutingRelation {
-  const logicalName = logicalEventsTableName(source);
+function routingRelation(relation: Relation): RoutingRelation {
+  const logicalName = logicalEventsTableName(relation.source);
   return {
-    node,
-    name: alias ?? table?.table.identifier.name,
+    node: relation.node,
+    name: relationName(relation),
     logical: logicalName === LOGICAL_EVENTS,
     truncatedCopy: logicalName === LOGICAL_EVENTS_TRUNCATED,
     routed: logicalName !== undefined,

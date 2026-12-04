@@ -39,6 +39,23 @@ export function selectRelations(node: SelectQueryNode): Relation[] {
   ].map(describeRelation);
 }
 
+/**
+ * The name a qualified column reads `relation` by: its alias, else its table
+ * name (`scores as s` → `s`, `traces` → `traces`); none for an unaliased
+ * subquery.
+ */
+export function relationName({ alias, table }: Relation): string | undefined {
+  return alias ?? table?.table.identifier.name;
+}
+
+/**
+ * The leading name of a reference's table part: `t` for `t.col`, and `e` for
+ * `e.skills_available.skillName`, whose table part is `e.skills_available`.
+ */
+export function qualifierOf(table: TableNode): string {
+  return table.table.schema?.name ?? table.table.identifier.name;
+}
+
 export function describeRelation(node: OperationNode): Relation {
   const withoutFinal = FinalTableNode.is(node) ? unwrapFinalTable(node) : node;
   const aliased = AliasNode.is(withoutFinal) ? withoutFinal : undefined;
