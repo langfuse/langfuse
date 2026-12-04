@@ -951,6 +951,27 @@ mod tests {
     }
 
     #[test]
+    fn gen_ai_workflow_and_retrieval_operations_are_not_generations() {
+        for (operation, expected) in [("invoke_workflow", "CHAIN"), ("retrieval", "RETRIEVER")] {
+            let attributes = json!({
+                "gen_ai.operation.name": operation,
+                "gen_ai.request.model": "gpt-4o",
+            });
+            assert_eq!(
+                observation_type(
+                    attributes.as_object().unwrap(),
+                    &JsonObject::new(),
+                    "otel",
+                    None,
+                    "run"
+                ),
+                expected,
+                "{operation}",
+            );
+        }
+    }
+
+    #[test]
     fn tags_use_javascript_fallback_and_string_coercion() {
         let attributes = json!({
             "langfuse.trace.tags": 0,
