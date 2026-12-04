@@ -93,6 +93,7 @@ const buildColumns = (
 
 type HaloAutomationTableProps = {
   data: TableCardProps<HaloAutomation>["data"];
+  canManage: boolean;
   isActionPending: boolean;
   toolbarActions: TableCardProps<HaloAutomation>["toolbarActions"];
   getDetailHref: (id: string) => string;
@@ -194,8 +195,13 @@ export function HaloAutomationTable(props: HaloAutomationTableProps) {
       noResultsMessage={
         searchTerm ? "No matching automations" : "No Halo automations yet"
       }
-      actions={(automation) =>
-        automation.deletedAt ? [] : buildAutomationActions(automation, props)
+      actions={
+        props.canManage
+          ? (automation) =>
+              automation.deletedAt
+                ? []
+                : buildAutomationActions(automation, props)
+          : undefined
       }
     />
   );

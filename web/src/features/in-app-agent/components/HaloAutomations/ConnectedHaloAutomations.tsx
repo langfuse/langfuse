@@ -16,7 +16,7 @@ export function ConnectedHaloAutomations({ projectId }: { projectId: string }) {
           className="text-muted-foreground hover:text-foreground inline-flex items-center gap-2 text-sm hover:underline"
         >
           <span aria-hidden="true">←</span>
-          Back to Halo Automations
+          Back to Halo automations
         </Link>
         <ConnectedHaloAutomationDetail
           key={automationId}

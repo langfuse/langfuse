@@ -5,6 +5,7 @@ import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { api } from "@/src/utils/api";
 import { HaloAutomationTable } from "../HaloAutomationTable/HaloAutomationTable";
 import { useHaloAutomationList } from "../../hooks/useHaloAutomationList";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
 export function ConnectedHaloAutomationOverview({
   projectId,
@@ -14,6 +15,10 @@ export function ConnectedHaloAutomationOverview({
   overviewHref: string;
 }) {
   const utils = api.useUtils();
+  const canManage = useHasProjectAccess({
+    projectId,
+    scope: "automations:CUD",
+  });
   const list = useHaloAutomationList({ projectId });
   const lifecycle = api.inAppAgent.automations.lifecycle.useMutation({
     onSuccess: () => utils.inAppAgent.automations.invalidate(),
@@ -21,7 +26,7 @@ export function ConnectedHaloAutomationOverview({
 
   return (
     <div className="space-y-4">
-      <Header title="Halo Automations" />
+      <Header title="Halo automations" />
       <div className="ph-no-capture">
         <FormError announce message={lifecycle.error?.message} />
       </div>
@@ -49,7 +54,7 @@ export function ConnectedHaloAutomationOverview({
                   {
                     id: "create",
                     label: "Create Halo automation",
-                    hasAccess: true,
+                    hasAccess: canManage,
                     variant: "default",
                     onClick: openCreateDialog,
                   },
@@ -58,6 +63,7 @@ export function ConnectedHaloAutomationOverview({
                   `${overviewHref}?automationId=${encodeURIComponent(id)}`
                 }
                 isActionPending={lifecycle.isPending}
+                canManage={canManage}
                 onDelete={(id) => {
                   lifecycle.reset();
                   openDialog(id);

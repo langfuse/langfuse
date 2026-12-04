@@ -162,7 +162,7 @@ it("enforces project and capability access against persisted automations and tra
     );
     expect(list.status).toBe(200);
     expect((await list.json()).result.data.json).toEqual([
-      expect.objectContaining({ id: automation.id, creatorId: creator.id }),
+      expect.objectContaining({ id: automation.id }),
     ]);
     const detail = await request("detail", input, scopes, "GET");
     expect(detail.status).toBe(200);

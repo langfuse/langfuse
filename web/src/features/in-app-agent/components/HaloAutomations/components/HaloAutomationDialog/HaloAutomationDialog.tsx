@@ -26,7 +26,7 @@ const timeZones = [
 const triggerOptions = [
   { id: "daily", title: "Daily", cron: "0 9 * * *" },
   { id: "weekly", title: "Weekly", cron: "0 9 * * 1" },
-  { id: "custom", title: "Cron Schedule", cron: "" },
+  { id: "custom", title: "Cron schedule", cron: "" },
 ];
 
 type AutomationConfig = Pick<
@@ -272,7 +272,7 @@ const weekdays = [
 
 function getTriggerLabel(isCustom: boolean, repeat: string | undefined) {
   if (isCustom) {
-    return "Cron Schedule";
+    return "Cron schedule";
   }
   if (repeat === "*") {
     return "Daily";

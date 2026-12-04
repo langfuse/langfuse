@@ -84,8 +84,14 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
   });
   const showGroups = canReadGroups;
   const hasInternalFeatures = useInternalFeaturesEnabled();
+  const canReadAutomations = useHasProjectAccess({
+    projectId: project?.id,
+    scope: "automations:read",
+  });
   const showHaloAutomations =
-    hasInternalFeatures && session?.environment?.inAppAgentEnabled === true;
+    hasInternalFeatures &&
+    session?.environment?.inAppAgentEnabled === true &&
+    canReadAutomations;
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -323,7 +329,7 @@ const getProjectSettingsPages = ({
     content: <AuditLogsSettingsPage projectId={project.id} />,
   },
   {
-    title: "Halo Automations",
+    title: "Halo automations",
     slug: "halo-automations",
     isInternalFeature: true,
     content: (

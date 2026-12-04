@@ -15,6 +15,10 @@ import {
   recordHaloAutomationOccurrences,
 } from "@langfuse/shared/in-app-agent/server/automationOccurrences";
 import { IN_APP_AGENT_RUN_MAX_DURATION_MS } from "@langfuse/shared/in-app-agent/server/tunables";
+import {
+  HALO_AUTOMATION_HEARTBEAT_INTERVAL_MS,
+  heartbeatHaloAutomationScheduler,
+} from "@langfuse/shared/in-app-agent/server/automationReadiness";
 import { executeHaloAutomation } from "./executeHaloAutomation";
 
 async function deleteAutomationForDeletedProject(
@@ -36,11 +40,17 @@ async function deleteAutomationForDeletedProject(
 
 export class HaloAutomationScheduler {
   private timer: ReturnType<typeof setInterval> | undefined;
+  private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private active: Promise<void> | undefined;
   private executions = new Map<string, Promise<void>>();
 
   start() {
     if (this.timer) return;
+    this.heartbeat();
+    this.heartbeatTimer = setInterval(
+      () => this.heartbeat(),
+      HALO_AUTOMATION_HEARTBEAT_INTERVAL_MS,
+    );
     this.timer = setInterval(
       () => this.tick(),
       HALO_AUTOMATION_SWEEP_INTERVAL_MS,
@@ -49,7 +59,15 @@ export class HaloAutomationScheduler {
 
   stop() {
     clearInterval(this.timer);
+    clearInterval(this.heartbeatTimer);
     this.timer = undefined;
+    this.heartbeatTimer = undefined;
+  }
+
+  private heartbeat() {
+    void heartbeatHaloAutomationScheduler().catch((error) => {
+      logger.warn("Halo automation scheduler heartbeat failed", { error });
+    });
   }
 
   async drain() {
@@ -124,6 +142,31 @@ export class HaloAutomationScheduler {
   private async sweep() {
     const through = new Date();
     const batchSize = 100;
+    let projectCursor: string | undefined;
+    while (this.timer) {
+      const projects = await prisma.haloAutomation.findMany({
+        where: { projectId: { gt: projectCursor } },
+        distinct: ["projectId"],
+        orderBy: { projectId: "asc" },
+        select: { projectId: true },
+        take: batchSize,
+      });
+      if (projects.length === 0) break;
+      projectCursor = projects.at(-1)?.projectId;
+      for (const { projectId } of projects) {
+        if (!this.timer) return;
+        try {
+          await prisma.$transaction((tx) =>
+            reconcileHaloAutomationRuns(tx, projectId, through),
+          );
+        } catch (error) {
+          logger.error("Failed to reconcile Halo automation project", {
+            projectId,
+            error,
+          });
+        }
+      }
+    }
     let cursor: string | undefined;
     while (this.timer) {
       const automations = await prisma.haloAutomation.findMany({
@@ -165,7 +208,6 @@ export class HaloAutomationScheduler {
       }
 
       await recordHaloAutomationOccurrences(tx, automation, through);
-      await reconcileHaloAutomationRuns(tx, projectId, through);
     });
   }
 }

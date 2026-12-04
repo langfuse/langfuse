@@ -8,6 +8,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { api } from "@/src/utils/api";
 import { ConnectedHaloRunHistory } from "../HaloRunHistory/ConnectedHaloRunHistory";
 import { useHaloAutomationDetail } from "../../hooks/useHaloAutomationDetail";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
 function getStatus(
   deleted: boolean,
@@ -30,6 +31,10 @@ export function ConnectedHaloAutomationDetail({
   automationId: string;
 }) {
   const utils = api.useUtils();
+  const canManage = useHasProjectAccess({
+    projectId,
+    scope: "automations:CUD",
+  });
   const runNow = api.inAppAgent.automations.lifecycle.useMutation({
     onSuccess: () => utils.inAppAgent.automations.invalidate(),
   });
@@ -60,7 +65,7 @@ export function ConnectedHaloAutomationDetail({
             </h2>
             <Badge {...status} />
           </div>
-          {!automation.deletedAt && (
+          {canManage && !automation.deletedAt && (
             <div className="flex flex-wrap items-center gap-2">
               <ConnectedHaloAutomationDialog
                 projectId={projectId}

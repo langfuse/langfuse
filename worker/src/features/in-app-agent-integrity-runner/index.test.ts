@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   reconcileConversationRuns: vi.fn(),
   cleanupRunMcpApiKey: vi.fn(),
   cleanupTerminalRunMcpApiKeys: vi.fn(),
+  automationFindMany: vi.fn(),
+  reconcileAutomationRuns: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
@@ -34,7 +37,13 @@ vi.mock("@langfuse/shared/src/db", () => ({
       groupBy: mocks.runGroupBy,
     },
     apiKey: { count: mocks.apiKeyCount },
+    haloAutomationRun: { findMany: mocks.automationFindMany },
+    $transaction: mocks.transaction,
   },
+}));
+
+vi.mock("@langfuse/shared/in-app-agent/server/automationExecution", () => ({
+  reconcileHaloAutomationRuns: mocks.reconcileAutomationRuns,
 }));
 
 vi.mock(
@@ -91,6 +100,8 @@ describe("InAppAgentIntegrityRunner", () => {
     mocks.apiKeyCount.mockResolvedValue(0);
     mocks.reconcileConversationRuns.mockResolvedValue([]);
     mocks.cleanupTerminalRunMcpApiKeys.mockResolvedValue(0);
+    mocks.automationFindMany.mockResolvedValue([]);
+    mocks.transaction.mockImplementation((fn) => fn({}));
   });
 
   it("reconciles a stale RUNNING conversation and cleans its MCP keys", async () => {
@@ -159,6 +170,21 @@ describe("InAppAgentIntegrityRunner", () => {
         projectId: "project-1",
         apiKeyId: "key-1",
       }),
+    );
+  });
+
+  it("reconciles expired automation runs once per project without a scheduler", async () => {
+    mocks.automationFindMany.mockResolvedValue([
+      { automation: { projectId: "project-1" } },
+      { automation: { projectId: "project-1" } },
+      { automation: { projectId: "project-2" } },
+    ]);
+    await runnerWithStubbedLock().runner.processBatch();
+    expect(mocks.reconcileAutomationRuns).toHaveBeenCalledTimes(2);
+    expect(mocks.reconcileAutomationRuns).toHaveBeenCalledWith(
+      expect.anything(),
+      "project-1",
+      expect.any(Date),
     );
   });
 });

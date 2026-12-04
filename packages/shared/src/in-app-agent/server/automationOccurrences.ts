@@ -1,7 +1,7 @@
 import type { HaloAutomation, HaloAutomationTrigger, Prisma } from "../../db";
 import {
   automationOccurrences,
-  parseAutomationTriggers,
+  compileAutomationTriggers,
 } from "./automationSchedule";
 
 export const HALO_AUTOMATION_START_WINDOW_MS = 5 * 60_000;
@@ -45,7 +45,7 @@ export async function recordHaloAutomationOccurrences(
   const startWindowExpiredThrough =
     through.getTime() - HALO_AUTOMATION_START_WINDOW_MS;
   for (const [timeZone, triggers] of schedulesByTimeZone) {
-    const schedule = await parseAutomationTriggers(
+    const schedule = compileAutomationTriggers(
       triggers.map(({ cron }) => cron),
       timeZone,
     );

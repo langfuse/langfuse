@@ -23,6 +23,7 @@ const defaultArgs: ComponentProps<typeof HaloAutomationTable> = {
   data: { status: "success", data: [] },
   getDetailHref: (id) => `#${id}`,
   isActionPending: false,
+  canManage: true,
   onAction: fn(),
   onDelete: fn(),
   toolbarActions: [

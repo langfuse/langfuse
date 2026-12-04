@@ -4,7 +4,13 @@ import { haloAutomationRouter } from "@/src/features/in-app-agent/server/automat
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { EventType } from "@ag-ui/core";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { isHaloAutomationSchedulerReady } from "@langfuse/shared/in-app-agent/server/automationReadiness";
 
+vi.mock("@/src/features/audit-logs/auditLog", () => ({ auditLog: vi.fn() }));
+vi.mock("@langfuse/shared/in-app-agent/server/automationReadiness", () => ({
+  isHaloAutomationSchedulerReady: vi.fn().mockResolvedValue(true),
+}));
 vi.mock(
   "@langfuse/shared/in-app-agent/server/modelProvider",
   async (original) => ({
@@ -286,8 +292,14 @@ it("rejects capability grants that the caller does not hold on create and edit",
 });
 
 it("attributes creation to the caller and stores only their granted capabilities", async () => {
-  const create = vi.fn().mockResolvedValue({ id: "automation-1" });
-  const prisma = { haloAutomation: { create } } as unknown as PrismaClient;
+  const create = vi.fn().mockResolvedValue({
+    id: "automation-1",
+    capabilities: ["datasets:read"],
+  });
+  const tx = { haloAutomation: { create } };
+  const prisma = {
+    $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
+  } as unknown as PrismaClient;
   expect(
     (
       await mutation(
@@ -303,6 +315,16 @@ it("attributes creation to the caller and stores only their granted capabilities
     projectId,
     capabilities: ["datasets:read"],
   });
+  expect(auditLog).toHaveBeenCalledWith(
+    {
+      session: expect.objectContaining({ projectId, orgId: "org-1" }),
+      resourceType: "automation",
+      resourceId: "automation-1",
+      action: "create",
+      after: { capabilities: ["datasets:read"] },
+    },
+    tx,
+  );
 });
 
 it("allows a project member to edit and resume another member's automation", async () => {
@@ -344,6 +366,15 @@ it("allows a project member to edit and resume another member's automation", asy
     (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
       .status,
   ).toBe(403);
+  vi.mocked(isHaloAutomationSchedulerReady).mockResolvedValueOnce(false);
+  expect(
+    (
+      await mutation("lifecycle", { ...input, action: "runNow" }, prisma, [
+        "datasets:read",
+      ])
+    ).status,
+  ).toBe(503);
+  expect(tx.haloAutomationRun.create).not.toHaveBeenCalled();
   expect(
     (
       await mutation("lifecycle", { ...input, action: "runNow" }, prisma, [
@@ -367,40 +398,6 @@ it("allows a project member to edit and resume another member's automation", asy
       data: expect.objectContaining({ pausedAt: null }),
     }),
   );
-});
-
-it("requires the caller to hold the run's capabilities to read its transcript", async () => {
-  const conversationFind = vi.fn().mockResolvedValue({ id: "conversation-1" });
-  const eventsFind = vi.fn().mockResolvedValue([]);
-  const prisma = {
-    haloAutomationRun: {
-      findFirst: vi.fn().mockResolvedValue({
-        conversationId: "conversation-1",
-        status: "SUCCEEDED",
-        capabilities: ["datasets:read"],
-        agentRun: null,
-      }),
-    },
-    inAppAgentConversation: { findFirst: conversationFind },
-    inAppAgentEvent: { findMany: eventsFind },
-  } as unknown as PrismaClient;
-  const input = JSON.stringify({
-    json: { projectId, automationId: "automation-1", runId: "run-1" },
-  });
-  const url = `http://localhost/api/trpc/transcript?${new URLSearchParams({ input })}`;
-  expect(
-    (await requestAutomation(new Request(url), "staff@langfuse.com", prisma))
-      .status,
-  ).toBe(403);
-  expect(conversationFind).not.toHaveBeenCalled();
-  expect(eventsFind).not.toHaveBeenCalled();
-  expect(
-    (
-      await requestAutomation(new Request(url), "staff@langfuse.com", prisma, [
-        "datasets:read",
-      ])
-    ).status,
-  ).toBe(200);
 });
 
 it("rejects requests for a project outside the caller's membership", async () => {

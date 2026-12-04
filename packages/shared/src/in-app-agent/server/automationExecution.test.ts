@@ -9,6 +9,7 @@ import {
   reconcileHaloAutomationRuns,
   renewHaloAutomationLease,
 } from "./automationExecution";
+import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
 vi.mock("../../db", () => import("@prisma/client"));
 
 describe("Halo automation authorization", () => {
@@ -127,6 +128,7 @@ describe("automation execution ownership", () => {
             automationId: "automation",
             triggeredByUserId: null,
             requestedDurationSeconds: 60,
+            createdAt: now,
             capabilities: ["datasets:read"],
             scheduledAt: null,
             automation: {
@@ -249,6 +251,7 @@ describe("automation execution ownership", () => {
           findFirst: vi.fn().mockResolvedValue({
             id: "run",
             requestedDurationSeconds: 120,
+            createdAt: now,
             scheduledAt: null,
             capabilities: ["datasets:read", "prompts:read"],
             automation: {
@@ -304,6 +307,33 @@ describe("automation execution ownership", () => {
         leaseExpiresAt: new Date(deadline),
       },
     });
+  });
+
+  it("does not claim a manual reservation after its start window", async () => {
+    const now = new Date("2026-12-02T09:00:00Z");
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    try {
+      const create = vi.fn();
+      const tx = {
+        $queryRaw: vi.fn(),
+        haloAutomationRun: {
+          findFirst: vi.fn().mockResolvedValue({
+            status: "RESERVED",
+            scheduledAt: null,
+            createdAt: new Date(
+              now.getTime() - HALO_AUTOMATION_START_WINDOW_MS,
+            ),
+            automation: { project: { deletedAt: null } },
+          }),
+        },
+        inAppAgentConversation: { create },
+      } as unknown as Prisma.TransactionClient;
+      expect(await claimHaloAutomationRun(tx, "project", "run", 60)).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("counts reservations and live agent runs instead of occurrence running markers", async () => {
@@ -382,6 +412,20 @@ describe("automation execution ownership", () => {
     } as unknown as Prisma.TransactionClient;
     await reconcileHaloAutomationRuns(tx, "project", now);
     expect(outcomes.slice(0, 2)).toEqual(["FAILED", "TIMED_OUT"]);
+    expect(tx.haloAutomationRun.updateMany).toHaveBeenCalledWith({
+      where: {
+        automation: { projectId: "project" },
+        status: "RESERVED",
+        createdAt: {
+          lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
+        },
+      },
+      data: {
+        status: "SKIPPED",
+        reason: "NO_WORKER_AVAILABLE",
+        finishedAt: now,
+      },
+    });
     expect(tx.inAppAgentRun.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

@@ -72,6 +72,12 @@ export async function claimHaloAutomationRun(
   if (run.automation.project.deletedAt) return null;
 
   const now = new Date();
+  if (
+    run.status === "RESERVED" &&
+    run.createdAt.getTime() + HALO_AUTOMATION_START_WINDOW_MS <= now.getTime()
+  ) {
+    return null;
+  }
   if (run.scheduledAt) {
     const startWindowClosesAt =
       run.scheduledAt.getTime() + HALO_AUTOMATION_START_WINDOW_MS;
@@ -304,6 +310,17 @@ export async function reconcileHaloAutomationRuns(
       },
     });
   }
+
+  await tx.haloAutomationRun.updateMany({
+    where: {
+      automation: { projectId },
+      status: "RESERVED",
+      createdAt: {
+        lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
+      },
+    },
+    data: { status: "SKIPPED", reason: "NO_WORKER_AVAILABLE", finishedAt: now },
+  });
 
   const expiredScheduledRuns = {
     automation: { projectId },

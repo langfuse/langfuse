@@ -7,18 +7,21 @@ import {
   type PrismaClient,
 } from "@langfuse/shared/src/db";
 import { recordHaloAutomationOccurrences } from "@langfuse/shared/in-app-agent/server/automationOccurrences";
+import { isHaloAutomationSchedulerReady } from "@langfuse/shared/in-app-agent/server/automationReadiness";
 import {
   haloAutomationCapacity,
   cancelHaloAutomationRuns,
   lockHaloAutomationProject,
 } from "@langfuse/shared/in-app-agent/server/automationExecution";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import type { ProjectAuthedContext } from "@/src/server/api/trpc";
+import { assertUnreachable } from "@langfuse/shared";
 import {
   haloAutomationCapabilities,
   haloAutomationCapabilitySchema,
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 
-import { assertUnreachable } from "@langfuse/shared";
 import type { Session } from "next-auth";
 import {
   InAppAgentRunErrorCode,
@@ -26,6 +29,8 @@ import {
 } from "@langfuse/shared/in-app-agent";
 
 const DEFAULT_MAX_DURATION_SECONDS = 600;
+type AutomationSession = ProjectAuthedContext["session"];
+
 export const scheduleTriggers = {
   where: { type: "SCHEDULE" },
   orderBy: { position: "asc" },
@@ -83,7 +88,7 @@ export async function listHaloAutomations(
 
 export async function createHaloAutomation(
   prisma: PrismaClient,
-  session: Session & { user: NonNullable<Session["user"]> },
+  session: AutomationSession,
   input: {
     projectId: string;
     name: string;
@@ -95,28 +100,45 @@ export async function createHaloAutomation(
 ) {
   const { triggers, timeZone, capabilities, ...config } = input;
   if (capabilities) validateCapabilities(session, { ...config, capabilities });
-  const automation = await prisma.haloAutomation.create({
-    data: {
-      ...config,
-      triggers: {
-        create: triggers.map((cron, position) => ({
-          type: "SCHEDULE",
-          cron,
-          timeZone,
-          position,
-        })),
+  const automation = await prisma.$transaction(async (tx) => {
+    const created = await tx.haloAutomation.create({
+      data: {
+        ...config,
+        triggers: {
+          create: triggers.map((cron, position) => ({
+            type: "SCHEDULE",
+            cron,
+            timeZone,
+            position,
+          })),
+        },
+        capabilities: capabilities
+          ? [...new Set(capabilities)]
+          : haloAutomationCapabilities.filter(
+              (scope) =>
+                scope.endsWith(":read") &&
+                hasProjectAccess({
+                  session,
+                  scope,
+                  projectId: config.projectId,
+                }),
+            ),
+        creatorId: session.user.id,
+        evaluatedThrough: new Date(),
+        maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
       },
-      capabilities: capabilities
-        ? [...new Set(capabilities)]
-        : haloAutomationCapabilities.filter(
-            (scope) =>
-              scope.endsWith(":read") &&
-              hasProjectAccess({ session, scope, projectId: config.projectId }),
-          ),
-      creatorId: session.user.id,
-      evaluatedThrough: new Date(),
-      maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
-    },
+    });
+    await auditLog(
+      {
+        session,
+        resourceType: "automation",
+        resourceId: created.id,
+        action: "create",
+        after: { capabilities: created.capabilities },
+      },
+      tx,
+    );
+    return created;
   });
   return { ...automation, triggers, timeZone };
 }
@@ -265,58 +287,97 @@ function parseSavedCapabilities(capabilities: string[]) {
 
 export function applyHaloAutomationAction(
   prisma: PrismaClient,
-  session: Session & { user: NonNullable<Session["user"]> },
+  session: AutomationSession,
   input: {
     projectId: string;
     automationId: string;
     action: z.infer<typeof haloAutomationActionSchema>;
   },
 ) {
-  const where = {
-    ...projectAutomation(input),
-    deletedAt: null,
-  };
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, input.projectId);
-    const automation = await tx.haloAutomation.findFirst({
-      where,
-      include: {
-        triggers: { select: { type: true, cron: true, timeZone: true } },
-      },
-    });
-    if (!automation) throw notFound();
-    const now = new Date();
-    const { action } = input;
-    if (action === "pause" || action === "delete") {
-      return stopSchedule(tx, automation, now, action);
-    }
-    if (action === "cancel") {
-      return cancelHaloAutomationRuns(
-        tx,
-        input.projectId,
-        automation.id,
-        now,
-        null,
-      );
-    }
-    if (action === "runNow") {
-      validateCapabilities(session, {
-        projectId: input.projectId,
-        capabilities: parseSavedCapabilities(automation.capabilities),
-      });
-      return reserveManualRun(tx, automation, session.user.id);
-    }
-    if (action === "resume") {
-      parseSavedCapabilities(automation.capabilities);
-      if (!automation.pausedAt) return;
-      await tx.haloAutomation.update({
-        where: { id: automation.id },
-        data: { pausedAt: null, evaluatedThrough: now },
-      });
-      return;
-    }
-    return assertUnreachable(action);
+    const automation = await loadActiveAutomation(tx, input);
+    return runAutomationAction(
+      tx,
+      session,
+      automation,
+      input.action,
+      new Date(),
+    );
   });
+}
+
+async function resumeAutomation(
+  tx: Prisma.TransactionClient,
+  automation: HaloAutomation,
+  now: Date,
+) {
+  parseSavedCapabilities(automation.capabilities);
+  if (!automation.pausedAt) return;
+  await tx.haloAutomation.update({
+    where: { id: automation.id },
+    data: { pausedAt: null, evaluatedThrough: now },
+  });
+}
+
+async function deleteAutomation(
+  tx: Prisma.TransactionClient,
+  session: AutomationSession,
+  automation: Parameters<typeof stopSchedule>[1],
+  now: Date,
+) {
+  await stopSchedule(tx, automation, now, "delete");
+  await auditLog(
+    {
+      session,
+      resourceType: "automation",
+      resourceId: automation.id,
+      action: "delete",
+    },
+    tx,
+  );
+}
+
+function runAutomationAction(
+  tx: Prisma.TransactionClient,
+  session: AutomationSession,
+  automation: Awaited<ReturnType<typeof loadActiveAutomation>>,
+  action: z.infer<typeof haloAutomationActionSchema>,
+  now: Date,
+) {
+  if (action === "pause") return stopSchedule(tx, automation, now, action);
+  if (action === "delete")
+    return deleteAutomation(tx, session, automation, now);
+  if (action === "cancel") {
+    return cancelHaloAutomationRuns(
+      tx,
+      automation.projectId,
+      automation.id,
+      now,
+      null,
+    );
+  }
+  if (action === "runNow") return startManualRun(tx, session, automation);
+  if (action === "resume") return resumeAutomation(tx, automation, now);
+  return assertUnreachable(action);
+}
+
+async function startManualRun(
+  tx: Prisma.TransactionClient,
+  session: AutomationSession,
+  automation: HaloAutomation,
+) {
+  validateCapabilities(session, {
+    projectId: automation.projectId,
+    capabilities: parseSavedCapabilities(automation.capabilities),
+  });
+  if (!(await isHaloAutomationSchedulerReady())) {
+    throw new TRPCError({
+      code: "SERVICE_UNAVAILABLE",
+      message: "The Halo automation scheduler is unavailable. Try again later.",
+    });
+  }
+  return reserveManualRun(tx, automation, session.user.id);
 }
 
 export async function getHaloAutomationHistory(
@@ -434,81 +495,124 @@ export async function getHaloAutomationTranscript(
   };
 }
 
+type AutomationUpdate = Pick<
+  HaloAutomation,
+  "projectId" | "instruction" | "name"
+> & {
+  automationId: string;
+  triggers: string[];
+  timeZone: string;
+  capabilities?: HaloAutomation["capabilities"];
+};
+
+async function loadActiveAutomation(
+  tx: Prisma.TransactionClient,
+  input: { projectId: string; automationId: string },
+) {
+  const automation = await tx.haloAutomation.findFirst({
+    where: { ...projectAutomation(input), deletedAt: null },
+    include: {
+      triggers: { select: { type: true, cron: true, timeZone: true } },
+    },
+  });
+  if (!automation) throw notFound();
+  return automation;
+}
+
 export function saveHaloAutomation(
   prisma: PrismaClient,
-  session: Session,
-  input: Pick<HaloAutomation, "projectId" | "instruction" | "name"> & {
-    automationId: string;
-    triggers: string[];
-    timeZone: string;
-    capabilities?: HaloAutomation["capabilities"];
-  },
+  session: AutomationSession,
+  input: AutomationUpdate,
 ) {
-  const {
-    projectId,
-    automationId,
-    capabilities,
-    triggers,
-    timeZone,
-    ...config
-  } = input;
-  const where = {
-    ...projectAutomation({ projectId, automationId }),
-    deletedAt: null,
-  };
   return prisma.$transaction(async (tx) => {
-    await lockHaloAutomationProject(tx, projectId);
-    const automation = await tx.haloAutomation.findFirst({
-      where,
-      include: {
-        triggers: { select: { type: true, cron: true, timeZone: true } },
-      },
-    });
-    if (!automation) throw notFound();
+    await lockHaloAutomationProject(tx, input.projectId);
+    const automation = await loadActiveAutomation(tx, input);
     validateCapabilities(session, {
-      projectId,
+      projectId: input.projectId,
       capabilities: parseSavedCapabilities(
-        capabilities ?? automation.capabilities,
+        input.capabilities ?? automation.capabilities,
       ),
     });
-    const now = new Date();
-    if (
-      !automation.pausedAt &&
-      !(await recordHaloAutomationOccurrences(tx, automation, now))
-    ) {
-      throw new TRPCError({
-        code: "CONFLICT",
-        message: "The automation changed. Reload and try again.",
-      });
+    const nextCapabilities = await updateAutomationConfig(
+      tx,
+      automation,
+      input,
+    );
+    await replaceScheduleTriggers(
+      tx,
+      input.automationId,
+      input.triggers,
+      input.timeZone,
+    );
+    if (nextCapabilities) {
+      await auditLog(
+        {
+          session,
+          resourceType: "automation",
+          resourceId: input.automationId,
+          action: "update",
+          before: { capabilities: automation.capabilities },
+          after: { capabilities: nextCapabilities },
+        },
+        tx,
+      );
     }
-    const result = await tx.haloAutomation.updateMany({
-      where: {
-        ...where,
-        ...(automation.pausedAt ? { updatedAt: automation.updatedAt } : {}),
-      },
-      data: {
-        ...config,
-        ...(capabilities ? { capabilities: [...new Set(capabilities)] } : {}),
-        evaluatedThrough: now,
-      },
-    });
-    if (!result.count) {
-      throw new TRPCError({
-        code: "CONFLICT",
-        message: "The automation changed. Reload and try again.",
-      });
-    }
-    await tx.haloAutomationTrigger.deleteMany({
-      where: { automationId, type: "SCHEDULE" },
-    });
-    await tx.haloAutomationTrigger.createMany({
-      data: triggers.map((cron, position) => ({
-        automationId,
-        type: "SCHEDULE",
-        cron,
-        timeZone,
-        position,
-      })),
-    });
+  });
+}
+
+function automationChanged() {
+  return new TRPCError({
+    code: "CONFLICT",
+    message: "The automation changed. Reload and try again.",
+  });
+}
+
+async function updateAutomationConfig(
+  tx: Prisma.TransactionClient,
+  automation: Awaited<ReturnType<typeof loadActiveAutomation>>,
+  input: AutomationUpdate,
+) {
+  const now = new Date();
+  if (
+    !automation.pausedAt &&
+    !(await recordHaloAutomationOccurrences(tx, automation, now))
+  ) {
+    throw automationChanged();
+  }
+  const capabilities = input.capabilities && [...new Set(input.capabilities)];
+  const result = await tx.haloAutomation.updateMany({
+    where: {
+      ...projectAutomation(input),
+      deletedAt: null,
+      updatedAt: automation.pausedAt ? automation.updatedAt : undefined,
+    },
+    data: {
+      name: input.name,
+      instruction: input.instruction,
+      capabilities,
+      evaluatedThrough: now,
+    },
+  });
+  if (result.count === 0) throw automationChanged();
+  return capabilities;
+}
+
+async function replaceScheduleTriggers(
+  tx: Prisma.TransactionClient,
+  automationId: string,
+  triggers: string[],
+  timeZone: string,
+) {
+  await tx.haloAutomationTrigger.deleteMany({
+    where: { automationId, type: "SCHEDULE" },
+  });
+  await tx.haloAutomationTrigger.createMany({
+    data: triggers.map((cron, position) => ({
+      automationId,
+      type: "SCHEDULE",
+      cron,
+      timeZone,
+      position,
+    })),
   });
 }

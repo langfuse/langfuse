@@ -72,10 +72,7 @@ function parseField(
   return values;
 }
 
-async function parseAutomationSchedule(cron: string, timeZone: string) {
-  const key = JSON.stringify([cron, timeZone]);
-  const cached = schedules.get(key);
-  if (cached) return cached;
+function compileAutomationSchedule(cron: string, timeZone: string) {
   const fields = cron.trim().split(/\s+/);
   if (fields.length !== 5) {
     throw new Error("Enter a five-field cron expression.");
@@ -115,11 +112,18 @@ async function parseAutomationSchedule(cron: string, timeZone: string) {
       : matchesDate || matchesWeekday;
   }
 
-  const schedule: AutomationSchedule = {
+  return {
     timesOnDay: (date) => (matchesDay(date) ? times : []),
     formatter,
     timeZone,
   };
+}
+
+async function parseAutomationSchedule(cron: string, timeZone: string) {
+  const key = JSON.stringify([cron, timeZone]);
+  const cached = schedules.get(key);
+  if (cached) return cached;
+  const schedule = compileAutomationSchedule(cron, timeZone);
   await validateScheduleSpacing(schedule);
   if (schedules.size >= 256) schedules.clear();
   schedules.set(key, schedule);
@@ -143,21 +147,36 @@ export async function parseAutomationTriggers(
   for (const cron of new Set(triggers)) {
     parsed.push(await parseAutomationSchedule(cron, timeZone));
   }
+  const schedule = combineSchedules(parsed);
+  if (parsed.length > 1) await validateScheduleSpacing(schedule);
+  if (schedules.size >= 256) schedules.clear();
+  schedules.set(key, schedule);
+  return schedule;
+}
+
+// Saved schedules have already passed spacing validation in the write path.
+export function compileAutomationTriggers(
+  triggers: readonly string[],
+  timeZone: string,
+) {
+  return combineSchedules(
+    [...new Set(triggers)].map((cron) =>
+      compileAutomationSchedule(cron, timeZone),
+    ),
+  );
+}
+
+function combineSchedules(parsed: AutomationSchedule[]): AutomationSchedule {
   const first = parsed[0];
   if (!first) throw new Error("Add at least one trigger.");
   if (parsed.length === 1) return first;
-
-  const schedule: AutomationSchedule = {
+  return {
     ...first,
     timesOnDay: (date) =>
       [...new Set(parsed.flatMap((trigger) => trigger.timesOnDay(date)))].sort(
         (a, b) => a - b,
       ),
   };
-  await validateScheduleSpacing(schedule);
-  if (schedules.size >= 256) schedules.clear();
-  schedules.set(key, schedule);
-  return schedule;
 }
 
 async function validateScheduleSpacing(schedule: AutomationSchedule) {
