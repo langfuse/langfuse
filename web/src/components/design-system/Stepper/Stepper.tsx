@@ -79,8 +79,9 @@ type StepperProps = {
   descriptionNoCapture?: boolean;
   /**
    * A control after the title; stays visible when collapsed and gets the rest
-   * of the header row. The title then takes a field label's width, so the
-   * control lines up with labelled rows.
+   * of the header row. On collapsible steps the title takes a field label's
+   * width and the control shrinks, so it lines up with labelled rows. On
+   * static steps the control keeps its width and the title wraps.
    */
   // TODO: typed API
   // eslint-disable-next-line @repo/no-node-slot-props -- one caller places a tabs toggle in the header
@@ -141,6 +142,7 @@ export function Stepper({
   const titleClassName = cn(
     titleVariants({ size, status }),
     headerEnd ? "min-w-16 text-left" : null,
+    headerEnd && isCollapsible ? "shrink-0" : null,
   );
 
   const TitleTag = headingLevel ? (`h${headingLevel}` as const) : "span";
@@ -176,7 +178,7 @@ export function Stepper({
               type="button"
               className={cn(
                 "inline-flex items-center gap-1.5",
-                headerEnd ? "min-w-0" : null,
+                headerEnd ? "shrink-0" : null,
               )}
               aria-label={`Step ${number}: ${title}`}
               aria-expanded={expanded}
@@ -210,7 +212,12 @@ export function Stepper({
             </Tooltip>
           ) : null}
           {headerEnd ? (
-            <div className="-my-1 ml-0.5 flex flex-1 items-center">
+            <div
+              className={cn(
+                "-my-1 ml-0.5 flex flex-1 items-center",
+                isCollapsible && "min-w-0",
+              )}
+            >
               {headerEnd}
             </div>
           ) : null}
