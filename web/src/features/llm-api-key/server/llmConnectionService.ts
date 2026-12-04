@@ -47,6 +47,7 @@ import {
   getCrossAccountRoleArn,
 } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import {
+  AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE,
   blockEvaluatorsUsingProvider,
   ChatMessageType,
   createTypeSafeDecisionModelClient,
@@ -56,6 +57,7 @@ import {
   EvaluatorBlockSource,
   finalizeEvaluatorBlocks,
   generateLLMText,
+  getAzureEntraAccessToken,
   getClientInitiatedNonStreamingLlmTimeoutMs,
   getLLMErrorInfo,
   isPrismaRecordNotFoundError,
@@ -345,6 +347,28 @@ function validateAzureSecretKey(
   }
 }
 
+/**
+ * Connection tests skip the token cache and its failure backoff, so a revoked
+ * or just-fixed service principal is checked against Entra ID right away.
+ */
+async function refreshAzureEntraToken(secretKey: string): Promise<void> {
+  const credential = parseAzureCredential(secretKey);
+  if (credential.type !== "service-principal") return;
+  try {
+    await getAzureEntraAccessToken({
+      credential,
+      scope: AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE,
+      forceRefresh: true,
+    });
+  } catch (error) {
+    throw new Error(
+      `Microsoft Entra ID token exchange failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
 function getAzureAuthMethod(secretKey: string): AzureAuthMethod | undefined {
   try {
     return parseAzureCredential(secretKey).type === "service-principal"
@@ -488,6 +512,9 @@ async function testLlmConnection(
     }
     const iamRole = isBedrockIamRole(params.adapter, params.secretKey);
     const roleOwner = iamRole ? params.bedrockIamRole?.owner : undefined;
+    if (params.adapter === LLMAdapter.Azure) {
+      await refreshAzureEntraToken(params.secretKey);
+    }
 
     const model = params.customModels?.length
       ? params.customModels[0]

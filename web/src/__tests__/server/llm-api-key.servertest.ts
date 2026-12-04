@@ -1,4 +1,5 @@
 const mockFinalizeEvaluatorBlocks = vi.hoisted(() => vi.fn());
+const mockGetAzureEntraAccessToken = vi.hoisted(() => vi.fn());
 
 vi.mock("@langfuse/shared/src/server", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/server");
@@ -7,6 +8,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
     finalizeEvaluatorBlocks: mockFinalizeEvaluatorBlocks,
     generateLLMText: vi.fn(),
     embedLLMText: vi.fn(),
+    getAzureEntraAccessToken: mockGetAzureEntraAccessToken,
   };
 });
 
@@ -2409,6 +2411,50 @@ describe("llmApiKey.all RPC", () => {
         displaySecretKey: "Service principal (client-id-1)",
       }),
     ]);
+  });
+
+  it("re-exchanges an Azure service principal on every connection test instead of reusing cached tokens", async () => {
+    const enterprise = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              plan: "cloud:enterprise",
+              projects: [{ id: projectId, role: "ADMIN", retentionDays: null }],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+    mockGetAzureEntraAccessToken.mockRejectedValueOnce(
+      new Error("AADSTS7000215: Invalid client secret provided."),
+    );
+
+    const result = await enterprise.llmApiKey.test({
+      projectId,
+      provider: "azure-entra",
+      adapter: LLMAdapter.Azure,
+      baseURL: "https://my-instance.openai.azure.com/openai/deployments",
+      customModels: ["gpt-4o"],
+      secretKey: JSON.stringify({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        clientId: "client-id-1",
+        clientSecret: "revoked-secret",
+      }),
+    });
+
+    expect(mockGetAzureEntraAccessToken).toHaveBeenCalledWith(
+      expect.objectContaining({ forceRefresh: true }),
+    );
+    expect(result).toEqual({
+      success: false,
+      error: expect.stringContaining("Invalid client secret"),
+    });
+    expect(mockGenerateLLMText).not.toHaveBeenCalled();
   });
 
   describe("deleting a connection pauses the evaluators that ran on it", () => {

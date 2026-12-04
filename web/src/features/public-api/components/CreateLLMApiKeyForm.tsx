@@ -295,8 +295,10 @@ const createFormSchema = (params: {
       const tenantId = data.azureTenantId?.trim() ?? "";
       const hasClientId = hasText(data.azureClientId);
       const hasClientSecret = Boolean(data.azureClientSecret);
+      // The server only keeps stored credentials while the base URL is unchanged.
       if (
         hasServicePrincipal &&
+        data.baseURL === params.existingBaseURL &&
         !tenantId &&
         !hasClientId &&
         !hasClientSecret
@@ -1757,7 +1759,7 @@ export function CreateLLMApiKeyForm({
                         app the <code>Cognitive Services OpenAI User</code> role
                         on the Azure OpenAI resource.
                         {usesAzureServicePrincipal
-                          ? " Leave all fields empty to keep the current credentials."
+                          ? " Leave all fields empty to keep the current credentials, unless you change the base URL."
                           : null}
                       </p>
                       <FormField
