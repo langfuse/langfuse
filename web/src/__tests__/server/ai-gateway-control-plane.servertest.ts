@@ -71,6 +71,7 @@ import {
   type OrgAuthedContext,
 } from "@/src/server/api/trpc";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { MAX_TEAM_INVITES } from "@/src/features/ai-gateway/constants/gatewayTeamInvites";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import {
@@ -7130,5 +7131,231 @@ describe("AI gateway control plane", () => {
     } finally {
       sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = previousCloudRegion;
     }
+  });
+
+  it("rejects group reads without the groups entitlement, gateway:manage scope, or organization membership", async () => {
+    const owner = await prepare(Role.OWNER, "cloud:enterprise");
+    const unentitledOwner = await prepare(Role.OWNER, "cloud:pro");
+    const otherOrg = await prepare(Role.OWNER, "cloud:enterprise");
+    for (const { caller, org, project } of [owner, unentitledOwner, otherOrg]) {
+      await caller.aiGateway.updateConfig({
+        orgId: org.id,
+        defaultIngestionProjectId: project.id,
+        ingestionMode: "USAGE",
+      });
+    }
+    const viewer = await createCallerForOrganizationRole(owner, Role.VIEWER);
+    const member = await createCallerForOrganizationRole(
+      owner,
+      Role.MEMBER,
+      Role.OWNER,
+    );
+    const memberKey = await member.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Member Key",
+      metadata: {},
+    });
+    const { userId: memberUserId } = await prisma.apiKey.findUniqueOrThrow({
+      where: { id: memberKey.id },
+      select: { userId: true },
+    });
+    const memberOrgMembership =
+      await prisma.organizationMembership.findUniqueOrThrow({
+        where: {
+          orgId_userId: { orgId: owner.org.id, userId: memberUserId! },
+        },
+        select: { id: true },
+      });
+    // Also place the same user in a group in `otherOrg`, so cross-tenant
+    // `groupIds` filters only stay empty if the query pins the organization.
+    const memberOtherOrgMembership = await createOrgMembership(prisma, {
+      orgId: otherOrg.org.id,
+      userId: memberUserId!,
+      role: Role.MEMBER,
+    });
+    const [ownerGroup, unentitledGroup, otherOrgGroup] = await Promise.all([
+      prisma.group.create({
+        data: {
+          orgId: owner.org.id,
+          displayName: "Engineering",
+          source: "MANUAL",
+          members: { create: [{ orgMembershipId: memberOrgMembership.id }] },
+        },
+      }),
+      prisma.group.create({
+        data: {
+          orgId: unentitledOwner.org.id,
+          displayName: "Unentitled Group",
+          source: "MANUAL",
+        },
+      }),
+      prisma.group.create({
+        data: {
+          orgId: otherOrg.org.id,
+          displayName: "Foreign Group",
+          source: "MANUAL",
+          members: {
+            create: [{ orgMembershipId: memberOtherOrgMembership.id }],
+          },
+        },
+      }),
+    ]);
+
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const spendWindow = {
+      fromTimestamp: weekAgo.toISOString(),
+      toTimestamp: now.toISOString(),
+      granularity: "day" as const,
+    };
+
+    type Caller = typeof member;
+    const groupReadRequests = (
+      caller: Caller,
+      orgId: string,
+      groupId: string,
+    ) => [
+      caller.aiGateway.executeGroupSpendQuery({
+        orgId,
+        groupIds: [groupId],
+        ...spendWindow,
+      }),
+      caller.aiGateway.searchFilterOptions({
+        orgId,
+        kind: "groups",
+        searchQuery: "Eng",
+      }),
+      caller.aiGateway.listMatchingBudgetSubjects({
+        orgId,
+        scope: "GROUP",
+      }),
+      caller.aiGateway.listBudgets({
+        orgId,
+        scope: "GROUP",
+      }),
+    ];
+    const groupFilterReadRequests = (
+      caller: Caller,
+      orgId: string,
+      groupId: string,
+    ) => [
+      caller.aiGateway.listApiKeys({ orgId, groupIds: [groupId] }),
+      caller.aiGateway.listBudgets({
+        orgId,
+        scope: "USER",
+        groupIds: [groupId],
+      }),
+      caller.aiGateway.listMatchingBudgetSubjects({
+        orgId,
+        scope: "USER",
+        groupIds: [groupId],
+      }),
+    ];
+    const expectAllRejected = (
+      requests: Promise<unknown>[],
+      error: { code: string; message?: string },
+    ) =>
+      Promise.all(
+        requests.map((request) => expect(request).rejects.toMatchObject(error)),
+      );
+
+    await expectAllRejected(
+      [
+        ...groupReadRequests(otherOrg.caller, owner.org.id, ownerGroup.id),
+        ...groupFilterReadRequests(
+          otherOrg.caller,
+          owner.org.id,
+          ownerGroup.id,
+        ),
+      ],
+      {
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      },
+    );
+
+    const missingEntitlement = {
+      code: "FORBIDDEN",
+      message: `Unauthorized, user does not have access to entitlement: ${GATEWAY_GROUPS_ENTITLEMENT}`,
+    };
+    await expectAllRejected(
+      [
+        ...groupReadRequests(
+          unentitledOwner.caller,
+          unentitledOwner.org.id,
+          unentitledGroup.id,
+        ),
+        ...groupFilterReadRequests(
+          unentitledOwner.caller,
+          unentitledOwner.org.id,
+          unentitledGroup.id,
+        ),
+      ],
+      missingEntitlement,
+    );
+
+    const missingScope = {
+      code: "FORBIDDEN",
+      message:
+        "Forbidden, user does not have access to this resource or action",
+    };
+    await expectAllRejected(
+      [
+        ...groupReadRequests(viewer, owner.org.id, ownerGroup.id),
+        ...groupReadRequests(member, owner.org.id, ownerGroup.id),
+        ...groupFilterReadRequests(viewer, owner.org.id, ownerGroup.id),
+      ],
+      missingScope,
+    );
+    await expectAllRejected(
+      [
+        member.aiGateway.listApiKeys({
+          orgId: owner.org.id,
+          groupIds: [ownerGroup.id],
+        }),
+        member.aiGateway.listBudgets({
+          orgId: owner.org.id,
+          scope: "API_KEY",
+          groupIds: [ownerGroup.id],
+        }),
+        member.aiGateway.listMatchingBudgetSubjects({
+          orgId: owner.org.id,
+          scope: "API_KEY",
+          groupIds: [ownerGroup.id],
+        }),
+      ],
+      {
+        code: "FORBIDDEN",
+        message: "Only gateway admins can filter by users or groups.",
+      },
+    );
+
+    // In their own entitled organization, a foreign group ID returns no keys, users, or groups.
+    expect(
+      await owner.caller.aiGateway.listApiKeys({
+        orgId: owner.org.id,
+        groupIds: [otherOrgGroup.id],
+      }),
+    ).toEqual({ data: [], totalCount: 0 });
+    expect(
+      await owner.caller.aiGateway.listMatchingBudgetSubjects({
+        orgId: owner.org.id,
+        scope: "USER",
+        groupIds: [otherOrgGroup.id],
+      }),
+    ).toEqual([]);
+    expect(
+      await owner.caller.aiGateway.listMatchingBudgetSubjects({
+        orgId: owner.org.id,
+        scope: "GROUP",
+      }),
+    ).toEqual([{ id: ownerGroup.id, name: "Engineering" }]);
+    expect(
+      await owner.caller.aiGateway.searchFilterOptions({
+        orgId: owner.org.id,
+        kind: "groups",
+        searchQuery: "Foreign",
+      }),
+    ).toEqual([]);
   });
 });
