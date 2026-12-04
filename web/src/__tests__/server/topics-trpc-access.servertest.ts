@@ -21,7 +21,8 @@ const generateTopicText = vi.hoisted(() =>
     usage: {},
   })),
 );
-vi.mock("@langfuse/shared/src/server/topics/text", () => ({
+vi.mock("@langfuse/shared/src/server/topics/text", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   generateTopicText,
 }));
 
