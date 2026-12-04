@@ -248,6 +248,30 @@ export async function createTopicFacetVersion(
   return facetVersion(row, input.projectId);
 }
 
+/** Saves a facet's unversioned settings, built-in facets included; the version stays. */
+export async function updateTopicFacetSettings(input: {
+  projectId: string;
+  facetId: string;
+  settings: TopicFacetSettings;
+}): Promise<TopicFacet> {
+  const facet = await prisma.evaluator.findFirst({
+    where: { id: input.facetId, projectId: input.projectId, type: "FACET" },
+    include: { versions: { orderBy: { version: "desc" }, take: 1 } },
+  });
+  if (!facet) throw new InvalidRequestError("Facet not found in this project.");
+  const row = await prisma.evaluator.update({
+    where: { id: facet.id },
+    data: {
+      settings: serializeFacetSettings(
+        input.settings,
+        parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
+      ),
+    },
+    include: { versions: { orderBy: { version: "desc" } } },
+  });
+  return topicFacet(row);
+}
+
 export async function ensureDefaultTopicFacets(
   projectId: string,
 ): Promise<TopicFacet[]> {

@@ -1,7 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import { useEffect, useState } from "react";
-import { ChevronLeft, Sparkles } from "@langfuse/icons";
+import { ChevronLeft, Eye, Pencil, Plus, Sparkles } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -32,6 +32,10 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
 import { TopicCategoryFilter } from "./TopicCategoryFilter";
 import { defaultVisibleTopicLabels } from "./prepare-topic-display";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
@@ -662,6 +666,9 @@ function TopicsWorkspaceContent({
           (facet) => facet.facetId === headerFacetId,
         );
         const headerLabels = headerFacet?.labelDefinition;
+        const storedFacet = facets.data?.find(
+          (facet) => facet.id === headerFacetId,
+        );
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -686,6 +693,30 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
+                {storedFacet && (
+                  <IconButton
+                    icon={storedFacet.isBuiltIn ? Eye : Pencil}
+                    label={storedFacet.isBuiltIn ? "View facet" : "Edit facet"}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      router.push(topicFacetHref(projectId, storedFacet.id))
+                    }
+                  />
+                )}
+                {canWrite && (
+                  <Button
+                    text="New facet"
+                    icon={Plus}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      router.push(
+                        `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`,
+                      )
+                    }
+                  />
+                )}
                 {facetUpdates.backfillStatus && (
                   <TopicFacetBackfillProgress
                     {...facetUpdates.backfillStatus}

@@ -38,6 +38,7 @@ import {
   getLatestFacetSummaries,
   createTopicFacet,
   createTopicFacetVersion,
+  updateTopicFacetSettings,
   getTopicRule,
   saveTopicRule,
   deleteTopicRule,
@@ -558,6 +559,15 @@ export const topicsRouter = createTRPCRouter({
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
     }),
+  /** Clustering and display settings; built-in facets accept them too. */
+  saveFacetSettings: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetId: topicIdSchema,
+        settings: topicFacetSettingsSchema,
+      }),
+    )
+    .mutation(({ input }) => updateTopicFacetSettings(input)),
   /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
   facetUpdates: topicsProcedure.query(async ({ input }) => {
     const [updates, record, rules] = await Promise.all([
