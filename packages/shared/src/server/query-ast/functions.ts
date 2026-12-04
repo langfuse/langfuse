@@ -3,8 +3,21 @@
  * else is rejected by `functionGuard.ts`, which also denies the functions
  * that read tables or server state even when they are listed here. The
  * helpers in `extensions.ts` and Kysely's `eb.fn.*` aggregates call only
- * these; add a name here when a helper needs a new one, after checking it
- * reads no relation.
+ * these. Add a name when a helper needs it, and only if:
+ *
+ * - It reads only its arguments: no table, dictionary, file, URL or server
+ *   state. `functionGuard.ts` already denies the known families at module
+ *   load, but cannot know every function, so check the ClickHouse docs.
+ * - It reads no clock or random source (`now`, `today`, `rand*`,
+ *   `generateUUID*`), so a query's result depends only on the data it
+ *   reads. Aggregates that pick an arbitrary row or sample (`any`,
+ *   `quantile`) are fine.
+ * - Its cost grows with the data it reads, not with a number in the query
+ *   (`range`, `repeat`, `arrayWithConstant` stay out).
+ * - Each variant is its own entry: a combinator (`sumIf`, `groupUniqArrayArray`)
+ *   or an `OrNull` form (`toFloat64OrNull`) is not covered by its base name.
+ * - It sits in its section, kept alphabetical: scalar functions first,
+ *   aggregates and window functions after.
  */
 export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   // Scalar functions.
