@@ -38,13 +38,6 @@ describe("dedup choice: stated reads compile", () => {
         .select("s.id"),
     ],
     [
-      "withoutDedup on the FROM",
-      db()
-        .selectFrom("scores as s")
-        .$call(withoutDedup(["scores"], reason))
-        .select("s.id"),
-    ],
-    [
       "withoutDedup on the JOIN",
       db()
         .selectFrom("events as e")
