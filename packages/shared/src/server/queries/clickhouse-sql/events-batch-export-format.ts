@@ -11,6 +11,36 @@ const SCORE_NAME_PARAM_PREFIX = "exportScoreName";
 const SCORE_VARIANT_TYPE = "Variant(Array(Float64), Array(String))";
 
 /**
+ * Per file format: the ClickHouse output format, its format-specific
+ * settings, and whether maps, arrays and scores are written as JSON text.
+ * Keyed by every `BatchExportFileFormat`, so a new format fails the build here.
+ */
+const FILE_FORMATS = {
+  [BatchExportFileFormat.CSV]: {
+    format: "CSVWithNames",
+    settings: { format_csv_null_representation: "" },
+    nestedAsJsonText: true,
+  },
+  [BatchExportFileFormat.JSON]: {
+    format: "JSONEachRow",
+    settings: { output_format_json_array_of_rows: 1 },
+    nestedAsJsonText: false,
+  },
+  [BatchExportFileFormat.JSONL]: {
+    format: "JSONEachRow",
+    settings: { output_format_json_array_of_rows: 0 },
+    nestedAsJsonText: false,
+  },
+} as const satisfies Record<
+  BatchExportFileFormat,
+  {
+    format: "CSVWithNames" | "JSONEachRow";
+    settings: ClickHouseSettings;
+    nestedAsJsonText: boolean;
+  }
+>;
+
+/**
  * The fixed columns of an events export file, in the order of
  * `processEventRow` (worker `event-stream.ts`). CSV writes maps and arrays as
  * JSON text, like the JS CSV transform.
@@ -75,7 +105,7 @@ function mapWithFirstValuePerKey(map: string): string {
  */
 function scoreMapColumnsSql(fileFormat: BatchExportFileFormat): string {
   const encode = (array: string) =>
-    fileFormat === BatchExportFileFormat.CSV
+    FILE_FORMATS[fileFormat].nestedAsJsonText
       ? `toJSONString(${array})`
       : `CAST(${array} AS ${SCORE_VARIANT_TYPE})`;
   const numeric = "arrayConcat(scores_avg, trace_scores_avg)";
@@ -154,10 +184,11 @@ export function buildEventsBatchExportFormattedQuery({
     else columns.push(column);
   });
 
+  const { format, settings, nestedAsJsonText } = FILE_FORMATS[fileFormat];
   const projection = columns
     .map((column) => {
       const sql =
-        fileFormat === BatchExportFileFormat.CSV && column.jsonTextInCsv
+        nestedAsJsonText && column.jsonTextInCsv
           ? `toJSONString(${column.sql})`
           : column.sql;
       return `${sql} AS ${quoteClickhouseIdentifier(column.name, "export column")}`;
@@ -181,11 +212,10 @@ ${query}
   return {
     query: formattedQuery,
     params: { ...params, ...scoreParams },
-    format:
-      fileFormat === BatchExportFileFormat.CSV ? "CSVWithNames" : "JSONEachRow",
+    format,
     // Pins the JS transforms' encoding: unquoted 64-bit integers and
-    // decimals, unescaped `/`, `''` for NULL in CSV, simple dates, and JSON
-    // as one array. Small blocks bound the memory of formatting wide rows.
+    // decimals, unescaped `/` and simple dates, plus the format's own
+    // settings. Small blocks bound the memory of formatting wide rows.
     clickhouseSettings: {
       max_block_size: "4096",
       output_format_json_quote_64bit_integers: 0,
@@ -193,10 +223,8 @@ ${query}
       output_format_json_escape_forward_slashes: 0,
       // Invalid UTF-8 becomes U+FFFD, as the JS path's decode does.
       output_format_json_validate_utf8: 1,
-      output_format_json_array_of_rows:
-        fileFormat === BatchExportFileFormat.JSON ? 1 : 0,
-      format_csv_null_representation: "",
       date_time_output_format: "simple",
+      ...settings,
     },
   };
 }

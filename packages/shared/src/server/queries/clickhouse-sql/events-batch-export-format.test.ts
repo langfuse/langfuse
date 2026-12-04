@@ -47,4 +47,39 @@ describe("buildEventsBatchExportFormattedQuery", () => {
     });
     expect(query).toMatchSnapshot();
   });
+
+  it.each([
+    {
+      fileFormat: BatchExportFileFormat.CSV,
+      format: "CSVWithNames",
+      jsonArray: undefined,
+      tagsSql: "toJSONString(r.tags) AS `tags`",
+    },
+    {
+      fileFormat: BatchExportFileFormat.JSON,
+      format: "JSONEachRow",
+      jsonArray: 1,
+      tagsSql: "r.tags AS `tags`",
+    },
+    {
+      fileFormat: BatchExportFileFormat.JSONL,
+      format: "JSONEachRow",
+      jsonArray: 0,
+      tagsSql: "r.tags AS `tags`",
+    },
+  ])(
+    "writes $fileFormat as $format",
+    ({ fileFormat, format, jsonArray, tagsSql }) => {
+      const result = build([], fileFormat);
+
+      expect(result.format).toBe(format);
+      expect(result.clickhouseSettings.output_format_json_array_of_rows).toBe(
+        jsonArray,
+      );
+      expect(
+        "format_csv_null_representation" in result.clickhouseSettings,
+      ).toBe(fileFormat === BatchExportFileFormat.CSV);
+      expect(result.query).toContain(tagsSql);
+    },
+  );
 });
