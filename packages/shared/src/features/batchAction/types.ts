@@ -74,6 +74,8 @@ export const TraceDeleteBatchActionConfigSchema = z.object({
   source: z.enum(["traces", "events"]),
   cutoffCreatedAt: TraceDeleteUtcTimestampSchema,
   failureCount: z.number().int().nonnegative().default(0),
+  // The runner skips the action until this time after a failed pass.
+  retryAfter: TraceDeleteUtcTimestampSchema.nullable().default(null),
   inFlightBatch: TraceDeleteInFlightBatchSchema.nullable(),
 });
 
@@ -93,6 +95,7 @@ export const createTraceDeleteBatchActionConfig = (opts: {
   source: opts.useEventsTable ? "events" : "traces",
   cutoffCreatedAt: opts.cutoffCreatedAt.toISOString(),
   failureCount: 0,
+  retryAfter: null,
   inFlightBatch: null,
 });
 
