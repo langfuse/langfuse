@@ -150,7 +150,11 @@ function canonicalParamValue(value: unknown): string {
   return JSON.stringify(canonicalParamTree(value));
 }
 
-function canonicalParamTree(value: unknown): unknown {
+// Only strings, numbers and arrays of them, so a raw `Map` or `Date` cannot
+// reach `JSON.stringify` and collapse to `{}` or a string.
+type ParamKeyTree = string | number | readonly ParamKeyTree[];
+
+function canonicalParamTree(value: unknown): ParamKeyTree {
   if (value instanceof TypedParam) {
     return ["typed", value.type, canonicalParamTree(value.value)];
   }
