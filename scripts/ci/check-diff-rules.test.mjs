@@ -84,6 +84,11 @@ test("ticket ids are rejected outside .agents/skills", () => {
       { path: "docs.md", line: 1, text: trackerUrl },
       { path: ".agents/skills/x/SKILL.md", line: 1, text: `from ${ticket}` },
       { path: "web/src/b.ts", line: 1, text: "const LFE = 1; // LFE-ish" },
+      {
+        path: ".agents/config.json",
+        line: 1,
+        text: '"url": "https://mcp.linear.app/mcp",',
+      },
     ]),
     ["ticket-id", "ticket-id"],
   );

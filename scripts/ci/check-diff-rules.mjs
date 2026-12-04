@@ -25,7 +25,8 @@ export const rules = [
     message:
       "internal ticket ids and tracker URLs mean nothing to OSS readers; keep them in branch names (and .agents/skills/** for ids)",
     appliesTo: (path) => !path.startsWith(".agents/skills/"),
-    pattern: /\b(?:LFE|LFINT)-\d+\b|\bCLI-Q\d+-\d+\b|linear\.app\//,
+    // The host lookbehind keeps service subdomains such as mcp.linear.app.
+    pattern: /\b(?:LFE|LFINT)-\d+\b|\bCLI-Q\d+-\d+\b|(?<![\w.-])linear\.app\//,
   },
   {
     id: "skipped-test",
