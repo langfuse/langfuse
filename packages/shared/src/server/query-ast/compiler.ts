@@ -154,7 +154,22 @@ function canonicalParamValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `a:${JSON.stringify(value)}`;
   }
+  // A `Map(…)` value. The client sends a JS Map, or any other object, as its
+  // entries in iteration order, so the key keeps that order.
+  if (value instanceof Map) return `m:${canonicalEntries(value.entries())}`;
+  if (typeof value === "object" && value !== null) {
+    return `m:${canonicalEntries(Object.entries(value))}`;
+  }
   return `${typeof value}:${String(value)}`;
+}
+
+function canonicalEntries(entries: Iterable<[unknown, unknown]>): string {
+  return JSON.stringify(
+    Array.from(entries, ([key, entry]) => [
+      canonicalParamValue(key),
+      canonicalParamValue(entry),
+    ]),
+  );
 }
 
 // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
