@@ -76,7 +76,9 @@ type ButtonProps = {
       loading?: never;
       icon?: IconComponent;
       form?: never;
-      onClick?: MouseEventHandler<HTMLAnchorElement>;
+      onClick?: never;
+      /** Reports clicks to analytics; it cannot change navigation. */
+      onAnalyticsEvent?: (event: "click") => void;
       type?: never;
     }
   | ({
@@ -87,6 +89,7 @@ type ButtonProps = {
       icon?: IconComponent;
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
+      onAnalyticsEvent?: never;
       type?: "button" | "submit";
       "data-state"?: string;
     } & Pick<
@@ -112,6 +115,10 @@ export function Button(props: ButtonProps) {
 
   if (props.href !== undefined) {
     const Icon = props.icon;
+    const { onAnalyticsEvent } = props;
+    const onClick = onAnalyticsEvent
+      ? () => onAnalyticsEvent("click")
+      : undefined;
     const isExternal =
       props.href.startsWith("https://") || props.href.startsWith("http://");
 
@@ -125,7 +132,7 @@ export function Button(props: ButtonProps) {
           className={`${className} gap-1`}
           href={props.href}
           ref={props.ref}
-          onClick={props.onClick}
+          onClick={onClick}
           target="_blank"
           rel={isLangfuseDomain ? "noopener" : "noopener noreferrer"}
         >
@@ -141,7 +148,7 @@ export function Button(props: ButtonProps) {
         className={className}
         href={props.href}
         ref={props.ref}
-        onClick={props.onClick}
+        onClick={onClick}
       >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}

@@ -115,7 +115,7 @@ function TraceSampleUnavailableState({
             text="Open docs"
             variant="secondary"
             href={copy.docsHref}
-            onClick={() =>
+            onAnalyticsEvent={() =>
               capture("evaluators:trace_sample_docs_click", {
                 reason,
                 surface: "evaluator_setup",
