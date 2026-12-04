@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { type Job } from "bullmq";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
+import { tracing } from "@opentelemetry/sdk-node";
 import {
   getEventsDispatchEventStream,
   QueueJobs,
@@ -75,6 +77,13 @@ vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
     },
   },
 }));
+
+const finishedSpans = new tracing.InMemorySpanExporter();
+trace.setGlobalTracerProvider(
+  new tracing.BasicTracerProvider({
+    spanProcessors: [new tracing.SimpleSpanProcessor(finishedSpans)],
+  }),
+);
 
 const originals = {
   region: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
@@ -173,6 +182,7 @@ describe("events dispatch consumer", () => {
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "STAGING";
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = "true";
     vi.clearAllMocks();
+    finishedSpans.reset();
     inputStorage.put.mockResolvedValue({
       outcome: "stored",
       jsonLength: 10,
@@ -184,6 +194,7 @@ describe("events dispatch consumer", () => {
     env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originals.region;
     env.LANGFUSE_EVENTS_DISPATCH_ENABLED = originals.eventsDispatch;
     redis?.disconnect();
+    trace.disable();
   });
 
   it("enqueues stored traces with their recorded rules and returns a failed upload to Redis with backoff", async () => {
@@ -308,6 +319,28 @@ describe("events dispatch consumer", () => {
     const restored = await readPending("early");
     expect(restored).toMatchObject({ rules: ["rule"], failed_cnt: 1 });
     expect(restored.revision).not.toBe(revisions.get("early"));
+  });
+
+  it("skips a trace whose transcript is too large without marking its span as an error", async () => {
+    streamRows(["large"]);
+    inputStorage.put.mockResolvedValue({
+      outcome: "too_large",
+      jsonLength: 1_000_001,
+    });
+
+    const result = await eventsDispatchQueueProcessor(
+      job([{ traceId: "large", revision: "r1" }]),
+    );
+
+    expect(result).toEqual({ too_large: 1 });
+    expect(topicsTraceAdd).not.toHaveBeenCalled();
+    const span = finishedSpans
+      .getFinishedSpans()
+      .find(({ name }) => name === "events-dispatch-trace");
+    expect(span?.attributes["langfuse.events_dispatch.outcome"]).toBe(
+      "too_large",
+    );
+    expect(span?.status.code).not.toBe(SpanStatusCode.ERROR);
   });
 
   it("skips traces whose recorded rules route to no consumer, still enqueueing Topics where rules apply", async () => {
