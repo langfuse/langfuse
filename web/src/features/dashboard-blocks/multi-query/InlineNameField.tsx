@@ -9,7 +9,6 @@ export function InlineNameField({
   label,
   placeholder,
   size = "sm",
-  maxLength = 200,
   emptyFallback,
 }: {
   value: string;
@@ -17,7 +16,6 @@ export function InlineNameField({
   label: string;
   placeholder: string;
   size?: "sm" | "lg";
-  maxLength?: number;
   /** Restored on blur when the field is left empty. */
   emptyFallback?: string;
 }) {
@@ -29,7 +27,7 @@ export function InlineNameField({
         aria-label={label}
         placeholder={placeholder}
         value={value}
-        maxLength={maxLength}
+        maxLength={200}
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => {
           if (emptyFallback && !value.trim()) onChange(emptyFallback);

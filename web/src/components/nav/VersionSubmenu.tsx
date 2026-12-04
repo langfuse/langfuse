@@ -14,15 +14,13 @@ import {
 /** The version entry in the account menu; release, plan, and resource links sit behind it. */
 export function VersionSubmenu({
   state,
-  version,
   submenuSideOffset,
 }: {
   state: SidebarVersionState;
-  version?: string;
   /** Negative values pull the submenu over its parent, for menus as wide as the screen. */
   submenuSideOffset?: number;
 }) {
-  const details = describeVersionState(state, version);
+  const details = describeVersionState(state);
   const statusDot = getVersionStatusDot(details);
   return (
     <DropdownMenuSub>
