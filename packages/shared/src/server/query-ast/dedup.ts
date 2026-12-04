@@ -87,6 +87,16 @@ class DedupLoweringTransformer extends SelectRewriteTransformer {
   }
 }
 
+/**
+ * Applies the registry dedup of one select's single physical FROM:
+ * - returns the select unchanged without such a FROM, for a table without a
+ *   spec, and for `none` and `perRead` tables;
+ * - throws for `final` and for FINAL on a `limitBy` table
+ *   (`assertLowerable`);
+ * - for `limitBy`, pins the version sort under a caller LIMIT BY, else
+ *   wraps an aggregate's FROM, attaches the row dedup, or leaves a shape
+ *   `classifyShape` skips.
+ */
 function lowerSelect(
   node: ClickHouseSelectQueryNode,
 ): ClickHouseSelectQueryNode {

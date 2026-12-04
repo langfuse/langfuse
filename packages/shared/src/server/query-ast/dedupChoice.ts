@@ -51,6 +51,14 @@ export class DedupChoicePlugin implements KyselyPlugin {
   }
 }
 
+/**
+ * Checks one select's own FROM and JOIN items, not its subqueries:
+ * - throws on the first invalid `withoutDedup` entry (`assertOverrideValid`);
+ * - skips an item that is a subquery or CTE, or a table not `perRead`;
+ * - accepts a `perRead` item read with FINAL, named in `withoutDedup`, or
+ *   under a LIMIT BY of a select with no other relation;
+ * - throws on any other `perRead` item.
+ */
 function assertDedupStated(node: ClickHouseSelectQueryNode): void {
   const relations = selectRelations(node);
   const overrides = node.withoutDedup?.overrides ?? [];
