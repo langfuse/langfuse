@@ -5,7 +5,6 @@ import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
@@ -313,65 +312,25 @@ function RequestOptionsSection({
   onLimitReasoningChange: (checked: boolean) => void;
   onMaxReasoningLevelChange: (level: GatewayReasoningLevel) => void;
 }) {
-  const allowFastModeId = useId();
-  const limitReasoningId = useId();
   const hasReasoningCap = maxReasoningLevel !== null;
-
-  const handleFastModeCheckedChange = (checked: boolean | "indeterminate") => {
-    onAllowFastModeChange(checked === true);
-  };
-
-  const handleLimitReasoningCheckedChange = (
-    checked: boolean | "indeterminate",
-  ) => {
-    onLimitReasoningChange(checked === true);
-  };
 
   return (
     <div className="flex flex-col gap-3">
       <h3 className="text-foreground text-sm font-bold">Request options</h3>
 
-      <label
-        htmlFor={allowFastModeId}
-        className="flex cursor-pointer items-start gap-2.5"
-      >
-        <span className="pt-0.5">
-          <Checkbox
-            id={allowFastModeId}
-            checked={allowFastMode}
-            onCheckedChange={handleFastModeCheckedChange}
-          />
-        </span>
-        <span className="flex flex-col gap-0.5">
-          <span className="text-foreground text-sm leading-5">
-            Allow fast mode
-          </span>
-          <span className="text-muted-foreground text-xs leading-4">
-            Lets eligible callers request provider fast modes.
-          </span>
-        </span>
-      </label>
+      <PolicyToggleRow
+        label="Allow fast mode"
+        description="Lets eligible callers request provider fast modes."
+        checked={allowFastMode}
+        onCheckedChange={onAllowFastModeChange}
+      />
 
-      <label
-        htmlFor={limitReasoningId}
-        className="flex cursor-pointer items-start gap-2.5"
-      >
-        <span className="pt-0.5">
-          <Checkbox
-            id={limitReasoningId}
-            checked={hasReasoningCap}
-            onCheckedChange={handleLimitReasoningCheckedChange}
-          />
-        </span>
-        <span className="flex flex-col gap-0.5">
-          <span className="text-foreground text-sm leading-5">
-            Limit maximum reasoning level
-          </span>
-          <span className="text-muted-foreground text-xs leading-4">
-            Unchecked means no cap. A cap of “none” disables reasoning.
-          </span>
-        </span>
-      </label>
+      <PolicyToggleRow
+        label="Limit maximum reasoning level"
+        description="Off means no cap. A cap of “none” disables reasoning."
+        checked={hasReasoningCap}
+        onCheckedChange={onLimitReasoningChange}
+      />
 
       {hasReasoningCap ? (
         <FormField label="Maximum reasoning level">

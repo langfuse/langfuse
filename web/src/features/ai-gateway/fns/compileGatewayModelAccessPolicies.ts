@@ -23,7 +23,10 @@ export type GatewayModelAccessPolicyMatcher = {
   /** Classifies `modelSlug` as allowed, denied, or needing a price lookup (`needs_price`). */
   evaluate: (modelSlug: string) => GatewayModelAccessPolicyVerdict;
   /** Merges fast-mode and reasoning caps across policies matching `modelSlug`. */
-  resolveRequestOptions: (modelSlug: string) => GatewayPolicyRequestOptions;
+  resolveRequestOptions: (
+    modelSlug: string,
+    options?: { isPriced?: boolean },
+  ) => GatewayPolicyRequestOptions;
 };
 
 type CompiledPolicy = {
@@ -131,10 +134,14 @@ export function compileGatewayModelAccessPolicies(
 
   const resolveRequestOptions = (
     modelSlug: string,
+    options?: { isPriced?: boolean },
   ): GatewayPolicyRequestOptions => {
     const slug = modelSlug.toLowerCase();
-    const matching = ensureCompiled().filter((policy) =>
-      policyMatchesSlug(policy, slug),
+    const allowPricedOnly = options?.isPriced !== false;
+    const matching = ensureCompiled().filter(
+      (policy) =>
+        (!policy.onlyPricedModels || allowPricedOnly) &&
+        policyMatchesSlug(policy, slug),
     );
     if (matching.length === 0) return UNRESTRICTED_REQUEST_OPTIONS;
 

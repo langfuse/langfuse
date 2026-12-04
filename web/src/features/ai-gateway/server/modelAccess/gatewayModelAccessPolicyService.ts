@@ -220,8 +220,8 @@ export class GatewayModelAccessPolicyService {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
-    allowFastMode: boolean;
-    maxReasoningLevel: GatewayReasoningLevel | null;
+    allowFastMode?: boolean;
+    maxReasoningLevel?: GatewayReasoningLevel | null;
     expectedUpdatedAt?: Date;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     session: OrgAuthedContext["session"];
@@ -264,8 +264,16 @@ export class GatewayModelAccessPolicyService {
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
-        allowFastMode: params.allowFastMode,
-        maxReasoningLevel: toPrismaReasoningLevel(params.maxReasoningLevel),
+        ...(params.allowFastMode !== undefined
+          ? { allowFastMode: params.allowFastMode }
+          : {}),
+        ...(params.maxReasoningLevel !== undefined
+          ? {
+              maxReasoningLevel: toPrismaReasoningLevel(
+                params.maxReasoningLevel,
+              ),
+            }
+          : {}),
         expectedUpdatedAt: params.expectedUpdatedAt,
         assignments,
       });

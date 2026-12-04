@@ -133,11 +133,13 @@ export class GatewayApiKeyAuthenticator {
           "model_not_allowed",
         );
       }
-      requestOptions = policyMatcher.resolveRequestOptions(slug);
-      if (
-        policyVerdict === "needs_price" &&
-        !providerReportsBilledCost(route.connection.provider)
-      ) {
+      const isBilledCostProvider = providerReportsBilledCost(
+        route.connection.provider,
+      );
+      if (policyVerdict === "needs_price" && !isBilledCostProvider) {
+        requestOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
         if (params.deferModelPriceCheck) {
           requiresModelPriceCheck = true;
         } else {
@@ -145,6 +147,29 @@ export class GatewayApiKeyAuthenticator {
             context.organizationId,
             route.providerModel,
           );
+        }
+      } else if (isBilledCostProvider) {
+        requestOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
+      } else {
+        const unpricedOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: false,
+        });
+        const pricedOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
+        if (
+          unpricedOptions.allowFastMode === pricedOptions.allowFastMode &&
+          unpricedOptions.maxReasoningLevel === pricedOptions.maxReasoningLevel
+        ) {
+          requestOptions = unpricedOptions;
+        } else {
+          const isPriced = await this.isModelPriced(
+            context.organizationId,
+            route.providerModel,
+          );
+          requestOptions = isPriced ? pricedOptions : unpricedOptions;
         }
       }
     }
@@ -175,16 +200,23 @@ export class GatewayApiKeyAuthenticator {
     return check;
   }
 
-  private async assertModelPriced(
+  private async isModelPriced(
     organizationId: string,
     providerModel: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const prices = await findOrganizationModelPrices({
       organizationId,
       models: [providerModel],
       prismaClient: this.prisma,
     });
-    if (!Object.hasOwn(prices, providerModel)) {
+    return Object.hasOwn(prices, providerModel);
+  }
+
+  private async assertModelPriced(
+    organizationId: string,
+    providerModel: string,
+  ): Promise<void> {
+    if (!(await this.isModelPriced(organizationId, providerModel))) {
       throw new GatewayControlPlaneError(
         "Model is not allowed for this provider connection",
         403,

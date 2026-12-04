@@ -501,14 +501,23 @@ pub(crate) enum ReasoningLevel {
     Max,
 }
 
+/// Cap deserialized from `/resolve`. Unknown future strings fail closed on
+/// explicit reasoning requests instead of failing resolution for every request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReasoningLevelCap {
+    Known(ReasoningLevel),
+    Unknown,
+}
+
 /// Request-parameter limits merged across the caller's matching model access policies.
+/// Unknown fields are ignored so newer Web versions can evolve `request_limits`
+/// without breaking older gateways during rolling deploys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct RequestPolicyLimits {
     #[serde(default = "default_true")]
     pub allow_fast_mode: bool,
-    #[serde(default, deserialize_with = "option_string_enum")]
-    pub max_reasoning_level: Option<ReasoningLevel>,
+    #[serde(default, deserialize_with = "option_reasoning_level_cap")]
+    pub max_reasoning_level: Option<ReasoningLevelCap>,
 }
 
 impl Default for RequestPolicyLimits {
@@ -566,12 +575,23 @@ pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     T::deserialize(String::deserialize(deserializer)?.into_deserializer())
 }
 
-fn option_string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+fn option_reasoning_level_cap<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    Option::<String>::deserialize(deserializer)?
-        .map(|value| T::deserialize(value.into_deserializer()))
-        .transpose()
+) -> Result<Option<ReasoningLevelCap>, D::Error> {
+    let Some(value) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    let cap = match value.as_str() {
+        "none" => ReasoningLevelCap::Known(ReasoningLevel::None),
+        "minimal" => ReasoningLevelCap::Known(ReasoningLevel::Minimal),
+        "low" => ReasoningLevelCap::Known(ReasoningLevel::Low),
+        "medium" => ReasoningLevelCap::Known(ReasoningLevel::Medium),
+        "high" => ReasoningLevelCap::Known(ReasoningLevel::High),
+        "xhigh" => ReasoningLevelCap::Known(ReasoningLevel::Xhigh),
+        "max" => ReasoningLevelCap::Known(ReasoningLevel::Max),
+        _ => ReasoningLevelCap::Unknown,
+    };
+    Ok(Some(cap))
 }
 
 impl ResolvedRequestContext {

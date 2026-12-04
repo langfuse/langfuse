@@ -335,6 +335,9 @@ struct Members<'a> {
     output_config: Seen<'a>,
     thinking: Seen<'a>,
     speed: Seen<'a>,
+    extra_body: Seen<'a>,
+    enable_thinking: Seen<'a>,
+    thinking_budget: Seen<'a>,
     /// The members guardrails scan, in the order of `MembersSeed::scanned`.
     scanned: Vec<Seen<'a>>,
 }
@@ -403,6 +406,9 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
             output_config: Seen::Absent,
             thinking: Seen::Absent,
             speed: Seen::Absent,
+            extra_body: Seen::Absent,
+            enable_thinking: Seen::Absent,
+            thinking_budget: Seen::Absent,
             scanned: vec![Seen::Absent; self.scanned.len()],
         };
         while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
@@ -417,6 +423,9 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
                 "output_config" => members.output_config.record(value),
                 "thinking" => members.thinking.record(value),
                 "speed" => members.speed.record(value),
+                "extra_body" => members.extra_body.record(value),
+                "enable_thinking" => members.enable_thinking.record(value),
+                "thinking_budget" => members.thinking_budget.record(value),
                 _ => {}
             }
             if let Some(seen) = self
@@ -487,6 +496,9 @@ fn parse_request_body(
         output_config: to_raw_field(&bytes, members.output_config)?,
         thinking: to_raw_field(&bytes, members.thinking)?,
         speed: to_raw_field(&bytes, members.speed)?,
+        extra_body: to_raw_field(&bytes, members.extra_body)?,
+        enable_thinking: to_raw_field(&bytes, members.enable_thinking)?,
+        thinking_budget: to_raw_field(&bytes, members.thinking_budget)?,
     };
     Ok(ParsedRequest {
         bytes,

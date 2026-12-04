@@ -1136,5 +1136,18 @@ describe("AI Gateway model access policies", () => {
       allowFastMode: true,
       maxReasoningLevel: "medium",
     });
+
+    // Updating a policy without sending request-option fields (e.g. a stale pre-deploy tab) preserves them.
+    const renamedDefault =
+      await adminCaller.aiGateway.modelAccessPolicies.update({
+        orgId,
+        id: defaultPolicy.id,
+        name: "Default renamed",
+        allowedModels: ["*"],
+        onlyPricedModels: false,
+        assignments: [{ scope: "ORGANIZATION" }],
+      });
+    expect(renamedDefault.allowFastMode).toBe(false);
+    expect(renamedDefault.maxReasoningLevel).toBe("low");
   });
 });
