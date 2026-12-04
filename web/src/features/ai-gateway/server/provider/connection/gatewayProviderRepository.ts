@@ -234,13 +234,16 @@ export class GatewayProviderRepository {
     return toSafeConnection(connection);
   }
 
-  async updateCustomModels(params: {
-    organizationId: string;
-    id: string;
-    customModels: GatewayCustomModel[];
-    expectedUpdatedAt: Date;
-  }) {
-    const result = await this.prisma.gatewayAiConnection.updateMany({
+  async updateCustomModels(
+    params: {
+      organizationId: string;
+      id: string;
+      customModels: GatewayCustomModel[];
+      expectedUpdatedAt: Date;
+    },
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const result = await client.gatewayAiConnection.updateMany({
       where: {
         id: params.id,
         organizationId: params.organizationId,
@@ -251,10 +254,11 @@ export class GatewayProviderRepository {
       },
     });
     if (result.count === 0) return null;
-    return this.getSafeConnection({
-      organizationId: params.organizationId,
-      id: params.id,
+    const connection = await client.gatewayAiConnection.findFirst({
+      where: { id: params.id, organizationId: params.organizationId },
+      select: safeConnectionSelect,
     });
+    return connection ? toSafeConnection(connection) : null;
   }
 
   async deleteConnection(params: { organizationId: string; id: string }) {

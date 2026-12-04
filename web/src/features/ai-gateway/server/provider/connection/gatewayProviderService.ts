@@ -579,22 +579,19 @@ export class GatewayProviderService {
     if (existing.customModels.some(({ id }) => id === params.model)) {
       return existing;
     }
-    const updated = await this.saveCustomModels({
+    return this.saveCustomModels({
       ...params,
       existing,
       customModels: [...existing.customModels, { id: params.model }],
+      syncOrgPolicies: (tx, connectionName) =>
+        new GatewayModelAccessPolicyService(
+          this.prisma,
+        ).ensureModelUsableInOrgPolicies(tx, {
+          organizationId: params.organizationId,
+          connectionName,
+          model: params.model,
+        }),
     });
-    await this.prisma.$transaction((tx) =>
-      new GatewayModelAccessPolicyService(
-        this.prisma,
-      ).ensureModelUsableInOrgPolicies(tx, {
-        organizationId: params.organizationId,
-        connectionName: existing.name,
-        model: params.model,
-      }),
-    );
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    return updated;
   }
 
   async removeCustomModel(params: CustomModelChange) {
@@ -602,43 +599,54 @@ export class GatewayProviderService {
       organizationId: params.organizationId,
       id: params.id,
     });
-    const updated = await this.saveCustomModels({
+    if (!existing.customModels.some(({ id }) => id === params.model)) {
+      return existing;
+    }
+    return this.saveCustomModels({
       ...params,
       existing,
       customModels: existing.customModels.filter(
         ({ id }) => id !== params.model,
       ),
+      syncOrgPolicies: (tx, connectionName) =>
+        new GatewayModelAccessPolicyService(
+          this.prisma,
+        ).removeModelFromOrgPolicies(tx, {
+          organizationId: params.organizationId,
+          connectionName,
+          model: params.model,
+        }),
     });
-    await this.prisma.$transaction((tx) =>
-      new GatewayModelAccessPolicyService(
-        this.prisma,
-      ).removeModelFromOrgPolicies(tx, {
-        organizationId: params.organizationId,
-        connectionName: existing.name,
-        model: params.model,
-      }),
-    );
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    return updated;
   }
 
   private async saveCustomModels(
     params: CustomModelChange & {
       existing: Awaited<ReturnType<GatewayProviderService["get"]>>;
       customModels: GatewayCustomModel[];
+      syncOrgPolicies: (
+        tx: Prisma.TransactionClient,
+        connectionName: string,
+      ) => Promise<void>;
     },
   ) {
-    const updated = await this.repository.updateCustomModels({
-      organizationId: params.organizationId,
-      id: params.id,
-      expectedUpdatedAt: params.expectedUpdatedAt,
-      customModels: params.customModels,
-    });
-    if (!updated) {
-      throw new LangfuseConflictError(
-        "Model access changed while this page was open. Reload and try again.",
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await this.repository.updateCustomModels(
+        {
+          organizationId: params.organizationId,
+          id: params.id,
+          expectedUpdatedAt: params.expectedUpdatedAt,
+          customModels: params.customModels,
+        },
+        tx,
       );
-    }
+      if (!saved) {
+        throw new LangfuseConflictError(
+          "Model access changed while this page was open. Reload and try again.",
+        );
+      }
+      await params.syncOrgPolicies(tx, saved.name);
+      return saved;
+    });
     await this.modelCatalogService.clearModelCache(
       params.organizationId,
       params.id,
