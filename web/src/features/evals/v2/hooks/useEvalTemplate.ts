@@ -23,17 +23,25 @@ export function useEvalTemplate({
     { projectId, evaluatorId: evaluatorId ?? "" },
     { enabled: enabled && Boolean(projectId && evaluatorId) },
   );
-  const managedTemplate = templateKey
-    ? managedEvaluatorTemplateService.get(templateKey)
+  const rawManagedTemplate = templateKey
+    ? managedEvaluatorTemplateService.get(templateKey, {
+        includeTraceOnly: true,
+      })
     : null;
   // Wait on a cold session load so trace-default templates do not freeze an
-  // Observations draft before trace-eval access resolves, while keeping the
-  // setup form mounted during `session.update()` rechecks that retain data.
+  // Observations draft or flash not-found before trace-eval access resolves,
+  // while keeping the setup form mounted during `session.update()` rechecks
+  // that retain data.
   const waitingForTraceAccess = Boolean(
-    managedTemplate?.target === "trace" &&
+    rawManagedTemplate?.target === "trace" &&
     session.status === "loading" &&
     !session.data,
   );
+  const managedTemplate = templateKey
+    ? managedEvaluatorTemplateService.get(templateKey, {
+        includeTraceOnly: traceEvalsAvailable,
+      })
+    : null;
   const draft = (() => {
     if (managedTemplate) {
       return managedTemplateToEvaluatorSetupDraft(managedTemplate, {
@@ -53,8 +61,9 @@ export function useEvalTemplate({
       Boolean(evaluatorId && projectEvaluator.isPending) ||
       waitingForTraceAccess,
     isNotFound: Boolean(
-      (templateKey && !managedTemplate) ||
-      (evaluatorId && (!projectEvaluator.data || !draft)),
+      !waitingForTraceAccess &&
+      ((templateKey && !managedTemplate) ||
+        (evaluatorId && (!projectEvaluator.data || !draft))),
     ),
   };
 }

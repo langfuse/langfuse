@@ -33,5 +33,14 @@ describe("managedEvaluatorTemplateService", () => {
       .templates.map(({ key }) => key);
     expect(traceCodeKeys).toContain("required-tools");
     expect(traceCodeKeys).toContain("tool-call-order");
+
+    expect(
+      managedEvaluatorTemplateService.get("required-tools"),
+    ).toBeUndefined();
+    expect(
+      managedEvaluatorTemplateService.get("required-tools", {
+        includeTraceOnly: true,
+      })?.key,
+    ).toBe("required-tools");
   });
 });
