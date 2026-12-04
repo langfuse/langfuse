@@ -30,7 +30,7 @@ const sharedDependencyDirectionImports = [
 const clientSafeSubpathRestrictions = [
   {
     regex:
-      "^@langfuse/shared/(src/(server|db)|rbac/server|topics/server|in-app-agent/(persistence|runLifecycle|tunables|eventCompaction|mcpPolicy|toolResults|toolErrors|systemPrompt|modelProvider))(/|$)",
+      "^@langfuse/shared/(src/(server|db|env)|instrumentation/bootstrap|encryption|(.+/)?server)(/|$)",
     allowTypeImports: true,
     message:
       "Client-safe shared subpaths must not runtime-import server or db modules.",
