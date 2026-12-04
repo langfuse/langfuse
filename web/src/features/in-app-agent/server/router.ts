@@ -485,7 +485,8 @@ export const inAppAgentRouter = createTRPCRouter({
         ctx.session.user,
         input.projectId,
       );
-      await assertInAppAgentRateLimit(scope, "public-api-v2-metrics");
+      // Charged like Halo's own MCP calls, not to the v2 metrics API quota.
+      await assertInAppAgentRateLimit(scope, "public-api");
 
       return renderInAppAgentWidget({
         scope,

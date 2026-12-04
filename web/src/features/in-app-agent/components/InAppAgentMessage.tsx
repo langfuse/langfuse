@@ -21,13 +21,7 @@ import { getSafeLinkUrl } from "@/src/components/ui/safe-url";
 import { stripBasePath } from "@/src/utils/redirect";
 import { cn } from "@/src/utils/tailwind";
 import {
-  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
-  readWidgetPayloadFromToolResult,
-} from "@/src/features/in-app-agent/widgets/widgetPayload";
-import { InAppAgentWidgetCard } from "./InAppAgentWidgetCard/InAppAgentWidgetCard";
-import {
   forwardRef,
-  Fragment,
   useMemo,
   useRef,
   useState,
@@ -764,18 +758,6 @@ function ToolCallGroup({
   tools: InAppAgentToolCallContent[];
   isCompact?: boolean;
 }) {
-  // renderWidget results render natively as charts under their tool call.
-  const widgets = useMemo(
-    () =>
-      tools.map((tool) =>
-        tool.name === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME &&
-        tool.status === "succeeded"
-          ? readWidgetPayloadFromToolResult(tool.result)
-          : undefined,
-      ),
-    [tools],
-  );
-
   return (
     <div
       className={cn(
@@ -783,17 +765,13 @@ function ToolCallGroup({
         isCompact ? "text-[0.775rem]" : "text-sm",
       )}
     >
-      {tools.map((tool, index) => {
-        const widget = widgets[index];
-        return (
-          <Fragment key={`${tool.name}-${index}`}>
-            <ToolCallDisclosure tool={tool} isCompact={isCompact} />
-            {widget ? (
-              <InAppAgentWidgetCard payload={widget} toolArgs={tool.args} />
-            ) : null}
-          </Fragment>
-        );
-      })}
+      {tools.map((tool, index) => (
+        <ToolCallDisclosure
+          key={`${tool.name}-${index}`}
+          tool={tool}
+          isCompact={isCompact}
+        />
+      ))}
     </div>
   );
 }

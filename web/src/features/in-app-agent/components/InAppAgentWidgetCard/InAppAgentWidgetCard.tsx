@@ -93,7 +93,8 @@ export function InAppAgentWidgetCard({
   };
 
   return (
-    <div className="text-foreground my-1.5 min-w-0">
+    // Chart rows are project data: keep them out of session replay.
+    <div className="text-foreground ph-no-capture my-1.5 min-w-0">
       {canRerender && payload.rich?.definition.kind !== "markdown" && (
         <WidgetToolbar
           timeRange={timeRange}

@@ -44,6 +44,7 @@ import {
   IN_APP_AGENT_QUESTIONNAIRE_MAX_QUESTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MIN_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
   InAppAgentQuestionnaireArgsSchema,
   resolveInAppAgentQuestionnaireAnswers,
   InAppAgentToolInputsSchema,
@@ -135,7 +136,12 @@ export function withOptionalSilentMcpOutput(params: {
 }): Record<string, Tool> {
   return Object.fromEntries(
     Object.entries(params.tools ?? {}).map(([toolName, tool]) => {
-      if (!params.sandbox) {
+      // A silenced renderWidget result would reach the drawer as a file
+      // pointer, without the chart its `_meta.widget` carries.
+      if (
+        !params.sandbox ||
+        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME
+      ) {
         return [toolName, tool];
       }
 

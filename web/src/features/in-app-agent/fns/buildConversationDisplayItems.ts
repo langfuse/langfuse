@@ -8,6 +8,11 @@ import type { InAppAgentMessageSource } from "@/src/features/in-app-agent/schema
 import type { InAppAgentToolCallContent } from "@/src/features/in-app-agent/components/utils/utils";
 import { parseQuestionnaireToolResult } from "@/src/features/in-app-agent/fns/parseQuestionnaireToolResult";
 import { deduplicateBy } from "@/src/utils/arrays";
+import type { WidgetPayload } from "@/src/features/mcp/core/widget-payload";
+import {
+  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
+  readWidgetPayloadFromToolResult,
+} from "@/src/features/in-app-agent/widgets/widgetPayload";
 
 export type ConversationDisplayItem =
   | {
@@ -37,6 +42,13 @@ export type ConversationDisplayItem =
       type: "questionnaire";
       key: string;
       answers: InAppAgentQuestionnaireResult["answers"];
+    }
+  | {
+      /** A `renderWidget` chart, shown outside the collapsed activity group. */
+      type: "widget";
+      key: string;
+      payload: WidgetPayload;
+      toolArgs: string;
     };
 
 type QuestionnaireDisplayItem = Extract<
@@ -211,6 +223,8 @@ export function buildConversationDisplayItems(
       });
     }
 
+    items.push(...getWidgetItems(turnMessages));
+
     if (joinedAnswer) {
       items.push({
         type: "assistant",
@@ -240,6 +254,33 @@ export function buildConversationDisplayItems(
   }
 
   return items;
+}
+
+/** The turn's successful `renderWidget` results, as charts. */
+function getWidgetItems(
+  turnMessages: InAppAgentWindowMessage[],
+): ConversationDisplayItem[] {
+  return turnMessages.flatMap((message) =>
+    message.content.type === "toolGroup"
+      ? message.content.tools.flatMap((tool, index) => {
+          const payload =
+            tool.name === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME &&
+            tool.status === "succeeded"
+              ? readWidgetPayloadFromToolResult(tool.result)
+              : undefined;
+          return payload
+            ? [
+                {
+                  type: "widget" as const,
+                  key: `${message.id}-widget-${index}`,
+                  payload,
+                  toolArgs: tool.args,
+                },
+              ]
+            : [];
+        })
+      : [],
+  );
 }
 
 /**

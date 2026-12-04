@@ -1,7 +1,6 @@
 import { type WidgetPayload } from "@/src/features/mcp/core/widget-payload";
 
-/** The Langfuse MCP tool whose results the drawer renders as a chart. */
-export const IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME = "langfuse_renderWidget";
+export { IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME } from "@langfuse/shared/in-app-agent";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

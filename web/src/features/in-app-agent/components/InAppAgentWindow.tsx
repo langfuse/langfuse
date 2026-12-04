@@ -64,6 +64,7 @@ import { InAppAgentToolCallCard } from "@/src/features/in-app-agent/components/I
 import { InAppAgentQuestionnaireCard } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/InAppAgentQuestionnaireCard";
 import { parseQuestionnaireQuestions } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireCard/fns/parseQuestionnaireQuestions";
 import { InAppAgentQuestionnaireSummary } from "@/src/features/in-app-agent/components/InAppAgentQuestionnaireSummary/InAppAgentQuestionnaireSummary";
+import { InAppAgentWidgetCard } from "@/src/features/in-app-agent/components/InAppAgentWidgetCard/InAppAgentWidgetCard";
 import {
   buildConversationDisplayItems,
   type ConversationDisplayItem,
@@ -1247,6 +1248,17 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                             ? (executionUi.activityOutcome ?? "worked")
                             : "worked"
                         }
+                      />
+                    </li>
+                  );
+                }
+
+                if (item.type === "widget") {
+                  return (
+                    <li key={item.key} className="w-full">
+                      <InAppAgentWidgetCard
+                        payload={item.payload}
+                        toolArgs={item.toolArgs}
                       />
                     </li>
                   );
