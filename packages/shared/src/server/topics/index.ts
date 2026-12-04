@@ -17,6 +17,7 @@ export * from "./nightly-refit";
 export * from "./facet-updates";
 export * from "./trace-filter";
 export * from "./cost-estimate";
+export * from "./facet-test";
 export * from "./costs";
 export {
   prepareAssembledTopicTranscript,

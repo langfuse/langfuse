@@ -7,8 +7,10 @@ import {
 import {
   sortTopicFacets,
   TOPICS_COST_ESTIMATE_MAX_FACETS,
+  TOPICS_FACET_TEST_MAX_TRACES,
   crossFacetTopicFilterSchema,
   topicIdSchema,
+  topicFacetOutputDefinitionSchema,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -20,6 +22,7 @@ import {
   type TopicCostEstimate,
   type TopicExecution,
   type TopicFacetRef,
+  type TopicFacetTest,
 } from "@langfuse/shared/topics";
 import {
   readTopicExecution,
@@ -59,6 +62,8 @@ import {
   readTopicCostEstimate,
   startTopicCostEstimate,
   topicCostEstimateKey,
+  readTopicFacetTest,
+  startTopicFacetTest,
   applyTopicFacetUpdates,
   isTopicFacetBackfillActive,
   listTopicFacetUpdates,
@@ -155,6 +160,7 @@ const tracesInput = projectInput.extend({
     })
     .optional(),
   assigned: z.boolean().optional(),
+  labels: z.array(z.string().min(1)).max(50).optional(),
   traceId: z.string().min(1).optional(),
   otherFacetTopics: otherFacetTopicsInput.optional(),
   filter: traceFilterInput.optional(),
@@ -181,6 +187,24 @@ const topicsWriteProcedure = topicsProcedure.use(({ ctx, input, next }) => {
 const costEstimateInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
   facetIds: z.array(topicIdSchema).min(1).max(TOPICS_COST_ESTIMATE_MAX_FACETS),
+});
+
+const facetTestInput = projectInput.extend({
+  prompt: z.string().trim().min(10).max(8000),
+  outputDefinition: topicFacetOutputDefinitionSchema.nullable(),
+  traces: z.discriminatedUnion("type", [
+    z.object({
+      type: z.literal("picked"),
+      traces: z
+        .array(z.object({ id: z.string().min(1), timestamp: z.date() }))
+        .min(1)
+        .max(TOPICS_FACET_TEST_MAX_TRACES),
+    }),
+    z.object({
+      type: z.literal("random"),
+      filter: topicRuleConfigSchema.shape.filter,
+    }),
+  ]),
 });
 
 /** The facets' current versions and the project's stored Topics models; null without a summary model. */
@@ -303,6 +327,7 @@ type TopicMap = {
   points: {
     traceId: string;
     summary: string;
+    labels?: string[];
     unitStartTime: string;
     topicId: string | null;
     outcome: "assigned" | "outlier" | "unassigned";
@@ -396,6 +421,7 @@ async function publishedTopicMap(input: {
         {
           traceId: row.traceId,
           summary: row.summary,
+          labels: row.labels ?? [],
           unitStartTime: row.unitStartTime,
           topicId: assignment?.topicId ?? null,
           outcome,
@@ -542,6 +568,9 @@ export const topicsRouter = createTRPCRouter({
         name: z.string().trim().min(1).max(100),
         description: z.string().max(500).default(""),
         prompt: z.string().trim().min(10).max(4000),
+        outputDefinition: topicFacetOutputDefinitionSchema
+          .nullable()
+          .optional(),
       }),
     )
     .mutation(async ({ input }) => {
@@ -835,6 +864,39 @@ export const topicsRouter = createTRPCRouter({
         ...estimate,
         prices: await priceTopicCostEstimate(input.projectId, estimate),
       };
+    }),
+  /** Runs an unsaved facet on a few traces in the background; results live only in Redis. */
+  startFacetTest: topicsWriteProcedure
+    .input(facetTestInput)
+    .mutation(async ({ input }) => {
+      const { traces } = input;
+      if (traces.type === "random") {
+        const filterError = topicRuleFilterError(traces.filter);
+        if (filterError) throw new InvalidRequestError(filterError);
+      }
+      const test = await startTopicFacetTest(input.projectId, {
+        prompt: input.prompt,
+        outputDefinition: input.outputDefinition,
+        traces:
+          traces.type === "picked"
+            ? {
+                type: "picked",
+                traces: traces.traces.map(({ id, timestamp }) => ({
+                  id,
+                  timestamp: timestamp.toISOString(),
+                })),
+              }
+            : traces,
+      });
+      return { testId: test.id };
+    }),
+  facetTest: topicsWriteProcedure
+    .input(projectInput.extend({ testId: z.uuid() }))
+    .query(async ({ input }): Promise<TopicFacetTest | null> => {
+      const stored = await readTopicFacetTest(input.projectId, input.testId);
+      if (!stored) return null;
+      const { inputs: _inputs, ...test } = stored;
+      return test;
     }),
   setupTraceNames: topicsProcedure.query(({ input }) =>
     getTopicSetupTraceNames({ projectId: input.projectId, now: new Date() }),

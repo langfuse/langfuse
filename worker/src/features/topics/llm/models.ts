@@ -334,7 +334,7 @@ Recordings come from many frameworks and can be messy. Repeated, partial, or pas
 - Write in English, whatever language the transcript uses.
 - Keep the kind of thing involved (a SQL query, a refund, a CSV export) and drop instance details: people, organizations, IDs, amounts, dates, URLs, file paths, and quoted user data. Instance details split one pattern into many clusters and can expose private data. Tool names and the application's own domain terms are fine. Never reproduce secrets or personal data.
 - Write one sentence of at most 30 words. Add a second sentence only when a material distinction would otherwise be lost.
-- Follow the facet's format exactly. When it defines labels, start with one of them, spelled exactly as listed, followed by a colon. No preamble, no reasoning, and no mention of "the transcript" or "the trace".
+- Follow the facet's format exactly. When it defines labels, start with one of them, spelled exactly as listed, followed by a colon. When it defines categories in <categories>, instead put one exact category in the label field ("" when status is not applicable) and write the summary without the label prefix. No preamble, no reasoning, and no mention of "the transcript" or "the trace".
 </rules>
 
 <status>
@@ -362,23 +362,49 @@ export function buildTopicSummaryRequest(
   text: string,
   config: TopicProcessingConfig,
 ) {
-  const entry = z.object({
-    notes: z
-      .string()
-      .describe(
-        "At most 25 words: the transcript evidence this facet rests on. Not shown to anyone.",
-      ),
-    ...summarySchema.shape,
-  });
+  const notesField = z
+    .string()
+    .describe(
+      "At most 25 words: the transcript evidence this facet rests on. Not shown to anyone.",
+    );
   const schema = z.object(
-    Object.fromEntries(facets.map(({ key }) => [key, entry])),
+    Object.fromEntries(
+      facets.map(({ key, facet }) => {
+        const categories = facet.outputDefinition?.labels?.categories;
+        const entry =
+          categories && categories.length > 0
+            ? z.object({
+                notes: notesField,
+                ...summarySchema.shape,
+                label: z
+                  .enum([categories[0], ...categories.slice(1), ""] as [
+                    string,
+                    ...string[],
+                  ])
+                  .describe(
+                    "Exact category label when status is applicable; empty string otherwise.",
+                  ),
+              })
+            : z.object({
+                notes: notesField,
+                ...summarySchema.shape,
+              });
+        return [key, entry];
+      }),
+    ),
   );
+  const renderFacet = ({ key, facet }: KeyedTopicFacet) => {
+    const labels = facet.outputDefinition?.labels;
+    const categoriesBlock =
+      labels && labels.categories.length > 0
+        ? `\n<categories>\n${labels.description ? `${labels.description}\n` : ""}Choose one label: ${labels.categories.join(", ")}\n</categories>`
+        : "";
+    return `<facet key="${key}">\n${facet.prompt}${categoriesBlock}\n</facet>`;
+  };
   const facetBlock = (builtIn: boolean) =>
     facets
       .filter((entry) => entry.builtIn === builtIn)
-      .map(
-        ({ key, facet }) => `<facet key="${key}">\n${facet.prompt}\n</facet>`,
-      )
+      .map(renderFacet)
       .join("\n\n");
   const customFacets = facetBlock(false);
   // Without these rules, a whole-run facet such as Intent narrows to the end of the run.
@@ -460,8 +486,8 @@ const NAMING_CONFLICT_PROMPT =
 const NAMING_PREVIOUS_PROMPT =
   " This group continues an earlier topic, described in previousTopic. Judge previousTopic against the members as they are now. Keep its name and description only if they are as specific and accurate for these members as a new name would be. If the members share the same pattern but the name is now too broad, too narrow, or misses what most of them share, adjust the name and description and keep the wording close to previousTopic. If the members now share a different pattern, name that pattern.";
 /** Facet clause that keeps topic names on what the facet asks about, not the subject members share. */
-const namingFacetRule = (facetName?: string) =>
-  `\n\n${facetName ? `These summaries answer the facet ${JSON.stringify(facetName)}. ` : ""}Name what the members share with respect to what this facet asks about. Do not name a subject, product, domain or entity the members happen to share unless the facet asks about it: a facet about what went wrong is named by the kind of mistake, a facet about what users wanted may name the subject. Use "unsupported" or "unverified" only if that is what sets this group apart from the contrast examples.`;
+const namingFacetRule = (facetName?: string, categoryLabel?: string) =>
+  `\n\n${facetName ? `These summaries answer the facet ${JSON.stringify(facetName)}. ` : ""}${categoryLabel ? `All members in this group share the category label ${JSON.stringify(categoryLabel)}; name the specific pattern within that category rather than only repeating the label. ` : ""}Name what the members share with respect to what this facet asks about. Do not name a subject, product, domain or entity the members happen to share unless the facet asks about it: a facet about what went wrong is named by the kind of mistake, a facet about what users wanted may name the subject. Use "unsupported" or "unverified" only if that is what sets this group apart from the contrast examples.`;
 const namingSchema = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().min(1).max(600),
@@ -725,6 +751,7 @@ export async function nameTopicGroup(
   models: TopicsModels,
   group: PreparedTopicNamingGroup & {
     facetName?: string;
+    categoryLabel?: string;
     previousTopic?: { name: string; description: string };
   },
   metadata: TopicCallMetadata & { run_id: string },
@@ -775,7 +802,7 @@ export async function nameTopicGroup(
       {
         text:
           NAMING_SYSTEM_PROMPT +
-          namingFacetRule(group.facetName) +
+          namingFacetRule(group.facetName, group.categoryLabel) +
           (previousTopic ? NAMING_PREVIOUS_PROMPT : "") +
           (conflict ? NAMING_CONFLICT_PROMPT : ""),
       },
