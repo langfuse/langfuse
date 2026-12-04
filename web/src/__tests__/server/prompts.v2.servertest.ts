@@ -1,4 +1,4 @@
-/* oxlint-disable prefer-const -- baseline before rule enablement */
+/* oxlint-disable prefer-const, no-useless-rename -- baseline before rule enablement */
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { prisma, Role } from "@langfuse/shared/src/db";
 import { disconnectQueues, makeAPICall } from "@/src/__tests__/test-utils";

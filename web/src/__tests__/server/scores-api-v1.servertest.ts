@@ -1,4 +1,4 @@
-/* oxlint-disable radix -- baseline before rule enablement */
+/* oxlint-disable radix, no-useless-rename -- baseline before rule enablement */
 import {
   clickhouseClient,
   createObservation,
