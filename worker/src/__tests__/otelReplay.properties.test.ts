@@ -1,6 +1,5 @@
 import "./helpers/otelReplaySetup";
 
-import { randomInt } from "node:crypto";
 import fc, { type Arbitrary } from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
@@ -23,6 +22,7 @@ import {
   jsonKeyArbitrary,
   recursiveJsonArbitrary,
 } from "./helpers/arbitraries/json";
+import { propertySeed } from "./helpers/propertySeed";
 
 function persistedMillis(value: unknown): number {
   if (typeof value !== "string") {
@@ -367,18 +367,22 @@ describe(
   { retry: 0, timeout: 120_000 },
   () => {
     it.each([
-      ["broad recursive JSON", replayCaseArbitrary(4, 4, false), []],
+      [
+        "broad recursive JSON",
+        1_514_683_927,
+        replayCaseArbitrary(4, 4, false),
+        [],
+      ],
       [
         "edge-biased recursive JSON",
+        402_957_118,
         replayCaseArbitrary(6, 7, true),
         directedCases.map((example) => [example]),
       ],
     ])(
       "persists %s input/output and recursive metadata with identity and precedence intact",
-      async (name, arbitrary, examples) => {
-        const seed = randomInt(2 ** 31);
-        // Log before running so a Vitest timeout still leaves the input sequence reproducible.
-        process.stderr.write(`OTEL replay ${name}: seed=${seed}\n`);
+      async (name, checkedInSeed, arbitrary, examples) => {
+        const seed = propertySeed(`OTEL replay ${name}`, checkedInSeed);
         await fc.assert(
           fc.asyncProperty(
             arbitrary as Arbitrary<ReplayCase>,
