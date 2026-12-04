@@ -3,7 +3,8 @@ import preview from "../../../../../.storybook/preview";
 import { expect, fireEvent, userEvent, waitFor, within } from "storybook/test";
 import { AreaChart } from "./AreaChart";
 import { LineChart, type LineChartLegend } from "../LineChart/LineChart";
-import { chartColors, chartFillColors } from "../constants";
+import { chartFillColors } from "../constants";
+import { chartColors } from "../__tests__/chartStoryColors";
 import { useAreaChartTimeSeries } from "@/src/features/widgets/chart-library/useAreaChartTimeSeries";
 import { useLineChartTimeSeries } from "@/src/features/widgets/chart-library/useLineChartTimeSeries";
 
@@ -98,7 +99,7 @@ function AreaChartDemo({
   }
   if (scenario === "narrowCategory") {
     return (
-      <div className="h-full w-[220px]">
+      <div className="h-full w-[160px]">
         <AreaChart
           data={Array.from({ length: 6 }, (_, index) => ({
             x: `Category ${index}`,

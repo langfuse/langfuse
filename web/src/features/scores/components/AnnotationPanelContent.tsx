@@ -5,7 +5,6 @@ import {
   ScoreDataTypeEnum,
 } from "@langfuse/shared";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import Header from "@/src/components/layouts/header";
 import { api } from "@/src/utils/api";
 import { toDomainArrayWithStringifiedMetadata } from "@/src/utils/clientSideDomainTypes";
@@ -72,7 +71,7 @@ export function AnnotationPanelContent({
             </Button>
           </div>
         ) : (
-          <Skeleton className="h-48 w-full" />
+          <div className="bg-skeleton h-48 w-full rounded-md" />
         )}
       </div>
     );

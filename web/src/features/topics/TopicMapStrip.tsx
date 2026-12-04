@@ -1,6 +1,10 @@
 import { type ReactNode } from "react";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { cn } from "@/src/utils/tailwind";
 import {
   topicRuleFreshness,
+  topicRuleFreshnessDetail,
   topicWindowLabel,
   type TopicAnalysisMap,
   type TopicRuleMap,
@@ -8,26 +12,60 @@ import {
 
 function Strip({
   status,
+  statusDetail,
+  onViewRun,
   controls,
   options,
 }: {
   status?: string;
+  /** Shown on hover over the status. */
+  statusDetail?: string;
+  onViewRun?: () => void;
   controls?: ReactNode;
   options?: ReactNode;
 }) {
   return (
-    // Below md the controls and options move to the handheld row and the status to the title row.
-    <div className="ph-no-capture hidden shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-sm md:flex">
-      {controls && <span className="flex items-center gap-3">{controls}</span>}
-      <span className="ml-auto flex items-center gap-6">
-        {status && (
-          <span className="text-muted-foreground whitespace-nowrap">
-            {status}
-          </span>
+    <div
+      className={cn(
+        "ph-no-capture shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-sm md:flex",
+        onViewRun ? "flex" : "hidden",
+      )}
+    >
+      {controls && (
+        <span className="hidden items-center gap-3 md:flex">{controls}</span>
+      )}
+      <span
+        className={cn(
+          "flex flex-wrap items-center gap-y-1 md:ml-auto",
+          onViewRun ? "gap-x-3" : "gap-x-6",
         )}
-        {options && <span className="flex">{options}</span>}
+      >
+        {status && <StripStatus status={status} detail={statusDetail} />}
+        {onViewRun && (
+          <Button
+            text="View run"
+            size="sm"
+            variant="text"
+            onClick={onViewRun}
+          />
+        )}
+        {options && <span className="hidden md:flex">{options}</span>}
       </span>
     </div>
+  );
+}
+
+function StripStatus({ status, detail }: { status: string; detail?: string }) {
+  const className = "text-muted-foreground whitespace-nowrap";
+  if (!detail) return <span className={className}>{status}</span>;
+  return (
+    <Tooltip label={detail} placement="bottom">
+      {({ getTriggerProps }) => (
+        <span {...getTriggerProps({ tabIndex: 0 })} className={className}>
+          {status}
+        </span>
+      )}
+    </Tooltip>
   );
 }
 
@@ -43,21 +81,20 @@ function TopicRuleStrip({
   now: number;
   /** A topic map is on screen (e.g. setup's), so "pending" would contradict it. */
   mapShown?: boolean;
-  /** Question tabs and view switch. */
   controls?: ReactNode;
-  /** View options, e.g. the Unassigned switch. */
   options?: ReactNode;
 }) {
   return (
     <Strip
       status={topicRuleStatus(rule, now, mapShown)}
+      statusDetail={topicRuleFreshnessDetail(rule, now)}
       controls={controls}
       options={options}
     />
   );
 }
 
-/** A live map's status line, e.g. "Updated 2 h ago"; empty when there is nothing to say. */
+/** A live map's status line, e.g. "Clusters processed 2h ago"; empty when there is nothing to say. */
 export function topicRuleStatus(
   rule: TopicRuleMap,
   now: number,
@@ -72,16 +109,19 @@ export function topicRuleStatus(
 /** A past run's controls and the period it covered. */
 function TopicAnalysisStrip({
   analysis,
+  onViewRun,
   controls,
   options,
 }: {
   analysis: TopicAnalysisMap;
+  onViewRun: () => void;
   controls?: ReactNode;
   options?: ReactNode;
 }) {
   return (
     <Strip
       status={topicAnalysisStatus(analysis)}
+      onViewRun={onViewRun}
       controls={controls}
       options={options}
     />
@@ -89,7 +129,7 @@ function TopicAnalysisStrip({
 }
 
 /** A past run's status line: its trace count and period. */
-export function topicAnalysisStatus(analysis: TopicAnalysisMap) {
+function topicAnalysisStatus(analysis: TopicAnalysisMap) {
   return `${analysis.traceCount.toLocaleString("en-US")} traces · ${topicWindowLabel(analysis.timeRange)}`;
 }
 

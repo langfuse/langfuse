@@ -16,6 +16,7 @@
 
 - App shell/providers: `src/pages/_app.tsx`
 - tRPC context/procedures: `src/server/api/trpc.ts`
+- tRPC HTTP handler: `src/pages/api/trpc/[trpc].ts` sets `x-build-id`, `x-request-id`, and `x-dd-trace-id` on every response (one HTTP call, batched or single). The client copies the safe ids onto tRPC Sentry events.
 - tRPC router registry: `src/server/api/root.ts`
 - tRPC routers: `src/server/api/routers/*`, `src/features/*/server/*`
 - Public REST API routes: `src/pages/api/public/*`
@@ -38,6 +39,7 @@
   `src/server/**`, `src/pages/api/**`, and server tests.
 - Use `@langfuse/shared/src/db` only in backend or test code that needs direct
   Prisma access; never route it into client bundles.
+- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration. Each new chart widget has one visualization; Home-card conversion uses `HomeCardConversionDialog`. MCP widget writes use the current definition contract in `src/features/mcp/server/dashboardWidgets/widgetContract.ts`; external project keys need `dashboards:CUD` but no user feature flag. Halo additionally rechecks its key creator's policies and feature access and requires approval. `authoring.ts` supplies the widget guide and save tool; classic REST writes remain separate.
 - Use narrower subpaths such as `@langfuse/shared/src/env` or
   `@langfuse/shared/encryption` only when that focused surface is the clearest
   dependency.
@@ -98,7 +100,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   component that satisfies the use case. Prefer the design-system component
   and extend it when appropriate; use another component only when the design
   system has no suitable option.
-- **Before adding or modifying a chart, dashboard, or chart formatter, read `src/features/widgets/components/usePreparedWidgetChart.ts` and `src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame.tsx` first.** They define the data → preparer → visualiser contract: presentation decisions (formatting, colors, axis scale, overload) live in the preparer, not the chart components.
+- **Before adding or modifying a chart, dashboard, or chart formatter, read `src/features/widgets/components/usePreparedWidgetChart.ts` and the `VisualizationFrame` component first.** They define the data → preparer → visualiser contract: presentation decisions (formatting, colors, axis scale, overload) live in the preparer, not the chart components.
 - **When working on the search bar or any filtering UI/grammar, read
   `src/features/search-bar/README.md` first.** It owns the grammar ↔
   `FilterState` contract, the validate/lower parity invariants, and the
@@ -123,7 +125,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   must be installed, ask the user before doing so.
 - When you surface a score in the UI, always show its level
   (trace/observation/session/experiment) with the `<ScoreTag>` component
-    (`src/components/ScoreTag.tsx`) and its global color coding (see the
+  (`src/components/ScoreTag.tsx`) and its global color coding (see the
   ScoreTag Storybook story).
 - Tailwind is the default styling layer; use the shared palette and globals in
   `src/styles/globals.css`.
@@ -177,10 +179,11 @@ Sentry instrumentation skill first and decide whether it should capture at all
   in `_document.tsx`, ordered by that array (later = on top), carrying NO z-index.
   `panel` is for docked side surfaces like Sheet, Drawer, and the table peek;
   `modal` is for true blocking Dialog and AlertDialog surfaces.
-  **THE RULE (see `src/context/LayerContext/LayerContext.tsx` JSDoc — source of truth): every
-  overlay portals through a layer container; never let a Radix/Vaul `*.Portal`
+  **THE RULE: every overlay portals through a layer container; never let a
+  Radix/Vaul `*.Portal`
   fall back to `<body>`.** Radix/Vaul primitives route via their `*.Portal`'s
-  `container` (the `ui/*` wrappers do this with `useLayerContainer`); bespoke
+  `container` (the `ui/*` wrappers use `useLayerContainer` from
+  `src/context/LayerContext/useLayerContainer.pure.ts`); bespoke
   imperatively-positioned content renders via `<Layer name="…">`. z-index stays
   local to a layer or component (1–2 max), never to escape the app — the
   `@repo/no-overlay-zindex` lint rule enforces it.
@@ -190,16 +193,20 @@ Sentry instrumentation skill first and decide whether it should capture at all
   Dialog as a SIBLING (trigger inside, dialog outside), as
   `useAddLlmConnectionSelect` in `src/components/ModelParameters/index.tsx` does
   (LFE-10615).
+- **Pure modules (`*.pure.ts`, `*.pure.tsx`)** must work with fixture data and
+  explicit callbacks, without app services. Runtime imports may resolve only
+  to other checked pure modules in `web`, CSS modules, or approved entry
+  points listed in `oxlint.config.mts`. Type-only imports are exempt. Use
+  literal dynamic import specifiers. Pass data and actions explicitly instead
+  of relying on ambient browser I/O such as `fetch`, storage, cookies, or
+  navigation state. The lint rules allow selected browser APIs for presentation.
 - Never import `prettier/plugins/typescript` in client code — it embeds the
   TypeScript compiler, which the SWC minifier miscompiles (dropped bindings →
   production-only `ReferenceError`; caught by the CI client-bundle scan,
   LFE-10645). Format TypeScript with `parser: "babel-ts"` +
   `prettier/plugins/babel` instead, as the eval-template editor does
   (`src/features/evals/components/CodeEvalTemplateFormBody.tsx`).
-- Public API routes should use
-  `src/features/public-api/server/withMiddlewares.ts`, define strict request and
-  response types in `src/features/public-api/types/*`, add server tests, and
-  update Fern sources when the contract changes.
+- Public API routes should use `src/features/public-api/server/withMiddlewares.ts`, define strict request and response types in `src/features/public-api/types/*`, and update Fern sources when the contract changes. Whether to add a server test follows root [`AGENTS.md`](../AGENTS.md).
 - Observations v2 pages can be short or empty while `meta.cursor` exists because
   the endpoint bounds scan work. End pagination only when the cursor is absent;
   never derive completion from the number of returned rows.
@@ -212,6 +219,8 @@ Sentry instrumentation skill first and decide whether it should capture at all
   `@langfuse/shared/src/server/clickhouse`, not the full server barrel or relative
   shared source paths. Suites own their private Redis clients; shared-context
   workers skip per-file teardown.
+- Shared-context files must restore their state in `afterAll`: real timers, environment/global stubs, spies, listeners, pending work, and module caches they mutate. Delete only the file's own database rows and Redis keys; keep shared clients open. Module mocks or singletons without a reset contract need file isolation; a source-text classification alone is not leak proof.
+- Before widening shared-context membership, run the affected files together with one worker and at least two recorded shuffle seeds (`--sequence.shuffle.files --sequence.seed=<seed>`). Fix order-dependent failures; preserve the first failure without retries or wider timeouts.
 - Put pure server unit tests that do not need Postgres bootstrap under
   `src/__tests__/server/unit/**` so they skip the shared DB setup hook.
 - Server tests that drive the public REST API over HTTP need a web server on
@@ -268,13 +277,13 @@ Sentry instrumentation skill first and decide whether it should capture at all
    `src/features/<feature>/server/*`.
 2. Register in `src/server/api/root.ts`.
 3. Reuse auth/error patterns from `src/server/api/trpc.ts`.
-4. Add/adjust server tests under `src/__tests__/server/*`.
+4. Whether to add a test follows root [`AGENTS.md`](../AGENTS.md). Place a warranted server test under `src/__tests__/server/*`.
 
 ### Add/Change public API endpoint
 
 1. Add route in `src/pages/api/public/*`.
 2. Define/update contract types in `src/features/public-api/types/*`.
-3. Add/adjust server tests in `src/__tests__/server/*`.
+3. Whether to add a test follows root [`AGENTS.md`](../AGENTS.md). Place a warranted server test in `src/__tests__/server/*`.
 4. If API contract changed, update Fern source (`../fern/apis/**`) and regenerate
    outputs (do not hand-edit `../generated/**`).
 

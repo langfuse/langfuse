@@ -59,6 +59,13 @@ Model Availability" in `automated-audit.md` for the removal criteria.
 - **OpenAI Fast-mode "Specialized models" section** — Codex-family Fast-mode
   prices (for example `gpt-5.3-codex`) appear only in this section of the
   aggregate table, not on the model's own page.
+- **Catalog pages can hallucinate a model ID that does not exist** — a
+  `developers.openai.com/api/docs/models/all` summary once asserted a
+  `gpt-6.2-terra` row (quoting an icon filename that didn't match its own
+  quoted heading); its own per-model page 404s. Before adding or trusting a
+  model ID seen only in a catalog/listing summary, fetch
+  `developers.openai.com/api/docs/models/<model-id>` directly and confirm it
+  returns that exact model, not a 404.
 - **`gpt-5-chat-latest`** — Absent from the aggregate table; confirm it on its
   own model page.
 - **OpenAI Standard vs. Fine-tuning tables** — Base models with a legacy
@@ -74,12 +81,14 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   results disagree.
 - **`ai.google.dev` now 301-redirects to `aistudio.google.com`** — every
   `ai.google.dev` pricing, models, and deprecations URL in this file redirects
-  to the equivalent `aistudio.google.com` path, which is outside the allowed
-  WebFetch domain list. Do not follow the redirect or add `aistudio.google.com`
-  to the workflow's allowed domains yourself; leave every Gemini pricing and
-  selectable-array entry unchanged and report the required domain change as
-  unresolved so the workflow's `--allowedTools` list and this table can be
-  updated together by a human.
+  to the equivalent `aistudio.google.com` path. `aistudio.google.com` is in the
+  workflow's allowed WebFetch domains; follow the redirect and fetch it
+  directly. A first prose-summary fetch tends to merge tiers, dates, and
+  per-modality rows into ranges (for example "$0.75–$1.50") — re-fetch asking
+  for the literal Markdown table for one model section verbatim when that
+  happens. `aistudio.google.com/gemini-api/docs/models` redirects to a Google
+  sign-in wall and cannot be fetched; use `aistudio.google.com/docs/models`
+  instead.
 - **Deprecation dates** — Summaries misjudge whether a date is past or future.
   Compare the literal shutdown date with `date -u +%Y-%m-%dT00:00:00.000Z`
   yourself. Ask for the complete list of batch headings on the deprecations
@@ -113,12 +122,14 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   Re-read the footnote whenever a Claude model is added or changed.
 - **Fast mode** — The request field is `speed: "fast"`, matched as
   `modelParameters.speed in ["fast"]` (Anthropic's `service_tier` controls
-  capacity, not Fast mode). Opus 5.5, Opus 5, Opus 4.8, Fable 5.2, and
-  Mythos 5.2 have Fast mode; Fable 5.2 and Mythos 5.2 share one $16/$80 rate
-  distinct from the Opus family's. Opus 4.7 rejects it and Opus 4.6 bills it at
-  standard rates, so neither gets a tier. Earlier Fable/Mythos generations
-  (5.1, 5) have no Fast mode. Fast-mode cache prices come from applying the
-  cache multipliers to the Fast-mode base input price.
+  capacity, not Fast mode). The pricing page's Fast mode section lists only
+  Fable 5.2, Mythos 5.2, Opus 5.5, and Opus 5 (in research preview) as
+  Fast-mode-capable; Fable 5.2 and Mythos 5.2 share one $16/$80 rate distinct
+  from the Opus family's. Opus 4.8 is not listed in that section and has no
+  Fast mode tier. Opus 4.7 rejects it and Opus 4.6 bills it at standard rates,
+  so neither gets a tier. Earlier Fable/Mythos generations (5.1, 5) have no
+  Fast mode. Fast-mode cache prices come from applying the cache multipliers
+  to the Fast-mode base input price.
 - **Batch** — Not represented for any Anthropic model; it is a separate
   endpoint that ordinary ingestion does not identify.
 - **Claude Sonnet 5** — $2/$10 is the standard price; the previously announced
@@ -149,20 +160,35 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   `gpt-5.4-mini` and `gpt-5.4-nano` models have no Large Context tier.
 - **Cache writes** — A distinct column priced at 1.25x input. Only the
   `gpt-5.6` and `gpt-6` families populate it today; check the column for every
-  newly added model.
+  newly added model. The pricing page actually splits this into two TTL
+  columns, "30m write" (1.25x input, the `prompt_cache_options.ttl` default)
+  and "12h write" (2x-2.5x input); the Responses API usage object reports the
+  split under `cache_write_tokens_details.ttl_30m_tokens` /
+  `ttl_12h_tokens`, but Langfuse ingestion (`OtelIngestionProcessor.ts`) has no
+  normalization for those keys yet, only a single `cache_write_tokens` total.
+  Every `gpt-5.6`/`gpt-6`/`gpt-6.1`/`gpt-6.2` entry therefore prices the single
+  `input_cache_creation`/`cache_write_tokens`/`input_cache_write_tokens`
+  bucket at the 30m (default) rate; the 12h premium cannot be billed
+  separately until ingestion adds TTL-specific keys.
 - **Service tiers** — Fast mode is `service_tier in ["fast","priority"]`, at 2x
   the applicable tier for the `gpt-6` and `gpt-5.6` families. Flex is
   `["flex"]` at 0.5x. Ultrafast is `["ultrafast"]` at 6x and is priced for
   `gpt-6-astra` and `gpt-6.1-sol`; `gpt-5.6-sol` has preview Ultrafast access
-  with no published price. Combined service-tier plus large-context tiers are
-  evaluated before single-condition tiers. When the page does not publish a
-  Flex Large Context row, apply 0.5x to the Large Context tier.
+  with no published price. `gpt-6.2-astra` and `gpt-6.2-sol` have Ultrafast at
+  a promotional 3x through February 28, 2027, stepping to 6x on March 1, 2027,
+  and have no Flex tier at all. Combined service-tier plus large-context tiers
+  are evaluated before single-condition tiers. When the page does not publish
+  a Flex Large Context row, apply 0.5x to the Large Context tier.
 - **GPT-6 family key set** — New `gpt-6*` and `gpt-6.1*` entries mirror the
   six-tier sibling shape: Standard, Fast mode · Large context, Flex · Large
   context, Fast mode, Flex, and Large Context. `gpt-6-astra` and `gpt-6.1-sol`
   additionally have the two Ultrafast tiers (eight tiers total); check each
   new `gpt-6*`/`gpt-6.1*` model's own page for an "Ultrafast mode prices are
-  6x Standard" statement rather than assuming the six-tier shape.
+  6x Standard" statement rather than assuming the six-tier shape. `gpt-6.2*`
+  models (`gpt-6.2-astra`, `gpt-6.2-sol`) have no Flex tier at all, so they use
+  a six-tier shape of Standard, Ultrafast · Large context, Fast mode · Large
+  context, Ultrafast, Fast mode, and Large Context; check each new `gpt-6.2*`
+  model's own page to confirm Flex is still absent before assuming this shape.
 - **Batch** — Not represented; it is a separate asynchronous endpoint.
 - **Floating aliases** — Do not add entries for `-latest` style aliases such as
   `gpt-daybreak-*-latest`. `gpt-5-chat-latest` is an existing exception.
@@ -198,9 +224,17 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   multiplier. These are Developer API rates; do not infer Vertex reserved or
   regional pricing from them.
 - **Flex (Vertex AI Flex PayGo)** — Enabled by the `X-Vertex-AI-LLM-Shared-Request-Type: flex` header; responses report `trafficType: ON_DEMAND_FLEX`, recorded unchanged as `service_tier`. Flex tiers match `modelParameters.service_tier in ["flex", "ON_DEMAND_FLEX"]` (the Gemini API reports `serviceTier: "flex"`), and every Gemini Priority tier lists `["priority", "ON_DEMAND_PRIORITY"]`, because a Vertex `trafficType` overrides `gen_ai.request.service_tier`. When the two pricing pages list different Flex prices, split the tier: `Flex` matches `["flex"]` at the Gemini API price and `Flex (Vertex AI)` matches `["ON_DEMAND_FLEX"]` at the Vertex price (gemini-3.5-flash-lite cached input: $0.02 vs $0.015). Usually 0.5x every Standard token rate (global endpoint only); grounding fees are unchanged. Copy each published Flex value instead of halving: where the Gemini API page says cached input is "Same as Standard" (gemini-3.1-pro-preview, gemini-3-flash-preview), use the Standard cached rate. Only models on the [Flex PayGo page](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/flex-paygo) get a tier: not Gemini 4 or 2.5. For Pro models, Flex + >200K and Flex evaluate after the Priority tiers and before Large Context.
-- **Gemini 4 Argon** — Implicit caching only (no cache-write keys), thinking
-  billed at the output rate, flat pricing across the full context. It is in
-  `googleAIStudioModels` only, pending Vertex AI lifecycle confirmation.
+- **Gemini 4 family** — `gemini-4-argon`, `gemini-4-carbon`, `gemini-4-neon`,
+  and `gemini-4-hydrogen` are GA text-generation models with a Standard and a
+  Priority tier (Priority at 1.8x Standard on every price). Implicit caching
+  only (no cache-write keys); the published "context caching price" is the
+  cache-read rate, not always 10% of input (Argon/Carbon price it at 5%).
+  Thinking is billed at the output rate; pricing is flat across the full 1M
+  context (no Large Context tier). All four are in `googleAIStudioModels`
+  only, pending Vertex AI lifecycle confirmation. `gemini-4-argon` stepped up
+  to Carbon's rates ($4/$20/$0.20 Standard, $7.20/$36/$0.36 Priority) on
+  2026-12-01, and is now itself deprecated, routing to `gemini-4-carbon` —
+  see "Scheduled Changes" for its shutdown date.
 - **Auto-routed IDs** — The deprecations page lists `gemini-3.5-flash` and
   `gemini-3.7-flash` with shutdown date `N/A`; requests auto-route to
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
@@ -209,6 +243,17 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   `vertexAIModels` entry.
 - **Gemini 2.5 access notice** — The pricing and deprecations pages limit 2.5
   model access to existing users. This is not a shutdown.
+- **`gemini-2.5-pro` / `gemini-2.5-flash` status** — Both are listed as
+  "Deprecated" (not "Shut down") on the models catalog, auto-routing to
+  `gemini-3.8-flash` and `gemini-3.5-flash-lite` respectively since
+  2026-12-01, and neither has a pricing-page row anymore. This still has no
+  dated discontinuation and does not meet the removal criteria on its own.
+  `gemini-2.5-flash` remains the first (default) entry of
+  `googleAIStudioModels` and `gemini-2.5-pro` the second, so removing either
+  needs a human to pick a new default; keep reporting this as unresolved
+  instead of acting on it. Check the Vertex AI lifecycle page separately
+  before touching `vertexAIModels` (it remains unreachable, see "Official
+  Model Lifecycle Sources").
 - **Unlisted legacy IDs** — `gemini-2.0-flash-thinking-exp-01-21`,
   `gemini-1.5-pro`, `gemini-1.5-flash`, and `gemini-1.5-flash-8b` remain in
   `googleAIStudioModels` but appear on neither the models catalog nor the
@@ -269,13 +314,13 @@ need action.
 
 | Date       | Change                                                                                                                                                                                                                                                                           |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-11-21 | `gpt-5.6-sol` promotional pricing is guaranteed only through this date. Re-check its price.                                                                                                                                                                                      |
-| 2026-11-30 | `claude-sonnet-4-5-20250929` retires. Remove it from `anthropicModels`.                                                                                                                                                                                                          |
-| 2026-12-01 | `gemini-4-argon` introductory pricing ($2/$10/$0.10 Standard) steps up to $4/$20/$0.20, with Priority doubling in step.                                                                                                                                                          |
+| 2026-12-15 | `gemini-4-argon` shuts down, auto-routing to `gemini-4-carbon` (its price already matches Carbon's). Remove it from `googleAIStudioModels`; keep its pricing entry.                                                                                                              |
+| 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
 | 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`.                                                                         |
 | 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
 | 2027-01-14 | OpenAI "GPT-4 series" batch shuts down (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini-2024-07-18`, `gpt-4.1-2025-04-14`, `gpt-4.1-mini-2025-04-14`). Remove those snapshots and their aliases (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from `openAIModels`. |
 | 2027-04-01 | OpenAI batch shuts down `gpt-5.3-codex`, `gpt-5.4-nano`, `gpt-5.4-nano-2026-03-17`, `gpt-5.1`, and `gpt-5.1-2025-11-13`. Remove them from `openAIModels`.                                                                                                                        |
+| 2027-03-01 | `gpt-6.2-astra` and `gpt-6.2-sol` Ultrafast promotional pricing (3x Standard) steps up to 6x Standard. Re-check and update their Ultrafast and Ultrafast · Large context tier prices.                                                                                            |
 | 2027-05-07 | `gemini-3.1-flash-lite` shuts down on the Gemini API (replacement `gemini-3.5-flash-lite`). Remove it from `googleAIStudioModels`; check Vertex AI separately.                                                                                                                   |
 
 `claude-haiku-4-5-20251001` lists only a "not sooner than October 15, 2026"

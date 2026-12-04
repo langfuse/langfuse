@@ -2,10 +2,14 @@ import {
   ChevronDown,
   ChevronRight,
   GitBranch,
+  MessageSquare,
   MessageSquareOff,
+  Pencil,
+  SquareArrowOutUpRight,
 } from "@langfuse/icons";
+import { Button } from "@/src/components/ui/button";
+import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { SessionTranscriptContent } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/SessionTranscriptContent";
@@ -36,10 +40,17 @@ export function SessionConversationTimelineTrace({
   includeNestedThreads = false,
   isCollapsed = false,
   onToggleCollapsed,
+  annotationActions,
 }: {
   isCollapsed?: boolean;
   onToggleCollapsed?: () => void;
   includeNestedThreads?: boolean;
+  annotationActions?: {
+    commentCount: number;
+    commentsDisabled: boolean;
+    onOpenComments: () => void;
+    onOpenCorrections: () => void;
+  };
   variant?: "session" | "single-trace" | "embedded-session";
   itemId?: string;
   threadIndex?: number;
@@ -88,7 +99,7 @@ export function SessionConversationTimelineTrace({
       {showHeader && (
         <div
           className={cn(
-            "group/trace-header flex items-center gap-3 pt-4",
+            "group/trace-header flex flex-wrap items-center gap-3 pt-4",
             isCollapsed && "pb-1",
             !isCollapsed && (showThreadHeader ? "mb-3" : "mb-6"),
           )}
@@ -134,14 +145,67 @@ export function SessionConversationTimelineTrace({
               </span>
             </button>
           </div>
-          <div className="border-border min-w-0 flex-1 border-t border-dashed" />
-          <button
-            type="button"
-            className="text-muted-foreground hover:text-foreground hidden shrink-0 font-mono text-xs group-focus-within/trace-header:block group-hover/trace-header:block hover:underline"
-            onClick={onOpenTrace}
-          >
-            Open trace
-          </button>
+          <div className="border-border relative min-w-0 flex-1 border-t border-dashed">
+            {annotationActions && (
+              <div
+                role="group"
+                aria-label="Trace annotation actions"
+                className="bg-card dark:bg-background pointer-events-none absolute top-1/2 right-0 flex -translate-y-1/2 items-center gap-1 pl-2 opacity-0 group-focus-within/trace-header:pointer-events-auto group-focus-within/trace-header:opacity-100 group-hover/trace-header:pointer-events-auto group-hover/trace-header:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+              >
+                {[
+                  {
+                    label: `Trace comments (${annotationActions.commentCount})`,
+                    icon: MessageSquare,
+                    onClick: annotationActions.onOpenComments,
+                    disabled: annotationActions.commentsDisabled,
+                    commentCount: annotationActions.commentCount,
+                  },
+                  {
+                    label: "Output corrections",
+                    icon: Pencil,
+                    onClick: annotationActions.onOpenCorrections,
+                  },
+                  {
+                    label: "Open trace",
+                    icon: SquareArrowOutUpRight,
+                    onClick: onOpenTrace,
+                  },
+                ].map(
+                  ({ label, icon: Icon, onClick, disabled, commentCount }) => (
+                    <Tooltip key={label} label={label}>
+                      {({ getTriggerProps }) => (
+                        <Button
+                          {...getTriggerProps()}
+                          variant="ghost"
+                          size="icon-xs"
+                          onClick={onClick}
+                          disabled={disabled}
+                          aria-label={label}
+                          className="relative"
+                        >
+                          <Icon size="sm" />
+                          {commentCount !== undefined && commentCount > 0 && (
+                            <span className="pointer-events-none absolute -top-1 -right-1">
+                              <ActionButtonCountBadge count={commentCount} />
+                            </span>
+                          )}
+                        </Button>
+                      )}
+                    </Tooltip>
+                  ),
+                )}
+              </div>
+            )}
+          </div>
+          {!annotationActions && (
+            <button
+              type="button"
+              className="text-muted-foreground hover:text-foreground shrink-0 font-mono text-xs opacity-0 group-focus-within/trace-header:opacity-100 group-hover/trace-header:opacity-100 hover:underline focus-visible:opacity-100"
+              onClick={onOpenTrace}
+            >
+              Open trace
+            </button>
+          )}
           {variant !== "single-trace" && hiddenThreadCount > 0 && (
             <Tooltip
               label={`${hiddenThreadCount} nested ${hiddenThreadCount === 1 ? "thread" : "threads"} hidden`}
@@ -188,7 +252,7 @@ export function SessionConversationTimelineTrace({
                 {displayNumber ?? `${turnNumber}.${visibleThreadIndex + 1}`}
               </span>
               <h3>Thread {visibleThreadIndex + 1}</h3>
-              {visibleThreadIndex > 0 && (
+              {visibleThreadIndex > 0 && !annotationActions && (
                 <>
                   <div className="border-border min-w-0 flex-1 border-t border-dashed" />
                   <button
@@ -203,40 +267,7 @@ export function SessionConversationTimelineTrace({
             </div>
           )}
 
-          {state.type === "loading" && (
-            <div
-              role="status"
-              aria-label="Loading messages"
-              className="flex flex-col gap-5 py-2"
-            >
-              <div className="flex items-center gap-2 py-1">
-                <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-full" />
-                <Skeleton className="h-3 w-28" />
-                <Skeleton className="h-3 w-3 shrink-0" />
-              </div>
-              {(["user", "assistant"] as const).map((role) => (
-                <div
-                  key={role}
-                  className={cn(
-                    "flex w-full",
-                    role === "user" ? "justify-end" : "justify-start",
-                  )}
-                >
-                  <Skeleton
-                    className={cn(
-                      "max-w-[min(85%,48rem)] rounded-2xl",
-                      role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
-                    )}
-                  />
-                </div>
-              ))}
-              <div className="flex items-center gap-2 py-1">
-                <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-full" />
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-3 w-3 shrink-0" />
-              </div>
-            </div>
-          )}
+          {state.type === "loading" && <TranscriptLoading />}
           {state.type === "error" && (
             <div className="border-destructive/40 bg-destructive/5 text-foreground rounded-lg border p-4 text-xs">
               Failed to load messages.
@@ -264,3 +295,43 @@ export function SessionConversationTimelineTrace({
     </div>
   );
 }
+
+/** Placeholder rows in the shape of a short transcript. */
+function TranscriptLoading() {
+  return (
+    <div
+      role="status"
+      aria-label="Loading messages"
+      className="flex flex-col gap-5 py-2"
+    >
+      <div className="flex items-center gap-2 py-1">
+        <div className="bg-skeleton h-3.5 w-3.5 shrink-0 rounded-full" />
+        <div className="bg-skeleton h-3 w-28 rounded-md" />
+        <div className="bg-skeleton h-3 w-3 shrink-0 rounded-md" />
+      </div>
+      {(["user", "assistant"] as const).map((role) => (
+        <div
+          key={role}
+          className={cn(
+            "flex w-full",
+            role === "user" ? "justify-end" : "justify-start",
+          )}
+        >
+          <div
+            className={cn(
+              "bg-skeleton max-w-[min(85%,48rem)] rounded-2xl",
+              role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
+            )}
+          />
+        </div>
+      ))}
+      <div className="flex items-center gap-2 py-1">
+        <div className="bg-skeleton h-3.5 w-3.5 shrink-0 rounded-full" />
+        <div className="bg-skeleton h-3 w-24 rounded-md" />
+        <div className="bg-skeleton h-3 w-3 shrink-0 rounded-md" />
+      </div>
+    </div>
+  );
+}
+
+SessionConversationTimelineTrace.Loading = TranscriptLoading;

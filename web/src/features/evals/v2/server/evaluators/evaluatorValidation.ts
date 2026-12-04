@@ -1,8 +1,12 @@
 import {
+  EvalTargetObject,
   EvalTemplateType,
   extractVariables,
+  evalVariableMappingListSchema,
+  getEvalVariableColumnIds,
   InvalidRequestError,
-  observationVariableMappingList,
+  TopicsTargetObject,
+  type ObservationVariableMapping,
 } from "@langfuse/shared";
 import {
   DECISION_MODEL_CONNECTIONS_HINT,
@@ -36,7 +40,7 @@ export function extractEvaluatorPromptVariables(
   ];
 }
 
-export function assertEvaluatorVariablesMatchPrompt(params: {
+function assertEvaluatorVariablesMatchPrompt(params: {
   promptVariables: string[];
   variables: string[];
 }) {
@@ -52,15 +56,30 @@ export function assertEvaluatorVariablesMatchPrompt(params: {
   }
 }
 
+/**
+ * Pass `targetObject` when the mapping runs against a known target (a rule or
+ * an observation); omit it for target-agnostic evaluator definitions, which
+ * must still read from a single target.
+ */
 export function assertCompleteEvaluatorVariableMapping(params: {
   promptVariables: string[];
   variableMapping: unknown;
+  targetObject?: string;
 }) {
-  const parsed = observationVariableMappingList.safeParse(
+  const parsed = evalVariableMappingListSchema(params.targetObject).safeParse(
     params.variableMapping,
   );
   if (!parsed.success) {
-    throw new InvalidRequestError("Evaluator variable mapping is invalid");
+    const unknownColumnIssue = parsed.error.issues.find(
+      ({ code }) => code === "custom",
+    );
+    throw new InvalidRequestError(
+      unknownColumnIssue?.message ?? "Evaluator variable mapping is invalid",
+    );
+  }
+
+  if (params.targetObject === undefined) {
+    assertSingleTargetVariableMapping(parsed.data);
   }
 
   for (const mapping of parsed.data) {
@@ -99,6 +118,24 @@ export function assertCompleteEvaluatorVariableMapping(params: {
   if (missingVariables.length > 0) {
     throw new InvalidRequestError(
       `Missing mappings for evaluator variables: ${missingVariables.join(", ")}`,
+    );
+  }
+}
+
+function assertSingleTargetVariableMapping(
+  variableMapping: ObservationVariableMapping[],
+) {
+  const variablesReadableBy = (targetObject: string) => {
+    const columnIds = getEvalVariableColumnIds(targetObject);
+    return variableMapping
+      .filter(({ selectedColumnId }) => columnIds.includes(selectedColumnId))
+      .map(({ templateVariable }) => `"${templateVariable}"`);
+  };
+  const traceVariables = variablesReadableBy(TopicsTargetObject);
+  const observationVariables = variablesReadableBy(EvalTargetObject.EVENT);
+  if (traceVariables.length > 0 && observationVariables.length > 0) {
+    throw new InvalidRequestError(
+      `Variable mapping mixes trace (${traceVariables.join(", ")}) with observation columns (${observationVariables.join(", ")}). Map every variable to threads for trace rules, or to observation columns for observation rules.`,
     );
   }
 }

@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { useMemo } from "react";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type ScoreDataTypeType, type FilterState } from "@langfuse/shared";
@@ -11,7 +10,7 @@ import {
   dashboardDateRangeAggregationSettings,
 } from "@/src/utils/date-range-utils";
 import { getScoreDataTypeIcon } from "@/src/features/scores/lib/scoreColumns";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -21,7 +20,8 @@ import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hook
 
 export function ScoresCard(props: {
   actions?: DataCardActions;
-  className?: string;
+  /** When false (content-height presets), the card grows with content; otherwise it fills the grid cell. */
+  fillHeight?: boolean;
   agg: DashboardDateRangeAggregationOption;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -36,8 +36,7 @@ export function ScoresCard(props: {
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) {
-  const scoresQuery: QueryType = {
-    view: "scores-numeric",
+  const scoresQuery = dashboardQuery(props.metricsVersion, "scores-numeric", {
     dimensions: [{ field: "name" }, { field: "dataType" }, { field: "source" }],
     metrics: [{ measure: "value", aggregation: "avg" }],
     filters: mapLegacyUiTableFilterToView(
@@ -51,7 +50,7 @@ export function ScoresCard(props: {
     fromTimestamp: props.fromTimestamp.toISOString(),
     toTimestamp: props.toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const scores = useScheduledDashboardExecuteQuery(
     {
@@ -108,7 +107,7 @@ export function ScoresCard(props: {
   );
 
   return (
-    <div className={props.className}>
+    <div className={props.fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
         actions={props.actions}

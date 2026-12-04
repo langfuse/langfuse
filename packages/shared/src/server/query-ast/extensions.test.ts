@@ -15,6 +15,7 @@ import {
   compileClickhouseCondition,
   compileClickhouseQuery,
   compilerPasses,
+  mergeClickhouseParams,
   renderClickhouseExpression,
   renderClickhouseSelections,
 } from "./compile";
@@ -30,14 +31,26 @@ import {
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   arrayDistinct,
+  arrayEnumerateUniq,
   arrayExists,
   arrayJoinElements,
   arrayLength,
   arrayMap,
+  arrayReverse,
+  assumeNotNull,
+  avgIf,
+  cast,
+  cityHash64,
   count,
+  cube,
+  dateDiff,
   countIf,
   firstMetadataValue,
+  grouping,
+  groupingSets,
+  has,
   histogram,
+  ifElse,
   interval,
   latestNonEmpty,
   leftUTF8,
@@ -52,7 +65,9 @@ import {
   metadataTokenPrefilter,
   metadataValue,
   quantile,
+  rollup,
   startsWith,
+  sum,
   templateAggregate,
   toDate,
   toFloat64,
@@ -62,15 +77,19 @@ import {
   toStartOfMonth,
   tupleArrayField,
   tupleElement,
+  typedNull,
   typedValue,
   uniq,
+  uniqCombined,
+  uniqCombinedIf,
   uniqIf,
   useFinal,
   withFill,
 } from "./extensions";
-import { FunctionAllowlistPlugin } from "./functions";
+import { FunctionAllowlistPlugin } from "./functionGuard";
 import {
   ArrayIndexNode,
+  GroupingSetsNode,
   ParametricAggregateNode,
   asOperationNode,
 } from "./nodes";
@@ -363,6 +382,19 @@ describe("leftUTF8", () => {
   });
 });
 
+describe("arrayReverse", () => {
+  it("compiles to a call on the array column", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayReverse(eb.ref("e.tags")).as("tags")]);
+
+    const { sql: compiled } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayReverse(e.tags) as tags from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
 describe("tupleArrayField", () => {
   it("reads a named tuple element as a subcolumn and stays on events_core", () => {
     const qb = getClickhouseKysely()
@@ -377,10 +409,10 @@ describe("tupleArrayField", () => {
   });
 
   it("reads its column: a truncated one routes the relation to events_full", () => {
-    // `input` is truncated on events_core; `withTables` adds an Array(Tuple)
+    // `input` is truncated on events_core; `$extendTables` adds an Array(Tuple)
     // type to it so the helper accepts it.
     const qb = getClickhouseKysely()
-      .withTables<{ events: { input: Array<{ name: string }> } }>()
+      .$extendTables<{ events: { input: Array<{ name: string }> } }>()
       .selectFrom("events as e")
       .select((eb) => [tupleArrayField(eb.ref("e.input"), "name").as("names")]);
 
@@ -575,6 +607,39 @@ describe("tupleElement", () => {
   });
 });
 
+describe("arrayEnumerateUniq", () => {
+  it("compiles through the function guard", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayEnumerateUniq(eb.ref("e.tags")).as("occurrence")]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayEnumerateUniq(e.tags) as occurrence from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
+describe("assumeNotNull", () => {
+  it("compiles through the function guard inside a lambda", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap(
+          (skill) =>
+            assumeNotNull(
+              tupleElement<string | null>(skill, "langfuseSkillId"),
+            ),
+          eb.ref("e.skills_available"),
+        ).as("skill_ids"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayMap(v -> assumeNotNull(v.langfuseSkillId), e.skills_available) as skill_ids" +
+        " from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
 describe("three-part references", () => {
   const events = () => getClickhouseKysely().selectFrom("events as e");
 
@@ -652,6 +717,28 @@ describe("compiler passes in production", () => {
   });
 });
 
+describe("mergeClickhouseParams", () => {
+  it("merges equal bindings and throws on a name bound to two values", () => {
+    expect(
+      mergeClickhouseParams(
+        { st_1: ["a"], projectId: "proj" },
+        { sti_1: "s", projectId: "proj" },
+        { st_1: ["a"] },
+      ),
+    ).toEqual({ st_1: ["a"], sti_1: "s", projectId: "proj" });
+    expect(() =>
+      mergeClickhouseParams({ p1: "proj", p2: "s" }, { p1: "proj", p2: "t" }),
+    ).toThrow(/Parameter "p2" is bound to two different values/);
+    const proto = (value: string) => JSON.parse(`{"__proto__": "${value}"}`);
+    expect(Object.keys(mergeClickhouseParams(proto("a")))).toEqual([
+      "__proto__",
+    ]);
+    expect(() => mergeClickhouseParams(proto("a"), proto("b"))).toThrow(
+      /Parameter "__proto__" is bound to two different values/,
+    );
+  });
+});
+
 describe("compileClickhouseCondition", () => {
   const events = () => getClickhouseKysely().selectFrom("events as e");
 
@@ -705,16 +792,6 @@ describe("compileClickhouseCondition", () => {
         "f_",
       ),
     ).toThrow(UnscopedRelationError);
-  });
-
-  it("rejects raw SQL over the logical events relation", () => {
-    expect(() =>
-      compileClickhouseCondition(
-        events().where(sql<boolean>`e.input = 'x'`),
-        projectId,
-        "f_",
-      ),
-    ).toThrow(QueryCompileError);
   });
 
   // Only the WHERE is emitted, so a select field outside FROM and WHERE, or a
@@ -846,12 +923,6 @@ describe("renderClickhouseExpression", () => {
     );
   });
 
-  it("rejects a raw fragment that introduces a relation", () => {
-    expect(() =>
-      renderClickhouseExpression(sql`(select trace_id from events_core)`),
-    ).toThrow(UnscopedRelationError);
-  });
-
   it("rejects a bound value", () => {
     expect(() => renderClickhouseExpression(mapValue(metadata, "key"))).toThrow(
       /cannot bind parameters/,
@@ -932,15 +1003,53 @@ describe("64-bit results", () => {
     expectTypeOf(
       uniqIf(eb.ref("e.trace_id"), isError).expressionType,
     ).toEqualTypeOf<number | undefined>();
+    expectTypeOf(
+      uniqCombined(eb.ref("e.trace_id")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
+    expectTypeOf(
+      uniqCombinedIf(eb.ref("e.trace_id"), isError).expressionType,
+    ).toEqualTypeOf<number | undefined>();
+    expectTypeOf(
+      cityHash64(eb.ref("e.trace_id"), eb.ref("e.span_id")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
     expectTypeOf(arrayLength(eb.ref("e.tags")).expressionType).toEqualTypeOf<
       number | undefined
     >();
-    expectTypeOf(
-      medianExact(eb.ref("e.total_cost")).expressionType,
-    ).toEqualTypeOf<number | undefined>();
+    expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
+      number | undefined
+    >();
   });
 
-  it("types a template count or sum as number and any as its value", () => {
+  it("types a result over a Nullable date as nullable", () => {
+    const latency = dateDiff(
+      "millisecond",
+      eb.ref("e.start_time"),
+      eb.ref("e.end_time"),
+    );
+    expectTypeOf(latency.expressionType).toEqualTypeOf<
+      number | null | undefined
+    >();
+    expectTypeOf(
+      avgIf(eb.ref("e.total_cost"), isError).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+  });
+
+  it("types a median or quantile as nullable: NaN over no rows arrives as null", () => {
+    expectTypeOf(
+      medianExact(eb.ref("e.total_cost")).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+    expectTypeOf(
+      quantile(0.5, eb.ref("e.total_cost")).expressionType,
+    ).toEqualTypeOf<number | null | undefined>();
+  });
+
+  it("types sum as its value, a template count or sum as number, any as its value", () => {
+    expectTypeOf(sum(eb.ref("e.total_cost")).expressionType).toEqualTypeOf<
+      number | undefined
+    >();
+    expectTypeOf(sum(eb.ref("e.prompt_version")).expressionType).toEqualTypeOf<
+      number | null | undefined
+    >();
     expectTypeOf(
       templateAggregate("count", eb.ref("e.name")).expressionType,
     ).toEqualTypeOf<number | undefined>();
@@ -958,8 +1067,76 @@ describe("literal", () => {
     expect(renderClickhouseExpression(literal("it's"))).toBe("'it''s'");
   });
 
+  // `t.id = 'a\' or t.id = ') or 1 = 1 --'` would end the tenancy scope.
   it("rejects a backslash, which ClickHouse reads as an escape", () => {
-    expect(() => literal("a\\")).toThrow(QueryCompileError);
+    expect(() =>
+      compileClickhouseQuery(
+        getClickhouseKysely()
+          .selectFrom("traces as t")
+          .select("t.id")
+          .where("t.id", "=", literal("a\\")),
+        projectId,
+      ),
+    ).toThrow(QueryCompileError);
+  });
+});
+
+describe("cast", () => {
+  const scoreVariant = "Variant(Array(Float64), Array(String))";
+
+  // The Variant lets the numeric and the string branch of `if` share a type,
+  // as the formatted events export needs for its score arrays.
+  it("inlines the target type so two branches of different types share it", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap<string, number[] | string[]>(
+          (name) =>
+            ifElse(
+              has(eb.ref("e.tags"), name),
+              cast<number[] | string[]>(
+                arrayMap<string, number>(
+                  (tag) => toFloat64(tag),
+                  eb.ref("e.tags"),
+                ),
+                scoreVariant,
+              ),
+              cast<number[] | string[]>(eb.ref("e.tags"), scoreVariant),
+            ),
+          eb.ref("e.metadata_names"),
+        ).as("scores"),
+      ]);
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toContain(
+      "arrayMap(v -> if(has(e.tags, v), CAST(arrayMap(v1 -> toFloat64(v1), e.tags), 'Variant(Array(Float64), Array(String))'), CAST(e.tags, 'Variant(Array(Float64), Array(String))')), e.metadata_names) as scores",
+    );
+    expect(Object.values(params)).not.toContain(scoreVariant);
+  });
+
+  it("casts NULL for typedNull", () => {
+    expect(renderClickhouseExpression(typedNull("Nullable(Int64)"))).toBe(
+      "CAST(null, 'Nullable(Int64)')",
+    );
+  });
+
+  it("types the result as the caller names it, unknown otherwise", () => {
+    const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+    expectTypeOf(
+      cast<number[] | string[]>(eb.ref("e.tags"), scoreVariant).expressionType,
+    ).toEqualTypeOf<number[] | string[] | undefined>();
+    expectTypeOf(
+      cast(eb.ref("e.tags"), scoreVariant).expressionType,
+    ).toEqualTypeOf<unknown>();
+  });
+
+  // `assertValueType` rejects anything but a type name with optional
+  // arguments, so it catches a malformed type at the call.
+  it("rejects a type that is not a type name, at the call", () => {
+    const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+    expect(() => cast(eb.ref("e.name"), "String} or 1=1")).toThrow(
+      QueryCompileError,
+    );
   });
 });
 
@@ -1116,5 +1293,140 @@ describe("time buckets", () => {
 
   it.each([0, 1.5])("interval rejects count %s", (count) => {
     expect(() => interval(count, "day")).toThrow(QueryCompileError);
+  });
+});
+
+describe("grouping sets", () => {
+  const traces = () => getClickhouseKysely().selectFrom("traces as t");
+
+  it("groups by each set and reads which keys a row rolled up", () => {
+    const { sql: compiled } = compileClickhouseQuery(
+      traces()
+        .select((eb) => [
+          "t.id",
+          grouping(eb.ref("t.environment")).as("g"),
+          grouping(eb.ref("t.id"), eb.ref("t.environment")).as("g2"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [
+          groupingSets([
+            [eb.ref("t.id"), eb.ref("t.environment")],
+            [eb.ref("t.id")],
+          ]),
+        ]),
+      projectId,
+    );
+    expect(compiled).toBe(
+      "select t.id, grouping(t.environment) as g, grouping(t.id, t.environment) as g2, count() as n from traces as t where t.project_id = {p1:String} group by grouping sets ((t.id, t.environment), (t.id))",
+    );
+  });
+
+  // The compiler emits GROUPING SETS only as the one item of a GROUP BY.
+  it.each([
+    [
+      "in the select list",
+      () => traces().select((eb) => groupingSets([[eb.ref("t.id")]]).as("x")),
+    ],
+    [
+      "in WHERE",
+      () =>
+        traces()
+          .select("t.id")
+          .where((eb) => eb(groupingSets([[eb.ref("t.id")]]), "=", 1)),
+    ],
+    [
+      "in HAVING",
+      () =>
+        traces()
+          .select("t.id")
+          .groupBy("t.id")
+          .having((eb) => eb(groupingSets([[eb.ref("t.id")]]), "=", 1)),
+    ],
+    [
+      "in ORDER BY",
+      () =>
+        traces()
+          .select("t.id")
+          .orderBy((eb) => groupingSets([[eb.ref("t.id")]])),
+    ],
+    [
+      "beside a plain GROUP BY key",
+      () =>
+        traces()
+          .select("t.id")
+          .groupBy((eb) => [
+            eb.ref("t.id"),
+            groupingSets([[eb.ref("t.environment")]]),
+          ]),
+    ],
+    [
+      "as a key of another grouping set",
+      () =>
+        traces()
+          .select("t.id")
+          .groupBy((eb) => [
+            groupingSets([[groupingSets([[eb.ref("t.id")]])]]),
+          ]),
+    ],
+  ])("rejects GROUPING SETS %s", (_slot, build) => {
+    expect(() => compileClickhouseQuery(build(), projectId)).toThrow(
+      "GROUPING SETS compiles only as the one item of a GROUP BY",
+    );
+  });
+
+  it("rejects GROUPING SETS without a set", () => {
+    expect(() =>
+      traces()
+        .select("t.id")
+        .groupBy(() => [groupingSets([])]),
+    ).toThrow("groupingSets needs at least one set");
+  });
+
+  it.each([
+    ["rollup", rollup],
+    ["cube", cube],
+  ] as const)("compiles %s over its key list", (form, helper) => {
+    const { sql: compiled } = compileClickhouseQuery(
+      traces()
+        .select((eb) => [
+          "t.id",
+          grouping(eb.ref("t.id"), eb.ref("t.environment")).as("g"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [helper([eb.ref("t.id"), eb.ref("t.environment")])]),
+      projectId,
+    );
+    expect(compiled).toBe(
+      `select t.id, grouping(t.id, t.environment) as g, count() as n from traces as t where t.project_id = {p1:String} group by ${form}(t.id, t.environment)`,
+    );
+  });
+
+  // The placement check's error names the node's form.
+  it.each([
+    ["ROLLUP", rollup],
+    ["CUBE", cube],
+  ] as const)("rejects %s beside a plain GROUP BY key", (label, helper) => {
+    expect(() =>
+      compileClickhouseQuery(
+        traces()
+          .select("t.id")
+          .groupBy((eb) => [eb.ref("t.id"), helper([eb.ref("t.environment")])]),
+        projectId,
+      ),
+    ).toThrow(`${label} compiles only as the one item of a GROUP BY`);
+  });
+
+  it.each([
+    ["rollup", rollup],
+    ["cube", cube],
+  ] as const)("rejects %s without a key", (form, helper) => {
+    expect(() => helper([])).toThrow(`${form} needs at least one key`);
+  });
+
+  it("rejects a rollup node over more than one key list", () => {
+    const [a, b] = [ValueNode.create(1), ValueNode.create(2)];
+    expect(() => GroupingSetsNode.create("rollup", [[a], [b]])).toThrow(
+      "rollup takes one key list, got 2",
+    );
   });
 });

@@ -11,11 +11,10 @@ import {
 import * as z from "zod";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { TRPCError } from "@trpc/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
   getLastTraceTimestampsByProjects,
   isLangfuseAITracingConfigured,
-  redis,
+  invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { isCloudBillingEnabled } from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { resolveBillingService } from "@/src/ee/features/billing/server/resolveBillingService";
@@ -25,7 +24,7 @@ import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { featurePreviewFlags } from "@/src/features/feature-flags/available-flags";
 import { getOrganizationFeaturePreviewDefaults } from "@/src/features/feature-flags/fns/getOrganizationFeaturePreviewDefaults";
 import { setOrganizationFeatureFlagDefault } from "@/src/features/feature-flags/server/organizationFeatureFlags";
-import { parseFlags } from "@/src/features/feature-flags/server/parseFlags";
+import { parseFlags } from "@/src/features/feature-flags/utils";
 import { env } from "@/src/env.mjs";
 
 export const organizationsRouter = createTRPCRouter({
@@ -337,6 +336,30 @@ export const organizationsRouter = createTRPCRouter({
 
       return true;
     }),
+  // Session projects omit soft-deleted rows, so the delete dialog cannot tell
+  // "no projects" from "projects are still being purged" without this count.
+  projectsPendingDeletion: protectedOrganizationProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "organization:delete",
+      });
+
+      const deletingProjectCount = await ctx.prisma.project.count({
+        where: {
+          orgId: input.orgId,
+          deletedAt: { not: null },
+        },
+      });
+
+      return deletingProjectCount > 0;
+    }),
   delete: protectedOrganizationProcedure
     .input(
       z.object({
@@ -374,8 +397,9 @@ export const organizationsRouter = createTRPCRouter({
       }
 
       if (countAllProjects > 0) {
+        // The dialog matches PRECONDITION_FAILED and explains the purge inline.
         throw new TRPCError({
-          code: "FORBIDDEN",
+          code: "PRECONDITION_FAILED",
           message:
             "Deletion of your projects is still being processed, please try deleting the organization later",
         });
@@ -399,9 +423,7 @@ export const organizationsRouter = createTRPCRouter({
 
       // Evict before the delete: ApiKey.organization cascades, so keys are gone
       // by the time a post-delete eviction would run and it would find nothing.
-      await new ApiAuthService(ctx.prisma, redis).invalidateCachedOrgApiKeys(
-        input.orgId,
-      );
+      await invalidateCachedOrgApiKeys(input.orgId);
 
       const organization = await ctx.prisma.organization.delete({
         where: {

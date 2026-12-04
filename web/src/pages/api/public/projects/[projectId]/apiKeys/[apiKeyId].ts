@@ -7,8 +7,8 @@ import {
   validateQueryParams,
   handleDeleteApiKey,
 } from "@/src/ee/features/admin-api/server/projects/projectById/apiKeys/apiKeyById";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server/hasEntitlement";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 /** handler deletes project keys for authorized organization credentials. */
@@ -24,10 +24,9 @@ export default async function handler(
       return;
     }
 
-    const authCheck = await shadowAuth({
+    const authCheck = await enforceAuth({
       req,
       action: "apiKeys:CUD",
-      allowedAccessLevels: ["organization"],
     });
     if (!authCheck.success) {
       return writeProjectError(res, authCheck.error);
@@ -80,8 +79,7 @@ export default async function handler(
           res,
           projectId,
           apiKeyId,
-          authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
+          authCheck.ctx,
         );
       default:
         res.status(405).json({ message: "Method Not Allowed" });

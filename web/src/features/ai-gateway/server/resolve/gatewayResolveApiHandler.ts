@@ -28,14 +28,21 @@ export async function gatewayResolveApiHandler({
   requestBytes: number;
 }) {
   try {
-    const context = await new GatewayApiKeyAuthenticator(
-      prisma,
-    ).authenticateRequest({ fastHashedSecretKey, apiFormat, model });
-    await enforceGatewayRateLimits({ context, requestBytes });
-    const result = await new GatewayResolveService().resolve({
-      context,
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey,
       apiFormat,
+      model,
+      deferModelPriceCheck: true,
     });
+    const service = new GatewayResolveService();
+    // Pricing and policy price checks run alongside rate limiting to avoid
+    // extra sequential Redis round trips. Rate-limit rejections still win.
+    const pricing = service.findPricing(context);
+    const modelPriceCheck = authenticator.verifyModelPrice(context);
+    await enforceGatewayRateLimits({ context, requestBytes });
+    await modelPriceCheck;
+    const result = await service.resolve({ context, apiFormat, pricing });
     return res.status(200).json(GatewayResolveResponseSchema.parse(result));
   } catch (error) {
     if (error instanceof GatewayRateLimitError) {

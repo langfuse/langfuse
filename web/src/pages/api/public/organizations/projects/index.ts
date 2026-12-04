@@ -2,10 +2,10 @@ import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { logger } from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { handleGetProjects } from "@/src/ee/features/admin-api/server/projects";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeOrgError } from "@/src/features/public-api/server/writeError";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server/hasEntitlement";
+import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -22,10 +22,9 @@ export default async function handler(
   }
 
   // CHECK AUTH
-  const authCheck = await shadowAuth({
+  const authCheck = await enforceAuth({
     req,
     action: "projects:read",
-    allowedAccessLevels: ["organization"],
   });
   if (!authCheck.success) {
     return writeOrgError(res, authCheck.error);

@@ -9,7 +9,6 @@ import {
 } from "@langfuse/shared";
 import {
   AUTHZ_CONTEXT_CACHE_KEY_PREFIX,
-  API_KEY_CACHE_KEY_PREFIX,
   createShaHash,
   hashSecretKey,
 } from "@langfuse/shared/src/server";
@@ -168,7 +167,7 @@ describe("Authenticator consolidated context cache", () => {
     }
   });
 
-  it("uses the authz:context: namespace, never the legacy api-key: prefix", async () => {
+  it("caches under the authz:context: namespace", async () => {
     const redis = fakeRedis();
     const auth = new Authenticator(
       verifier,
@@ -178,7 +177,6 @@ describe("Authenticator consolidated context cache", () => {
     await auth.authenticate(bearer(KNOWN_SECRET));
     const key = [...redis.map.keys()][0];
     expect(key.startsWith(AUTHZ_CONTEXT_CACHE_KEY_PREFIX)).toBe(true);
-    expect(key.startsWith(API_KEY_CACHE_KEY_PREFIX)).toBe(false);
   });
 
   it("does not cache a 401: unknown credentials are verified on every request", async () => {

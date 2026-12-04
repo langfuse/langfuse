@@ -65,11 +65,9 @@ const datasetStatusToStatus = {
 export function DatasetItemsTable({
   projectId,
   datasetId,
-  menuItems,
 }: {
   projectId: string;
   datasetId: string;
-  menuItems?: React.ReactNode;
 }) {
   const { setDetailPageList } = useDetailPageLists();
   const utils = api.useUtils();
@@ -407,7 +405,7 @@ export function DatasetItemsTable({
         setRowHeight={setRowHeight}
         customRowHeight={customRowHeightMenu(rowHeights)}
         mobileSearch={searchBar}
-        actionButtons={[menuItems, batchExportButton].filter(Boolean)}
+        actionButtons={[batchExportButton].filter(Boolean)}
       />
       <DataTable
         tableName="datasetItems"

@@ -1,6 +1,12 @@
-import { type EvalTemplateType, EvalTemplateTypeEnum } from "@langfuse/shared";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import {
+  type EvalTemplateType,
+  EvalTemplateTypeEnum,
+  TopicsTargetObject,
+} from "@langfuse/shared";
+import { InfoIcon } from "@langfuse/icons";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Slider } from "@/src/components/ui/Slider";
 import {
   SAMPLING_SLIDER_MIN,
@@ -9,6 +15,7 @@ import {
 import { EvaluatorCostCalculationTooltipContent } from "@/src/features/evals/v2/components/EvaluatorCostCalculationTooltipContent/EvaluatorCostCalculationTooltipContent";
 import type { ActivationEstimate } from "@/src/features/evals/v2/fns/requestRuleActivation";
 import { formatEvaluatorCostCalculation } from "@/src/features/evals/v2/fns/formatEvaluatorCostCalculation";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
 
 export function EvaluatorSavedCostSummary({
@@ -20,6 +27,7 @@ export function EvaluatorSavedCostSummary({
   onSamplingChange,
   evaluatorType,
   backfill,
+  targetObject,
 }: {
   estimates: ActivationEstimate[];
   unavailableEstimateCount: number;
@@ -37,7 +45,10 @@ export function EvaluatorSavedCostSummary({
         testRunCostUsd: number | null;
         isEstimating: boolean;
       };
+  /** Trace targets have no cost estimate yet, so only sampling is shown. */
+  targetObject?: EvaluatorTargetObject;
 }) {
+  const showsEstimate = targetObject !== TopicsTargetObject;
   const estimate = estimates[0];
   const sampledObservations = Math.round(matchingObservations * sampling);
   const estimatedCostUsd = (() => {
@@ -66,10 +77,10 @@ export function EvaluatorSavedCostSummary({
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-bold">Sampling</h3>
           {!onSamplingChange ? (
-            <InfoTooltip label="Sampling is set by the selected rule">
-              The sampling rate is inherited from the selected rule. You can
-              edit it directly in the rule.
-            </InfoTooltip>
+            <InfoHint
+              label="Sampling is set by the selected rule"
+              content="The sampling rate is inherited from the selected rule. You can edit it directly in the rule."
+            />
           ) : null}
         </div>
         <Slider
@@ -84,13 +95,13 @@ export function EvaluatorSavedCostSummary({
         />
       </section>
 
-      {evaluatorType === EvalTemplateTypeEnum.CODE ? (
+      {showsEstimate && evaluatorType === EvalTemplateTypeEnum.CODE ? (
         <section>
           <h3 className="text-sm font-bold">Matches</h3>
           {isEstimating ? (
             <div className="mt-2 space-y-2">
-              <Skeleton className="h-5 w-24" />
-              <Skeleton className="h-3 w-16" />
+              <div className="bg-skeleton h-5 w-24 rounded-md" />
+              <div className="bg-skeleton h-3 w-16 rounded-md" />
             </div>
           ) : (
             <>
@@ -105,12 +116,12 @@ export function EvaluatorSavedCostSummary({
         </section>
       ) : null}
 
-      {evaluatorType !== EvalTemplateTypeEnum.CODE ? (
+      {showsEstimate && evaluatorType !== EvalTemplateTypeEnum.CODE ? (
         <section className="border-t pt-4">
           {isEstimating ? (
             <div className="space-y-2">
-              <Skeleton className="h-6 w-24" />
-              <Skeleton className="h-3 w-20" />
+              <div className="bg-skeleton h-6 w-24 rounded-md" />
+              <div className="bg-skeleton h-3 w-20 rounded-md" />
             </div>
           ) : (
             <>
@@ -123,17 +134,31 @@ export function EvaluatorSavedCostSummary({
                     ? "Unavailable"
                     : `≈ ${usdFormatter(estimatedCostUsd, 2, 2)}`}
                 </span>
-                <InfoTooltip label="How estimated LLM costs are calculated">
-                  <EvaluatorCostCalculationTooltipContent
-                    {...formatEvaluatorCostCalculation({
-                      matchingObservations,
-                      sampling,
-                      testRunCostUsd: estimate?.testRunCostUsd ?? null,
-                      estimatedCostUsd,
-                      evaluatorType,
-                    })}
-                  />
-                </InfoTooltip>
+                <CustomTooltip
+                  content={
+                    <div className="max-w-xs">
+                      <EvaluatorCostCalculationTooltipContent
+                        {...formatEvaluatorCostCalculation({
+                          matchingObservations,
+                          sampling,
+                          testRunCostUsd: estimate?.testRunCostUsd ?? null,
+                          estimatedCostUsd,
+                          evaluatorType,
+                        })}
+                      />
+                    </div>
+                  }
+                >
+                  {({ getTriggerProps }) => (
+                    <IconButton
+                      {...getTriggerProps()}
+                      icon={InfoIcon}
+                      label="How estimated LLM costs are calculated"
+                      size="xs"
+                      variant="ghost"
+                    />
+                  )}
+                </CustomTooltip>
               </div>
               <p className="text-muted-foreground text-xs">
                 estimated LLM costs / week
@@ -153,8 +178,8 @@ export function EvaluatorSavedCostSummary({
         <section className="border-t pt-4">
           {backfill.isEstimating ? (
             <div className="space-y-2">
-              <Skeleton className="h-6 w-24" />
-              <Skeleton className="h-3 w-20" />
+              <div className="bg-skeleton h-6 w-24 rounded-md" />
+              <div className="bg-skeleton h-3 w-20 rounded-md" />
             </div>
           ) : (
             <>
@@ -167,18 +192,32 @@ export function EvaluatorSavedCostSummary({
                     ? `≈ ${usdFormatter(backfillEstimatedCostUsd, 2, 2)}`
                     : "Unavailable"}
                 </span>
-                <InfoTooltip label="How estimated backfill costs are calculated">
-                  <EvaluatorCostCalculationTooltipContent
-                    {...formatEvaluatorCostCalculation({
-                      matchingObservations: backfillObservationCount,
-                      sampling,
-                      testRunCostUsd: backfillTestRunCostUsd,
-                      estimatedCostUsd: backfillEstimatedCostUsd,
-                      evaluatorType,
-                      period: "selection",
-                    })}
-                  />
-                </InfoTooltip>
+                <CustomTooltip
+                  content={
+                    <div className="max-w-xs">
+                      <EvaluatorCostCalculationTooltipContent
+                        {...formatEvaluatorCostCalculation({
+                          matchingObservations: backfillObservationCount,
+                          sampling,
+                          testRunCostUsd: backfillTestRunCostUsd,
+                          estimatedCostUsd: backfillEstimatedCostUsd,
+                          evaluatorType,
+                          period: "selection",
+                        })}
+                      />
+                    </div>
+                  }
+                >
+                  {({ getTriggerProps }) => (
+                    <IconButton
+                      {...getTriggerProps()}
+                      icon={InfoIcon}
+                      label="How estimated backfill costs are calculated"
+                      size="xs"
+                      variant="ghost"
+                    />
+                  )}
+                </CustomTooltip>
               </div>
               <p className="text-muted-foreground text-xs">
                 estimated LLM costs, once

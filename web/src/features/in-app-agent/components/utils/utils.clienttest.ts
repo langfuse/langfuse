@@ -100,7 +100,7 @@ const ACCEPTED_AUTO_IN_APP_AGENT_PROGRESS_LABELS: Record<string, string> = {
   langfuse_listScores: "Browsing scores",
   langfuse_listTopicAssignments: "Browsing topic assignments",
   langfuse_listTopicFacets: "Browsing topic facets",
-  langfuse_listTopicRules: "Browsing topic rules",
+  langfuse_listTopicMaps: "Browsing topic maps",
   langfuse_listTopicSummaries: "Browsing topic summaries",
   langfuse_listTopics: "Browsing topics",
   langfuse_updateAnnotationQueueItem: "Updating annotation queue item",

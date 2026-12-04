@@ -1,3 +1,4 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
 import {
@@ -9,7 +10,6 @@ import {
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import {
   SNAPSHOT_DEFAULT_SUMMARIZE,
@@ -18,6 +18,7 @@ import {
   type SnapshotSummarize,
 } from "./SnapshotDialogView";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
+import { costEstimateFixture } from "@/.storybook/fixtures/topicCostEstimateFixture";
 import {
   topicsFilterRegistry,
   useTopicTraceFilterState,
@@ -53,11 +54,13 @@ function SnapshotStory({
   counts = { summarizedCount: 1_284, unsummarizedCount: 3_410 },
   initialName = "",
   initialSummarize = SNAPSHOT_DEFAULT_SUMMARIZE,
+  perTraceUsd = 0.0042,
   errors = [],
 }: {
   counts?: Counts | null;
   initialName?: string;
   initialSummarize?: SnapshotSummarize;
+  perTraceUsd?: number | null;
   errors?: string[];
 }) {
   const [name, setName] = useState(initialName);
@@ -95,6 +98,10 @@ function SnapshotStory({
       }
     : { status: "loading" };
   const extra = snapshotSummarizeCount(summarize, shown);
+  const canGroup =
+    facetIds.length > 0 &&
+    shown !== null &&
+    shown.summarizedCount + extra >= shown.smallSampleMinimumTraceCount;
   return (
     <SnapshotDialogView
       name={name}
@@ -122,12 +129,19 @@ function SnapshotStory({
       preview={shown}
       summarize={summarize}
       onSummarizeChange={setSummarize}
-      canStart={
-        name.trim().length > 0 &&
-        Boolean(shown) &&
-        facetIds.length > 0 &&
-        shown!.summarizedCount + extra >= shown!.smallSampleMinimumTraceCount
+      costEstimate={
+        canGroup
+          ? {
+              estimate: costEstimateFixture({}, perTraceUsd),
+              modelPrice: null,
+              facetCount: facetIds.length,
+              starting: false,
+              error: null,
+              onStart: fn(),
+            }
+          : null
       }
+      canStart={canGroup && name.trim().length > 0}
       starting={false}
       errors={errors}
       onStart={fn()}
@@ -138,16 +152,7 @@ function SnapshotStory({
 const meta = preview.meta({
   component: SnapshotStory,
   parameters: { layout: "fullscreen" },
-  decorators: [
-    (Story) => (
-      <DialogController<null>
-        initialState={() => null}
-        renderDialog={() => <Story />}
-      >
-        {() => null}
-      </DialogController>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 export const Default = meta.story({ name: "New snapshot" });
@@ -163,6 +168,9 @@ export const Summarizing = meta.story({
 export const FewSummaries = meta.story({
   name: "Few summaries turns summarizing on",
   args: { counts: { summarizedCount: 42, unsummarizedCount: 880 } },
+});
+export const MissingModelPrice = meta.story({
+  args: { ...Summarizing.input.args, perTraceUsd: null },
 });
 
 export const NothingToSummarize = meta.story({
@@ -208,9 +216,16 @@ export const StartRules = meta.story({
       "Billing questions",
     );
     await expect(create).toBeEnabled();
+    await expect(body.getByText("~$2.10")).toBeVisible();
     // 42 summaries alone still start; the fit clusters them as a small sample.
     await userEvent.click(toggle);
     await expect(create).toBeEnabled();
+    await expect(
+      body.getByText(/\$0 for new summaries and embeddings/),
+    ).toBeVisible();
+    await expect(
+      body.queryByRole("button", { name: "Estimate cost" }),
+    ).toBeNull();
     // Off, the count still shows what turning it on would summarize.
     await expect(traces).toHaveTextContent("500");
   },

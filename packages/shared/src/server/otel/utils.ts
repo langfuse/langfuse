@@ -1,5 +1,20 @@
-export function isValidDateString(dateString: string): boolean {
-  return !isNaN(new Date(dateString).getTime());
+/**
+ * An attribute's value as the date string it holds, or null. Only text can be
+ * a date. A number is not, also as numeric text: `Date` would read it as
+ * milliseconds or as a year, so epoch seconds would land in January 1970.
+ */
+export function readDateString(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  if (!Number.isNaN(Number(value))) return null;
+  return Number.isNaN(new Date(value).getTime()) ? null : value;
+}
+
+/**
+ * Whether a datetime has a year outside 0000-9999, which `Date.toISOString()`
+ * writes with a sign and six digits. ClickHouse cannot read such a time.
+ */
+export function hasUnstorableYear(dateTime: string): boolean {
+  return /^[+-]\d{6}-/.test(dateTime);
 }
 
 export type OtelIdRejectionReason = "absent" | "not_an_id";

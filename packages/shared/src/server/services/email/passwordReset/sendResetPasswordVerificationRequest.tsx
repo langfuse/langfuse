@@ -44,7 +44,7 @@ const ResetPasswordTemplate = ({
               <Img
                 src="https://static.langfuse.com/langfuse_logo_transactional_email.png"
                 width="40"
-                height="40"
+                height="26"
                 alt="Langfuse"
                 className="mx-auto my-0"
               />
@@ -151,7 +151,7 @@ export async function sendResetPasswordVerificationRequest(
   const failed = [...(result.rejected ?? []), ...(result.pending ?? [])].filter(
     Boolean,
   );
-  if (failed.length) {
+  if (failed.length > 0) {
     throw new Error(`Email(s) (${failed.join(", ")}) could not be sent`);
   }
 }

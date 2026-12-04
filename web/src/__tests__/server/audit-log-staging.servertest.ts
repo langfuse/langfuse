@@ -38,12 +38,16 @@ import {
 } from "@langfuse/shared/src/server";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import tracesHandler from "@/src/pages/api/public/traces";
 import {
   createDatasetItemForApi,
   deleteDatasetItemForApi,
 } from "@/src/features/datasets/server/publicDatasetService";
 
+// The worker's audit log relay copies the rows these tests stage into
+// `audit_logs` too, under the same ids. The ReplacingMergeTree collapses
+// those copies only when it merges parts, so queries read with FINAL.
 const queryAuditLogs = async (
   query: string,
   query_params: Record<string, string>,
@@ -178,7 +182,7 @@ describe("audit log staging", () => {
     });
 
     const stored = await queryAuditLogs(
-      "SELECT * EXCEPT inserted_at FROM audit_logs WHERE org_id = {orgId: String}",
+      "SELECT * EXCEPT inserted_at FROM audit_logs FINAL WHERE org_id = {orgId: String}",
       { orgId },
     );
     const byId = (a: Record<string, unknown>, b: Record<string, unknown>) =>
@@ -188,7 +192,7 @@ describe("audit log staging", () => {
     );
 
     const accessedTrace = await queryAuditLogs(
-      "SELECT id FROM audit_logs WHERE org_id = {orgId: String} AND has(resource_refs, {ref: String})",
+      "SELECT id FROM audit_logs FINAL WHERE org_id = {orgId: String} AND has(resource_refs, {ref: String})",
       { orgId, ref: traceRef },
     );
     expect(accessedTrace).toEqual([{ id: ids[1] }]);
@@ -368,7 +372,7 @@ describe("audit log staging", () => {
         format: "JSONEachRow",
       });
       const found = await queryAuditLogs(
-        "SELECT id FROM audit_logs WHERE org_id = {orgId: String} AND project_id = {projectId: String} AND has(resource_refs, {ref: String})",
+        "SELECT id FROM audit_logs FINAL WHERE org_id = {orgId: String} AND project_id = {projectId: String} AND has(resource_refs, {ref: String})",
         {
           orgId,
           projectId,
@@ -449,15 +453,22 @@ describe("audit log staging", () => {
 
       await auditLog({
         session: {
-          user: {
-            id: "user-1",
-            name: "Ada Lovelace",
-            email: "ada@example.com",
-          },
+          ...createSession({
+            user: {
+              id: "user-1",
+              name: "Ada Lovelace",
+              email: "ada@example.com",
+            },
+            organizations: [
+              {
+                id: orgId,
+                role: "ADMIN",
+                projects: [{ id: projectId, role: "MEMBER" }],
+              },
+            ],
+          }),
           orgId,
-          orgRole: "ADMIN",
           projectId,
-          projectRole: "MEMBER",
         },
         resourceType: "prompt",
         resourceId,
@@ -480,8 +491,8 @@ describe("audit log staging", () => {
         user_id: "user-1",
         actor_name: "Ada Lovelace",
         actor_email: "ada@example.com",
-        user_org_role: "ADMIN",
-        user_project_role: "MEMBER",
+        user_org_role: "system/ADMIN",
+        user_project_role: "system/MEMBER",
         support_access: false,
         resource_type: "prompt",
         resource_id: resourceId,
@@ -497,19 +508,19 @@ describe("audit log staging", () => {
 
       await auditLog({
         session: {
-          user: {
-            id: "support-user-1",
-            name: "Grace Hopper",
-            email: "grace@example.com",
+          ...createSession({
+            user: {
+              id: "support-user-1",
+              name: "Grace Hopper",
+              email: "grace@example.com",
+            },
             organizations: [
-              { id: randomUUID() },
-              { id: orgId, supportAccess: true },
+              { id: randomUUID(), role: "OWNER" },
+              { id: orgId, role: "VIEWER", supportAccess: true },
             ],
-          },
+          }),
           orgId,
-          orgRole: "VIEWER",
           projectId,
-          projectRole: "VIEWER",
         },
         resourceType: "comment",
         resourceId,
@@ -522,7 +533,7 @@ describe("audit log staging", () => {
       expect(row).toMatchObject({
         actor_type: "USER",
         user_id: "support-user-1",
-        user_org_role: "VIEWER",
+        user_org_role: "system/VIEWER",
         support_access: true,
       });
 
@@ -533,7 +544,7 @@ describe("audit log staging", () => {
       });
       expect(
         await queryAuditLogs(
-          "SELECT support_access FROM audit_logs WHERE org_id = {orgId: String}",
+          "SELECT support_access FROM audit_logs FINAL WHERE org_id = {orgId: String}",
           { orgId },
         ),
       ).toEqual([{ support_access: true }]);
@@ -560,13 +571,13 @@ describe("audit log staging", () => {
       // Per actor: what the Postgres row keeps, and the actor staged for it.
       const cases: {
         actor:
-          | { session: { user: { id: string }; orgId: string } }
+          | { userId: string; orgId: string }
           | { apiKeyId: string; orgId: string };
         record: { userId: string | null; apiKeyId: string | null };
         staged: AuditLogActor;
       }[] = [
         {
-          actor: { session: { user: { id: "stripe-webhook" }, orgId } },
+          actor: { userId: "stripe-webhook", orgId },
           record: { userId: "stripe-webhook", apiKeyId: null },
           staged: { type: "SYSTEM", name: "stripe-webhook" },
         },
@@ -624,7 +635,7 @@ describe("audit log staging", () => {
       const error = vi.spyOn(logger, "error");
 
       await auditLog({
-        session: { user: { id: "user-1" }, orgId },
+        session: { ...createSession(), orgId },
         resourceType: "prompt",
         resourceId,
         action: "delete",
@@ -651,7 +662,7 @@ describe("audit log staging", () => {
 
         await auditLog(
           {
-            session: { user: { id: "user-1" }, orgId },
+            session: { ...createSession(), orgId },
             resourceType: "prompt",
             resourceId,
             action: "delete",
@@ -678,7 +689,7 @@ describe("audit log staging", () => {
         prisma.$transaction(async (tx) => {
           await auditLog(
             {
-              session: { user: { id: "user-1" }, orgId },
+              session: { ...createSession(), orgId },
               resourceType: "prompt",
               resourceId,
               action: "delete",

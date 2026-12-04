@@ -76,6 +76,9 @@ export const projectScopes = [
 
   "projectAuditLogs:read",
 
+  "projectGroups:CUD",
+  "projectGroups:read",
+
   "projectMembers:CUD",
   "projectMembers:manageOwnership",
   "projectMembers:read",
@@ -96,6 +99,9 @@ export const projectScopes = [
   "scores:save",
 
   "sessions:read",
+
+  "SessionViews:CUD",
+  "SessionViews:read",
 
   "skills:CUD",
   "skills:read",
@@ -165,6 +171,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "project:read",
     "project:update",
     "projectAuditLogs:read",
+    "projectGroups:CUD",
+    "projectGroups:read",
     "projectMembers:CUD",
     "projectMembers:manageOwnership",
     "projectMembers:read",
@@ -182,6 +190,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "skills:CUD",
     "skills:read",
     "TableViewPresets:CUD",
+    "SessionViews:CUD",
+    "SessionViews:read",
     "TableViewPresets:read",
     "topics:CUD",
     "topics:read",
@@ -238,6 +248,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "project:read",
     "project:update",
     "projectAuditLogs:read",
+    "projectGroups:CUD",
+    "projectGroups:read",
     "projectMembers:CUD",
     "projectMembers:read",
     "promptExperiments:CUD",
@@ -254,6 +266,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "skills:CUD",
     "skills:read",
     "TableViewPresets:CUD",
+    "SessionViews:CUD",
+    "SessionViews:read",
     "TableViewPresets:read",
     "topics:CUD",
     "topics:read",
@@ -285,6 +299,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "evaluator:CUD",
     "evaluator:read",
     "experiments:read",
+    "feedback:create",
     "llmApiKeys:read",
     "llmSchemas:CUD",
     "llmSchemas:read",
@@ -299,6 +314,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "objects:tag",
     "playground:execute",
     "project:read",
+    "projectGroups:read",
     "projectMembers:read",
     "promptExperiments:CUD",
     "promptExperiments:read",
@@ -313,6 +329,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "skills:CUD",
     "skills:read",
     "TableViewPresets:CUD",
+    "SessionViews:CUD",
+    "SessionViews:read",
     "TableViewPresets:read",
     "topics:CUD",
     "topics:read",
@@ -320,6 +338,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "traces:read",
   ],
   VIEWER: [
+    "SessionViews:read",
     "alerts:read",
     "annotationQueues:read",
     "automations:read",

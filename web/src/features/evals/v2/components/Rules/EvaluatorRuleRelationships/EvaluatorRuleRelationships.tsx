@@ -2,7 +2,7 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
 import { Link2, Plus, Unlink } from "@langfuse/icons";
 import { useRouter } from "next/router";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
@@ -14,12 +14,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/src/components/ui/sheet";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { ActivationConfirmationDialog } from "@/src/features/evals/v2/components/Rules/ActivationConfirmationDialog/ActivationConfirmationDialog";
+import { ActivationConfirmationController } from "@/src/features/evals/v2/components/Rules/ActivationConfirmationController/ActivationConfirmationController";
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { EvaluationRulePicker } from "@/src/features/evals/v2/components/Rules/EvaluationRulePicker/EvaluationRulePicker";
-import { useActivationConfirmation } from "@/src/features/evals/v2/hooks/useActivationConfirmation";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
@@ -81,7 +79,25 @@ export function EvaluatorRuleRelationships({
   );
 }
 
-function EvaluatorRuleRelationshipsSheet({
+function EvaluatorRuleRelationshipsSheet(
+  props: Omit<
+    ComponentProps<typeof EvaluatorRuleRelationshipsSheetContent>,
+    "activationConfirmation"
+  >,
+) {
+  return (
+    <ActivationConfirmationController projectId={props.projectId}>
+      {(activationConfirmation) => (
+        <EvaluatorRuleRelationshipsSheetContent
+          {...props}
+          activationConfirmation={activationConfirmation}
+        />
+      )}
+    </ActivationConfirmationController>
+  );
+}
+
+function EvaluatorRuleRelationshipsSheetContent({
   projectId,
   evaluatorId,
   evaluatorName,
@@ -90,6 +106,7 @@ function EvaluatorRuleRelationshipsSheet({
   source,
   open,
   onOpenChange,
+  activationConfirmation,
 }: {
   projectId: string;
   evaluatorId: string;
@@ -99,21 +116,23 @@ function EvaluatorRuleRelationshipsSheet({
   source: "evaluator_detail" | "evaluator_overview";
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  activationConfirmation: Parameters<
+    ComponentProps<typeof ActivationConfirmationController>["children"]
+  >[0];
 }) {
   const router = useRouter();
   const preparedEvaluatorMapping = prepareModernRuleVariableMapping(
     evaluatorDefaultVariableMapping,
     evaluatorType,
   );
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [ruleSearch, setRuleSearch] = useState("");
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
   const debouncedRuleSearch = useDebounce(setRuleSearchQuery, 300, false);
   const [createOpen, setCreateOpen] = useState(false);
-  const activationConfirmation = useActivationConfirmation({ projectId });
-  const isEstimating = activationConfirmation.estimate.status === "estimating";
+  const isEstimating = activationConfirmation.isEstimating;
   const hasWriteAccess = useHasProjectAccess({
     projectId,
     scope: "evaluationRule:CUD",
@@ -143,10 +162,13 @@ function EvaluatorRuleRelationshipsSheet({
     ]);
   const attach = api.evalsV2.rules.attach.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.attach"),
-    onSuccess: async () => {
+    onSuccess: async (_result, { ruleId }) => {
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source,
+        targetObject: rules.data?.rules.find((rule) => rule.id === ruleId)
+          ?.targetObject,
+        evaluatorTypes: [evaluatorType],
       });
       setPickerOpen(false);
       await invalidate();
@@ -154,10 +176,14 @@ function EvaluatorRuleRelationshipsSheet({
   });
   const detach = api.evalsV2.rules.detach.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.detach"),
-    onSuccess: async () => {
+    onSuccess: async (_result, { ruleId }) => {
       capture("evaluation_rules:detach_evaluator", {
         evaluatorCount: 1,
         source,
+        targetObject: assignments.data?.find(
+          ({ evaluationRule }) => evaluationRule.id === ruleId,
+        )?.evaluationRule.targetObject,
+        evaluatorTypes: [evaluatorType],
       });
       await invalidate();
     },
@@ -187,8 +213,8 @@ function EvaluatorRuleRelationshipsSheet({
 
           {assignments.isPending ? (
             <div className="space-y-2">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
+              <div className="bg-skeleton h-10 w-full rounded-md" />
+              <div className="bg-skeleton h-10 w-full rounded-md" />
             </div>
           ) : (
             <div className="space-y-3">
@@ -375,14 +401,6 @@ function EvaluatorRuleRelationshipsSheet({
           successNotification="toast"
         />
       ) : null}
-      <ActivationConfirmationDialog
-        confirmation={activationConfirmation.confirmation}
-        estimate={activationConfirmation.estimate}
-        onOpenChange={activationConfirmation.setOpen}
-        onConfirm={() =>
-          activationConfirmation.confirmActivation().catch(() => undefined)
-        }
-      />
     </>
   );
 }

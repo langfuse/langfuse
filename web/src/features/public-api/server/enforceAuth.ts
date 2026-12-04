@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type NextApiRequest } from "next";
 import { type Span } from "@opentelemetry/api";
 
@@ -26,10 +25,10 @@ import {
 
 import { authorize } from "@/src/features/rbac/authorize";
 import { authenticator } from "@/src/features/apiKey/authenticator";
+import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 import {
   forbiddenError,
-  internalServerError,
   notFoundError,
   type AuthorizationContext,
   type Decision,
@@ -46,6 +45,40 @@ const orgIdHeader = "langfuse-organization-id";
 
 /** projectIdHeader selects the target project for keys without a bound project. */
 const projectIdHeader = "langfuse-project-id";
+
+/** EnforceAuthParams is the request, the connection action, and the request's key-kind opt-ins. */
+export type EnforceAuthParams = {
+  req: NextApiRequest;
+  action: ApiAction;
+  allowInAppAgentKey?: boolean;
+  isAdminApiKeyAuthAllowed?: boolean;
+};
+
+/** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
+type ApiAction = Action | typeof __dangerouslySkipAuthz;
+
+/** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
+type AccessResult = Success & {
+  scope: ApiAccessScope;
+  ctx: AuthorizationContext;
+};
+
+/** EnforceAuthResult is the authorized scope, or the typed error the route renders. */
+export type EnforceAuthResult =
+  | AccessResult
+  | ErrorResult<
+      | UnauthorizedError
+      | InternalServerError
+      | ForbiddenError
+      | LangfuseNotFoundError
+      | ServiceUnavailableError
+    >;
+
+/** ResolvedOrg is org target resolution's success outcome. */
+type ResolvedOrg = Success & { orgId: string };
+
+/** ResolvedProject is project target resolution's success outcome. */
+type ResolvedProject = Success & { projectId: string };
 
 /** enforceAuth authenticates the request and authorizes the action for the given endpoint, or only resolves context when the route skips authz (combines authz and authn). */
 export async function enforceAuth({
@@ -70,7 +103,7 @@ export async function enforceAuth({
       case "apiKey":
         return enforceApiKeyAuthz(context, req, action, span);
       default:
-        return internalServerError(`Unexpected principal on the public api`);
+        return infrastructureError(`Unexpected principal on the public api`);
     }
   });
 }
@@ -109,7 +142,7 @@ function enforceApiKeyAuthz(
   span: Span,
 ): EnforceAuthResult {
   if (context.principal.kind !== "apiKey") {
-    return internalServerError(`Unexpected principal on the public api`);
+    return infrastructureError(`Unexpected principal on the public api`);
   }
   const { apiKeyId, publicKey } = context.principal;
   addUserToSpan({ apiKeyId, publicKey }, span);
@@ -141,6 +174,11 @@ function enforceOrgAuthz(
   return access(context, org.orgId);
 }
 
+/** ownsProject reports whether the project belongs to one of the key's organizations. */
+const ownsProject = (principal: Principal, projectId: string) =>
+  "organizations" in principal &&
+  principal.organizations.some((o) => o.projectIds.includes(projectId));
+
 /** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
@@ -157,7 +195,7 @@ function enforceProjectAuthz(
   }
 
   const orgId = getBoundOrgId(context);
-  if (!orgId) return internalServerError(`Missing bound org on api-key`);
+  if (!orgId) return infrastructureError(`Missing bound org on api-key`);
   addUserToSpan({ orgId }, span);
 
   const decision = authorizeAction(
@@ -218,21 +256,25 @@ function getProjectId(
 /** lookupProjectOrgId reads a project's org from the database, 404ing when the project is absent. */
 async function lookupProjectOrgId(
   projectId: string,
-): Promise<ResolvedOrg | ErrorResult<LangfuseNotFoundError>> {
-  const project = await prisma.project.findUnique({
-    where: { id: projectId, deletedAt: null },
-    select: { orgId: true },
-  });
-  if (!project) {
-    return notFoundError("Project not found");
+): Promise<
+  | ResolvedOrg
+  | ErrorResult<
+      LangfuseNotFoundError | InternalServerError | ServiceUnavailableError
+    >
+> {
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId, deletedAt: null },
+      select: { orgId: true },
+    });
+    if (!project) {
+      return notFoundError("Project not found");
+    }
+    return { success: true, orgId: project.orgId };
+  } catch (error) {
+    return infrastructureError(`failed to load project ${projectId}`, error);
   }
-  return { success: true, orgId: project.orgId };
 }
-
-/** ownsProject reports whether the project belongs to one of the key's organizations. */
-const ownsProject = (principal: Principal, projectId: string) =>
-  "organizations" in principal &&
-  principal.organizations.some((o) => o.projectIds.includes(projectId));
 
 /** getBoundOrgId returns the org an api key is bound to. */
 function getBoundOrgId(context: AuthorizationContext): string | undefined {
@@ -321,40 +363,7 @@ function access(
   };
 }
 
-/** EnforceAuthParams is the request, the connection action, and the request's key-kind opt-ins. */
-export type EnforceAuthParams = {
-  req: NextApiRequest;
-  action: ApiAction;
-  allowInAppAgentKey?: boolean;
-  isAdminApiKeyAuthAllowed?: boolean;
-};
-
-/** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
-export type ApiAction = Action | typeof __dangerouslySkipAuthz;
-
-/** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
-type AccessResult = Success & {
-  scope: ApiAccessScope;
-  ctx: AuthorizationContext;
-};
-
-/** EnforceAuthResult is the authorized scope, or the typed error the route renders. */
-export type EnforceAuthResult =
-  | AccessResult
-  | ErrorResult<
-      | UnauthorizedError
-      | InternalServerError
-      | ForbiddenError
-      | LangfuseNotFoundError
-      | ServiceUnavailableError
-    >;
-
-/** ResolvedOrg is org target resolution's success outcome. */
-type ResolvedOrg = Success & { orgId: string };
-
-/** ResolvedProject is project target resolution's success outcome. */
-type ResolvedProject = Success & { projectId: string };
-
+/** @internal */
 export const __test = {
   getOrgId,
   getProjectId,

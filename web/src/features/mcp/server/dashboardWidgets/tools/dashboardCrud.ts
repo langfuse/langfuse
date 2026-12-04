@@ -1,20 +1,17 @@
 import { z } from "zod";
-import { DashboardWidgetChartType } from "@langfuse/shared";
-import { metricAggregations } from "@langfuse/shared/query";
+import { env } from "@/src/env.mjs";
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import {
-  DashboardWidgetChartConfigBaseSchema,
-  DashboardWidgetFilterBaseSchema,
-} from "@/src/features/mcp/server/dashboardWidgets/tools/createDashboardWidget";
-import {
   buildDashboardUrl,
+  DashboardService,
+  resolveCuratedDashboard,
   buildDashboardWidgetUrl,
 } from "@langfuse/shared/src/server";
 import {
   GetUnstableDashboardWidgetsQuery,
   DashboardWidgetIdQuery,
-  PatchUnstableDashboardWidgetBody,
 } from "@/src/features/public-api/types/unstable-dashboard-widgets";
 import {
   DashboardIdQuery,
@@ -22,12 +19,7 @@ import {
   PatchUnstableDashboardBody,
   PostUnstableDashboardBody,
 } from "@/src/features/public-api/types/unstable-dashboards";
-import {
-  deletePublicDashboardWidget,
-  getPublicDashboardWidget,
-  listPublicDashboardWidgets,
-  updatePublicDashboardWidget,
-} from "@/src/features/widgets/server/public-dashboard-widget-service";
+import { deletePublicDashboardWidget } from "@/src/features/widgets/server/public-dashboard-widget-service";
 import {
   addPublicDashboardPlacement,
   createPublicDashboard,
@@ -35,9 +27,19 @@ import {
   deletePublicDashboardPlacement,
   getPublicDashboard,
   listPublicDashboards,
+  toApiDashboard,
   updatePublicDashboard,
   updatePublicDashboardPlacement,
 } from "@/src/features/dashboard/server/public-dashboard-service";
+
+import { getDashboardAuthoringUser } from "../authoringAccess";
+import {
+  widgetDefinitionInput,
+  widgetSaveInput,
+  saveMcpWidget,
+  toMcpWidget,
+} from "../widgetContract";
+import { widgetDefinitionSaveSchema } from "@langfuse/shared/dashboards";
 
 const auditScope = (context: { orgId: string; apiKeyId: string }) => ({
   orgId: context.orgId,
@@ -62,38 +64,37 @@ const placementPatchBaseSchema = z.object({
   width: z.number().int().positive().optional(),
   height: z.number().int().positive().optional(),
 });
-const dashboardWidgetPatchBaseSchema = z.object({
+const dashboardWidgetPatchBaseSchema = z.strictObject({
   widgetId: z.string(),
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  view: z
-    .enum([
-      "observations",
-      "scores-numeric",
-      "scores-boolean",
-      "scores-categorical",
-    ])
-    .optional(),
-  dimensions: z.array(z.object({ field: z.string() })).optional(),
-  metrics: z
-    .array(z.object({ measure: z.string(), agg: metricAggregations }))
-    .optional(),
-  filters: z.array(DashboardWidgetFilterBaseSchema).optional(),
-  chartType: z.enum(DashboardWidgetChartType).optional(),
-  chartConfig: DashboardWidgetChartConfigBaseSchema.optional(),
+  expectedRevision: z.number().int().nonnegative(),
+  definition: widgetDefinitionInput,
 });
+const classicPlacementBaseSchema = placementCreateBaseSchema.required({
+  id: true,
+  x: true,
+  y: true,
+  width: true,
+  height: true,
+});
+const dashboardDefinitionBaseSchema = z.object({
+  widgets: z.array(classicPlacementBaseSchema),
+});
+const dashboardWriteDefinition = PostUnstableDashboardBody.shape.definition
+  .unwrap()
+  .strict()
+  .optional();
 const dashboardPatchBaseSchema = z.object({
   dashboardId: z.string(),
   name: z.string().min(1).optional(),
   description: z.string().optional(),
   filters: z.array(z.object({}).loose()).optional(),
-  definition: z.object({ widgets: z.array(z.object({}).loose()) }).optional(),
+  definition: dashboardDefinitionBaseSchema.optional(),
 });
 const dashboardCreateBaseSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   filters: z.array(z.object({}).loose()).optional(),
-  definition: z.object({ widgets: z.array(z.object({}).loose()) }).optional(),
+  definition: dashboardDefinitionBaseSchema.optional(),
 });
 // NOTE: object-level refinements do not survive `.shape` spreads, so every
 // schema built via `.extend(x.shape)` below must re-apply them explicitly.
@@ -154,24 +155,30 @@ const toPlacementCreate = (
 export const [listDashboardWidgetsTool, handleListDashboardWidgets] =
   defineTool({
     name: "listDashboardWidgets",
-    description: "List dashboard widgets in the current project.",
+    description:
+      "List project widgets in the current definition schema. Classic saved widgets are adapted on read without writes. Invalid widgets remain listed with invalid: true.",
     action: "dashboards:read",
     baseSchema: GetUnstableDashboardWidgetsQuery,
     inputSchema: GetUnstableDashboardWidgetsQuery,
-    readOnlyHint: true,
+    annotations: { readOnlyHint: true },
     handler: (input, context) =>
       runMcpTool({
         spanName: "mcp.dashboard_widgets.list",
         context,
         fn: async () => {
-          const result = await listPublicDashboardWidgets({
+          const result = await DashboardService.listWidgets({
             projectId: context.projectId,
             ...input,
           });
           return {
-            ...result,
-            data: result.data.map((widget) => ({
-              ...widget,
+            meta: {
+              page: input.page,
+              limit: input.limit,
+              totalItems: result.totalCount,
+              totalPages: Math.ceil(result.totalCount / input.limit),
+            },
+            data: result.widgets.map((widget) => ({
+              ...toMcpWidget(widget),
               url: buildDashboardWidgetUrl({
                 projectId: context.projectId,
                 widgetId: widget.id,
@@ -183,48 +190,56 @@ export const [listDashboardWidgetsTool, handleListDashboardWidgets] =
   });
 export const [getDashboardWidgetTool, handleGetDashboardWidget] = defineTool({
   name: "getDashboardWidget",
-  description: "Get a dashboard widget by ID.",
+  description:
+    "Read a project widget or read-only managed example in the current definition schema. Classic widgets are adapted without writes. Fetch revision before editing; any edit saves as new-style. Invalid widgets return invalid: true.",
   action: "dashboards:read",
   baseSchema: DashboardWidgetIdQuery,
   inputSchema: DashboardWidgetIdQuery,
-  readOnlyHint: true,
+  annotations: { readOnlyHint: true },
   handler: (input, context) =>
     runMcpTool({
       spanName: "mcp.dashboard_widgets.get",
       context,
-      fn: async () => ({
-        ...(await getPublicDashboardWidget({
-          projectId: context.projectId,
-          widgetId: input.widgetId,
-        })),
-        url: buildDashboardWidgetUrl({
-          projectId: context.projectId,
-          widgetId: input.widgetId,
-        }),
-      }),
+      fn: async () => {
+        const widget = await DashboardService.getWidget(
+          input.widgetId,
+          context.projectId,
+        );
+        if (!widget)
+          throw new LangfuseNotFoundError("Dashboard widget not found");
+        return {
+          ...toMcpWidget(widget),
+          url: buildDashboardWidgetUrl({
+            projectId: context.projectId,
+            widgetId: input.widgetId,
+          }),
+        };
+      },
     }),
 });
 export const [updateDashboardWidgetTool, handleUpdateDashboardWidget] =
   defineTool({
     name: "updateDashboardWidget",
-    description: "Partially update a dashboard widget.",
+    description:
+      "Replace a widget definition with the current schema. Fetch getDashboardWidget first, then supply its id, expectedRevision and complete definition. A classic widget is upgraded on save; classic REST PATCH can no longer edit it. Use getDashboardWidgetGuide. Halo writes require approval.",
     action: "dashboards:CUD",
     baseSchema: dashboardWidgetPatchBaseSchema,
-    inputSchema: DashboardWidgetIdQuery.extend(
-      PatchUnstableDashboardWidgetBody.shape,
-    ).superRefine(requirePatchField(["widgetId"])),
-    destructiveHint: true,
-    handler: ({ widgetId, ...patch }, context) =>
+    inputSchema: dashboardWidgetPatchBaseSchema.extend({
+      definition: widgetDefinitionSaveSchema,
+    }),
+    annotations: { destructiveHint: true },
+    handler: (input, context) =>
       runMcpTool({
         spanName: "mcp.dashboard_widgets.update",
         context,
-        fn: async () =>
-          updatePublicDashboardWidget({
-            projectId: context.projectId,
-            widgetId,
-            input: patch,
-            auditScope: auditScope(context),
-          }),
+        fn: async () => {
+          const result = await saveMcpWidget(
+            widgetSaveInput.parse(input),
+            context,
+            "updateDashboardWidget",
+          );
+          return { ...result.widget, url: result.url };
+        },
       }),
   });
 export const [deleteDashboardWidgetTool, handleDeleteDashboardWidget] =
@@ -235,7 +250,7 @@ export const [deleteDashboardWidgetTool, handleDeleteDashboardWidget] =
     action: "dashboards:CUD",
     baseSchema: DashboardWidgetIdQuery,
     inputSchema: DashboardWidgetIdQuery,
-    destructiveHint: true,
+    annotations: { destructiveHint: true },
     handler: (input, context) =>
       runMcpTool({
         spanName: "mcp.dashboard_widgets.delete",
@@ -253,16 +268,52 @@ export const [deleteDashboardWidgetTool, handleDeleteDashboardWidget] =
 
 export const [listDashboardsTool, handleListDashboards] = defineTool({
   name: "listDashboards",
-  description: "List editable dashboards in the current project.",
+  description:
+    "List project dashboards. Includes read-only Langfuse-managed examples. Inspect owner/readOnly before changing a dashboard.",
   action: "dashboards:read",
   baseSchema: GetUnstableDashboardsQuery,
   inputSchema: GetUnstableDashboardsQuery,
-  readOnlyHint: true,
+  annotations: { readOnlyHint: true },
   handler: (input, context) =>
     runMcpTool({
       spanName: "mcp.dashboards.list",
       context,
       fn: async () => {
+        const author = await getDashboardAuthoringUser(context);
+        if (!context.inAppAgent || author) {
+          const managed = await DashboardService.listDashboards({
+            projectId: context.projectId,
+            ...input,
+          });
+          return {
+            data: await Promise.all(
+              managed.dashboards.map(async (dashboard) => ({
+                ...toApiDashboard(
+                  await resolveCuratedDashboard(
+                    dashboard,
+                    true,
+                    env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
+                      (author?.v4BetaEnabled ??
+                        env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN ===
+                          "true"),
+                  ),
+                ),
+                owner: dashboard.owner,
+                readOnly: dashboard.owner === "LANGFUSE",
+                url: buildDashboardUrl({
+                  projectId: context.projectId,
+                  dashboardId: dashboard.id,
+                }),
+              })),
+            ),
+            meta: {
+              page: input.page,
+              limit: input.limit,
+              totalItems: managed.totalCount,
+              totalPages: Math.ceil(managed.totalCount / input.limit),
+            },
+          };
+        }
         const result = await listPublicDashboards({
           projectId: context.projectId,
           ...input,
@@ -284,68 +335,138 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
   name: "getDashboard",
   action: "dashboards:read",
   description:
-    "Get an editable dashboard by ID, including its current layout: " +
-    "definition.widgets lists every placement with 12-column-grid " +
-    "coordinates (x/y top-left cell, width/height in cells).",
+    "Get a project dashboard by ID, or a read-only Langfuse-managed example. External MCP exposes new-format curated examples for the deployment’s supported data version. Its definition.widgets array places widgets on a 12-column grid. Existing legacy preset cards are preserved; use convertDashboardPlacement to convert them before editing their charts. To copy a managed example, first getDashboardWidget for each unique widgetId, save each definition with saveDashboardWidget without widgetId or expectedRevision, then createDashboard with the returned project widget IDs and original placement coordinates. Do not reuse managed widget IDs for an editable copy. See getDashboardWidgetGuide.",
   baseSchema: DashboardIdQuery,
   inputSchema: DashboardIdQuery,
-  readOnlyHint: true,
+  annotations: { readOnlyHint: true },
   handler: (input, context) =>
     runMcpTool({
       spanName: "mcp.dashboards.get",
       context,
-      fn: async () => ({
-        ...(await getPublicDashboard({
-          projectId: context.projectId,
-          dashboardId: input.dashboardId,
-        })),
-        url: buildDashboardUrl({
-          projectId: context.projectId,
-          dashboardId: input.dashboardId,
-        }),
-      }),
+      fn: async () => {
+        const author = await getDashboardAuthoringUser(context);
+        if (!context.inAppAgent || author) {
+          const dashboard = await DashboardService.getDashboard(
+            input.dashboardId,
+            context.projectId,
+          );
+          if (!dashboard)
+            throw new LangfuseNotFoundError("Dashboard not found");
+          return {
+            ...toApiDashboard(
+              await resolveCuratedDashboard(
+                dashboard,
+                true,
+                env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
+                  (author?.v4BetaEnabled ??
+                    env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"),
+              ),
+            ),
+            owner: dashboard.owner,
+            readOnly: dashboard.owner === "LANGFUSE",
+            url: buildDashboardUrl({
+              projectId: context.projectId,
+              dashboardId: dashboard.id,
+            }),
+          };
+        }
+        return {
+          ...(await getPublicDashboard({
+            projectId: context.projectId,
+            dashboardId: input.dashboardId,
+          })),
+          url: buildDashboardUrl({
+            projectId: context.projectId,
+            dashboardId: input.dashboardId,
+          }),
+        };
+      },
     }),
 });
 export const [createDashboardTool, handleCreateDashboard] = defineTool({
   name: "createDashboard",
-  description: "Create an editable dashboard.",
+  description:
+    "Create a dashboard with saved widget placements. Create charts or Markdown with createDashboardWidget/saveDashboardWidget first. New legacy preset cards are not supported.",
   action: "dashboards:CUD",
-  baseSchema: dashboardCreateBaseSchema,
-  inputSchema: PostUnstableDashboardBody,
-  destructiveHint: true,
+  baseSchema: dashboardCreateBaseSchema.extend({
+    definition: z
+      .object({
+        widgets: z.array(
+          classicPlacementBaseSchema
+            .extend({ type: z.literal("widget") })
+            .omit({ presetId: true }),
+        ),
+      })
+      .optional(),
+  }),
+  inputSchema: PostUnstableDashboardBody.extend({
+    definition: dashboardWriteDefinition,
+  }),
+  annotations: { destructiveHint: true },
   handler: (input, context) =>
     runMcpTool({
       spanName: "mcp.dashboards.create",
       context,
-      fn: () =>
-        createPublicDashboard({
+      fn: () => {
+        if (
+          input.definition?.widgets.some(
+            (placement) => placement.type === "preset",
+          )
+        )
+          throw new InvalidRequestError(
+            "MCP only creates saved-widget placements. Read getDashboardWidgetGuide to create new-style charts from templates.",
+          );
+        return createPublicDashboard({
           projectId: context.projectId,
           input,
           auditScope: auditScope(context),
-        }),
+        });
+      },
     }),
 });
 export const [updateDashboardTool, handleUpdateDashboard] = defineTool({
   name: "updateDashboard",
   description:
-    "Partially update dashboard metadata, filters, or its complete definition.",
+    "Update dashboard metadata, filters, or the complete definition.widgets placement list.",
   action: "dashboards:CUD",
   baseSchema: dashboardPatchBaseSchema,
-  inputSchema: DashboardIdQuery.extend(
-    PatchUnstableDashboardBody.shape,
-  ).superRefine(requirePatchField(["dashboardId"])),
-  destructiveHint: true,
+  inputSchema: DashboardIdQuery.extend({
+    ...PatchUnstableDashboardBody.shape,
+    definition: dashboardWriteDefinition,
+  }).superRefine(requirePatchField(["dashboardId"])),
+  annotations: { destructiveHint: true },
   handler: ({ dashboardId, ...patch }, context) =>
     runMcpTool({
       spanName: "mcp.dashboards.update",
       context,
-      fn: () =>
-        updatePublicDashboard({
+      fn: async () => {
+        if (patch.definition) {
+          const current = await getPublicDashboard({
+            projectId: context.projectId,
+            dashboardId,
+          });
+          for (const placement of patch.definition.widgets) {
+            if (
+              placement.type === "preset" &&
+              !current.definition.widgets.some(
+                (existing) =>
+                  existing.type === "preset" &&
+                  existing.id === placement.id &&
+                  existing.presetId === placement.presetId,
+              )
+            )
+              throw new InvalidRequestError(
+                "MCP cannot add legacy preset cards. Preserve existing presets or use convertDashboardPlacement to replace them with editable charts.",
+              );
+          }
+        }
+        return updatePublicDashboard({
           projectId: context.projectId,
           dashboardId,
           input: patch,
           auditScope: auditScope(context),
-        }),
+        });
+      },
     }),
 });
 export const [deleteDashboardTool, handleDeleteDashboard] = defineTool({
@@ -354,7 +475,7 @@ export const [deleteDashboardTool, handleDeleteDashboard] = defineTool({
   action: "dashboards:CUD",
   baseSchema: DashboardIdQuery,
   inputSchema: DashboardIdQuery,
-  destructiveHint: true,
+  annotations: { destructiveHint: true },
   handler: (input, context) =>
     runMcpTool({
       spanName: "mcp.dashboards.delete",
@@ -376,17 +497,23 @@ export const [addDashboardPlacementTool, handleAddDashboardPlacement] =
     name: "addDashboardPlacement",
     action: "dashboards:CUD",
     description:
-      "Add a widget or preset placement to a dashboard's 12-column grid. " +
+      "Add a saved-widget placement to a dashboard's 12-column grid. New legacy presets are not supported. " +
       "Prefer omitting id and position: the server generates an id and " +
       "appends the tile below existing ones at the default 6x6 size. Explicit " +
       "positions are not checked for overlap. After adding, call getDashboard " +
       "to verify the full grid arrangement; use updateDashboardPlacement to " +
       "move or resize the new tile when needed. Returns the created placement.",
-    baseSchema: DashboardIdQuery.extend(placementCreateBaseSchema.shape),
+    baseSchema: DashboardIdQuery.extend(
+      placementCreateBaseSchema
+        .extend({ type: z.literal("widget") })
+        .omit({ presetId: true }).shape,
+    ),
     inputSchema: DashboardIdQuery.extend(
-      placementCreateBaseSchema.shape,
+      placementCreateBaseSchema
+        .extend({ type: z.literal("widget") })
+        .omit({ presetId: true }).shape,
     ).superRefine(requirePlacementIds),
-    destructiveHint: true,
+    annotations: { destructiveHint: true },
     handler: (input, context) =>
       runMcpTool({
         spanName: "mcp.dashboards.placements.add",
@@ -414,7 +541,7 @@ export const [updateDashboardPlacementTool, handleUpdateDashboardPlacement] =
     inputSchema: placementQuery
       .extend(placementPatchBaseSchema.shape)
       .superRefine(requirePatchField(["dashboardId", "placementId"])),
-    destructiveHint: true,
+    annotations: { destructiveHint: true },
     handler: ({ dashboardId, placementId, ...patch }, context) =>
       runMcpTool({
         spanName: "mcp.dashboards.placements.update",
@@ -437,7 +564,7 @@ export const [deleteDashboardPlacementTool, handleDeleteDashboardPlacement] =
     action: "dashboards:CUD",
     baseSchema: placementQuery,
     inputSchema: placementQuery,
-    destructiveHint: true,
+    annotations: { destructiveHint: true },
     handler: (input, context) =>
       runMcpTool({
         spanName: "mcp.dashboards.placements.delete",

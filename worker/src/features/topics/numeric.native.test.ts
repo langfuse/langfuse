@@ -26,6 +26,12 @@ it("fits every member through the native child and builds usable serving prototy
     topicClusterSettings(false),
   );
   expect(result.status).toBe("complete");
+  expect(Object.keys(result.profile.steps).sort()).toEqual([
+    "hdbscan",
+    "layout_10d",
+    "layout_2d",
+    "neighbor_graph",
+  ]);
   const groups = new Set(result.labels.filter((label) => label >= 0));
   expect(groups.size).toBe(2);
   for (const start of [0, 501]) {
@@ -79,7 +85,7 @@ it("fits every member through the native child and builds usable serving prototy
 it("preserves insufficient-data and proportional-input outcomes through the worker adapter", async () => {
   expect(
     await runTopicClustering([[1, 0]], topicClusterSettings(false)),
-  ).toEqual({
+  ).toMatchObject({
     status: "insufficient_data",
     labels: [],
     coordinates: [],
@@ -89,7 +95,7 @@ it("preserves insufficient-data and proportional-input outcomes through the work
       Array.from({ length: 31 }, (_, index) => [index + 1, 0]),
       topicClusterSettings(false, 31),
     ),
-  ).toEqual({
+  ).toMatchObject({
     status: "no_topics",
     labels: Array(31).fill(-1),
     coordinates: Array(31).fill([0, 0]),

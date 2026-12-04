@@ -1,6 +1,12 @@
+import { InvalidRequestError } from "@langfuse/shared";
+import { AzureEntraTokenExchangeError } from "@langfuse/shared/src/server";
 import { z } from "zod/v4";
 
 import { getAzureResource } from "@/src/features/ai-gateway/fns/azureResource";
+import {
+  getGatewayAzureAccessToken,
+  isGatewayAzureEntraCredential,
+} from "@/src/features/ai-gateway/server/provider/azure";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import { requestJson, standardHttpError } from "./shared";
 import type { ModelDiscoveryAdapter } from "../types";
@@ -39,7 +45,30 @@ export const azureModelDiscoveryAdapter: ModelDiscoveryAdapter = {
       return { success: false, error: "provider_error" };
     }
     const origin = new URL(baseURL).origin;
-    const headers = { ...extraHeaders, "api-key": credential };
+    const isEntra = isGatewayAzureEntraCredential(credential);
+    let bearerToken = credential;
+    if (isEntra) {
+      try {
+        bearerToken = await getGatewayAzureAccessToken({ credential, baseURL });
+      } catch (error) {
+        if (error instanceof InvalidRequestError) {
+          return { success: false, error: "unauthorized" };
+        }
+        if (error instanceof AzureEntraTokenExchangeError) {
+          if (error.isCredentialError) {
+            return { success: false, error: "unauthorized" };
+          }
+          return {
+            success: false,
+            error: error.status === 429 ? "rate_limited" : "provider_error",
+          };
+        }
+        return { success: false, error: "provider_error" };
+      }
+    }
+    const headers: Record<string, string> = isEntra
+      ? { ...extraHeaders, authorization: `Bearer ${bearerToken}` }
+      : { ...extraHeaders, "api-key": credential };
     const deployments: Deployment[] = [];
     let url: URL | null = new URL(
       `${origin}/api/projects/${resource.project ?? DEFAULT_PROJECT}/deployments?api-version=v1`,
@@ -48,12 +77,12 @@ export const azureModelDiscoveryAdapter: ModelDiscoveryAdapter = {
       const result = await requestJson({ fetcher, url, headers });
       if (!result.success) return result;
 
-      // An unknown project, or a key that may call deployments without
-      // listing them (the documented contract is OAuth only), keeps the custom
-      // models. A key the resource rejects outright is reported as such.
+      // An unknown project, or a credential that may call deployments without
+      // listing them, keeps the custom models. A credential the resource
+      // rejects outright is reported as such.
       const { status } = result.response;
       if (status === 401 || status === 403) {
-        return (await isKeyRejected({ fetcher, origin, credential }))
+        return (await isKeyRejected({ fetcher, origin, bearerToken }))
           ? { success: false, error: "unauthorized" }
           : { success: true, models: [], modelListingDenied: true };
       }
@@ -91,12 +120,12 @@ export const azureModelDiscoveryAdapter: ModelDiscoveryAdapter = {
 async function isKeyRejected(params: {
   fetcher: typeof fetch;
   origin: string;
-  credential: string;
+  bearerToken: string;
 }) {
   const result = await requestJson({
     fetcher: params.fetcher,
     url: new URL(`${params.origin}/openai/v1/models`),
-    headers: { authorization: `Bearer ${params.credential}` },
+    headers: { authorization: `Bearer ${params.bearerToken}` },
   });
   return (
     result.success &&

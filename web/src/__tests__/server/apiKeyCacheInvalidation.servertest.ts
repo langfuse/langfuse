@@ -1,10 +1,9 @@
-import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { LLMAdapter, type Plan, Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
-  createApiKeyCacheKey,
-  AUTHZ_CONTEXT_CACHE_KEY_PREFIX,
+  apiKeyCacheInvalidated,
   createAuthzContextCacheKey,
   createShaHash,
 } from "@langfuse/shared/src/server";
@@ -14,14 +13,14 @@ import {
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
-import { assignRole } from "@langfuse/shared/rbac/server";
 import {
+  createOrgMembership,
+  createProjectMembership,
   deleteProjectMembership,
   saveOrgMembership,
   saveProjectMembership,
   updateOrgMembership,
 } from "@langfuse/shared/memberships";
-import type { Session } from "next-auth";
 import { v4 as uuidv4 } from "uuid";
 import {
   afterAll,
@@ -59,14 +58,16 @@ vi.mock(
 );
 
 import { appRouter } from "@/src/server/api/root";
+import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
+import { gatewayApiFormats } from "@/src/features/ai-gateway/server/provider/registry";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
 import { handleDeleteProject } from "@/src/ee/features/admin-api/server/projects/projectById";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
 import { handleDeleteOrganization } from "@/src/ee/features/admin-api/server/organizations/organizationById";
 import {
   createRedisTestClient,
   ensureRedisReady,
-  getRedisKeysByPattern,
   setRedisValue,
   type RedisTestClient,
 } from "@/src/__tests__/server/redis-test-utils";
@@ -106,9 +107,6 @@ function cacheKeysFor({
   publicKey: string;
 }) {
   return [
-    createApiKeyCacheKey(fastHash),
-    `${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${fastHash}`,
-    `${AUTHZ_CONTEXT_CACHE_KEY_PREFIX}${createShaHash(publicKey, env.SALT!)}`,
     createAuthzContextCacheKey("basic", fastHash),
     createAuthzContextCacheKey("bearer", fastHash),
     createAuthzContextCacheKey("bearer", createShaHash(publicKey, env.SALT!)),
@@ -156,8 +154,10 @@ async function orgMembershipIdOf(orgId: string, userId: string) {
 async function survivingKeys(keys: string[]) {
   const present: string[] = [];
   for (const key of keys) {
-    const [hit] = await getRedisKeysByPattern(redis, key);
-    if (hit) present.push(hit);
+    const value = await redis.get(key);
+    if (value !== null && value !== JSON.stringify(apiKeyCacheInvalidated)) {
+      present.push(key);
+    }
   }
   return present;
 }
@@ -172,8 +172,10 @@ async function createUserInOrgs(orgIds: string[]) {
     },
   });
   for (const orgId of orgIds) {
-    await prisma.organizationMembership.create({
-      data: { userId: user.id, orgId, role: Role.OWNER },
+    await createOrgMembership(prisma, {
+      userId: user.id,
+      orgId,
+      role: Role.OWNER,
     });
   }
   return user;
@@ -190,41 +192,20 @@ function makeCaller({
   projectId?: string;
   plan?: Plan;
 }) {
-  const session: Session = {
-    expires: "1",
+  const session = createSession({
     user: {
       id: userId,
-      canCreateOrganizations: true,
       name: "Test User",
       email: "cache-inval@test.com",
-      organizations: orgIds.map((orgId) => ({
-        id: orgId,
-        name: "Test Organization",
-        role: Role.OWNER,
-        plan,
-        cloudConfig: undefined,
-        metadata: {},
-        aiFeaturesEnabled: false,
-        aiTelemetryEnabled: true,
-        projects: projectId
-          ? [
-              {
-                id: projectId,
-                role: Role.OWNER,
-                retentionDays: 0,
-                deletedAt: null,
-                hasTraces: false,
-                name: "Test Project",
-                metadata: {},
-                createdAt: new Date().toISOString(),
-              },
-            ]
-          : [],
-      })),
-      featureFlags: testFeatureFlags(),
     },
-    environment: {} as any,
-  };
+    organizations: orgIds.map((orgId) => ({
+      id: orgId,
+      role: Role.OWNER,
+      plan,
+      aiTelemetryEnabled: true,
+      projects: projectId ? [{ id: projectId, retentionDays: 0 }] : [],
+    })),
+  });
   const ctx = createInnerTRPCContext({ session, headers: {} });
   return appRouter.createCaller({ ...ctx, prisma, session });
 }
@@ -425,19 +406,25 @@ describe("API-key cache invalidation on project/org lifecycle", () => {
     const keys = await seedOrgScopedKey(orgId);
 
     const user = await createUserInOrgs([orgId]);
-    const assignment = await assignRole(prisma, {
-      tenantId: OrganizationId(orgId),
-      ownerId: ProjectId(projectId),
-      principalId: UserId(user.id),
-      roleId: SystemRoleId("VIEWER"),
-      tags: [],
+    await createProjectMembership(prisma, {
+      orgId,
+      orgMembershipId: await orgMembershipIdOf(orgId, user.id),
+      projectId,
+      userId: user.id,
+      role: Role.VIEWER,
+    });
+    const assignment = await prisma.roleAssignment.findFirstOrThrow({
+      where: { userId: user.id, ownerId: ProjectId(projectId) },
     });
 
     const res = makeRes();
-    await handleDeleteProject({} as any, res, projectId, {
-      orgId,
-      apiKeyId: "ADMIN_KEY",
-    } as any);
+    await handleDeleteProject(
+      {} as any,
+      res,
+      projectId,
+      { orgId, apiKeyId: "ADMIN_KEY" } as any,
+      adminContext(),
+    );
 
     expect(res.statusCode).toBe(202);
     expect(await survivingKeys(keys)).toEqual([]);
@@ -502,6 +489,85 @@ describe("API-key cache invalidation on membership role changes", () => {
     });
 
     expect(await survivingKeys(keys)).toEqual([]);
+  });
+
+  it("groups.removeMember evicts the removed member's USER keys and gateway resolve cache", async () => {
+    const orgId = await createOrg();
+    const admin = await createUserInOrgs([orgId]);
+    const member = await createUserInOrgs([orgId]);
+    const group = await prisma.group.create({
+      data: { orgId, displayName: "engineering", source: "MANUAL" },
+    });
+    await prisma.groupMembership.create({
+      data: {
+        groupId: group.id,
+        orgMembershipId: await orgMembershipIdOf(orgId, member.id),
+      },
+    });
+    const { publicKey, secretKey } = await createApiKey(prisma, {
+      tenant: OrganizationId(orgId),
+      scope: UserId(member.id),
+      role: SystemRoleId("AI_GATEWAY"),
+      createdBy: UserId(member.id),
+    });
+    const fastHash = createShaHash(secretKey, env.SALT!);
+    const keys = [
+      ...cacheKeysFor({ fastHash, publicKey }),
+      `ai-gateway:resolve:context:openai.responses:${fastHash}`,
+    ];
+    for (const key of keys) {
+      await setRedisValue(redis, key, "1");
+    }
+
+    const caller = makeCaller({
+      userId: admin.id,
+      orgIds: [orgId],
+      plan: "cloud:enterprise",
+    });
+    await caller.groups.removeMember({
+      orgId,
+      groupId: group.id,
+      userId: member.id,
+    });
+
+    expect(await survivingKeys(keys)).toEqual([]);
+  });
+
+  it("evictUserAccessCaches evicts only the given users' credentials and gateway resolve contexts", async () => {
+    const orgId = await createOrg();
+    const [changed, untouched] = await Promise.all([
+      createUserInOrgs([orgId]),
+      createUserInOrgs([orgId]),
+    ]);
+    const seed = async (userId: string) => {
+      const { publicKey, secretKey } = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: UserId(userId),
+        role: SystemRoleId("AI_GATEWAY"),
+        createdBy: UserId(userId),
+      });
+      const fastHash = createShaHash(secretKey, env.SALT!);
+      const keys = [
+        ...cacheKeysFor({ fastHash, publicKey }),
+        ...gatewayApiFormats.map(
+          (apiFormat) => `ai-gateway:resolve:context:${apiFormat}:${fastHash}`,
+        ),
+      ];
+      for (const key of keys) {
+        await setRedisValue(redis, key, "1");
+      }
+      return keys;
+    };
+    const changedKeys = await seed(changed.id);
+    const untouchedKeys = await seed(untouched.id);
+
+    await evictUserAccessCaches(prisma, {
+      orgId,
+      userIds: [changed.id],
+    });
+
+    expect(await survivingKeys(changedKeys)).toEqual([]);
+    expect(await survivingKeys(untouchedKeys)).toEqual(untouchedKeys);
   });
 
   it("deleteProjectMembership evicts the user's USER keys", async () => {

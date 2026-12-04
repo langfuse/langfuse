@@ -5,7 +5,7 @@ import { type UseFormReturn, useFieldArray, useForm } from "react-hook-form";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import {
   Form,
@@ -15,7 +15,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/src/components/ui/form";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Textarea } from "@/src/components/ui/textarea";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import {

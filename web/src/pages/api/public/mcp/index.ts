@@ -6,7 +6,7 @@
  *
  * Architecture:
  * - Stateless per-request pattern (fresh server instance per request)
- * - Streamable HTTP transport (2025-03-26 spec)
+ * - Streamable HTTP transport, serving 2025-era clients and 2026-07-28 clients
  * - BasicAuth using Langfuse API keys
  * - Context captured in closures (no session storage)
  *
@@ -25,7 +25,6 @@
  */
 
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
 import { handleMcpRequest } from "@/src/features/mcp/server/transport";
 import { validateMcpRequestSecurity } from "@/src/features/mcp/server/security";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
@@ -36,13 +35,12 @@ import { RateLimitService } from "@/src/features/public-api/server/RateLimitServ
 import { BaseError, ForbiddenError, safeJsonParse } from "@langfuse/shared";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
-import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import {
+  __dangerouslySkipAuthz,
+  enforceAuth,
+} from "@/src/features/public-api/server/enforceAuth";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
-
-// Bootstrap MCP features - registers all tools at module load time
-import "@/src/features/mcp/server/bootstrap";
 
 /**
  * MCP API Route Handler
@@ -76,10 +74,9 @@ export default async function handler(
     }
 
     // Each tool authorizes its own action.
-    const authResult = await shadowAuth({
+    const authResult = await enforceAuth({
       req,
       action: __dangerouslySkipAuthz,
-      allowedAccessLevels: ["project"],
       allowInAppAgentKey: true,
     });
 
@@ -89,8 +86,13 @@ export default async function handler(
 
     const { scope, ctx } = authResult;
 
-    // MCP requires project-scoped access (no Bearer auth, no org-level keys)
-    if (scope.accessLevel !== "project" || !scope.projectId) {
+    // MCP requires a secret key resolved to a project: public keys and
+    // org keys without a target project are rejected.
+    if (
+      ctx.principal.kind !== "apiKey" ||
+      ctx.principal.presentation !== "privateKey" ||
+      !scope.projectId
+    ) {
       throw new ForbiddenError(
         "Access denied: MCP requires project-scoped API keys with BasicAuth",
       );
@@ -130,7 +132,6 @@ export default async function handler(
       orgId: scope.orgId,
       userId: undefined, // API keys don't have associated users
       apiKeyId: scope.apiKeyId,
-      accessLevel: "project",
       publicKey: scope.publicKey,
       plan: scope.plan,
       rateLimitOverrides: scope.rateLimitOverrides,
@@ -153,13 +154,9 @@ export default async function handler(
       accept: req.headers.accept,
     });
 
-    // Build fresh server per request (stateless pattern)
-    // Context is captured in closures and available to all handlers
-    const server = createMcpServer(context);
-
-    // Handle the MCP request using Streamable HTTP transport
-    // Transport handles routing based on HTTP method (POST, GET, DELETE, OPTIONS)
-    await handleMcpRequest(server, req, res);
+    // Builds a fresh server per request with the context captured in closures,
+    // and routes the request by protocol era.
+    await handleMcpRequest(context, req, res);
   } catch (error) {
     // Client-caused errors (bad Host/Origin header -> "Invalid Host header",
     // invalid input, auth failures) are expected, high-volume noise fired per
@@ -190,6 +187,12 @@ export default async function handler(
       } else if (isUserInputError(error) || error instanceof ZodError) {
         // User-caused errors (invalid input, validation failures)
         status = 400;
+      }
+
+      // The MCP server has no OAuth discovery, so the challenge header is how
+      // a client learns that it must send Basic auth.
+      if (status === 401) {
+        res.setHeader("WWW-Authenticate", 'Basic realm="Langfuse MCP"');
       }
 
       res.status(status).json({

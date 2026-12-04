@@ -48,6 +48,7 @@ import {
   createRedirectActionTool,
   getToolCallId,
   hasCallableExecute,
+  withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
 } from "./tools";
 import {
@@ -1197,18 +1198,20 @@ async function createMastraAdapter(params: {
         ...withInAppAgentToolApproval(
           {
             ...withOptionalSilentMcpOutput({
-              tools: withLangfuseMcpRateLimitWait({
-                tools: prefixToolsetTools(
-                  "langfuse",
-                  filterInAppAgentAvailableLangfuseMcpTools({
-                    tools: toolsets.langfuse,
-                    policy: params.options.langfuseMcp.toolPolicy,
-                  }),
-                ),
-                signal: params.signal,
-                runId: params.input.runId,
-                threadId: params.input.threadId,
-              }),
+              tools: withModelHiddenMcpResultMeta(
+                withLangfuseMcpRateLimitWait({
+                  tools: prefixToolsetTools(
+                    "langfuse",
+                    filterInAppAgentAvailableLangfuseMcpTools({
+                      tools: toolsets.langfuse,
+                      policy: params.options.langfuseMcp.toolPolicy,
+                    }),
+                  ),
+                  signal: params.signal,
+                  runId: params.input.runId,
+                  threadId: params.input.threadId,
+                }),
+              ),
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
@@ -1236,7 +1239,7 @@ async function createMastraAdapter(params: {
           execute: async (_input, context) => {
             const snapshot = context?.requestContext?.get(RUN_CONTEXT_KEY);
             if (typeof snapshot !== "string") {
-              throw new Error("Current turn context is unavailable");
+              throw new TypeError("Current turn context is unavailable");
             }
             return JSON.parse(snapshot) as RequestSnapshot;
           },
@@ -1339,7 +1342,7 @@ async function createMastraAdapter(params: {
 
         if (!tool?.execute) {
           throw new Error(
-            `Approved in-app agent tool is not executable: ${approvalRequest.toolName}`,
+            "This action is no longer available. Your access or enabled features may have changed. The approved action was not run.",
           );
         }
 
@@ -1470,6 +1473,7 @@ type MastraApprovalStreamChunk = {
 // Preserve explicit failure markers for Halo persistence and instrumentation.
 // The adapter otherwise serializes tool errors as a string-valued error field,
 // which may also occur in successful tool output and is not a failure marker.
+/** @internal */
 export function patchMastraToolErrors(adapter: MastraAgent) {
   const patchableAdapter = adapter as unknown as PatchableMastraAgent;
   const createChunkProcessor = patchableAdapter.createChunkProcessor;

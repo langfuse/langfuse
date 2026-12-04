@@ -1,4 +1,3 @@
-import type { Session } from "next-auth";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -7,7 +6,16 @@ const mocks = vi.hoisted(() => ({
   throwIfNoOrganizationAccess: vi.fn(),
   auditLog: vi.fn(),
   isCloudBillingEnabled: vi.fn(() => true),
+  captureBillingEvent: vi.fn(),
 }));
+
+vi.mock(
+  "@/src/ee/features/billing/server/billingEvents",
+  async (importOriginal) => {
+    const actual = (await importOriginal()) as Record<string, unknown>;
+    return { ...actual, captureBillingEvent: mocks.captureBillingEvent };
+  },
+);
 
 vi.mock("@/src/ee/features/billing/server/resolveBillingService", () => ({
   resolveBillingService: mocks.resolveBillingService,
@@ -37,7 +45,10 @@ vi.mock("@/src/ee/features/billing/utils/isCloudBillingEnabled", () => ({
 }));
 
 import { cloudBillingRouter } from "@/src/ee/features/billing/server/cloudBillingRouter";
+import { SurveyName } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 
 /** Metadata payloads passed to `logger.error`, where the labels land. */
 const loggedErrors = () =>
@@ -47,21 +58,18 @@ const loggedErrors = () =>
 
 const ORG_ID = "org-1";
 
-const caller = () => {
-  const session = {
-    expires: "1",
-    user: {
-      id: "user-1",
-      name: "Demo User",
-      email: "demo@langfuse.com",
-      organizations: [{ id: ORG_ID, name: "Org", role: "OWNER", projects: [] }],
-    },
-  } as unknown as Session;
+const caller = (
+  surveyCreate = vi.fn().mockResolvedValue({ id: "survey-1" }),
+) => {
+  const session = createSession({
+    user: { email: "demo@langfuse.com" },
+    organizations: [{ id: ORG_ID, role: "OWNER", name: "Org" }],
+  });
 
   return cloudBillingRouter.createCaller({
     session,
     headers: {},
-    prisma: {} as never,
+    prisma: { survey: { create: surveyCreate } } as never,
   } as never);
 };
 
@@ -70,7 +78,16 @@ const serviceMock = () => ({
   createCheckoutSession: vi.fn().mockResolvedValue("https://checkout.example"),
   getCustomerPortalUrl: vi.fn(),
   getInvoices: vi.fn(),
+  changePlan: vi.fn(),
+  cancel: vi.fn(),
+  reactivate: vi.fn(),
+  clearPlanSwitchSchedule: vi.fn(),
+  getSubscriptionInfo: vi.fn().mockResolvedValue({ billingPeriod: null }),
 });
+
+const productIdOf = (plan: string) =>
+  stripeProducts.find((product) => product.mappedPlan === plan)
+    ?.stripeProductId ?? "";
 
 describe("cloudBillingRouter provider dispatch", () => {
   beforeEach(() => {
@@ -158,6 +175,181 @@ describe("cloudBillingRouter provider dispatch", () => {
           }),
         ]),
       );
+    });
+  });
+
+  describe("billing events", () => {
+    const resolveTo = (billingProvider: "stripe" | "clickhouse") => {
+      const service = serviceMock();
+      mocks.resolveBillingService.mockResolvedValue({
+        billingProvider,
+        service,
+      });
+      return service;
+    };
+    const who = (billingProvider: "stripe" | "clickhouse") =>
+      expect.objectContaining({
+        userId: expect.any(String),
+        organizationId: ORG_ID,
+        billingProvider,
+      });
+
+    it.each(["stripe", "clickhouse"] as const)(
+      "captures each billing action once on %s",
+      async (billingProvider) => {
+        resolveTo(billingProvider);
+        const api = caller();
+
+        await api.createStripeCheckoutSession({
+          orgId: ORG_ID,
+          stripeProductId: productIdOf("cloud:core"),
+        });
+        await api.changeStripeSubscriptionProduct({
+          orgId: ORG_ID,
+          stripeProductId: productIdOf("cloud:pro"),
+        });
+        await api.clearPlanSwitchSchedule({ orgId: ORG_ID });
+        await api.cancelStripeSubscription({
+          orgId: ORG_ID,
+          feedback: { reason: "too_expensive", note: "Too much for us" },
+          placement: { reasonPosition: 2, reasonOrder: "other,too_expensive" },
+        });
+        await api.reactivateStripeSubscription({ orgId: ORG_ID });
+
+        expect(mocks.captureBillingEvent.mock.calls).toEqual([
+          [
+            who(billingProvider),
+            "billing:checkout_started",
+            { targetPlan: "cloud:core" },
+          ],
+          [
+            who(billingProvider),
+            "billing:plan_change_requested",
+            { targetPlan: "cloud:pro", direction: "upgrade" },
+          ],
+          [who(billingProvider), "billing:plan_change_reverted", {}],
+          [
+            who(billingProvider),
+            "billing:cancellation_scheduled",
+            { reason: "too_expensive", reasonPosition: 2, hasNote: true },
+          ],
+          [who(billingProvider), "billing:cancellation_reverted", {}],
+        ]);
+      },
+    );
+
+    it("captures nothing when the billing provider rejects the action", async () => {
+      const service = resolveTo("stripe");
+      service.cancel.mockRejectedValue(new Error("upstream unavailable"));
+
+      await expect(
+        caller().cancelStripeSubscription({ orgId: ORG_ID }),
+      ).rejects.toThrow();
+
+      expect(mocks.captureBillingEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("cancellation reason", () => {
+    const feedback = {
+      reason: "self_hosting",
+      note: "Data must stay in our VPC",
+    } as const;
+    const placement = {
+      reasonPosition: 3,
+      reasonOrder: "not_using,too_expensive,self_hosting,other",
+    };
+    const cancelWith = (
+      service: ReturnType<typeof serviceMock>,
+      surveyCreate = vi.fn().mockResolvedValue({ id: "survey-1" }),
+    ) => {
+      mocks.resolveBillingService.mockResolvedValue({
+        billingProvider: "stripe",
+        service,
+      });
+      return {
+        surveyCreate,
+        result: caller(surveyCreate).cancelStripeSubscription({
+          orgId: ORG_ID,
+          opId: "op-1",
+          feedback,
+          placement,
+        }),
+      };
+    };
+
+    it("passes the reason to the billing service and stores it with the period end", async () => {
+      const service = serviceMock();
+      service.getSubscriptionInfo.mockResolvedValue({
+        billingPeriod: { end: "2026-12-26T00:00:00.000Z" },
+      });
+
+      const { surveyCreate, result } = cancelWith(service);
+      await expect(result).resolves.toEqual({ ok: true });
+
+      expect(service.cancel).toHaveBeenCalledWith(ORG_ID, "op-1", feedback);
+      expect(surveyCreate).toHaveBeenCalledTimes(1);
+      expect(surveyCreate).toHaveBeenCalledWith({
+        data: {
+          surveyName: SurveyName.ORG_CANCELLATION,
+          response: {
+            ...feedback,
+            plan: expect.any(String),
+            billingProvider: "stripe",
+            ...placement,
+            periodEnd: "2026-12-26T00:00:00.000Z",
+          },
+          userId: expect.any(String),
+          userEmail: "demo@langfuse.com",
+          orgId: ORG_ID,
+        },
+      });
+    });
+
+    it("stores the reason without a period end when the period lookup fails", async () => {
+      const service = serviceMock();
+      service.getSubscriptionInfo.mockRejectedValue(
+        new Error("upstream unavailable"),
+      );
+
+      const { surveyCreate, result } = cancelWith(service);
+      await expect(result).resolves.toEqual({ ok: true });
+
+      expect(surveyCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          response: expect.objectContaining({
+            reason: "self_hosting",
+            periodEnd: null,
+          }),
+        }),
+      });
+    });
+
+    it("still cancels when the reason cannot be stored", async () => {
+      const { result } = cancelWith(
+        serviceMock(),
+        vi.fn().mockRejectedValue(new Error("database unavailable")),
+      );
+
+      await expect(result).resolves.toEqual({ ok: true });
+    });
+
+    it("rejects a reason order that holds anything but reason ids", async () => {
+      mocks.resolveBillingService.mockResolvedValue({
+        billingProvider: "stripe",
+        service: serviceMock(),
+      });
+
+      await expect(
+        caller().cancelStripeSubscription({
+          orgId: ORG_ID,
+          feedback,
+          placement: {
+            reasonPosition: 1,
+            reasonOrder: "self_hosting,free text",
+          },
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
   });
 });

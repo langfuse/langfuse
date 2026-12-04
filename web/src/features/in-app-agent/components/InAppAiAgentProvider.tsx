@@ -232,6 +232,9 @@ type InAppAiAgentContextType = {
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
 
+/** Stable `true` while the project-scoped agent provider is mounted. */
+const InAppAiAgentAvailabilityContext = createContext(false);
+
 export type InAppAiAgentProviderProps = PropsWithChildren<{
   defaultOpen?: boolean;
 }>;
@@ -1546,21 +1549,23 @@ function InAppAiAgentProviderInner({
   );
 
   return (
-    <InAppAiAgentContext.Provider value={value}>
-      {children}
-      {/* Rendered here, not from the window host, which unmounts when the
-          assistant is closed — exactly when a notification matters most. */}
-      <InAppAgentActivityNotifications
-        notifications={activityNotifications}
-        onDelivered={markDelivered}
-        onOpenConversation={openConversationFromActivity}
-      />
-      <InAppAgentDisabledDialog
-        open={enableDialogOpen}
-        onOpenChange={setEnableDialogOpen}
-        organizationId={organization?.id}
-      />
-    </InAppAiAgentContext.Provider>
+    <InAppAiAgentAvailabilityContext.Provider value>
+      <InAppAiAgentContext.Provider value={value}>
+        {children}
+        {/* Rendered here, not from the window host, which unmounts when the
+            assistant is closed — exactly when a notification matters most. */}
+        <InAppAgentActivityNotifications
+          notifications={activityNotifications}
+          onDelivered={markDelivered}
+          onOpenConversation={openConversationFromActivity}
+        />
+        <InAppAgentDisabledDialog
+          open={enableDialogOpen}
+          onOpenChange={setEnableDialogOpen}
+          organizationId={organization?.id}
+        />
+      </InAppAiAgentContext.Provider>
+    </InAppAiAgentAvailabilityContext.Provider>
   );
 }
 
@@ -1661,7 +1666,7 @@ function useCanUseInAppAgent() {
  * show, and clicking opens the dialog that turns it on. Hidden entirely
  * when the instance-wide switch is off. */
 export function useIsInAppAgentLauncherVisible() {
-  const { isAvailable } = useInAppAiAgent();
+  const isAvailable = useContext(InAppAiAgentAvailabilityContext);
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
   const { organization } = useQueryProjectOrOrganization();
   const session = useSession();

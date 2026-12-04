@@ -182,6 +182,16 @@ describe("prepareTimeAxis", () => {
     expect(axis.formatTooltip(runs[1])).toBe(runs[1]);
   });
 
+  it("truncates categorical ticks by code point, including the ellipsis in the cap", () => {
+    const prefix = `${"a".repeat(22)}🚀`;
+    const exactFit = `${prefix}x`;
+    const longer = `${prefix}xy`;
+    const axis = prepareTimeAxis([exactFit, longer], 6);
+
+    expect(axis.formatTick(exactFit)).toBe(exactFit);
+    expect(axis.formatTick(longer)).toBe(`${prefix}…`);
+  });
+
   it("short categorical labels are not truncated and time ticks stay flat + numeric", () => {
     const shortCategories = prepareTimeAxis(["run-a", "run-b", "run-c"], 6);
     expect(shortCategories.formatTick("run-a")).toBe("run-a");

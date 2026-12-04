@@ -7,6 +7,8 @@ import {
   createTraceScore,
   createDatasetRunScore,
   createScoresCh,
+  createAuditLogsCh,
+  convertDateToClickhouseDateTime,
   createTrace,
   createTracesCh,
   createManyDatasetItems,
@@ -30,7 +32,11 @@ import {
 import { getDatabaseReadStreamPaginated } from "../features/database-read-stream/getDatabaseReadStream";
 import { getObservationStream } from "../features/database-read-stream/observation-stream";
 import { getTraceStream } from "../features/database-read-stream/trace-stream";
-import { getEventsStream } from "../features/database-read-stream/event-stream";
+import {
+  getEventsExportFileStream,
+  getEventsStream,
+} from "../features/database-read-stream/event-stream";
+import { parse as parseCsv } from "csv-parse/sync";
 // Set environment variable before any imports to ensure it's picked up by env module
 process.env.LANGFUSE_DATASET_SERVICE_READ_FROM_VERSIONED_IMPLEMENTATION =
   "true";
@@ -1663,62 +1669,60 @@ describe("batch export test suite", () => {
   it("should export audit logs", async () => {
     const { projectId, orgId } = await createOrgProjectAndApiKey();
 
-    // Create some audit log entries directly in the database
-    const auditLogEntries = [
+    await createAuditLogsCh([
       {
-        id: randomUUID(),
-        projectId: projectId,
-        orgId: orgId,
-        type: "USER" as const,
-        userId: randomUUID(),
-        userOrgRole: "OWNER",
-        userProjectRole: "ADMIN",
-        resourceType: "trace",
-        resourceId: randomUUID(),
+        org_id: orgId,
+        project_id: projectId,
+        actor_type: "USER",
+        user_org_role: "OWNER",
+        user_project_role: "ADMIN",
+        resource_type: "trace",
         action: "CREATE",
-        before: null,
         after: JSON.stringify({ name: "test-trace", version: 1 }),
-        createdAt: new Date("2024-01-01T10:00:00Z"),
-        updatedAt: new Date("2024-01-01T10:00:00Z"),
+        timestamp: convertDateToClickhouseDateTime(
+          new Date("2024-01-01T10:00:00Z"),
+        ),
       },
       {
-        id: randomUUID(),
-        projectId: projectId,
-        orgId: orgId,
-        type: "API_KEY" as const,
-        apiKeyId: randomUUID(),
-        resourceType: "score",
-        resourceId: randomUUID(),
+        org_id: orgId,
+        project_id: projectId,
+        actor_type: "API_KEY",
+        user_id: "",
+        api_key_id: randomUUID(),
+        resource_type: "score",
         action: "UPDATE",
         before: JSON.stringify({ value: 0.5 }),
         after: JSON.stringify({ value: 0.8 }),
-        createdAt: new Date("2024-01-02T10:00:00Z"),
-        updatedAt: new Date("2024-01-02T10:00:00Z"),
+        timestamp: convertDateToClickhouseDateTime(
+          new Date("2024-01-02T10:00:00Z"),
+        ),
       },
       {
-        id: randomUUID(),
-        projectId: projectId,
-        orgId: orgId,
-        type: "USER" as const,
-        userId: randomUUID(),
-        userOrgRole: "MEMBER",
-        userProjectRole: "VIEWER",
-        resourceType: "prompt",
-        resourceId: randomUUID(),
-        action: "DELETE",
-        before: JSON.stringify({ name: "old-prompt", content: "Hello World" }),
-        after: null,
-        createdAt: new Date("2024-01-03T10:00:00Z"),
-        updatedAt: new Date("2024-01-03T10:00:00Z"),
+        org_id: orgId,
+        project_id: projectId,
+        event_kind: "access",
+        resource_type: "trace",
+        action: "list",
+        surface: "public-api",
+        route: "GET /api/public/v2/observations",
+        params: JSON.stringify({ limit: 1 }),
+        result_count: 1,
+        resource_refs: ["trace:trace-1"],
+        timestamp: convertDateToClickhouseDateTime(
+          new Date("2024-01-03T10:00:00Z"),
+        ),
       },
-    ];
+      // Not exported: a support access read and an organisation-level event.
+      {
+        org_id: orgId,
+        project_id: projectId,
+        event_kind: "access",
+        action: "read",
+        support_access: true,
+      },
+      { org_id: orgId },
+    ]);
 
-    // Insert audit log entries
-    await prisma.auditLog.createMany({
-      data: auditLogEntries,
-    });
-
-    // Export audit logs
     const stream = await getDatabaseReadStreamPaginated({
       projectId: projectId,
       tableName: BatchExportTableName.AuditLogs,
@@ -1735,30 +1739,39 @@ describe("batch export test suite", () => {
 
     expect(rows).toHaveLength(3);
 
-    // Verify the audit logs are sorted by createdAt DESC
-    expect(rows[0].action).toBe("DELETE");
-    expect(rows[0].resourceType).toBe("prompt");
-    expect(rows[0].type).toBe("USER");
-    expect(rows[0].before).toBe(
-      JSON.stringify({ name: "old-prompt", content: "Hello World" }),
-    );
-    expect(rows[0].after).toBe(null);
+    // Newest first.
+    expect(rows[0]).toMatchObject({
+      eventKind: "access",
+      action: "list",
+      surface: "public-api",
+      route: "GET /api/public/v2/observations",
+      params: JSON.stringify({ limit: 1 }),
+      resultCount: 1,
+      resourceRefs: ["trace:trace-1"],
+      before: null,
+      after: null,
+    });
 
-    expect(rows[1].action).toBe("UPDATE");
-    expect(rows[1].resourceType).toBe("score");
-    expect(rows[1].type).toBe("API_KEY");
-    expect(rows[1].before).toBe(JSON.stringify({ value: 0.5 }));
-    expect(rows[1].after).toBe(JSON.stringify({ value: 0.8 }));
+    expect(rows[1]).toMatchObject({
+      eventKind: "change",
+      action: "UPDATE",
+      resourceType: "score",
+      type: "API_KEY",
+      before: JSON.stringify({ value: 0.5 }),
+      after: JSON.stringify({ value: 0.8 }),
+    });
 
-    expect(rows[2].action).toBe("CREATE");
-    expect(rows[2].resourceType).toBe("trace");
-    expect(rows[2].type).toBe("USER");
-    expect(rows[2].before).toBe(null);
-    expect(rows[2].after).toBe(
-      JSON.stringify({ name: "test-trace", version: 1 }),
-    );
+    expect(rows[2]).toMatchObject({
+      eventKind: "change",
+      action: "CREATE",
+      resourceType: "trace",
+      type: "USER",
+      userOrgRole: "OWNER",
+      userProjectRole: "ADMIN",
+      before: null,
+      after: JSON.stringify({ name: "test-trace", version: 1 }),
+    });
 
-    // Verify all rows have the correct project ID
     rows.forEach((row) => {
       expect(row.projectId).toBe(projectId);
       expect(row.orgId).toBe(orgId);
@@ -1779,21 +1792,20 @@ describe("batch export test suite", () => {
 
   it("should export every audit log exactly once across pages", async () => {
     const { projectId, orgId } = await createOrgProjectAndApiKey();
-    const tiedCreatedAt = new Date("2024-01-02T10:00:00Z");
-    // Four entries share one createdAt so pages of two split a tie group.
-    const entries = Array.from({ length: 5 }, (_, i) => ({
-      id: randomUUID(),
-      projectId,
-      orgId,
-      type: "USER" as const,
-      userId: randomUUID(),
-      resourceType: "trace",
-      resourceId: randomUUID(),
-      action: "CREATE",
-      createdAt: i === 0 ? new Date("2024-01-01T10:00:00Z") : tiedCreatedAt,
-      updatedAt: tiedCreatedAt,
-    }));
-    await prisma.auditLog.createMany({ data: entries });
+    const tiedTimestamp = convertDateToClickhouseDateTime(
+      new Date("2024-01-02T10:00:00Z"),
+    );
+    // Four entries share one timestamp so pages of two split a tie group.
+    const entries = await createAuditLogsCh(
+      Array.from({ length: 5 }, (_, i) => ({
+        org_id: orgId,
+        project_id: projectId,
+        timestamp:
+          i === 0
+            ? convertDateToClickhouseDateTime(new Date("2024-01-01T10:00:00Z"))
+            : tiedTimestamp,
+      })),
+    );
 
     const stream = await getDatabaseReadStreamPaginated({
       projectId,
@@ -3312,6 +3324,80 @@ describe("batch export test suite", () => {
       expect(rows[0].CSAT).toEqual([1]);
       expect(rows[0].sentiment).toEqual(["positive"]);
     });
+
+    it("filters the events export on a score at either level, and on a trace score at trace level only", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      const now = Date.now() * 1000;
+
+      const [obsHigh, obsLow, traceHigh] = [
+        "obs-high",
+        "obs-low",
+        "trace-high",
+      ].map((name) =>
+        createEvent({
+          project_id: projectId,
+          trace_id: randomUUID(),
+          type: "SPAN",
+          name,
+          start_time: now,
+        }),
+      );
+      await createEventsCh([obsHigh, obsLow, traceHigh]);
+
+      // Two observation-level scores and one trace-level score, all "quality".
+      await createScoresCh([
+        createTraceScore({
+          project_id: projectId,
+          trace_id: obsHigh.trace_id,
+          observation_id: obsHigh.span_id,
+          name: "quality",
+          value: 0.9,
+          data_type: "NUMERIC",
+        }),
+        createTraceScore({
+          project_id: projectId,
+          trace_id: obsLow.trace_id,
+          observation_id: obsLow.span_id,
+          name: "quality",
+          value: 0.1,
+          data_type: "NUMERIC",
+        }),
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceHigh.trace_id,
+          observation_id: null,
+          name: "quality",
+          value: 0.9,
+          data_type: "NUMERIC",
+        }),
+      ]);
+
+      const exportedNames = async (column: string) => {
+        const stream = await getEventsStream({
+          projectId,
+          cutoffCreatedAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+          filter: [
+            {
+              type: "numberObject",
+              column,
+              key: "quality",
+              operator: ">",
+              value: 0.5,
+            },
+          ],
+        });
+        const names: string[] = [];
+        for await (const row of stream) names.push(row.name);
+        return names.sort();
+      };
+
+      expect(await exportedNames("scores_avg")).toEqual([
+        "obs-high",
+        "trace-high",
+      ]);
+      expect(await exportedNames("trace_scores_avg")).toEqual(["trace-high"]);
+    });
+
     it("should export events with filters", async () => {
       const { projectId } = await createOrgProjectAndApiKey();
 
@@ -4044,6 +4130,132 @@ describe("batch export test suite", () => {
       // Results should be sorted by start_time DESC (default)
       const exportedNames = rows.map((row) => row.name);
       expect(exportedNames).toEqual(["gen-event-3", "gen-event-1"]);
+    });
+
+    it("writes the events export file in ClickHouse as the worker does, without comments", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      const traceId = randomUUID();
+      const now = Date.now() * 1000; // Events use microseconds
+
+      const events = [
+        createEvent({
+          project_id: projectId,
+          trace_id: traceId,
+          name: 'generation/with "quotes", commas',
+          trace_name: "trace-a",
+          tags: ["a", "b"],
+          // A duplicated key exports one value.
+          metadata_names: ["key", "dup", "dup"],
+          metadata_values: ["value", "first", "second"],
+          input: '{"messages":[{"role":"user","content":"a/b, \\"c\\"\\nd"}]}',
+          start_time: now,
+          end_time: now + 1_500_000,
+        }),
+        createEvent({
+          project_id: projectId,
+          trace_id: randomUUID(),
+          trace_name: "",
+          input: "",
+          output: "",
+          start_time: now - 1_000_000,
+          completion_start_time: now - 500_000,
+        }),
+      ];
+      await createEventsCh(events);
+
+      await createScoresCh([
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceId,
+          observation_id: events[0].span_id,
+          name: "quality",
+          value: 0.5,
+        }),
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceId,
+          observation_id: null,
+          name: "quality",
+          value: 2,
+        }),
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceId,
+          observation_id: events[0].span_id,
+          name: "label",
+          value: 0,
+          string_value: "good",
+          data_type: "CATEGORICAL",
+        }),
+        // A name that must be quoted as a ClickHouse identifier.
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceId,
+          observation_id: events[0].span_id,
+          name: "we`ird\\name",
+          value: 1,
+        }),
+        // A score named like a fixed column replaces its value, as the JS
+        // spread does.
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceId,
+          observation_id: events[0].span_id,
+          name: "release",
+          value: 0,
+          string_value: "v2",
+          data_type: "CATEGORICAL",
+        }),
+      ]);
+
+      const props = {
+        projectId,
+        cutoffCreatedAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+        filter: [],
+      };
+      const readAll = async (stream: NodeJS.ReadableStream) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) {
+          chunks.push(Buffer.from(chunk));
+        }
+        return Buffer.concat(chunks).toString("utf8");
+      };
+      const parseFile = (file: string, format: "CSV" | "JSON" | "JSONL") => {
+        if (format === "JSON") return JSON.parse(file);
+        if (format === "JSONL") {
+          return file
+            .split("\n")
+            .filter(Boolean)
+            .map((line) => JSON.parse(line));
+        }
+        // CSV holds metadata as JSON text, whose key order may differ.
+        return parseCsv(file, { columns: true }).map(
+          (row: Record<string, string>) => ({
+            ...row,
+            metadata: JSON.parse(row.metadata),
+          }),
+        );
+      };
+
+      for (const format of ["CSV", "JSON", "JSONL"] as const) {
+        const workerFile = await readAll(
+          (await getEventsStream(props)).pipe(streamTransformations[format]()),
+        );
+        const clickhouseFile = await readAll(
+          await getEventsExportFileStream({ ...props, fileFormat: format }),
+        );
+
+        const workerRows = parseFile(workerFile, format).map(
+          ({ comments: _comments, ...row }: Record<string, unknown>) => row,
+        );
+        expect(workerRows).toHaveLength(2);
+        expect(workerRows[0]).toMatchObject({
+          quality: format === "CSV" ? "[0.5,2]" : [0.5, 2],
+          release: format === "CSV" ? '["v2"]' : ["v2"],
+          metadata: { key: "value", dup: "first" },
+        });
+        expect(parseFile(clickhouseFile, format)).toEqual(workerRows);
+      }
     });
   });
 });

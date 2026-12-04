@@ -1,12 +1,14 @@
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useSelectedObservation } from "@/src/features/traces/hooks/useSelectedObservation";
-import { SkeletonGroup } from "@/src/components/ui/skeleton";
+import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { TraceDetailView } from "./TraceDetailView/TraceDetailView";
 import { ConnectedObservationDetailView } from "./ObservationDetailView/ConnectedObservationDetailView";
 import { traceNodeId } from "../fns/treeBuilding";
 import { useTraceDetailData } from "../hooks/useTraceDetailData";
 import { useSessionMessageTraces } from "../hooks/useSessionMessageTraces";
+import { cn } from "@/src/utils/tailwind";
 
 function PanelMessage({ title, body }: { title: string; body: string }) {
   return (
@@ -22,8 +24,17 @@ export function TracePanelDetail({
 }: {
   isLoading?: boolean;
 }) {
+  // An embed sits in its host's card, so it takes the card surface.
+  const { isEmbedded } = useTracePresentation();
   return (
-    <div className="bg-surface-sunken h-full w-full overflow-y-auto [--surface-context:hsl(var(--surface-sunken))]">
+    <div
+      className={cn(
+        "h-full w-full overflow-y-auto",
+        isEmbedded
+          ? "bg-card [--surface-context:hsl(var(--card))]"
+          : "bg-surface-sunken [--surface-context:hsl(var(--surface-sunken))]",
+      )}
+    >
       {isLoading ? <TraceDetailView isLoading /> : <TracePanelDetailContent />}
     </div>
   );
@@ -33,18 +44,21 @@ function TracePanelDetailContent() {
   const { selectedNodeId } = useSelection();
   const {
     trace: anchorTrace,
-    sessionTraces,
+    projectId,
+    sessionId,
+    scope,
     observations,
     serverScores: scores,
     corrections,
     isPlaceholderData,
   } = useTraceData();
+  const sessionTraces = scope.type === "session" ? scope.traces : undefined;
   const sessionMessageTraces = useSessionMessageTraces({
-    projectId: anchorTrace.projectId,
-    sessionId: anchorTrace.sessionId ?? "",
+    projectId,
+    sessionId: sessionId ?? "",
     enabled:
       !!sessionTraces &&
-      !!anchorTrace.sessionId &&
+      !!sessionId &&
       !!selectedNodeId?.startsWith("trace-") &&
       !sessionTraces.some((entry) => traceNodeId(entry.id) === selectedNodeId),
   });
@@ -62,21 +76,21 @@ function TracePanelDetailContent() {
   // data is perfectly fetchable.
   const selected = useSelectedObservation({
     selectedNodeId,
-    traceId: trace.id,
-    projectId: trace.projectId,
+    traceId: trace?.id ?? "",
+    projectId,
     observations,
-    sessionId: sessionTraces ? (anchorTrace.sessionId ?? undefined) : undefined,
+    sessionId: sessionTraces ? (sessionId ?? undefined) : undefined,
     enabled: !isPlaceholderData,
   });
 
   if (
     selected.kind === "trace" &&
     selectedSessionTrace &&
-    selectedSessionTrace.id !== anchorTrace.id
+    selectedSessionTrace.id !== anchorTrace?.id
   ) {
     return (
       <ConnectedSessionTraceDetail
-        projectId={anchorTrace.projectId}
+        projectId={projectId}
         traceId={selectedSessionTrace.id}
         timestamp={selectedSessionTrace.timestamp}
       />
@@ -88,7 +102,7 @@ function TracePanelDetailContent() {
       return (
         <ConnectedObservationDetailView
           observation={selected.observation}
-          projectId={trace.projectId}
+          projectId={projectId}
           traceId={selected.observation.traceId}
         />
       );
@@ -114,7 +128,19 @@ function TracePanelDetailContent() {
         />
       );
     case "trace":
-      if (trace.id !== anchorTrace.id) {
+      if (!trace) {
+        return (
+          <PanelMessage
+            title={
+              sessionTraces !== undefined && sessionTraces.length > 0
+                ? "Select a trace or observation"
+                : "This session has no observations"
+            }
+            body="Select an item in the session to inspect its details."
+          />
+        );
+      }
+      if (trace.id !== anchorTrace?.id) {
         return (
           <ConnectedSessionTraceDetail
             projectId={trace.projectId}

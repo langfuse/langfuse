@@ -1,14 +1,7 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import { ArrowRight } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
-import { cn } from "@/src/utils/tailwind";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 
-type EvaluatorSetupFooterViewBaseProps = {
+export type EvaluatorSetupFooterViewProps = {
   closeLabel: string;
   saveLabel: string;
   isSaving: boolean;
@@ -17,11 +10,6 @@ type EvaluatorSetupFooterViewBaseProps = {
   onClose: () => void;
   onSave: () => void;
 };
-
-export type EvaluatorSetupFooterViewProps =
-  EvaluatorSetupFooterViewBaseProps & {
-    mode: "create" | "edit";
-  };
 
 export function EvaluatorSetupFooterView(props: EvaluatorSetupFooterViewProps) {
   const {
@@ -38,29 +26,29 @@ export function EvaluatorSetupFooterView(props: EvaluatorSetupFooterViewProps) {
       type="button"
       disabled={saveDisabled}
       loading={isSaving}
-      className={cn("gap-1.5", disabledReason && "pointer-events-none")}
+      className={disabledReason ? "pointer-events-none" : undefined}
       onClick={onSave}
     >
       {saveLabel}
-      {props.mode === "create" ? (
-        <ArrowRight size="base" aria-hidden="true" />
-      ) : null}
     </Button>
   );
 
   return (
-    <div className="flex shrink-0 items-center justify-end gap-2 border-t px-6 py-3">
+    <div className="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-2.5">
       <Button type="button" variant="outline" onClick={onClose}>
         {closeLabel}
       </Button>
       {disabledReason ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <span className="inline-flex cursor-not-allowed" tabIndex={0}>
+        <Tooltip label={disabledReason}>
+          {({ getTriggerProps }) => (
+            <span
+              {...getTriggerProps()}
+              className="inline-flex cursor-not-allowed"
+              tabIndex={0}
+            >
               {saveButton}
             </span>
-          </TooltipTrigger>
-          <TooltipContent>{disabledReason}</TooltipContent>
+          )}
         </Tooltip>
       ) : (
         saveButton

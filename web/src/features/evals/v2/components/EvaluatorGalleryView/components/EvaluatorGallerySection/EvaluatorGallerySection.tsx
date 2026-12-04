@@ -1,6 +1,6 @@
 import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { EvaluatorGallerySectionHeader } from "@/src/features/evals/v2/components/EvaluatorGallerySectionHeader/EvaluatorGallerySectionHeader";
 import { EvaluatorRecommendedCard } from "@/src/features/evals/v2/components/EvaluatorRecommendedCard/EvaluatorRecommendedCard";
 import { EvaluatorRecommendedCards } from "@/src/features/evals/v2/components/EvaluatorRecommendedCards/EvaluatorRecommendedCards";
@@ -130,9 +130,10 @@ function GalleryCategoryBlock({
     <>
       <EvaluatorGallerySectionHeader label={section.label}>
         {isSafety ? (
-          <InfoTooltip label={`About ${section.label}`}>
-            {EVALUATOR_GALLERY_SAFETY_CALLOUT}
-          </InfoTooltip>
+          <InfoHint
+            label={`About ${section.label}`}
+            content={EVALUATOR_GALLERY_SAFETY_CALLOUT}
+          />
         ) : null}
       </EvaluatorGallerySectionHeader>
       {isProject ? (

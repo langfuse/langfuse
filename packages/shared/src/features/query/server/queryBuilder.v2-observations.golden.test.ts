@@ -38,7 +38,7 @@ import {
   clickhouseFormatAvailable,
   normalizeCapturedQueries,
   resetCaptures,
-} from "../../../server/repositories/goldenHarness";
+} from "../../../server/repositories/__tests__/goldenHarness";
 
 // Record the exec seam instead of hitting ClickHouse.
 vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
@@ -47,17 +47,17 @@ vi.mock("../../../server/repositories/clickhouse", async (importOriginal) => {
       typeof import("../../../server/repositories/clickhouse")
     >();
   const { buildClickhouseMock } =
-    await import("../../../server/repositories/goldenHarness.js");
+    await import("../../../server/repositories/__tests__/goldenHarness.js");
   return buildClickhouseMock(actual);
 });
 
 // build() otherwise asks Redis whether the project is an OTEL user.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));
 
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import { executeQuery } from "./queryExecutor";
 
 const PROJECT = "golden-project";
@@ -293,6 +293,76 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       key: "region",
       operator: "contains",
       value: "eu",
+    },
+  ],
+  // toFloat64OrNull parses the truncated value, so routing keeps events_core
+  [
+    "metadata numberObject >",
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "latency_ms",
+      operator: ">",
+      value: 200,
+    },
+  ],
+  // presence only: `has(names, k)`, no value comparison
+  [
+    "metadata is set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is set",
+      value: "",
+    },
+  ],
+  [
+    "metadata is not set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is not set",
+      value: "",
+    },
+  ],
+  // A negative match reads the full metadata value on events_full, since a
+  // cut value could hide the substring. No index prefilter applies, so it
+  // reads every row of the key.
+  [
+    "metadata does not contain",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "does not contain",
+      value: "eu",
+    },
+  ],
+  // stays on events_core: the value is under 200 code points, so the
+  // truncated copy holds it whole
+  [
+    "metadata starts with",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "starts with",
+      value: "eu",
+    },
+  ],
+  // `=` routes to events_full from 200 code points, the events_core
+  // truncation limit: a cut value equals every longer value it prefixes.
+  // 199 would stay on events_core.
+  [
+    "metadata = 200-char value",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "=",
+      value: "a".repeat(200),
     },
   ],
   // gateway key owner (a metadata key) on every owner-scoped gateway

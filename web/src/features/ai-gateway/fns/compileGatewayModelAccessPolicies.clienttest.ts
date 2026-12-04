@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+
+import { compileGatewayModelAccessPolicies } from "./compileGatewayModelAccessPolicies";
+
+describe("compileGatewayModelAccessPolicies", () => {
+  it("allows every model when no custom default policy exists", () => {
+    expect(
+      compileGatewayModelAccessPolicies(null).matches("openai:o3-pro"),
+    ).toBe(true);
+  });
+
+  it("denies every model when policies are empty or exclude-only", () => {
+    expect(
+      compileGatewayModelAccessPolicies([[]]).matches("openai:gpt-4o-mini"),
+    ).toBe(false);
+    expect(
+      compileGatewayModelAccessPolicies([["-*opus*"]]).matches(
+        "openai:gpt-4o-mini",
+      ),
+    ).toBe(false);
+  });
+
+  it("grants the union across matched policies and honors excludes within each policy", () => {
+    const defaultPolicy = ["*", "-openai:o3*", "-anthropic:*opus*"];
+    const frontierPolicy = ["openai:o3*", "anthropic:*opus*"];
+    const defaultOnly = compileGatewayModelAccessPolicies([defaultPolicy]);
+    const combined = compileGatewayModelAccessPolicies([
+      defaultPolicy,
+      frontierPolicy,
+    ]);
+
+    expect(defaultOnly.matches("openai:gpt-4o-mini")).toBe(true);
+    expect(defaultOnly.matches("openai:o3-pro")).toBe(false);
+    expect(combined.matches("openai:o3-pro")).toBe(true);
+    expect(combined.matches("anthropic:claude-opus-4-6")).toBe(true);
+  });
+
+  it("distinguishes allowed, denied, and needs_price for onlyPricedModels policies", () => {
+    const pricedDefault = { allowedModels: ["*"], onlyPricedModels: true };
+    const unpricedException = {
+      allowedModels: ["openai:o3-preview"],
+      onlyPricedModels: false,
+    };
+    const pricedOnly = compileGatewayModelAccessPolicies([pricedDefault]);
+    const withException = compileGatewayModelAccessPolicies([
+      pricedDefault,
+      unpricedException,
+    ]);
+
+    expect(pricedOnly.evaluate("openai:gpt-4o-mini")).toBe("needs_price");
+    expect(withException.evaluate("openai:o3-preview")).toBe("allowed");
+    expect(
+      compileGatewayModelAccessPolicies([
+        { allowedModels: ["openai:gpt-4o"], onlyPricedModels: true },
+      ]).evaluate("anthropic:claude-opus-4-6"),
+    ).toBe("denied");
+    expect(pricedOnly.matches("openai:unpriced", { isPriced: false })).toBe(
+      false,
+    );
+    expect(pricedOnly.matches("openai:gpt-4o-mini", { isPriced: true })).toBe(
+      true,
+    );
+  });
+});
