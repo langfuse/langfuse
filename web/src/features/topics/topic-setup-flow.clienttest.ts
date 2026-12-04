@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -68,6 +69,7 @@ it("offers no retired gecko models for Google connections", () => {
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
@@ -77,6 +79,68 @@ it("offers no retired gecko models for Google connections", () => {
     expect(models.some((model) => /gecko/.test(model))).toBe(false);
     expect(models.some((model) => /embed/.test(model))).toBe(true);
   }
+});
+
+it("offers each connection only the embedding models it can serve", () => {
+  const connection = (
+    provider: string,
+    adapter: string,
+    baseURL: string | null,
+    customModels: string[] = [],
+  ) => ({
+    id: provider,
+    provider,
+    adapter,
+    baseURL,
+    customModels,
+    withDefaultModels: true,
+  });
+  const deepSeek = connection(
+    "DeepSeek",
+    "openai",
+    "https://api.deepseek.com/v1",
+    ["deepseek-chat"],
+  );
+  const project = [
+    connection("OpenAI", "openai", null),
+    connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
+    deepSeek,
+    connection("Lookalike", "openai", "https://api.openai.com.example.com/v1"),
+    connection("Azure", "azure", "https://acme.openai.azure.com", [
+      "acme-embeddings",
+    ]),
+    connection("Anthropic", "anthropic", null, ["claude-haiku-5-5"]),
+    connection("TypeSafe", "typesafe", null),
+    connection("Amazon Bedrock", "bedrock", null),
+  ];
+  const openAIDefaults = [
+    "text-embedding-3-small",
+    "text-embedding-3-large",
+    "text-embedding-ada-002",
+  ];
+  expect(
+    topicProviderGroups(project, "embedding", {
+      provider: "DeepSeek",
+      model: "deepseek-embed",
+    }),
+  ).toEqual([
+    ["OpenAI", openAIDefaults],
+    ["OpenAI EU", openAIDefaults],
+    ["DeepSeek", ["deepseek-embed", "deepseek-chat"]],
+    ["Azure", ["acme-embeddings"]],
+  ]);
+  expect(
+    initialTopicSetupDraft({
+      stored: { summary: null, embedding: null, clustering: null },
+      connections: [deepSeek],
+      facets: [],
+      enabledFacetIds: null,
+      traceIdleMs: null,
+    }).embedding,
+  ).toBeNull();
+  expect(
+    topicProviderGroups(project, "chat").map(([provider]) => provider),
+  ).toEqual(project.map((item) => item.provider));
 });
 
 it("preselects the highest-ranked recommended model across connections", () => {

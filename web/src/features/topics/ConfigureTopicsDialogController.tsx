@@ -16,7 +16,11 @@ import {
 } from "./ConfigureTopicsDialog";
 import { type ConfigureTopicsSettingsInput } from "./useTopicSettings";
 import { topicsSetupPayload } from "./topics-setup";
-import { resolveTopicModelSlot, topicModelsFor } from "./topic-setup-flow";
+import {
+  resolveTopicModelSlot,
+  topicModelsFor,
+  topicProviderGroups,
+} from "./topic-setup-flow";
 
 type ConfigureTopicsDialogControllerProps = {
   projectId: string;
@@ -90,16 +94,11 @@ function ConfigureTopicsSettings({
     connection.provider,
     topicModelsFor(connection, "chat"),
   ]);
-  const embeddingGroups = connections.map<[string, string[]]>((connection) => [
-    connection.provider,
-    topicModelsFor(
-      connection,
-      "embedding",
-      stored.embedding?.provider === connection.provider
-        ? stored.embedding.model
-        : null,
-    ),
-  ]);
+  const embeddingGroups = topicProviderGroups(
+    connections,
+    "embedding",
+    stored.embedding,
+  );
   const draft = {
     summary: stored.summary,
     embedding: stored.embedding,
