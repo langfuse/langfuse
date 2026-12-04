@@ -48,6 +48,7 @@ import {
   createRedirectActionTool,
   getToolCallId,
   hasCallableExecute,
+  withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
 } from "./tools";
 import {
@@ -1197,18 +1198,20 @@ async function createMastraAdapter(params: {
         ...withInAppAgentToolApproval(
           {
             ...withOptionalSilentMcpOutput({
-              tools: withLangfuseMcpRateLimitWait({
-                tools: prefixToolsetTools(
-                  "langfuse",
-                  filterInAppAgentAvailableLangfuseMcpTools({
-                    tools: toolsets.langfuse,
-                    policy: params.options.langfuseMcp.toolPolicy,
-                  }),
-                ),
-                signal: params.signal,
-                runId: params.input.runId,
-                threadId: params.input.threadId,
-              }),
+              tools: withModelHiddenMcpResultMeta(
+                withLangfuseMcpRateLimitWait({
+                  tools: prefixToolsetTools(
+                    "langfuse",
+                    filterInAppAgentAvailableLangfuseMcpTools({
+                      tools: toolsets.langfuse,
+                      policy: params.options.langfuseMcp.toolPolicy,
+                    }),
+                  ),
+                  signal: params.signal,
+                  runId: params.input.runId,
+                  threadId: params.input.threadId,
+                }),
+              ),
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),

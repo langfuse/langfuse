@@ -173,21 +173,23 @@ describe("MCP public API tools", () => {
     );
   });
 
-  it("keeps MCP Apps and new widget authoring out of Halo without feature access", async () => {
+  it("keeps new widget authoring out of Halo without feature access", async () => {
     const toolNames = await getToolNames();
     const inAppToolNames = await getToolNames(
       mockServerContext({ inAppAgent: { permissions: "read" } }),
     );
 
+    // Halo renders renderWidget natively, so it keeps the tool.
     const externalOnlyTools = [
-      "renderWidget",
       "getDashboardWidgetGuide",
       "createDashboardWidget",
       "updateDashboardWidget",
       "saveDashboardWidget",
       "convertDashboardPlacement",
     ];
-    expect(toolNames).toEqual(expect.arrayContaining(externalOnlyTools));
+    expect(toolNames).toEqual(
+      expect.arrayContaining(["renderWidget", ...externalOnlyTools]),
+    );
     expect(inAppToolNames.sort()).toEqual(
       toolNames.filter((name) => !externalOnlyTools.includes(name)).sort(),
     );

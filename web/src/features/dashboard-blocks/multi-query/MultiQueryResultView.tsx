@@ -41,10 +41,12 @@ type MultiQueryRuntime = Pick<
   | "result"
   | "isV4"
   | "validationError"
-  | "refresh"
   | "hasVisibleMetrics"
   | "plan"
->;
+> & {
+  /** Absent where the result cannot be fetched again: errors offer no retry. */
+  refresh?: () => void;
+};
 
 export function MultiQueryResultView({
   config,

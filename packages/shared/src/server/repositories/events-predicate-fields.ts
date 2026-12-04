@@ -12,9 +12,10 @@
  */
 import { expressionBuilder, type Expression, type SqlBool } from "kysely";
 
+import type { EventsPredicateFieldId } from "../../query-ast/sources";
 import { renderClickhouseExpression } from "../query-ast/compile";
-import { QueryCompileError } from "../query-ast/errors";
 import type { ClickHouseDatabase } from "../query-ast/schema";
+import { tokenCountFilterClickhouseType } from "../tableMappings/tokenCountFilterType";
 import {
   arrayConcat,
   arrayLength,
@@ -132,9 +133,7 @@ export type FieldLowering<B> =
   | ScalarFieldLowering<B>
   | MapMetadataFieldLowering<B>;
 
-// Token counts: `usage_details` holds UInt64 counts, which a Decimal64 bind
-// overflows above ~9.2e15.
-const TOKEN_COUNT_BIND_TYPE = "Float64";
+const TOKEN_COUNT_BIND_TYPE = tokenCountFilterClickhouseType;
 // Seconds: Decimal64(12) overflows past ~40 minutes.
 const SECONDS_BIND_TYPE = "Decimal64(3)";
 
@@ -221,13 +220,41 @@ const skillNames = (
 ) => tupleElement<string[]>(eb.ref(skills), "skillName");
 
 /**
- * Lowering per field id of `eventsPredicateSource`. Score and comment fields
- * are absent: they need a join or aggregation the host query owns, which a
- * WHERE-only condition cannot express.
+ * Fields of `eventsPredicateSource` without a lowering: score, comment and
+ * topic conditions need a join, aggregation or subquery the host query owns,
+ * which a WHERE-only condition cannot express. An id the source lacks fails
+ * `tsc`.
  */
-export const EVENTS_FIELD_LOWERINGS: Readonly<
-  Record<string, EventsFieldLowering>
-> = {
+const EVENTS_FIELD_IDS_WITHOUT_LOWERING = [
+  "scores_avg",
+  "score_categories",
+  "score_booleans",
+  "trace_scores_avg",
+  "trace_score_categories",
+  "trace_score_booleans",
+  "commentCount",
+  "commentContent",
+  "topics",
+] as const satisfies readonly EventsPredicateFieldId[];
+
+type EventsFieldIdWithoutLowering =
+  (typeof EVENTS_FIELD_IDS_WITHOUT_LOWERING)[number];
+
+/** A field of `eventsPredicateSource` that {@link EVENTS_FIELD_LOWERINGS} lowers. */
+type EventsLoweredFieldId = Exclude<
+  EventsPredicateFieldId,
+  EventsFieldIdWithoutLowering
+>;
+
+/** A lowered field compared through one expression: all but `metadata`. */
+export type EventsScalarFieldId = Exclude<EventsLoweredFieldId, "metadata">;
+
+/**
+ * Lowering per field id of `eventsPredicateSource`. A source field missing
+ * here, or a key the source lacks, fails `tsc`; a field the predicate cannot
+ * lower goes in {@link EVENTS_FIELD_IDS_WITHOUT_LOWERING}.
+ */
+export const EVENTS_FIELD_LOWERINGS = {
   id: text((eb) => eb.ref("e.span_id")),
   traceId: text((eb) => eb.ref("e.trace_id")),
   startTime: scalar((eb) => eb.ref("e.start_time")),
@@ -364,20 +391,30 @@ export const EVENTS_FIELD_LOWERINGS: Readonly<
   isExperimentItemRootSpan: scalar((eb) =>
     eb("e.experiment_item_root_span_id", "=", eb.ref("e.span_id")),
   ),
+} satisfies Record<EventsScalarFieldId, ScalarFieldLowering> & {
+  metadata: MetadataFieldLowering;
 };
 
 /**
- * SQL text of field `id`'s expression, for the raw-SQL column mappings:
- * `e.span_id` for `id`. Throws `QueryCompileError` for a field without one
- * (metadata, scores, comments).
+ * Lowering of field `id`, or `undefined` for an id without one: score,
+ * comment, topic and unknown ids, `Object.prototype` names included. For
+ * untyped ids; with an {@link EventsScalarFieldId}, index
+ * {@link EVENTS_FIELD_LOWERINGS} directly.
  */
-export function eventsFieldSql(id: string): string {
-  const lowering = EVENTS_FIELD_LOWERINGS[id];
-  if (!lowering || lowering.kind === "metadata") {
-    throw new QueryCompileError(
-      `'${id}' has no single-expression lowering in EVENTS_FIELD_LOWERINGS.`,
-    );
-  }
+export function eventsFieldLowering(
+  id: string,
+): EventsFieldLowering | undefined {
+  return Object.hasOwn(EVENTS_FIELD_LOWERINGS, id)
+    ? // `Object.hasOwn` doesn't narrow `id`; a `string` index is TS7053.
+      EVENTS_FIELD_LOWERINGS[id as EventsLoweredFieldId]
+    : undefined;
+}
+
+/**
+ * SQL text of a lowering's expression, for the raw-SQL column mappings:
+ * `e.span_id` for the `id` field.
+ */
+export function eventsLoweringSql(lowering: ScalarFieldLowering): string {
   return renderClickhouseExpression(
     lowering.value(expressionBuilder<EventsDb, "e">()),
   );

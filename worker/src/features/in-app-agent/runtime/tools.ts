@@ -44,6 +44,7 @@ import {
   IN_APP_AGENT_QUESTIONNAIRE_MAX_QUESTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MIN_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
+  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
   InAppAgentQuestionnaireArgsSchema,
   resolveInAppAgentQuestionnaireAnswers,
   InAppAgentToolInputsSchema,
@@ -51,6 +52,7 @@ import {
 import {
   isSilentInAppAgentMcpToolOutput,
   toAiSdkToolModelOutput,
+  toModelVisibleMcpToolResult,
   type CompletedInAppAgentMcpToolCall,
   type SilentInAppAgentMcpToolOutput,
 } from "@langfuse/shared/in-app-agent/server/toolResults";
@@ -134,7 +136,12 @@ export function withOptionalSilentMcpOutput(params: {
 }): Record<string, Tool> {
   return Object.fromEntries(
     Object.entries(params.tools ?? {}).map(([toolName, tool]) => {
-      if (!params.sandbox) {
+      // A silenced renderWidget result would reach the drawer as a file
+      // pointer, without the chart its `_meta.widget` carries.
+      if (
+        !params.sandbox ||
+        toolName === IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME
+      ) {
         return [toolName, tool];
       }
 
@@ -239,6 +246,46 @@ export function withOptionalSilentMcpOutput(params: {
       return [toolName, tool];
     }),
   ) as Record<string, Tool>;
+}
+
+type McpToolWithModelOutput = {
+  toModelOutput?: (output: unknown) => unknown;
+};
+
+const isPromiseLike = (value: unknown): value is PromiseLike<unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as { then?: unknown }).then === "function";
+
+/**
+ * Keeps MCP result `_meta` (UI-only data such as `renderWidget`'s chart rows)
+ * away from the model; `execute` still returns it for the persisted result.
+ * Returns wrapped copies; the input tools are left as they are.
+ */
+export function withModelHiddenMcpResultMeta<TTool>(
+  tools: Record<string, TTool>,
+): Record<string, TTool> {
+  return Object.fromEntries(
+    Object.entries(tools).map(([toolName, tool]) => {
+      if (!hasCallableExecute(tool)) {
+        return [toolName, tool];
+      }
+
+      const mcpTool = tool as unknown as McpToolWithModelOutput;
+      const previousToModelOutput = mcpTool.toModelOutput?.bind(mcpTool);
+      const toModelOutput = (output: unknown) => {
+        const visibleOutput = toModelVisibleMcpToolResult(output);
+        const modelOutput = previousToModelOutput
+          ? previousToModelOutput(visibleOutput)
+          : visibleOutput;
+        // A tool's own toModelOutput may be async; Mastra awaits either.
+        return isPromiseLike(modelOutput)
+          ? Promise.resolve(modelOutput).then(toAiSdkToolModelOutput)
+          : toAiSdkToolModelOutput(modelOutput);
+      };
+      return [toolName, { ...tool, toModelOutput } as TTool];
+    }),
+  );
 }
 
 export function getToolCallId(context: unknown) {

@@ -144,6 +144,12 @@ fn continues_base64(uri: &str, after_line_break: &[u8]) -> bool {
         return true;
     }
     if !uri.ends_with('=') {
+        if next_line.starts_with(b"=") {
+            // Padding can finish a partial base64 group. After a full group it belongs to the surrounding text.
+            return !uri
+                .split_once(',')
+                .is_some_and(|(_, body)| body.len().is_multiple_of(4));
+        }
         // With no terminal padding, even a short final line can supply more media bytes.
         return next_line
             .first()
@@ -233,6 +239,24 @@ mod tests {
             mismatch_rule(&ts, &rust.replacen("id=vf", "id=xx", 1)),
             None
         );
+    }
+
+    #[test]
+    fn distinguishes_a_separator_from_wrapped_base64_padding() {
+        let compare = |body: &str, id: &str, next_line: &str| {
+            let ts = format!(
+                r#"{{"text":"data:application/json;charset=utf-8;base64,{body}\n{next_line}"}}"#
+            );
+            let rust = format!(
+                r#"{{"text":"@@@langfuseMedia:type=application/json|id={id}|source=base64_data_uri@@@\n{next_line}"}}"#
+            );
+            mismatch_rule(&ts, &rust)
+        };
+        assert_eq!(
+            compare("YWJj", "ungWv48Bz-pBQUDeXa4iI7", "==="),
+            Some(INLINE_MEDIA)
+        );
+        assert_eq!(compare("YWI", "-44g_C5MPySMYMOb1lLzwT", "="), None);
     }
 
     #[test]

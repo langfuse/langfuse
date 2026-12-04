@@ -1,6 +1,7 @@
 "use client";
 
 import { cva } from "class-variance-authority";
+import clsx from "clsx";
 import { ChevronDown } from "@langfuse/icons";
 import {
   useLayoutEffect,
@@ -11,7 +12,6 @@ import {
 } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
-import { cn } from "@/src/utils/tailwind";
 
 const peekVariants = cva("", {
   variants: {
@@ -87,7 +87,7 @@ export function ExpandableContentPeek({
     <div className="relative">
       <div
         ref={containerRef}
-        className={cn(
+        className={clsx(
           !isExpanded && ["overflow-hidden", peekVariants({ collapsedHeight })],
           isClamped &&
             "[mask-image:linear-gradient(to_bottom,black_40%,transparent)]",
