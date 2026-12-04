@@ -263,7 +263,8 @@ const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
     : defaultUrlTransform(url);
 };
 
-// In a muted view (`group/markdown` with `data-muted`) headings keep the foreground colour and sit closer to the text under them.
+// In a muted view (`group/markdown` with `data-muted`) headings keep the foreground colour. Their margin
+// replaces the 8px `space-y-2` margin of the block they sit in, so text sits 6px under them.
 const mutedHeading =
   "group-data-muted/markdown:text-foreground group-data-muted/markdown:not-last:mb-1.5";
 
