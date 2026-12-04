@@ -3793,10 +3793,13 @@ describe("MCP Read Tools", () => {
           ...overrides,
         });
 
-      const firstScore = makeScore({ id: `${batchActionId}-z` });
+      const firstScore = makeScore({ id: `${batchActionId}-z`, value: 0.875 });
+      const correction = "Corrected output. ".repeat(300);
       const secondScore = makeScore({
         id: `${batchActionId}-a`,
         observation_id: secondObservationId,
+        data_type: "CORRECTION",
+        long_string_value: correction,
       });
       const oldScore = makeScore({
         timestamp: now - 40 * 24 * 60 * 60 * 1000,
@@ -3880,7 +3883,17 @@ describe("MCP Read Tools", () => {
           { ...input, scoreIds: [secondScore.id, otherBatchScore.id] },
           unrestrictedContext,
         ),
-      ).resolves.toMatchObject({ data: [{ id: secondScore.id }] });
+      ).resolves.toMatchObject({
+        data: [
+          { id: secondScore.id, dataType: "CORRECTION", value: correction },
+        ],
+      });
+      await expect(
+        handleListScores(
+          { ...input, dataType: ["NUMERIC"], value: ["0.875"] },
+          unrestrictedContext,
+        ),
+      ).resolves.toMatchObject({ data: [{ id: firstScore.id, value: 0.875 }] });
 
       const limitedPage = (await handleListScores(
         { ...input, limit: 10 },

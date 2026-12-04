@@ -350,6 +350,7 @@ const TABLE_REGISTRY = {
       author_user_id: "Nullable(String)",
       config_id: "Nullable(String)",
       string_value: "Nullable(String)",
+      long_string_value: "String",
       queue_id: "Nullable(String)",
       execution_trace_id: "Nullable(String)",
       is_deleted: "UInt8",
@@ -583,12 +584,7 @@ export const UNMODELED_COLUMNS: Record<
   ],
   events_core: [],
   events_full: [],
-  scores: [
-    "long_string_value",
-    "ingestion_api_key",
-    "ingestion_sdk_name",
-    "ingestion_sdk_version",
-  ],
+  scores: ["ingestion_api_key", "ingestion_sdk_name", "ingestion_sdk_version"],
   // Column types the registry has no `ChColumnType` for (Enum8, float
   // arrays, `Nullable(Float32)`, tuple arrays), `metadata` (a String here
   // and a Map on scores, sharing one `COLUMN_DATA_TYPES` entry), and
