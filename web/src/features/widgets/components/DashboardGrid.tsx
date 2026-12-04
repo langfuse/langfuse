@@ -210,18 +210,20 @@ export function DashboardGrid({
   };
   const snapColumnWidth = width === null ? 0 : (width - GRID_GAP * 11) / 12;
   const snapFadeRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!isGestureActive) return;
-    const follow = (event: MouseEvent) => {
-      const layer = snapFadeRef.current;
-      if (!layer) return;
-      const box = layer.getBoundingClientRect();
-      layer.style.setProperty("--snap-x", `${event.clientX - box.left}px`);
-      layer.style.setProperty("--snap-y", `${event.clientY - box.top}px`);
-    };
-    window.addEventListener("mousemove", follow);
-    return () => window.removeEventListener("mousemove", follow);
-  }, [isGestureActive]);
+  const followPointer = (
+    _layout: Layout[],
+    _oldItem: Layout,
+    _newItem: Layout,
+    _placeholder: Layout,
+    event: MouseEvent | TouchEvent,
+  ) => {
+    const layer = snapFadeRef.current;
+    const point = "touches" in event ? event.touches[0] : event;
+    if (!layer || !point) return;
+    const box = layer.getBoundingClientRect();
+    layer.style.setProperty("--snap-x", `${point.clientX - box.left}px`);
+    layer.style.setProperty("--snap-y", `${point.clientY - box.top}px`);
+  };
 
   // Dispatch a placement to its renderer: "preset" placements render a
   // registered curated component; "widget" placements render the generic
@@ -321,14 +323,10 @@ export function DashboardGrid({
           ref={snapFadeRef}
           aria-hidden
           className="pointer-events-none absolute top-0 left-0 h-full"
-          style={
-            {
-              width,
-              maskImage: `radial-gradient(circle ${SNAP_GRID_FADE_RADIUS}px at var(--snap-x) var(--snap-y), black 25%, transparent 100%)`,
-              "--snap-x": "-9999px",
-              "--snap-y": "-9999px",
-            } as CSSProperties
-          }
+          style={{
+            width,
+            maskImage: `radial-gradient(circle ${SNAP_GRID_FADE_RADIUS}px at var(--snap-x, -9999px) var(--snap-y, -9999px), black 25%, transparent 100%)`,
+          }}
         >
           <div
             className="h-full w-full"
@@ -350,6 +348,8 @@ export function DashboardGrid({
           compactType={dashboardGridCompactType}
           onDragStart={handleGestureStart}
           onResizeStart={handleGestureStart}
+          onDrag={followPointer}
+          onResize={followPointer}
           onDragStop={handleGestureStop} // Save immediately when drag stops
           onResizeStop={handleGestureStop} // Save immediately when resize stops
           draggableHandle=".drag-handle"
