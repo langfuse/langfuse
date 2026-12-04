@@ -163,6 +163,7 @@ export class GatewayModelAccessPolicyService {
     },
   ) {
     const repo = new GatewayModelAccessPolicyRepository(tx);
+    await repo.lockOrganizationForPolicySeed(params.organizationId);
     const policies = await repo.findAllWithAssignmentsCount(
       params.organizationId,
     );
@@ -174,6 +175,38 @@ export class GatewayModelAccessPolicyService {
       if (compileGatewayModelAccessPolicies([patterns]).matches(slug)) continue;
       const next = appendUniquePatterns(patterns, [slug]);
       if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) continue;
+      await repo.updatePatternsById({ id: policy.id, allowedModels: next });
+    }
+  }
+
+  /**
+   * When a custom model is removed, drops exact `<connectionName>:<model>`
+   * includes from any Everyone policy so removal revokes access added for it.
+   */
+  async removeModelFromOrgPolicies(
+    tx: Prisma.TransactionClient,
+    params: {
+      organizationId: string;
+      connectionName: string;
+      model: string;
+    },
+  ) {
+    const repo = new GatewayModelAccessPolicyRepository(tx);
+    await repo.lockOrganizationForPolicySeed(params.organizationId);
+    const policies = await repo.findAllWithAssignmentsCount(
+      params.organizationId,
+    );
+    const targetLower = formatGatewayModelSlug(
+      params.connectionName,
+      params.model,
+    ).toLowerCase();
+    for (const policy of policies) {
+      if (!isOrgWidePolicy(policy)) continue;
+      const patterns = toStoredPatterns(policy.allowedModels);
+      const next = patterns.filter(
+        (pattern) => pattern.toLowerCase() !== targetLower,
+      );
+      if (next.length === patterns.length) continue;
       await repo.updatePatternsById({ id: policy.id, allowedModels: next });
     }
   }

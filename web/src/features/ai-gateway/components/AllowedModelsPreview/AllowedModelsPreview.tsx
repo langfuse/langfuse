@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from "react";
-import { Search, X } from "@langfuse/icons";
 
 import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import type { GatewayEnabledModel } from "@/src/features/ai-gateway/types/gatewayEnabledModel";
 import { cn } from "@/src/utils/tailwind";
 
@@ -110,67 +110,53 @@ export function AllowedModelsPreview({
           </div>
 
           {expanded ? (
-            <div
-              id={panelId}
-              className="border-border bg-background overflow-hidden rounded-md border"
-            >
-              <div className="border-border flex items-center gap-2 border-b px-3 py-1.5">
-                <Search size="sm" color="muted" aria-hidden />
-                <input
-                  type="search"
-                  data-1p-ignore
+            <div id={panelId} className="flex flex-col gap-2">
+              <div
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") event.preventDefault();
+                }}
+              >
+                <SearchInput
                   value={search}
+                  onChange={setSearch}
+                  onSubmit={() => {}}
                   placeholder="Search models"
-                  aria-label="Search models"
-                  onChange={(event) => setSearch(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") event.preventDefault();
-                  }}
-                  className="placeholder:text-muted-foreground min-w-0 flex-1 appearance-none border-0 bg-transparent py-0.5 text-sm shadow-none outline-hidden focus:ring-0 focus:outline-none [&::-webkit-search-cancel-button]:hidden"
                 />
-                {search !== "" ? (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => setSearch("")}
-                    className="text-muted-foreground hover:text-foreground inline-flex shrink-0 items-center justify-center rounded-sm p-0.5"
-                  >
-                    <X size="sm" aria-hidden />
-                  </button>
-                ) : null}
               </div>
 
-              {visibleItems.length === 0 ? (
-                <p className="text-muted-foreground px-3 py-4 text-center text-xs">
-                  No models match your search.
-                </p>
-              ) : (
-                <ul className="ph-no-capture max-h-56 overflow-y-auto py-1">
-                  {visibleItems.map((item) => (
-                    <li
-                      key={item.slug}
-                      className="flex items-center justify-between gap-3 px-3 py-1.5"
-                    >
-                      <span
-                        title={item.slug}
-                        className={cn(
-                          "min-w-0 truncate font-mono text-xs",
-                          item.allowed
-                            ? "text-foreground"
-                            : "text-muted-foreground line-through",
-                        )}
+              <div className="border-border bg-background overflow-hidden rounded-md border">
+                {visibleItems.length === 0 ? (
+                  <p className="text-muted-foreground px-3 py-4 text-center text-xs">
+                    No models match your search.
+                  </p>
+                ) : (
+                  <ul className="ph-no-capture max-h-56 overflow-y-auto py-1">
+                    {visibleItems.map((item) => (
+                      <li
+                        key={item.slug}
+                        className="flex items-center justify-between gap-3 px-3 py-1.5"
                       >
-                        {item.model}
-                      </span>
-                      {item.connectionName ? (
-                        <span className="text-muted-foreground shrink-0 text-xs">
-                          {item.connectionName}
+                        <span
+                          title={item.slug}
+                          className={cn(
+                            "min-w-0 truncate font-mono text-xs",
+                            item.allowed
+                              ? "text-foreground"
+                              : "text-muted-foreground line-through",
+                          )}
+                        >
+                          {item.model}
                         </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
+                        {item.connectionName ? (
+                          <span className="text-muted-foreground shrink-0 text-xs">
+                            {item.connectionName}
+                          </span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </div>
           ) : null}
         </div>

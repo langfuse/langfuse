@@ -602,13 +602,24 @@ export class GatewayProviderService {
       organizationId: params.organizationId,
       id: params.id,
     });
-    return this.saveCustomModels({
+    const updated = await this.saveCustomModels({
       ...params,
       existing,
       customModels: existing.customModels.filter(
         ({ id }) => id !== params.model,
       ),
     });
+    await this.prisma.$transaction((tx) =>
+      new GatewayModelAccessPolicyService(
+        this.prisma,
+      ).removeModelFromOrgPolicies(tx, {
+        organizationId: params.organizationId,
+        connectionName: existing.name,
+        model: params.model,
+      }),
+    );
+    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    return updated;
   }
 
   private async saveCustomModels(
