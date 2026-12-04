@@ -22,14 +22,12 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
 });
 
 const originalRoleConfig = {
-  API_AUTH_MIGRATION: env.API_AUTH_MIGRATION,
   API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
   API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
 };
 
 beforeEach(() => {
   Object.assign(env, {
-    API_AUTH_MIGRATION: "enforce",
     API_KEY_PROJECT_ROLES_ENABLE: "false",
     API_KEY_ORG_ROLES_ENABLE: "false",
   });
@@ -205,19 +203,11 @@ describe("project API keys trpc", () => {
       },
     );
 
-    describe.each([
-      { migration: "legacy", enabled: "false" },
-      { migration: "legacy", enabled: "true" },
-      { migration: "shadow", enabled: "false" },
-      { migration: "shadow", enabled: "true" },
-      { migration: "enforce", enabled: "false" },
-      { migration: "enforce", enabled: "true" },
-    ])(
-      "role creation with $migration and exposure $enabled",
-      ({ migration, enabled }) => {
+    describe.each([{ enabled: "false" }, { enabled: "true" }])(
+      "role creation with exposure $enabled",
+      ({ enabled }) => {
         beforeEach(() => {
           Object.assign(env, {
-            API_AUTH_MIGRATION: migration,
             API_KEY_PROJECT_ROLES_ENABLE: enabled,
             API_KEY_ORG_ROLES_ENABLE: "true",
           });
@@ -255,7 +245,7 @@ describe("project API keys trpc", () => {
             "AI_GATEWAY_INFERENCE",
             "invalid",
           ];
-          if (migration !== "enforce" || enabled === "false")
+          if (enabled === "false")
             rejectedRoles.push(
               "ADMIN",
               "VIEWER",
