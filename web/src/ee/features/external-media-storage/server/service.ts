@@ -3,7 +3,6 @@ import {
   BlobStorageIntegrationType,
   ForbiddenError,
   InvalidRequestError,
-  isS3KeyWithinPrefix,
   normalizeBlobStorageRegion,
   parseS3Uri,
   type Plan,
@@ -13,16 +12,15 @@ import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   OutboundUrlValidationError,
-  StorageServiceFactory,
-  storageKeys,
-  externalMediaStorageEndpointConnectionValidationOptions,
+  createExternalMediaStorageClient,
+  isExternalMediaKeyWithinPrefix,
+  assertExternalMediaStorageRoleAuthAvailable,
   validateExternalMediaStorageEndpoint,
 } from "@langfuse/shared/src/server";
 import { generateCustomerRoleExternalId } from "@langfuse/shared/src/server/ee/customerRoleAuth/customerRoleCredentials";
 import {
   assertStorageRolePartition,
   getCrossAccountRoleArn,
-  getStorageRoleCredentialsProvider,
 } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import {
   STORAGE_SESSION_POLICY_MAX_LENGTH,
@@ -74,11 +72,6 @@ async function auditConfigurationChange({
   );
 }
 
-function isKeyWithinPrefix(key: string, prefix: string | null) {
-  const normalizedPrefix = prefix?.trim().replace(/\/+$/, "");
-  return !normalizedPrefix || isS3KeyWithinPrefix(key, normalizedPrefix);
-}
-
 async function validateEndpoint(endpoint: string) {
   try {
     await validateExternalMediaStorageEndpoint(endpoint);
@@ -88,66 +81,6 @@ async function validateEndpoint(endpoint: string) {
     }
     throw error;
   }
-}
-
-function assertRoleAuthAvailable() {
-  if (!getCrossAccountRoleArn()) {
-    throw new InvalidRequestError(
-      "IAM role auth is not available on this Langfuse deployment",
-    );
-  }
-}
-
-function getRoleCredentials(integration: ExternalMediaStorageRecord) {
-  assertRoleAuthAvailable();
-  if (!integration.roleArn || !integration.externalId) {
-    throw new InvalidRequestError("The IAM role is not configured");
-  }
-  return getStorageRoleCredentialsProvider({
-    cacheKey: `external-media-storage:${integration.projectId}`,
-    version: integration.updatedAt.toISOString(),
-    roleArn: integration.roleArn,
-    externalId: decrypt(integration.externalId),
-    projectId: integration.projectId,
-    orgId: integration.project.orgId,
-    sessionPolicy: buildStorageReadSessionPolicy({
-      roleArn: integration.roleArn,
-      bucketName: integration.bucketName,
-      prefix: integration.prefix,
-      region: integration.region,
-    }),
-  });
-}
-
-function createStorageService(integration: ExternalMediaStorageRecord) {
-  const usesRole = integration.authType === StorageIntegrationAuthType.ROLE_ARN;
-  const secretAccessKey =
-    !usesRole && integration.secretAccessKey
-      ? decrypt(integration.secretAccessKey)
-      : undefined;
-  return StorageServiceFactory.getInstance({
-    credentials: usesRole
-      ? { type: "role", provider: getRoleCredentials(integration) }
-      : storageKeys(integration.accessKeyId ?? undefined, secretAccessKey),
-    bucketName: integration.bucketName,
-    endpoint: integration.endpoint ?? undefined,
-    region: integration.region,
-    forcePathStyle: integration.forcePathStyle,
-    useAzureBlob: false,
-    useGoogleCloudStorage: false,
-    useOCIObjectStorage: false,
-    googleCloudCredentials: undefined,
-    awsSse: undefined,
-    awsSseKmsKeyId: undefined,
-    externalEndpoint: undefined,
-    connectionValidation:
-      externalMediaStorageEndpointConnectionValidationOptions({
-        endpoint: integration.endpoint,
-        bucketName: integration.bucketName,
-        forcePathStyle: integration.forcePathStyle,
-        region: integration.region,
-      }),
-  });
 }
 
 function getRoleAuthData({
@@ -163,7 +96,7 @@ function getRoleAuthData({
   existingExternalId: string | null | undefined;
   canUseRoleAuth: boolean;
 }) {
-  assertRoleAuthAvailable();
+  assertExternalMediaStorageRoleAuthAvailable();
   if (!canUseRoleAuth) {
     throw new ForbiddenError("IAM role auth requires an Enterprise plan");
   }
@@ -416,7 +349,10 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
         projectId,
         bucketName: parsed.bucket,
       });
-      if (!integration || !isKeyWithinPrefix(parsed.key, integration.prefix)) {
+      if (
+        !integration ||
+        !isExternalMediaKeyWithinPrefix(parsed.key, integration.prefix)
+      ) {
         throw new InvalidRequestError("External media is not available");
       }
 
@@ -424,7 +360,7 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
         await validateEndpoint(integration.endpoint);
       }
 
-      const storageService = createStorageService(integration);
+      const storageService = createExternalMediaStorageClient(integration);
       const [url, contentLength] = await Promise.all([
         // Langfuse does not know the object's real type, so never let a
         // browser render it inline from the customer's bucket.
@@ -463,7 +399,7 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
           "The external media storage integration is not available",
         );
       }
-      if (!isKeyWithinPrefix(parsed.key, integration.prefix)) {
+      if (!isExternalMediaKeyWithinPrefix(parsed.key, integration.prefix)) {
         throw new InvalidRequestError(
           "The media object must be within the configured prefix",
         );
@@ -473,11 +409,7 @@ export function createExternalMediaStorageService(prisma: PrismaClient) {
         await validateEndpoint(integration.endpoint);
       }
 
-      if (integration.authType === StorageIntegrationAuthType.ROLE_ARN) {
-        assertRoleAuthAvailable();
-      }
-
-      const storageService = createStorageService(integration);
+      const storageService = createExternalMediaStorageClient(integration);
       const signedUrl = await storageService.getSignedUrl(
         parsed.key,
         EXTERNAL_MEDIA_URL_TTL_SECONDS,

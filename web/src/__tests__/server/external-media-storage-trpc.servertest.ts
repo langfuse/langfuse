@@ -16,16 +16,6 @@ import { CrossAccountRoleError } from "@langfuse/shared/src/server/ee/customerRo
 import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
-vi.mock("@langfuse/shared/src/server", async () => {
-  const actual = await vi.importActual("@langfuse/shared/src/server");
-  return {
-    ...actual,
-    StorageServiceFactory: {
-      getInstance: vi.fn(),
-    },
-  };
-});
-
 vi.mock(
   "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials",
   async () => ({
@@ -114,7 +104,14 @@ const s3CompatibleInput = (projectId: string, endpoint: string) => ({
 });
 
 describe("externalMediaStorage tRPC", () => {
+  beforeEach(() => {
+    vi.spyOn(StorageServiceFactory, "getInstance").mockImplementation(() => {
+      throw new Error("Unexpected storage access");
+    });
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
   });
 
