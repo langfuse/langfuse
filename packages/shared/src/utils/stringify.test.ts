@@ -49,6 +49,24 @@ describe("stringifyForCsv", () => {
     expect(result).toBe('line1\\nline2,"quoted"');
   });
 
+  it("keeps escapes that JSON requires, so exported JSON input stays valid", () => {
+    // Stored input as an ensure_ascii producer writes it: ANSI codes, an
+    // escaped quote and non-ASCII text all as \uXXXX.
+    const stored = String.raw`{"log":"\u001b[31mError","quote":"\u0022hi\u0022","text":"\u3053\u3093"}`;
+
+    const csvCell = stringifyForCsv(stored);
+    const jsonlInput = JSON.parse(stringify({ input: stored })).input;
+
+    for (const exported of [csvCell, jsonlInput]) {
+      expect(JSON.parse(exported)).toEqual({
+        log: "\u001b[31mError",
+        quote: '"hi"',
+        text: "こん",
+      });
+      expect(exported).toContain("こん");
+    }
+  });
+
   it("falls back to stringify for non-string data", () => {
     const data = { count: BigInt(42), key: "value" };
     const result = stringifyForCsv(data);

@@ -8,6 +8,10 @@ const HIGH_SURROGATE_END = 0xdbff;
 const LOW_SURROGATE_START = 0xdc00;
 const LOW_SURROGATE_END = 0xdfff;
 
+// Code units a JSON string cannot contain unescaped.
+const mustStayJsonEscaped = (codeUnit: number) =>
+  codeUnit < 0x20 || codeUnit === 0x22 || codeUnit === BACKSLASH;
+
 /**
  * Decodes ONLY \uXXXX unicode escapes. Does not touch other escapes like \" \\n \\t etc.
  * Handles surrogate pairs (\uD83D\uDE00 -> 😀). Robust to truncation/invalid hex.
@@ -23,10 +27,14 @@ const LOW_SURROGATE_END = 0xdfff;
  *
  * @param input - The string to decode
  * @param greedy - If true, decodes all \uXXXX patterns (ignores backslash escaping rules)
+ * @param keepJsonEscapes - If true, leaves \uXXXX literal for code units that must
+ *   stay escaped inside a JSON string (control characters, `"` and `\`), so
+ *   decoding JSON text keeps it valid JSON.
  */
 export function decodeUnicodeEscapesOnly(
   input: string,
   greedy = false,
+  keepJsonEscapes = false,
 ): string {
   if (input.indexOf("\\") === -1) return input;
 
@@ -51,6 +59,12 @@ export function decodeUnicodeEscapesOnly(
     // bit shift instead of multiplication for performance, recreating the 16bit unicode
     return (a | b | c | d) >= 0 ? (a << 12) | (b << 8) | (c << 4) | d : -1;
   };
+
+  // A decoded BMP code unit, or its literal escape when it must stay escaped
+  const decodeCodeUnit = (codeUnit: number, hexStart: number): string =>
+    keepJsonEscapes && mustStayJsonEscaped(codeUnit)
+      ? "\\u" + input.slice(hexStart, hexStart + 4)
+      : String.fromCharCode(codeUnit);
 
   // Try decoding surrogate pair starting at position (after first \uXXXX)
   // Returns decoded character + bytes consumed, or null if not valid
@@ -135,7 +149,7 @@ export function decodeUnicodeEscapesOnly(
           }
 
           // regular unicode characters
-          out.push(String.fromCharCode(codeUnit));
+          out.push(decodeCodeUnit(codeUnit, j + 1));
           i = j + 5;
           lastEmit = i;
           continue;
@@ -213,7 +227,7 @@ export function decodeUnicodeEscapesOnly(
           }
 
           // normal unicode code unit of BMP (non emoji unicode char)
-          out.push(String.fromCharCode(codeUnit));
+          out.push(decodeCodeUnit(codeUnit, j + 1));
           i = j + 5;
           lastEmit = i;
           continue;
