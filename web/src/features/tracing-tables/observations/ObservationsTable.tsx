@@ -17,11 +17,8 @@ import {
   useCallback,
 } from "react";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
-import { getDefaultObservationTypes } from "./defaultObservationTypes";
-import {
-  type UseSidebarFilterStateOptions,
-  useSidebarFilterState,
-} from "@/src/features/filters/hooks/useSidebarFilterState";
+import { useObservationsSidebarFilters } from "./useObservationsSidebarFilters";
+import type { UseSidebarFilterStateOptions } from "@/src/features/filters/hooks/useSidebarFilterState";
 
 import {
   getObservationsFilterConfig,
@@ -42,7 +39,6 @@ import {
   DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
   type ObservationLevelType,
   type FilterState,
-  getGenerationLikeTypes,
   BatchExportTableName,
   type ObservationType,
   TableViewPresetTableName,
@@ -310,24 +306,7 @@ export default function ObservationsTable({
       rowHeights.activeHeightPx,
     );
 
-  const [inputFilterState] = useQueryFilterState(
-    // If the user loads saved table view presets, we should not apply the default type filter
-    !viewId
-      ? [
-          {
-            column: "type",
-            type: "stringOptions",
-            operator: "any of",
-            value: getDefaultObservationTypes(getGenerationLikeTypes(), {
-              promptName,
-              promptVersion,
-            }),
-          },
-        ]
-      : [],
-    "generations",
-    projectId,
-  );
+  const [inputFilterState] = useQueryFilterState([], "generations", projectId);
 
   const [orderByState, setOrderByState] = useOrderByState({
     column: "startTime",
@@ -584,10 +563,11 @@ export default function ObservationsTable({
     newFilterOptions,
   );
 
-  const queryFilter = useSidebarFilterState(
+  const queryFilter = useObservationsSidebarFilters(
     observationsFilterConfig,
     facetOptions,
     queryFilterOptions,
+    { promptName, promptVersion, hasSavedView: Boolean(viewId) },
   );
   const searchRegistry = observationsFieldRegistry(
     observationsFilterConfig,
