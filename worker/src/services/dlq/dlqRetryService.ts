@@ -74,22 +74,13 @@ export class DlqRetryService {
             dlqRetryCount: retryCount + 1,
           });
 
-          try {
-            await job.retry();
-          } catch (error) {
-            // A rejected retry must not consume the DLQ budget. Restore the
-            // previous count; if rollback fails, log it so the inconsistency
-            // is visible rather than silently hiding the exhausted budget.
-            try {
-              await job.updateData(previousJobData);
-            } catch (rollbackError) {
-              logger.error(
-                `Failed to restore DLQ retry count for job ${job.id} in queue ${queueName} after retry rejection:`,
-                rollbackError,
-              );
-            }
-            throw error;
-          }
+          // Keep the increment if retry() rejects. A rejected promise does
+          // not prove that BullMQ left the job in the failed set: Redis may
+          // have completed the transition before the client observed an error.
+          // Rolling the counter back could therefore reset the budget for a
+          // job that was already requeued. Conservatively consuming one retry
+          // is safer than allowing an unbounded retry loop.
+          await job.retry();
 
           logger.info(
             `Retried job ${JSON.stringify(job)} in queue ${queueName}`,
