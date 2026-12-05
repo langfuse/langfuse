@@ -1,4 +1,5 @@
 import { type NextApiRequest } from "next";
+import { type Span } from "@opentelemetry/api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -55,7 +56,13 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   };
 });
 
-const { getOrgId, getProjectId } = __test;
+const span = authSpan as unknown as Span;
+
+const getOrgId = (ctx: AuthorizationContext, projectId?: string) =>
+  __test.getOrgId({ ctx, span, projectId });
+
+const getProjectId = (ctx: AuthorizationContext, request: NextApiRequest) =>
+  __test.getProjectId({ ctx, req: request, span });
 
 const ORG = "org_1";
 const PRJ = "prj_1";
@@ -118,20 +125,25 @@ const invalidRequest = (message: string) =>
   rejected(InvalidRequestError, message);
 
 describe("getOrgId", () => {
-  it("resolves the bound org", () => {
-    expect(getOrgId(orgKey())).toEqual({ success: true, orgId: ORG });
+  it("resolves the bound org", async () => {
+    expect(await getOrgId(orgKey())).toEqual({ success: true, orgId: ORG });
   });
-  it("resolves a project-scoped key to its own organization", () => {
-    expect(getOrgId(projectKey())).toEqual({
+  it("resolves a project-scoped key to its own organization", async () => {
+    expect(await getOrgId(projectKey())).toEqual({
       success: true,
       orgId: ORG,
     });
   });
-  it("403s a principal carrying no binding", () => {
-    expect(getOrgId(adminKey())).toMatchObject({
+  it("404s a project outside the key's organization", async () => {
+    expect(await getOrgId(orgKey(), "foreign")).toMatchObject({
       success: false,
-      error: expect.any(ForbiddenError),
+      error: expect.any(LangfuseNotFoundError),
     });
+  });
+  it("403s an admin request naming no project", async () => {
+    expect(await getOrgId(adminKey())).toMatchObject(
+      forbidden("Missing 'langfuse-project-id' header"),
+    );
   });
 });
 
@@ -288,9 +300,9 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
       });
     });
     it("ignores a public-key Basic auth username", () => {
-      expect(getProjectId(orgKey(), req({}, basic("pk-lf-1")))).toMatchObject({
-        success: false,
-        error: expect.any(ForbiddenError),
+      expect(getProjectId(orgKey(), req({}, basic("pk-lf-1")))).toEqual({
+        success: true,
+        projectId: undefined,
       });
     });
     it("ignores a secret-key Basic auth username instead of echoing it", () => {
@@ -344,18 +356,53 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
         ),
       ).toEqual({ success: true, projectId: PRJ });
     });
-    it("403s when neither URL, header, nor bound project exists", () => {
-      const result = getProjectId(orgKey(), req());
-      expect(result).toMatchObject({
-        success: false,
-        error: expect.any(ForbiddenError),
+    it("resolves no project when neither URL, header, nor bound project exists", () => {
+      expect(getProjectId(orgKey(), req())).toEqual({
+        success: true,
+        projectId: undefined,
       });
-      expect(!result.success && result.error.message).toBe(
-        "Multi-project API keys require the 'langfuse-project-id' header to select a project",
-      );
     });
   },
 );
+
+describe("enforceAuth without a named project", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(authorize).mockReturnValue({ success: true });
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: orgKey(),
+    });
+  });
+
+  it("403s an organization key's project action", async () => {
+    expect(
+      await enforceAuth({ req: req(), action: "traces:read" }),
+    ).toMatchObject(
+      forbidden(
+        "Multi-project API keys require the 'langfuse-project-id' header to select a project",
+      ),
+    );
+  });
+
+  it("scopes a skipped-authorization request to the key's organization", async () => {
+    expect(
+      await enforceAuth({ req: req(), action: __dangerouslySkipAuthz }),
+    ).toMatchObject({ success: true, scope: { orgId: ORG, projectId: null } });
+  });
+
+  it("404s a skipped-authorization request naming a project outside the key's organizations", async () => {
+    expect(
+      await enforceAuth({
+        req: req({}, { "langfuse-project-id": "foreign" }),
+        action: __dangerouslySkipAuthz,
+      }),
+    ).toMatchObject({
+      success: false,
+      error: expect.any(LangfuseNotFoundError),
+    });
+  });
+});
 
 describe("enforceAuth access-audit opt-in", () => {
   beforeEach(() => {
@@ -699,7 +746,7 @@ describe("enforceAuth span metadata", () => {
     ]);
   });
 
-  it("omits unresolved targets when an organization key has no project", async () => {
+  it("records only the organization when an organization key has no project", async () => {
     vi.mocked(authenticator.authenticate).mockResolvedValue({
       success: true,
       context: orgKey(),
@@ -711,6 +758,7 @@ describe("enforceAuth span metadata", () => {
       ["langfuse.authz.action", "traces:read"],
       ["langfuse.api_key.id", "key_1"],
       ["langfuse.api_key.public_key", "pk-lf-1"],
+      ["langfuse.org.id", ORG],
     ]);
   });
 
@@ -775,6 +823,8 @@ describe("enforceAuth span metadata", () => {
         ["langfuse.authz.action", "traces:read"],
         ["langfuse.project.id", PRJ],
         ["langfuse.project.size", "unknown"],
+        ["langfuse.authz.project_id.project_header", PRJ],
+        ["langfuse.authz.project_id.matches", true],
         ...(missing ? [] : [["langfuse.org.id", ORG]]),
       ]);
     },

@@ -721,6 +721,7 @@ describe("organization API keys trpc", () => {
     });
 
     it.each([
+      "OWNER",
       "ADMIN",
       "VIEWER",
       "APPLICATION",
@@ -813,12 +814,12 @@ describe("organization API keys trpc", () => {
             "LEGACY_PROJECT_API_KEY",
             "LEGACY_ORGANIZATION_API_KEY",
             "",
-            "OWNER",
             "AI_GATEWAY",
             "invalid",
           ];
           if (enabled === "false")
             rejectedRoles.push(
+              "OWNER",
               "ADMIN",
               "VIEWER",
               "APPLICATION",
