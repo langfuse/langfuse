@@ -1,3 +1,4 @@
+import { isFeaturePreviewAvailable } from "@/src/features/feature-flags/available-flags";
 import type { Session } from "next-auth";
 import { isInternalViewEnabled } from "@/src/features/feature-flags/utils";
 
@@ -10,9 +11,12 @@ export function canOpenPersonalFeaturePreviews({
   isLangfuseCloud: boolean;
 }): boolean {
   return (
+    (session?.user != null &&
+      isFeaturePreviewAvailable("dashboardWidgets", {
+        v4BetaEnabled: session.user.v4BetaEnabled === true,
+      })) ||
     isLangfuseCloud ||
     session?.user?.v4BetaEnabled === true ||
-    isInternalViewEnabled(session) ||
-    session?.user?.featureFlags.langfuseTopics === true
+    isInternalViewEnabled(session)
   );
 }

@@ -1,4 +1,5 @@
 /* eslint-disable boundaries/dependencies */
+import { clsx } from "clsx";
 import {
   JsonSkeleton,
   stringifyJsonNode,
@@ -9,7 +10,6 @@ import {
   splitStringByMediaReferences,
   type MediaDescriptor,
 } from "@/src/components/ui/media/mediaUtils";
-import { cn } from "@/src/utils/tailwind";
 import {
   Fragment,
   memo,
@@ -116,9 +116,6 @@ export const IOTableCell = memo(function IOTableCell({
   variant = "default",
   ...state
 }: IOTableCellProps) {
-  const paddingClassName = ioTableCellPaddingClassNames[size];
-  const variantClassName = ioTableCellVariantClassNames[variant];
-
   // Media chips inside the cell carry their own hover peek; opening the
   // cell-wide expand card on top of it stacks two popovers. Track whether the
   // pointer is over a chip and keep the expand card closed for that region —
@@ -149,10 +146,10 @@ export const IOTableCell = memo(function IOTableCell({
       // `null` nested in a document is content and still renders as `null`.
       return (
         <div
-          className={cn(
+          className={clsx(
             "h-full w-full self-stretch rounded-sm",
-            paddingClassName,
-            variantClassName,
+            ioTableCellPaddingClassNames[size],
+            ioTableCellVariantClassNames[variant],
           )}
         >
           <EmptyValue />
@@ -162,10 +159,10 @@ export const IOTableCell = memo(function IOTableCell({
     if (singleLine) {
       return (
         <div
-          className={cn(
+          className={clsx(
             "ph-no-capture h-full w-full self-stretch truncate overflow-hidden overflow-y-auto rounded-sm",
-            paddingClassName,
-            variantClassName,
+            ioTableCellPaddingClassNames[size],
+            ioTableCellVariantClassNames[variant],
           )}
           title={
             enableExpandOnHover || isPointerOverMediaTag
@@ -199,13 +196,13 @@ export const IOTableCell = memo(function IOTableCell({
                 `...[truncated ${stringifiedJson.length - IO_TABLE_CHAR_LIMIT} characters]`,
               true,
             )}
-            className={cn(
+            className={clsx(
               "h-full w-full self-stretch overflow-hidden rounded-sm",
-              variantClassName,
+              ioTableCellVariantClassNames[variant],
             )}
-            codeClassName={cn(
+            codeClassName={clsx(
               "scrollbar-visible min-h-0 h-full overflow-y-auto",
-              paddingClassName,
+              ioTableCellPaddingClassNames[size],
             )}
             collapseStringsAfterLength={null}
             borderless
@@ -219,13 +216,13 @@ export const IOTableCell = memo(function IOTableCell({
     return (
       <JSONView
         json={decodeUnicodeEscapesOnly(stringifiedJson, true)}
-        className={cn(
+        className={clsx(
           "h-full w-full self-stretch overflow-hidden rounded-sm",
-          variantClassName,
+          ioTableCellVariantClassNames[variant],
         )}
-        codeClassName={cn(
+        codeClassName={clsx(
           "scrollbar-visible min-h-0 h-full overflow-y-auto",
-          paddingClassName,
+          ioTableCellPaddingClassNames[size],
         )}
         collapseStringsAfterLength={null}
         borderless
@@ -235,8 +232,8 @@ export const IOTableCell = memo(function IOTableCell({
     stringifiedJson,
     singleLine,
     shouldTruncate,
-    paddingClassName,
-    variantClassName,
+    size,
+    variant,
     enableExpandOnHover,
     isPointerOverMediaTag,
     singleLineText,
@@ -248,10 +245,10 @@ export const IOTableCell = memo(function IOTableCell({
       <JsonSkeleton
         borderless
         numRows={singleLine ? 1 : undefined}
-        className={cn(
+        className={clsx(
           "h-full w-full overflow-hidden rounded-sm",
-          paddingClassName,
-          variantClassName,
+          ioTableCellPaddingClassNames[size],
+          ioTableCellVariantClassNames[variant],
         )}
       />
     );
@@ -266,7 +263,6 @@ export const IOTableCell = memo(function IOTableCell({
 
   return (
     <ControlledHoverCard
-      openDelay={700}
       closeDelay={100}
       open={isExpandOpen}
       onOpenChange={(open) => {

@@ -1,23 +1,66 @@
 import * as z from "zod";
+import {
+  CancellationFeedbackSchema,
+  CancellationReasonPlacementSchema,
+} from "@/src/ee/features/billing/utils/cancellationReasons";
+import { recordCancellationSurvey } from "@/src/ee/features/billing/server/cancellationSurvey";
+import {
+  captureBillingEvent,
+  planChangeDirection,
+  planOfProduct,
+} from "@/src/ee/features/billing/server/billingEvents";
 
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
+  protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { TRPCError } from "@trpc/server";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { logger } from "@langfuse/shared/src/server";
-import { type BillingProvider } from "@langfuse/shared";
-import { resolveBillingService } from "./resolveBillingService";
+import {
+  type BillingProvider,
+  type Plan,
+  LangfuseNotFoundError,
+  parseDbOrg,
+} from "@langfuse/shared";
+import {
+  resolveBillingProvider,
+  resolveBillingService,
+  type CloudBillingService,
+} from "./resolveBillingService";
+import { redeemEnterpriseTrial } from "./enterpriseTrial";
 import { isCloudBillingEnabled } from "../utils/isCloudBillingEnabled";
+import { env } from "@/src/env.mjs";
+import { CouponCodeSchema } from "../utils/coupons";
+import { assertCouponRedemptionRateLimit } from "./coupons/couponRateLimit";
+import { buildCouponRedemptionPayload } from "./coupons/couponRedemption";
 
 const PROVIDER_LABEL: Record<BillingProvider, string> = {
   stripe: "Stripe",
   clickhouse: "ClickHouse Billing",
 };
+
+/** Who acted and on which organization, for a billing event. */
+const billingEventContext = (
+  ctx: {
+    session: {
+      user: { id: string; organizations: { id: string; plan: Plan }[] };
+    };
+  },
+  orgId: string,
+  billingProvider: BillingProvider,
+) => ({
+  userId: ctx.session.user.id,
+  organizationId: orgId,
+  plan:
+    ctx.session.user.organizations.find((org) => org.id === orgId)?.plan ??
+    null,
+  billingProvider,
+});
 
 /**
  * Names the provider that actually failed. Both procedures below can dispatch
@@ -30,6 +73,31 @@ const billingErrorMessage = (
 ) => {
   const label = PROVIDER_LABEL[billingProvider];
   return `${label} error: ${error instanceof Error ? error.message : `Unknown ${label} error`}`;
+};
+
+/** Stores the reason for a cancel that already went through; a failed lookup or write is logged, never thrown. */
+const storeCancellationFeedback = async ({
+  service,
+  survey,
+}: {
+  service: CloudBillingService;
+  survey: Omit<Parameters<typeof recordCancellationSurvey>[0], "periodEnd">;
+}) => {
+  const periodEnd = await service
+    .getSubscriptionInfo(survey.orgId)
+    .then(({ billingPeriod }) =>
+      billingPeriod ? new Date(billingPeriod.end) : null,
+    )
+    .catch(() => null);
+  try {
+    await recordCancellationSurvey({ ...survey, periodEnd });
+  } catch (error) {
+    logger.error("cloudBilling.cancel: cancellation survey not stored", {
+      orgId: survey.orgId,
+      // Name only: a Prisma error message can carry the note's text.
+      errorName: error instanceof Error ? error.name : "unknown",
+    });
+  }
 };
 
 export const cloudBillingRouter = createTRPCRouter({
@@ -102,7 +170,10 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const { service } = await resolveBillingService(ctx, input.orgId);
+      const { billingProvider, service } = await resolveBillingService(
+        ctx,
+        input.orgId,
+      );
 
       // opId is forwarded: the CHB path keys its checkout request on it, so
       // dropping it would send a concurrent retry to CHB with no idempotency
@@ -121,6 +192,11 @@ export const cloudBillingRouter = createTRPCRouter({
         resourceId: input.orgId,
         action: "BillingService.createStripeCheckoutSession",
       });
+      captureBillingEvent(
+        billingEventContext(ctx, input.orgId, billingProvider),
+        "billing:checkout_started",
+        { targetPlan: planOfProduct(input.stripeProductId) },
+      );
 
       return url;
     }),
@@ -152,17 +228,33 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const { service } = await resolveBillingService(ctx, input.orgId);
+      const { billingProvider, service } = await resolveBillingService(
+        ctx,
+        input.orgId,
+      );
 
       // opId is intentionally not forwarded: the Stripe path never received
       // it here, and §4.2 keeps Stripe behavior byte-identical.
       await service.changePlan(input.orgId, input.stripeProductId);
+
+      const eventContext = billingEventContext(
+        ctx,
+        input.orgId,
+        billingProvider,
+      );
+      const targetPlan = planOfProduct(input.stripeProductId);
+      captureBillingEvent(eventContext, "billing:plan_change_requested", {
+        targetPlan,
+        direction: planChangeDirection(eventContext.plan, targetPlan),
+      });
     }),
   cancelStripeSubscription: protectedOrganizationProcedure
     .input(
       z.object({
         orgId: z.string(),
         opId: z.string().optional(),
+        feedback: CancellationFeedbackSchema.optional(),
+        placement: CancellationReasonPlacementSchema.optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -185,9 +277,38 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const { service } = await resolveBillingService(ctx, input.orgId);
+      const { billingProvider, service } = await resolveBillingService(
+        ctx,
+        input.orgId,
+      );
 
-      await service.cancel(input.orgId, input.opId);
+      await service.cancel(input.orgId, input.opId, input.feedback);
+
+      const eventContext = billingEventContext(
+        ctx,
+        input.orgId,
+        billingProvider,
+      );
+      captureBillingEvent(eventContext, "billing:cancellation_scheduled", {
+        reason: input.feedback?.reason ?? null,
+        reasonPosition: input.placement?.reasonPosition ?? null,
+        hasNote: Boolean(input.feedback?.note),
+      });
+
+      if (input.feedback) {
+        await storeCancellationFeedback({
+          service,
+          survey: {
+            prisma: ctx.prisma,
+            orgId: input.orgId,
+            user: ctx.session.user,
+            feedback: input.feedback,
+            placement: input.placement,
+            plan: eventContext.plan,
+            billingProvider,
+          },
+        });
+      }
 
       return { ok: true } as const;
     }),
@@ -218,9 +339,18 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const { service } = await resolveBillingService(ctx, input.orgId);
+      const { billingProvider, service } = await resolveBillingService(
+        ctx,
+        input.orgId,
+      );
 
       await service.reactivate(input.orgId, input.opId);
+
+      captureBillingEvent(
+        billingEventContext(ctx, input.orgId, billingProvider),
+        "billing:cancellation_reverted",
+        {},
+      );
 
       return { ok: true } as const;
     }),
@@ -246,9 +376,18 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const { service } = await resolveBillingService(ctx, input.orgId);
+      const { billingProvider, service } = await resolveBillingService(
+        ctx,
+        input.orgId,
+      );
 
       await service.clearPlanSwitchSchedule(input.orgId, input.opId);
+
+      captureBillingEvent(
+        billingEventContext(ctx, input.orgId, billingProvider),
+        "billing:plan_change_reverted",
+        {},
+      );
 
       return { ok: true } as const;
     }),
@@ -426,5 +565,143 @@ export const cloudBillingRouter = createTRPCRouter({
       );
 
       return result;
+    }),
+  /**
+   * Checks that the org can receive credits and returns the values the client
+   * submits to ClickHouse's credit-request form, which grants the program's
+   * credits to the org's ClickHouse organization. Only the program and code
+   * come from the client; the submitter email and ClickHouse organization id
+   * are inferred server-side.
+   */
+  /** The provider checkout uses, without calling either billing API. */
+  getBillingProvider: protectedOrganizationProcedure
+    .input(z.object({ orgId: z.string() }))
+    .query(async ({ input, ctx }) => {
+      throwIfNoEntitlement({
+        entitlement: "cloud-billing",
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+      });
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "langfuseCloudBilling:CRUD",
+        session: ctx.session,
+      });
+
+      if (!isCloudBillingEnabled()) return "stripe" as const;
+
+      const org = await ctx.prisma.organization.findUnique({
+        where: { id: input.orgId },
+      });
+      if (!org) throw new LangfuseNotFoundError("Organization not found");
+
+      return resolveBillingProvider(parseDbOrg(org));
+    }),
+  /**
+   * Checks the org and the code, and returns what the browser submits to the
+   * credit-request form. Returns null for a code that is not configured.
+   */
+  prepareCouponRedemption: protectedOrganizationProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+        couponCode: CouponCodeSchema,
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoEntitlement({
+        entitlement: "cloud-billing",
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+      });
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "langfuseCloudBilling:CRUD",
+        session: ctx.session,
+      });
+
+      if (!isCloudBillingEnabled()) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "Cloud billing is not available in this environment. This feature requires NEXT_PUBLIC_LANGFUSE_CLOUD_REGION to be configured.",
+        });
+      }
+
+      const org = await ctx.prisma.organization.findUnique({
+        where: { id: input.orgId },
+      });
+      if (!org) throw new LangfuseNotFoundError("Organization not found");
+      const parsedOrg = parseDbOrg(org);
+
+      // Every attempt counts, so a code cannot be found by trying many.
+      await assertCouponRedemptionRateLimit(parsedOrg);
+
+      const payload = buildCouponRedemptionPayload({
+        org: parsedOrg,
+        submitterEmail: ctx.session.user.email,
+        couponCode: input.couponCode,
+        couponCodes: env.LANGFUSE_CLOUD_COUPON_CODES,
+      });
+      if (!payload) {
+        logger.info(
+          "cloudBilling.prepareCouponRedemption: unknown coupon code",
+          { orgId: input.orgId },
+        );
+        return null;
+      }
+
+      // Awaited, so every code that reaches the credit-request form has an
+      // audit record, and a failed write fails this request only.
+      await auditLog({
+        session: ctx.session,
+        orgId: input.orgId,
+        resourceType: "organization",
+        resourceId: input.orgId,
+        action: "BillingService.prepareCouponRedemption",
+        after: { program: payload.program },
+      });
+
+      return payload;
+    }),
+  // Untraced: the input carries a coupon code that unlocks trials for any org.
+  redeemEnterpriseTrial: protectedOrganizationProcedureWithoutTracing
+    .input(
+      z.object({
+        orgId: z.string(),
+        code: z.string().min(1).max(256),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      throwIfNoOrganizationAccess({
+        organizationId: input.orgId,
+        scope: "langfuseCloudBilling:CRUD",
+        session: ctx.session,
+      });
+
+      if (!isCloudBillingEnabled()) {
+        throw new TRPCError({
+          code: "PRECONDITION_FAILED",
+          message:
+            "Enterprise trials are only available on Langfuse Cloud. This feature requires NEXT_PUBLIC_LANGFUSE_CLOUD_REGION to be configured.",
+        });
+      }
+
+      const enterpriseTrial = await redeemEnterpriseTrial({
+        orgId: input.orgId,
+        code: input.code,
+        coupons: env.LANGFUSE_ENTERPRISE_TRIAL_COUPON_CODES,
+      });
+
+      auditLog({
+        session: ctx.session,
+        orgId: input.orgId,
+        resourceType: "organization",
+        resourceId: input.orgId,
+        action: "redeemEnterpriseTrial",
+        after: enterpriseTrial,
+      });
+
+      return enterpriseTrial;
     }),
 });

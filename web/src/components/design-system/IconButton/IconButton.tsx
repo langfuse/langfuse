@@ -1,26 +1,30 @@
 import { cva } from "class-variance-authority";
 import { type IconColor, type IconComponent } from "@langfuse/icons";
 import { type ComponentProps, type Ref } from "react";
-import { cn } from "@/src/utils/tailwind";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center rounded-md ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+        plain:
+          "text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+        ghost:
+          "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
+          "border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         outlineDestructive:
-          "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
-        subtle: "hover:bg-border aria-expanded:bg-border",
+          "border border-input bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
+        subtle:
+          "hover:bg-border aria-expanded:bg-border focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         toolbar:
-          "text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:text-primary rounded-sm",
+          "text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:text-primary focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
       },
       size: {
-        xs: "size-4 rounded-sm",
+        xs: "size-4",
+        xsTouch: "size-4 pointer-coarse:size-8",
         sm: "size-6",
         md: "size-8",
       },
@@ -41,9 +45,11 @@ type IconButtonProps = NativeButtonProps & {
   icon: IconComponent;
   label: string;
   ref?: Ref<HTMLButtonElement>;
-  size?: "xs" | "sm" | "md";
+  /** `xsTouch` is `xs` that grows to a touch-sized target on coarse pointers. */
+  size?: "xs" | "xsTouch" | "sm" | "md";
   variant?:
     | "ghost"
+    | "plain"
     | "outline"
     | "outlineDestructive"
     | "subtle"
@@ -52,6 +58,7 @@ type IconButtonProps = NativeButtonProps & {
 };
 
 const iconColors = {
+  plain: "inherit",
   ghost: "default",
   outline: "default",
   outlineDestructive: "destructive",
@@ -69,16 +76,23 @@ export function IconButton({
   variant,
   ...buttonProps
 }: IconButtonProps) {
+  const isCompact =
+    variant === "toolbar" || size === "xs" || size === "xsTouch";
+
   return (
     <button
       {...buttonProps}
       aria-label={label}
-      className={cn(buttonVariants({ size, variant }))}
+      className={buttonVariants({
+        size,
+        variant,
+        className: isCompact ? "rounded-sm" : "rounded-md",
+      })}
       ref={ref}
       type={type}
     >
       <Icon
-        size={variant === "toolbar" || size === "xs" ? "sm" : "base"}
+        size={isCompact ? "sm" : "base"}
         color={iconColors[variant ?? "ghost"]}
         aria-hidden
       />

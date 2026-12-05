@@ -9,7 +9,10 @@ import type { ComponentProps, ReactNode } from "react";
 import type { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 
 import { UserFeaturePreviewsControl } from "./UserFeaturePreviewsControl";
-import { userFeaturePreviewFlags } from "../available-flags";
+import {
+  userFeaturePreviewFlags,
+  isFeaturePreviewAvailable,
+} from "../available-flags";
 
 const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
@@ -148,9 +151,16 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: true,
         sessionViewV2Timeline: false,
+        unifiedTraceSessionView: false,
+        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Toggle New dashboards for user",
+      }),
+    ).toBeEnabled();
     const timelineSwitch = screen.getByRole("checkbox", {
       name: "Toggle Session Timeline for user",
     });
@@ -170,6 +180,8 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
+        unifiedTraceSessionView: false,
+        dashboardWidgets: false,
       },
       management: {
         allowed: false,
@@ -180,7 +192,10 @@ describe("UserFeaturePreviewsControl", () => {
       screen.getByRole("button", {
         // Derived: the counter's denominator is the number of user previews,
         // so a new preview must not fail this test.
-        name: new RegExp(`0/${userFeaturePreviewFlags.length} enabled`, "i"),
+        name: new RegExp(
+          `0/${userFeaturePreviewFlags.filter((flag) => isFeaturePreviewAvailable(flag, { v4BetaEnabled: true })).length} enabled`,
+          "i",
+        ),
       }),
     ).toBeDisabled();
     expect(screen.getByRole("button")).toHaveAccessibleDescription();
@@ -193,6 +208,8 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
+        unifiedTraceSessionView: false,
+        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
@@ -239,6 +256,8 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
+        unifiedTraceSessionView: false,
+        dashboardWidgets: false,
       },
       management: { allowed: true },
     });
@@ -270,6 +289,8 @@ describe("UserFeaturePreviewsControl", () => {
       featurePreviews: {
         sessionViewV2: false,
         sessionViewV2Timeline: false,
+        unifiedTraceSessionView: false,
+        dashboardWidgets: false,
       },
       management: { allowed: true },
     });

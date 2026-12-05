@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary, @repo/component-file-structure, react/no-unstable-nested-components */
 import { eventsSearchRegistry } from "../config/eventsSearchRegistry";
+import { withKeyedFieldOptions } from "@/src/features/search-bar/lib/fields";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
@@ -9,7 +10,6 @@ import {
   toObservedOptions,
   withMetadataPathOptions,
 } from "@/src/features/search-bar/lib/observed-options";
-import { useSearchBarEnabled } from "@/src/features/search-bar/hooks/useSearchBarEnabled";
 import { useFullTextSearch } from "@/src/features/search-bar/hooks/useFullTextSearch";
 
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
@@ -22,6 +22,7 @@ import {
 } from "@/src/components/table/data-table-controls";
 import { ResizableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
+import isEqual from "lodash/isEqual";
 import { startOfMinute } from "date-fns";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { buildSidebarFilterSessionContextId } from "@/src/features/filters/lib/persistedSidebarFilterQuery";
@@ -34,6 +35,7 @@ import {
 import {
   getEventsColumnName,
   getObservationEventsFilterConfig,
+  topicsFilterFacet,
   type ObservationEventsOmittableFilterColumn,
 } from "../config/filter-config";
 import {
@@ -56,7 +58,6 @@ import {
   getCachedInputMetric,
 } from "@langfuse/shared";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
@@ -91,6 +92,7 @@ import { useTableDateRange } from "@/src/hooks/useTableDateRange";
 import { useLiveTableDateRange } from "@/src/hooks/useLiveTableDateRange";
 import {
   isLiveTailTimeSort,
+  paginationWindowResetKey,
   usePaginationWindowPin,
 } from "@/src/components/table/hooks/usePaginationWindowPin";
 import {
@@ -109,8 +111,19 @@ import { BatchExportTableButton } from "@/src/components/BatchExportTableButton"
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { InfoIcon, LightbulbIcon } from "@langfuse/icons";
+import {
+  getMetadataColumnId,
+  getMetadataColumnKeys,
+  getMetadataColumnValue,
+  getShownMetadataKeys,
+  withHiddenMetadataColumns,
+  withoutHiddenMetadataColumns,
+} from "@/src/features/events/lib/metadataColumns";
 import { ProvidedModelNameCell } from "@/src/features/models/components/ProvidedModelNameCell";
-import { type RowSelectionState } from "@tanstack/react-table";
+import {
+  type RowSelectionState,
+  type VisibilityState,
+} from "@tanstack/react-table";
 import { TablePeekViewObservationDetail } from "@/src/components/table/peek/TablePeekViewObservationDetail";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import {
@@ -136,6 +149,16 @@ import {
 } from "@/src/features/events/hooks/useAppRootDefault";
 import { getAppRootSavedViewComparisonFilters } from "@/src/features/events/lib/appRootDefaultFilterPolicy";
 import { useEventsFilterOptions } from "@/src/features/events/hooks/useEventsFilterOptions";
+import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
+import {
+  isTopicFilter,
+  TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE,
+} from "@langfuse/shared/topics";
+import { TraceTopicsCell } from "@/src/features/topics/trace/TraceTopicsCell";
+import {
+  useTopicFilterOptions,
+  useTopicStripe,
+} from "@/src/features/topics/trace/useTracingTopics";
 import { getSafeRedirectPath } from "@/src/utils/redirect";
 
 // Disabled for now because perhaps confusing
@@ -151,12 +174,18 @@ import {
   REFRESH_INTERVALS,
   type RefreshInterval,
 } from "@/src/components/table/utils/refresh-intervals";
+import { useEffectiveRefreshInterval } from "@/src/components/table/hooks/useEffectiveRefreshInterval";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { api } from "@/src/utils/api";
 import { RunEvaluationDialog } from "@/src/features/batch-actions/components/RunEvaluationDialog/index";
 import { AddObservationsToDatasetDialog } from "@/src/features/batch-actions/components/AddObservationsToDatasetDialog/AddObservationsToDatasetDialog";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import {
+  markTraceQueryPendingDeletion,
+  markTracesPendingDeletion,
+} from "@/src/features/traces/pendingTraceDeletions";
+import { usePendingTraceDeletions } from "@/src/features/traces/usePendingTraceDeletions";
+import { traceDeleteCandidateFromEventsRow } from "@/src/features/traces/pendingTraceDeletionMatch";
 import { MobileFullTextSearch } from "@/src/features/events/components/MobileFullTextSearch";
 import { CategoryPresetChips } from "@/src/features/events/components/CategoryPresetChips";
 import { TableViewPresetsDrawer } from "@/src/components/table/table-view-presets/components/data-table-view-presets-drawer";
@@ -175,7 +204,7 @@ import {
   useObservedMetadataPaths,
   useObservedMetadataRecorder,
 } from "@/src/hooks/useObservedMetadata";
-import { AddTracesToAnnotationQueueDialogController } from "@/src/features/annotation-queues/components/AddTracesToAnnotationQueueDialogController";
+import { ConnectedAddTracesToAnnotationQueueDialogController } from "@/src/features/annotation-queues/components/ConnectedAddTracesToAnnotationQueueDialogController";
 
 export type EventsTableRow = {
   // Identity fields
@@ -263,7 +292,6 @@ export type EventsTableProps = {
   externalFilterState?: FilterState;
   externalDateRange?: TableDateRange;
   limitRows?: number;
-  sessionId?: string;
   /**
    * When true, render the time-range picker and auto-refresh button in the
    * page header (next to the title) via the header controls slot, instead of
@@ -321,7 +349,6 @@ export default function ObservationsEventsTable({
   externalFilterState,
   externalDateRange,
   limitRows,
-  sessionId,
   showControlsInPageHeader = false,
   enableAppRootDefault = false,
   isolateTableState = false,
@@ -332,10 +359,19 @@ export default function ObservationsEventsTable({
     projectId,
     scope: "batchExports:create",
   });
-  const eventsFilterConfig = useMemo(
-    () => getObservationEventsFilterConfig(omittedFilter),
-    [omittedFilter],
-  );
+  const canViewTopics = useCanViewTopics(projectId);
+  const showTopicFilter = canViewTopics;
+  const eventsFilterConfig = useMemo(() => {
+    // Omitting `topics` without access also drops a topic filter arriving by URL or saved view.
+    const config = getObservationEventsFilterConfig(
+      showTopicFilter ? omittedFilter : [...omittedFilter, "topics"],
+    );
+    return showTopicFilter
+      ? { ...config, facets: [...config.facets, topicsFilterFacet] }
+      : config;
+  }, [omittedFilter, showTopicFilter]);
+  // Also names the per-facet Topics columns, which session views show too.
+  const topicFilterOptions = useTopicFilterOptions(projectId, canViewTopics);
 
   const { setDetailPageList } = useDetailPageLists();
   const [selectedRows, setSelectedRows] = useState<RowSelectionState>({});
@@ -350,7 +386,7 @@ export default function ObservationsEventsTable({
     hideControls: !showToolbar,
     isolateTableState,
     hasParentScope: Boolean(
-      peekContext || userId || sessionId || promptName || promptVersion,
+      peekContext || userId || promptName || promptVersion,
     ),
   });
   const searchQuery = tableStatePolicy.useIsolatedSearch
@@ -451,6 +487,7 @@ export default function ObservationsEventsTable({
     },
     [allowedValues, setRawRefreshInterval],
   );
+  const effectiveRefreshInterval = useEffectiveRefreshInterval(refreshInterval);
 
   // When the chart/outlier-strip window (below) last advanced. Truncated to the
   // minute: a to-the-millisecond bound re-keyed the chart query on every tick,
@@ -475,10 +512,10 @@ export default function ObservationsEventsTable({
   }, [utils]);
 
   useEffect(() => {
-    if (!refreshInterval) return;
-    const id = setInterval(handleRefresh, refreshInterval);
+    if (!effectiveRefreshInterval) return;
+    const id = setInterval(handleRefresh, effectiveRefreshInterval);
     return () => clearInterval(id);
-  }, [refreshInterval, handleRefresh]);
+  }, [effectiveRefreshInterval, handleRefresh]);
 
   const { range: tableDateRange, anchoredTo } =
     useLiveTableDateRange(timeRange);
@@ -527,9 +564,9 @@ export default function ObservationsEventsTable({
     persistAsDefault: false,
   });
 
-  // Facets describe the whole window (see facetStartTimeFilter below); the paged
-  // row/count queries take the pinned upper bound instead, so offset paging does
-  // not repeat or skip rows while the window keeps taking in newly ingested ones.
+  // Facets describe the live window (see facetStartTimeFilter below). Row and
+  // count queries freeze both bounds once the reader leaves page 1, so offset
+  // paging does not repeat, skip, or recount rows while new ones arrive.
   const {
     range: rowsDateRange,
     pinOnLeavingFirstPage,
@@ -537,7 +574,15 @@ export default function ObservationsEventsTable({
   } = usePaginationWindowPin(
     dateRange,
     limitRows ? 0 : paginationState.page - 1,
-    { enabled: isLiveTailTimeSort(orderByState, "startTime") },
+    {
+      enabled: isLiveTailTimeSort(orderByState, "startTime"),
+      resetKey: paginationWindowResetKey({
+        orderBy: orderByState,
+        pageSize: paginationState.limit,
+        timeRange,
+        externalRange: externalDateRange,
+      }),
+    },
   );
   const dateRangeFilter: FilterState = toStartTimeFilterState(rowsDateRange);
 
@@ -584,11 +629,22 @@ export default function ObservationsEventsTable({
     (change: ExplicitFilterStateChange) => {
       onAppRootExplicitFilterStateChange(change);
       demoteViewOnUserFilterEdit(change, viewControllersRef.current);
-      if (change.origin === "user" && change.action === "clear") {
-        resetSearchBarDraftRef.current?.(change.nextFilters);
+      if (change.origin === "user") {
+        // A search-bar blur commits the current filters even when they did
+        // not change. That write is still origin "user", so only a real edit
+        // or an explicit clear may move the paging window.
+        if (
+          change.action === "clear" ||
+          !isEqual(change.previousFilters, change.nextFilters)
+        ) {
+          resetPin();
+        }
+        if (change.action === "clear") {
+          resetSearchBarDraftRef.current?.(change.nextFilters);
+        }
       }
     },
-    [onAppRootExplicitFilterStateChange],
+    [onAppRootExplicitFilterStateChange, resetPin],
   );
 
   // Route-state half of the sidebar filters, ahead of the facet-options query
@@ -620,7 +676,7 @@ export default function ObservationsEventsTable({
       stateLocation: "urlAndSessionStorage",
       sessionFilterContextId: buildSidebarFilterSessionContextId(
         projectId,
-        userId ? "user" : sessionId ? "session" : undefined,
+        userId ? "user" : undefined,
       ),
     };
   }, [
@@ -628,7 +684,6 @@ export default function ObservationsEventsTable({
     peekContext,
     projectId,
     userId,
-    sessionId,
     appRootDefault.defaultExplicitFilterState,
     onExplicitFilterStateChange,
     showAllEnvironments,
@@ -639,7 +694,7 @@ export default function ObservationsEventsTable({
     filterStateOptions,
   );
 
-  // Embed scoping (user/session detail tabs, prompt linked generations): these
+  // Embed scoping (user detail tabs, prompt linked generations): these
   // conditions bound the row query, so they refine the facet counts too.
   const embedScopeFilterState: FilterState = useMemo(
     () => [
@@ -650,16 +705,6 @@ export default function ObservationsEventsTable({
               type: "string" as const,
               operator: "=" as const,
               value: userId,
-            },
-          ]
-        : []),
-      ...(sessionId
-        ? [
-            {
-              column: "Session ID",
-              type: "string" as const,
-              operator: "=" as const,
-              value: sessionId,
             },
           ]
         : []),
@@ -699,7 +744,7 @@ export default function ObservationsEventsTable({
           ]
         : []),
     ],
-    [userId, sessionId, promptName, promptVersion, skill],
+    [userId, promptName, promptVersion, skill],
   );
 
   const facetRefiningFilter = useMemo(
@@ -744,9 +789,13 @@ export default function ObservationsEventsTable({
 
   // The sidebar's Metadata facet suggests the same observed keys/values the
   // search bar does — one store, one projection (LFE-11030).
-  const facetOptions = useFacetOptionsWithObservedMetadata(
+  const observedFacetOptions = useFacetOptionsWithObservedMetadata(
     projectId,
     filterOptions,
+  );
+  const facetOptions = useMemo(
+    () => ({ ...observedFacetOptions, topics: topicFilterOptions }),
+    [observedFacetOptions, topicFilterOptions],
   );
 
   const queryFilter = useSidebarFilterPresentation(
@@ -769,27 +818,36 @@ export default function ObservationsEventsTable({
     requestColumns(queryFilter.expanded);
   }, [queryFilter.expanded, requestColumns]);
 
-  // Grammar search bar: an ADDITIONAL editor that coexists with the facet
-  // sidebar, and the two stay in sync. Generally available on the v4 events
-  // tables (no longer a per-user Feature Preview opt-in — useSearchBarEnabled()
-  // is now always true). The sidebar's FilterState (+ the table's full-text
-  // search) remains the single source of truth — the bar reads from and writes
-  // to it. Only the legacy toolbar search field is replaced (full-text search —
-  // bare text and content:/input:/output: — goes inline in the bar); the
-  // sidebar and time/refresh controls stay.
-  const searchBarEnabled = useSearchBarEnabled();
-  const searchBarMode =
-    searchBarEnabled && showSearchBar && !externalFilterState;
-  const searchRegistry = eventsSearchRegistry(
-    [
-      ...(eventsFilterConfig.omittedFilterColumns ?? []),
-      ...(userId ? ["userId"] : []),
-      ...(sessionId ? ["sessionId"] : []),
-      ...(promptName ? ["promptName"] : []),
-      ...(promptVersion ? ["promptVersion"] : []),
-    ],
+  // Grammar search bar: an additional editor that coexists with the facet
+  // sidebar, and the two stay in sync. The sidebar's FilterState (+ the table's
+  // full-text search) remains the single source of truth — the bar reads from
+  // and writes to it. Only the legacy toolbar search field is replaced
+  // (full-text search — bare text and content:/input:/output: — goes inline in
+  // the bar); the sidebar and time/refresh controls stay.
+  const searchBarMode = showSearchBar && !externalFilterState;
+  const searchRegistry = useMemo(() => {
+    const base = eventsSearchRegistry(
+      [
+        ...(eventsFilterConfig.omittedFilterColumns ?? []),
+        ...(userId ? ["userId"] : []),
+        ...(promptName ? ["promptName"] : []),
+        ...(promptVersion ? ["promptVersion"] : []),
+      ],
+      tableStatePolicy.useHostSearchScopes,
+      showTopicFilter,
+    );
+    return showTopicFilter && topicFilterOptions
+      ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
+      : base;
+  }, [
+    eventsFilterConfig.omittedFilterColumns,
+    userId,
+    promptName,
+    promptVersion,
     tableStatePolicy.useHostSearchScopes,
-  );
+    showTopicFilter,
+    topicFilterOptions,
+  ]);
   const sidebarAiFiltersEnabled =
     !searchBarMode || !searchRegistry.aiFilterPrompt;
 
@@ -820,16 +878,25 @@ export default function ObservationsEventsTable({
   const observedOptions = useMemo(
     () =>
       withMetadataPathOptions(
-        toObservedOptions(filterOptions, isFilterOptionsPending),
+        toObservedOptions(
+          { ...filterOptions, topics: topicFilterOptions },
+          isFilterOptionsPending,
+        ),
         observedMetadataPaths,
       ),
-    [filterOptions, isFilterOptionsPending, observedMetadataPaths],
+    [
+      filterOptions,
+      topicFilterOptions,
+      isFilterOptionsPending,
+      observedMetadataPaths,
+    ],
   );
 
   const {
     store: searchBarStore,
     commit: searchBarCommit,
     applyFilters: searchBarApplyFilters,
+    hiddenFilters: searchBarHiddenFilters,
     resetDraft: resetSearchBarDraft,
   } = useEventsSearchBar({
     projectId,
@@ -913,11 +980,11 @@ export default function ObservationsEventsTable({
     ? externalFilterState.concat(dateRangeFilter)
     : combinedFilterState;
 
-  // Offer the chart on the full (v4) surface — not embedded, not user/session
+  // Offer the chart on the full (v4) surface — not embedded or user
   // scoped. Unlike the old gate, an unsupported filter no longer HIDES the
   // chart: the chart forwards what it can and the sidebar + search bar mark the
   // rest as "not applied" (see chartFilterExclusions below).
-  const chartEnabled = showToolbar && !userId && !sessionId && !skill;
+  const chartEnabled = showToolbar && !userId && !skill;
 
   // Hide the strip where it would silently diverge from the table: prompt-version scope (not forwardable, no "not applied" affordance) or external date/filter pins.
   const outlierStripEnabled =
@@ -954,6 +1021,7 @@ export default function ObservationsEventsTable({
     handleAddToAnnotationQueue,
     isFetching,
     isIoPending,
+    error: observationsError,
     isSilencedError,
     usedAppRootFallback,
   } = useEventsTableData({
@@ -986,6 +1054,19 @@ export default function ObservationsEventsTable({
       rowHeights.mode,
       rowHeights.activeHeightPx,
     ),
+  });
+
+  const showPulseStrip = outlierStripEnabled && chartViewMode !== "chart";
+  const topicStripe = useTopicStripe({
+    projectId,
+    enabled: showTopicFilter && showPulseStrip,
+    rows: observations.rows ?? [],
+    facetTopics: topicFilterOptions,
+    filters: queryFilter.explicitFilterState ?? [],
+    onFiltersChange: (filters) => {
+      setFiltersWrapper(filters);
+      resetSearchBarDraftRef.current?.(filters);
+    },
   });
 
   useApplyAppRootFallback({
@@ -1087,14 +1168,6 @@ export default function ObservationsEventsTable({
   });
 
   const traceDeleteMutation = api.traces.deleteMany.useMutation({
-    onSuccess: () => {
-      showSuccessToast({
-        operation: "trace.bulk_delete",
-        title: "Traces deleted",
-        description:
-          "Selected traces will be deleted. Traces are removed asynchronously and may continue to be visible for up to 15 minutes.",
-      });
-    },
     onSettled: () => {
       utils.events.all.invalidate();
       utils.events.countAll.invalidate();
@@ -1130,7 +1203,7 @@ export default function ObservationsEventsTable({
     // delete with nothing resolvable is a no-op.
     if (!selectAll && selectedTraceIds.length === 0) return;
 
-    await traceDeleteMutation.mutateAsync({
+    const { cutoffCreatedAt } = await traceDeleteMutation.mutateAsync({
       projectId,
       traceIds: selectedTraceIds,
       query: {
@@ -1145,6 +1218,28 @@ export default function ObservationsEventsTable({
       },
       isBatchAction: selectAll,
     });
+    if (selectAll && cutoffCreatedAt) {
+      markTraceQueryPendingDeletion(projectId, {
+        source: "events",
+        filter: filterState,
+        searchQuery: searchQuery || undefined,
+        searchType,
+        cutoffCreatedAt,
+      });
+    }
+    // The loaded page is hidden by id too, which covers queries that cannot
+    // be evaluated in the browser.
+    const pageTraceIds = [
+      ...new Set(
+        (observations.rows ?? []).flatMap((observation) =>
+          observation.traceId ? [observation.traceId] : [],
+        ),
+      ),
+    ];
+    markTracesPendingDeletion(
+      projectId,
+      selectAll ? pageTraceIds : selectedTraceIds,
+    );
     setSelectedRows({});
   };
 
@@ -1176,6 +1271,9 @@ export default function ObservationsEventsTable({
     (f) => f.column === "commentCount" || f.column === "commentContent",
   );
 
+  // Query-based batch jobs cannot resolve topic membership yet; the server rejects them too.
+  const hasTopicFilter = filterState.some(isTopicFilter);
+
   const isSelectAllCountUnavailable = isTotalCountLoading || isTotalCountError;
   const selectAllCountUnavailableReason = (() => {
     if (isTotalCountLoading) {
@@ -1198,12 +1296,15 @@ export default function ObservationsEventsTable({
             // batch path deletes by query and ignores traceIds. Page
             // selection needs concrete trace IDs.
             disabled: selectAll
-              ? hasCommentFilter
+              ? hasCommentFilter || hasTopicFilter
               : selectedTraceIds.length === 0,
-            disabledReason:
-              selectAll && hasCommentFilter
-                ? "Batch deletion does not support comment filters. Remove the comment filter to delete."
-                : "Selected observations are missing trace IDs.",
+            disabledReason: (() => {
+              if (selectAll && hasCommentFilter)
+                return "Batch deletion does not support comment filters. Remove the comment filter to delete.";
+              if (selectAll && hasTopicFilter)
+                return TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE;
+              return "Selected observations are missing trace IDs.";
+            })(),
             // The server keys every trace-delete batch row under the traces
             // table (row id `${projectId}-traces-trace-delete`), whichever
             // view dispatched it — the events-vs-traces read routing travels
@@ -1227,6 +1328,8 @@ export default function ObservationsEventsTable({
       label: "Add to Annotation Queue",
       description: `Add ${itemCountDisplay} selected observations to an annotation queue.`,
       customDialog: true,
+      disabled: selectAll && hasTopicFilter,
+      disabledReason: TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE,
       accessCheck: {
         scope: "annotationQueues:CUD",
       },
@@ -1237,8 +1340,10 @@ export default function ObservationsEventsTable({
       label: "Add to Dataset",
       description: "Add selected observations to a dataset",
       customDialog: true,
-      disabled: isSelectAllCountUnavailable,
-      disabledReason: selectAllCountUnavailableReason,
+      disabled: hasTopicFilter || isSelectAllCountUnavailable,
+      disabledReason: hasTopicFilter
+        ? TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE
+        : selectAllCountUnavailableReason,
       accessCheck: {
         scope: "datasets:CUD",
       },
@@ -1250,8 +1355,10 @@ export default function ObservationsEventsTable({
       description: "Run evaluations on selected observations.",
       customDialog: true,
       icon: <LightbulbIcon size="base" __rawClassName="sm:mr-2" />,
-      disabled: isSelectAllCountUnavailable,
-      disabledReason: selectAllCountUnavailableReason,
+      disabled: hasTopicFilter || isSelectAllCountUnavailable,
+      disabledReason: hasTopicFilter
+        ? TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE
+        : selectAllCountUnavailableReason,
       accessCheck: {
         scope: "evaluationRule:CUD",
       },
@@ -1265,7 +1372,7 @@ export default function ObservationsEventsTable({
   const isMobile = useIsMobile();
   const enableSorting = showToolbar;
 
-  const columns: LangfuseColumnDef<EventsTableRow>[] = [
+  const baseColumns: LangfuseColumnDef<EventsTableRow>[] = [
     ...(showToolbar && !isMobile ? [selectActionColumn] : []),
     createDateTableColumn<EventsTableRow>({
       accessorKey: "startTime",
@@ -1335,7 +1442,7 @@ export default function ObservationsEventsTable({
       },
       enableHiding: true,
       enableSorting,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       renderCell: (level) =>
         level ? <ObservationLevelTag level={level} /> : <EmptyValue />,
     }),
@@ -1397,7 +1504,7 @@ export default function ObservationsEventsTable({
       defaultHidden: true,
       cell: () => {
         return observations.status === "loading" ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
@@ -1481,7 +1588,7 @@ export default function ObservationsEventsTable({
       defaultHidden: true,
       cell: () => {
         return observations.status === "loading" ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
@@ -1607,7 +1714,9 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       defaultHidden: true,
       cell: () => {
-        return isColumnLoading ? <Skeleton className="h-4 w-1/2" /> : null;
+        return isColumnLoading ? (
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
+        ) : null;
       },
       columns: scoreColumns,
     },
@@ -1672,13 +1781,96 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       defaultHidden: true,
     }),
+    ...(canViewTopics
+      ? [
+          {
+            accessorKey: "topics",
+            header: "Topics",
+            id: "topics",
+            enableHiding: true,
+            defaultHidden: true,
+            cell: () => null,
+            // One column per facet with a live map, like score columns.
+            columns: Object.keys(topicFilterOptions ?? {}).map(
+              (facet): LangfuseColumnDef<EventsTableRow> => ({
+                accessorKey: `topics-${facet}`,
+                id: `topics-${facet}`,
+                header: facet,
+                size: 200,
+                enableHiding: true,
+                defaultHidden: true,
+                cell: ({ row }) => (
+                  <TraceTopicsCell
+                    projectId={projectId}
+                    rows={observations.rows ?? []}
+                    traceId={row.original.traceId}
+                    facet={facet}
+                  />
+                ),
+              }),
+            ),
+          } satisfies LangfuseColumnDef<EventsTableRow>,
+        ]
+      : []),
   ];
 
-  const [columnVisibility, setColumnVisibilityState] =
+  // Metadata columns are left out so their hidden default is never stored:
+  // stored visibility lists only the metadata columns that are shown, and the
+  // table hides every other one.
+  const [storedColumnVisibility, setStoredColumnVisibility] =
     useColumnVisibility<EventsTableRow>(
       `eventsColumnVisibility-${projectId}`,
-      columns,
+      baseColumns,
     );
+
+  // One hidden-by-default column per metadata key observed on this project's
+  // loaded rows (the key map the search bar suggests from) or shown by the
+  // stored visibility.
+  const metadataKeyColumns = getMetadataColumnKeys([
+    ...Object.keys(observedMetadataPaths ?? {}),
+    ...getShownMetadataKeys(storedColumnVisibility),
+  ]).map((key) =>
+    createTextTableColumn<EventsTableRow>({
+      id: getMetadataColumnId(key),
+      accessorFn: (row) => getMetadataColumnValue(row.metadata, key),
+      header: key,
+      size: 150,
+      enableHiding: true,
+      defaultHidden: true,
+      // Keys and values are customer data.
+      sensitive: true,
+      mapValue: (value, { row }) =>
+        isIoPending(row.original.id)
+          ? { type: "loading" }
+          : (value ?? undefined),
+    }),
+  );
+  const metadataColumnIndex =
+    baseColumns.findIndex((column) => column.id === "metadata") + 1;
+  const columns: LangfuseColumnDef<EventsTableRow>[] =
+    metadataKeyColumns.length > 0
+      ? [
+          ...baseColumns.slice(0, metadataColumnIndex),
+          {
+            accessorKey: "metadataKeys",
+            id: "metadataKeys",
+            header: "Metadata keys",
+            // Keeps "Select All Columns" from showing every key; the group's
+            // own Select All still does.
+            enableHiding: false,
+            defaultHidden: true,
+            cell: () => null,
+            columns: metadataKeyColumns,
+          },
+          ...baseColumns.slice(metadataColumnIndex),
+        ]
+      : baseColumns;
+  const columnVisibility = withHiddenMetadataColumns(
+    storedColumnVisibility,
+    metadataKeyColumns.map((column) => column.accessorKey),
+  );
+  const setColumnVisibilityState = (next: VisibilityState) =>
+    setStoredColumnVisibility(withoutHiddenMetadataColumns(next));
 
   const [columnOrder, setColumnOrder] = useColumnOrder<EventsTableRow>(
     `eventsColumnOrder-${projectId}`,
@@ -1750,13 +1942,14 @@ export default function ObservationsEventsTable({
     viewControllers.handleUserStateChange(columnOrder, next);
     setColumnOrder(next);
   };
-  const handleColumnVisibilityChange: typeof setColumnVisibilityState = (
+  const handleColumnVisibilityChange: typeof setStoredColumnVisibility = (
     update,
   ) => {
-    const next =
-      typeof update === "function" ? update(columnVisibility) : update;
-    viewControllers.handleUserStateChange(columnVisibility, next);
-    setColumnVisibilityState(next);
+    const next = withoutHiddenMetadataColumns(
+      typeof update === "function" ? update(columnVisibility) : update,
+    );
+    viewControllers.handleUserStateChange(storedColumnVisibility, next);
+    setStoredColumnVisibility(next);
   };
 
   const peekConfig: DataTablePeekViewProps | undefined = useMemo(() => {
@@ -1767,6 +1960,19 @@ export default function ObservationsEventsTable({
       ...peekNavigationProps,
     };
   }, [peekNavigationProps, showPeekPanel]);
+
+  const pendingTraceDeletions = usePendingTraceDeletions(projectId);
+  const pendingTraceIds = useMemo(
+    () =>
+      pendingTraceDeletions.hiddenTraceIds(
+        "events",
+        (observations.rows ?? []).flatMap((observation) => {
+          const candidate = traceDeleteCandidateFromEventsRow(observation);
+          return candidate ? [candidate] : [];
+        }),
+      ),
+    [pendingTraceDeletions, observations.rows],
+  );
 
   const rows: EventsTableRow[] = useMemo(() => {
     const result =
@@ -1826,18 +2032,20 @@ export default function ObservationsEventsTable({
               userId: observation.userId ?? undefined,
               sessionId: observation.sessionId ?? undefined,
               completionStartTime: observation.completionStartTime ?? undefined,
-              toolDefinitions: observation.toolDefinitions
-                ? Object.keys(observation.toolDefinitions).length
-                : undefined,
-              toolCalls: observation.toolCalls
-                ? observation.toolCalls.length
-                : undefined,
+              toolDefinitions: observation.toolDefinitionsCount ?? undefined,
+              toolCalls: observation.toolCallsCount ?? undefined,
             };
           })
         : [];
 
     return result;
   }, [observations]);
+
+  const visibleRows = useMemo(
+    () =>
+      rows.filter((row) => !row.traceId || !pendingTraceIds.has(row.traceId)),
+    [rows, pendingTraceIds],
+  );
 
   const selectedObservationIds = useMemo(() => {
     const rowIds = new Set(observations.rows?.map((o) => o.id));
@@ -1913,15 +2121,26 @@ export default function ObservationsEventsTable({
                       size={showControlsInPageHeader ? "large" : "default"}
                       key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                       registry={searchRegistry}
+                      managedEnvironmentPolicy={
+                        queryFilter.managedEnvironmentPolicyConfig
+                      }
                       projectId={projectId}
                       tableName={eventsFilterConfig.tableName}
                       isV4={true}
                       store={searchBarStore}
                       commit={searchBarCommit}
+                      hiddenFilters={searchBarHiddenFilters}
                       observed={observedOptions}
                       erroredColumns={erroredColumns}
                       fieldReason={
-                        chartActive ? chartSearchFieldReason : undefined
+                        chartActive
+                          ? (name, filter) =>
+                              chartSearchFieldReason(
+                                name,
+                                searchRegistry,
+                                filter,
+                              )
+                          : undefined
                       }
                       freeTextReason={
                         chartFreeTextIgnored
@@ -1997,7 +2216,7 @@ export default function ObservationsEventsTable({
                       orderBy: orderByState ?? null,
                       filters: queryFilter.explicitFilterState ?? [],
                       columnOrder,
-                      columnVisibility,
+                      columnVisibility: storedColumnVisibility,
                       searchQuery: searchQuery ?? "",
                     }}
                   />
@@ -2051,15 +2270,22 @@ export default function ObservationsEventsTable({
                     size={showControlsInPageHeader ? "large" : "default"}
                     key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                     registry={searchRegistry}
+                    managedEnvironmentPolicy={
+                      queryFilter.managedEnvironmentPolicyConfig
+                    }
                     projectId={projectId}
                     tableName={eventsFilterConfig.tableName}
                     isV4={true}
                     store={searchBarStore}
                     commit={searchBarCommit}
+                    hiddenFilters={searchBarHiddenFilters}
                     observed={observedOptions}
                     erroredColumns={erroredColumns}
                     fieldReason={
-                      chartActive ? chartSearchFieldReason : undefined
+                      chartActive
+                        ? (name, filter) =>
+                            chartSearchFieldReason(name, searchRegistry, filter)
+                        : undefined
                     }
                     freeTextReason={
                       chartFreeTextIgnored
@@ -2070,7 +2296,7 @@ export default function ObservationsEventsTable({
                     onRequestColumns={requestColumns}
                     aiDataContext={aiDataContext}
                     aiScoreNames={aiScoreNames}
-                    className="px-3 pt-3"
+                    spacing="page"
                   />
                 </div>
               </div>
@@ -2151,12 +2377,17 @@ export default function ObservationsEventsTable({
                         searchType,
                       }}
                       tableName={BatchExportTableName.Events}
+                      disabledReason={
+                        hasTopicFilter
+                          ? TOPIC_FILTERS_IN_BATCH_JOBS_MESSAGE
+                          : undefined
+                      }
                       key="batchExport"
                     />
                   ) : null,
                   !chartActive &&
                   (selectedObservationIds.length > 0 || selectAll) ? (
-                    <AddTracesToAnnotationQueueDialogController
+                    <ConnectedAddTracesToAnnotationQueueDialogController
                       key="observations-multi-select-actions"
                       projectId={projectId}
                       actionId={ActionId.ObservationAddToAnnotationQueue}
@@ -2200,7 +2431,7 @@ export default function ObservationsEventsTable({
                           }}
                         />
                       )}
-                    </AddTracesToAnnotationQueueDialogController>
+                    </ConnectedAddTracesToAnnotationQueueDialogController>
                   ) : null,
                 ]}
                 // No row selection in chart mode — the table (and its select-all
@@ -2254,7 +2485,7 @@ export default function ObservationsEventsTable({
                           orderBy: orderByState ?? null,
                           filters: queryFilter.explicitFilterState ?? [],
                           columnOrder,
-                          columnVisibility,
+                          columnVisibility: storedColumnVisibility,
                           searchQuery: searchQuery ?? "",
                         }}
                       />
@@ -2288,7 +2519,7 @@ export default function ObservationsEventsTable({
           <div className="flex flex-1 flex-col overflow-hidden">
             {/* Pulse strip (LFE-14451): table-width, so the facet sidebar keeps
                 its full height (design feedback); hidden in full chart mode. */}
-            {outlierStripEnabled && chartViewMode !== "chart" && (
+            {showPulseStrip && (
               <EventsOutlierStrip
                 projectId={projectId}
                 filterState={filterState}
@@ -2296,6 +2527,7 @@ export default function ObservationsEventsTable({
                 toTimestamp={chartTimeWindow.to}
                 searchIgnored={Boolean(searchQuery)}
                 onSelectRange={setTimeRangeTransient}
+                topicStripe={topicStripe}
               />
             )}
             {chartEnabled && chartViewMode === "chart" ? (
@@ -2334,13 +2566,14 @@ export default function ObservationsEventsTable({
                       : {
                           isLoading: false,
                           isError: false,
-                          data: rows,
+                          data: visibleRows,
                         }
                 }
                 noResultsMessage={
                   isSilencedError ? (
                     <span className="text-muted-foreground">
-                      {RESOURCE_LIMIT_ERROR_MESSAGE}
+                      {observationsError?.message ||
+                        RESOURCE_LIMIT_ERROR_MESSAGE}
                     </span>
                   ) : undefined
                 }
@@ -2365,9 +2598,9 @@ export default function ObservationsEventsTable({
                                   pageSize: paginationState.limit,
                                 })
                               : updater;
-                          // Leaving page 1 freezes the paged set at the newest
-                          // row still on screen, so page 2 continues where this
-                          // page ends even if rows keep arriving.
+                          // Leaving page 1 freezes both bounds at the newest
+                          // row still on screen. Later pages pass their own
+                          // top row; the hook keeps the page-1 snapshot.
                           pinOnLeavingFirstPage(
                             newState.pageIndex,
                             rows[0]?.startTime ?? undefined,

@@ -1,13 +1,13 @@
 import {
   createEvent,
   createEventsCh,
-  getTraceBatchEventStream,
+  getEventsDispatchEventStream,
   getObservationsForTraceFromEventsTable,
   getObservationsWithModelDataFromEventsTable,
   getObservationsCountFromEventsTable,
   getObservationsCountsFromEventsTable,
   getObservationByIdFromEventsTable,
-  getObservationFullIOForSessionFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getAgentGraphDataFromEventsTable,
   getObservationsFromEventsTableForPublicApi,
   getObservationsCountFromEventsTableForPublicApi,
@@ -29,8 +29,8 @@ import {
   getUsersFromEventsTable,
   getUsersCountFromEventsTable,
   getTracingCountsByProjectInCreationIntervalFromEventsTable,
-  type EventFilterOptionColumn,
 } from "@langfuse/shared/src/server";
+import { type EventFilterOptionColumn } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   getEventListCursor,
   getEventFilterNumericRange,
@@ -72,7 +72,7 @@ const findFilterOption = (
 ) => rows.find((row) => row.column === column && row.value === value);
 
 describe("Clickhouse Events Repository Test", () => {
-  it("streams complete trace batches with full payloads and exact per-trace time bounds", async () => {
+  it("streams complete traces with full payloads and exact per-trace time bounds", async () => {
     const batchProjectId = randomUUID();
     const otherProjectId = randomUUID();
     const firstTraceId = randomUUID();
@@ -199,7 +199,7 @@ describe("Clickhouse Events Repository Test", () => {
     let repeatedIntervalRowCount = 0;
     const foundTraces = new Set<string>();
     const traceGroups: string[] = [];
-    for await (const event of getTraceBatchEventStream({
+    for await (const event of getEventsDispatchEventStream({
       traces: [
         {
           projectId: batchProjectId,
@@ -312,7 +312,7 @@ describe("Clickhouse Events Repository Test", () => {
     await createEventsCh(expectedRows);
 
     const foundSpanIds: string[] = [];
-    for await (const event of getTraceBatchEventStream({ traces })) {
+    for await (const event of getEventsDispatchEventStream({ traces })) {
       foundSpanIds.push(event.span_id);
     }
 
@@ -320,11 +320,6 @@ describe("Clickhouse Events Repository Test", () => {
       expectedRows.map(({ span_id }) => span_id).sort(),
     );
   }, 120_000);
-
-  it("should kill redis connection", () => {
-    // we need at least one test case to avoid hanging
-    // redis connection when everything else is skipped.
-  });
 
   maybe("evaluator execution metrics", () => {
     it("returns evaluator costs from the last seven days excluding test runs", async () => {
@@ -765,6 +760,7 @@ describe("Clickhouse Events Repository Test", () => {
       await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId,
           modelName: `gpt-4-${modelId}`,
           matchPattern: `(?i)^(gpt-?4-${modelId})$`,
@@ -1261,38 +1257,51 @@ describe("Clickhouse Events Repository Test", () => {
     });
   });
 
-  maybe("latest-version reads of a soft-deleted observation", () => {
-    it("read it as missing even though an older live version exists", async () => {
+  maybe("getObservationIdentityByIdFromEventsTable", () => {
+    it("returns the full read's identity fields and throws on a miss", async () => {
       const traceId = randomUUID();
       const observationId = randomUUID();
-      const sessionId = randomUUID();
-      const start = Date.now() - 60_000;
-      const version = {
-        id: observationId,
-        span_id: observationId,
-        project_id: projectId,
-        trace_id: traceId,
-        session_id: sessionId,
-        start_time: start,
-      };
+      const startTime = new Date("2026-01-01T00:00:00.000Z");
 
       await createEventsCh([
-        createEvent({ ...version, event_ts: start }),
-        createEvent({ ...version, event_ts: start + 1000, is_deleted: 1 }),
+        createEvent({
+          id: observationId,
+          span_id: observationId,
+          project_id: projectId,
+          trace_id: traceId,
+          type: "GENERATION",
+          start_time: startTime,
+        }),
       ]);
 
+      const full = await getObservationByIdFromEventsTable({
+        id: observationId,
+        projectId,
+      });
+      const identity = await getObservationIdentityByIdFromEventsTable({
+        id: observationId,
+        projectId,
+        startTime,
+      });
+      expect(identity).toEqual({
+        id: full?.id,
+        traceId: full?.traceId,
+        type: full?.type,
+        startTime: full?.startTime,
+      });
+      expect(identity).toEqual({
+        id: observationId,
+        traceId,
+        type: "GENERATION",
+        startTime,
+      });
+
       await expect(
-        getObservationByIdFromEventsTable({ id: observationId, projectId }),
-      ).rejects.toThrow(LangfuseNotFoundError);
-      await expect(
-        getObservationFullIOForSessionFromEventsTable({
+        getObservationIdentityByIdFromEventsTable({
+          id: randomUUID(),
           projectId,
-          sessionId,
-          traceId,
-          observationId,
-          startTime: new Date(start),
         }),
-      ).resolves.toBeNull();
+      ).rejects.toThrow(LangfuseNotFoundError);
     });
   });
 
@@ -4246,7 +4255,7 @@ describe("Clickhouse Events Repository Test", () => {
           traceId,
           projectId,
           selectIOAndMetadata: false,
-          selectToolData: false,
+          toolData: "none",
         });
 
       expect(totalCount).toBe(1);
@@ -4539,6 +4548,7 @@ describe("Clickhouse Events Repository Test", () => {
       await prisma.model.create({
         data: {
           id: modelId,
+          scope: "PROJECT",
           projectId: projectId,
           modelName: `test-model-${modelId}`,
           matchPattern: `(?i)^(test-model-${modelId})$`,
@@ -4733,44 +4743,6 @@ describe("Clickhouse Events Repository Test", () => {
             name: "trace-after-session-change",
           }),
         ]);
-      });
-    });
-
-    it("should skip traces whose session spans are all soft-deleted", async () => {
-      const uniqueProjectId = randomUUID();
-      const sessionId = randomUUID();
-      const deletedTraceId = randomUUID();
-      const liveTraceId = randomUUID();
-      const nowMicro = Date.now() * 1000;
-
-      await createEventsCh([
-        createEvent({
-          id: randomUUID(),
-          span_id: randomUUID(),
-          project_id: uniqueProjectId,
-          trace_id: deletedTraceId,
-          session_id: sessionId,
-          start_time: nowMicro,
-          event_ts: nowMicro,
-          is_deleted: 1,
-        }),
-        createEvent({
-          id: randomUUID(),
-          span_id: randomUUID(),
-          project_id: uniqueProjectId,
-          trace_id: liveTraceId,
-          session_id: sessionId,
-          start_time: nowMicro + 1_000,
-          event_ts: nowMicro + 1_000,
-        }),
-      ]);
-
-      await waitForExpect(async () => {
-        const traces = await getTracesIdentifierForSessionFromEvents(
-          uniqueProjectId,
-          sessionId,
-        );
-        expect(traces.map((trace) => trace.id)).toEqual([liveTraceId]);
       });
     });
   });

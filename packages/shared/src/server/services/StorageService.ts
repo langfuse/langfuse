@@ -1,3 +1,5 @@
+/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
+import { readFileSync } from "node:fs";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import {
@@ -22,8 +24,10 @@ import {
   type RequestPolicyFactory,
 } from "@azure/storage-blob";
 import { Storage, Bucket, GetSignedUrlConfig } from "@google-cloud/storage";
+import { JWT } from "google-auth-library";
 import { logger } from "../logger";
 import { env } from "../../env";
+import { GCPServiceAccountKeySchema } from "../../interfaces/customLLMProviderConfigSchemas";
 import { normalizeBlobStorageRegion } from "../../utils/stringChecks";
 import { backOff } from "exponential-backoff";
 import { ServiceUnavailableError } from "../../errors/ServiceUnavailableError";
@@ -32,6 +36,7 @@ import {
   type UploadPartStats,
 } from "./BufferedStreamUploader";
 import { S3ChunkedUploadStrategy } from "./S3ChunkedUploadStrategy";
+import { addS3ContentMd5Middleware } from "./s3ContentMd5";
 import {
   buildS3RequestDiagnostics,
   isS3DiagnosableError,
@@ -47,6 +52,48 @@ import {
 } from "../outbound-url/connection";
 
 import { isS3SlowDownError } from "./s3ThrottleError";
+
+const GOOGLE_CLOUD_STORAGE_AUTH_SCOPES = [
+  "https://www.googleapis.com/auth/iam",
+  "https://www.googleapis.com/auth/cloud-platform",
+  "https://www.googleapis.com/auth/devstorage.full_control",
+];
+
+/**
+ * Build a Storage `authClient` from a service-account JSON string or file path.
+ * Parses and validates the key before constructing the JWT so unexpected
+ * credential types are rejected at initialization.
+ */
+function createGoogleCloudStorageAuthClient(googleCloudCredentials: string) {
+  const trimmed = googleCloudCredentials.trim();
+  const raw = trimmed.startsWith("{")
+    ? JSON.parse(trimmed)
+    : JSON.parse(readFileSync(trimmed, "utf8"));
+  const key = GCPServiceAccountKeySchema.parse(raw);
+
+  return new JWT({
+    email: key.client_email,
+    key: key.private_key,
+    projectId: key.project_id,
+    scopes: GOOGLE_CLOUD_STORAGE_AUTH_SCOPES,
+  });
+}
+
+/**
+ * Response headers must be ISO-8859-1, and object keys may hold any Unicode
+ * or a `"`. Such keys get an ASCII fallback plus an RFC 6266 `filename*`.
+ */
+function attachmentContentDisposition(fileName: string) {
+  const asciiFileName = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  if (asciiFileName === fileName) {
+    return `attachment; filename="${fileName}"`;
+  }
+  const encodedFileName = encodeURIComponent(fileName).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${asciiFileName}"; filename*=UTF-8''${encodedFileName}`;
+}
 
 export interface S3SseConfig {
   serverSideEncryption?: string;
@@ -69,7 +116,7 @@ export function buildS3SseParams(
 type UploadFile = {
   fileName: string;
   fileType: string;
-  data: Readable | string;
+  data: Readable | string | Uint8Array;
   partSize?: number; // Optional: Part size in bytes for multipart uploads (S3 only)
   queueSize?: number; // Optional: Number of concurrent part uploads (S3 only)
 };
@@ -91,6 +138,23 @@ type UploadFileBuffered = {
 type UploadWithSignedUrl = UploadFile & {
   expiresInSeconds: number;
 };
+
+/**
+ * Whether a provider error says the object does not exist. Azure and OCI set
+ * `statusCode`, GCS sets `code` and the S3 SDK sets `$metadata.httpStatusCode`.
+ */
+function isObjectNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const status =
+    ("statusCode" in err && err.statusCode) ||
+    ("code" in err && err.code) ||
+    ("$metadata" in err &&
+      err.$metadata &&
+      typeof err.$metadata === "object" &&
+      "httpStatusCode" in err.$metadata &&
+      err.$metadata.httpStatusCode);
+  return status === 404;
+}
 
 /**
  * Check if an error is a DNS lookup failure (EAI_AGAIN)
@@ -133,7 +197,10 @@ function createS3RequestHandler(
   connectionValidation?: OutboundUrlConnectionValidationOptions,
   s3RequestTimeoutMs?: number,
 ): NodeHttpHandler {
-  const maxSockets = env.LANGFUSE_S3_CONCURRENT_WRITES;
+  const agentOptions = {
+    maxSockets: env.LANGFUSE_S3_CONCURRENT_WRITES,
+    timeout: env.LANGFUSE_S3_SOCKET_IDLE_TIMEOUT_MS,
+  };
   const timeout =
     s3RequestTimeoutMs === undefined
       ? {}
@@ -144,14 +211,14 @@ function createS3RequestHandler(
     // httpAgent, which otherwise stays at the SDK default of 50 sockets.
     return new NodeHttpHandler({
       ...timeout,
-      httpAgent: { maxSockets },
-      httpsAgent: { maxSockets },
+      httpAgent: agentOptions,
+      httpsAgent: agentOptions,
     });
   }
 
   const { httpAgent, httpsAgent } = getSecureOutboundHttpAgents(
     connectionValidation,
-    { maxSockets },
+    agentOptions,
   );
 
   return new NodeHttpHandler({
@@ -302,6 +369,11 @@ async function storageBodyToBytes(body: unknown): Promise<Uint8Array> {
   return bytes;
 }
 
+type StorageFilePage = {
+  files: { file: string; createdAt: Date }[];
+  continuationToken?: string;
+};
+
 export interface StorageService {
   uploadFile(params: UploadFile): Promise<void>;
 
@@ -326,13 +398,40 @@ export interface StorageService {
 
   listFiles(prefix: string): Promise<{ file: string; createdAt: Date }[]>;
 
+  /**
+   * One page of `listFiles`. `continuationToken` resumes after the previous
+   * page; it is absent when the listing is finished.
+   */
+  listFilePage(params: {
+    prefix: string;
+    continuationToken?: string;
+  }): Promise<StorageFilePage>;
+
+  /**
+   * Whether signed URLs can pin response headers such as Content-Type and
+   * Content-Disposition. Without it, a URL holder controls how a browser
+   * renders the object.
+   */
+  readonly canOverrideResponseHeaders: boolean;
+
+  /**
+   * `responseContentType` overrides the stored Content-Type for this URL only.
+   * Providers that cannot override it serve the object as an attachment instead.
+   */
   getSignedUrl(
     fileName: string,
     ttlSeconds: number,
     asAttachment?: boolean,
+    responseContentType?: string,
   ): Promise<string>;
 
   getObjectContentLength(path: string): Promise<number | undefined>;
+
+  /**
+   * The Content-Type the provider serves the stored object with, or
+   * `undefined` when the object does not exist.
+   */
+  getObjectContentType(path: string): Promise<string | undefined>;
 
   getSignedUploadUrl(params: {
     path: string;
@@ -388,6 +487,7 @@ export class StorageServiceFactory {
    * @param params.maxAttempts - Maximum AWS SDK attempts for each S3 operation.
    * @param params.connectionValidation - Optional connection-time DNS/IP validation for user-controlled endpoints.
    * @param params.s3RequestTimeoutMs - Optional S3 HTTP request deadline; timeout rejects the request.
+   * @param params.sendContentMd5 - S3 only: send Content-MD5 on object and part writes. Set for customer buckets, which may use Object Lock.
    */
   public static getInstance(params: {
     credentials: StorageCredentials | undefined;
@@ -406,6 +506,7 @@ export class StorageServiceFactory {
     maxAttempts?: number;
     connectionValidation?: OutboundUrlConnectionValidationOptions;
     s3RequestTimeoutMs?: number;
+    sendContentMd5?: boolean;
   }): StorageService {
     if (
       params.useAzureBlob !== undefined
@@ -447,8 +548,9 @@ export class StorageServiceFactory {
   }
 }
 
-let azureContainersExists: Record<string, boolean> = {};
+const azureContainersExists: Record<string, boolean> = {};
 class AzureBlobStorageService implements StorageService {
+  readonly canOverrideResponseHeaders = true;
   private client: ContainerClient;
   private container: string;
   private externalEndpoint: string | undefined;
@@ -517,8 +619,11 @@ class AzureBlobStorageService implements StorageService {
 
       const blockBlobClient = this.client.getBlockBlobClient(fileName);
 
-      if (typeof data === "string") {
-        await blockBlobClient.upload(data, data.length, {
+      if (typeof data === "string" || data instanceof Uint8Array) {
+        // Content length is in bytes, not UTF-16 code units.
+        const body =
+          typeof data === "string" ? Buffer.from(data, "utf8") : data;
+        await blockBlobClient.upload(body, body.byteLength, {
           blobHTTPHeaders: { blobContentType: fileType },
         });
       } else if (data instanceof Readable) {
@@ -530,7 +635,9 @@ class AzureBlobStorageService implements StorageService {
           blobHTTPHeaders: { blobContentType: fileType },
         });
       } else {
-        throw new Error("Unsupported data type. Must be Readable or string.");
+        throw new TypeError(
+          "Unsupported data type. Must be Readable, string or bytes.",
+        );
       }
 
       return;
@@ -601,9 +708,10 @@ class AzureBlobStorageService implements StorageService {
     await this.createContainerIfNotExists();
 
     const blockBlobClient = this.client.getBlockBlobClient(path);
-    const content = JSON.stringify(body);
+    // Content length is in bytes, not UTF-16 code units.
+    const content = Buffer.from(JSON.stringify(body), "utf8");
     try {
-      await blockBlobClient.upload(content, content.length);
+      await blockBlobClient.upload(content, content.byteLength);
     } catch (err) {
       logger.error(`Failed to upload JSON to Azure Blob Storage ${path}`, err);
       handleStorageError(err, "upload JSON to Azure Blob Storage");
@@ -713,10 +821,48 @@ class AzureBlobStorageService implements StorageService {
     }
   }
 
+  public async listFilePage(params: {
+    prefix: string;
+    continuationToken?: string;
+  }): Promise<StorageFilePage> {
+    try {
+      await this.createContainerIfNotExists();
+      const page = await this.client
+        .listBlobsFlat({ prefix: params.prefix })
+        .byPage({
+          continuationToken: params.continuationToken,
+          maxPageSize: env.LANGFUSE_S3_LIST_MAX_KEYS,
+        })
+        .next();
+      if (page.done || !page.value) return { files: [] };
+
+      const files: StorageFilePage["files"] = [];
+      for (const blob of page.value.segment.blobItems) {
+        if (blob.name.startsWith(params.prefix)) {
+          files.push({
+            file: blob.name,
+            createdAt: blob.properties?.createdOn ?? new Date(),
+          });
+        }
+      }
+      return {
+        files,
+        continuationToken: page.value.continuationToken || undefined,
+      };
+    } catch (err) {
+      logger.error(
+        `Failed to list files from Azure Blob Storage ${params.prefix}`,
+        err,
+      );
+      handleStorageError(err, "list files from Azure Blob Storage");
+    }
+  }
+
   public async getSignedUrl(
     fileName: string,
     ttlSeconds: number,
     asAttachment?: boolean,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       await this.createContainerIfNotExists();
@@ -726,8 +872,9 @@ class AzureBlobStorageService implements StorageService {
         permissions: BlobSASPermissions.parse("r"),
         expiresOn: new Date(Date.now() + ttlSeconds * 1000),
         contentDisposition: asAttachment
-          ? `attachment; filename="${fileName}"`
+          ? attachmentContentDisposition(fileName)
           : undefined,
+        contentType: responseContentType,
       });
 
       // Replace internal endpoint with external endpoint if configured
@@ -753,6 +900,18 @@ class AzureBlobStorageService implements StorageService {
       const properties = await this.client.getBlobClient(path).getProperties();
       return properties.contentLength;
     } catch (err) {
+      logger.error(`Failed to read Azure Blob Storage metadata ${path}`, err);
+      handleStorageError(err, "read Azure Blob Storage metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      await this.createContainerIfNotExists();
+      const properties = await this.client.getBlobClient(path).getProperties();
+      return properties.contentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       logger.error(`Failed to read Azure Blob Storage metadata ${path}`, err);
       handleStorageError(err, "read Azure Blob Storage metadata");
     }
@@ -796,6 +955,7 @@ class AzureBlobStorageService implements StorageService {
 }
 
 class S3StorageService implements StorageService {
+  readonly canOverrideResponseHeaders = true;
   private client: S3Client;
   private signedUrlClient: S3Client;
   private bucketName: string;
@@ -816,6 +976,7 @@ class S3StorageService implements StorageService {
     maxAttempts?: number;
     connectionValidation?: OutboundUrlConnectionValidationOptions;
     s3RequestTimeoutMs?: number;
+    sendContentMd5?: boolean;
   }) {
     // Undefined uses the default chain; a role provider never falls back to it
     const credentials =
@@ -856,6 +1017,7 @@ class S3StorageService implements StorageService {
       maxAttempts: params.maxAttempts,
     });
 
+    if (params.sendContentMd5) addS3ContentMd5Middleware(this.client);
     addS3DiagnosticsMiddleware(this.client, {
       bucketName: params.bucketName,
       endpoint: params.endpoint,
@@ -894,8 +1056,10 @@ class S3StorageService implements StorageService {
     err: unknown,
     fields?: Record<string, unknown>,
   ): void {
+    // A caller-initiated cancellation (AbortError) is not a client failure.
     const log =
-      this.logSlowDownAsWarning && isS3SlowDownError(err)
+      (this.logSlowDownAsWarning && isS3SlowDownError(err)) ||
+      (err instanceof Error && err.name === "AbortError")
         ? logger.warn
         : logger.error;
     if (fields) {
@@ -1094,10 +1258,49 @@ class S3StorageService implements StorageService {
     }
   }
 
+  public async listFilePage(params: {
+    prefix: string;
+    continuationToken?: string;
+  }): Promise<StorageFilePage> {
+    try {
+      const response = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucketName,
+          Prefix: params.prefix,
+          MaxKeys: env.LANGFUSE_S3_LIST_MAX_KEYS,
+          ContinuationToken: params.continuationToken,
+        }),
+      );
+      return {
+        files:
+          response.Contents?.flatMap((file) =>
+            file.Key
+              ? [
+                  {
+                    file: file.Key,
+                    createdAt: file.LastModified ?? new Date(),
+                  },
+                ]
+              : [],
+          ) ?? [],
+        continuationToken: response.IsTruncated
+          ? response.NextContinuationToken
+          : undefined,
+      };
+    } catch (err) {
+      this.logClientFailure(
+        `Failed to list files from S3 ${params.prefix}`,
+        err,
+      );
+      handleStorageError(err, "list files from S3");
+    }
+  }
+
   public async getSignedUrl(
     fileName: string,
     ttlSeconds: number,
     asAttachment = true,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       return getSignedUrl(
@@ -1106,8 +1309,9 @@ class S3StorageService implements StorageService {
           Bucket: this.bucketName,
           Key: fileName,
           ResponseContentDisposition: asAttachment
-            ? `attachment; filename="${fileName}"`
+            ? attachmentContentDisposition(fileName)
             : undefined,
+          ResponseContentType: responseContentType,
         }),
         { expiresIn: ttlSeconds },
       );
@@ -1132,6 +1336,22 @@ class S3StorageService implements StorageService {
       );
       return response.ContentLength;
     } catch (err) {
+      this.logClientFailure(`Failed to read S3 object metadata ${path}`, err);
+      handleStorageError(err, "read S3 object metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      const response = await this.client.send(
+        new HeadObjectCommand({
+          Bucket: this.bucketName,
+          Key: path,
+        }),
+      );
+      return response.ContentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       this.logClientFailure(`Failed to read S3 object metadata ${path}`, err);
       handleStorageError(err, "read S3 object metadata");
     }
@@ -1213,33 +1433,31 @@ class S3StorageService implements StorageService {
 }
 
 class GoogleCloudStorageService implements StorageService {
+  readonly canOverrideResponseHeaders = true;
   private storage: Storage;
   private bucket: Bucket;
 
   constructor(params: { bucketName: string; googleCloudCredentials?: string }) {
-    // Initialize Google Cloud Storage client
     if (params.googleCloudCredentials) {
       try {
-        // Check if the credentials are a JSON string or a path to a file
-        if (params.googleCloudCredentials.trim().startsWith("{")) {
-          // It's a JSON string
-          this.storage = new Storage({
-            universeDomain: env.GOOGLE_CLOUD_UNIVERSE_DOMAIN,
-            credentials: JSON.parse(params.googleCloudCredentials),
-          });
-        } else {
-          // It's a path to a credentials file
-          this.storage = new Storage({
-            universeDomain: env.GOOGLE_CLOUD_UNIVERSE_DOMAIN,
-            keyFilename: params.googleCloudCredentials,
-          });
-        }
+        const authClient = createGoogleCloudStorageAuthClient(
+          params.googleCloudCredentials,
+        );
+        this.storage = new Storage({
+          universeDomain: env.GOOGLE_CLOUD_UNIVERSE_DOMAIN,
+          authClient,
+        });
+        // V4 signing reads the signer email from GoogleAuth.getCredentials(),
+        // which only knows it for JSON credentials, not a wrapped authClient.
+        this.storage.authClient.jsonContent = {
+          client_email: authClient.email,
+        };
       } catch (err) {
         logger.error("Failed to parse Google Cloud Storage credentials", err);
         throw new Error("Failed to initialize Google Cloud Storage");
       }
     } else {
-      // Use default authentication (environment variables or instance metadata)
+      // Application Default Credentials (environment variables or instance metadata)
       this.storage = new Storage({
         universeDomain: env.GOOGLE_CLOUD_UNIVERSE_DOMAIN,
       });
@@ -1263,12 +1481,17 @@ class GoogleCloudStorageService implements StorageService {
       if (typeof data === "string") {
         await file.save(data, options);
         return;
+      } else if (data instanceof Uint8Array) {
+        await file.save(Buffer.from(data), options);
+        return;
       } else if (data instanceof Readable) {
         await pipeline(data, file.createWriteStream(options));
         return;
       }
 
-      throw new Error("Unsupported data type. Must be Readable or string.");
+      throw new Error(
+        "Unsupported data type. Must be Readable, string or bytes.",
+      );
     } catch (err) {
       logger.error(
         `Failed to upload file to Google Cloud Storage ${fileName}`,
@@ -1379,13 +1602,47 @@ class GoogleCloudStorageService implements StorageService {
     }
   }
 
+  public async listFilePage(params: {
+    prefix: string;
+    continuationToken?: string;
+  }): Promise<StorageFilePage> {
+    try {
+      const [files, nextQuery] = await this.bucket.getFiles({
+        prefix: params.prefix,
+        maxResults: env.LANGFUSE_S3_LIST_MAX_KEYS,
+        pageToken: params.continuationToken,
+        autoPaginate: false,
+      });
+      return {
+        files: files.map((file) => ({
+          file: file.name,
+          createdAt: new Date(file.metadata.timeCreated ?? new Date()),
+        })),
+        continuationToken: nextQuery?.pageToken || undefined,
+      };
+    } catch (err) {
+      logger.error(
+        `Failed to list files from Google Cloud Storage ${params.prefix}`,
+        err,
+      );
+      handleStorageError(err, "list files from Google Cloud Storage");
+    }
+  }
+
   public async getSignedUrl(
     fileName: string,
     ttlSeconds: number,
     asAttachment = false,
+    responseContentType?: string,
   ): Promise<string> {
     return backOff(
-      () => this.getSignedUrlNonRetrying(fileName, ttlSeconds, asAttachment),
+      () =>
+        this.getSignedUrlNonRetrying(
+          fileName,
+          ttlSeconds,
+          asAttachment,
+          responseContentType,
+        ),
       { numOfAttempts: 3 },
     );
   }
@@ -1394,6 +1651,7 @@ class GoogleCloudStorageService implements StorageService {
     fileName: string,
     ttlSeconds: number,
     asAttachment = false,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       const file = this.bucket.file(fileName);
@@ -1405,7 +1663,10 @@ class GoogleCloudStorageService implements StorageService {
       };
 
       if (asAttachment) {
-        options.responseDisposition = `attachment; filename="${fileName}"`;
+        options.responseDisposition = attachmentContentDisposition(fileName);
+      }
+      if (responseContentType) {
+        options.responseType = responseContentType;
       }
 
       const [url] = await file.getSignedUrl(options);
@@ -1427,6 +1688,17 @@ class GoogleCloudStorageService implements StorageService {
       const contentLength = Number(metadata.size);
       return Number.isFinite(contentLength) ? contentLength : undefined;
     } catch (err) {
+      logger.error(`Failed to read Google Cloud Storage metadata ${path}`, err);
+      handleStorageError(err, "read Google Cloud Storage metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      const [metadata] = await this.bucket.file(path).getMetadata();
+      return metadata.contentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       logger.error(`Failed to read Google Cloud Storage metadata ${path}`, err);
       handleStorageError(err, "read Google Cloud Storage metadata");
     }
@@ -1496,6 +1768,11 @@ class GoogleCloudStorageService implements StorageService {
 }
 
 class OCIObjectStorageService implements StorageService {
+  // Pre-authenticated request links take response-header overrides such as
+  // `httpResponseContentType` only as query parameters the request does not
+  // sign, so a link holder can strip them:
+  // https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingpreauthenticatedrequests_topic-Working_with_PreAuthenticated_Requests.htm
+  readonly canOverrideResponseHeaders = false;
   private client?: objectstorage.ObjectStorageClient;
   private clientInit: Promise<void>;
   private bucketName: string;
@@ -1724,18 +2001,15 @@ class OCIObjectStorageService implements StorageService {
         if (data instanceof Readable) {
           return data;
         }
-        if (Buffer.isBuffer(data as any)) {
-          return Readable.from([data as any]);
-        }
-        return Readable.from([String(data)]);
+        return Readable.from([Buffer.from(data)]);
       })();
 
       const contentLength = (() => {
         if (typeof data === "string") {
           return Buffer.byteLength(data);
         }
-        if (Buffer.isBuffer(data as any)) {
-          return (data as any).byteLength;
+        if (data instanceof Uint8Array) {
+          return data.byteLength;
         }
         return undefined;
       })();
@@ -1905,10 +2179,57 @@ class OCIObjectStorageService implements StorageService {
     }
   }
 
+  public async listFilePage(params: {
+    prefix: string;
+    continuationToken?: string;
+  }): Promise<StorageFilePage> {
+    try {
+      const { client, namespaceName } = await this.getClientAndNamespace();
+      const req: objectstorage.requests.ListObjectsRequest = {
+        namespaceName,
+        bucketName: this.bucketName,
+        prefix: params.prefix,
+        fields: "name,timeCreated",
+        limit: env.LANGFUSE_S3_LIST_MAX_KEYS,
+        start: params.continuationToken,
+      };
+      const resp = await client.listObjects(req);
+      const listed = (resp as any).listObjects as
+        | {
+            objects?: Array<{ name?: string; timeCreated?: Date | string }>;
+            nextStartWith?: string;
+          }
+        | undefined;
+      return {
+        files:
+          listed?.objects?.flatMap((obj) =>
+            obj.name
+              ? [
+                  {
+                    file: obj.name,
+                    createdAt: obj.timeCreated
+                      ? new Date(obj.timeCreated as any)
+                      : new Date(),
+                  },
+                ]
+              : [],
+          ) ?? [],
+        continuationToken: listed?.nextStartWith || undefined,
+      };
+    } catch (err) {
+      logger.error(
+        `Failed to list files from OCI Object Storage  ${params.prefix}`,
+        err,
+      );
+      handleStorageError(err, "list files from OCI Object Storage ");
+    }
+  }
+
   public async getSignedUrl(
     fileName: string,
     ttlSeconds: number,
     asAttachment = true,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       const { client, namespaceName } = await this.getClientAndNamespace();
@@ -1935,7 +2256,9 @@ class OCIObjectStorageService implements StorageService {
       }
       const baseUrl = new URL(base);
       const parUrl = new URL(accessUri, baseUrl);
-      if (asAttachment) {
+      // Response-header overrides on a PAR are unsigned query parameters, so a
+      // requested override only adds a download hint the link holder can strip.
+      if (asAttachment || responseContentType) {
         parUrl.searchParams.set("download", "1");
       }
       const url = parUrl.toString();
@@ -1961,6 +2284,22 @@ class OCIObjectStorageService implements StorageService {
       });
       return response.contentLength;
     } catch (err) {
+      logger.error(`Failed to read OCI Object Storage metadata ${path}`, err);
+      handleStorageError(err, "read OCI Object Storage metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      const { client, namespaceName } = await this.getClientAndNamespace();
+      const response = await client.headObject({
+        namespaceName,
+        bucketName: this.bucketName,
+        objectName: path,
+      });
+      return response.contentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       logger.error(`Failed to read OCI Object Storage metadata ${path}`, err);
       handleStorageError(err, "read OCI Object Storage metadata");
     }
@@ -2018,7 +2357,7 @@ class OCIObjectStorageService implements StorageService {
         );
       }
       const baseUrl = new URL(base);
-      let url = new URL(accessUri, baseUrl).toString();
+      const url = new URL(accessUri, baseUrl).toString();
       return url;
     } catch (err) {
       logger.error(

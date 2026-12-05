@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import { X, Plus, Link, MoreVertical, Pen, Lock } from "@langfuse/icons";
@@ -427,7 +428,6 @@ function TableViewPresetsDrawerContentBody({
   const handleCreateView = (createdView: { name: string }) => {
     capture("saved_views:create", {
       tableName,
-      name: createdView.name,
     });
 
     createMutation.mutate({
@@ -451,7 +451,6 @@ function TableViewPresetsDrawerContentBody({
     capture("saved_views:update_config", {
       tableName,
       viewId: updatedView.id,
-      name: updatedView.name,
     });
 
     // Column order/visibility are the visitor's per-table localStorage, which
@@ -495,7 +494,6 @@ function TableViewPresetsDrawerContentBody({
     capture("saved_views:update_name", {
       tableName,
       viewId: updatedView.id,
-      name: updatedView.name,
     });
 
     updateNameMutation.mutate({

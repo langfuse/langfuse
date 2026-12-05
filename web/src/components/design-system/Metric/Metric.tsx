@@ -1,23 +1,26 @@
 import { cva } from "class-variance-authority";
+import clsx from "clsx";
 import { ArrowUpRight, type IconComponent } from "@langfuse/icons";
 import Link, { type LinkProps } from "next/link";
-import { type ComponentPropsWithoutRef, type ReactNode } from "react";
-
-import { cn } from "@/src/utils/tailwind";
+import { type ComponentProps, type ReactNode } from "react";
 
 const metricVariants = cva(
-  "group/metric inline-flex w-fit max-w-full min-w-0 shrink-0 items-center font-mono text-xs leading-none font-normal text-foreground-secondary",
+  "group/metric inline-flex w-fit max-w-full min-w-0 shrink-0 items-center font-mono text-xs font-normal text-foreground-secondary",
   {
     variants: {
       size: {
-        default: "h-5.25 gap-1.5",
-        sm: "h-4.25 gap-1",
+        default: "gap-1.5",
+        sm: "gap-1",
       },
       shouldWrap: {
         true: "h-auto leading-snug",
-        false: "",
+        false: "leading-none",
       },
     },
+    compoundVariants: [
+      { size: "default", shouldWrap: false, className: "h-5.25" },
+      { size: "sm", shouldWrap: false, className: "h-4.25" },
+    ],
     defaultVariants: {
       size: "default",
       shouldWrap: false,
@@ -26,7 +29,7 @@ const metricVariants = cva(
 );
 
 type MetricBaseProps = Omit<
-  ComponentPropsWithoutRef<"span">,
+  ComponentProps<"span">,
   "className" | "style" | "children"
 > & {
   size?: "default" | "sm";
@@ -101,7 +104,7 @@ export function Metric({
         )}
         {label && <span className="shrink-0 py-0.5">{label}:</span>}
         <span
-          className={cn(
+          className={clsx(
             "py-0.5",
             shouldWrap
               ? "min-w-0 break-words whitespace-normal"
@@ -130,7 +133,7 @@ export function Metric({
     <span
       {...props}
       title={children != null ? title : undefined}
-      className={cn(
+      className={clsx(
         metricVariants({ size, shouldWrap }),
         noCapture && !isLink && "ph-no-capture",
       )}
@@ -146,7 +149,7 @@ export function Metric({
       href={href}
       target={newTab ? "_blank" : undefined}
       rel={newTab ? "noopener noreferrer" : undefined}
-      className={cn(
+      className={clsx(
         "inline-flex max-w-full min-w-0",
         noCapture && "ph-no-capture",
       )}

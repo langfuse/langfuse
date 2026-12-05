@@ -1,7 +1,9 @@
 import type { FilterCondition } from "../../../types";
 import type { OrderByState } from "../../../interfaces/orderBy";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { describe, expect, it } from "vitest";
+import { QueryCompileError } from "../../query-ast/errors";
+import { describe, expect, it, vi } from "vitest";
+import { fromFilterState } from "../../../query-ast/filterStateCodec";
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
 import {
   buildEventsObservationRowSelection,
@@ -11,6 +13,16 @@ import {
   buildEventsBlobExportStreamQuery,
   buildEventsStreamQuery,
 } from "./events-stream-query";
+
+// Pass-through, so a test can hand the planner a predicate shape the codec
+// does not build yet.
+vi.mock("../../../query-ast/filterStateCodec", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("../../../query-ast/filterStateCodec")
+    >();
+  return { ...actual, fromFilterState: vi.fn(actual.fromFilterState) };
+});
 
 const projectId = "project-characterization";
 const cutoffCreatedAt = new Date("2025-01-02T03:04:05.678Z");
@@ -77,11 +89,8 @@ describe("buildEventsStreamQuery", () => {
     expect(orderIndex).toBeLessThan(deduplicationIndex);
     expect(deduplicationIndex).toBeLessThan(rowLimitIndex);
 
-    expect(params).toMatchObject({
-      projectId,
-      searchString: "%needle%",
-      limit: 17,
-    });
+    expect(params).toMatchObject({ projectId, limit: 17 });
+    expect(Object.values(params)).toContain("%needle%");
     expect(Object.values(params)).toContainEqual(["GENERATION"]);
     expect(Object.values(params)).toContain(
       convertDateToClickhouseDateTime(cutoffCreatedAt),
@@ -132,59 +141,6 @@ describe("buildEventsStreamQuery", () => {
     expect(normalizeSql(query)).toContain("FROM events_core e");
   });
 
-  it("shares one bounded score dependency between filtering and projection", () => {
-    const { queryBuilder, startTimeFrom } = buildEventsBlobExportStreamQuery({
-      projectId,
-      filter: [
-        {
-          type: "datetime",
-          column: "startTime",
-          operator: ">=",
-          value: new Date("2025-01-02T03:04:05.678Z"),
-        },
-        scoreFilter,
-      ],
-      rowLimit: 7,
-    });
-    const { query, params } = queryBuilder.buildWithParams();
-
-    expect(startTimeFrom).toBe(params.startTimeFrom);
-    expect(query.match(/\bscores_agg AS \(/g)).toHaveLength(1);
-    expect(query).toContain("s.scores_avg as scores_avg");
-    expect(query).toContain("s.score_categories as score_categories");
-    expect(query).toContain(
-      "s.score_categories_tuples as score_categories_tuples",
-    );
-    expect(query).toContain(
-      "ON s.trace_id = e.trace_id AND s.observation_id = e.span_id",
-    );
-    expect(query).toContain(
-      "AND timestamp >= {startTimeFrom: DateTime64(3)} - INTERVAL 1 HOUR",
-    );
-    expect(query).not.toContain("name IN ({");
-  });
-
-  it("exports trace-level scores alongside observation-level ones (LFE-10596)", () => {
-    // No score filter at all: the export must still join and select the
-    // trace-score aggregate so trace-level scores land in the file exactly
-    // like the UI's unified Scores column.
-    const { queryBuilder } = buildEventsBlobExportStreamQuery({
-      projectId,
-      filter: [],
-      rowLimit: 7,
-    });
-    const { query } = queryBuilder.buildWithParams();
-
-    expect(query.match(/\btrace_scores_agg AS \(/g)).toHaveLength(1);
-    expect(query).toContain("ts.scores_avg as trace_scores_avg");
-    expect(query).toContain(
-      "ts.score_categories_tuples as trace_score_categories_tuples",
-    );
-    expect(query).toContain(
-      "ON ts.trace_id = e.trace_id AND ts.project_id = e.project_id",
-    );
-  });
-
   it("applies score filters without exposing them as native event filters", () => {
     const { queryBuilder } = buildEventsStreamQuery({
       projectId,
@@ -204,56 +160,189 @@ describe("buildEventsStreamQuery", () => {
 
     expect(Object.values(params)).toContain("quality");
   });
+
+  it("ignores a positionInTrace filter, which only the observations list applies", () => {
+    // Each build draws a random parameter prefix; mask it to compare shapes.
+    const build = (filter: FilterCondition[]) =>
+      JSON.stringify(
+        buildEventsStreamQuery({
+          projectId,
+          cutoffCreatedAt,
+          filter,
+          rowLimit: 7,
+        })
+          .queryBuilder.selectFieldSet("eval")
+          .buildWithParams(),
+      ).replace(/pred[A-Za-z0-9]+_/g, "pred_");
+
+    expect(
+      build([
+        nativeFilter,
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ]),
+    ).toEqual(build([nativeFilter]));
+  });
 });
 
-describe("buildEventsObservationRowSelection", () => {
-  it("routes score filters and bounds both score scans from Events time", () => {
-    const startTime = new Date("2025-01-02T03:04:05.678Z");
-    const { query, params, filterGroups } = buildSelection({
-      filter: [
-        {
-          type: "datetime",
-          column: "startTime",
-          operator: ">=",
-          value: startTime,
-        },
-        {
-          type: "numberObject",
-          column: "scores_avg",
-          operator: ">",
-          key: "observation-quality",
-          value: 0.5,
-        },
-        {
-          type: "numberObject",
-          column: "trace_scores_avg",
-          operator: ">",
-          key: "trace-quality",
-          value: 0.5,
-        },
-      ],
+describe("buildEventsBlobExportStreamQuery", () => {
+  const build = (filter: FilterCondition[]) =>
+    buildEventsBlobExportStreamQuery({
+      projectId,
+      cutoffCreatedAt,
+      filter,
+      rowLimit: 7,
     });
 
-    expect(filterGroups.events).toHaveLength(1);
-    expect(filterGroups.observationScores).toHaveLength(1);
-    expect(filterGroups.traceScores).toHaveLength(1);
-    expect(Object.values(params)).toContain("observation-quality");
-    expect(Object.values(params)).toContain("trace-quality");
-    expect(Object.values(params)).toContainEqual([
-      "observation-quality",
-      "trace-quality",
-    ]);
-    expect(query.match(/\bname IN \(\{/g)).toHaveLength(2);
-    expect(query).toContain(
-      "AND timestamp >= {startTimeFrom: DateTime64(3)} - INTERVAL 1 HOUR",
-    );
-    expect(query).toContain(
-      "AND timestamp >= {startTimeFrom: DateTime64(3)} - INTERVAL 2 DAY - INTERVAL 1 HOUR",
+  it("rejects a positionInTrace filter, which the export cannot apply", () => {
+    expect(() =>
+      build([
+        nativeFilter,
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ]),
+    ).toThrow(
+      new InvalidRequestError(
+        "The 'Position in trace' filter is not supported for exports. Remove it and export again.",
+      ),
     );
   });
 
+  it("reads a filter on the legacy scores column as one on scores_avg", () => {
+    expect(build([{ ...scoreFilter, column: "scores" }])).toEqual(
+      build([scoreFilter]),
+    );
+  });
+
+  // Each relation that reads a tenant table carries its own project
+  // condition: `e`, and `scores` inside each score aggregate.
+  it("scopes events and the scores of both score aggregates to the project", () => {
+    const { query, params } = build([nativeFilter, scoreFilter]);
+    const scope = Object.entries(params).find(
+      ([, value]) => value === projectId,
+    )?.[0];
+    const [, observationScores, traceScores, outer] =
+      /^with scores_agg as \((.*)\), trace_scores_agg as \((.*)\) (select .*)$/s.exec(
+        query,
+      ) ?? [];
+
+    expect(scope).toBeDefined();
+    for (const body of [observationScores, traceScores]) {
+      expect(body).toContain(
+        `from scores final where scores.project_id = {${scope}:String}`,
+      );
+    }
+    expect(outer).toContain("from events_full as e left join ");
+    expect(outer).toContain(`where e.project_id = {${scope}:String} and `);
+  });
+
+  it("adds no row condition when nothing filters", () => {
+    const { query } = buildEventsBlobExportStreamQuery({
+      projectId,
+      filter: null,
+      rowLimit: 7,
+    });
+
+    expect(query).toMatch(/ where e\.project_id = \{\w+:String\} order by /);
+  });
+
+  it.each<[string, FilterCondition]>([
+    [
+      "another score type than its column takes",
+      {
+        type: "numberObject",
+        column: "score_categories",
+        operator: ">",
+        key: "sentiment",
+        value: 1,
+      },
+    ],
+    [
+      "a type the score lowering has no case for",
+      {
+        type: "stringOptions",
+        column: "score_categories",
+        operator: "any of",
+        value: ["positive"],
+      },
+    ],
+  ])("rejects a score filter of %s", (_name, filter) => {
+    expect(() => build([filter])).toThrow(InvalidRequestError);
+  });
+
+  it("rejects an unresolved comment filter", () => {
+    expect(() =>
+      build([
+        {
+          column: "commentContent",
+          operator: "contains",
+          value: "comment-needle",
+          type: "string",
+        },
+      ]),
+    ).toThrow(QueryCompileError);
+  });
+});
+
+describe("buildEventsObservationRowSelection", () => {
+  it.each([">=", ">"] as const)(
+    "routes score filters and bounds both score scans from Events time %s",
+    (operator) => {
+      const startTime = new Date("2025-01-02T03:04:05.678Z");
+      const { query, params, filterGroups } = buildSelection({
+        filter: [
+          {
+            type: "datetime",
+            column: "startTime",
+            operator,
+            value: startTime,
+          },
+          {
+            type: "numberObject",
+            column: "scores_avg",
+            operator: ">",
+            key: "observation-quality",
+            value: 0.5,
+          },
+          {
+            type: "numberObject",
+            column: "trace_scores_avg",
+            operator: ">",
+            key: "trace-quality",
+            value: 0.5,
+          },
+        ],
+      });
+
+      expect(filterGroups.events).toHaveLength(1);
+      expect(filterGroups.observationScores).toHaveLength(1);
+      expect(filterGroups.traceScores).toHaveLength(1);
+      expect(Object.values(params)).toContain("observation-quality");
+      expect(Object.values(params)).toContain("trace-quality");
+      expect(Object.values(params)).toContainEqual([
+        "observation-quality",
+        "trace-quality",
+      ]);
+      expect(query.match(/\bname IN \(\{/g)).toHaveLength(2);
+      expect(query).toContain(
+        "AND timestamp >= {startTimeFrom: DateTime64(3)} - INTERVAL 1 HOUR",
+      );
+      expect(query).toContain(
+        "AND timestamp >= {startTimeFrom: DateTime64(3)} - INTERVAL 2 DAY - INTERVAL 1 HOUR",
+      );
+    },
+  );
+
   it("does not invent score time bounds without an Events lower bound", () => {
-    const { query, startTimeFrom } = buildSelection({
+    const { query, rowConditions } = buildSelection({
       filter: [
         {
           type: "numberObject",
@@ -272,7 +361,7 @@ describe("buildEventsObservationRowSelection", () => {
       ],
     });
 
-    expect(startTimeFrom).toBeNull();
+    expect(rowConditions.startTime.from).toBeUndefined();
     expect(query).not.toContain("AND timestamp >=");
   });
 
@@ -330,6 +419,57 @@ describe("buildEventsObservationRowSelection", () => {
           },
         ],
       }),
+    ).toThrow(QueryCompileError);
+  });
+
+  it("rejects a positionInTrace filter the caller did not strip", () => {
+    expect(() =>
+      buildSelection({
+        filter: [
+          {
+            column: "positionInTrace",
+            type: "positionInTrace",
+            operator: "=",
+            key: "first",
+          },
+        ],
+      }),
+    ).toThrow(QueryCompileError);
+  });
+
+  it("rejects a search with an empty search type as an invalid request", () => {
+    expect(() =>
+      buildEventsObservationRowSelection({
+        projectId,
+        filter: [],
+        searchQuery: "needle",
+        searchType: [],
+      }),
     ).toThrow(InvalidRequestError);
+  });
+
+  it("compiles a predicate whose only conjunct is not a plain condition", () => {
+    vi.mocked(fromFilterState).mockReturnValueOnce({
+      predicate: {
+        kind: "and",
+        children: [
+          {
+            kind: "not",
+            child: {
+              kind: "condition",
+              type: "stringOptions",
+              field: { id: "type" },
+              op: "any of",
+              value: ["GENERATION"],
+            },
+          },
+        ],
+      },
+    });
+
+    const { query, params } = buildSelection({ filter: [nativeFilter] });
+
+    expect(query).toMatch(/\bnot\b/i);
+    expect(Object.values(params)).toContainEqual(["GENERATION"]);
   });
 });

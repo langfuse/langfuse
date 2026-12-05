@@ -1,10 +1,14 @@
 import {
+  apiKeyCacheInvalidated,
+  createGatewayResolveContextCacheKey,
   logger,
+  markCacheEntriesInvalidated,
   recordIncrement,
   redis as defaultRedis,
 } from "@langfuse/shared/src/server";
 import { CloudConfigRateLimit, type Plan, plans } from "@langfuse/shared";
 import type { Cluster, Redis } from "ioredis";
+import type { Prisma } from "@langfuse/shared/src/db";
 import { z } from "zod/v4";
 
 import { env } from "@/src/env.mjs";
@@ -12,13 +16,18 @@ import { env } from "@/src/env.mjs";
 // in the provider services, which invalidate this cache, and the resulting
 // import cycle leaves these schemas undefined at module init.
 import {
+  GatewayCachedGuardrailsSchema,
   GatewayMetadataSchema,
+  GatewayProviderConfigSchema,
+  GatewayResolveSpendLimitsSchema,
   gatewayApiFormats,
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
-import { GatewayBedrockConfigSchema } from "@/src/features/ai-gateway/server/provider/bedrock";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
+
+/** invalidatedEntryTtlSeconds outlasts any in-flight resolve that read a key before it was invalidated */
+const invalidatedEntryTtlSeconds = 5;
 
 /**
  * Marker for a secret key that no gateway API key matches. Cached like a hit so
@@ -35,6 +44,34 @@ export const CachedResolveContext = z.object({
   userName: z.string().nullable().default(null),
   userEmail: z.string().nullable().default(null),
   keyMetadata: GatewayMetadataSchema,
+  /**
+   * Model patterns of the key; null allows every model the admin enabled.
+   * Required, so entries cached before patterns existed are refetched instead
+   * of allowing every model.
+   */
+  keyAllowedModels: z.array(z.string()).nullable(),
+  /**
+   * Model access policies matching this key; null allows every model.
+   * Required so pre-deploy cache entries reload instead of bypassing policies.
+   */
+  modelAccessPolicies: z
+    .array(
+      z.object({
+        allowedModels: z.array(z.string()),
+        onlyPricedModels: z.boolean(),
+      }),
+    )
+    .nullable(),
+  /**
+   * Required, so entries cached before spend limits existed are refetched
+   * instead of letting the key spend without its limits.
+   */
+  spendLimits: GatewayResolveSpendLimitsSchema,
+  /**
+   * Required, so entries cached before guardrails existed are refetched
+   * instead of letting the key skip its guardrails.
+   */
+  guardrails: GatewayCachedGuardrailsSchema,
   ingestionProjectId: z.string().nullable(),
   ingestionMode: z.enum(["NONE", "USAGE", "FULL"]).nullable(),
   plan: z.custom<Plan>((value) => plans.includes(value as Plan)),
@@ -45,8 +82,8 @@ export const CachedResolveContext = z.object({
       name: z.string(),
       provider: z.enum(gatewayProviders),
       encryptedCredential: z.string(),
-      allowedModels: z.array(z.string()).nullable(),
-      config: GatewayBedrockConfigSchema.nullable().default(null),
+      externalId: z.string().nullable().default(null),
+      config: GatewayProviderConfigSchema.nullable().default(null),
       baseURL: z.string().nullable().default(null),
       /** Still encrypted; decrypted only when a request resolves to this connection. */
       extraHeaders: z.string().nullable().default(null),
@@ -61,7 +98,7 @@ const CachedResolveEntry = z.union([
 ]);
 
 const contextCacheKey = (fastHashedSecretKey: string, apiFormat: string) =>
-  `${CACHE_PREFIX}:context:${apiFormat}:${fastHashedSecretKey}`;
+  createGatewayResolveContextCacheKey(apiFormat, fastHashedSecretKey);
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by
@@ -97,7 +134,12 @@ export class GatewayResolveCache {
         return null;
       }
 
-      const parsed = CachedResolveEntry.safeParse(JSON.parse(cached));
+      const entry: unknown = JSON.parse(cached);
+      if (entry === apiKeyCacheInvalidated) {
+        recordIncrement("langfuse.gateway.resolve.cache_miss", 1);
+        return null;
+      }
+      const parsed = CachedResolveEntry.safeParse(entry);
       if (!parsed.success) {
         // A shape change between deployments must not serve stale garbage.
         await this.redis!.del(
@@ -137,12 +179,14 @@ export class GatewayResolveCache {
     );
     if (expirationTimestamp <= now) return;
     try {
+      // NX so a stale write cannot replace an invalidated marker
       if (params.context === GATEWAY_RESOLVE_KEY_NON_EXISTENT) {
         await this.redis!.set(
           key,
           JSON.stringify(params.context),
           "PXAT",
           expirationTimestamp,
+          "NX",
         );
         return;
       }
@@ -156,6 +200,7 @@ export class GatewayResolveCache {
           JSON.stringify(params.context),
           "PXAT",
           expirationTimestamp,
+          "NX",
         ),
         this.redis!.sadd(index, key),
         // The index must outlive its entries, otherwise invalidation can miss a
@@ -187,15 +232,18 @@ export class GatewayResolveCache {
     }
   }
 
-  /** Drops the cached contexts for a single gateway API key, e.g. on revoke. */
+  /** invalidateApiKey marks a gateway API key's cached contexts invalidated */
   async invalidateApiKey(fastHashedSecretKey: string) {
     if (!this.enabled) return;
 
     try {
-      await Promise.all(
-        gatewayApiFormats.map((apiFormat) =>
-          this.redis!.del(contextCacheKey(fastHashedSecretKey, apiFormat)),
-        ),
+      const keys = gatewayApiFormats.map((apiFormat) =>
+        contextCacheKey(fastHashedSecretKey, apiFormat),
+      );
+      await markCacheEntriesInvalidated(
+        this.redis!,
+        keys,
+        invalidatedEntryTtlSeconds,
       );
     } catch (error) {
       logger.error("Error invalidating gateway resolve cache", error);
@@ -210,3 +258,19 @@ export const invalidateGatewayResolveCacheForOrganization = (
 export const invalidateGatewayResolveCacheForApiKey = (
   fastHashedSecretKey: string,
 ) => new GatewayResolveCache().invalidateApiKey(fastHashedSecretKey);
+
+/** evictUserGatewayResolveCache drops the cached resolve contexts of the users' keys in orgId after a committed role change */
+export async function evictUserGatewayResolveCache(
+  prisma: Prisma.TransactionClient,
+  p: { orgId: string; userIds: string[] },
+): Promise<void> {
+  if (p.userIds.length === 0) return;
+  const keys = await prisma.apiKey.findMany({
+    where: { orgId: p.orgId, userId: { in: p.userIds } },
+    select: { fastHashedSecretKey: true },
+  });
+  const hashes = keys.flatMap(
+    ({ fastHashedSecretKey }) => fastHashedSecretKey ?? [],
+  );
+  await Promise.all(hashes.map(invalidateGatewayResolveCacheForApiKey));
+}

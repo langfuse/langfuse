@@ -1,42 +1,76 @@
-import { useMemo, useRef } from "react";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { type ComponentProps, useMemo, useRef } from "react";
+import { CircleAlert } from "@langfuse/icons";
+import { TopicsCenteredState } from "./TopicsCenteredState";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import { cn } from "@/src/utils/tailwind";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getQueryKey } from "@trpc/react-query";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { api, type RouterOutputs } from "@/src/utils/api";
-import { CurrentTopicsView } from "./CurrentTopicsView";
-import { TopicGridView } from "./TopicGridView";
+import { ScatterTopicsView } from "./scatter/ScatterTopicsView";
 import { TopicTreemapView } from "./TopicTreemapView";
-import { type TopicsResultsView } from "./TopicsResultsViewSelect";
+import {
+  type MobileTopicsVisualization,
+  type TopicsResultsView,
+  useMobileTopicsVisualization,
+} from "./TopicsResultsViewSelect";
 import type { useTopicTraceFilters } from "./useTopicTraceFilters";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import useSessionStorage from "@/src/components/useSessionStorage";
+import { useAppRootDefaultEligible } from "@/src/features/events/hooks/useAppRootDefault";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { MobileTopicsView } from "./MobileTopicsView";
+import { type TopicsActions } from "./prepare-topics-actions";
+import { partitionTopicTraceFilters } from "./topic-trace-filters";
 import {
   facetWithoutUnassigned,
   mapWithoutUnassigned,
+  UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
-import { FacetTraceSource, useFacetTopicTraces } from "./useFacetTopicTraces";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
+import {
+  FacetTraceSource,
+  useFacetTopicTraces,
+  type TopicMapScope,
+} from "./useFacetTopicTraces";
 
 export function CurrentTopics({
   projectId,
+  scope,
   result,
   selectedFacetId,
   view,
   tracePanelRef,
   traceFilters,
-  onGenerateTopics,
-  canGenerateTopics,
   showUnassigned,
+  mapActions,
 }: CurrentTopicsProps) {
   const selectedFacet = result.data?.facets.find(
     (facet) => facet.facetId === selectedFacetId,
   );
   const empty =
     !result.isLoading && !result.error && result.data?.facets.length === 0;
+  const capture = useTopicsCapture();
+  const facets = result.data?.facets ?? [];
+  const topicCount = facets.reduce(
+    (sum, facet) =>
+      sum +
+      facet.topics.filter((topic) => topic.id !== UNASSIGNED_TOPIC_ID).length,
+    0,
+  );
+  const mapKind = scope.analysisId ? "analysis" : "rule";
+  const mapKey = `${mapKind}:${scope.analysisId ?? scope.ruleId ?? "default"}`;
+  // A map switch keeps the previous map's results until its own arrive.
+  useViewCapture(
+    topicCount > 0 && !result.isPlaceholderData ? mapKey : null,
+    () =>
+      capture("topics:map_viewed", {
+        mapKind,
+        topicCount,
+        facetCount: facets.length,
+      }),
+  );
   return (
     <section
       className={cn(
@@ -45,24 +79,27 @@ export function CurrentTopics({
       )}
     >
       {result.error && (
-        <Alert variant="destructive" size="sm">
-          <Alert.Description>
-            <p className="break-words">{result.error.message}</p>
-          </Alert.Description>
-        </Alert>
+        <TopicsCenteredState
+          icon={<CircleAlert size="lg" color="destructive" aria-hidden />}
+          title={
+            scope.analysisId ? "Couldn’t load this map" : "Couldn’t load topics"
+          }
+          body={result.error.message}
+        />
       )}
       {result.isLoading && <Spinner message="Loading topics" />}
       {selectedFacet && (
         <CurrentFacet
           key={projectId}
           projectId={projectId}
+          scope={scope}
           facet={selectedFacet}
+          allFacets={facets}
           view={view}
           tracePanelRef={tracePanelRef}
           traceFilters={traceFilters}
-          onGenerateTopics={onGenerateTopics}
-          canGenerateTopics={canGenerateTopics}
           showUnassigned={showUnassigned}
+          mapActions={mapActions}
         />
       )}
     </section>
@@ -71,25 +108,45 @@ export function CurrentTopics({
 
 function CurrentFacet({
   projectId,
+  scope,
   facet: resultFacet,
+  allFacets,
   view,
   tracePanelRef,
   traceFilters,
-  onGenerateTopics,
-  canGenerateTopics,
   showUnassigned,
+  mapActions,
 }: CurrentFacetProps) {
   const isHandheld = useIsHandheld();
+  const mobileVisualization = useMobileTopicsVisualization();
+  // Only the Map view needs the run's projection.
   const mapQuery = useCurrentTopicMap(
     projectId,
-    view === "treemap" || view === "treemap-side"
-      ? undefined
-      : resultFacet.map?.runId,
+    ["map", "scatter"].includes(isHandheld ? mobileVisualization.view : view)
+      ? resultFacet.map?.runId
+      : undefined,
   );
   // Stable identities keep the map camera and grid layout across re-renders.
   const facet = useMemo(
     () => (showUnassigned ? resultFacet : facetWithoutUnassigned(resultFacet)),
     [resultFacet, showUnassigned],
+  );
+
+  const { ruleId, analysisId } = scope;
+  const { isV4 } = useReadPath();
+  const defaultToRootObservations = useAppRootDefaultEligible({
+    enabled: isV4 && !analysisId,
+    projectId,
+  });
+  const traceSource = useMemo(
+    () => ({
+      projectId,
+      facetId: facet.facetId,
+      ruleId,
+      analysisId,
+      defaultToRootObservations,
+    }),
+    [projectId, facet.facetId, ruleId, analysisId, defaultToRootObservations],
   );
   const mapData = useMemo(
     () =>
@@ -98,14 +155,10 @@ function CurrentFacet({
         : mapWithoutUnassigned(mapQuery.data),
     [mapQuery.data, showUnassigned],
   );
-  const traceSource = useMemo(
-    () => ({ projectId, facetId: facet.facetId }),
-    [projectId, facet.facetId],
-  );
   const mapResult = { data: mapData, error: mapQuery.error };
   const peekNavigation = usePeekNavigation({
     tableName: "topics-traces",
-    isV4: false,
+    isV4: true,
     queryParams: ["observation", "display", "timestamp", "traceId"],
   });
   const peekView = { itemType: "TRACE" as const, ...peekNavigation };
@@ -120,56 +173,38 @@ function CurrentFacet({
         <MobileTopics
           projectId={projectId}
           facet={facet}
-          view={view === "treemap-side" ? "treemap" : view}
+          allFacets={allFacets}
+          view={mobileVisualization.view}
+          onViewChange={mobileVisualization.onViewChange}
           mapResult={mapResult}
           traceFilters={traceFilters}
-          onGenerateTopics={onGenerateTopics}
-          canGenerateTopics={canGenerateTopics}
           onOpenTrace={peekNavigation.openPeek}
           showUnassigned={showUnassigned}
+          mapActions={mapActions}
         />
       );
-    if (view === "treemap" || view === "treemap-side")
+    if (view === "scatter")
       return (
-        <TopicTreemapView
+        <ScatterTopicsView
           key={facet.facetId}
           projectId={projectId}
+          scope={scope}
           facet={facet}
-          onGenerateTopics={onGenerateTopics}
-          canGenerateTopics={canGenerateTopics}
-          peekView={peekView}
-          sideBySide={view === "treemap-side"}
-          tracePanelRef={tracePanelRef}
-          useTraces={useFacetTopicTraces}
-        />
-      );
-    if (view === "map")
-      return (
-        <CurrentTopicsView
-          key={facet.facetId}
-          projectId={projectId}
-          facet={facet}
+          allFacets={allFacets}
           mapResult={mapResult}
-          tracePanelRef={tracePanelRef}
           traceFilters={traceFilters}
-          onGenerateTopics={onGenerateTopics}
-          canGenerateTopics={canGenerateTopics}
-          onOpenTrace={peekNavigation.openPeek}
-          peekView={peekView}
-          useTraces={useFacetTopicTraces}
           showUnassigned={showUnassigned}
+          peekView={peekView}
+          tracePanelRef={tracePanelRef}
+          useTraces={useFacetTopicTraces}
+          onOpenTrace={peekNavigation.openPeek}
         />
       );
     return (
-      <TopicGridView
+      <TopicTreemapView
         key={facet.facetId}
         projectId={projectId}
         facet={facet}
-        mapResult={mapResult}
-        tracePanelRef={tracePanelRef}
-        onGenerateTopics={onGenerateTopics}
-        canGenerateTopics={canGenerateTopics}
-        onOpenTrace={peekNavigation.openPeek}
         peekView={peekView}
         useTraces={useFacetTopicTraces}
         showUnassigned={showUnassigned}
@@ -181,48 +216,60 @@ function CurrentFacet({
 function MobileTopics({
   projectId,
   facet,
+  allFacets,
   view,
+  onViewChange,
   mapResult,
   traceFilters,
-  onGenerateTopics,
-  canGenerateTopics,
   onOpenTrace,
   showUnassigned,
+  mapActions,
 }: Pick<
   CurrentFacetProps,
   | "projectId"
   | "facet"
-  | "view"
+  | "allFacets"
   | "traceFilters"
-  | "onGenerateTopics"
-  | "canGenerateTopics"
   | "showUnassigned"
+  | "mapActions"
 > & {
-  mapResult: Pick<ReturnType<typeof useCurrentTopicMap>, "data" | "error">;
+  view: MobileTopicsVisualization;
+  onViewChange: ComponentProps<typeof MobileTopicsView>["onViewChange"];
+  mapResult: ComponentProps<typeof MobileTopicsView>["mapResult"];
   onOpenTrace: (traceId: string) => void;
 }) {
   const { isV4 } = useReadPath();
-  const [selectedTraceId, setSelectedTraceId] = useSessionStorage<
-    string | null
-  >(`topics-selected-trace:${projectId}`, null);
+  const [selectedTraceId, setSelectedTraceId] = useMobileTraceSelection(
+    projectId,
+    facet.facetId,
+  );
+  // Mobile filters by the active facet and assignment only; trace filters wait for desktop,
+  // while hidden sibling-facet filters are dropped on edit so Mobile cannot trap invisible filters.
+  const { activeFacetFilters, traceFieldFilters } = partitionTopicTraceFilters(
+    traceFilters.filters,
+    facet,
+    allFacets,
+  );
   return (
     <MobileTopicsView
       projectId={projectId}
       facet={facet}
       view={view}
+      onViewChange={onViewChange}
       mapResult={mapResult}
-      filters={traceFilters.filters}
+      filters={activeFacetFilters}
       searchQuery={traceFilters.searchQuery}
-      onFiltersChange={traceFilters.setFilters}
+      onFiltersChange={(filters) =>
+        traceFilters.setFilters([...filters, ...traceFieldFilters])
+      }
       onSearchQueryChange={traceFilters.setSearchQuery}
       selectedTraceId={selectedTraceId}
       onSelectTrace={setSelectedTraceId}
       onOpenTrace={onOpenTrace}
-      onGenerateTopics={onGenerateTopics}
-      canGenerateTopics={canGenerateTopics}
       isV4={isV4}
       useTraces={useFacetTopicTraces}
       showUnassigned={showUnassigned}
+      mapActions={mapActions}
     />
   );
 }
@@ -232,23 +279,28 @@ export function useCurrentTopics({
   running,
   pollForSummaries = false,
   refreshAfter,
+  ruleId,
+  enabled = true,
 }: {
   projectId: string;
   running: boolean;
   pollForSummaries?: boolean;
   refreshAfter: number;
+  /** Scopes topics to one rule's map; omitted means every rule. */
+  ruleId?: string;
+  enabled?: boolean;
 }) {
   const utils = api.useUtils();
   const tracesResetFor = useRef(refreshAfter);
   return useQuery({
     queryKey: [
-      ...getQueryKey(api.topics.currentResults, { projectId }, "query"),
+      ...getQueryKey(api.topics.currentResults, { projectId, ruleId }, "query"),
       // A completed status needs a new request, even if an older poll is in flight.
       running ? 0 : refreshAfter,
     ],
     queryFn: async ({ signal }) => {
       const results = await utils.client.topics.currentResults.query(
-        { projectId },
+        { projectId, ruleId },
         { signal },
       );
       // A completed run restarts trace lists at their first page; polls keep loaded pages.
@@ -256,7 +308,8 @@ export function useCurrentTopics({
         tracesResetFor.current = refreshAfter;
         utils.topics.traces.reset();
       }
-      return results;
+      // Kept results stay on screen while another map loads; this names their map.
+      return { ...results, fetchedForRuleId: ruleId ?? null };
     },
     placeholderData: keepPreviousData,
     refetchInterval: (query) => {
@@ -265,44 +318,67 @@ export function useCurrentTopics({
         ? 10000
         : false;
     },
-    meta: { toastOperation: "topics.load" },
+    enabled,
+    meta: { toastOperation: "topics.load", silentHttpCodes: [404] },
   });
-}
-
-/** The published run's own cluster map; it does not follow any time range. */
-function useCurrentTopicMap(projectId: string, runId: string | undefined) {
-  return api.topics.map.useQuery(
-    { projectId, runId: runId ?? "" },
-    { enabled: Boolean(runId) },
-  );
 }
 
 type CurrentTopicsProps = {
   projectId: string;
-  result: Pick<
-    ReturnType<typeof useCurrentTopics>,
-    "data" | "isLoading" | "error"
-  >;
+  scope: TopicMapScope;
+  /** Current topics of a rule, or one analysis run's snapshot. */
+  result: {
+    data: { facets: Facet[] } | undefined;
+    isLoading: boolean;
+    isPlaceholderData?: boolean;
+    error: { message: string } | null;
+  };
   selectedFacetId: string | undefined;
   view: TopicsResultsView;
   tracePanelRef?: (element: HTMLElement | null) => void;
   traceFilters: ReturnType<typeof useTopicTraceFilters>;
-  onGenerateTopics: () => void;
-  canGenerateTopics: boolean;
   showUnassigned: boolean;
+  /** Offered on phones under an empty topic list. */
+  mapActions: TopicsActions;
 };
 
 type CurrentFacetProps = {
   projectId: string;
+  scope: TopicMapScope;
   facet: Facet;
+  allFacets: Facet[];
   view: TopicsResultsView;
   tracePanelRef?: (element: HTMLElement | null) => void;
   traceFilters: ReturnType<typeof useTopicTraceFilters>;
-  onGenerateTopics: () => void;
-  canGenerateTopics: boolean;
   showUnassigned: boolean;
+  /** Offered on phones under an empty topic list. */
+  mapActions: TopicsActions;
 };
 
 type Facet = RouterOutputs["topics"]["currentResults"]["facets"][number];
 
-export const __test = { useCurrentTopics };
+function useMobileTraceSelection(projectId: string, facetId: string) {
+  const [selection, setSelection] = useSessionStorage<{
+    facetId: string;
+    traceId: string | null;
+  }>(`topics-mobile-selected-trace:${projectId}`, { facetId, traceId: null });
+  const traceId = selection.facetId === facetId ? selection.traceId : null;
+  if (selection.facetId !== facetId) {
+    setSelection({ facetId, traceId: null });
+  }
+  return [
+    traceId,
+    (nextTraceId: string | null) =>
+      setSelection({ facetId, traceId: nextTraceId }),
+  ] as const;
+}
+
+function useCurrentTopicMap(projectId: string, runId: string | undefined) {
+  return api.topics.map.useQuery(
+    { projectId, runId: runId ?? "" },
+    { enabled: Boolean(runId), meta: { silentHttpCodes: [404] } },
+  );
+}
+
+/** @internal */
+export const __test = { useCurrentTopics, useMobileTraceSelection };

@@ -1,9 +1,8 @@
 import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../.storybook/preview";
-import { type RouterOutputs } from "@/src/utils/api";
 import { TopicRunDetails } from "./TopicRunDetails";
+import { type TopicRunWithCost as Run } from "./topic-run-labels";
 
-type Run = RouterOutputs["topics"]["execution"];
 type FacetProgress = Run["facets"][number];
 
 const facets = [
@@ -41,39 +40,9 @@ function facetProgress(
   };
 }
 
-function processRun(overrides: Partial<Run>): Run {
-  return {
-    id: "run-process",
-    projectId: "project",
-    status: "completed",
-    phase: "completed",
-    createdAt: "2026-10-23T09:12:00Z",
-    updatedAt: "2026-10-23T09:40:00Z",
-    error: null,
-    estimatedCost: 1.62,
-    facets: facetRefs.map(({ facetId }) => facetProgress(facetId)),
-    input: {
-      operation: "process",
-      projectId: "project",
-      requestId: "request-process",
-      facets: facetRefs,
-      embeddingConfig: { embeddingDimensions: 1024 },
-      reuseExistingSummaries: false,
-      processingConfig: { maxInputTokens: 120_000, maxOutputTokens: 512 },
-    },
-    ...overrides,
-  };
-}
-
-const traceErrorsClosed = {
-  open: false,
-  onOpenChange: fn(),
-  isPending: false,
-};
-
 const retryIdle = { isPending: false, onRetry: fn() };
 
-const doneWithIssues: Run = {
+const doneWithIssues = {
   id: "run-update",
   projectId: "project",
   status: "completed_with_errors",
@@ -81,7 +50,7 @@ const doneWithIssues: Run = {
   createdAt: "2026-10-22T17:05:00Z",
   updatedAt: "2026-10-22T17:48:00Z",
   error: null,
-  estimatedCost: 0,
+  costBreakdown: { summaries: null, naming: null },
   facets: [
     facetProgress("intent", {
       counts: {
@@ -136,78 +105,21 @@ const doneWithIssues: Run = {
     },
     exploratory: false,
     minimumTraceCount: 100,
+    analysis: { label: "Weekly review", filter: [], seed: "seed" },
   },
-};
-
-const failedRun = processRun({
-  id: "run-failed",
-  status: "failed",
-  phase: "summarizing",
-  error: "Summary model returned 429 Too Many Requests for 3 batches.",
-  estimatedCost: 0.62,
-  facets: facetRefs.map(({ facetId }) =>
-    facetProgress(facetId, {
-      outcome: "failed",
-      runId: null,
-      error: "Summary model returned 429 Too Many Requests for 3 batches.",
-      counts: { complete: 310, failed: 3, assigned: 0, outlier: 0 },
-    }),
-  ),
-});
-
-const failedTraceErrors = {
-  open: true,
-  onOpenChange: fn(),
-  isPending: false,
-  data: {
-    expired: false,
-    errors: [
-      {
-        traceId: "7f3a9c2e1b8d4f6a",
-        error: "Input exceeds 120,000 tokens after truncation.",
-      },
-      {
-        traceId: "c41d8e7a9b2f3056",
-        error: "Summary model returned 429 Too Many Requests.",
-      },
-      {
-        traceId: "e92b7f1c3d5a8604",
-        error: "Trace has no observations with text content.",
-      },
-    ],
-  },
-};
+} satisfies Run;
 
 const meta = preview.meta({
   component: TopicRunDetails,
   args: {
     facets,
-    projectId: "project",
     canWrite: true,
     onBack: fn(),
   },
 });
 
-export const Running = meta.story({
-  args: {
-    execution: processRun({
-      status: "running",
-      phase: "summarizing",
-      facets: facetRefs.map(({ facetId }) =>
-        facetProgress(facetId, {
-          outcome: "pending",
-          runId: null,
-          counts: { complete: 180, assigned: 0, outlier: 0 },
-        }),
-      ),
-    }),
-    traceErrors: traceErrorsClosed,
-    retry: retryIdle,
-  },
-});
-
-export const Regenerating = meta.story({
-  name: "(Test) Regenerating counts the summaries it groups",
+export const Clustering = meta.story({
+  name: "(Test) A clustering snapshot counts the summaries it groups",
   args: {
     execution: {
       ...doneWithIssues,
@@ -227,7 +139,6 @@ export const Regenerating = meta.story({
         }),
       ],
     },
-    traceErrors: traceErrorsClosed,
     retry: retryIdle,
   },
   play: async ({ canvasElement }) => {
@@ -246,91 +157,50 @@ export const Regenerating = meta.story({
 export const DoneWithIssues = meta.story({
   args: {
     execution: doneWithIssues,
-    traceErrors: traceErrorsClosed,
     retry: retryIdle,
   },
 });
 
-export const Failed = meta.story({
+export const ReuseOnlySnapshot = meta.story({
   args: {
-    execution: failedRun,
-    traceErrors: failedTraceErrors,
-    retry: retryIdle,
-  },
-});
-
-export const ExpiredTraceErrors = meta.story({
-  args: {
-    execution: processRun({
-      id: "run-expired",
-      status: "completed_with_errors",
+    execution: {
+      ...doneWithIssues,
+      status: "completed",
       phase: "completed",
-      createdAt: "2026-09-02T09:12:00Z",
-      updatedAt: "2026-09-02T09:55:00Z",
-      estimatedCost: 2.31,
-      facets: facetRefs.map(({ facetId }) =>
-        facetProgress(facetId, {
-          counts: { complete: 488, failed: 12, assigned: 470, outlier: 18 },
-        }),
-      ),
-    }),
-    traceErrors: {
-      open: true,
-      onOpenChange: fn(),
-      isPending: false,
-      data: { expired: true, errors: [] },
+      facets: [facetProgress("intent")],
+      input: {
+        ...doneWithIssues.input,
+        facets: [facetRefs[0]!],
+        analysis: { label: "Checkout", filter: [], seed: "seed" },
+      },
+      costBreakdown: {
+        summaries: null,
+        naming: 0.08,
+      },
     },
     retry: retryIdle,
   },
 });
 
-export const Complete = meta.story({
+export const FailedSnapshotResumes = meta.story({
+  name: "(Test) Failed snapshot shows the error once and resumes",
   args: {
-    execution: processRun({
-      facets: facetRefs.map(({ facetId }) =>
-        facetProgress(facetId, {
-          counts: { complete: 488, failed: 12, assigned: 470, outlier: 18 },
-        }),
-      ),
-    }),
-    traceErrors: traceErrorsClosed,
-    retry: retryIdle,
-  },
-});
-
-export const FailedRunResumes = meta.story({
-  name: "(Test) Failed run shows the error once and resumes",
-  args: {
-    execution: failedRun,
-    traceErrors: failedTraceErrors,
+    execution: {
+      ...doneWithIssues,
+      id: "run-failed-snapshot",
+      status: "failed",
+      phase: "interrupted",
+      error: "The worker stopped before this execution finished.",
+    },
     retry: retryIdle,
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const banner = canvas.getByRole("alert");
     await expect(banner).toHaveTextContent("Run stopped");
-    await expect(banner).toHaveTextContent(
-      "Summary model returned 429 Too Many Requests for 3 batches.",
-    );
-    await expect(banner).toHaveTextContent(
-      "310 traces are already summarized and will be kept.",
-    );
     await expect(
-      canvas.getAllByText(
-        "Summary model returned 429 Too Many Requests for 3 batches.",
-      ),
+      canvas.getAllByText("The worker stopped before this execution finished."),
     ).toHaveLength(1);
-    await expect(
-      canvas.getAllByText("310 of 500 summarized · 190 left"),
-    ).toHaveLength(4);
-    await expect(canvas.getAllByText("Stopped")).toHaveLength(4);
-    await expect(
-      canvas.getByText("Summarized before it stopped"),
-    ).toBeVisible();
-    await expect(canvas.getByText("Estimated processing cost")).toBeVisible();
-    await expect(
-      canvas.getByRole("link", { name: "7f3a9c2e1b8d4f6a" }),
-    ).toHaveAttribute("href", "/project/project/traces/7f3a9c2e1b8d4f6a");
     await userEvent.click(canvas.getByRole("button", { name: "Resume run" }));
     await expect(args.retry.onRetry).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole("button", { name: "All runs" }));
@@ -342,13 +212,15 @@ export const QuestionStatusesExplainThemselves = meta.story({
   name: "(Test) Done with issues maps question outcomes and notes",
   args: {
     execution: doneWithIssues,
-    traceErrors: traceErrorsClosed,
     retry: retryIdle,
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByRole("alert")).toBeNull();
-    await expect(canvas.queryByText("Estimated processing cost")).toBeNull();
+    await expect(canvas.getByText("No new summaries")).toBeVisible();
+    await expect(
+      canvas.getByText("Topic naming").nextElementSibling,
+    ).toHaveTextContent("Unavailable");
     await expect(canvas.getByText("Done with issues")).toBeVisible();
     await expect(
       canvas.getByText("1,193 in topics · 47 didn’t fit a topic"),
@@ -369,5 +241,37 @@ export const QuestionStatusesExplainThemselves = meta.story({
         "The other 340 didn’t form clear groups. Try a larger, more varied set of traces.",
       ),
     ).toBeVisible();
+  },
+});
+
+export const SummarizingSnapshotShowsItsCost = meta.story({
+  name: "(Test) A snapshot adds retained processing and naming costs",
+  args: {
+    execution: {
+      ...doneWithIssues,
+      costBreakdown: {
+        summaries: 0.42,
+        naming: 0.08,
+      },
+      input: {
+        ...doneWithIssues.input,
+        analysis: {
+          label: "Checkout",
+          filter: [],
+          seed: "seed",
+          summarize: { limit: 500, selection: "latest" },
+        },
+      },
+    },
+    retry: retryIdle,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const summaries = canvas.getByText("Summaries and embeddings");
+    const summaryValue = summaries.nextElementSibling!;
+    await expect(summaryValue).toHaveTextContent("~$0.42");
+    await expect(canvas.getByText("~$0.08")).toBeVisible();
+    await expect(canvas.getByText("~$0.50")).toBeVisible();
+    await expect(canvas.queryByText("No new summaries")).toBeNull();
   },
 });

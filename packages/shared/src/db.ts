@@ -2,9 +2,9 @@
 // This file exports the prisma db connection, the Prisma Object, and the Typescript types.
 // This is not imported in the index.ts file of this package, as we must not import this into FE code.
 
-import { Prisma, PrismaClient } from "@prisma/client";
+import { type Prisma, PrismaClient } from "@prisma/client";
 import { env } from "process";
-import { logger } from "./server";
+import { logger } from "./server/logger";
 import { withPostgresApplicationName } from "./server/postgresApplicationName";
 import { postgresConnectionRetryExtension } from "./dbConnectionRetry";
 
@@ -82,3 +82,4 @@ export const prisma =
   globalThis.prismaGlobal ?? PrismaClientSingleton.getInstance();
 
 export * from "@prisma/client";
+export { withPostgresConnectionRetry } from "./dbConnectionRetry";

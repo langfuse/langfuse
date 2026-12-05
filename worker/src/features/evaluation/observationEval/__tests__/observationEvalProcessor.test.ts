@@ -5,8 +5,9 @@ import {
   JobConfigState,
   JobExecutionStatus,
 } from "@prisma/client";
+import { getCodeEvalVariableMapping } from "@langfuse/shared";
 import {
-  processObservationEval,
+  processEval,
   type ObservationEvalProcessorDeps,
 } from "../observationEvalProcessor";
 import {
@@ -17,7 +18,10 @@ import {
   createMockProcessorDeps,
 } from "./fixtures";
 import { UnrecoverableError } from "../../../../errors/UnrecoverableError";
-
+import {
+  EvalFailureReason,
+  UnrecoverableEvalFailureError,
+} from "../../evalFailureErrors";
 // Mock prisma
 vi.mock("@langfuse/shared/src/db", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/db");
@@ -52,6 +56,8 @@ vi.mock("../../codeBased/executeCodeBasedEvaluation", () => ({
   executeCodeBasedEvaluation: vi.fn(),
 }));
 
+const getStoredTranscript = vi.hoisted(() => vi.fn());
+
 // Mock logger
 vi.mock("@langfuse/shared/src/server", async () => {
   const actual = await vi.importActual("@langfuse/shared/src/server");
@@ -62,6 +68,7 @@ vi.mock("@langfuse/shared/src/server", async () => {
   return {
     ...actual,
     buildDeterministicEvalScoreIds,
+    createTraceTranscriptStorage: () => ({ get: getStoredTranscript }),
     extractObservationVariables,
     logger: {
       debug: vi.fn(),
@@ -104,7 +111,7 @@ const mockEvalExecutionResult = {
   },
 };
 
-describe("processObservationEval", () => {
+describe("processEval", () => {
   const projectId = "test-project-123";
   const jobExecutionId = "job-exec-456";
   const observationS3Path = "evals/test-project-123/observations/obs-789.json";
@@ -199,7 +206,7 @@ describe("processObservationEval", () => {
       }),
     );
 
-    const outcome = await processObservationEval({
+    const outcome = await processEval({
       event: baseEvent,
       executionType: EvalTemplateType.LLM_AS_JUDGE,
       deps: createMockProcessorDeps(),
@@ -298,7 +305,7 @@ describe("processObservationEval", () => {
           .mockResolvedValue(JSON.stringify(observation)),
       });
 
-      await processObservationEval({
+      await processEval({
         event: ruleEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -376,7 +383,7 @@ describe("processObservationEval", () => {
           .mockResolvedValue(JSON.stringify(observation)),
       });
 
-      await processObservationEval({
+      await processEval({
         event: ruleEvent,
         executionType: EvalTemplateType.CODE,
         deps,
@@ -396,6 +403,86 @@ describe("processObservationEval", () => {
       );
     });
 
+    it("extracts the threads variable for code evaluators on trace transcript jobs", async () => {
+      setupV2Job();
+      (
+        prisma.evaluationRuleEvaluatorAssignment.findFirst as Mock
+      ).mockResolvedValue({
+        ...assignment,
+        variableMapping: null,
+        evaluator: {
+          ...evaluator,
+          type: EvalTemplateType.CODE,
+          versions: [
+            {
+              ...version,
+              prompt: null,
+              variableMapping: getCodeEvalVariableMapping(),
+              sourceCode: "return true;",
+              sourceCodeLanguage: EvalTemplateSourceCodeLanguage.TYPESCRIPT,
+            },
+          ],
+        },
+      });
+      const userParts = [{ type: "text", text: "Where is my order?" }];
+      const assistantParts = [{ type: "text", text: "It ships today." }];
+      getStoredTranscript.mockResolvedValue({
+        traceContext: { environment: "production" },
+        transcript: {
+          threads: [
+            {
+              conversationHistory: [
+                { role: "user", parts: userParts, source: "input" },
+              ],
+              currentTurn: {
+                messages: [
+                  {
+                    role: "assistant",
+                    parts: assistantParts,
+                    source: "output",
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      });
+
+      await processEval({
+        event: {
+          type: "trace-transcript",
+          projectId,
+          jobExecutionId,
+          traceId: "trace-abc",
+          revision: "1",
+          transcriptS3Path: "transcripts/trace-abc.json",
+          evaluatorId: evaluator.id,
+          evaluationRuleId: rule.id,
+        },
+        executionType: EvalTemplateType.CODE,
+        deps: createMockProcessorDeps(),
+      });
+
+      expect(executeCodeBasedEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({
+          targetType: "trace",
+          extractedVariables: [
+            {
+              var: "threads",
+              value: [
+                {
+                  messages: [
+                    { role: "user", parts: userParts },
+                    { role: "assistant", parts: assistantParts },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      );
+    });
+
     it("cancels when the rule was disabled after scheduling", async () => {
       const job = setupV2Job();
       (
@@ -405,7 +492,7 @@ describe("processObservationEval", () => {
         evaluationRule: { ...rule, status: JobConfigState.INACTIVE },
       });
 
-      await processObservationEval({
+      await processEval({
         event: ruleEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps: createMockProcessorDeps(),
@@ -429,7 +516,7 @@ describe("processObservationEval", () => {
         prisma.evaluationRuleEvaluatorAssignment.findFirst as Mock
       ).mockResolvedValue(null);
 
-      await processObservationEval({
+      await processEval({
         event: ruleEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps: createMockProcessorDeps(),
@@ -454,7 +541,7 @@ describe("processObservationEval", () => {
         prisma.evaluationRuleEvaluatorAssignment.findFirst as Mock
       ).mockResolvedValue({ ...assignment, evaluator: resolvedEvaluator });
 
-      await processObservationEval({
+      await processEval({
         event: ruleEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps: createMockProcessorDeps(),
@@ -481,7 +568,7 @@ describe("processObservationEval", () => {
       );
       (prisma.evaluator.findFirst as Mock).mockResolvedValue(evaluator);
 
-      await processObservationEval({
+      await processEval({
         event: {
           ...baseEvent,
           executionMode: "MANUAL",
@@ -525,7 +612,7 @@ describe("processObservationEval", () => {
       );
       (prisma.evaluator.findFirst as Mock).mockResolvedValue(evaluator);
 
-      await processObservationEval({
+      await processEval({
         event: {
           ...baseEvent,
           executionMode: "MANUAL",
@@ -562,7 +649,7 @@ describe("processObservationEval", () => {
         },
       });
 
-      await processObservationEval({
+      await processEval({
         event: ruleEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps: createMockProcessorDeps(),
@@ -598,7 +685,7 @@ describe("processObservationEval", () => {
         evaluationRule: { ...rule, id: legacyConfig.id },
       });
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps: createMockProcessorDeps(),
@@ -635,7 +722,7 @@ describe("processObservationEval", () => {
 
       const deps = createMockProcessorDeps();
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -676,7 +763,7 @@ describe("processObservationEval", () => {
       const deps = createMockProcessorDeps();
 
       await expect(
-        processObservationEval({
+        processEval({
           event: baseEvent,
           executionType: EvalTemplateType.CODE,
           deps,
@@ -704,7 +791,7 @@ describe("processObservationEval", () => {
 
       const deps = createMockProcessorDeps();
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -742,7 +829,7 @@ describe("processObservationEval", () => {
 
       const deps = createMockProcessorDeps();
 
-      await processObservationEval({
+      await processEval({
         event: { ...baseEvent, executionMode: "MANUAL" },
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -787,7 +874,7 @@ describe("processObservationEval", () => {
 
       // S3 connection errors should be retryable (not UnrecoverableError)
       await expect(
-        processObservationEval({
+        processEval({
           event: baseEvent,
           executionType: EvalTemplateType.LLM_AS_JUDGE,
           deps,
@@ -818,7 +905,7 @@ describe("processObservationEval", () => {
 
       // Invalid JSON is a permanent error - should be UnrecoverableError
       await expect(
-        processObservationEval({
+        processEval({
           event: baseEvent,
           executionType: EvalTemplateType.LLM_AS_JUDGE,
           deps,
@@ -851,7 +938,7 @@ describe("processObservationEval", () => {
 
       // Schema validation failures are permanent - should be UnrecoverableError
       await expect(
-        processObservationEval({
+        processEval({
           event: baseEvent,
           executionType: EvalTemplateType.LLM_AS_JUDGE,
           deps,
@@ -902,7 +989,7 @@ describe("processObservationEval", () => {
           .mockResolvedValue(JSON.stringify(observation)),
       });
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -999,7 +1086,7 @@ describe("processObservationEval", () => {
         }),
       });
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -1078,7 +1165,7 @@ describe("processObservationEval", () => {
           .mockResolvedValue(JSON.stringify(observation)),
       });
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.CODE,
         deps,
@@ -1089,6 +1176,7 @@ describe("processObservationEval", () => {
           projectId,
           organizationId: "test-org-123",
           jobExecutionId,
+          targetType: "observation",
           template: expect.objectContaining({
             id: "template-456",
             type: EvalTemplateType.CODE,
@@ -1136,7 +1224,7 @@ describe("processObservationEval", () => {
         }),
       });
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -1183,7 +1271,7 @@ describe("processObservationEval", () => {
           .mockResolvedValue(JSON.stringify(observation)),
       });
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -1206,6 +1294,46 @@ describe("processObservationEval", () => {
     });
   });
 
+  it("fails an observation job whose mapping reads threads instead of running it", async () => {
+    const config = createMockJobConfiguration({
+      id: "config-123",
+      projectId,
+      variableMapping: [
+        { templateVariable: "conversation", selectedColumnId: "threads" },
+        { templateVariable: "output", selectedColumnId: "output" },
+      ],
+    });
+    (prisma.jobExecution.findFirst as Mock).mockResolvedValue(
+      createMockJobExecution({
+        id: jobExecutionId,
+        projectId,
+        status: JobExecutionStatus.PENDING,
+        jobConfigurationId: "config-123",
+      }),
+    );
+    mockMigratedAssignment(config);
+    const deps = createMockProcessorDeps({
+      downloadObservationFromS3: vi
+        .fn()
+        .mockResolvedValue(
+          JSON.stringify(createTestObservation({ project_id: projectId })),
+        ),
+    });
+
+    const result = processEval({
+      event: baseEvent,
+      executionType: EvalTemplateType.LLM_AS_JUDGE,
+      deps,
+    });
+
+    await expect(result).rejects.toThrow(UnrecoverableEvalFailureError);
+    await expect(result).rejects.toMatchObject({
+      reason: EvalFailureReason.InvalidObservationData,
+      message: expect.stringContaining('map "conversation" to observation'),
+    });
+    expect(runLLMAsJudgeEvaluation).not.toHaveBeenCalled();
+  });
+
   describe("default dependencies", () => {
     it("should use default deps when none provided", async () => {
       // This test verifies the code path where deps are not provided
@@ -1226,7 +1354,7 @@ describe("processObservationEval", () => {
 
       // Without injected deps, it will try to use real S3 which should fail
       await expect(
-        processObservationEval({
+        processEval({
           event: baseEvent,
           executionType: EvalTemplateType.LLM_AS_JUDGE,
         }),
@@ -1279,7 +1407,7 @@ describe("processObservationEval", () => {
     it("cancels jobs targeting internal observations instead of executing (eval-on-eval loop guard)", async () => {
       const deps = setupExecutableJob("langfuse-llm-as-a-judge");
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,
@@ -1299,7 +1427,7 @@ describe("processObservationEval", () => {
     it("executes evals on sanctioned prompt-experiment targets", async () => {
       const deps = setupExecutableJob("langfuse-prompt-experiment");
 
-      await processObservationEval({
+      await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
         deps,

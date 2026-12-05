@@ -1,7 +1,13 @@
+/* eslint-disable @repo/no-length-as-boolean */
+import { type FilterState, LangfuseNotFoundError } from "@langfuse/shared";
 import {
+  orderByFacetIds,
+  sortTopicFacets,
   TOPICS_MAX_TIME_RANGE_MS,
   topicTimeRangeSchema,
+  type CrossFacetTopicFilter,
   type TopicAssignment,
+  type TopicFacet,
   type TopicRun,
   type TopicSummary,
   type TopicTimeRange,
@@ -16,14 +22,24 @@ import {
   type TopicSummaryState,
 } from "@langfuse/shared/src/server";
 import {
+  currentTopicTraceIdsCondition,
+  getCurrentTopicMapRows,
   getLatestFacetSummaries,
   getPublishedTopicRun,
+  getTopicRuleMap,
+  getTopicRun,
+  getTopicRuns,
   getTopicTraceUnitTimeRange,
   hasStoredTopicSummaries,
   listTopicFacets,
   listTopicRules,
   readLatestTopicAssignments,
+  topicMatchingTraceIdsQuery,
+  TRACE_SPAN_MARGIN_MS,
+  TRACE_START_SLACK_MS,
 } from "@langfuse/shared/topics/server";
+import { prisma } from "@langfuse/shared/src/db";
+import { requireAnalysis } from "./slices";
 
 function resolveTopicResult(
   summary: Pick<
@@ -33,7 +49,7 @@ function resolveTopicResult(
     | "facetVersion"
     | "traceId"
     | "unitStartTime"
-    | "processedAt"
+    | "createdAt"
     | "state"
   >,
   stored?: TopicAssignment,
@@ -45,7 +61,7 @@ function resolveTopicResult(
     stored.facetVersion === summary.facetVersion &&
     stored.traceId === summary.traceId &&
     stored.unitStartTime === summary.unitStartTime &&
-    stored.summaryProcessedAt === summary.processedAt
+    stored.summaryProcessedAt === summary.createdAt
       ? stored
       : undefined;
   let outcome: string = summary.state;
@@ -75,51 +91,99 @@ function facetResultWindow(
   return { from: new Date(from), to };
 }
 
+type TopicMapScope = { ruleId?: string; analysisId?: string };
+
 /**
- * Topic and status counts per enabled facet, aggregated in ClickHouse. Without
- * an explicit window, each facet uses its published map's window. Traces
- * themselves are paged by `listTopicTraces`.
+ * The map each facet shows and the window it counts. A rule's map, when the
+ * project has several rules, and an analysis snapshot list only the traces
+ * their run assigned, since summaries are shared across rules.
  */
-export async function currentTopicResults(
+type FacetMap = {
+  facet: TopicFacet;
+  run: TopicRun | null;
+  window: TopicTimeRange;
+  membersOnly: boolean;
+  /** Analysis facets only: how the run ended. */
+  outcome?: string | null;
+};
+
+async function resolveFacetMaps(
   projectId: string,
+  scope: TopicMapScope,
+  facets: TopicFacet[],
   timeRange?: TopicTimeRange,
-  { facetIds }: { facetIds?: string[] } = {},
-) {
-  const facets = (await listTopicFacets(projectId)).filter(
-    (facet) => !facetIds || facetIds.includes(facet.id),
-  );
-  if (!facets.length) return { hasStoredSummaries: false, facets: [] };
-  const [hasStoredSummaries, [rule]] = await Promise.all([
-    hasStoredTopicSummaries(projectId),
-    listTopicRules(projectId),
-  ]);
-  if (!hasStoredSummaries) return { hasStoredSummaries, facets: [] };
-  // Only facets enabled on the project's rule get tabs; without a rule, all show.
+): Promise<FacetMap[]> {
+  if (scope.analysisId) {
+    const execution = await requireAnalysis(projectId, scope.analysisId);
+    return Promise.all(
+      orderByFacetIds(execution.facets, facets).flatMap((progress) => {
+        const facet = facets.find((item) => item.id === progress.facetId);
+        if (!facet) return [];
+        return [
+          (async () => {
+            const run = progress.runId
+              ? await getTopicRun(projectId, progress.runId)
+              : null;
+            return {
+              facet,
+              run: run?.status === "completed" ? run : null,
+              window: execution.input.timeRange,
+              membersOnly: true,
+              outcome: progress.outcome,
+            };
+          })(),
+        ];
+      }),
+    );
+  }
+  // Only facets enabled on a rule get tabs; without rules, all show.
+  const rules = await listTopicRules(projectId);
+  const scoped = scope.ruleId
+    ? rules.filter((rule) => rule.id === scope.ruleId)
+    : rules;
+  if (scope.ruleId && !scoped.length)
+    throw new LangfuseNotFoundError("Topic rule not found in this project.");
+  const enabledFacetIds = scoped.length
+    ? new Set(scoped.flatMap((rule) => rule.facetIds))
+    : null;
   const enabled = facets.filter(
-    (facet) => !rule || rule.facetIds.includes(facet.id),
-  );
-  const runs = await Promise.all(
-    enabled.map((facet) => getPublishedTopicRun(projectId, facet.id)),
+    (facet) => !enabledFacetIds || enabledFacetIds.has(facet.id),
   );
   const now = new Date();
-  const windows = runs.map((run) => timeRange ?? facetResultWindow(run, now));
+  return Promise.all(
+    enabled.map(async (facet) => {
+      const run = scope.ruleId
+        ? await getTopicRuleMap(projectId, scope.ruleId, facet.id)
+        : await getPublishedTopicRun(projectId, facet.id);
+      return {
+        facet,
+        run,
+        window: timeRange ?? facetResultWindow(run, now),
+        membersOnly: Boolean(scope.ruleId) && rules.length > 1,
+      };
+    }),
+  );
+}
+
+/** Topic and status counts per facet map, aggregated in ClickHouse. */
+async function facetMapCounts(projectId: string, maps: FacetMap[]) {
   // Facets whose maps share a cohort window share one count query.
-  const groups = new Map<string, number[]>();
-  windows.forEach((window, index) => {
-    const key = `${window.from.getTime()}:${window.to.getTime()}`;
-    groups.set(key, [...(groups.get(key) ?? []), index]);
-  });
+  const groups = new Map<string, FacetMap[]>();
+  for (const map of maps) {
+    const key = `${map.window.from.getTime()}:${map.window.to.getTime()}`;
+    groups.set(key, [...(groups.get(key) ?? []), map]);
+  }
   const countsByFacet = new Map(
     (
       await Promise.all(
-        [...groups.values()].map((indices) =>
+        [...groups.values()].map((group) =>
           getTopicResultCounts({
             projectId,
-            window: windows[indices[0]],
-            facets: indices.map((index) => ({
-              facetId: enabled[index].id,
-              version: enabled[index].versions[0]?.version ?? null,
-              runId: runs[index]?.id ?? null,
+            window: group[0].window,
+            facets: group.map(({ facet, run }) => ({
+              facetId: facet.id,
+              version: facet.versions[0]?.version ?? null,
+              runId: run?.id ?? null,
             })),
           }),
         ),
@@ -128,107 +192,187 @@ export async function currentTopicResults(
       .flat()
       .map((count) => [count.facetId, count]),
   );
+  return maps.map(({ facet, run, window, membersOnly, outcome }) => {
+    const count = countsByFacet.get(facet.id)!;
+    const current = new Map(run?.topics.map((topic) => [topic.topicId, topic]));
+    const topics = count.topics.flatMap((topic) => {
+      const definition = current.get(topic.topicId);
+      return definition
+        ? [
+            {
+              id: topic.topicId,
+              versionId: definition.topicVersionId,
+              runId: definition.createdByRunId,
+              name: definition.name,
+              description: definition.description,
+              count: topic.count,
+            },
+          ]
+        : [];
+    });
+    const members = count.assigned + count.outliers;
+    return {
+      facetId: facet.id,
+      name: facet.name,
+      facetVersion: facet.versions[0]?.version ?? null,
+      window,
+      usableCount: membersOnly ? members : count.usable,
+      awaitingCount: membersOnly ? 0 : count.awaiting,
+      counts: membersOnly
+        ? {
+            total: members,
+            assigned: count.assigned,
+            outlier: count.outliers,
+            awaitingMap: 0,
+            notApplicable: 0,
+            insufficientInput: 0,
+            emptyInput: 0,
+            inputTooLarge: 0,
+          }
+        : {
+            total: count.total,
+            assigned: count.assigned,
+            outlier: count.outliers,
+            awaitingMap: count.awaiting,
+            notApplicable: count.notApplicable,
+            insufficientInput: count.insufficientInput,
+            emptyInput: count.emptyInput,
+            inputTooLarge: count.inputTooLarge,
+          },
+      topics,
+      map: run
+        ? {
+            runId: run.id,
+            topics: run.topics.map((topic) => ({
+              id: topic.topicId,
+              versionId: topic.topicVersionId,
+              runId: topic.createdByRunId,
+              name: topic.name,
+              description: topic.description,
+            })),
+          }
+        : null,
+      ...(outcome !== undefined ? { outcome } : {}),
+    };
+  });
+}
+
+/**
+ * Topic and status counts per enabled facet. Without an explicit window, each
+ * facet uses its published map's window. With a rule, facets and maps narrow
+ * to that rule. Traces themselves are paged by `listTopicTraces`.
+ */
+export async function currentTopicResults(
+  projectId: string,
+  timeRange?: TopicTimeRange,
+  { facetIds, ruleId }: { facetIds?: string[]; ruleId?: string } = {},
+) {
+  const facets = sortTopicFacets(await listTopicFacets(projectId)).filter(
+    (facet) => !facetIds || facetIds.includes(facet.id),
+  );
+  if (!facets.length) return { hasStoredSummaries: false, facets: [] };
+  const hasStoredSummaries = await hasStoredTopicSummaries(projectId);
+  if (!hasStoredSummaries) return { hasStoredSummaries, facets: [] };
+  const maps = await resolveFacetMaps(projectId, { ruleId }, facets, timeRange);
+  return { hasStoredSummaries, facets: await facetMapCounts(projectId, maps) };
+}
+
+/** One analysis run's maps: its own snapshot over its fixed window, never current topics. */
+export async function analysisTopicResults(
+  projectId: string,
+  executionId: string,
+) {
+  const execution = await requireAnalysis(projectId, executionId);
+  const facets = sortTopicFacets(await listTopicFacets(projectId));
+  const maps = await resolveFacetMaps(
+    projectId,
+    { analysisId: executionId },
+    facets,
+  );
   return {
-    hasStoredSummaries,
-    facets: enabled.map((facet, index) => {
-      const count = countsByFacet.get(facet.id)!;
-      const run = runs[index];
-      const current = new Map(
-        run?.topics.map((topic) => [topic.topicId, topic]),
-      );
-      const topics = count.topics.flatMap((topic) => {
-        const definition = current.get(topic.topicId);
-        return definition
-          ? [
-              {
-                id: topic.topicId,
-                versionId: definition.topicVersionId,
-                runId: definition.createdByRunId,
-                name: definition.name,
-                description: definition.description,
-                count: topic.count,
-              },
-            ]
-          : [];
-      });
-      return {
-        facetId: facet.id,
-        name: facet.name,
-        facetVersion: facet.versions[0]?.version ?? null,
-        window: windows[index],
-        usableCount: count.usable,
-        awaitingCount: count.awaiting,
-        counts: {
-          total: count.total,
-          assigned: count.assigned,
-          outlier: count.outliers,
-          awaitingMap: count.awaiting,
-          notApplicable: count.notApplicable,
-          insufficientInput: count.insufficientInput,
-        },
-        topics,
-        map: run
-          ? {
-              runId: run.id,
-              topics: run.topics.map((topic) => ({
-                id: topic.topicId,
-                versionId: topic.topicVersionId,
-                runId: topic.createdByRunId,
-                name: topic.name,
-                description: topic.description,
-              })),
-            }
-          : null,
-      };
-    }),
+    execution: {
+      id: execution.id,
+      status: execution.status,
+      phase: execution.phase,
+      createdAt: execution.createdAt,
+      timeRange: execution.input.timeRange,
+      ...execution.input.analysis,
+      // Per-facet progress while the snapshot summarizes and groups.
+      progress: orderByFacetIds(execution.facets, facets).map((facet) => ({
+        facetId: facet.facetId,
+        outcome: facet.outcome,
+        requested: facet.counts.requested,
+        complete: facet.counts.complete,
+      })),
+    },
+    facets: await facetMapCounts(projectId, maps),
   };
 }
 
-/** Current result per trace and facet for a few traces, resolved independently of execution batches. */
+/** Current result per trace, facet and rule map for a few traces, resolved independently of execution batches. */
 async function currentTopicRows(
   projectId: string,
   timeRange: TopicTimeRange,
   traceIds: string[],
 ) {
-  const facets = await listTopicFacets(projectId);
+  const facets = sortTopicFacets(await listTopicFacets(projectId));
   const hasStoredSummaries =
     facets.length > 0 && (await hasStoredTopicSummaries(projectId));
   if (!hasStoredSummaries) return { hasStoredSummaries, facets: [] };
-  // Only facets enabled on the project's rule get tabs; without a rule, all show.
-  const [rule] = await listTopicRules(projectId);
-  const enabledFacetIds = rule ? new Set(rule.facetIds) : null;
+  // Only facets enabled on a rule get tabs; without rules, all show.
+  const rules = await listTopicRules(projectId);
+  const enabledFacetIds = rules.length
+    ? new Set(rules.flatMap((rule) => rule.facetIds))
+    : null;
+  const ruleNames = new Map(rules.map((rule) => [rule.id, rule.name]));
+  const shown = facets.filter(
+    (facet) => !enabledFacetIds || enabledFacetIds.has(facet.id),
+  );
+  const allMaps = await getCurrentTopicMapRows(
+    projectId,
+    shown.map((facet) => facet.id),
+  );
   const currentFacets = await Promise.all(
-    facets
-      .filter((facet) => !enabledFacetIds || enabledFacetIds.has(facet.id))
-      .map(async (facet) => {
-        const run = await getPublishedTopicRun(projectId, facet.id);
-        const [storedAssignments, storedSummaries] = await Promise.all([
-          run
-            ? readLatestTopicAssignments(
-                projectId,
-                facet.id,
-                run.id,
-                timeRange,
-                traceIds,
-              )
-            : [],
-          getLatestFacetSummaries(
-            projectId,
-            facet.id,
-            undefined,
-            timeRange,
-            traceIds,
-          ),
-        ]);
+    shown.map(async (facet) => {
+      const maps = allMaps.filter(({ run }) => run.facetId === facet.id);
+      const [runs, storedAssignments, storedSummaries] = await Promise.all([
+        getTopicRuns(
+          projectId,
+          maps.map(({ run }) => run.id),
+        ),
+        readLatestTopicAssignments(
+          projectId,
+          facet.id,
+          maps.map(({ run }) => run.id),
+          timeRange,
+          traceIds,
+        ),
+        getLatestFacetSummaries(
+          projectId,
+          facet.id,
+          undefined,
+          timeRange,
+          traceIds,
+        ),
+      ]);
+      const summaries = storedSummaries.filter((row) => row.traceId !== null);
+      // Rules sharing the facet each keep a map; a trace has a result in each.
+      return (maps.length ? maps : [null]).map((map) => {
+        const run = runs.find((item) => item.id === map?.run.id);
         const assignmentByTrace = new Map(
-          storedAssignments.map((row) => [row.traceId, row]),
+          storedAssignments
+            .filter((row) => row.runId === map?.run.id)
+            .map((row) => [row.traceId, row]),
         );
         const topicByVersion = new Map(
           run?.topics.map((topic) => [topic.topicVersionId, topic]),
         );
-        const rows = storedSummaries
-          .filter((row) => row.traceId !== null)
-          .map((summary) => {
+        return {
+          facetId: facet.id,
+          name: facet.name,
+          runId: map?.run.id ?? null,
+          ruleName: map?.ruleId ? (ruleNames.get(map.ruleId) ?? null) : null,
+          rows: summaries.map((summary) => {
             const { assignment, outcome } = resolveTopicResult(
               summary,
               assignmentByTrace.get(summary.traceId),
@@ -242,15 +386,12 @@ async function currentTopicRows(
                 ? (topicByVersion.get(assignment.topicVersionId)?.name ?? null)
                 : null,
             };
-          });
-        return {
-          facetId: facet.id,
-          name: facet.name,
-          rows,
+          }),
           mapTopicIds: run?.topics.map((topic) => topic.topicId) ?? [],
         };
-      }),
-  );
+      });
+    }),
+  ).then((entries) => entries.flat());
   return { hasStoredSummaries, facets: currentFacets };
 }
 
@@ -275,6 +416,12 @@ export async function traceFacetResults(
     return {
       facetId: facet.facetId,
       name: facet.name,
+      runId: facet.runId,
+      // Set when several rules map the facet, so each result says whose map it is.
+      ruleName:
+        facets.filter((item) => item.facetId === facet.facetId).length > 1
+          ? facet.ruleName
+          : null,
       summary: row?.summary ?? null,
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
@@ -283,6 +430,57 @@ export async function traceFacetResults(
       topicIndex: facet.mapTopicIds.indexOf(row?.topicId ?? ""),
     };
   });
+}
+
+/**
+ * Resolves cross-facet topic filters within the same rule/snapshot into ClickHouse
+ * `trace_id [NOT] IN (…)` predicates. Returns `null` when a positive filter targets a
+ * facet without a completed map in this scope (no trace can match).
+ */
+export async function resolveCrossFacetTraceConditions(
+  projectId: string,
+  scope: TopicMapScope,
+  viewedWindow: TopicTimeRange,
+  otherFacetTopics: CrossFacetTopicFilter[] | undefined,
+  projectFacets?: TopicFacet[],
+): Promise<{ query: string; params: Record<string, unknown> }[] | null> {
+  if (!otherFacetTopics || otherFacetTopics.length === 0) return [];
+  const referencedIds = new Set(otherFacetTopics.map((item) => item.facetId));
+  const facets = (projectFacets ?? (await listTopicFacets(projectId))).filter(
+    (facet) => referencedIds.has(facet.id),
+  );
+  const maps =
+    facets.length > 0 ? await resolveFacetMaps(projectId, scope, facets) : [];
+  const runByFacetId = new Map(
+    maps.flatMap((map) =>
+      map.run ? [[map.facet.id, map.run.id] as const] : [],
+    ),
+  );
+  const timeRange: TopicTimeRange = {
+    from: new Date(viewedWindow.from.getTime() - TRACE_START_SLACK_MS),
+    to: new Date(viewedWindow.to.getTime() + TRACE_START_SLACK_MS),
+  };
+  const conditions: { query: string; params: Record<string, unknown> }[] = [];
+  for (const [index, item] of otherFacetTopics.entries()) {
+    const runId = runByFacetId.get(item.facetId);
+    if (!runId) {
+      if (item.operator === "any of") return null;
+      continue;
+    }
+    conditions.push(
+      currentTopicTraceIdsCondition(`crossFacet${index}`, {
+        projectId,
+        facetId: item.facetId,
+        topicIds: item.topicIds,
+        publishedRunIds: [runId],
+        timeRange,
+        negated: item.operator === "none of",
+        traceIdColumn: "trace_id",
+        requireLatestSummary: true,
+      }),
+    );
+  }
+  return conditions;
 }
 
 const TOPIC_TRACES_PAGE_SIZE = 50;
@@ -295,6 +493,8 @@ const TOPIC_TRACES_PAGE_SIZE = 50;
 export async function listTopicTraces(input: {
   projectId: string;
   facetId: string;
+  ruleId?: string;
+  analysisId?: string;
   topicIds?: { operator: "any of" | "none of"; values: string[] };
   statuses?: {
     operator: "any of" | "none of";
@@ -302,6 +502,10 @@ export async function listTopicTraces(input: {
   };
   assigned?: boolean;
   traceId?: string;
+  /** Topic filters on sibling facets within the same rule/snapshot. */
+  otherFacetTopics?: CrossFacetTopicFilter[];
+  /** Tracing filters on the trace, as a rule filter takes them. */
+  filter?: FilterState;
   cursor?: TopicResultCursor;
 }) {
   const conditions: TopicResultCondition[] = [];
@@ -316,17 +520,53 @@ export async function listTopicTraces(input: {
       column: "traceId",
       match: { operator: "any of", values: [input.traceId] },
     });
-  const run = await getPublishedTopicRun(input.projectId, input.facetId);
+  const allFacets = await listTopicFacets(input.projectId);
+  const facet = allFacets.find((item) => item.id === input.facetId);
+  const [map] = facet
+    ? await resolveFacetMaps(input.projectId, input, [facet])
+    : [];
+  if (!map || (map.membersOnly && !map.run))
+    return { rows: [], nextCursor: null };
+  const crossFacetConditions = await resolveCrossFacetTraceConditions(
+    input.projectId,
+    input,
+    map.window,
+    input.otherFacetTopics,
+    allFacets,
+  );
+  if (crossFacetConditions === null) return { rows: [], nextCursor: null };
+  const { run } = map;
+  if (map.membersOnly)
+    conditions.push({
+      column: "assignmentStatus",
+      match: { operator: "any of", values: ["assigned", "outlier"] },
+    });
   const page = await listCurrentTopicSummaries({
     projectId: input.projectId,
-    window: facetResultWindow(run),
+    window: map.window,
     facetIds: [input.facetId],
+    ...(run ? { publishedRunIds: [run.id] } : {}),
     conditions,
+    candidateTraceFilters: crossFacetConditions,
     orderBy: "timestamp.desc",
     limit: TOPIC_TRACES_PAGE_SIZE,
     cursor: input.cursor,
     includeAssignment: true,
     truncateSummaries: false,
+    // Same matching as a rule filter: any observation that starts within the margin after the trace.
+    traceFilter: input.filter?.length
+      ? ({ from, to, traceIds }) =>
+          topicMatchingTraceIdsQuery(
+            {
+              projectId: input.projectId,
+              filter: input.filter!,
+              from,
+              to: new Date(to.getTime() + TRACE_SPAN_MARGIN_MS),
+              traceIds,
+            },
+            prisma,
+          )
+      : undefined,
   });
   const names = new Map(
     run?.topics.map((topic) => [topic.topicVersionId, topic.name]),

@@ -83,6 +83,15 @@ describe("explainSegment", () => {
     expect(explain("latency:=2")).toBe("Latency is 2 seconds.");
   });
 
+  it("reads metadata equality on an unquoted number as numeric, on a quoted one as text", () => {
+    expect(explain("metadata.attempt:=2")).toBe(
+      'Metadata "attempt" equals 2 (number).',
+    );
+    expect(explain('metadata.attempt:="2"')).toBe(
+      'Metadata "attempt" is exactly "2".',
+    );
+  });
+
   it("reads a negated comparison as its flipped operator, like the lowering", () => {
     // Comparisons and booleans invert (INVERTED_COMPARISON / !value) instead of
     // hiding, so the copy must too.

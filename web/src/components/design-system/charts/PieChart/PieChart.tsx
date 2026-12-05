@@ -5,8 +5,8 @@ import clsx from "clsx";
 import { scaleOrdinal } from "d3-scale";
 import { arc, pie, type PieArcDatum } from "d3-shape";
 
-import { ChartContainer } from "@/src/components/design-system/internal/charts/ChartContainer";
-import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
+import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
 import { useElementSize } from "@/src/hooks/useElementSize";
 import {
   chartFillColors,
@@ -14,7 +14,8 @@ import {
   CHART_TRANSITION_DURATION,
 } from "@/src/components/design-system/charts/constants";
 
-export type PieChartDatum = {
+type PieChartDatum = {
+  color?: string;
   label: string;
   value: number;
 };
@@ -53,13 +54,29 @@ const percentageFormatter = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 1,
 });
 
-export function PieChart({ ...props }: PieChartProps) {
+const EMPTY_PIE_DATA: PieChartDatum[] = [];
+
+export function PieChart(
+  props: (PieChartProps & { variant?: "default" }) | { variant: "loading" },
+) {
+  const loading = props.variant === "loading";
+  const content = loading
+    ? { data: EMPTY_PIE_DATA, centerLabel: "", valueFormatter: () => "" }
+    : props;
   return (
-    <ChartContainer>
-      {({ width, height }) => (
-        <PieChartContent {...props} availableSize={Math.min(width, height)} />
-      )}
-    </ChartContainer>
+    <div
+      aria-hidden={loading ? true : undefined}
+      className={clsx("size-full", loading && "motion-safe:animate-pulse")}
+    >
+      <ChartContainer>
+        {({ width, height }) => (
+          <PieChartContent
+            {...content}
+            availableSize={Math.min(width, height)}
+          />
+        )}
+      </ChartContainer>
+    </div>
   );
 }
 
@@ -143,7 +160,7 @@ function PieChartContent({
             index,
             path,
             activePath,
-            color: colorScale(slice.data.id),
+            color: slice.data.color ?? colorScale(slice.data.id),
           },
         ];
       });
@@ -259,8 +276,8 @@ function PieChartContent({
                       label: slice.data.label,
                       value: `${valueFormatter(slice.data.value)} (${percentageFormatter.format(slice.data.value / totalValue)})`,
                       color,
+                      hint: "Click to copy",
                       copyLabel: slice.data.label,
-                      hint: "Click or press Enter to copy label",
                       details: slice.data.details?.map((datum) => ({
                         label: datum.label,
                         value: `${valueFormatter(datum.value)} (${percentageFormatter.format(datum.value / totalValue)})`,
@@ -283,11 +300,12 @@ function PieChartContent({
             <div
               ref={centerTextRef}
               className={clsx(
+                // Shifted down so the number, not the number and label together, reads as centred.
                 "flex shrink-0 flex-col items-center justify-center whitespace-nowrap",
-                fittedCenterLabelSize === "2xlarge" && "gap-2",
-                fittedCenterLabelSize === "xlarge" && "gap-1.5",
-                fittedCenterLabelSize === "large" && "gap-1",
-                fittedCenterLabelSize === "medium" && "gap-0.5",
+                fittedCenterLabelSize === "2xlarge" && "translate-y-1.5 gap-2",
+                fittedCenterLabelSize === "xlarge" && "translate-y-1 gap-1.5",
+                fittedCenterLabelSize === "large" && "translate-y-1 gap-1",
+                fittedCenterLabelSize === "medium" && "translate-y-0.5 gap-0.5",
               )}
             >
               <span

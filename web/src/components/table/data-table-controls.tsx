@@ -1,9 +1,7 @@
-/* eslint-disable no-nested-ternary, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
 /* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
-import { Button as DsButton } from "@/src/components/design-system/Button/Button";
 import {
   type default as React,
-  createContext,
   useContext,
   useState,
   useEffect,
@@ -23,7 +21,6 @@ import {
   facetNameRank,
   getFacetSummary,
   getFacetSummaryValue,
-  rankFacetOptions,
   rankFacetsByName,
 } from "@/src/features/filters/lib/facet-display";
 import {
@@ -36,10 +33,8 @@ import {
 import { useMediaQuery } from "react-responsive";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { cn } from "@/src/utils/tailwind";
-import { compactNumberFormatter } from "@/src/utils/numbers";
 import * as AccordionPrimitive from "@radix-ui/react-accordion";
 import {
-  Check,
   FoldVertical,
   MoreVertical,
   PanelLeftClose,
@@ -52,13 +47,7 @@ import {
   WandSparkles,
   InfoIcon,
 } from "@langfuse/icons";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/src/components/ui/dropdown-menu";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import {
   InputCommand,
   InputCommandGroup,
@@ -68,18 +57,13 @@ import {
 } from "@/src/components/ui/input-command";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Button } from "@/src/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import DocPopup from "@/src/components/layouts/doc-popup";
+import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import type {
   UIFilter,
   NumericUIFilter,
@@ -92,6 +76,7 @@ import type {
 } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { KeyValueFilterBuilder } from "@/src/components/table/KeyValueFilterBuilder";
 import { FacetHeader } from "@/src/components/table/FacetHeader";
+import { CategoricalFilterSelect } from "@/src/features/filters/components/CategoricalFilterSelect";
 import {
   Popover,
   PopoverContent,
@@ -101,16 +86,7 @@ import { DataTableAIFilters } from "@/src/components/table/DataTableAIFilters";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { type FilterState } from "@langfuse/shared";
 
-interface ControlsContextType {
-  open: boolean;
-  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  tableName?: string;
-  /** Below `md` the panel renders inside a bottom Sheet (not the desktop rail),
-   *  so its header shows a plain close instead of the collapse-to-rail chrome. */
-  isMobile: boolean;
-}
-
-export const ControlsContext = createContext<ControlsContextType | null>(null);
+import { ControlsContext } from "./ControlsContext";
 
 export function DataTableControlsProvider({
   children,
@@ -166,9 +142,10 @@ export function useDataTableControls() {
     };
   }
 
-  return context as ControlsContextType;
+  return context;
 }
 
+/** @internal */
 export interface QueryFilter {
   filters: UIFilter[];
   expanded: string[];
@@ -556,6 +533,7 @@ export function DataTableControls({
           onTextFilterRemove={filter.onTextFilterRemove}
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
+          conditionCount={filter.conditionCount}
         />
       );
     }
@@ -622,6 +600,7 @@ export function DataTableControls({
           keyOptions={filter.keyOptions}
           keyLevels={filter.keyLevels}
           availableValues={filter.availableValues}
+          displayByKeyValue={filter.displayByKeyValue}
           value={filter.value}
           onChange={filter.onChange}
           isActive={filter.isActive}
@@ -695,6 +674,7 @@ export function DataTableControls({
           keyOptions={filter.keyOptions}
           keyDetails={filter.keyDetails}
           valueOptions={filter.valueOptions}
+          numericValues={filter.numericValues}
           value={filter.value}
           onChange={filter.onChange}
           isActive={filter.isActive}
@@ -892,9 +872,10 @@ export function DataTableControls({
         {/* Mirror the expanded header's metrics (h-10 row, border-b, 24px
             button) so the toggle icon doesn't shift when collapsing. */}
         <div className="flex h-10 w-full shrink-0 items-center justify-center border-b">
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <Tooltip label="Show filters" placement="right">
+            {({ getTriggerProps }) => (
               <Button
+                {...getTriggerProps()}
                 variant="ghost"
                 size="icon"
                 onClick={() => {
@@ -906,17 +887,38 @@ export function DataTableControls({
               >
                 <PanelLeftOpen size="base" color="default" />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">Show filters</TooltipContent>
+            )}
           </Tooltip>
         </div>
         {activeFilterCount > 0 && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              {/* The badge doubles as an expand affordance: the rail hides
-                  everything else about the filters, so the count is where
-                  people click to see them. */}
+          <CustomTooltip
+            placement="right"
+            content={
+              <div className="ph-no-capture max-w-64 text-xs">
+                <p className="font-bold">
+                  {activeFilterCount} active{" "}
+                  {activeFilterCount === 1 ? "filter" : "filters"}
+                </p>
+                {queryFilter.filters
+                  .filter((filter) => filter.isActive)
+                  .slice(0, 6)
+                  .map((filter) => {
+                    const line = `${filter.label}: ${
+                      getFacetSummary(filter) ?? "filtered"
+                    }`;
+                    return (
+                      <p key={filter.column} className="truncate" title={line}>
+                        {line}
+                      </p>
+                    );
+                  })}
+                {activeFilterCount > 6 && <p>+{activeFilterCount - 6} more</p>}
+              </div>
+            }
+          >
+            {({ getTriggerProps }) => (
               <button
+                {...getTriggerProps()}
                 type="button"
                 onClick={() => {
                   setOpen(true);
@@ -933,28 +935,8 @@ export function DataTableControls({
                   text={String(activeFilterCount)}
                 />
               </button>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="max-w-64 text-xs">
-              <p className="font-bold">
-                {activeFilterCount} active{" "}
-                {activeFilterCount === 1 ? "filter" : "filters"}
-              </p>
-              {queryFilter.filters
-                .filter((filter) => filter.isActive)
-                .slice(0, 6)
-                .map((filter) => {
-                  const line = `${filter.label}: ${
-                    getFacetSummary(filter) ?? "filtered"
-                  }`;
-                  return (
-                    <p key={filter.column} className="truncate" title={line}>
-                      {line}
-                    </p>
-                  );
-                })}
-              {activeFilterCount > 6 && <p>+{activeFilterCount - 6} more</p>}
-            </TooltipContent>
-          </Tooltip>
+            )}
+          </CustomTooltip>
         )}
       </div>
       <div
@@ -977,7 +959,7 @@ export function DataTableControls({
                   No tooltip (the sheet auto-focuses it on open and a Radix
                   tooltip would pop up unprompted); an X is self-evident.
                 - desktop: collapse-to-rail via the Hide-filters button. */}
-            {layout === "inline" ? null : isMobile ? (
+            {layout !== "inline" && isMobile && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -990,10 +972,12 @@ export function DataTableControls({
               >
                 <X size="base" color="default" />
               </Button>
-            ) : (
-              <Tooltip>
-                <TooltipTrigger asChild>
+            )}
+            {layout !== "inline" && !isMobile && (
+              <Tooltip label="Hide filters">
+                {({ getTriggerProps }) => (
                   <Button
+                    {...getTriggerProps()}
                     variant="ghost"
                     size="icon"
                     onClick={() => {
@@ -1005,8 +989,7 @@ export function DataTableControls({
                   >
                     <PanelLeftClose size="base" color="default" />
                   </Button>
-                </TooltipTrigger>
-                <TooltipContent>Hide filters</TooltipContent>
+                )}
               </Tooltip>
             )}
             {layout !== "inline" && (
@@ -1027,15 +1010,19 @@ export function DataTableControls({
           <div className="flex items-center gap-1">
             {filterWithAI && isLangfuseCloud && (
               <Popover open={aiPopoverOpen} onOpenChange={setAiPopoverOpen}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
+                <Tooltip label="Filter with AI">
+                  {({ getTriggerProps }) => (
                     <PopoverTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
+                      <Button
+                        {...getTriggerProps()}
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                      >
                         <WandSparkles size="base" color="default" />
                       </Button>
                     </PopoverTrigger>
-                  </TooltipTrigger>
-                  <TooltipContent>Filter with AI</TooltipContent>
+                  )}
                 </Tooltip>
                 <PopoverContent align="center" className="w-[400px]">
                   <DataTableAIFilters
@@ -1049,9 +1036,16 @@ export function DataTableControls({
                 facets ON SCREEN, so a search narrowing the list cannot leave
                 the button offering to collapse something nobody can see.
                 Facets hidden by a query keep whatever expansion they had. */}
-            <Tooltip>
-              <TooltipTrigger asChild>
+            <Tooltip
+              label={
+                expandedVisibleCount === 0
+                  ? "Expand all filters"
+                  : "Collapse all filters"
+              }
+            >
+              {({ getTriggerProps }) => (
                 <Button
+                  {...getTriggerProps()}
                   variant="ghost"
                   size="icon"
                   className="h-6 w-6"
@@ -1089,60 +1083,32 @@ export function DataTableControls({
                     <FoldVertical size="base" color="default" />
                   )}
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {expandedVisibleCount === 0
-                  ? "Expand all filters"
-                  : "Collapse all filters"}
-              </TooltipContent>
+              )}
             </Tooltip>
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-6 w-6"
-                      aria-label="Filter options"
-                    >
-                      <MoreVertical size="base" color="default" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent>Filter options</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem
-                  // Clear also resets unfinished drafts and selected views,
-                  // even when no filter values have been applied.
-                  onClick={() => {
-                    // Explicit adds are part of "everything" too: without
-                    // this, a value-less added facet stays pinned after
-                    // Clear all and the active-only empty state can never
-                    // render again this mount.
+            <DropdownMenu
+              placement="bottom-end"
+              items={[
+                {
+                  type: "item",
+                  id: "clear-filters",
+                  title: "Clear all filters",
+                  // Clear also resets unfinished drafts, selected views, and
+                  // explicitly revealed facets without applied values.
+                  onClick: () => {
                     noteSettleBoundary();
                     setRevealedColumns([]);
                     queryFilter.clearAll();
-                  }}
-                  className="cursor-pointer"
-                >
-                  Clear all filters
-                </DropdownMenuItem>
-                {/* Plain item with a TRAILING check instead of
-                    DropdownMenuCheckboxItem: its reserved leading indicator
-                    slot (pl-8) reads as broken indentation next to the
-                    non-checkbox items, and a trailing check keeps the label
-                    aligned in both states. */}
-                <DropdownMenuItem
-                  role="menuitemcheckbox"
-                  aria-checked={showOnlyActive}
-                  className="cursor-pointer"
-                  onClick={() => {
-                    const enabled = !showOnlyActive;
+                  },
+                },
+                {
+                  type: "checkbox",
+                  id: "active-only",
+                  title: "Show only active",
+                  checked: showOnlyActive,
+                  closeOnCheckedChange: true,
+                  onCheckedChange: (enabled) => {
                     setShowOnlyActive(enabled);
-                    // The mode swaps which surface owns the name search, so a
-                    // query left in the other one would read as a stale filter.
+                    // The mode swaps which surface owns the name search.
                     setFacetSearch("");
                     noteFacetSearch("facet_list", "");
                     capture("filters:active_only_toggled", {
@@ -1150,36 +1116,41 @@ export function DataTableControls({
                       enabled,
                       isV4: queryFilter.isV4 ?? false,
                     });
-                  }}
-                >
-                  Show only active
-                  {showOnlyActive && (
-                    <Check
-                      size="base"
-                      color="default"
-                      __rawClassName="ml-auto"
-                    />
-                  )}
-                </DropdownMenuItem>
-                {/* "Collapse sidebar" is desktop-rail chrome — there's no rail
-                    on mobile (either sheet), where the header X / sheet footer
-                    already close it. Covers both the other-tables mobile sheet
-                    and the events inline sheet (inline is always mobile). */}
-                {!isMobile && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setOpen(false);
-                        emitSidebarToggled(false, "menu");
-                      }}
-                      className="cursor-pointer"
+                  },
+                },
+              ]}
+              // Mobile sheets already provide their own close controls.
+              footerItems={
+                !isMobile
+                  ? [
+                      {
+                        type: "item",
+                        id: "collapse-sidebar",
+                        title: "Collapse sidebar",
+                        onClick: () => {
+                          setOpen(false);
+                          emitSidebarToggled(false, "menu");
+                        },
+                      },
+                    ]
+                  : undefined
+              }
+            >
+              {({ getTriggerProps: getMenuTriggerProps }) => (
+                <Tooltip label="Filter options">
+                  {({ getTriggerProps }) => (
+                    <Button
+                      {...getTriggerProps(getMenuTriggerProps())}
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      aria-label="Filter options"
                     >
-                      Collapse sidebar
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
+                      <MoreVertical size="base" color="default" />
+                    </Button>
+                  )}
+                </Tooltip>
+              )}
             </DropdownMenu>
           </div>
         </div>
@@ -1299,6 +1270,7 @@ interface BaseFacetProps {
 }
 
 interface CategoricalFacetProps extends BaseFacetProps {
+  conditionCount?: number;
   /** Color-coded icon of the single value the summary names (renderIcon). */
   summaryIcon?: React.ReactNode;
   /** v3-vs-v4 analytics dimension of the surface (Rule 4). */
@@ -1345,6 +1317,7 @@ interface KeyValueFacetProps extends BaseFacetProps {
   keyOptions?: string[];
   keyLevels?: KeyScoreLevels;
   availableValues: Record<string, string[]>;
+  displayByKeyValue?: Record<string, Record<string, string>>;
   value: KeyValueFilterEntry[];
   onChange: (filters: KeyValueFilterEntry[]) => void;
   keyPlaceholder?: string;
@@ -1370,9 +1343,9 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
   keyOptions?: string[];
   keyDetails?: Record<string, string>;
   valueOptions?: Record<string, string[]>;
+  numericValues?: boolean;
   value: StringKeyValueFilterEntry[];
   onChange: (filters: StringKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 // Non-animated accordion components for filters
@@ -1404,6 +1377,7 @@ interface FilterAccordionItemProps {
   isActive?: boolean;
   isDisabled?: boolean;
   disabledReason?: string;
+  readOnly?: boolean;
   onReset?: () => void;
 }
 
@@ -1418,6 +1392,7 @@ function FilterAccordionItem({
   isActive,
   isDisabled,
   disabledReason,
+  readOnly,
   onReset,
 }: FilterAccordionItemProps) {
   return (
@@ -1441,47 +1416,42 @@ function FilterAccordionItem({
             onReset={onReset}
           >
             {isDisabled && disabledReason ? (
-              <Tooltip delayDuration={80}>
-                <TooltipTrigger asChild>
-                  <span className="flex min-w-0 items-center gap-1">
+              <Tooltip label={disabledReason} delay={80}>
+                {({ getTriggerProps }) => (
+                  <span
+                    {...getTriggerProps()}
+                    className="flex min-w-0 items-center gap-1"
+                  >
                     <span className="min-w-0 truncate" title={label}>
                       {label}
                     </span>
                   </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-80 text-xs">
-                  {disabledReason}
-                </TooltipContent>
+                )}
               </Tooltip>
-            ) : help ? (
+            ) : (
               <div className="flex min-w-0 items-center gap-1">
                 <span className="min-w-0 truncate" title={label}>
                   {label}
                 </span>
-                <DocPopup description={help.description} href={help.href} />
+                {help && (
+                  <DocPopup description={help.description} href={help.href}>
+                    {({ getTriggerProps }) => (
+                      <DocPopupTrigger triggerProps={getTriggerProps()} />
+                    )}
+                  </DocPopup>
+                )}
+                {!help && tooltip && (
+                  // The tooltip triggers on the ⓘ icon only — hovering the label
+                  // itself must not pop explanatory text.
+                  <Tooltip label={tooltip} delay={80}>
+                    {({ getTriggerProps }) => (
+                      <span {...getTriggerProps()} className="inline-flex">
+                        <InfoIcon size="sm" color="muted" />
+                      </span>
+                    )}
+                  </Tooltip>
+                )}
               </div>
-            ) : tooltip ? (
-              // The tooltip triggers on the ⓘ icon only — hovering the label
-              // itself must not pop explanatory text.
-              <span className="flex min-w-0 items-center gap-1">
-                <span className="min-w-0 truncate" title={label}>
-                  {label}
-                </span>
-                <Tooltip delayDuration={80}>
-                  <TooltipTrigger asChild>
-                    <InfoIcon size="sm" color="muted" />
-                  </TooltipTrigger>
-                  <TooltipContent className="max-w-80 text-xs">
-                    {tooltip}
-                  </TooltipContent>
-                </Tooltip>
-              </span>
-            ) : (
-              <span className="flex min-w-0 items-center gap-1">
-                <span className="min-w-0 truncate" title={label}>
-                  {label}
-                </span>
-              </span>
             )}
           </FacetHeader>
         </AccordionPrimitive.Trigger>
@@ -1491,7 +1461,7 @@ function FilterAccordionItem({
           disabled={isDisabled}
           className={cn(
             "m-0 min-w-0 border-0 p-0",
-            isDisabled && "pointer-events-none opacity-60",
+            isDisabled && !readOnly && "pointer-events-none opacity-60",
           )}
         >
           {children}
@@ -1501,7 +1471,9 @@ function FilterAccordionItem({
   );
 }
 
+/** @internal */
 export function CategoricalFacet({
+  conditionCount,
   label,
   tooltip,
   help,
@@ -1579,395 +1551,53 @@ export function CategoricalFacet({
       isActive={isActive}
       isDisabled={isDisabled}
       disabledReason={disabledReason}
+      readOnly={conditionCount !== undefined}
       onReset={onReset}
     >
-      <div className="flex flex-col">
-        {/* Tab switcher - only show when text filtering is supported */}
-        {onTextFilterAdd && (
-          <FilterModeTabs mode={filterMode} onModeChange={handleModeChange} />
-        )}
-
-        {/* SELECT MODE: checkboxes with optional counts */}
-        {filterMode === "select" && (
-          <CategoricalSelectContent
-            filterKey={filterKey}
-            loading={loading}
-            options={options}
-            counts={counts}
-            displayByValue={displayByValue}
-            value={value}
-            onChange={onChange}
-            onOnlyChange={onOnlyChange}
-            renderIcon={renderIcon}
-            renderOptionSuffix={renderOptionSuffix}
-            getOptionTitle={getOptionTitle}
-            operator={operator}
-            onOperatorChange={onOperatorChange}
-          />
-        )}
-
-        {/* TEXT MODE: Contains/Does Not Contain filters */}
-        {filterMode === "text" && onTextFilterAdd && (
-          <div className="py-1">
-            <TextFilterSection
-              allFilters={textFilters ?? []}
-              onAdd={onTextFilterAdd}
-              onRemove={onTextFilterRemove}
-            />
-          </div>
-        )}
-      </div>
-    </FilterAccordionItem>
-  );
-}
-
-// Values shown per facet before "Show more values" gates the rest.
-const MAX_VISIBLE_OPTIONS = 12;
-// Each "Show more values" click reveals this many additional values.
-const SHOW_MORE_INCREMENT = 50;
-
-// Select-mode body of a categorical facet. A separate stateful child so its
-// transient list UI state (value search, "show more") lives inside the
-// accordion content and unmounts — and therefore resets — when the facet is
-// collapsed (Radix unmounts closed content), instead of a reset effect in
-// the always-mounted facet wrapper.
-function CategoricalSelectContent({
-  filterKey,
-  loading,
-  options,
-  counts,
-  displayByValue,
-  value,
-  onChange,
-  onOnlyChange,
-  renderIcon,
-  renderOptionSuffix,
-  getOptionTitle,
-  operator,
-  onOperatorChange,
-}: Pick<
-  CategoricalFacetProps,
-  | "filterKey"
-  | "loading"
-  | "options"
-  | "counts"
-  | "displayByValue"
-  | "value"
-  | "onChange"
-  | "onOnlyChange"
-  | "renderIcon"
-  | "renderOptionSuffix"
-  | "getOptionTitle"
-  | "operator"
-  | "onOperatorChange"
->) {
-  // "Show more values" reveals the next PORTION (it does what it says — not
-  // expand-everything: value lists can run to 1000+ user IDs); "Show fewer
-  // values" collapses back to the cap. Resets by unmounting on collapse.
-  const [visibleCount, setVisibleCount] = useState(MAX_VISIBLE_OPTIONS);
-  const handleShowFewerValues = () => {
-    setVisibleCount(MAX_VISIBLE_OPTIONS);
-  };
-  const handleShowMoreValues = () => {
-    setVisibleCount((current) => current + SHOW_MORE_INCREMENT);
-  };
-  const [searchQuery, setSearchQuery] = useState("");
-  const { tableName = "data" } = useContext(ControlsContext) ?? {};
-  const visibleOptionValues = Array.from(
-    new Set([...options, ...value.filter((option) => option.length > 0)]),
-  );
-  const hasMoreOptions = visibleOptionValues.length > MAX_VISIBLE_OPTIONS;
-
-  // Filter options by search query (raw value and display label), ranked the
-  // way the search bar ranks its completions: prefix matches before
-  // substring matches, instead of plain unordered substring filtering.
-  const filteredOptions = searchQuery
-    ? rankFacetOptions(visibleOptionValues, searchQuery, displayByValue)
-    : visibleOptionValues;
-
-  // Order the applied filter to the top of the list so it is immediately
-  // visible — without scrolling or expanding "Show more" — even when its
-  // value sits far down a long list (LFE-10494). The rows carrying the
-  // applied filter are the CHECKED values for a positive selection, but the
-  // UNCHECKED (excluded) values for a `none of` filter: under the
-  // checked=kept display model the checked set is the complement of the
-  // exclusions (LFE-10717), and pinning that complement would sink the
-  // just-unchecked row below the cap.
-  //
-  // Two guards keep this honest:
-  //   1. Only reorder long lists (more options than the cap) that carry a real,
-  //      strict-subset selection. `value` mirrors the hook's
-  //      `computeSelectedValues`, which reports EVERY option as "selected" when
-  //      no filter is applied (and the kept complement for `none of`).
-  //      Requiring a strict subset skips that all-selected default — otherwise
-  //      the whole list would be treated as pinned — and leaves short lists
-  //      untouched.
-  //   2. The visible-count cap is applied to the COMBINED ordered list, so even
-  //      a large pinned set (many selected values, or many exclusions) can
-  //      never render the entire list; "Show more" still gates the overflow.
-  const selectedSet = new Set(value);
-  const pinnedSet =
-    operator === "none of"
-      ? new Set(
-          visibleOptionValues.filter((option) => !selectedSet.has(option)),
-        )
-      : selectedSet;
-  // While searching, rankFacetOptions owns the order (prefix matches first);
-  // pinning checked rows above better matches would fight it.
-  const pinApplied =
-    !searchQuery &&
-    hasMoreOptions &&
-    value.length > 0 &&
-    value.length < visibleOptionValues.length;
-  const orderedOptions = pinApplied
-    ? [
-        ...filteredOptions.filter((option) => pinnedSet.has(option)),
-        ...filteredOptions.filter((option) => !pinnedSet.has(option)),
-      ]
-    : filteredOptions;
-
-  const visibleOptions = orderedOptions.slice(0, visibleCount);
-  const canShowMore = orderedOptions.length > visibleCount;
-  const canShowFewer = visibleCount > MAX_VISIBLE_OPTIONS;
-
-  // Split the visible slice so a separator can mark where the pinned rows
-  // end. When not pinning, everything renders in natural order (no divider).
-  const visiblePinnedOptions = pinApplied
-    ? visibleOptions.filter((option) => pinnedSet.has(option))
-    : [];
-  const visibleRemainingOptions = pinApplied
-    ? visibleOptions.filter((option) => !pinnedSet.has(option))
-    : visibleOptions;
-
-  const renderOption = (option: string) => {
-    const displayLabel = displayByValue?.get(option) ?? option;
-    return (
-      <FilterValueCheckbox
-        key={option}
-        id={`${filterKey}-${option}`}
-        label={displayLabel}
-        title={getOptionTitle?.(option, displayLabel)}
-        icon={renderIcon?.(option)}
-        suffix={renderOptionSuffix?.(option)}
-        count={counts.get(option) || 0}
-        checked={value.includes(option)}
-        onCheckedChange={(checked) => {
-          const newValues = checked
-            ? [...value, option]
-            : value.filter((v: string) => v !== option);
-          onChange(newValues);
-        }}
-        onLabelClick={onOnlyChange ? () => onOnlyChange(option) : undefined}
-        totalSelected={value.length}
-      />
-    );
-  };
-
-  return (
-    <div className="px-3">
-      {/* Any of / All of / None of operator toggle for arrayOptions filters
-
-          This toggle appears for multi-valued array columns (arrayOptions)
-          like tags. It switches between the supported array matching modes:
-          - Any of: match items with ANY selected value (OR logic)
-          - All of: match items with ALL selected values (AND logic)
-          - None of: exclude items carrying any UNCHECKED value (the filter
-            stores the exclusions; checkboxes show the kept complement,
-            LFE-10717)
-
-          Toggling between modes carries the stored value list over, so
-          any-of "match a or b" becomes none-of "exclude a and b" — the
-          checked set visually flips to its complement.
-
-          None-of mode usually engages by itself: unchecking a value from
-          the all-checked default persists `none of [value]`. The toggle
-          remains for converting an existing selection or persisting an
-          operator preference before any values are selected. Other
-          filter types (stringOptions, boolean, numeric) don't get this
-          toggle because these array-specific modes are not semantically
-          meaningful there.
-
-          Currently enabled for:
-          - Traces: tags
-          - Sessions: userIds, tags
-          - Prompts: labels, tags
-          - Monitors: tags
-      */}
-      {onOperatorChange && (
-        <div className="mb-2">
-          <Tabs
-            value={operator ?? "any of"}
-            onValueChange={(newOperator) =>
-              onOperatorChange(newOperator as "any of" | "all of" | "none of")
-            }
-          >
-            <Tabs.List variant="inset" layout="full" size="sm">
-              <Tabs.Trigger value="any of" label="Any of" />
-              <Tabs.Trigger value="all of" label="All of" />
-              {/* Without a persisted selection, switching to "none of" is a
-                  deliberate no-op in the state model (an empty exclusion
-                  would persist a vacuous filter — LFE-10717), which used to
-                  read as a broken button. Disable it and say why; it
-                  enables as soon as any selection exists, and NONE mode
-                  engages by itself when a value is unchecked. */}
-              <Tooltip delayDuration={80}>
-                <TooltipTrigger asChild>
-                  <span className="w-full min-w-0">
-                    <Tabs.Trigger
-                      value="none of"
-                      disabled={operator === undefined}
-                      label="None of"
-                    />
-                  </span>
-                </TooltipTrigger>
-                {operator === undefined && (
-                  <TooltipContent className="max-w-64 text-xs">
-                    Nothing to exclude yet — uncheck a value to exclude it, or
-                    select values first.
-                  </TooltipContent>
-                )}
-              </Tooltip>
-            </Tabs.List>
-          </Tabs>
-        </div>
-      )}
-
-      {/* Loading / Empty / Options */}
-      {loading ? (
-        <>
-          {[1, 2].map((i) => (
-            <div key={i} className="relative flex items-center">
-              <div className="flex min-w-0 flex-1 items-center rounded-md px-2 py-0.5">
-                <Skeleton className="h-3.5 w-3.5 rounded-sm" />
-                <div className="flex min-w-0 flex-1 items-center pr-1 pl-2">
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="ml-auto h-3 w-8" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </>
-      ) : visibleOptionValues.length === 0 ? (
-        // px-2 on top of the outer px-3 = the checkbox rows' inset, so empty
-        // states don't stick to the panel edge.
-        <div className="text-muted-foreground px-2 py-1 text-xs">
-          {filterKey === "sessionId" ? (
-            <span>
-              Sessions group {tableName} together, which is useful for tracing
-              multi-step workflows.{" "}
-              <a
-                href="https://langfuse.com/docs/observability/features/sessions"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-foreground underline"
-              >
-                See docs
-              </a>{" "}
-              to learn how to add sessions to your {tableName}.
-            </span>
-          ) : filterKey === "name" ? (
-            <span>No {tableName} names found in the given time range.</span>
-          ) : filterKey === "tags" ? (
-            <span>
-              Tags let you filter {tableName} according to custom categories
-              (e.g. feature flags).{" "}
-              <a
-                href="https://langfuse.com/docs/observability/features/tags"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-foreground underline"
-              >
-                See docs
-              </a>{" "}
-              to learn how to add tags to your {tableName}.
-            </span>
-          ) : (
-            "No options found"
-          )}
-        </div>
+      {conditionCount !== undefined ? (
+        <p className="text-muted-foreground px-3 py-1 text-xs">
+          {disabledReason}
+        </p>
       ) : (
-        <>
-          {/* Search box for many options */}
-          {hasMoreOptions && (
-            <div className="mb-2">
-              <div className="relative">
-                <Search
-                  size="base"
-                  color="muted"
-                  __rawClassName="absolute top-1/2 left-2 -translate-y-1/2"
-                />
-                <Input
-                  placeholder="Filter values"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="h-8 pl-7 font-mono text-xs"
-                />
-              </div>
-            </div>
+        <div className="flex flex-col">
+          {/* Tab switcher - only show when text filtering is supported */}
+          {onTextFilterAdd && (
+            <FilterModeTabs mode={filterMode} onModeChange={handleModeChange} />
           )}
 
-          {/* Checkbox list */}
-          {filteredOptions.length === 0 ? (
-            <div className="text-muted-foreground py-1 text-center text-sm">
-              No matches found
-            </div>
-          ) : (
-            <>
-              {/* Applied-filter rows (selected, or excluded under
-                        `none of`), pinned to the top (long lists only) */}
-              {visiblePinnedOptions.map(renderOption)}
-
-              {/* Separator between the pinned rows and the rest */}
-              {visiblePinnedOptions.length > 0 &&
-                visibleRemainingOptions.length > 0 && (
-                  <div
-                    className="border-border/60 mx-3 my-1 border-t"
-                    aria-hidden
-                  />
-                )}
-
-              {/* Remaining options, capped */}
-              {visibleRemainingOptions.map(renderOption)}
-              {(canShowMore || canShowFewer) && (
-                <div className="mt-1 flex flex-col items-start gap-1 py-1 pl-2">
-                  {canShowFewer && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show fewer values"
-                      onClick={handleShowFewerValues}
-                    />
-                  )}
-                  {canShowMore && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show more values"
-                      onClick={handleShowMoreValues}
-                    />
-                  )}
-                </div>
-              )}
-            </>
+          {/* SELECT MODE: checkboxes with optional counts */}
+          {filterMode === "select" && (
+            <CategoricalFilterSelect
+              tableName={tableName}
+              filterKey={filterKey}
+              loading={loading}
+              options={options}
+              counts={counts}
+              displayByValue={displayByValue}
+              value={value}
+              onChange={onChange}
+              onOnlyChange={onOnlyChange}
+              renderIcon={renderIcon}
+              renderOptionSuffix={renderOptionSuffix}
+              getOptionTitle={getOptionTitle}
+              operator={operator}
+              onOperatorChange={onOperatorChange}
+            />
           )}
-          {filterKey === "environment" &&
-          visibleOptionValues.length === 1 &&
-          visibleOptionValues[0]?.toLowerCase() === "default" ? (
-            <div className="text-muted-foreground mt-2 px-2 text-xs">
-              <a
-                href="https://langfuse.com/docs/observability/features/environments"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-foreground underline"
-              >
-                See docs
-              </a>{" "}
-              on how to add environments to your {tableName}.
+
+          {/* TEXT MODE: Contains/Does Not Contain filters */}
+          {filterMode === "text" && onTextFilterAdd && (
+            <div className="py-1">
+              <TextFilterSection
+                allFilters={textFilters ?? []}
+                onAdd={onTextFilterAdd}
+                onRemove={onTextFilterRemove}
+              />
             </div>
-          ) : null}
-        </>
+          )}
+        </div>
       )}
-    </div>
+    </FilterAccordionItem>
   );
 }
 
@@ -2081,9 +1711,10 @@ function NumericFacet({
       onReset={onReset}
     >
       <div className="px-3 py-2">
-        {loading ? (
+        {loading && (
           <div className="text-muted-foreground text-sm">Loading...</div>
-        ) : value === null ? (
+        )}
+        {!loading && value === null && (
           <div className="ph-no-capture flex flex-col gap-1">
             {conditions.map((condition, index) => (
               <div
@@ -2106,7 +1737,8 @@ function NumericFacet({
               </div>
             ))}
           </div>
-        ) : (
+        )}
+        {!loading && value !== null && (
           <div className="grid gap-4">
             <div className="flex items-center gap-4">
               <div className="grid w-full gap-1.5">
@@ -2268,6 +1900,7 @@ function KeyValueFacet({
   keyOptions,
   keyLevels,
   availableValues,
+  displayByKeyValue,
   value,
   onChange,
   isActive,
@@ -2298,6 +1931,7 @@ function KeyValueFacet({
           keyOptions={keyOptions}
           keyLevels={keyLevels}
           availableValues={availableValues}
+          displayByKeyValue={displayByKeyValue}
           activeFilters={value}
           onChange={onChange}
           keyPlaceholder={keyPlaceholder}
@@ -2414,13 +2048,13 @@ function StringKeyValueFacet({
   keyOptions,
   keyDetails,
   valueOptions,
+  numericValues,
   value,
   onChange,
   isActive,
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: StringKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -2444,9 +2078,9 @@ function StringKeyValueFacet({
           keyOptions={keyOptions}
           keyDetails={keyDetails}
           valueOptions={valueOptions}
+          numericValues={numericValues}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
         />
       )}
     </FilterAccordionItem>
@@ -2578,98 +2212,6 @@ function TextFilterSection({
           ))}
         </div>
       )}
-    </div>
-  );
-}
-
-interface FilterValueCheckboxProps {
-  id: string;
-  label: string;
-  title?: string;
-  icon?: React.ReactNode;
-  suffix?: React.ReactNode;
-  count: number;
-  checked?: boolean;
-  onCheckedChange?: (checked: boolean) => void;
-  onLabelClick?: () => void; // For "only this" behavior
-  totalSelected?: number;
-  disabled?: boolean;
-}
-
-function FilterValueCheckbox({
-  id,
-  label,
-  title,
-  icon,
-  suffix,
-  count,
-  checked = false,
-  onCheckedChange,
-  onLabelClick,
-  totalSelected,
-  disabled = false,
-}: FilterValueCheckboxProps) {
-  // Show "All" when clicking would reverse selection (only one item selected)
-  const labelText = checked && totalSelected === 1 ? "All" : "Only";
-
-  // Display placeholder for empty strings to ensure clickable area
-  const displayLabel = label === "" ? "(empty)" : label;
-  const displayTitle = title ?? (label === "" ? "(empty)" : label);
-
-  return (
-    <div
-      className={cn(
-        "relative flex items-center",
-        disabled && "cursor-not-allowed opacity-50",
-      )}
-    >
-      {/* One hover tint for the whole row, same inset as the header box above. */}
-      <div className="hover:bg-accent flex min-w-0 flex-1 items-center rounded-md px-2 py-0.5 transition-colors">
-        <Checkbox
-          id={id}
-          checked={checked}
-          onCheckedChange={onCheckedChange}
-          disabled={disabled}
-          size="sm"
-        />
-
-        {/* Label area: clicking selects only this value */}
-        <div
-          className={cn(
-            "group/label flex min-w-0 flex-1 cursor-pointer items-center self-stretch pr-1 pl-2",
-            disabled && "pointer-events-none",
-          )}
-          onClick={onLabelClick}
-        >
-          {icon ? <span className="mr-2">{icon}</span> : null}
-          <span
-            className={cn(
-              "text-foreground-secondary min-w-0 truncate text-xs",
-              !suffix && "flex-1",
-              label === "" && "text-muted-foreground italic",
-            )}
-            title={displayTitle}
-          >
-            {displayLabel}
-          </span>
-          {suffix ? <span className="shrink-0 pl-1">{suffix}</span> : null}
-
-          {/* "Only" or "All" indicator when hovering label. shrink-0 +
-              whitespace-nowrap: appearing may only re-truncate the label —
-              never widen the row. */}
-          {onLabelClick && !disabled && (
-            <span className="text-muted-foreground hidden shrink-0 pl-1 text-xs whitespace-nowrap group-hover/label:block">
-              {labelText}
-            </span>
-          )}
-
-          {count > 0 ? (
-            <span className="text-muted-foreground ml-auto w-7 shrink-0 pl-1 text-right text-xs">
-              {compactNumberFormatter(count, 0)}
-            </span>
-          ) : null}
-        </div>
-      </div>
     </div>
   );
 }

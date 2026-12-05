@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { z } from "zod";
 import {
   createTRPCRouter,
@@ -19,15 +20,16 @@ import {
   getObservationCostByTypeByTime,
   getObservationUsageByTypeByTime,
   DashboardService,
+  resolveCuratedDashboard,
   DashboardDefinitionSchema,
-  escapeSqlLikePattern,
 } from "@langfuse/shared/src/server";
 import { executeQuery } from "@langfuse/shared/query/server";
 import {
   query as customQuery,
   validateQuery,
   viewVersions,
-  type QueryType,
+  type SharedQueryParts,
+  type TypedQuery,
 } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import {
@@ -39,7 +41,12 @@ import {
   LANGFUSE_HOME_DASHBOARD_ID,
   type FilterState,
 } from "@langfuse/shared";
-import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import {
+  hasProjectAccess,
+  throwIfNoProjectAccess,
+} from "@/src/features/rbac/utils/checkProjectAccess";
+import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
+import { curatedDashboardWidgets } from "@langfuse/shared/dashboards";
 
 // Define the dashboard list input schema
 const ListDashboardsInput = z.object({
@@ -62,10 +69,7 @@ const GetDashboardInput = z.object({
   dashboardId: z.string(),
 });
 
-// Update dashboard definition input schema
-const UpdateDashboardDefinitionInput = z.object({
-  projectId: z.string(),
-  dashboardId: z.string(),
+const UpdateDashboardDefinitionInput = GetDashboardInput.extend({
   definition: DashboardDefinitionSchema,
 });
 
@@ -109,18 +113,6 @@ const UpdateDashboardFiltersInput = z.object({
   filters: singleFilterList,
 });
 
-/**
- * First free clone name: "ABC (Clone)", then "ABC (Clone 2)", "ABC (Clone 3)", …
- */
-function nextCloneName(sourceName: string, existingNames: string[]): string {
-  const taken = new Set(existingNames);
-  const base = `${sourceName} (Clone)`;
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${sourceName} (Clone ${n})`)) n++;
-  return `${sourceName} (Clone ${n})`;
-}
-
 // Map camelCase legacy column names (used by scoreHistogram component)
 // to view-native field names before passing through the general mapper.
 const LEGACY_CAMEL_CASE_MAP: Record<string, string> = {
@@ -161,7 +153,7 @@ function prepareScoresNumericV2Params(filter: FilterState) {
 
 /**
  * Converts ClickHouse histogram(N)(...) output to the { chartData, chartLabels }
- * shape returned by createHistogramData (used by the NumericScoreHistogram component).
+ * shape returned by createHistogramData (used by the NumericScoreHistogramCard component).
  *
  * ClickHouse histogram() returns an Array(Tuple(Float64, Float64, Float64))
  * where each tuple is (lower_bound, upper_bound, count).
@@ -194,12 +186,14 @@ function clickhouseHistogramToChartData(
   };
 }
 
-async function getScoreAggregateV2({
+export async function getScoreAggregateV2({
   projectId,
   filter,
+  executionOptions,
 }: {
   projectId: string;
   filter: FilterState;
+  executionOptions?: Parameters<typeof executeQuery>[4];
 }): Promise<DatabaseRow[]> {
   // prepareScoresNumericV2Params also applies LEGACY_CAMEL_CASE_MAP for
   // scoreHistogram callers. For score-aggregate calls, the only camelCase
@@ -220,9 +214,12 @@ async function getScoreAggregateV2({
     fromTimestamp: fromIso,
     toTimestamp: toIso,
     orderBy: [{ field: "sum_count", direction: "desc" as const }],
-  };
+  } satisfies SharedQueryParts<
+    TypedQuery<"scores-numeric", "v2">,
+    TypedQuery<"scores-categorical", "v2">
+  >;
 
-  const numericQuery: QueryType = {
+  const numericQuery: TypedQuery<"scores-numeric", "v2"> = {
     ...baseQuery,
     view: "scores-numeric",
     metrics: [
@@ -242,7 +239,7 @@ async function getScoreAggregateV2({
     valueFilter && "value" in valueFilter && valueFilter.value !== 0;
   const categoricalFilters = nonTimeFilters.filter((f) => f.column !== "value");
 
-  const categoricalQuery: QueryType = {
+  const categoricalQuery: TypedQuery<"scores-categorical", "v2"> = {
     ...baseQuery,
     view: "scores-categorical",
     metrics: [{ measure: "count", aggregation: "sum" }],
@@ -253,10 +250,16 @@ async function getScoreAggregateV2({
   };
 
   const [numericResults, categoricalResults] = await Promise.all([
-    executeQuery(projectId, numericQuery, "v2"),
+    executeQuery(projectId, numericQuery, "v2", false, executionOptions),
     skipCategorical
       ? Promise.resolve([])
-      : executeQuery(projectId, categoricalQuery, "v2"),
+      : executeQuery(
+          projectId,
+          categoricalQuery,
+          "v2",
+          false,
+          executionOptions,
+        ),
   ]);
 
   const merged = [
@@ -305,7 +308,7 @@ async function getObservationsByTypeV2(params: {
     nonDatetimeFilters,
   );
 
-  const q: QueryType = {
+  const q: TypedQuery<"observations", "v2"> = {
     view: "observations",
     dimensions: [{ field: dimensionField }],
     metrics: [{ measure: metricMeasure, aggregation: "sum" }],
@@ -423,7 +426,7 @@ export const dashboardRouter = createTRPCRouter({
         const { fromIso, toIso, mappedFilters } = prepareScoresNumericV2Params(
           input.filter ?? [],
         );
-        const histogramQuery: QueryType = {
+        const histogramQuery: TypedQuery<"scores-numeric", "v2"> = {
           view: "scores-numeric",
           dimensions: [],
           metrics: [{ measure: "value", aggregation: "histogram" }],
@@ -512,14 +515,12 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:read",
       });
 
-      const result = await DashboardService.listDashboards({
+      return DashboardService.listDashboardSummaries({
         projectId: input.projectId,
         limit: input.limit,
         page: input.page,
         orderBy: input.orderBy,
       });
-
-      return result;
     }),
 
   getDashboard: protectedProjectProcedure
@@ -543,7 +544,29 @@ export const dashboardRouter = createTRPCRouter({
         });
       }
 
-      return dashboard;
+      return resolveCuratedDashboard(
+        dashboard,
+        canAuthorDashboardBlocks(ctx.session, input.projectId),
+        ctx.session.user.v4BetaEnabled === true,
+      );
+    }),
+
+  getDashboardBlockCapabilities: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:read",
+      });
+      const enabled =
+        canAuthorDashboardBlocks(ctx.session, input.projectId) &&
+        hasProjectAccess({
+          session: ctx.session,
+          projectId: input.projectId,
+          scope: "dashboards:CUD",
+        });
+      return { multiQuery: enabled, markdown: enabled };
     }),
 
   createDashboard: protectedProjectProcedure
@@ -574,14 +597,12 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:CUD",
       });
 
-      const dashboard = await DashboardService.updateDashboardDefinition(
+      return DashboardService.updateDashboardDefinition(
         input.dashboardId,
         input.projectId,
         input.definition,
         ctx.session.user.id,
       );
-
-      return dashboard;
     }),
 
   updateDashboardMetadata: protectedProjectProcedure
@@ -613,49 +634,46 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:CUD",
       });
 
-      // Get the source dashboard
-      const sourceDashboard = await DashboardService.getDashboard(
+      const source = await DashboardService.getDashboard(
         input.dashboardId,
         input.projectId,
       );
-
-      if (!sourceDashboard) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "Source dashboard not found",
-        });
+      const viewedSource =
+        source &&
+        (await resolveCuratedDashboard(
+          source,
+          canAuthorDashboardBlocks(ctx.session, input.projectId),
+          ctx.session.user.v4BetaEnabled === true,
+        ));
+      if (
+        input.definition &&
+        !canAuthorDashboardBlocks(ctx.session, input.projectId)
+      ) {
+        const sourceWidgetIds = new Set(
+          viewedSource?.definition.widgets.flatMap((placement) =>
+            placement.type === "widget" ? [placement.widgetId] : [],
+          ),
+        );
+        const addsManagedWidget = input.definition.widgets.some(
+          (placement) =>
+            placement.type === "widget" &&
+            !sourceWidgetIds.has(placement.widgetId) &&
+            curatedDashboardWidgets.some(
+              (widget) => widget.id === placement.widgetId,
+            ),
+        );
+        if (addsManagedWidget)
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "Enable the New dashboards feature preview to edit this widget.",
+          });
       }
-
-      // Create a new dashboard with the same data but a numbered clone name
-      const existingClones = await ctx.prisma.dashboard.findMany({
-        where: {
-          projectId: input.projectId,
-          name: {
-            startsWith: `${escapeSqlLikePattern(sourceDashboard.name)} (Clone`,
-          },
-        },
-        select: { name: true },
+      return DashboardService.cloneDashboard({
+        ...input,
+        definition: input.definition ?? viewedSource?.definition,
+        userId: ctx.session.user.id,
       });
-
-      const clonedDashboard = await DashboardService.createDashboard(
-        input.projectId,
-        nextCloneName(
-          sourceDashboard.name,
-          existingClones.map((d) => d.name),
-        ),
-        sourceDashboard.description,
-        ctx.session.user.id,
-        input.definition ?? sourceDashboard.definition,
-      );
-
-      if (input.setAsHome) {
-        await ctx.prisma.project.update({
-          where: { id: input.projectId },
-          data: { homeDashboardId: clonedDashboard.id },
-        });
-      }
-
-      return clonedDashboard;
     }),
 
   getHomeDashboard: protectedProjectProcedure
@@ -691,7 +709,13 @@ export const dashboardRouter = createTRPCRouter({
       return {
         // null only when the curated row is also absent — the client then
         // renders from the shared constant.
-        dashboard,
+        dashboard: dashboard
+          ? await resolveCuratedDashboard(
+              dashboard,
+              canAuthorDashboardBlocks(ctx.session, input.projectId),
+              ctx.session.user.v4BetaEnabled === true,
+            )
+          : null,
         homeDashboardId: pointedDashboard
           ? (project?.homeDashboardId ?? null)
           : null,

@@ -228,6 +228,145 @@ async fn fetches_models_from_the_control_plane() {
 }
 
 #[tokio::test]
+async fn reports_reached_spend_limits_to_the_control_plane() {
+    let web = FakeWeb::start(|request| async move {
+        assert_eq!(request.method(), "POST");
+        assert_eq!(
+            request.uri(),
+            "/api/internal/ai-gateway/v1/spend-limit-alerts"
+        );
+        assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
+        assert!(
+            request
+                .headers()
+                .contains_key("langfuse-gateway-authorization")
+        );
+        assert_eq!(request.headers()["langfuse-gateway-request-id"], REQUEST_ID);
+        assert_eq!(
+            to_bytes(request.into_body(), 1024).await.unwrap(),
+            concat!(
+                r#"{"limits":[{"countingStartedAt":1700000000123,"limitId":"limit-1","windowStart":1767225600000},"#,
+                r#"{"countingStartedAt":1700000000456,"limitId":"limit-2","thresholdPercent":85,"windowStart":1767225600000}]}"#
+            )
+        );
+        response(json!({}))
+    })
+    .await;
+
+    web.control_plane()
+        .report_spend_limits_reached(
+            GATEWAY_KEY,
+            &[
+                ReachedSpendLimit {
+                    limit_id: "limit-1",
+                    counting_started_at: 1_700_000_000_123,
+                    window_start: 1_767_225_600_000,
+                    threshold_percent: None,
+                },
+                ReachedSpendLimit {
+                    limit_id: "limit-2",
+                    counting_started_at: 1_700_000_000_456,
+                    window_start: 1_767_225_600_000,
+                    threshold_percent: Some(85),
+                },
+            ],
+            REQUEST_ID,
+        )
+        .await
+        .unwrap();
+    assert_eq!(web.calls(), 1);
+}
+
+#[tokio::test]
+async fn reads_a_total_limit_recorded_spend_from_the_control_plane() {
+    let web = FakeWeb::start(|request| async move {
+        assert_eq!(request.method(), "POST");
+        assert_eq!(request.uri(), "/api/internal/ai-gateway/v1/spend-limit-usage");
+        assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
+        assert!(
+            request
+                .headers()
+                .contains_key("langfuse-gateway-authorization")
+        );
+        assert_eq!(
+            to_bytes(request.into_body(), 1024).await.unwrap(),
+            r#"{"apiFormat":"openai.responses","countingStartedAt":1700000000123,"limitId":"limit-1"}"#
+        );
+        response(json!({ "spentUsd": 12.5 }))
+    })
+    .await;
+
+    let spent = web
+        .control_plane()
+        .spend_limit_usage(
+            GATEWAY_KEY,
+            ApiFormat::OpenAiResponses,
+            "limit-1",
+            1_700_000_000_123,
+            REQUEST_ID,
+        )
+        .await
+        .unwrap();
+    assert!((spent - 12.5).abs() < f64::EPSILON);
+}
+
+#[tokio::test]
+async fn retries_reading_recorded_spend_once_after_web_fails() {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let seen = attempts.clone();
+    let web = FakeWeb::start(move |_| {
+        let attempt = seen.fetch_add(1, Ordering::SeqCst);
+        async move {
+            if attempt == 0 {
+                Response::builder()
+                    .status(StatusCode::SERVICE_UNAVAILABLE)
+                    .body(Body::empty())
+                    .unwrap()
+            } else {
+                response(json!({ "spentUsd": 3.0 }))
+            }
+        }
+    })
+    .await;
+    let spent = web
+        .control_plane()
+        .spend_limit_usage(
+            GATEWAY_KEY,
+            ApiFormat::OpenAiResponses,
+            "limit-1",
+            1_700_000_000_123,
+            REQUEST_ID,
+        )
+        .await
+        .unwrap();
+
+    assert!((spent - 3.0).abs() < f64::EPSILON);
+    assert_eq!(web.calls(), 2);
+
+    let web = FakeWeb::start(|_| async {
+        Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Body::empty())
+            .unwrap()
+    })
+    .await;
+    assert_eq!(
+        web.control_plane()
+            .spend_limit_usage(
+                GATEWAY_KEY,
+                ApiFormat::OpenAiResponses,
+                "limit-1",
+                1_700_000_000_123,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap_err(),
+        ResolutionError::NoRoute
+    );
+    assert_eq!(web.calls(), 1, "a rejection is not retried");
+}
+
+#[tokio::test]
 async fn model_catalogs_have_a_larger_response_limit_than_resolution() {
     let body = "x".repeat(300 * 1024);
     let web = FakeWeb::start(move |_| {
@@ -995,6 +1134,655 @@ async fn bedrock_connections_only_reach_the_regional_runtime_path_of_their_forma
             ApiFormat::OpenAiResponses,
         )
         .await;
+    }
+}
+
+fn bedrock_sigv4_auth(region: &str) -> Value {
+    json!({
+        "type": "aws-sigv4",
+        "access_key_id": "ASIA-SIGV4-KEY-ID",
+        "secret_access_key": "sigv4-secret-access-key",
+        "session_token": "sigv4-session-token",
+        "region": region,
+        "service": "bedrock"
+    })
+}
+
+#[tokio::test]
+async fn bedrock_connections_and_guardrails_accept_aws_sigv4_auth() {
+    for (api_format, base_url, region) in [
+        (
+            ApiFormat::OpenAiResponses,
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+            "us-east-1",
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+            "eu-central-1",
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://bedrock-runtime.us-gov-west-1.amazonaws.com/anthropic/v1",
+            "us-gov-west-1",
+        ),
+    ] {
+        let mut body = bedrock_success(api_format.as_str(), base_url, &bedrock_sigv4_auth(region));
+        body["guardrails"] = json!([{
+            "id": "gr-bedrock-role",
+            "name": "Bedrock role guardrail",
+            "type": "bedrock",
+            "action": "enforce",
+            "scope": "last_turn",
+            "patterns": [],
+            "guardrail_id": "abc123def",
+            "guardrail_version": "1",
+            "region": region,
+            "auth": bedrock_sigv4_auth(region)
+        }]);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "bedrock:model",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            context.connection().credential(),
+            ProviderCredential::AwsSigV4(_)
+        ));
+        let debug = format!("{context:?}");
+        for secret in [
+            "ASIA-SIGV4-KEY-ID",
+            "sigv4-secret-access-key",
+            "sigv4-session-token",
+        ] {
+            assert!(!debug.contains(secret), "context debug leaked {secret}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn bedrock_sigv4_rejects_mismatched_regions_services_and_ambiguous_guardrails() {
+    let us_east = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1";
+    let mut wrong_service = bedrock_sigv4_auth("us-east-1");
+    wrong_service["service"] = json!("s3");
+    let mut empty_token = bedrock_sigv4_auth("us-east-1");
+    empty_token["session_token"] = json!("");
+    let mut unknown_field = bedrock_sigv4_auth("us-east-1");
+    unknown_field["extra"] = json!(true);
+
+    for invalid in [
+        bedrock_success(
+            "openai.responses",
+            us_east,
+            &bedrock_sigv4_auth("us-west-2"),
+        ),
+        bedrock_success("openai.responses", us_east, &wrong_service),
+        bedrock_success("openai.responses", us_east, &empty_token),
+        bedrock_success("openai.responses", us_east, &unknown_field),
+        {
+            let mut openai = success("project-1", "unused");
+            openai["connection"]["auth"] = bedrock_sigv4_auth("us-east-1");
+            openai
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-bad-region",
+                "name": "Bad region",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "auth": bedrock_sigv4_auth("eu-west-1")
+            }]);
+            body
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-both",
+                "name": "Both",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "api_key": "bearer-key",
+                "auth": bedrock_sigv4_auth("us-east-1")
+            }]);
+            body
+        },
+    ] {
+        assert_invalid_context_for(invalid, ApiFormat::OpenAiResponses).await;
+    }
+}
+
+fn openrouter_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("openrouter");
+    body
+}
+
+#[tokio::test]
+async fn openrouter_connections_serve_every_format_with_bearer_auth_from_their_base_url() {
+    const OPENROUTER: &str = "https://openrouter.ai/api/v1";
+    const OPENROUTER_EU: &str = "https://eu.openrouter.ai/api/v1";
+    let bearer = json!({"type": "Bearer", "token": "openrouter-key"});
+    for api_format in [
+        ApiFormat::OpenAiResponses,
+        ApiFormat::OpenAiChatCompletions,
+        ApiFormat::AnthropicMessages,
+    ] {
+        let body = openrouter_success(api_format.as_str(), OPENROUTER, &bearer);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "openrouter:model",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "openrouter");
+        assert_eq!(context.connection().base_url(), OPENROUTER);
+        assert!(!context.connection().has_custom_base_url());
+    }
+
+    let web = FakeWeb::start(move |_| async move {
+        response(openrouter_success(
+            "openai.chat-completions",
+            OPENROUTER_EU,
+            &json!({"type": "Bearer", "token": "openrouter-key"}),
+        ))
+    })
+    .await;
+    let context = web
+        .control_plane()
+        .resolve_at(
+            GATEWAY_KEY,
+            ApiFormat::OpenAiChatCompletions,
+            "openrouter:model",
+            0,
+            NOW_TIME,
+            REQUEST_ID,
+        )
+        .await
+        .unwrap();
+    assert_eq!(context.connection().base_url(), OPENROUTER_EU);
+    assert!(context.connection().has_custom_base_url());
+
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "openrouter-key"});
+    for (base_url, auth) in [
+        (OPENROUTER, &x_api_key),
+        ("ftp://eu.openrouter.ai/api/v1", &bearer),
+        ("https://user:pass@eu.openrouter.ai/api/v1", &bearer),
+    ] {
+        assert_invalid_context_for(
+            openrouter_success("anthropic.messages", base_url, auth),
+            ApiFormat::AnthropicMessages,
+        )
+        .await;
+    }
+}
+
+fn xai_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("xai");
+    body
+}
+
+#[tokio::test]
+async fn xai_connections_serve_the_openai_formats_from_its_hosted_api_with_bearer_auth() {
+    const XAI: &str = "https://api.x.ai/v1";
+    let bearer = json!({"type": "Bearer", "token": "xai-key"});
+    for api_format in [ApiFormat::OpenAiResponses, ApiFormat::OpenAiChatCompletions] {
+        let body = xai_success(api_format.as_str(), XAI, &bearer);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(GATEWAY_KEY, api_format, "xai:grok", 0, NOW_TIME, REQUEST_ID)
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "xai");
+        assert_eq!(context.connection().base_url(), XAI);
+    }
+
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "xai-key"});
+    for (api_format, base_url, auth) in [
+        (ApiFormat::AnthropicMessages, XAI, &x_api_key),
+        (ApiFormat::AnthropicMessages, XAI, &bearer),
+        (
+            ApiFormat::OpenAiResponses,
+            "https://us.api.x.ai/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiResponses,
+            "https://proxy.example/v1",
+            &bearer,
+        ),
+    ] {
+        assert_invalid_context_for(xai_success(api_format.as_str(), base_url, auth), api_format)
+            .await;
+    }
+}
+
+fn azure_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("azure");
+    body
+}
+
+#[tokio::test]
+async fn azure_connections_reach_their_resource_on_the_path_of_their_format() {
+    const RESOURCE: &str = "https://contoso.services.ai.azure.com";
+    let openai = format!("{RESOURCE}/openai/v1");
+    let anthropic = format!("{RESOURCE}/anthropic/v1");
+    let bearer = json!({"type": "Bearer", "token": "azure-key"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "azure-key"});
+    for (api_format, base_url, auth) in [
+        (ApiFormat::OpenAiResponses, &openai, &bearer),
+        (ApiFormat::OpenAiChatCompletions, &openai, &bearer),
+        (ApiFormat::OpenAiEmbeddings, &openai, &bearer),
+        (ApiFormat::AnthropicMessages, &anthropic, &x_api_key),
+        (ApiFormat::AnthropicMessages, &anthropic, &bearer),
+    ] {
+        let body = azure_success(api_format.as_str(), base_url, auth);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "azure:my-deployment",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "azure");
+        assert_eq!(context.connection().base_url(), base_url.as_str());
+        assert!(context.connection().has_custom_base_url());
+    }
+
+    // Decisions, the other family's path, the wrong credential scheme, or a
+    // URL that is not a plain endpoint.
+    for (api_format, base_url, auth) in [
+        (ApiFormat::OpenAiDecisions, openai.clone(), &bearer),
+        (ApiFormat::OpenAiResponses, anthropic.clone(), &bearer),
+        (ApiFormat::AnthropicMessages, openai.clone(), &x_api_key),
+        (ApiFormat::OpenAiResponses, openai.clone(), &x_api_key),
+        (ApiFormat::OpenAiResponses, RESOURCE.to_owned(), &bearer),
+        (
+            ApiFormat::OpenAiResponses,
+            format!("{openai}?api-version=preview"),
+            &bearer,
+        ),
+    ] {
+        assert_invalid_context_for(
+            azure_success(api_format.as_str(), &base_url, auth),
+            api_format,
+        )
+        .await;
+    }
+}
+
+fn google_ai_studio_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("google_ai_studio");
+    body
+}
+
+#[tokio::test]
+async fn google_ai_studio_connections_serve_chat_completions_and_embeddings_with_bearer_auth() {
+    const GOOGLE_AI_STUDIO: &str = "https://generativelanguage.googleapis.com/v1beta/openai";
+    let bearer = json!({"type": "Bearer", "token": "gemini-key"});
+    for api_format in [
+        ApiFormat::OpenAiChatCompletions,
+        ApiFormat::OpenAiEmbeddings,
+    ] {
+        let body = google_ai_studio_success(api_format.as_str(), GOOGLE_AI_STUDIO, &bearer);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "gemini:gemini-3.5-flash",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "google_ai_studio");
+        assert_eq!(context.connection().base_url(), GOOGLE_AI_STUDIO);
+    }
+
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "gemini-key"});
+    for (api_format, base_url, auth) in [
+        (
+            ApiFormat::OpenAiChatCompletions,
+            GOOGLE_AI_STUDIO,
+            &x_api_key,
+        ),
+        (ApiFormat::OpenAiResponses, GOOGLE_AI_STUDIO, &bearer),
+        (ApiFormat::AnthropicMessages, GOOGLE_AI_STUDIO, &x_api_key),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://generativelanguage.googleapis.com/v1beta/openai/",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://proxy.example/v1",
+            &bearer,
+        ),
+    ] {
+        assert_invalid_context_for(
+            google_ai_studio_success(api_format.as_str(), base_url, auth),
+            api_format,
+        )
+        .await;
+    }
+}
+
+fn vercel_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("vercel");
+    body
+}
+
+#[tokio::test]
+async fn vercel_connections_serve_every_format_from_its_hosted_api_with_bearer_auth() {
+    const VERCEL: &str = "https://ai-gateway.vercel.sh/v1";
+    let bearer = json!({"type": "Bearer", "token": "vck-key"});
+    for api_format in [
+        ApiFormat::OpenAiResponses,
+        ApiFormat::OpenAiChatCompletions,
+        ApiFormat::OpenAiDecisions,
+        ApiFormat::AnthropicMessages,
+    ] {
+        let body = vercel_success(api_format.as_str(), VERCEL, &bearer);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "vercel:anthropic/claude-sonnet-5",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "vercel");
+        assert_eq!(context.connection().base_url(), VERCEL);
+    }
+
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "vck-key"});
+    for (base_url, auth) in [
+        (VERCEL, &x_api_key),
+        ("https://ai-gateway.vercel.sh/v1/", &bearer),
+        ("https://proxy.example/v1", &bearer),
+    ] {
+        assert_invalid_context_for(
+            vercel_success("anthropic.messages", base_url, auth),
+            ApiFormat::AnthropicMessages,
+        )
+        .await;
+    }
+}
+
+fn vertex_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("vertex");
+    body
+}
+
+#[tokio::test]
+async fn vertex_connections_only_reach_the_openai_compatible_endpoint_of_their_location() {
+    const GLOBAL: &str = "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi";
+    let bearer = json!({"type": "Bearer", "token": "vertex-access-token"});
+    for base_url in [
+        GLOBAL,
+        "https://aiplatform.us.rep.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://aiplatform.eu.rep.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
+        "https://europe-west4-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
+    ] {
+        let body = vertex_success("openai.chat-completions", base_url, &bearer);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                ApiFormat::OpenAiChatCompletions,
+                "vertex:google/gemini-3.5-flash",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "vertex");
+        assert_eq!(context.connection().base_url(), base_url);
+    }
+
+    let x_api_key =
+        json!({"type": "x-api-key", "header": "x-api-key", "value": "vertex-access-token"});
+    for (api_format, auth) in [
+        (ApiFormat::OpenAiChatCompletions, &x_api_key),
+        (ApiFormat::OpenAiResponses, &bearer),
+        (ApiFormat::AnthropicMessages, &bearer),
+    ] {
+        let body = vertex_success(api_format.as_str(), GLOBAL, auth);
+        assert_invalid_context_for(body, api_format).await;
+    }
+
+    // The host's location must match the path's.
+    for base_url in [
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://aiplatform.us.rep.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
+        "https://us-aiplatform.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://eu-aiplatform.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
+        "https://aiplatform.us-central1.rep.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
+        "https://aiplatform.ap.rep.googleapis.com/v1/projects/my-project/locations/ap/endpoints/openapi",
+        "https://attacker.example/x-aiplatform.googleapis.com/v1/projects/my-project/locations/x/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi/",
+        "https://aiplatform.googleapis.com/v1/projects/a/b/locations/global/endpoints/openapi",
+        "http://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi",
+    ] {
+        let body = vertex_success("openai.chat-completions", base_url, &bearer);
+        assert_invalid_context_for(body, ApiFormat::OpenAiChatCompletions).await;
+    }
+}
+
+fn alibaba_cloud_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("alibaba_cloud");
+    body
+}
+
+#[tokio::test]
+async fn alibaba_cloud_connections_route_legacy_and_workspace_hosts_per_format() {
+    let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
+    for (api_format, base_url, auth) in [
+        (
+            ApiFormat::OpenAiResponses,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiEmbeddings,
+            "https://dashscope-us.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiResponses,
+            "https://llm-abc123.eu-central-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://llm-abc123.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://llm-abc123.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1",
+            &x_api_key,
+        ),
+    ] {
+        let body = alibaba_cloud_success(api_format.as_str(), base_url, auth);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "alibaba:qwen4-max",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "alibaba_cloud");
+        assert_eq!(context.connection().base_url(), base_url);
+        assert!(!context.connection().has_custom_base_url());
+    }
+}
+
+#[tokio::test]
+async fn alibaba_cloud_connections_reject_invalid_formats_hosts_and_auth() {
+    let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
+    for (api_format, base_url, auth) in [
+        (
+            ApiFormat::OpenAiDecisions,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://eu-central-1.dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://llm-abc123.us-west-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://-bad.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://a.b.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://attacker.example/dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "http://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+    ] {
+        let body = alibaba_cloud_success(api_format.as_str(), base_url, auth);
+        assert_invalid_context_for(body, api_format).await;
     }
 }
 

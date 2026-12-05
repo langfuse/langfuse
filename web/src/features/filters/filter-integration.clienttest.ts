@@ -20,16 +20,15 @@ import {
 import { validateFilters } from "@/src/components/table/table-view-presets/validation";
 import { traceFilterConfig } from "./config/traces-config";
 import { observationFilterConfig } from "./config/observations-config";
+import { getScoreFilterConfig } from "./config/scores-config";
 import { transformFiltersForBackend } from "./lib/filter-transform";
 import {
   sessionEventsFilterConfig,
   sessionFilterConfig,
 } from "./config/sessions-config";
 import { observationEventsFilterConfig } from "@/src/features/events/config/filter-config";
-import {
-  decodeAndNormalizeFilters,
-  resolveCheckboxOperator,
-} from "./hooks/useSidebarFilterState";
+import { decodeAndNormalizeFilters } from "./hooks/useSidebarFilterState";
+import { resolveCheckboxOperator } from "./lib/sidebar-filter-actions";
 import {
   SESSION_DETAIL_SYSTEM_PRESETS,
   getSessionDetailPresetToApply,
@@ -663,6 +662,45 @@ describe("Retired bookmarked filters (traces + sessions)", () => {
     expect(tracesTableCols.some((col) => col.id === "bookmarked")).toBe(true);
     expect(sessionsViewCols.some((col) => col.id === "bookmarked")).toBe(true);
   });
+});
+
+describe("Numeric metadata filters on legacy tables", () => {
+  const textFilter: FilterState = [
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "=",
+      value: "eu",
+    },
+  ];
+  const sharedLink = encodeFiltersGeneric([
+    ...textFilter,
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "attempt",
+      operator: ">",
+      value: 2,
+    },
+  ]);
+
+  it.each([
+    ["traces", traceFilterConfig],
+    ["observations", observationFilterConfig],
+    ["scores", getScoreFilterConfig()],
+  ] as const)(
+    "opens a shared link on the %s table without its numeric metadata comparison",
+    (_label, config) => {
+      expect(
+        decodeAndNormalizeFilters(
+          sharedLink,
+          config.columnDefinitions,
+          config.migrateFilterState,
+        ),
+      ).toEqual(textFilter);
+    },
+  );
 });
 
 describe("Filter Flow: URL → Decode → Normalize → Transform", () => {

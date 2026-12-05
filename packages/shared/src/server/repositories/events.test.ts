@@ -45,6 +45,7 @@ import {
   getObservationsForTraceFromEventsTable,
   getObservationsV2FromEventsTableForPublicApi,
   getObservationsV2PageFromEventsTableForPublicApi,
+  getObservationsWithModelDataFromEventsTable,
 } from "./events";
 import { ClickHouseQueryAbortedError } from "./clickhouse";
 import { type EventsTableFilterState } from "../../types";
@@ -134,21 +135,55 @@ describe("getObservationsForTraceFromEventsTable root flag", () => {
     expect(/\boutput\b/.test(query)).toBe(selection.selectIOAndMetadata);
   });
 
-  it.each([false, true])(
+  it.each(["none", "counts", "full"] as const)(
     "selects natural and application roots with tool data=%s",
-    async (selectToolData) => {
+    async (toolData) => {
       await getObservationsForTraceFromEventsTable({
         projectId: "proj-1",
         traceId: "trace-1",
-        selectToolData,
+        toolData,
       });
 
       const query = captureQuery();
       expect(query).toContain(
-        "toBool((e.parent_span_id = '' or e.is_app_root = true)) as \"is_root_observation\"",
+        "toBool((e.parent_span_id = '' or e.is_app_root = true)) as is_root_observation",
       );
     },
   );
+});
+
+describe("getObservationsWithModelDataFromEventsTable tool fields", () => {
+  beforeEach(() => {
+    charCounter = 0;
+    vi.clearAllMocks();
+  });
+
+  it("returns tool counts computed in ClickHouse instead of the tool payloads", async () => {
+    mockQueryClickhouse.mockResolvedValue([
+      {
+        ...observation("obs-1", "2026-10-01 00:00:00.000"),
+        tool_definitions_count: "3",
+        tool_calls_count: "2",
+      },
+    ]);
+
+    const [row] = await getObservationsWithModelDataFromEventsTable({
+      projectId: "proj-1",
+      filter: [],
+      limit: 1,
+      offset: 0,
+      toolData: "counts",
+    });
+
+    const query = captureQuery();
+    expect(query).not.toContain("e.tool_definitions as tool_definitions");
+    expect(query).not.toContain("e.tool_calls as tool_calls");
+    expect(query).toContain(
+      "length(e.tool_definitions) as tool_definitions_count",
+    );
+    expect(query).toContain("length(e.tool_calls) as tool_calls_count");
+    expect(row).toMatchObject({ toolDefinitionsCount: 3, toolCallsCount: 2 });
+  });
 });
 
 describe("getObservationsV2FromEventsTableForPublicApi query shape", () => {
@@ -297,7 +332,7 @@ describe("getObservationsV2FromEventsTableForPublicApi query shape", () => {
   );
 
   it.each([false, true])(
-    "rejects an unfinished empty page with interrupted query=%s",
+    "returns an empty page with a cursor after empty windows, interrupted query=%s",
     async (interrupted) => {
       const clock = vi.spyOn(performance, "now").mockReturnValue(0);
       mockQueryClickhouseWithProgress.mockImplementationOnce(
@@ -308,40 +343,79 @@ describe("getObservationsV2FromEventsTableForPublicApi query shape", () => {
       );
       if (interrupted) mockProgressError(new ClickHouseQueryAbortedError());
 
-      await expect(
-        getObservationsV2PageFromEventsTableForPublicApi(boundedOpts),
-      ).rejects.toMatchObject({ errorType: "TIMEOUT" });
+      const page =
+        await getObservationsV2PageFromEventsTableForPublicApi(boundedOpts);
+
+      expect(page.items).toEqual([]);
+      expect(page.cursor?.lastStartTimeTo).toEqual(
+        new Date("2026-10-12T00:00:00Z"),
+      );
       expect(mockQueryClickhouseWithProgress).toHaveBeenCalledTimes(
         interrupted ? 2 : 1,
       );
     },
   );
 
-  it.each([30_000, 42_000, 44_999])(
-    "keeps filling the page before the deadline: %i ms elapsed",
+  it("keeps filling the page while the next window fits the budget", async () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    mockQueryClickhouseWithProgress.mockImplementationOnce(async function* () {
+      clock.mockReturnValue(30_000);
+      yield progressEvent(0);
+    });
+    mockProgressQuery(
+      rowEvent(observation("older", "2026-10-11 00:00:00.000")),
+      rowEvent(observation("lookahead", "2026-10-10 00:00:00.000")),
+    );
+    const page = await getObservationsV2PageFromEventsTableForPublicApi({
+      ...boundedOpts,
+      limit: 1,
+    });
+    expect(page.items.map((row) => row.id)).toEqual(["older"]);
+    expect(page.cursor?.lastId).toBe("older");
+    const calls = mockQueryClickhouseWithProgress.mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0].clickhouseSettings.max_execution_time).toBe(15);
+  });
+
+  it("ends the page when even the smallest window would outlast the budget", async () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+    mockQueryClickhouseWithProgress.mockImplementationOnce(async function* () {
+      clock.mockReturnValue(30_000);
+      yield rowEvent(observation("newer", "2026-10-13 00:00:00.000"));
+      // Read volume so large that a 1 ms window is predicted to take ~25 s.
+      yield progressEvent(1, 1e19);
+    });
+    const page = await getObservationsV2PageFromEventsTableForPublicApi({
+      ...boundedOpts,
+      fields: ["core"],
+    });
+    expect(page.items.map((row) => row.id)).toEqual(["newer"]);
+    expect(page.cursor?.lastStartTimeTo).toEqual(
+      new Date("2026-10-12T00:00:00Z"),
+    );
+    expect(mockQueryClickhouseWithProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([42_000, 44_999])(
+    "ends the page instead of starting a window that cannot finish: %i ms elapsed",
     async (elapsed) => {
       const clock = vi.spyOn(performance, "now").mockReturnValue(0);
       mockQueryClickhouseWithProgress.mockImplementationOnce(
         async function* () {
           clock.mockReturnValue(elapsed);
-          yield progressEvent(0);
+          yield rowEvent(observation("newer", "2026-10-13 00:00:00.000"));
+          yield progressEvent(1);
         },
-      );
-      mockProgressQuery(
-        rowEvent(observation("older", "2026-10-11 00:00:00.000")),
-        rowEvent(observation("lookahead", "2026-10-10 00:00:00.000")),
       );
       const page = await getObservationsV2PageFromEventsTableForPublicApi({
         ...boundedOpts,
-        limit: 1,
+        fields: ["core"],
       });
-      expect(page.items.map((row) => row.id)).toEqual(["older"]);
-      expect(page.cursor?.lastId).toBe("older");
-      const calls = mockQueryClickhouseWithProgress.mock.calls;
-      expect(calls).toHaveLength(2);
-      expect(calls[1][0].clickhouseSettings.max_execution_time).toBe(
-        (45_000 - elapsed) / 1_000,
+      expect(page.items.map((row) => row.id)).toEqual(["newer"]);
+      expect(page.cursor?.lastStartTimeTo).toEqual(
+        new Date("2026-10-12T00:00:00Z"),
       );
+      expect(mockQueryClickhouseWithProgress).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -513,14 +587,12 @@ describe("getObservationsV2FromEventsTableForPublicApi query shape", () => {
       clock.mockReturnValue(45_000);
       yield progressEvent(0);
     });
-    await expect(
-      getObservationsV2PageFromEventsTableForPublicApi({
-        ...baseOpts,
-        traceId: "trace-1",
-        fromStartTime: "1970-01-01T00:00:00Z",
-        toStartTime: "2026-10-19T00:00:00Z",
-      }),
-    ).rejects.toMatchObject({ errorType: "TIMEOUT" });
+    await getObservationsV2PageFromEventsTableForPublicApi({
+      ...baseOpts,
+      traceId: "trace-1",
+      fromStartTime: "1970-01-01T00:00:00Z",
+      toStartTime: "2026-10-19T00:00:00Z",
+    });
     const scans = mockQueryClickhouseWithProgress.mock.calls;
     expect(scans).toHaveLength(3);
     expect(

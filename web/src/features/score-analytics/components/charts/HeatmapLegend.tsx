@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { getHeatmapCellColor } from "@/src/features/score-analytics/lib/color-scales";
 import { cn } from "@/src/utils/tailwind";
 import { useState } from "react";
@@ -8,8 +7,6 @@ export interface HeatmapLegendProps {
   min: number;
   max: number;
   scoreNumber?: 1 | 2;
-  title?: string;
-  className?: string;
   orientation?: "horizontal" | "vertical";
   steps?: number;
 }
@@ -32,8 +29,6 @@ export function HeatmapLegend({
   min,
   max,
   scoreNumber = 1,
-  title,
-  className,
   orientation = "horizontal",
   steps = 5,
 }: HeatmapLegendProps) {
@@ -53,10 +48,7 @@ export function HeatmapLegend({
 
   if (orientation === "vertical") {
     return (
-      <div className={cn("flex flex-col gap-2", className)}>
-        {title && (
-          <div className="text-muted-foreground text-xs font-bold">{title}</div>
-        )}
+      <div className="flex flex-col gap-2">
         <div className="flex flex-col gap-1">
           {colors
             .slice()
@@ -90,7 +82,7 @@ export function HeatmapLegend({
 
   // Horizontal orientation
   return (
-    <div className={cn("flex items-center gap-2", className)}>
+    <div className="flex items-center gap-2">
       <span className="text-muted-foreground text-xs">{min}</span>
       <div className="flex items-center gap-0.5">
         {colors.map((color, idx) => {

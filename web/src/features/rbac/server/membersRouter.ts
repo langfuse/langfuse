@@ -1,4 +1,5 @@
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
 import {
   createTRPCRouter,
   protectedOrganizationProcedure,
@@ -21,6 +22,7 @@ import {
   getUserProjectRoles,
   getUserProjectRolesCount,
   escapeSqlLikePattern,
+  invalidateCachedUserApiKeys,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
@@ -30,16 +32,29 @@ import {
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
 import { allMembersRoutes } from "@/src/features/rbac/server/allMembersRoutes";
+import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
+import { withTransaction } from "@/src/features/context/withTransaction";
+import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
 import {
-  deleteUserBoundApiKeys,
-  deleteUserBoundApiKeysForRole,
-  evictRevokedApiKeys,
-} from "@/src/features/ai-gateway/server/apiKey/userBoundApiKeys";
-import { inviteOrganizationMember } from "@/src/features/rbac/server/inviteOrganizationMember";
-import { throwIfHigherProjectRole } from "@/src/features/rbac/server/throwIfHigherProjectRole";
-import { throwIfHigherRole } from "@/src/features/rbac/server/throwIfHigherRole";
+  deleteOrgMembership,
+  deleteProjectMembership,
+  saveProjectMembership,
+  updateOrgMembership,
+} from "@langfuse/shared/memberships";
+import {
+  inviteOrganizationMembers,
+  normalizeInviteEmails,
+} from "@/src/features/rbac/server/inviteOrganizationMembers";
+import { MAX_MEMBER_INVITES_PER_REQUEST } from "@/src/features/rbac/constants/memberInvites";
+import { isSsoEnforcedForEmail } from "@/src/features/auth-credentials/server/signupApiHandler";
+import {
+  assertValidOrgOwnershipChange,
+  assertValidProjectOwnershipChange,
+} from "@/src/features/rbac/server/ownershipChange";
 import { userFeaturePreviewFlags } from "@/src/features/feature-flags/available-flags";
 import { setUserFeaturePreviewWithAuthorization } from "@/src/features/feature-flags/server/organizationFeatureFlags";
 
@@ -66,7 +81,10 @@ export const membersRouter = createTRPCRouter({
     .input(
       z.object({
         orgId: z.string(),
-        email: z.email(),
+        emails: z
+          .array(z.string())
+          .transform(normalizeInviteEmails)
+          .pipe(z.array(z.email()).min(1).max(MAX_MEMBER_INVITES_PER_REQUEST)),
         orgRole: z.enum(Role),
         // in case a projectRole should be set for a specific project
         projectId: z.string().optional(),
@@ -74,10 +92,10 @@ export const membersRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      return inviteOrganizationMember({
+      return inviteOrganizationMembers({
         ctx,
         input,
-        sendInvitationEmail: ({ to, orgName, userExists }) =>
+        sendInvitationEmail: async ({ to, orgName, userExists }) =>
           sendMembershipInvitationEmail({
             inviterEmail: ctx.session.user.email!,
             inviterName: ctx.session.user.name!,
@@ -85,6 +103,7 @@ export const membersRouter = createTRPCRouter({
             orgName,
             orgId: input.orgId,
             userExists,
+            ssoEnforced: !userExists && (await isSsoEnforcedForEmail(to)),
             env: env,
           }),
       });
@@ -129,52 +148,38 @@ export const membersRouter = createTRPCRouter({
           message: "You do not have access to delete organization members",
         });
 
-      throwIfHigherRole({
-        ownRole: ctx.session.orgRole,
-        role: orgMembership.role,
-      });
-
-      if (orgMembership.role === Role.OWNER) {
-        // check if there are other remaining owners
-        const owners = await ctx.prisma.organizationMembership.count({
-          where: {
-            orgId: input.orgId,
-            role: Role.OWNER,
-          },
+      const callerCtx = withPrisma(ctx.session, ctx.prisma);
+      const deleted = await withTransaction(callerCtx, async (txCtx, tx) => {
+        await assertValidOrgOwnershipChange({
+          tx,
+          session: ctx.session,
+          orgId: input.orgId,
+          from: await lockOrgMembershipRole(tx, orgMembership.id),
         });
-        if (owners === 1) {
-          throw new TRPCError({
-            code: "FORBIDDEN",
-            message:
-              "Cannot remove the last owner of an organization. Assign new owner or delete organization.",
-          });
-        }
-      }
-
-      await auditLog({
-        session: ctx.session,
-        resourceType: "orgMembership",
-        resourceId: orgMembership.id,
-        action: "delete",
-        before: orgMembership,
+        const deleted = await deleteOrgMembership(tx, {
+          orgId: input.orgId,
+          userId: orgMembership.userId,
+        });
+        await deleteApiKeys(txCtx, {
+          userId: orgMembership.userId,
+          orgId: input.orgId,
+        });
+        await deleteSessionViewsWithoutProjectAccess(tx, {
+          userId: orgMembership.userId,
+          orgId: input.orgId,
+        });
+        await auditLog(
+          {
+            session: ctx.session,
+            resourceType: "orgMembership",
+            resourceId: orgMembership.id,
+            action: "delete",
+            before: orgMembership,
+          },
+          tx,
+        );
+        return deleted;
       });
-
-      const { deleted, revokedKeys } = await ctx.prisma.$transaction(
-        async (tx) => {
-          const deleted = await tx.organizationMembership.delete({
-            where: {
-              id: orgMembership.id,
-              orgId: input.orgId,
-            },
-          });
-          const revokedKeys = await deleteUserBoundApiKeys(tx, {
-            userId: orgMembership.userId,
-            orgId: input.orgId,
-          });
-          return { deleted, revokedKeys };
-        },
-      );
-      await evictRevokedApiKeys(revokedKeys, { session: ctx.session });
 
       // SFDC: remove the org-member bridge.
       await getSfdcService()?.removeUser({
@@ -234,12 +239,14 @@ export const membersRouter = createTRPCRouter({
         before: invitation,
       });
 
-      return await ctx.prisma.membershipInvitation.delete({
+      const deletedInvitation = await ctx.prisma.membershipInvitation.delete({
         where: {
           id: invitation.id,
           orgId: input.orgId,
         },
       });
+      captureInviteRevoked(ctx.session.user.id, invitation);
+      return deletedInvitation;
     }),
   updateOrgMembership: protectedOrganizationProcedure
     .input(
@@ -270,54 +277,31 @@ export const membersRouter = createTRPCRouter({
       });
       if (!membership) throw new TRPCError({ code: "NOT_FOUND" });
 
-      throwIfHigherRole({
-        ownRole: ctx.session.orgRole,
-        role: input.role, // new
-      });
       requireGatewayEnabledForRole(input.orgId, input.role);
-      throwIfHigherRole({
-        ownRole: ctx.session.orgRole,
-        role: membership.role, // old
-      });
 
-      // check if this is the only remaining owner
-      const otherOwners = await ctx.prisma.organizationMembership.count({
-        where: {
+      const updatedMembership = await ctx.prisma.$transaction(async (tx) => {
+        await assertValidOrgOwnershipChange({
+          tx,
+          session: ctx.session,
           orgId: input.orgId,
-          role: Role.OWNER,
-          id: {
-            not: membership.id,
-          },
-        },
-      });
-      if (otherOwners === 0) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Cannot remove the last owner of an organization. Assign new owner or delete organization.",
+          from: await lockOrgMembershipRole(tx, membership.id),
+          to: input.role,
         });
-      }
-
-      const { updatedMembership, revokedKeys } = await ctx.prisma.$transaction(
-        async (tx) => {
-          const updatedMembership = await tx.organizationMembership.update({
-            where: {
-              id: membership.id,
-              orgId: input.orgId,
-            },
-            data: {
-              role: input.role,
-            },
-          });
-          const revokedKeys = await deleteUserBoundApiKeysForRole(tx, {
-            userId: membership.userId,
-            orgId: input.orgId,
-            role: input.role,
-          });
-          return { updatedMembership, revokedKeys };
-        },
-      );
-      await evictRevokedApiKeys(revokedKeys, { session: ctx.session });
+        const updatedMembership = await updateOrgMembership(tx, {
+          orgId: input.orgId,
+          userId: membership.userId,
+          role: input.role,
+        });
+        await deleteSessionViewsWithoutProjectAccess(tx, {
+          userId: membership.userId,
+          orgId: input.orgId,
+        });
+        return updatedMembership;
+      });
+      await evictUserAccessCaches(ctx.prisma, {
+        orgId: input.orgId,
+        userIds: [membership.userId],
+      });
 
       await auditLog({
         session: ctx.session,
@@ -366,7 +350,6 @@ export const membersRouter = createTRPCRouter({
       const result = await setUserFeaturePreviewWithAuthorization({
         prisma: ctx.prisma,
         actorUserId: ctx.session.user.id,
-        actorIsPlatformAdmin: ctx.session.user.admin === true,
         currentOrgId: input.orgId,
         targetUserId: input.userId,
         flag: input.flag,
@@ -499,12 +482,6 @@ export const membersRouter = createTRPCRouter({
         });
       }
 
-      // cannot edit project roles of users with higher org roles
-      throwIfHigherRole({
-        ownRole: ctx.session.orgRole,
-        role: orgMembership.role,
-      });
-
       const projectMembership = await ctx.prisma.projectMembership.findFirst({
         where: {
           projectId: input.projectId,
@@ -513,26 +490,32 @@ export const membersRouter = createTRPCRouter({
         },
       });
 
-      // check existing project role if it is higher than own role
-      if (projectMembership) {
-        await throwIfHigherProjectRole({
-          orgCtx: ctx,
-          projectId: input.projectId,
-          projectRole: projectMembership.role,
-        });
-      }
+      await assertValidProjectOwnershipChange({
+        tx: ctx.prisma,
+        session: ctx.session,
+        orgId: input.orgId,
+        from: projectMembership?.role,
+        to: input.projectRole ?? undefined,
+      });
 
       // If the project role is set to null, delete the project membership
       if (input.projectRole === null || input.projectRole === Role.NONE) {
         if (projectMembership) {
-          await ctx.prisma.projectMembership.delete({
-            where: {
-              projectId_userId: {
-                projectId: input.projectId,
-                userId: input.userId,
-              },
-              orgMembershipId: input.orgMembershipId,
-            },
+          await ctx.prisma.$transaction(async (tx) => {
+            await deleteProjectMembership(tx, {
+              orgId: input.orgId,
+              projectId: input.projectId,
+              userId: input.userId,
+            });
+            await deleteSessionViewsWithoutProjectAccess(tx, {
+              userId: input.userId,
+              orgId: input.orgId,
+              projectId: input.projectId,
+            });
+          });
+          await invalidateCachedUserApiKeys(ctx.prisma, {
+            orgId: input.orgId,
+            userIds: [input.userId],
           });
 
           await auditLog({
@@ -548,33 +531,15 @@ export const membersRouter = createTRPCRouter({
         };
       }
 
-      // check new project role if it is higher than own role
-      await throwIfHigherProjectRole({
-        orgCtx: ctx,
-        projectId: input.projectId,
-        projectRole: input.projectRole,
-      });
-
       // Create/update
-      const updatedProjectMembership =
-        await ctx.prisma.projectMembership.upsert({
-          where: {
-            projectId_userId: {
-              projectId: input.projectId,
-              userId: input.userId,
-            },
-            orgMembershipId: input.orgMembershipId,
-          },
-          update: {
-            role: input.projectRole,
-          },
-          create: {
-            projectId: input.projectId,
-            userId: input.userId,
-            role: input.projectRole,
-            orgMembershipId: input.orgMembershipId,
-          },
-        });
+      const projectRole = input.projectRole;
+      const updatedProjectMembership = await saveProjectMembership(ctx.prisma, {
+        orgId: input.orgId,
+        projectId: input.projectId,
+        userId: input.userId,
+        role: projectRole,
+        orgMembershipId: input.orgMembershipId,
+      });
 
       await auditLog({
         session: ctx.session,
@@ -645,3 +610,16 @@ export const membersRouter = createTRPCRouter({
       };
     }),
 });
+
+/** lockOrgMembershipRole locks an organization membership for the transaction and returns its current role. */
+async function lockOrgMembershipRole(
+  tx: Prisma.TransactionClient,
+  orgMembershipId: string,
+): Promise<Role | undefined> {
+  const [row] = await tx.$queryRaw<{ role: Role }[]>`
+    SELECT role FROM organization_memberships
+    WHERE id = ${orgMembershipId}
+    FOR UPDATE
+  `;
+  return row?.role;
+}

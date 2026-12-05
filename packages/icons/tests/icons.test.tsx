@@ -4,9 +4,33 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Search, SearchIcon } from "@langfuse/icons";
 import { SiGithub } from "@langfuse/icons/si";
 import { TbBrandAzure } from "@langfuse/icons/tb";
+import {
+  AwsColorMark,
+  AzureColorMark,
+  AzureMark,
+  GeminiColorMark,
+  GoogleCloudColorMark,
+  LakeraMark,
+  LangfuseMark,
+  OpenRouterMark,
+  XaiMark,
+} from "@langfuse/icons/brand";
 
 test("semantic sizes apply across icon libraries", () => {
-  for (const Icon of [Search, SiGithub, TbBrandAzure]) {
+  for (const Icon of [
+    Search,
+    SiGithub,
+    TbBrandAzure,
+    LangfuseMark,
+    LakeraMark,
+    OpenRouterMark,
+    XaiMark,
+    AzureMark,
+    AzureColorMark,
+    AwsColorMark,
+    GoogleCloudColorMark,
+    GeminiColorMark,
+  ]) {
     for (const [size, pixels] of [
       ["sm", 12],
       ["base", 14],
@@ -30,7 +54,20 @@ test("aliases render the same icon", () => {
 });
 
 test("icons do not shrink in flex layouts by default", () => {
-  for (const Icon of [Search, SiGithub, TbBrandAzure]) {
+  for (const Icon of [
+    Search,
+    SiGithub,
+    TbBrandAzure,
+    LangfuseMark,
+    LakeraMark,
+    OpenRouterMark,
+    XaiMark,
+    AzureMark,
+    AzureColorMark,
+    AwsColorMark,
+    GoogleCloudColorMark,
+    GeminiColorMark,
+  ]) {
     assert.match(renderToStaticMarkup(<Icon />), /flex-shrink:0/);
   }
 });

@@ -1,14 +1,12 @@
+/* eslint-disable @repo/no-length-as-boolean */
+import { clsx } from "clsx";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { type IconComponent } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-// eslint-disable-next-line boundaries/dependencies
-import { SingleLineOverflowList } from "@/src/components/SingleLineOverflowList";
+import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-// eslint-disable-next-line boundaries/dependencies
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { cn } from "@/src/utils/tailwind";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -84,7 +82,7 @@ export function createBadgeListTableColumn<
 >({ getBadge, range, ...options }: BadgeListTableColumnOptions<TData, TItem>) {
   return createTableColumn<TData, TItem[]>({
     ...options,
-    loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+    loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
     renderCell: (values, context) => {
       if (!values?.length) return <EmptyValue />;
 
@@ -123,16 +121,19 @@ export function createBadgeListTableColumn<
       );
 
       return (
-        <SingleLineOverflowList
-          items={badges}
+        <OverflowList
           additionalOverflowCount={0}
+          spacing="compact"
+          items={badges}
           getKey={(badge) => badge.key}
-          renderItem={renderBadge}
+          renderItem={(badge, { getItemProps }) => (
+            <span {...getItemProps()}>{renderBadge(badge)}</span>
+          )}
           renderOverflow={({ hiddenItems, overflowItemCount }) => (
             <CustomTooltip
               content={
                 <div
-                  className={cn(
+                  className={clsx(
                     "flex flex-wrap gap-1",
                     options.sensitive && "ph-no-capture",
                   )}

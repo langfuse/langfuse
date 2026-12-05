@@ -59,7 +59,6 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { type VisibilityState } from "@tanstack/react-table";
 import { useStore } from "zustand";
 import { createIdTableColumn } from "@/src/components/design-system/table/columns/createIdTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { useTableViewManager } from "@/src/components/table/table-view-presets/hooks/useTableViewManager";
 import { useTableViewFilterChange } from "@/src/components/table/table-view-presets/hooks/useTableViewFilterChange";
@@ -765,7 +764,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isTraceItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: traceItemScoreColumns,
@@ -777,7 +776,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isObservationItemScoreLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: observationItemScoreColumns,
@@ -789,7 +788,7 @@ export default function ExperimentsTable({
       enableHiding: true,
       cell: () => {
         return isExperimentScoreColumnLoading ? (
-          <Skeleton className="h-3 w-1/2" />
+          <div className="bg-skeleton h-3 w-1/2 rounded-md" />
         ) : null;
       },
       columns: experimentScoreColumns,
@@ -981,6 +980,7 @@ export default function ExperimentsTable({
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
+              spacing="page"
               size={showControlsInPageHeader ? "large" : "default"}
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={true}
@@ -994,6 +994,7 @@ export default function ExperimentsTable({
           }
           toolbar={
             <DataTableToolbar
+              className="px-3"
               rowClassName="my-1"
               columns={columns}
               filterState={queryFilter.filterState}

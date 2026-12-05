@@ -4,10 +4,8 @@ import { expect } from "storybook/test";
 
 import { MediaTag } from "@/src/components/MediaTag/MediaTag";
 import { type IOTableCellVariant } from "@/src/components/design-system/table/components/IOTableCell/IOTableCell";
-import {
-  DataTable,
-  type AsyncTableData,
-} from "@/src/components/table/data-table";
+import { DataTable } from "@/src/components/table/data-table";
+import type { AsyncTableData } from "@/src/components/table/types";
 import { type MediaDescriptor } from "@/src/components/ui/media/mediaUtils";
 import { createIOTableColumn } from "./createIOTableColumn";
 
@@ -331,10 +329,10 @@ export const TestLoadingCellBackgrounds = meta.story({
     await expect(inputCell).toHaveClass("bg-muted/50");
     await expect(outputCell).toHaveClass("bg-surface-section");
     await expect(inputCell).toHaveClass(
-      "[&_[data-slot=skeleton]]:bg-muted-foreground/20",
+      "[&_.bg-skeleton]:bg-muted-foreground/20",
     );
     await expect(outputCell).toHaveClass(
-      "[&_[data-slot=skeleton]]:bg-muted-foreground/20",
+      "[&_.bg-skeleton]:bg-muted-foreground/20",
     );
   },
 });

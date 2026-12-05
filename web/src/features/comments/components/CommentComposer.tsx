@@ -3,6 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type z } from "zod";
 import { type CommentObjectType, CreateCommentData } from "@langfuse/shared";
+import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 import { Button } from "@/src/components/ui/button";
 import {
   Form,
@@ -17,6 +18,7 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "@/src/components/ui/popover";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import { CommentEditor, type CommentEditorHandle } from "./CommentEditor";
@@ -143,7 +145,7 @@ export function CommentComposer({
       mentions.closeDropdown();
       return true;
     }
-    if (!mentions.users.length) return false;
+    if (mentions.users.length === 0) return false;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       const direction = event.key === "ArrowDown" ? 1 : -1;
       mentions.setSelectedIndex(
@@ -228,6 +230,22 @@ export function CommentComposer({
             {hasMembersReadAccess
               ? "Markdown and @mentions supported"
               : "Markdown supported"}
+            <ConnectedCreateProjectMemberDialogController surface="comments">
+              {({ hasAccess: canInvite, openInviteDialog }) =>
+                canInvite && (
+                  <>
+                    {". "}
+                    <DesignSystemButton
+                      type="button"
+                      variant="text"
+                      size="sm"
+                      text="Invite teammates"
+                      onClick={(event) => openInviteDialog(event.currentTarget)}
+                    />
+                  </>
+                )
+              }
+            </ConnectedCreateProjectMemberDialogController>
           </p>
           <div className="flex shrink-0 items-center gap-3">
             <span className="text-muted-foreground hidden sm:inline-flex">

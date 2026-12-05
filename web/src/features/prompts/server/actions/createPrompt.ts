@@ -8,6 +8,8 @@ import {
   type Prompt,
   type CreatePromptTRPCType,
   LATEST_PROMPT_LABEL,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
   PROMPT_NAME_MAX_LENGTH,
   PromptType,
   extractVariables,
@@ -134,6 +136,9 @@ export const createPrompt = async ({
   }
 
   const finalLabels = [...labels, LATEST_PROMPT_LABEL]; // Newly created prompts are always labeled as 'latest'
+  if (new Set(finalLabels).size > PROMPT_LABELS_MAX_COUNT) {
+    throw new InvalidRequestError(PROMPT_LABELS_MAX_COUNT_ERROR);
+  }
 
   // If tags are undefined, use the tags from the latest prompt version
   const finalTags = [...new Set(tags ?? latestPrompt?.tags ?? [])];
@@ -296,6 +301,20 @@ export const createPrompt = async ({
   return createdPrompt;
 };
 
+// A single-version copy becomes v1 and gets "latest". It may not push the
+// label set past the limit, though a copy of an over-limit version keeps
+// the labels it already has.
+const labelsForDuplicatedVersion = (labels: string[]) => {
+  const result = [...new Set([LATEST_PROMPT_LABEL, ...labels])];
+  if (
+    result.length > PROMPT_LABELS_MAX_COUNT &&
+    result.length > labels.length
+  ) {
+    throw new InvalidRequestError(PROMPT_LABELS_MAX_COUNT_ERROR);
+  }
+  return result;
+};
+
 export const duplicatePrompt = async ({
   projectId,
   promptId,
@@ -368,7 +387,7 @@ export const duplicatePrompt = async ({
       name,
       version: isSingleVersion ? 1 : prompt.version,
       labels: isSingleVersion
-        ? [...new Set([LATEST_PROMPT_LABEL, ...prompt.labels])]
+        ? labelsForDuplicatedVersion(prompt.labels)
         : prompt.labels,
       type: prompt.type,
       prompt: PromptContentSchema.parse(prompt.prompt),
@@ -570,7 +589,7 @@ export const duplicateFolder = async ({
         name: newName,
         version: isSingleVersion ? 1 : prompt.version,
         labels: isSingleVersion
-          ? [...new Set([LATEST_PROMPT_LABEL, ...prompt.labels])]
+          ? labelsForDuplicatedVersion(prompt.labels)
           : prompt.labels,
         type: prompt.type,
         prompt: rewritePromptReferences

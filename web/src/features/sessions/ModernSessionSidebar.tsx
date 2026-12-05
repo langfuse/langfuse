@@ -1,4 +1,5 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/no-length-as-boolean */
+/* eslint-disable no-nested-ternary */
 import React, { useCallback, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { SessionSidebar } from "@/src/features/sessions/components/SessionSidebar/SessionSidebar";
@@ -34,12 +35,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/src/components/ui/dropdown-menu";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
-import { InlineFilterState } from "@/src/features/filters/components/filter-builder";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { FilterSummary } from "@/src/features/filters/components/FilterSummary";
 import { QueryTokens } from "@/src/components/design-system/QueryTokens/QueryTokens";
 import { deriveQueryTokens } from "@/src/features/search-bar/lib/fns/deriveQueryTokens";
 import { EVENTS_FIELD_REGISTRY } from "@/src/features/search-bar/lib/fields";
@@ -230,7 +228,7 @@ const TurnCard = React.memo(
     onToggleCollapse: (traceId: string) => void;
     onSelect: (index: number, observationId?: string) => void;
     hasFilters: boolean;
-    onFilterObservationByName: (
+    onFilterObservationByName?: (
       name: string,
       operator: "any of" | "none of",
     ) => void;
@@ -324,6 +322,33 @@ const TurnCard = React.memo(
 );
 TurnCard.displayName = "TurnCard";
 
+function FilterSummaryTooltip({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <CustomTooltip
+      placement="bottom"
+      padding="uniform"
+      width="spacious"
+      content={<div className="ph-no-capture max-w-[19rem]">{children}</div>}
+    >
+      {({ getTriggerProps }) => (
+        <span
+          {...getTriggerProps()}
+          className="ph-no-capture text-muted-foreground min-w-0 overflow-hidden font-mono text-[10px] text-ellipsis whitespace-nowrap"
+          tabIndex={0}
+        >
+          {label}
+        </span>
+      )}
+    </CustomTooltip>
+  );
+}
+
 export function ModernSessionSidebar(
   props: (
     | { state: "loading" }
@@ -331,6 +356,7 @@ export function ModernSessionSidebar(
         state: "loaded";
         traces: ModernSessionSidebarTrace[];
         activeTraceId: string | undefined;
+        peekTraceId?: string;
         search: string;
         onSearchChange: (search: string) => void;
         expandedTraceIds: ReadonlySet<string>;
@@ -343,13 +369,12 @@ export function ModernSessionSidebar(
         onLoadMoreObservations: () => void;
         onViewportUnderfilled?: () => void;
         filterControls?: ModernSessionSidebarFilterControls;
-        onFilterObservationByName: (
+        onFilterObservationByName?: (
           name: string,
           operator: "any of" | "none of",
         ) => void;
       }
   ) & {
-    onCustomizeView?: () => void;
     activeFilterCount?: number;
     observationLayout?: "flat" | "grouped";
   },
@@ -513,12 +538,9 @@ export function ModernSessionSidebar(
   );
   const activeFilterCount =
     props.activeFilterCount ?? filterControls?.activeFilterCount ?? 0;
-  const customization = props.onCustomizeView
-    ? { activeFilterCount, onCustomizeView: props.onCustomizeView }
-    : undefined;
   const sidebarSearch =
     props.observationLayout === "flat"
-      ? { search, onSearchChange: handleSearchChange, customization }
+      ? { search, onSearchChange: handleSearchChange }
       : undefined;
   const emptyListMessage = (() => {
     if (props.isLoadingMoreObservations) return "Loading observations...";
@@ -568,53 +590,40 @@ export function ModernSessionSidebar(
           {filterControls && showFilterSummary ? (
             <div className="border-t px-2 py-2.5">
               <div className="border-border/80 bg-muted/30 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1.5 rounded-md border py-2 pr-1 pl-2.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      className="ph-no-capture text-muted-foreground min-w-0 overflow-hidden font-mono text-[10px] text-ellipsis whitespace-nowrap"
-                      tabIndex={0}
-                    >
-                      {filterSummaryLabel}
+                <FilterSummaryTooltip label={filterSummaryLabel}>
+                  {hasFilterRepresentation ? (
+                    <div className="flex flex-wrap gap-1">
+                      {activeFilterQuery.text ? (
+                        <span className="min-w-0 font-mono text-xs leading-6">
+                          <QueryTokens
+                            value={activeFilterQuery.text}
+                            tokens={deriveQueryTokens({
+                              draft: activeFilterQuery.text,
+                              showDiagnostics: false,
+                              registry: EVENTS_FIELD_REGISTRY,
+                              scoreTypes: undefined,
+                              fieldReason: undefined,
+                              freeTextReason: undefined,
+                            })}
+                          />
+                        </span>
+                      ) : null}
+                      <FilterSummary
+                        filterState={activeFilterQuery.skippedFilters}
+                      />
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground text-xs">
+                      No filters
                     </span>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className="ph-no-capture max-w-80 p-2"
-                  >
-                    {hasFilterRepresentation ? (
-                      <div className="flex flex-wrap gap-1">
-                        {activeFilterQuery.text ? (
-                          <span className="min-w-0 font-mono text-xs leading-6">
-                            <QueryTokens
-                              value={activeFilterQuery.text}
-                              tokens={deriveQueryTokens({
-                                draft: activeFilterQuery.text,
-                                showDiagnostics: false,
-                                registry: EVENTS_FIELD_REGISTRY,
-                                scoreTypes: undefined,
-                                fieldReason: undefined,
-                                freeTextReason: undefined,
-                              })}
-                            />
-                          </span>
-                        ) : null}
-                        <InlineFilterState
-                          filterState={activeFilterQuery.skippedFilters}
-                          className="m-0"
-                        />
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-xs">
-                        No filters
-                      </span>
-                    )}
-                  </TooltipContent>
-                </Tooltip>
+                  )}
+                </FilterSummaryTooltip>
                 <div className="flex shrink-0 items-center">
                   {!filterControls.activeViewName ? (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
+                    <Tooltip label="Save as view">
+                      {({ getTriggerProps }) => (
                         <Button
+                          {...getTriggerProps()}
                           type="button"
                           variant="ghost"
                           size="icon-xs"
@@ -624,13 +633,13 @@ export function ModernSessionSidebar(
                         >
                           <Save size="sm" color="default" />
                         </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Save as view</TooltipContent>
+                      )}
                     </Tooltip>
                   ) : null}
-                  <Tooltip>
-                    <TooltipTrigger asChild>
+                  <Tooltip label="Edit filters">
+                    {({ getTriggerProps }) => (
                       <Button
+                        {...getTriggerProps()}
                         type="button"
                         variant="ghost"
                         size="icon-xs"
@@ -640,12 +649,12 @@ export function ModernSessionSidebar(
                       >
                         <Pencil size="sm" color="default" />
                       </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Edit filters</TooltipContent>
+                    )}
                   </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
+                  <Tooltip label="Clear filters">
+                    {({ getTriggerProps }) => (
                       <Button
+                        {...getTriggerProps()}
                         type="button"
                         variant="ghost"
                         size="icon-xs"
@@ -655,8 +664,7 @@ export function ModernSessionSidebar(
                       >
                         <X size="sm" color="default" />
                       </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Clear filters</TooltipContent>
+                    )}
                   </Tooltip>
                 </div>
               </div>
@@ -730,6 +738,7 @@ export function ModernSessionSidebar(
                   >
                     {props.observationLayout === "flat" && (
                       <SessionSidebarTraceCard
+                        isPeeked={trace.id === props.peekTraceId}
                         title={trace.name ?? "Trace"}
                         isActive={trace.id === activeTraceId}
                         number={sidebarTrace.turnNumber}

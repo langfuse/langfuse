@@ -52,8 +52,9 @@ services:
       test: ["CMD", "mc", "ready", "local"]
       interval: 1s
       timeout: 5s
-      retries: 5
-      start_period: 1s
+      retries: 30
+      start_period: 30s
+      start_interval: 1s
 
   postgres:
     image: docker.io/postgres:${POSTGRES_VERSION:-17}
@@ -63,7 +64,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
-    command: ["postgres", "-c", "log_statement=all"]
+    command: ["postgres", "-c", "log_statement=all", "-c", "max_connections=300"]
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}

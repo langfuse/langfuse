@@ -2,10 +2,9 @@ import { useCallback, useMemo } from "react";
 import { useMutation } from "@tanstack/react-query";
 
 import { getGatewayConnectionWriteScope } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/fns/getGatewayConnectionWriteScope";
-import { useSaveGatewayModelAccess } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useSaveGatewayModelAccess";
-import type { GatewayModelAccessChange } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/types/gatewayModelAccessChange";
 import { gatewayConnectionsPageSize } from "@/src/features/ai-gateway/constants/gatewayConnectionsPageSize";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api, reportTrpcErrorWithoutToast } from "@/src/utils/api";
 
 export function useGatewayConnectionModels({
@@ -16,6 +15,7 @@ export function useGatewayConnectionModels({
   connectionId: string;
 }) {
   const utils = api.useUtils();
+  const capture = usePostHogClientCapture();
   const input = useMemo(
     () => ({ orgId: organizationId, id: connectionId }),
     [organizationId, connectionId],
@@ -31,10 +31,6 @@ export function useGatewayConnectionModels({
         .find((connection) => connection.id === connectionId),
   });
   const modelsQuery = api.aiGateway.getConnectionModels.useQuery(input);
-  const saveModelAccess = useSaveGatewayModelAccess({
-    organizationId,
-    connectionId,
-  });
   const customModelMutationOptions = {
     scope: getGatewayConnectionWriteScope(connectionId),
     onSuccess: async (connection: GatewayConnection) => {
@@ -55,6 +51,13 @@ export function useGatewayConnectionModels({
   // connection's `updatedAt` only when their turn comes.
   const addCustomModelMutation = useMutation({
     ...customModelMutationOptions,
+    onSuccess: async (connection: GatewayConnection) => {
+      capture("ai_gateway:custom_model_added", {
+        orgId: organizationId,
+        provider: connection.provider,
+      });
+      await customModelMutationOptions.onSuccess(connection);
+    },
     mutationFn: async (model: string) => {
       const connection = await utils.aiGateway.getConnection.ensureData(input);
       return utils.client.aiGateway.addConnectionCustomModel.mutate({
@@ -66,6 +69,13 @@ export function useGatewayConnectionModels({
   });
   const removeCustomModelMutation = useMutation({
     ...customModelMutationOptions,
+    onSuccess: async (connection: GatewayConnection) => {
+      capture("ai_gateway:custom_model_removed", {
+        orgId: organizationId,
+        provider: connection.provider,
+      });
+      await customModelMutationOptions.onSuccess(connection);
+    },
     mutationFn: async (model: string) => {
       const connection = await utils.aiGateway.getConnection.ensureData(input);
       return utils.client.aiGateway.removeConnectionCustomModel.mutate({
@@ -90,15 +100,6 @@ export function useGatewayConnectionModels({
   const retryQueries = () =>
     Promise.all([connectionQuery.refetch(), modelsQuery.refetch()]);
   const retryDiscovery = () => retryModels.mutate(input);
-  const { mutate: saveModelAccessMutate } = saveModelAccess;
-  const setModelsEnabled = useCallback(
-    ({
-      onSuccess,
-      ...change
-    }: GatewayModelAccessChange & { onSuccess?: () => void }) =>
-      saveModelAccessMutate(change, { onSuccess }),
-    [saveModelAccessMutate],
-  );
 
   // The callbacks below feed the memoized models table, so they stay stable.
   const { mutateAsync: addCustomModelMutateAsync } = addCustomModelMutation;
@@ -131,9 +132,7 @@ export function useGatewayConnectionModels({
     modelsQuery,
     isRetrying: retryModels.isPending,
     isSaving:
-      saveModelAccess.isPending ||
-      addCustomModelMutation.isPending ||
-      removeCustomModelMutation.isPending,
+      addCustomModelMutation.isPending || removeCustomModelMutation.isPending,
     isAddingCustomModel: addCustomModelMutation.isPending,
     isTestingModel: testModelMutation.isPending,
     addCustomModel,
@@ -141,6 +140,5 @@ export function useGatewayConnectionModels({
     testModel,
     retryDiscovery,
     retryQueries,
-    setModelsEnabled,
   };
 }

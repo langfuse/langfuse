@@ -2,12 +2,15 @@ import { EventType } from "@ag-ui/core";
 import { describe, expect, it } from "vitest";
 
 import type { PrismaClient } from "../../db";
+import type { AgUiEvent } from "../schema";
 import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
 import { buildInAppAgentToolApprovalEvent } from "../approvalEvents";
 import {
+  createConversationMessageAccumulator,
   createSandboxToolCallFileAccumulator,
   getConversationMessages,
   partitionPendingRunEvents,
+  toPersistableAgentEvent,
 } from "./persistence";
 
 describe("getConversationMessages", () => {
@@ -108,8 +111,53 @@ describe("createSandboxToolCallFileAccumulator", () => {
           null,
           2,
         ),
+        mtimeMs: createdAt.getTime(),
       },
     ]);
+  });
+
+  it("gives files strictly increasing mtimes in call order", () => {
+    // Results flushed in one insert share a Postgres `now()` timestamp.
+    const createdAt = new Date("2026-08-05T00:00:00.000Z");
+    const events = ["tool-call-1", "tool-call-2"].flatMap((toolCallId) => [
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_START,
+          toolCallId,
+          toolCallName: "langfuse_getHealth",
+        },
+      },
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_RESULT,
+          messageId: `result-${toolCallId}`,
+          toolCallId,
+          content: '{"status":"ok"}',
+        },
+      },
+    ]);
+    const accumulator = createSandboxToolCallFileAccumulator(events);
+
+    accumulator.processToolCall({
+      toolCallId: "tool-call-3",
+      toolName: "langfuse_getHealth",
+      request: {},
+      response: { status: "ok" },
+      error: null,
+      createdAt,
+    });
+
+    expect(accumulator.getFiles().map((file) => file.mtimeMs)).toEqual([
+      createdAt.getTime(),
+      createdAt.getTime() + 1,
+      expect.any(Number),
+    ]);
+    const [, second, third] = accumulator.getFiles();
+    expect(third!.mtimeMs).toBeGreaterThan(second!.mtimeMs);
   });
 });
 
@@ -139,5 +187,31 @@ describe("partitionPendingRunEvents", () => {
       eventsToAppend: [],
       retainedEvents: [start, sidecar, args, end],
     });
+  });
+});
+
+describe("retired AG-UI events", () => {
+  it("ignores legacy thinking events while preserving the transcript", () => {
+    const accumulator = createConversationMessageAccumulator([]);
+    for (const type of [
+      "THINKING_START",
+      "THINKING_END",
+      "THINKING_TEXT_MESSAGE_START",
+      "THINKING_TEXT_MESSAGE_CONTENT",
+      "THINKING_TEXT_MESSAGE_END",
+    ]) {
+      // Historical wire values are intentionally outside the current enum.
+      const event = { type } as AgUiEvent;
+      expect(toPersistableAgentEvent(event)).toBeNull();
+      expect(accumulator.processEvent(event)).toBe(false);
+    }
+    accumulator.processEvent({
+      type: EventType.TEXT_MESSAGE_CHUNK,
+      messageId: "message-1",
+      delta: "Visible response",
+    });
+    expect(accumulator.getMessages()).toEqual([
+      { id: "message-1", role: "assistant", content: "Visible response" },
+    ]);
   });
 });

@@ -1,3 +1,5 @@
+import { clsx } from "clsx";
+import { cva } from "class-variance-authority";
 import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
 import {
   closestCenter,
@@ -9,7 +11,10 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  restrictToParentElement,
+  restrictToVerticalAxis,
+} from "@dnd-kit/modifiers";
 import {
   SortableContext,
   sortableKeyboardCoordinates,
@@ -19,7 +24,27 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "@langfuse/icons";
 
-import { cn } from "@/src/utils/tailwind";
+const LIST_MODIFIERS = [restrictToVerticalAxis];
+// A table clips its rows, so a dragged row stays inside it.
+const TABLE_MODIFIERS = [restrictToVerticalAxis, restrictToParentElement];
+
+const rowVariants = cva("group/sortable", {
+  variants: {
+    variant: {
+      plain: "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-1",
+      "hover-card":
+        "hover:border-border focus-within:border-border relative rounded-md border border-transparent p-2",
+      table:
+        "bg-card grid grid-cols-[auto_minmax(0,1fr)] items-center gap-1 px-1.5",
+    },
+    isDragging: {
+      true: "z-10 opacity-70",
+    },
+  },
+  compoundVariants: [
+    { variant: ["plain", "table"], isDragging: true, class: "relative" },
+  ],
+});
 
 function SortableRow({
   id,
@@ -33,7 +58,7 @@ function SortableRow({
   label: string;
   disabled: boolean;
   compact: boolean;
-  variant: "plain" | "hover-card";
+  variant: "plain" | "hover-card" | "table";
   children: ReactNode;
 }) {
   const {
@@ -45,7 +70,6 @@ function SortableRow({
     transition,
     isDragging,
   } = useSortable({ id, disabled });
-  const plainHandleHeight = compact ? "h-8" : "h-9";
   const style: CSSProperties = {
     transform: CSS.Translate.toString(transform),
     transition,
@@ -55,23 +79,17 @@ function SortableRow({
     <li
       ref={setNodeRef}
       style={style}
-      className={cn(
-        "group/sortable",
-        variant === "hover-card"
-          ? "hover:border-border focus-within:border-border relative rounded-md border border-transparent p-2"
-          : "grid grid-cols-[auto_minmax(0,1fr)] items-start gap-1",
-        isDragging && "relative z-10 opacity-70",
-      )}
+      className={rowVariants({ variant, isDragging })}
     >
       <button
         ref={setActivatorNodeRef}
         type="button"
         disabled={disabled}
-        className={cn(
+        className={clsx(
           "text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-5 cursor-grab touch-none items-center justify-center rounded focus-visible:ring-2 focus-visible:outline-hidden active:cursor-grabbing disabled:cursor-default disabled:opacity-30",
-          variant === "hover-card"
-            ? "absolute top-2 right-2 h-6 opacity-100 group-focus-within/sortable:opacity-100 group-hover/sortable:opacity-100 [@media(hover:hover)]:opacity-0"
-            : plainHandleHeight,
+          variant === "hover-card" &&
+            "absolute top-2 right-2 h-6 opacity-100 group-focus-within/sortable:opacity-100 group-hover/sortable:opacity-100 [@media(hover:hover)]:opacity-0",
+          variant !== "hover-card" && (compact ? "h-8" : "h-9"),
         )}
         aria-label={`Reorder ${label}`}
         title="Drag to reorder. With a keyboard: Space to pick up or drop, arrow keys to move, Escape to cancel."
@@ -80,7 +98,10 @@ function SortableRow({
       >
         <GripVertical size="base" />
       </button>
-      <div className="min-w-0">{children}</div>
+      {/* A table row takes its baseline from its content, not from the handle. */}
+      <div className={clsx("min-w-0", variant === "table" && "self-baseline")}>
+        {children}
+      </div>
     </li>
   );
 }
@@ -107,7 +128,8 @@ export function SortableList<T>({
   renderItem: (item: T, index: number) => ReactNode;
   /** Row spacing: `sm` for compact input rows, `md` for cards. */
   gap?: "sm" | "md";
-  variant?: "plain" | "hover-card";
+  /** `table`: rows share one bordered box with dividers, no gap. */
+  variant?: "plain" | "hover-card" | "table";
   disabled?: boolean;
   "aria-label"?: string;
 }) {
@@ -144,7 +166,7 @@ export function SortableList<T>({
   return (
     <DndContext
       collisionDetection={closestCenter}
-      modifiers={[restrictToVerticalAxis]}
+      modifiers={variant === "table" ? TABLE_MODIFIERS : LIST_MODIFIERS}
       sensors={sensors}
       onDragStart={() => setIsDragging(true)}
       onDragCancel={() => setIsDragging(false)}
@@ -153,7 +175,11 @@ export function SortableList<T>({
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <ol
           aria-label={ariaLabel}
-          className={cn("flex flex-col", gap === "md" ? "gap-4" : "gap-1.5")}
+          className={clsx(
+            "flex flex-col",
+            variant === "table" && "divide-y overflow-hidden rounded-md border",
+            variant !== "table" && (gap === "md" ? "gap-4" : "gap-1.5"),
+          )}
         >
           {items.map((item, index) => (
             <SortableRow

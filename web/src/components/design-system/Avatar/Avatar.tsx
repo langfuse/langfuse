@@ -1,18 +1,18 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 const avatarVariants = cva("relative flex shrink-0 overflow-hidden", {
   variants: {
     size: {
-      sm: "h-6 w-6 text-xs",
-      md: "h-7 w-7 text-sm",
-      lg: "h-8 w-8 text-sm",
+      sm: "h-6 w-6 text-2xs",
+      md: "h-7 w-7 text-xs",
+      lg: "h-8 w-8 text-xs",
     },
     shape: {
       circle: "rounded-full",
@@ -26,10 +26,9 @@ const avatarVariants = cva("relative flex shrink-0 overflow-hidden", {
 });
 
 const tintedFallbackClasses = [
-  "bg-light-blue text-dark-blue",
-  "bg-light-green text-dark-green",
-  "bg-light-yellow text-dark-yellow",
-  "bg-light-violet text-dark-violet",
+  "bg-category-violet-highlight/30 text-category-violet-foreground dark:bg-category-violet-highlight/45",
+  "bg-category-blue-highlight/30 text-category-blue-foreground dark:bg-category-blue-highlight/45",
+  "bg-category-amber-highlight/30 text-category-amber-foreground dark:bg-category-amber-highlight/45",
 ];
 
 /** Stable per name, so the same person keeps their color across renders. */
@@ -53,6 +52,8 @@ type AvatarProps = {
   src?: string;
   /** `tinted` colors the initials fallback per person, e.g. in avatar stacks. */
   tone?: "muted" | "tinted";
+  /** Turn off where the surrounding UI already names the person. */
+  shouldShowTooltip?: boolean;
 } & VariantProps<typeof avatarVariants>;
 
 function avatarHoverLabel(displayName: string, email?: string) {
@@ -67,7 +68,8 @@ function avatarHoverLabel(displayName: string, email?: string) {
 const Avatar = React.forwardRef<
   React.ComponentRef<typeof AvatarPrimitive.Root>,
   AvatarProps
->(({ src, displayName, email, size, shape, tone = "muted", ...props }, ref) => {
+>(({ src, displayName, email, size, shape, tone = "muted", ...rest }, ref) => {
+  const { shouldShowTooltip = true, ...props } = rest;
   const hoverLabel = avatarHoverLabel(displayName, email);
   const accessibleName = hoverLabel.split("\n").join(", ");
   const normalizedDisplayName = displayName.trim() || email?.trim() || "User";
@@ -81,7 +83,7 @@ const Avatar = React.forwardRef<
     props["aria-hidden"] === true || props["aria-hidden"] === "true";
 
   return (
-    <Tooltip label={hoverLabel}>
+    <Tooltip label={hoverLabel} enabled={shouldShowTooltip}>
       {({ getTriggerProps }) => (
         <span
           {...getTriggerProps()}
@@ -103,11 +105,11 @@ const Avatar = React.forwardRef<
               />
             ) : null}
             <AvatarPrimitive.Fallback
-              className={cn(
-                "flex h-full w-full items-center justify-center rounded-[inherit]",
+              className={clsx(
+                "flex h-full w-full items-center justify-center rounded-[inherit] font-mono leading-none",
                 tone === "tinted"
                   ? tintedFallbackClass(normalizedDisplayName)
-                  : "bg-muted",
+                  : "bg-foreground/5 dark:bg-foreground/10",
               )}
             >
               {initials}

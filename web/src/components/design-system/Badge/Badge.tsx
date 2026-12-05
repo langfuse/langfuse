@@ -1,21 +1,20 @@
 /* eslint-disable @repo/component-file-structure */
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import clsx from "clsx";
 import { type IconComponent } from "@langfuse/icons";
 import { type ComponentPropsWithoutRef, type ElementType } from "react";
 
-import { cn } from "@/src/utils/tailwind";
-
 const badgeVariants = cva(
-  "inline-flex w-fit max-w-full min-w-0 shrink-0 items-center rounded-sm border font-mono text-xs leading-none font-normal",
+  "group/badge inline-flex w-fit max-w-full min-w-0 shrink-0 items-center rounded-sm border font-mono text-xs font-normal",
   {
     variants: {
       size: {
         /** Odd heights, so 9px mono caps and digits centre on whole pixels. */
-        lg: "h-5.75 gap-1.5 px-2",
-        default: "h-5.25 gap-1.5 px-2",
-        md: "h-4.75 gap-1 px-1.5",
-        sm: "h-4.25 gap-1 px-1.5",
+        lg: "gap-1.5 px-2",
+        default: "gap-1.5 pl-2",
+        md: "gap-1 px-1.5",
+        sm: "gap-1 px-1.5",
       },
       /**
        * Neutrals are named by appearance, status colours by state, category
@@ -51,25 +50,28 @@ const badgeVariants = cva(
         false: "",
       },
       interactive: {
-        true: "underline-dotted",
-        false: "",
-      },
-      dismissible: {
         true: "cursor-pointer transition-opacity hover:opacity-80 ring-offset-background focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
         false: "",
       },
       shouldWrap: {
         true: "h-auto leading-snug",
-        false: "",
+        false: "leading-none",
       },
     },
     compoundVariants: [
+      { size: "lg", shouldWrap: false, className: "h-5.75" },
+      { size: "default", shouldWrap: false, className: "h-5.25" },
+      { size: "md", shouldWrap: false, className: "h-4.75" },
+      { size: "sm", shouldWrap: false, className: "h-4.25" },
       { size: "default", hasTrailingIcon: true, className: "pr-1.5" },
+      { size: "default", hasTrailingIcon: false, className: "pr-2" },
     ],
     defaultVariants: {
       color: "outline",
       size: "default",
+      hasTrailingIcon: false,
       interactive: false,
+      shouldWrap: false,
     },
   },
 );
@@ -78,7 +80,7 @@ type BadgeShellProps = Omit<
   ComponentPropsWithoutRef<"span">,
   "className" | "style"
 > &
-  Omit<VariantProps<typeof badgeVariants>, "dismissible"> & {
+  VariantProps<typeof badgeVariants> & {
     asChild?: boolean;
     /** When set, the shell renders as a `<button type="button">` and calls this on click. */
     onDismiss?: () => void;
@@ -110,17 +112,13 @@ export function BadgeShell({
     <Component
       {...props}
       {...(onDismiss != null && { type: "button", onClick: onDismiss })}
-      className={cn(
-        "group/badge",
-        badgeVariants({
-          color,
-          size,
-          interactive,
-          shouldWrap,
-          hasTrailingIcon,
-          dismissible: onDismiss != null,
-        }),
-      )}
+      className={badgeVariants({
+        color,
+        size,
+        interactive: interactive || onDismiss != null,
+        shouldWrap: shouldWrap ?? false,
+        hasTrailingIcon: hasTrailingIcon ?? false,
+      })}
     />
   );
 }
@@ -161,27 +159,24 @@ export function Badge({
   return (
     <BadgeShell
       color={color}
+      interactive={interactive}
       shouldWrap={shouldWrap}
       hasTrailingIcon={TrailingIcon != null}
       {...props}
     >
-      {LeadingIcon && <LeadingIcon aria-hidden size="sm" color="tertiary" />}
+      {LeadingIcon && <LeadingIcon aria-hidden size="sm" />}
       {label && <span className="shrink-0 py-0.5">{label}:</span>}
       <span
-        className={cn(
-          "py-0.5",
-          shouldWrap
-            ? "min-w-0 break-words whitespace-normal"
-            : "text-ellipsis whitespace-nowrap",
-          interactive
-            ? "underline-dotted overflow-clip"
-            : "overflow-x-clip overflow-y-visible",
+        className={clsx(
+          // min-w-0 lets the text shrink inside the badge so it truncates.
+          "min-w-0 py-0.5",
+          shouldWrap ? "break-words whitespace-normal" : "truncate",
         )}
         title={title ?? (interactive ? undefined : text)}
       >
         {text}
       </span>
-      {TrailingIcon && <TrailingIcon aria-hidden size="sm" color="tertiary" />}
+      {TrailingIcon && <TrailingIcon aria-hidden size="sm" />}
     </BadgeShell>
   );
 }

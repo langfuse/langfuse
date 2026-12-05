@@ -1,10 +1,11 @@
+/* eslint-disable @repo/no-length-as-boolean */
 "use client";
 
+import { clsx } from "clsx";
 import { cva } from "class-variance-authority";
 import { PaperclipIcon, UploadIcon } from "@langfuse/icons";
 import { useMemo } from "react";
-import { DropzoneController } from "../DropzoneController/DropzoneController";
-import { cn } from "@/src/utils/tailwind";
+import { DropzoneController } from "../DropzoneController/DropzoneController.pure";
 
 const renderBytes = (bytes: number) => {
   const units = ["B", "KB", "MB", "GB", "TB", "PB"];
@@ -32,14 +33,14 @@ export type DropzoneProps = {
 };
 
 const dropzoneVariants = cva(
-  "ring-offset-background focus-visible:ring-ring relative inline-flex h-auto w-full flex-col items-center justify-center overflow-hidden rounded-md text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "relative inline-flex h-auto w-full flex-col items-center justify-center overflow-hidden rounded-md text-sm whitespace-nowrap transition-colors focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
         compact:
-          "border-none bg-background p-0 text-left hover:bg-accent hover:text-accent-foreground",
+          "ring-offset-background focus-visible:ring-ring border-none bg-background p-0 text-left hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-offset-2",
         panel:
-          "border-border-contrast bg-secondary/50 border border-dashed p-8 hover:bg-accent hover:text-accent-foreground",
+          "border-border-contrast bg-secondary/50 focus-visible:border-foreground/40 focus-visible:ring-foreground/10 border border-dashed p-8 hover:bg-accent hover:text-accent-foreground focus-visible:ring-3",
       },
       isDragActive: {
         true: "ring-ring ring-1 outline-hidden",
@@ -147,18 +148,18 @@ export const Dropzone = ({
                 <UploadIcon size="base" />
               </div>
               <p
-                className={cn(
-                  "my-2 w-full truncate text-sm font-bold",
-                  !src?.length && "text-wrap",
+                className={clsx(
+                  "my-2 w-full text-sm font-bold",
+                  src?.length ? "truncate" : "text-wrap",
                 )}
                 title={panelTitle}
               >
                 {panelTitle}
               </p>
               <p
-                className={cn(
-                  "text-muted-foreground w-full text-xs text-wrap",
-                  !src?.length && "truncate",
+                className={clsx(
+                  "text-muted-foreground w-full text-xs",
+                  src?.length ? "text-wrap" : "truncate",
                 )}
                 title={src?.length ? undefined : panelDescription}
               >

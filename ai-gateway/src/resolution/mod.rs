@@ -1,12 +1,16 @@
 //! Resolve credentials through trusted Web before any provider execution.
-mod bedrock;
+mod alibaba_cloud;
+pub(crate) mod bedrock;
 mod contracts;
 pub(crate) mod signing;
+mod vertex;
 
+pub use crate::aws_sigv4::AwsSigV4Credentials;
 pub use contracts::{
     ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
+pub(crate) use contracts::{SpendLimit, string_enum, valid_extra_header};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -20,6 +24,22 @@ use std::{
 
 const RESOLVE_PATH: &str = "/api/internal/ai-gateway/v1/resolve";
 const MODELS_PATH: &str = "/api/internal/ai-gateway/v1/models";
+const SPEND_LIMIT_ALERTS_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-alerts";
+const SPEND_LIMIT_USAGE_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-usage";
+
+/// A limit threshold a request reached, identified as resolve returned it.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReachedSpendLimit<'a> {
+    pub limit_id: &'a str,
+    /// Unix milliseconds, as resolve returned them.
+    pub counting_started_at: i64,
+    /// Unix milliseconds.
+    pub window_start: i64,
+    /// Omitted for 100% so an older Web that rejects unknown fields still accepts exceeded alerts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub threshold_percent: Option<u8>,
+}
 /// Unauthenticated, and without query params it skips the database checks.
 pub(crate) const HEALTH_PATH: &str = "/api/public/health";
 const REQUEST_ID_HEADER: &str = "langfuse-gateway-request-id";
@@ -49,6 +69,7 @@ pub struct ControlPlaneConfig {
     service_key: SecretString,
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
+    spend_usage_limits: ControlPlaneLimits,
 }
 
 impl ControlPlaneConfig {
@@ -112,6 +133,12 @@ impl ControlPlaneConfig {
             models_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(30),
                 max_response_bytes: 10 * 1024 * 1024,
+            },
+            // Per attempt. Sums every gateway event since a total limit started
+            // counting, which takes longer than resolving; it runs about once per idle limit.
+            spend_usage_limits: ControlPlaneLimits {
+                timeout: Duration::from_secs(10),
+                max_response_bytes: 1024,
             },
         })
     }
@@ -230,6 +257,97 @@ impl ControlPlaneClient {
         )?;
         self.execute(request, self.config.models_limits, reserve)
             .await
+    }
+
+    /// Tell Web the gateway key reached spend limits, so it emails the key's owner and
+    /// the organization's owners once, listing them. Web sends one email per limit
+    /// counting start and window, however often a limit is reported.
+    ///
+    /// # Errors
+    /// Returns the same sanitized errors as [`Self::resolve`].
+    pub(crate) async fn report_spend_limits_reached(
+        &self,
+        gateway_key: &str,
+        limits: &[ReachedSpendLimit<'_>],
+        request_id: &str,
+    ) -> Result<(), ResolutionError> {
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| ResolutionError::Unavailable)?;
+        let body = serde_json::to_vec(&serde_json::json!({ "limits": limits }))
+            .map_err(|_| ResolutionError::Configuration)?;
+        let request = self
+            .authenticated_request(
+                Method::POST,
+                self.config.endpoint(SPEND_LIMIT_ALERTS_PATH),
+                gateway_key,
+                timestamp.as_secs(),
+                request_id,
+            )?
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
+        self.execute_retrying_once(request, self.config.resolve_limits)
+            .await
+            .map(drop)
+    }
+
+    /// The USD Langfuse recorded against one of the gateway key's total limits since its
+    /// counting start, to restore the limit's counter after it expired. Retried once. `api_format`
+    /// is the request's, so Web reads the key's limits as resolve returned them.
+    ///
+    /// # Errors
+    /// Returns the same sanitized errors as [`Self::resolve`].
+    pub(crate) async fn spend_limit_usage(
+        &self,
+        gateway_key: &str,
+        api_format: ApiFormat,
+        limit_id: &str,
+        counting_started_at: i64,
+        request_id: &str,
+    ) -> Result<f64, ResolutionError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Usage {
+            spent_usd: f64,
+        }
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| ResolutionError::Unavailable)?;
+        let body = serde_json::to_vec(&serde_json::json!({
+            "apiFormat": api_format,
+            "limitId": limit_id,
+            "countingStartedAt": counting_started_at,
+        }))
+        .map_err(|_| ResolutionError::Configuration)?;
+        let request = self
+            .authenticated_request(
+                Method::POST,
+                self.config.endpoint(SPEND_LIMIT_USAGE_PATH),
+                gateway_key,
+                timestamp.as_secs(),
+                request_id,
+            )?
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
+        let retry = request.try_clone();
+        let limits = self.config.spend_usage_limits;
+        // Only reads, so a timed-out or failed attempt is retried once, unlike resolve.
+        let body = match (self.execute(request, limits, &mut |_| Ok(())).await, retry) {
+            (
+                Err(
+                    ResolutionError::Timeout
+                    | ResolutionError::Transport
+                    | ResolutionError::Unavailable,
+                ),
+                Some(retry),
+            ) => self.execute(retry, limits, &mut |_| Ok(())).await,
+            (result, _) => result,
+        }?;
+        serde_json::from_slice::<Usage>(&body)
+            .ok()
+            .map(|usage| usage.spent_usd)
+            .filter(|usd| usd.is_finite() && *usd >= 0.0)
+            .ok_or(ResolutionError::InvalidResponse)
     }
 
     async fn resolve_at(
@@ -538,7 +656,34 @@ impl RateLimit {
     }
 }
 
-fn valid_token(value: &str) -> bool {
+/// A key spent its limit for the current window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpendLimitExceeded {
+    message: Box<str>,
+    /// Until the window ends; a total limit never refreshes.
+    retry_after_secs: Option<u64>,
+}
+
+impl SpendLimitExceeded {
+    pub(crate) fn new(message: String, retry_after_secs: Option<u64>) -> Self {
+        Self {
+            message: message.into_boxed_str(),
+            retry_after_secs,
+        }
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    #[must_use]
+    pub fn retry_after_secs(&self) -> Option<u64> {
+        self.retry_after_secs
+    }
+}
+
+pub(crate) fn valid_token(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
@@ -562,6 +707,17 @@ pub enum ResolutionError {
     NoRoute,
     #[error("organization rate limit exceeded")]
     RateLimited(Box<RateLimit>),
+    #[error("key spend limit exceeded")]
+    SpendLimitExceeded(Box<SpendLimitExceeded>),
+    /// The key has spend limits, but its spend cannot be read.
+    #[error("spend limit unavailable")]
+    SpendLimitUnavailable,
+    /// The key has spend limits, but Langfuse has no price for the model.
+    #[error("spend limit cannot price the model")]
+    SpendLimitUnpricedModel,
+    /// A guardrail blocked or could not evaluate the request.
+    #[error("rejected by a guardrail")]
+    GuardrailBlocked(crate::guardrails::GuardrailRejection),
     /// The gateway's memory budget cannot cover another request.
     #[error("gateway at capacity")]
     Busy,

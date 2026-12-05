@@ -1,19 +1,11 @@
 import { useMemo } from "react";
-import { useStore } from "zustand";
 
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api, sendAsPostOption } from "@/src/utils/api";
 
-export function useEvaluatorSetupSample({
-  projectId,
-  store,
-}: {
-  projectId: string;
-  store: EvaluatorSetupStore;
-}) {
-  const selectedObservation = useStore(
-    store,
+export function useEvaluatorSetupSample(projectId: string) {
+  const selectedObservation = useEvaluatorSetupStore(
     (state) => state.selectedObservation,
   );
   // We need `experimentBatchIO` as we want to include experiment events

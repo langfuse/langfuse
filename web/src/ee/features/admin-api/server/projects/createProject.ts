@@ -7,8 +7,10 @@ import {
 } from "@langfuse/shared/src/server";
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { projectRetentionSchema } from "@/src/features/auth/lib/projectRetentionSchema";
-import { hasEntitlementBasedOnPlan } from "@/src/features/entitlements/server/hasEntitlement";
+import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
+import { createDefaultScoreConfigs } from "@/src/features/projects/server/defaultScoreConfigs";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 
 export async function handleCreateProject(
   req: NextApiRequest,
@@ -89,7 +91,6 @@ export async function handleCreateProject(
       });
     }
 
-    // Create the project
     const project = await prisma.project.create({
       data: {
         name,
@@ -97,6 +98,16 @@ export async function handleCreateProject(
         retentionDays: retention,
         metadata: parsedMetadata,
       },
+    });
+    await createDefaultScoreConfigs(project.id);
+    await auditLog({
+      apiKeyId: scope.apiKeyId,
+      orgId: scope.orgId,
+      projectId: project.id,
+      resourceType: "project",
+      resourceId: project.id,
+      action: "create",
+      after: project,
     });
 
     // Refresh org-scoped keys' baked projectIds now that a project exists.

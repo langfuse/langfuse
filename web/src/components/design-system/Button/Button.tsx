@@ -1,5 +1,6 @@
+import { clsx } from "clsx";
 import { cva } from "class-variance-authority";
-import { ExternalLink, type IconComponent } from "@langfuse/icons";
+import { SquareArrowOutUpRight, type IconComponent } from "@langfuse/icons";
 import Link from "next/link";
 import {
   type ButtonHTMLAttributes,
@@ -8,30 +9,57 @@ import {
 } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { cn } from "@/src/utils/tailwind";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary: "bg-primary text-primary-foreground hover:bg-primary/90",
+        primary:
+          "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
-          "border border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground",
+          "border border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
+        ghost:
+          "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+        // TODO: Migrate callers off the text variant, then remove it.
         /** Inline text action: muted, underlined, no box. */
-        text: "text-muted-foreground hover:text-foreground underline",
+        text: "text-muted-foreground hover:text-foreground underline focus-visible:ring-foreground/20",
       },
       size: {
-        default: "h-8 px-3 py-1 text-sm",
-        sm: "h-7 px-2 text-xs",
+        default: "text-sm",
+        sm: "text-xs",
+      },
+      width: {
+        full: "w-full",
       },
     },
-    compoundVariants: [{ variant: "text", class: "h-auto px-0 py-0" }],
+    compoundVariants: [
+      {
+        variant: ["primary", "secondary", "outline", "destructive", "ghost"],
+        size: "default",
+        class: "h-8 px-3 py-1",
+      },
+      {
+        variant: ["primary", "secondary", "outline", "destructive", "ghost"],
+        size: "sm",
+        class: "h-7 px-2",
+      },
+      {
+        variant: "text",
+        // Keyboard focus adds padding so the focus halo clears the letters;
+        // the negative margin cancels it in layout.
+        class:
+          "h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
+      },
+      {
+        variant: "outline",
+        class: "aria-pressed:border-primary aria-pressed:bg-primary/5",
+      },
+    ],
     defaultVariants: {
       variant: "primary",
       size: "default",
@@ -41,6 +69,8 @@ const buttonVariants = cva(
 
 type ButtonProps = {
   text: string;
+  /** Stretch to the width of the parent. Used by dialog footer actions. */
+  shouldFill?: boolean;
   variant?:
     | "primary"
     | "secondary"
@@ -58,6 +88,8 @@ type ButtonProps = {
       icon?: IconComponent;
       form?: never;
       onClick?: never;
+      /** Reports clicks to analytics; it cannot change navigation. */
+      onAnalyticsEvent?: (event: "click") => void;
       type?: never;
     }
   | ({
@@ -68,26 +100,34 @@ type ButtonProps = {
       icon?: IconComponent;
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
+      onAnalyticsEvent?: never;
       type?: "button" | "submit";
       "data-state"?: string;
     } & Pick<
       ButtonHTMLAttributes<HTMLButtonElement>,
-      "id" | "aria-controls" | "aria-expanded" | "aria-haspopup"
+      | "id"
+      | "aria-controls"
+      | "aria-expanded"
+      | "aria-haspopup"
+      | "aria-pressed"
     >)
 );
 
 export function Button(props: ButtonProps) {
-  // twMerge so the text variant's px-0/h-auto win over the size defaults.
-  const className = cn(
-    buttonVariants({
-      variant: props.variant,
-      size: props.size,
-    }),
-  );
+  const className = buttonVariants({
+    variant: props.variant,
+    size: props.size,
+    width: props.shouldFill ? "full" : undefined,
+    className: props.href === undefined ? "relative" : undefined,
+  });
   const iconColor = props.variant === "ghost" ? "default" : "inherit";
 
   if (props.href !== undefined) {
     const Icon = props.icon;
+    const { onAnalyticsEvent } = props;
+    const onClick = onAnalyticsEvent
+      ? () => onAnalyticsEvent("click")
+      : undefined;
     const isExternal =
       props.href.startsWith("https://") || props.href.startsWith("http://");
 
@@ -101,24 +141,24 @@ export function Button(props: ButtonProps) {
           className={`${className} gap-1`}
           href={props.href}
           ref={props.ref}
+          onClick={onClick}
           target="_blank"
           rel={isLangfuseDomain ? "noopener" : "noopener noreferrer"}
         >
           {Icon ? <Icon color={iconColor} aria-hidden /> : null}
           {props.text}
-          {/* The glyph reaches the bottom of its box, so centered it dips below the text baseline. */}
-          <ExternalLink
-            size="sm"
-            color={iconColor}
-            aria-hidden
-            __rawClassName="-translate-y-px"
-          />
+          <SquareArrowOutUpRight color={iconColor} aria-hidden />
         </a>
       );
     }
 
     return (
-      <Link className={className} href={props.href} ref={props.ref}>
+      <Link
+        className={className}
+        href={props.href}
+        ref={props.ref}
+        onClick={onClick}
+      >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}
       </Link>
@@ -129,7 +169,7 @@ export function Button(props: ButtonProps) {
 
   return (
     <button
-      className={cn(className, "relative")}
+      className={className}
       ref={props.ref}
       type={props.type ?? "button"}
       form={props.form}
@@ -141,10 +181,11 @@ export function Button(props: ButtonProps) {
       aria-controls={props["aria-controls"]}
       aria-expanded={props["aria-expanded"]}
       aria-haspopup={props["aria-haspopup"]}
+      aria-pressed={props["aria-pressed"]}
       data-state={props["data-state"]}
     >
       <span
-        className={cn(
+        className={clsx(
           "inline-flex items-center gap-1.5",
           props.loading && "invisible",
         )}

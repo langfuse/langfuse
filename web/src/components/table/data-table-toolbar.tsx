@@ -3,18 +3,19 @@ import React, {
   type Dispatch,
   type ReactNode,
   type SetStateAction,
+  useLayoutEffect,
+  useRef,
   useState,
 } from "react";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
+import { createPortal } from "react-dom";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import {
   DataTableColumnVisibilityFilter,
   type ColumnGroupTogglePayload,
 } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { FilterToggleButton } from "@/src/components/table/FilterToggleButton";
-import {
-  InlineFilterBuilder,
-  PopoverFilterBuilder,
-} from "@/src/features/filters/components/filter-builder";
+import { ToolbarFilterBuilder } from "@/src/features/filters/components/ToolbarFilterBuilder";
+import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
 import {
   type FilterState,
   type ColumnDefinition,
@@ -41,8 +42,13 @@ import {
   TABLE_AGGREGATION_OPTIONS,
 } from "@/src/utils/date-range-utils";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
+import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
+import {
+  findSelectAllBannerSlot,
+  subscribeSelectAllBannerSlots,
+} from "@/src/components/table/selectAllBannerSlot";
 import { cn } from "@/src/utils/tailwind";
-import DocPopup from "@/src/components/layouts/doc-popup";
+import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 import {
   TableViewPresetsDrawer,
   type SystemFilterPreset,
@@ -268,10 +274,18 @@ export function DataTableMobileFilterControls({
   filterState,
   columnOrder,
   columnVisibility,
-  searchQuery,
   timeRange,
   setTimeRange,
-}: Partial<TableViewControlProps> & {
+}: Partial<
+  Pick<
+    TableViewControlProps,
+    | "viewConfig"
+    | "orderByState"
+    | "filterState"
+    | "columnOrder"
+    | "columnVisibility"
+  >
+> & {
   timeRange?: TimeRange;
   setTimeRange?: (timeRange: TimeRange) => void;
 }) {
@@ -284,7 +298,6 @@ export function DataTableMobileFilterControls({
           filterState={filterState}
           columnOrder={columnOrder}
           columnVisibility={columnVisibility}
-          searchQuery={searchQuery}
         />
       )}
       {timeRange && setTimeRange && (
@@ -392,6 +405,10 @@ export function DataTableToolbar<TData, TValue>({
     React.isValidElement(mobileSearch) ? mobileSearch.key : null,
   );
   const isDesktop = useMediaQuery({ query: "(min-width: 768px)" });
+  const filterBuilderColumns = filterColumnDefinition?.map((column) => ({
+    ...column,
+    allowCustomValues: columnsWithCustomSelect?.includes(column.id),
+  }));
 
   const capture = usePostHogClientCapture();
   // One definition of the two analytics dimensions for everything the toolbar
@@ -419,16 +436,26 @@ export function DataTableToolbar<TData, TValue>({
     searchConfig?.setSearchType && searchConfig.tableAllowsFullTextSearch,
   );
   const allVisibleRowsSelected = Boolean(
-    multiSelect &&
-    multiSelect.pageIndex === 0 &&
-    multiSelect.selectedRowIds.length > 0 &&
-    (multiSelect.totalCount !== null
-      ? multiSelect.totalCount > multiSelect.pageSize &&
-        multiSelect.selectedRowIds.length ===
-          Math.min(multiSelect.pageSize, multiSelect.totalCount)
-      : multiSelect.hasNextPage === true &&
-        multiSelect.selectedRowIds.length === multiSelect.pageSize),
+    multiSelect && isSelectAllBannerVisible(multiSelect),
   );
+  const toolbarRootRef = useRef<HTMLDivElement>(null);
+  const [selectAllBannerSlot, setSelectAllBannerSlot] =
+    useState<HTMLElement | null>(null);
+  // The slot lives on the table header, which is a sibling of this toolbar.
+  // Portal the banner there so it sits on the header instead of above the
+  // metric strip. Fall back to inline when a table has no slot.
+  useLayoutEffect(() => {
+    if (!allVisibleRowsSelected) {
+      setSelectAllBannerSlot(null);
+      return;
+    }
+    const update = () => {
+      const host = toolbarRootRef.current;
+      setSelectAllBannerSlot(host ? findSelectAllBannerSlot(host) : null);
+    };
+    update();
+    return subscribeSelectAllBannerSlots(update);
+  }, [allVisibleRowsSelected]);
 
   const submitSearch = (query: string) => {
     if (
@@ -450,8 +477,16 @@ export function DataTableToolbar<TData, TValue>({
 
   // Only show the toggle button when we're using the new sidebar
   const hasNewSidebar = !filterColumnDefinition && filterState !== undefined;
+  const selectAllBanner =
+    multiSelect && allVisibleRowsSelected ? (
+      <DataTableSelectAllBanner {...multiSelect} />
+    ) : null;
+
   return (
-    <div className={cn("grid h-fit w-full gap-0 px-2", className)}>
+    <div
+      ref={toolbarRootRef}
+      className={cn("grid h-fit w-full gap-0 px-2", className)}
+    >
       <div
         className={cn(
           "@container my-2 flex flex-wrap items-center gap-2",
@@ -512,7 +547,11 @@ export function DataTableToolbar<TData, TValue>({
                             searchConfig.hidePerformanceWarning,
                             searchConfig.tableAllowsFullTextSearch,
                           )}
-                        />
+                        >
+                          {({ getTriggerProps }) => (
+                            <DocPopupTrigger triggerProps={getTriggerProps()} />
+                          )}
+                        </DocPopup>
                       ),
                       content: (
                         <DropdownMenuRadioGroup
@@ -622,7 +661,7 @@ export function DataTableToolbar<TData, TValue>({
             className="my-0 w-auto overflow-hidden"
           />
         )}
-        {!!filterColumnDefinition && !!filterState && !!setFilterState && (
+        {!!filterBuilderColumns && !!filterState && !!setFilterState && (
           <>
             {mobileSearch && !isDesktop && (
               <SearchBarDraftCacheContext.Provider
@@ -680,12 +719,10 @@ export function DataTableToolbar<TData, TValue>({
                       {mobileSearch}
                     </div>
                     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-                      <InlineFilterBuilder
-                        columns={filterColumnDefinition}
-                        filterState={filterState}
+                      <FilterBuilderEditor
+                        columns={filterBuilderColumns}
+                        value={filterState}
                         onChange={setFilterState}
-                        columnsWithCustomSelect={columnsWithCustomSelect}
-                        compact
                       />
                     </div>
                   </SheetContent>
@@ -693,11 +730,10 @@ export function DataTableToolbar<TData, TValue>({
               </SearchBarDraftCacheContext.Provider>
             )}
             {(!mobileSearch || isDesktop) && (
-              <PopoverFilterBuilder
-                columns={filterColumnDefinition}
-                filterState={filterState}
+              <ToolbarFilterBuilder
+                columns={filterBuilderColumns}
+                value={filterState}
                 onChange={setFilterState}
-                columnsWithCustomSelect={columnsWithCustomSelect}
                 filterWithAI={filterWithAI}
                 // Analytics (LFE-10781): the table's own identity, so popover
                 // filters:applied/cleared events aren't mislabeled "unknown". Shares
@@ -738,9 +774,10 @@ export function DataTableToolbar<TData, TValue>({
           {actionButtons}
         </div>
       </div>
-      {multiSelect && allVisibleRowsSelected && (
-        <DataTableSelectAllBanner {...multiSelect} />
-      )}
+      {selectAllBanner &&
+        (selectAllBannerSlot
+          ? createPortal(selectAllBanner, selectAllBannerSlot)
+          : selectAllBanner)}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
+/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import {
@@ -69,6 +70,7 @@ import {
   validateEvaluatorFiltersForTarget,
   type EvalExecutionContext,
 } from "@langfuse/shared";
+import { isV4CutoffActive } from "@langfuse/shared/src/server/v4Cutoff";
 import { env } from "../../env";
 import { prisma } from "@langfuse/shared/src/db";
 import { createW3CTraceId } from "../utils/utilities";
@@ -357,6 +359,8 @@ export const createEvalJobs = async ({
 
     return;
   }
+
+  if (isTraceDatasetEvalCutoff(event.projectId)) return;
 
   logger.debug(
     `Creating eval jobs for trace ${event.traceId} on project ${event.projectId}`,
@@ -735,14 +739,15 @@ export const createEvalJobs = async ({
         ? event.observationId
         : undefined;
     if (observationId) {
-      const observationExists = await checkObservationExists(
-        event.projectId,
-        observationId,
+      const observationExists = await checkObservationExists({
+        projectId: event.projectId,
+        id: observationId,
         // Fallback to jobTimestamp if no payload timestamp is set to allow for successful retry attempts.
-        "timestamp" in event
-          ? new Date(event.timestamp)
-          : new Date(jobTimestamp),
-      );
+        startTimeLowerBound:
+          "timestamp" in event
+            ? new Date(event.timestamp)
+            : new Date(jobTimestamp),
+      });
       if (!observationExists) {
         logger.warn(
           `Observation ${observationId} not found, will retry with exponential backoff`,
@@ -1276,6 +1281,7 @@ function toNormalizedScores(params: {
   }));
 }
 
+/** @internal */
 export async function executeLLMAsJudgeEvaluation(
   params: Omit<
     Parameters<typeof runLLMAsJudgeEvaluation>[0],
@@ -1416,6 +1422,23 @@ async function resolveTraceExecution(params: {
     evaluatorId: evaluator.id,
     evaluatorVersionId: version.id,
   };
+}
+
+/** isTraceDatasetEvalCutoff reports and skips trace and dataset evals while that switch is on. */
+function isTraceDatasetEvalCutoff(projectId: string): boolean {
+  if (
+    !isV4CutoffActive({
+      cloudRegion: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+      enabled: env.LANGFUSE_V4_CUTOFF_EVALS,
+      exemptProjectIds: env.LANGFUSE_V4_CUTOFF_EXEMPT_PROJECT_IDS,
+      projectId,
+    })
+  ) {
+    return false;
+  }
+  recordIncrement("langfuse.v4_cutoff", 1, { surface: "evals" });
+  logger.debug("Langfuse v3 cutoff", { surface: "evals", projectId });
+  return true;
 }
 
 async function cancelTraceExecution(
@@ -1571,6 +1594,7 @@ export const evaluate = async ({
   });
 };
 
+/** @internal */
 export async function extractVariablesFromTracingData({
   projectId,
   variables,

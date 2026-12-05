@@ -1,4 +1,7 @@
 /* eslint-disable boundaries/dependencies, react/no-unstable-nested-components */
+import { clsx } from "clsx";
+// eslint-disable-next-line no-restricted-imports -- Preserve precedence when merging caller-supplied column classes.
+import { twMerge } from "tailwind-merge";
 import { type OrderByState } from "@langfuse/shared";
 import {
   type ColumnDef,
@@ -14,13 +17,14 @@ import { type ComponentProps, useMemo } from "react";
 
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import DocPopup from "@/src/components/layouts/doc-popup";
-import { Skeleton } from "@/src/components/ui/skeleton";
-import { cn } from "@/src/utils/tailwind";
+import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
 const INTERACTIVE_ROW_CLICK_SELECTOR =
   "a, button, input, select, textarea, summary, [role='button'], [role='link'], [data-row-click-ignore]";
+
+const LOADING_TEXT_LENGTHS = [14, 10, 12, 16] as const;
 
 function shouldIgnoreRowClickTarget(target: EventTarget | null) {
   if (!(target instanceof Element)) return false;
@@ -37,11 +41,13 @@ export interface TableProps<TData> {
   columns: ColumnDef<TData>[];
   actions?: (row: TData) => ComponentProps<typeof DropdownMenu>["items"];
   actionsDisabledReason?: string;
+  /** `belowMd` for a menu that replaces inline action columns hidden below md. */
+  actionsVisibility?: "always" | "belowMd";
   data: AsyncTableData<TData[]>;
   orderBy?: OrderByState;
   setOrderBy?: (state: OrderByState) => void;
   loadingRowCount?: number;
-  noResultsMessage?: React.ReactNode;
+  noResultsMessage?: string | null;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
   getRowLabel?: (row: TData) => string;
   selectedRowId?: string | null;
@@ -54,11 +60,22 @@ export interface TableProps<TData> {
   topBorder?: boolean;
 }
 
+// A new empty array on every loading render counts as new data, and TanStack
+// then resets pagination in a microtask, which renders again: an endless loop
+// once a column reads the row model while loading.
+const NO_ROWS: never[] = [];
+const rowHeightClasses = {
+  s: "h-12",
+  m: "h-24",
+  l: "h-64",
+};
+
 export function Table<TData extends object>({
   tableName,
   columns,
   actions,
   actionsDisabledReason,
+  actionsVisibility = "always",
   data,
   orderBy,
   setOrderBy,
@@ -84,8 +101,14 @@ export function Table<TData extends object>({
         header: "",
         size: 48,
         enableResizing: false,
-        headerClassName: "text-right",
-        cellClassName: "text-right",
+        headerClassName: clsx(
+          "text-right",
+          actionsVisibility === "belowMd" && "md:hidden",
+        ),
+        cellClassName: clsx(
+          "text-right",
+          actionsVisibility === "belowMd" && "md:hidden",
+        ),
         cell: ({ row }) => {
           const items = actions(row.original);
 
@@ -139,9 +162,9 @@ export function Table<TData extends object>({
         ),
       },
     ];
-  }, [actions, actionsDisabledReason, columns]);
+  }, [actions, actionsDisabledReason, actionsVisibility, columns]);
   const table = useReactTable({
-    data: data.status === "success" ? data.data : [],
+    data: data.status === "success" ? data.data : NO_ROWS,
     columns: tableColumns,
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row, index) =>
@@ -157,7 +180,7 @@ export function Table<TData extends object>({
   return (
     <div className="flex w-full max-w-full flex-1 flex-col overflow-auto">
       <div
-        className={cn(
+        className={clsx(
           "relative min-h-full w-full overflow-auto",
           topBorder && "border-t",
         )}
@@ -192,10 +215,12 @@ export function Table<TData extends object>({
                     <th
                       key={header.id}
                       aria-sort={ariaSort}
-                      className={cn(
-                        "group bg-surface text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
-                        column.headerClassName,
-                        column.hideBelowMd && "hidden md:table-cell",
+                      className={twMerge(
+                        clsx(
+                          "group bg-surface text-muted-foreground relative h-10 border-b p-2 text-left align-middle font-bold",
+                          column.headerClassName,
+                          column.hideBelowMd && "hidden md:table-cell",
+                        ),
                       )}
                       style={{ width: header.getSize() }}
                     >
@@ -264,7 +289,13 @@ export function Table<TData extends object>({
                           <DocPopup
                             description={column.headerTooltip.description}
                             href={column.headerTooltip.href}
-                          />
+                          >
+                            {({ getTriggerProps }) => (
+                              <DocPopupTrigger
+                                triggerProps={getTriggerProps()}
+                              />
+                            )}
+                          </DocPopup>
                         )}
                       </div>
                       {header.column.getCanResize() && (
@@ -282,10 +313,11 @@ export function Table<TData extends object>({
                           }}
                           onMouseDown={header.getResizeHandler()}
                           onTouchStart={header.getResizeHandler()}
-                          className={cn(
-                            "bg-secondary absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none opacity-0 select-none group-hover:opacity-100",
-                            header.column.getIsResizing() &&
-                              "bg-primary-accent opacity-100",
+                          className={clsx(
+                            "absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none select-none group-hover:opacity-100",
+                            header.column.getIsResizing()
+                              ? "bg-primary-accent opacity-100"
+                              : "bg-secondary opacity-0",
                           )}
                         />
                       )}
@@ -300,11 +332,7 @@ export function Table<TData extends object>({
               Array.from({ length: loadingRowCount }).map((_, rowIndex) => (
                 <tr
                   key={`loading-row-${rowIndex}`}
-                  className={cn(
-                    "h-12",
-                    rowHeight === "m" && "h-24",
-                    rowHeight === "l" && "h-64",
-                  )}
+                  className={rowHeightClasses[rowHeight ?? "s"]}
                   aria-hidden="true"
                 >
                   {visibleColumns.map((column, columnIndex) => {
@@ -312,29 +340,30 @@ export function Table<TData extends object>({
                     return (
                       <td
                         key={column.id}
-                        className={cn(
-                          "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
-                          column.columnDef.cellPadding === "none"
-                            ? "p-0"
-                            : "p-2",
-                          column.columnDef.cellClassName,
-                          column.columnDef.sensitive && "ph-no-capture",
-                          column.columnDef.hideBelowMd &&
-                            "hidden md:table-cell",
+                        className={twMerge(
+                          clsx(
+                            "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
+                            column.columnDef.cellPadding === "none"
+                              ? "p-0"
+                              : "p-2",
+                            column.columnDef.cellClassName,
+                            column.columnDef.sensitive && "ph-no-capture",
+                            column.columnDef.hideBelowMd &&
+                              "hidden md:table-cell",
+                          ),
                         )}
                       >
-                        <div className="flex min-w-0 items-center overflow-hidden">
+                        <div className="flex min-w-0 items-center">
                           {typeof loadingCell === "function" && loadingCell()}
                           {typeof loadingCell !== "function" && loadingCell}
                           {loadingCell === undefined && (
-                            <Skeleton
-                              className={cn(
-                                "h-4 min-w-12",
-                                (rowIndex + columnIndex) % 4 === 0 && "w-3/4",
-                                (rowIndex + columnIndex) % 4 === 1 && "w-1/2",
-                                (rowIndex + columnIndex) % 4 === 2 && "w-2/3",
-                                (rowIndex + columnIndex) % 4 === 3 && "w-5/6",
-                              )}
+                            <SkeletonText
+                              length={
+                                LOADING_TEXT_LENGTHS[
+                                  (rowIndex + columnIndex) %
+                                    LOADING_TEXT_LENGTHS.length
+                                ]!
+                              }
                             />
                           )}
                         </div>
@@ -357,10 +386,9 @@ export function Table<TData extends object>({
               table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
-                  className={cn(
-                    "group/row hover:bg-accent h-12 transition-colors",
-                    rowHeight === "m" && "h-24",
-                    rowHeight === "l" && "h-64",
+                  className={clsx(
+                    "group/row hover:bg-accent transition-colors",
+                    rowHeightClasses[rowHeight ?? "s"],
                     onRowClick ? "cursor-pointer" : "cursor-default",
                     onRowClick &&
                       "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
@@ -393,17 +421,19 @@ export function Table<TData extends object>({
                     return (
                       <td
                         key={cell.id}
-                        className={cn(
-                          "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
-                          column.cellPadding === "none" ? "p-0" : "p-2",
-                          column.cellClassName,
-                          column.sensitive && "ph-no-capture",
-                          column.hideBelowMd && "hidden md:table-cell",
+                        className={twMerge(
+                          clsx(
+                            "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
+                            column.cellPadding === "none" ? "p-0" : "p-2",
+                            column.cellClassName,
+                            column.sensitive && "ph-no-capture",
+                            column.hideBelowMd && "hidden md:table-cell",
+                          ),
                         )}
                       >
                         <div
-                          className={cn(
-                            "flex min-w-0 items-center overflow-hidden",
+                          className={clsx(
+                            "flex min-w-0 items-center",
                             rowHeight === "s" && "h-8",
                             rowHeight === "m" && "h-20",
                             rowHeight === "l" && "h-60",

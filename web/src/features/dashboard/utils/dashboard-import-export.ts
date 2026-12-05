@@ -18,6 +18,7 @@ import {
  * envelope. A dashboard file inlines each referenced widget's portable
  * configuration (widgets are recreated on import — DB widget ids do not
  * travel across projects/instances).
+ * @internal
  */
 export const DASHBOARD_FILE_FORMAT_VERSION = 1;
 
@@ -34,21 +35,40 @@ function isLangfuseDashboardPayload(parsed: unknown): boolean {
  * Preset cards (curated Home components) have no widget configuration — the
  * portable payload is just the preset id in its own envelope, so copy-paste
  * works uniformly across every tile on a dashboard.
+ * @internal
  */
 export const PRESET_FILE_FORMAT_VERSION = 1;
 
-export function buildPresetExport(presetId: string) {
+const presetSelectionSchema = z.object({
+  models: z.array(z.string()).optional(),
+  scores: z
+    .array(
+      z.object({ name: z.string(), source: z.string(), dataType: z.string() }),
+    )
+    .optional(),
+  activeTab: z.string().optional(),
+});
+
+export function buildPresetExport(
+  presetId: string,
+  selection?: z.infer<typeof presetSelectionSchema>,
+) {
   return {
     $langfusePreset: true as const,
     version: PRESET_FILE_FORMAT_VERSION,
     presetId,
+    ...(selection && { selection }),
   };
 }
 
 export type PastedPresetParseResult =
   | { status: "not-preset" }
   | { status: "invalid"; reason: string }
-  | { status: "preset"; presetId: HomeDashboardPresetId };
+  | {
+      status: "preset";
+      presetId: HomeDashboardPresetId;
+      selection?: z.infer<typeof presetSelectionSchema>;
+    };
 
 export function parsePastedPreset(text: string): PastedPresetParseResult {
   let parsedJson: unknown;
@@ -87,9 +107,18 @@ export function parsePastedPreset(text: string): PastedPresetParseResult {
     };
   }
 
+  const selection = presetSelectionSchema
+    .optional()
+    .safeParse(payload.selection);
+  if (!selection.success)
+    return {
+      status: "invalid",
+      reason: "This card contains an invalid selection.",
+    };
   return {
     status: "preset",
     presetId: payload.presetId as HomeDashboardPresetId,
+    ...(selection.data && { selection: selection.data }),
   };
 }
 
@@ -149,7 +178,7 @@ const dashboardImportSchema = z
   })
   .loose();
 
-export type DashboardExportPlacement =
+type DashboardExportPlacement =
   | ({ type: "widget"; widgetId: string } & PlacementPosition)
   | ({ type: "preset"; presetId: string } & PlacementPosition);
 
@@ -160,6 +189,7 @@ export type DashboardExportPlacement =
  * export covers sharing; Clone covers same-project duplication) — this
  * builder documents the format and backs the import round-trip tests.
  * Placements whose widget cannot be resolved are skipped and counted.
+ * @internal
  */
 export function buildDashboardExport(params: {
   name: string;
@@ -237,7 +267,7 @@ export type DashboardImportParseResult =
  */
 export function parseDashboardImport(
   text: string,
-  params: { isV4: boolean },
+  params: { isV4: boolean; allowLegacyPresets?: boolean },
 ): DashboardImportParseResult {
   let parsedJson: unknown;
   try {
@@ -266,6 +296,17 @@ export function parseDashboardImport(
     return {
       status: "invalid",
       reason: "The dashboard configuration is malformed or not supported.",
+    };
+  }
+
+  if (
+    params.allowLegacyPresets === false &&
+    parsed.data.widgets.some((placement) => placement.type === "preset")
+  ) {
+    return {
+      status: "invalid",
+      reason:
+        "This file contains legacy Home cards. Add their editable replacements from Templates, or convert the cards before exporting. Nothing was imported.",
     };
   }
 

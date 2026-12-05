@@ -27,26 +27,32 @@ const hasInternalEmailDomain = (email: string | null | undefined) => {
 };
 
 /**
- * Platform admins, staff email domains and experimental deployments can use
- * internal surfaces. This eligibility does not grant admin permissions.
+ * Staff email domains and experimental deployments can use
+ * internal surfaces. It never grants customer data access.
  */
 export const hasInternalAccess = ({
-  isAdmin,
   isExperimentalFeaturesEnabled,
   email,
 }: {
-  isAdmin: boolean;
   isExperimentalFeaturesEnabled: boolean;
   email: string | null | undefined;
-}) => isExperimentalFeaturesEnabled || isAdmin || hasInternalEmailDomain(email);
+}) => isExperimentalFeaturesEnabled || hasInternalEmailDomain(email);
 
 export const isInternalViewEnabled = (session: Session | null | undefined) =>
   hasInternalAccess({
     email: session?.user?.email,
-    isAdmin: session?.user?.admin === true,
     isExperimentalFeaturesEnabled:
       session?.environment?.enableExperimentalFeatures === true,
   }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
+
+export const hasDashboardWidgetAccess = (
+  user: { featureFlags: Flags } | null | undefined,
+  isExperimentalFeaturesEnabled = false,
+) =>
+  !!user &&
+  isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: true }) &&
+  (isExperimentalFeaturesEnabled ||
+    user.featureFlags.dashboardWidgets === true);
 
 export const parseFlags = (
   dbFlags: string[],
@@ -81,7 +87,9 @@ export const parseFlags = (
         (defaultFlag) => defaultFlag === flag,
       ) &&
       isFeaturePreviewFlag(flag) &&
-      isFeaturePreviewAvailable(flag, context)
+      isFeaturePreviewAvailable(flag, context) &&
+      (flag !== "unifiedTraceSessionView" ||
+        (parsedFlags.sessionViewV2 && parsedFlags.sessionViewV2Timeline))
     ) {
       parsedFlags[flag] = true;
       return;
@@ -144,4 +152,15 @@ export const getContextualFeatureFlags = (
       : undefined;
 
   return organization?.featureFlags ?? user.featureFlags;
+};
+
+export const canAuthorDashboardBlocks = (
+  session: Session | null | undefined,
+  projectId?: string,
+) => {
+  const featureFlags = getContextualFeatureFlags(session?.user, { projectId });
+  return hasDashboardWidgetAccess(
+    featureFlags ? { featureFlags } : undefined,
+    session?.environment.enableExperimentalFeatures === true,
+  );
 };

@@ -1,5 +1,15 @@
 import { type FilterCondition, type FilterState } from "@langfuse/shared";
-import { resolveField } from "@/src/features/search-bar/lib/fields";
+import {
+  mappedViewFilters,
+  type MappedViewFilter,
+} from "@langfuse/shared/query";
+import type { FilterNode } from "@/src/features/search-bar/lib/ast";
+import { isComparison } from "@/src/features/search-bar/lib/adapter";
+import { numericMetadataEquality } from "@/src/features/search-bar/lib/number-literal";
+import {
+  type FieldRegistry,
+  resolveField,
+} from "@/src/features/search-bar/lib/fields";
 
 /**
  * Which of the events table's sidebar/search filters a chart can honour, and a
@@ -110,6 +120,7 @@ const CHART_UNSUPPORTED_FIELD_REASON =
  * present-tense and polite, without claiming a hard impossibility (none of these
  * are) or promising a roadmap — plus the reassurance that the filter still works
  * on the table. No "dimension"/"measure" jargon.
+ * @internal
  */
 export function chartFilterExclusionReason(column: string): string | null {
   if (FORWARDABLE_CHART_FILTER_COLUMNS.has(column)) return null;
@@ -167,13 +178,15 @@ export function chartFacetExclusionReason(
  * the few columns whose observations-view dimension name differs. The inverse
  * of {@link chartConditionExclusionReason} on the forwarding side.
  */
-export function toChartFilters(filterState: FilterState): FilterState {
-  return filterState
-    .filter((f) => chartConditionExclusionReason(f) === null)
-    .map((f) => {
-      const renamed = CHART_FILTER_COLUMN_RENAME[f.column];
-      return renamed ? { ...f, column: renamed } : f;
-    });
+export function toChartFilters(filterState: FilterState): MappedViewFilter[] {
+  return mappedViewFilters(
+    filterState
+      .filter((f) => chartConditionExclusionReason(f) === null)
+      .map((f) => {
+        const renamed = CHART_FILTER_COLUMN_RENAME[f.column];
+        return renamed ? { ...f, column: renamed } : f;
+      }),
+  );
 }
 
 /**
@@ -181,13 +194,30 @@ export function toChartFilters(filterState: FilterState): FilterState {
  * it is forwarded. Resolves a grammar field name (`level`, `user`, `latency`,
  * `scores.accuracy`, `metadata.region`) to its filter column via the bar's own
  * `resolveField`, so a token deactivates identically to its sidebar facet.
+ * `filter` is the token's operator and values: a numeric metadata comparison
+ * or equality lowers to a filter shape the chart drops.
  */
-export function chartSearchFieldReason(fieldName: string): string | null {
-  const ref = resolveField(fieldName);
+export function chartSearchFieldReason(
+  fieldName: string,
+  registry?: FieldRegistry,
+  filter?: Pick<FilterNode, "op" | "quoted" | "values">,
+): string | null {
+  const ref = resolveField(fieldName, registry);
   if (!ref) return null;
-  // A metadata dot-path lowers to the keyed `stringObject` shape the chart
-  // query accepts, so it deactivates only if the column policy says so.
-  if (ref.type === "metadata") return chartFilterExclusionReason("metadata");
+  if (ref.type === "metadata") {
+    // Comparisons and unquoted numeric equalities lower to `numberObject`,
+    // which the chart query rejects; everything else lowers to the keyed
+    // `stringObject` shape it accepts.
+    if (
+      ref.numeric === true &&
+      filter !== undefined &&
+      (isComparison(filter.op) || numericMetadataEquality(ref, filter) !== null)
+    )
+      return CHART_UNSUPPORTED_FIELD_REASON;
+    return chartFilterExclusionReason("metadata");
+  }
+  if (ref.type === "keyedOptions")
+    return chartFilterExclusionReason(ref.column);
   if (ref.type === "scores")
     return chartFilterExclusionReason(
       ref.level === "trace" ? "trace_scores_avg" : "scores_avg",
@@ -204,6 +234,7 @@ export function chartSearchFieldReason(fieldName: string): string | null {
  * Splits a `FilterState` into what the chart forwards and what it ignores, with
  * a per-column reason for the ignored ones. Both filter surfaces read the
  * `excluded` map (column -> reason) to deactivate the matching filter.
+ * @internal
  */
 export function classifyChartFilters(filterState: FilterState): {
   forwarded: FilterState;
