@@ -73,6 +73,12 @@ describe("PromptNameSchema", () => {
     ]);
   });
 
+  it("rejects names with a line break inside, as before", () => {
+    for (const name of ["a/\n/b", "a\nb"]) {
+      expect(PromptNameSchema.safeParse(name).success).toBe(false);
+    }
+  });
+
   it("trims surrounding whitespace from valid names", () => {
     expect(PromptNameSchema.safeParse(" my-prompt ").data).toBe("my-prompt");
   });
