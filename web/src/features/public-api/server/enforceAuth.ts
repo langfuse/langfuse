@@ -4,13 +4,18 @@ import { type Span } from "@opentelemetry/api";
 import {
   type ForbiddenError,
   type InternalServerError,
+  type InvalidRequestError,
   type LangfuseNotFoundError,
   type ServiceUnavailableError,
   type UnauthorizedError,
+  publicKeyPrefix,
+  secretKeyPrefix,
 } from "@langfuse/shared";
 import {
   addUserToSpan,
   instrumentAsync,
+  logger,
+  recordIncrement,
   type ApiAccessScope,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
@@ -26,9 +31,11 @@ import {
 import { authorize } from "@/src/features/rbac/authorize";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
+import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 import {
   forbiddenError,
+  invalidRequestError,
   notFoundError,
   type AuthorizationContext,
   type Decision,
@@ -40,11 +47,11 @@ import {
 /** __dangerouslySkipAuthz skips the connection-level action check for routes that authorize each call themselves. */
 export const __dangerouslySkipAuthz = "__dangerouslySkipAuthz" as const;
 
-/** orgIdHeader selects the target org. */
-const orgIdHeader = "langfuse-organization-id";
-
 /** projectIdHeader selects the target project for keys without a bound project. */
 const projectIdHeader = "langfuse-project-id";
+
+/** projectIdStat names the span attributes and metric for the project ids a request carries. */
+const projectIdStat = "langfuse.authz.project_id";
 
 /** EnforceAuthParams is the request, the connection action, and the request's key-kind opt-ins. */
 export type EnforceAuthParams = {
@@ -69,6 +76,7 @@ export type EnforceAuthResult =
   | ErrorResult<
       | UnauthorizedError
       | InternalServerError
+      | InvalidRequestError
       | ForbiddenError
       | LangfuseNotFoundError
       | ServiceUnavailableError
@@ -79,6 +87,9 @@ type ResolvedOrg = Success & { orgId: string };
 
 /** ResolvedProject is project target resolution's success outcome. */
 type ResolvedProject = Success & { projectId: string };
+
+/** ProjectIdMatch is how a request source's project id compares to the resolved project. */
+type ProjectIdMatch = "match" | "mismatch" | "absent";
 
 /** enforceAuth authenticates the request and authorizes the action for the given endpoint, or only resolves context when the route skips authz (combines authz and authn). */
 export async function enforceAuth({
@@ -115,7 +126,7 @@ async function enforceAdminAuthz(
   action: ApiAction,
   span: Span,
 ): Promise<EnforceAuthResult> {
-  const projectId = getHeaderProjectId(req);
+  const projectId = getHeaderLangfuseProjectId(req);
   if (!projectId) return forbiddenError(`Missing '${projectIdHeader}' header`);
   addUserToSpan({ projectId }, span);
 
@@ -159,7 +170,7 @@ function enforceOrgAuthz(
   action: ApiAction,
   span: Span,
 ): EnforceAuthResult {
-  const org = getOrgId(context, req);
+  const org = getOrgId(context);
   if (!org.success) return org;
   addUserToSpan({ orgId: org.orgId }, span);
 
@@ -189,6 +200,7 @@ function enforceProjectAuthz(
   const project = getProjectId(context, req);
   if (!project.success) return project;
   addUserToSpan({ projectId: project.projectId }, span);
+  recordProjectIds(context, req, project.projectId, span);
 
   if (!ownsProject(context.principal, project.projectId)) {
     return notFoundError("Project not found or you don't have access to it");
@@ -220,37 +232,142 @@ function authorizeAction(
   return authorize(context, tenant, action, resource);
 }
 
-/** getOrgId resolves the target org the key's bound org and the header agree on. */
+/** getOrgId resolves the target org from the key's bound org. */
 function getOrgId(
   context: AuthorizationContext,
-  req: NextApiRequest,
 ): ResolvedOrg | ErrorResult<ForbiddenError> {
-  const requested = [getHeaderOrgId(req), getBoundOrgId(context)];
-  const orgId = first(requested);
-  if (!equal(requested) || !orgId) {
-    return forbiddenError();
-  }
+  const orgId = getBoundOrgId(context);
+  if (!orgId) return forbiddenError();
 
   return { success: true, orgId };
 }
 
-/** getProjectId prioritizes the bound project, then the query parameter, then the header, refusing a bound key whose path names another project. */
+/** getProjectId resolves the target project from the bound key, path, headers or query string. */
 function getProjectId(
   context: AuthorizationContext,
   req: NextApiRequest,
-): ResolvedProject | ErrorResult<ForbiddenError> {
+): ResolvedProject | ErrorResult<ForbiddenError | InvalidRequestError> {
   const boundProjectId = getBoundProjectId(context);
-  if (!equal([boundProjectId, getPathProjectId(req)])) {
-    return forbiddenError();
+  const headerProjectIds = [getHeaderBasicAuthProjectId(req)];
+  if (!boundProjectId) {
+    headerProjectIds.push(getHeaderLangfuseProjectId(req)); // a bound key ignores the header
+  }
+  if (!equal(headerProjectIds)) {
+    return invalidProjectError();
+  }
+
+  const inputProjectIds = [getUrlPathProjectId(req), ...headerProjectIds];
+  const unauthorizedProjectId = inputProjectIds.find(
+    (id) => !equal([boundProjectId, id]),
+  );
+  if (unauthorizedProjectId) {
+    return unauthorizedProjectError(unauthorizedProjectId);
   }
 
   const projectId =
-    boundProjectId ?? getUrlProjectId(req) ?? getHeaderProjectId(req);
+    boundProjectId ?? first(inputProjectIds) ?? getUrlQueryProjectId(req);
   if (!projectId) {
-    return forbiddenError();
+    return missingProjectError();
   }
 
   return { success: true, projectId };
+}
+
+/** recordProjectIds tags the span with every project id the request carries, counts the request, and warns when one differs from the resolved project. */
+function recordProjectIds(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  projectId: string,
+  span: Span,
+): void {
+  const sources = {
+    api_key: getBoundProjectId(context),
+    auth_header: getHeaderBasicAuthProjectId(req),
+    project_header: getHeaderLangfuseProjectId(req),
+    url_path: getUrlPathProjectId(req),
+    url_query: getUrlQueryProjectId(req),
+  };
+  const incorrectSources = findIncorrectSources(sources, projectId);
+  const matches = incorrectSources.length === 0;
+  const projectIds = { ...sources, matches };
+
+  setProjectIdAttributes(span, projectIds);
+  recordProjectIdMatches(sources, projectId);
+  if (matches) return;
+
+  logger.warn("Public API project ids do not match", {
+    project_id: projectIds,
+    public_key: getPublicKey(context),
+    path: getUrlPath(req),
+  });
+}
+
+/** findIncorrectSources returns the sources naming a project other than the resolved one. */
+function findIncorrectSources(
+  sources: Record<string, string | undefined>,
+  projectId: string,
+): string[] {
+  return Object.entries(sources)
+    .filter(([, id]) => compareProjectId(id, projectId) === "mismatch")
+    .map(([source]) => source);
+}
+
+/** recordProjectIdMatches counts whether each request source matches the resolved project, skipping the key's own project. */
+function recordProjectIdMatches(
+  sources: Record<string, string | undefined>,
+  projectId: string,
+): void {
+  for (const [source, id] of Object.entries(sources)) {
+    if (source === "api_key") continue;
+    recordIncrement(projectIdStat, 1, {
+      source,
+      value: compareProjectId(id, projectId),
+    });
+  }
+}
+
+/** compareProjectId reports whether a source's project id matches the resolved project. */
+function compareProjectId(
+  id: string | undefined,
+  projectId: string,
+): ProjectIdMatch {
+  if (!id) return "absent";
+  if (id === projectId) return "match";
+  return "mismatch";
+}
+
+/** setProjectIdAttributes tags the span with each defined project id attribute. */
+function setProjectIdAttributes(
+  span: Span,
+  attributes: Record<string, string | boolean | undefined>,
+): void {
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value === undefined) continue;
+    span.setAttribute(`${projectIdStat}.${key}`, value);
+  }
+}
+
+/** missingProjectError returns a 403 for a multi-project key that names no project. */
+function missingProjectError(): ErrorResult<ForbiddenError> {
+  return forbiddenError(
+    `Multi-project API keys require the '${projectIdHeader}' header to select a project`,
+  );
+}
+
+/** invalidProjectError returns a 400 for a header and authorization header that disagree. */
+function invalidProjectError(): ErrorResult<InvalidRequestError> {
+  return invalidRequestError(
+    `Project ids from the '${projectIdHeader}' header and authorization header disagree`,
+  );
+}
+
+/** unauthorizedProjectError returns a 403 for a key naming a project it is not bound to. */
+function unauthorizedProjectError(
+  projectId: string,
+): ErrorResult<ForbiddenError> {
+  return forbiddenError(
+    `The API Key is not authorized to access project '${projectId}'`,
+  );
 }
 
 /** lookupProjectOrgId reads a project's org from the database, 404ing when the project is absent. */
@@ -288,14 +405,35 @@ function getBoundProjectId(context: AuthorizationContext): string | undefined {
   return context.principal.boundResource.projectId;
 }
 
-/** getHeaderOrgId returns the target org from the header. */
-function getHeaderOrgId(req: NextApiRequest): string | undefined {
-  return getHeaderValue(req, orgIdHeader);
+/** getPublicKey returns the authenticated API key's public key. */
+function getPublicKey(context: AuthorizationContext): string | undefined {
+  if (context.principal.kind !== "apiKey") return undefined;
+  return context.principal.publicKey;
 }
 
-/** getHeaderProjectId returns the target project from the header. */
-function getHeaderProjectId(req: NextApiRequest): string | undefined {
+/** getUrlPath returns the request URL without its query string. */
+function getUrlPath(req: NextApiRequest): string | undefined {
+  return req.url?.split("?")[0];
+}
+
+/** getHeaderLangfuseProjectId returns the project the Langfuse project header names. */
+function getHeaderLangfuseProjectId(req: NextApiRequest): string | undefined {
   return getHeaderValue(req, projectIdHeader);
+}
+
+/** getHeaderBasicAuthProjectId returns the Basic auth username as the target project unless it is a key. */
+function getHeaderBasicAuthProjectId(req: NextApiRequest): string | undefined {
+  const credential = parseAuthorizationHeader(req.headers.authorization);
+  if (credential.kind !== "basic") return undefined;
+  if (isApiKey(credential.publicKey)) return undefined;
+  return credential.publicKey;
+}
+
+/** isApiKey reports whether a Basic auth username is a key rather than a project id, so a secret is never echoed back as one. */
+function isApiKey(username: string): boolean {
+  return (
+    username.startsWith(publicKeyPrefix) || username.startsWith(secretKeyPrefix)
+  );
 }
 
 /** getUrlProjectId returns the target project from the URL param. */
@@ -305,10 +443,17 @@ function getUrlProjectId(req: NextApiRequest): string | undefined {
     : undefined;
 }
 
-/** getPathProjectId returns the URL projectId only when it is a path segment, ignoring a query-string projectId. */
-function getPathProjectId(req: NextApiRequest): string | undefined {
+/** getUrlPathProjectId returns the URL projectId only when it is a path segment, ignoring a query-string projectId. */
+function getUrlPathProjectId(req: NextApiRequest): string | undefined {
   const projectId = getUrlProjectId(req);
   if (!projectId || isQueryOnly(req.url, projectId)) return undefined;
+  return projectId;
+}
+
+/** getUrlQueryProjectId returns the URL projectId only when it is in the query string alone. */
+function getUrlQueryProjectId(req: NextApiRequest): string | undefined {
+  const projectId = getUrlProjectId(req);
+  if (!projectId || !isQueryOnly(req.url, projectId)) return undefined;
   return projectId;
 }
 
