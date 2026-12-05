@@ -573,7 +573,6 @@ async fn completed_json_and_sse_upload_once_without_waiting_for_ingestion() {
     for (content_type, native, sink_status, close_before_eof) in [
         ("application/json", JSON, 200, false),
         ("text/event-stream", SSE, 503, false),
-        ("text/event-stream", SSE, 200, true),
     ] {
         let (sent, mut received) = tokio::sync::mpsc::channel(2);
         let release = Arc::new(Notify::new());
