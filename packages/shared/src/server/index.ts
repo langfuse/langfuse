@@ -17,6 +17,8 @@ export { getMediaBucketPath } from "./media/mediaService";
 export { getMediaDownloadUrl } from "./media/getMediaDownloadUrl";
 export { upsertMediaRecord } from "./media/mediaService";
 export { linkMediaToTraceOrObservation } from "./media/mediaService";
+export { linkMediaToTracesOrObservations } from "./media/mediaService";
+export { type TraceOrObservationMediaLink } from "./media/mediaService";
 export { type UploadMediaForTraceResult } from "./media/mediaService";
 export { uploadMediaForTrace } from "./media/mediaService";
 export { otelMediaUploads } from "./media/otelMediaUploads";
@@ -613,6 +615,9 @@ export { findUnresolvableMediaReferences } from "./repositories/dataset-item-med
 export { validateDatasetItemMediaReferences } from "./repositories/dataset-item-media";
 export { markDatasetMediaUploadComplete } from "./repositories/dataset-item-media";
 export { declarePendingDatasetItemMedia } from "./repositories/dataset-item-media";
+export { assertDatasetsExistInProject } from "./repositories/dataset-item-media";
+export { declarePendingDatasetItemMediaBatch } from "./repositories/dataset-item-media";
+export { type PendingDatasetItemMediaLink } from "./repositories/dataset-item-media";
 export { linkDatasetItemMedia } from "./repositories/dataset-item-media";
 export { deleteDatasetItemMediaLinks } from "./repositories/dataset-item-media";
 export { type CommentObjectType } from "./repositories/comments";
