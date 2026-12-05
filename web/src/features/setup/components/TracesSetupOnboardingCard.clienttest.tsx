@@ -45,8 +45,6 @@ vi.mock("@/src/features/public-api/hooks/useLangfuseEnvCode", async (orig) => ({
   useLangfuseBaseUrl: () => "http://localhost:3000",
 }));
 
-import { TooltipProvider } from "@/src/components/ui/tooltip";
-
 import { TracesSetupOnboardingCard } from "./TracesSetupOnboardingCard";
 
 describe("TracesSetupOnboardingCard", () => {
@@ -54,9 +52,6 @@ describe("TracesSetupOnboardingCard", () => {
     mutateAsync.mockResolvedValue({ secretKey: "sk-lf-project-a" });
     const { rerender } = render(
       <TracesSetupOnboardingCard projectId="project-a" />,
-      {
-        wrapper: TooltipProvider,
-      },
     );
 
     await act(async () => {
