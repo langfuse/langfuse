@@ -1202,6 +1202,39 @@ describe("AI gateway provider registry", () => {
     });
   });
 
+  it("does not add OpenAI-only aliases to a custom proxy catalog", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      Response.json({
+        data: [{ id: "Qwen/Qwen4-35B-A3B-FP8", created: 0 }],
+      }),
+    );
+    const prisma = {
+      gatewayAiConnection: {
+        findFirst: vi.fn().mockResolvedValue({
+          id: "connection-1",
+          organizationId: "org-1",
+          provider: "OPENAI",
+          encryptedCredential: encrypt("sk-test"),
+          status: "ENABLED",
+          allowedModels: null,
+          customModels: [{ id: "served-alias" }],
+          baseURL: "http://vllm.internal/v1",
+        }),
+      },
+    } as unknown as PrismaClient;
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+    const service = new GatewayModelCatalogService(prisma, null);
+
+    await expect(
+      service.refreshModels({
+        organizationId: "org-1",
+        connectionId: "connection-1",
+      }),
+    ).resolves.toMatchObject({
+      models: ["Qwen/Qwen4-35B-A3B-FP8", "served-alias"],
+    });
+  });
+
   it("filters connections and discovered models server-side by apiFormat", async () => {
     const redis = {
       get: vi.fn().mockImplementation(async (key: string) => {

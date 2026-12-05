@@ -86,8 +86,8 @@ const MODEL_CACHE_TTL_SECONDS = 5 * 60;
  */
 const MODEL_CACHE_REFRESH_WINDOW_SECONDS = 30;
 /**
- * Codex sends its auto-review requests as `codex-auto-review`, which OpenAI serves but does not list in `/v1/models`.
- * Listing it here keeps it allowed by default on every OpenAI connection while admins can still disable it.
+ * Codex sends its auto-review requests as `codex-auto-review`, which the official OpenAI API serves but does not list in `/v1/models`.
+ * These aliases are added only for the provider's own origin. A custom base URL, such as vLLM, lists only the models it returns.
  */
 const CUSTOM_MODELS: Partial<Record<GatewayProviderName, string[]>> = {
   OPENAI: ["codex-auto-review"],
@@ -426,6 +426,7 @@ export class GatewayModelCatalogService {
       provider,
       models.models,
       connection.customModels.map(({ id }) => id),
+      connection.baseURL,
     );
     // Discovery can outlast a credential update, whose catalog must not be overwritten by the old one.
     const unchanged = await this.repository.isConnectionUnchanged({
@@ -531,12 +532,11 @@ function addCustomModels(
   provider: GatewayProviderName,
   models: GatewayModelCatalogEntry[],
   connectionCustomModels: readonly string[],
+  baseURL: string | null,
 ): GatewayModelCatalogEntry[] {
   const discoveredIds = new Set(models.map(({ id }) => id));
-  const customIds = new Set([
-    ...(CUSTOM_MODELS[provider] ?? []),
-    ...connectionCustomModels,
-  ]);
+  const providerModels = baseURL ? [] : (CUSTOM_MODELS[provider] ?? []);
+  const customIds = new Set([...providerModels, ...connectionCustomModels]);
   const customModels = [...customIds]
     .filter((id) => !discoveredIds.has(id))
     .map((id) => toCatalogEntry(provider, id));
