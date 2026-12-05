@@ -1,4 +1,5 @@
 import { type NextApiRequest } from "next";
+import { type Span } from "@opentelemetry/api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -55,7 +56,13 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   };
 });
 
-const { getOrgId, getProjectId } = __test;
+const span = authSpan as unknown as Span;
+
+const getOrgId = (ctx: AuthorizationContext, projectId?: string) =>
+  __test.getOrgId({ ctx, span, projectId });
+
+const getProjectId = (ctx: AuthorizationContext, request: NextApiRequest) =>
+  __test.getProjectId({ ctx, req: request, span });
 
 const ORG = "org_1";
 const PRJ = "prj_1";
@@ -118,20 +125,25 @@ const invalidRequest = (message: string) =>
   rejected(InvalidRequestError, message);
 
 describe("getOrgId", () => {
-  it("resolves the bound org", () => {
-    expect(getOrgId(orgKey())).toEqual({ success: true, orgId: ORG });
+  it("resolves the bound org", async () => {
+    expect(await getOrgId(orgKey())).toEqual({ success: true, orgId: ORG });
   });
-  it("resolves a project-scoped key to its own organization", () => {
-    expect(getOrgId(projectKey())).toEqual({
+  it("resolves a project-scoped key to its own organization", async () => {
+    expect(await getOrgId(projectKey())).toEqual({
       success: true,
       orgId: ORG,
     });
   });
-  it("403s a principal carrying no binding", () => {
-    expect(getOrgId(adminKey())).toMatchObject({
+  it("404s a project outside the key's organization", async () => {
+    expect(await getOrgId(orgKey(), "foreign")).toMatchObject({
       success: false,
-      error: expect.any(ForbiddenError),
+      error: expect.any(LangfuseNotFoundError),
     });
+  });
+  it("403s an admin request naming no project", async () => {
+    expect(await getOrgId(adminKey())).toMatchObject(
+      forbidden("Missing 'langfuse-project-id' header"),
+    );
   });
 });
 
@@ -734,7 +746,7 @@ describe("enforceAuth span metadata", () => {
     ]);
   });
 
-  it("omits unresolved targets when an organization key has no project", async () => {
+  it("records only the organization when an organization key has no project", async () => {
     vi.mocked(authenticator.authenticate).mockResolvedValue({
       success: true,
       context: orgKey(),
@@ -746,6 +758,7 @@ describe("enforceAuth span metadata", () => {
       ["langfuse.authz.action", "traces:read"],
       ["langfuse.api_key.id", "key_1"],
       ["langfuse.api_key.public_key", "pk-lf-1"],
+      ["langfuse.org.id", ORG],
     ]);
   });
 
@@ -810,6 +823,8 @@ describe("enforceAuth span metadata", () => {
         ["langfuse.authz.action", "traces:read"],
         ["langfuse.project.id", PRJ],
         ["langfuse.project.size", "unknown"],
+        ["langfuse.authz.project_id.project_header", PRJ],
+        ["langfuse.authz.project_id.matches", true],
         ...(missing ? [] : [["langfuse.org.id", ORG]]),
       ]);
     },
