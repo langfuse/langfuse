@@ -27,4 +27,23 @@ describe("findDefaultColumn", () => {
       findDefaultColumn(toColumns(["expected_output", "text"]), "Input", 0),
     ).toBeUndefined();
   });
+
+  it("still matches by name when the file has fewer columns than the field index", () => {
+    // Input skips `expected_output`, so Expected has to pick it up even though
+    // the file has only one column.
+    expect(
+      findDefaultColumn(toColumns(["expected_output"]), "Input", 0),
+    ).toBeUndefined();
+    expect(
+      findDefaultColumn(toColumns(["expected_output"]), "Expected", 1),
+    ).toBe("expected_output");
+    expect(
+      findDefaultColumn(toColumns(["question", "metadata"]), "Metadata", 2, [
+        "question",
+      ]),
+    ).toBe("metadata");
+    expect(
+      findDefaultColumn(toColumns(["notes"]), "Expected", 1),
+    ).toBeUndefined();
+  });
 });

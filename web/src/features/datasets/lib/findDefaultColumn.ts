@@ -36,15 +36,14 @@ export function findDefaultColumn(
   index: number,
   exclude: string[] = [],
 ): string | undefined {
-  if (columns.length <= index) {
-    return undefined;
-  }
-
   const available = columns.filter((col) => !exclude.includes(col.name));
+  // Short files have no column at `index`; name matching below still runs.
+  const positional = columns.at(index);
   const fallback =
-    available.includes(columns[index]) &&
-    !isNamedForOtherField(columns[index].name, title)
-      ? columns[index].name
+    positional &&
+    available.includes(positional) &&
+    !isNamedForOtherField(positional.name, title)
+      ? positional.name
       : undefined;
 
   const possibleNames = COLUMN_MAPPINGS[title] ?? [title];
