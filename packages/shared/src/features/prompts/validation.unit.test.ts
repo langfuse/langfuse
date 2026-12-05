@@ -58,6 +58,12 @@ describe("PromptNameSchema", () => {
     expect(PromptNameSchema.safeParse("").success).toBe(false);
   });
 
+  it("rejects slashes hidden by surrounding whitespace", () => {
+    for (const name of [" /a", "a/ ", " / "]) {
+      expect(PromptNameSchema.safeParse(name).success).toBe(false);
+    }
+  });
+
   it("trims surrounding whitespace from valid names", () => {
     expect(PromptNameSchema.safeParse(" my-prompt ").data).toBe("my-prompt");
   });
