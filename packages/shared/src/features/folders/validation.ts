@@ -9,6 +9,7 @@ export const withFolderPathValidation = (schema: ZodString) =>
     // Trim first so surrounding whitespace cannot hide a leading or trailing slash
     .trim()
     .min(1, "Name cannot be empty")
-    .regex(/^[^/]/, "Name cannot start with a slash")
+    // These let an empty name through, so it only gets the error above
+    .regex(/^(?!\/)/, "Name cannot start with a slash")
     .regex(/^(?!.*\/\/)/, "Name cannot contain consecutive slashes")
-    .regex(/^.*[^/]$/, "Name cannot end with a slash");
+    .regex(/(^|[^/])$/, "Name cannot end with a slash");
