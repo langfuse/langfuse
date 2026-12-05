@@ -59,6 +59,7 @@ export const AuthMethod = {
   AccessKeys: "access-keys",
   DefaultCredentials: "default-credentials",
   IamRole: "iam-role",
+  ServicePrincipal: "service-principal",
 } as const;
 
 export const BedrockAuthMethodSchema = z.enum([
@@ -69,3 +70,15 @@ export const BedrockAuthMethodSchema = z.enum([
 ]);
 
 export type BedrockAuthMethod = z.infer<typeof BedrockAuthMethodSchema>;
+
+export const AzureAuthMethodSchema = z.enum([
+  AuthMethod.ApiKey,
+  AuthMethod.ServicePrincipal,
+]);
+
+export type AzureAuthMethod = z.infer<typeof AzureAuthMethodSchema>;
+
+export const LlmConnectionAuthMethodSchema = z.union([
+  BedrockAuthMethodSchema,
+  AzureAuthMethodSchema,
+]);

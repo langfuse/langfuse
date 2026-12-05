@@ -6,11 +6,13 @@ import {
 import { env } from "@/src/env.mjs";
 import {
   AuthMethod,
+  type AzureAuthMethod,
   type BedrockAuthMethod,
 } from "@/src/features/llm-api-key/types";
 import { getConnectionAvailableModels } from "@/src/features/llm-api-key/availableModels";
 import { decisionModelsByProvider } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
 import {
+  type AzureCredential,
   BEDROCK_USE_DEFAULT_CREDENTIALS,
   BedrockConfigSchema,
   BedrockCredentialSchema,
@@ -27,6 +29,7 @@ import {
   LLMConnectionConfigSchema,
   LLMAdapter,
   OpenAIConfigSchema,
+  parseAzureCredential,
   parseBedrockIamRole,
   supportedModels,
   VERTEXAI_USE_DEFAULT_CREDENTIALS,
@@ -44,6 +47,7 @@ import {
   getCrossAccountRoleArn,
 } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import {
+  AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE,
   blockEvaluatorsUsingProvider,
   ChatMessageType,
   createTypeSafeDecisionModelClient,
@@ -53,6 +57,7 @@ import {
   EvaluatorBlockSource,
   finalizeEvaluatorBlocks,
   generateLLMText,
+  getAzureEntraAccessToken,
   getClientInitiatedNonStreamingLlmTimeoutMs,
   getLLMErrorInfo,
   isPrismaRecordNotFoundError,
@@ -104,7 +109,7 @@ export type SafeLlmConnection = {
   withDefaultModels: boolean;
   extraHeaderKeys: string[];
   config: JSONValue | null;
-  authMethod?: BedrockAuthMethod;
+  authMethod?: BedrockAuthMethod | AzureAuthMethod;
   secretKey?: undefined;
   extraHeaders?: undefined;
   scope?: "project" | "organization";
@@ -138,9 +143,43 @@ type TestLlmConnectionParams = Omit<
   validateBaseUrlBeforeTest?: boolean;
   validateSecretBeforeTest?: boolean;
   bedrockIamRole?: BedrockIamRoleAccess;
+  canUseAzureEntraId?: boolean;
   /** Encrypted external ID stored on the connection being tested. */
   externalId?: string | null;
 };
+
+function getConnectionAuthMethod(
+  connection: LlmApiKeys,
+): Pick<SafeLlmConnection, "authMethod"> {
+  if (connection.adapter === LLMAdapter.Bedrock) {
+    return { authMethod: getBedrockAuthMethod(decrypt(connection.secretKey)) };
+  }
+  if (connection.adapter === LLMAdapter.Azure) {
+    return { authMethod: getStoredAzureAuthMethod(connection) };
+  }
+  return {};
+}
+
+/**
+ * An Azure secret that no longer decrypts leaves the auth method unknown, so
+ * the connection stays listable and deletable. The form then edits it as an
+ * API-key connection, which keeps the stored ciphertext unless a new key is entered.
+ */
+function getStoredAzureAuthMethod(
+  connection: LlmApiKeys,
+): AzureAuthMethod | undefined {
+  let secretKey: string;
+  try {
+    secretKey = decrypt(connection.secretKey);
+  } catch (error) {
+    logger.warn("Failed to decrypt stored Azure LLM connection secret", {
+      connectionId: connection.id,
+      error,
+    });
+    return undefined;
+  }
+  return getAzureAuthMethod(secretKey);
+}
 
 const toSafeConnection = (connection: LlmApiKeys): SafeLlmConnection => {
   const common = {
@@ -155,9 +194,7 @@ const toSafeConnection = (connection: LlmApiKeys): SafeLlmConnection => {
     withDefaultModels: connection.withDefaultModels,
     extraHeaderKeys: connection.extraHeaderKeys,
     config: LLMConnectionConfigSchema.nullable().parse(connection.config),
-    ...(connection.adapter === LLMAdapter.Bedrock
-      ? { authMethod: getBedrockAuthMethod(decrypt(connection.secretKey)) }
-      : {}),
+    ...getConnectionAuthMethod(connection),
   };
 
   if (connection.projectId) {
@@ -228,7 +265,13 @@ function pruneBedrockCustomModelConfig(
     : rest;
 }
 
-function getDisplaySecretKey(secretKey: string): string {
+function getDisplaySecretKey(adapter: LLMAdapter, secretKey: string): string {
+  if (adapter === LLMAdapter.Azure) {
+    const credential = parseAzureCredential(secretKey);
+    if (credential.type === "service-principal") {
+      return `Service principal (${credential.clientId})`;
+    }
+  }
   if (secretKey === BEDROCK_USE_DEFAULT_CREDENTIALS) {
     return "Default AWS credentials";
   }
@@ -292,6 +335,68 @@ function getBedrockAuthMethod(
     return "apiKey" in parsed ? AuthMethod.ApiKey : AuthMethod.AccessKeys;
   } catch (error) {
     logger.warn("Failed to derive Bedrock auth method from stored secret", {
+      error,
+    });
+    return undefined;
+  }
+}
+
+function parseAzureSecretKey(secretKey: string): AzureCredential {
+  try {
+    return parseAzureCredential(secretKey);
+  } catch (error) {
+    throw new InvalidRequestError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+function validateAzureSecretKey(
+  secretKey: string,
+  canUseAzureEntraId: boolean | undefined,
+): void {
+  const credential = parseAzureSecretKey(secretKey);
+  if (credential.type === "default-credentials") {
+    throw new InvalidRequestError(
+      "Managed identity authentication is not supported for Azure LLM connections. Use an API key or a service principal.",
+    );
+  }
+  if (credential.type === "service-principal" && !canUseAzureEntraId) {
+    throw new InvalidRequestError(
+      "Microsoft Entra ID auth for Azure is only available on the Enterprise plan.",
+    );
+  }
+}
+
+/**
+ * Connection tests skip the token cache and its failure backoff, so a revoked
+ * or just-fixed service principal is checked against Entra ID right away.
+ */
+async function refreshAzureEntraToken(secretKey: string): Promise<void> {
+  const credential = parseAzureCredential(secretKey);
+  if (credential.type !== "service-principal") return;
+  try {
+    await getAzureEntraAccessToken({
+      credential,
+      scope: AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE,
+      forceRefresh: true,
+    });
+  } catch (error) {
+    throw new Error(
+      `Microsoft Entra ID token exchange failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
+function getAzureAuthMethod(secretKey: string): AzureAuthMethod | undefined {
+  try {
+    return parseAzureCredential(secretKey).type === "service-principal"
+      ? AuthMethod.ServicePrincipal
+      : AuthMethod.ApiKey;
+  } catch (error) {
+    logger.warn("Failed to derive Azure auth method from stored secret", {
       error,
     });
     return undefined;
@@ -373,6 +478,7 @@ function validateSecret(params: {
   adapter: LLMAdapter;
   secretKey: string;
   bedrockIamRole?: BedrockIamRoleAccess;
+  canUseAzureEntraId?: boolean;
 }): void {
   const isLangfuseCloud = Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION);
 
@@ -386,6 +492,10 @@ function validateSecret(params: {
 
   if (params.adapter === LLMAdapter.Bedrock) {
     validateBedrockSecretKey(params.secretKey, params.bedrockIamRole);
+  }
+
+  if (params.adapter === LLMAdapter.Azure) {
+    validateAzureSecretKey(params.secretKey, params.canUseAzureEntraId);
   }
 
   if (params.secretKey === VERTEXAI_USE_DEFAULT_CREDENTIALS) {
@@ -418,10 +528,14 @@ async function testLlmConnection(
         adapter: params.adapter,
         secretKey: params.secretKey,
         bedrockIamRole: params.bedrockIamRole,
+        canUseAzureEntraId: params.canUseAzureEntraId,
       });
     }
     const iamRole = isBedrockIamRole(params.adapter, params.secretKey);
     const roleOwner = iamRole ? params.bedrockIamRole?.owner : undefined;
+    if (params.adapter === LLMAdapter.Azure) {
+      await refreshAzureEntraToken(params.secretKey);
+    }
 
     const model = params.customModels?.length
       ? params.customModels[0]
@@ -660,11 +774,13 @@ export class LlmConnectionService {
     input: LlmConnectionWriteInput;
     actor: AuditLogActor;
     bedrockIamRole?: BedrockIamRoleAccess;
+    canUseAzureEntraId?: boolean;
   }): Promise<SafeLlmConnection> {
     await validateBaseUrlForWrite(params.input);
     validateSecret({
       ...params.input,
       bedrockIamRole: params.bedrockIamRole,
+      canUseAzureEntraId: params.canUseAzureEntraId,
     });
     const externalId = isBedrockIamRole(
       params.input.adapter,
@@ -693,7 +809,10 @@ export class LlmConnectionService {
             provider: params.input.provider,
             adapter: params.input.adapter,
             secretKey: encrypt(params.input.secretKey),
-            displaySecretKey: getDisplaySecretKey(params.input.secretKey),
+            displaySecretKey: getDisplaySecretKey(
+              params.input.adapter,
+              params.input.secretKey,
+            ),
             externalId,
             baseURL: params.input.baseURL,
             withDefaultModels: params.input.withDefaultModels,
@@ -748,7 +867,10 @@ export class LlmConnectionService {
     validateSecret(params.input);
 
     const encryptedSecretKey = encrypt(params.input.secretKey);
-    const displaySecretKey = getDisplaySecretKey(params.input.secretKey);
+    const displaySecretKey = getDisplaySecretKey(
+      params.input.adapter,
+      params.input.secretKey,
+    );
     const encryptedExtraHeaders = params.input.extraHeaders
       ? encrypt(JSON.stringify(params.input.extraHeaders))
       : undefined;
@@ -827,6 +949,7 @@ export class LlmConnectionService {
     input: LlmConnectionUpdateInput;
     actor: AuditLogActor;
     bedrockIamRole?: BedrockIamRoleAccess;
+    canUseAzureEntraId?: boolean;
   }): Promise<SafeLlmConnection> {
     const existingKey = await this.repository.findById({
       owner: params.owner,
@@ -858,6 +981,7 @@ export class LlmConnectionService {
         adapter: params.input.adapter,
         secretKey: params.input.secretKey,
         bedrockIamRole: params.bedrockIamRole,
+        canUseAzureEntraId: params.canUseAzureEntraId,
       });
     }
     // Kept once stored, so a changed role ARN keeps the trusted external ID.
@@ -917,7 +1041,10 @@ export class LlmConnectionService {
           ...(params.input.secretKey
             ? {
                 secretKey: encrypt(params.input.secretKey),
-                displaySecretKey: getDisplaySecretKey(params.input.secretKey),
+                displaySecretKey: getDisplaySecretKey(
+                  params.input.adapter,
+                  params.input.secretKey,
+                ),
               }
             : {}),
           externalId,
@@ -952,7 +1079,10 @@ export class LlmConnectionService {
 
   test(
     input: LlmConnectionWriteInput,
-    options?: { bedrockIamRole?: BedrockIamRoleAccess },
+    options?: {
+      bedrockIamRole?: BedrockIamRoleAccess;
+      canUseAzureEntraId?: boolean;
+    },
   ): Promise<{
     success: boolean;
     error?: string;
@@ -960,6 +1090,7 @@ export class LlmConnectionService {
     return testLlmConnection({
       ...input,
       bedrockIamRole: options?.bedrockIamRole,
+      canUseAzureEntraId: options?.canUseAzureEntraId,
     });
   }
 
@@ -967,6 +1098,7 @@ export class LlmConnectionService {
     owner: LlmConnectionOwner;
     input: LlmConnectionUpdateInput;
     bedrockIamRole?: BedrockIamRoleAccess;
+    canUseAzureEntraId?: boolean;
   }): Promise<{ success: boolean; error?: string }> {
     try {
       const existingKey = await this.repository.findById({
@@ -1015,6 +1147,7 @@ export class LlmConnectionService {
         validateBaseUrlBeforeTest: isBaseURLChanged,
         validateSecretBeforeTest: hasNewSecretKey,
         bedrockIamRole: params.bedrockIamRole,
+        canUseAzureEntraId: params.canUseAzureEntraId,
         externalId: existingKey.externalId,
       });
     } catch (error) {

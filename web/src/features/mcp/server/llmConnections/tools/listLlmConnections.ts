@@ -2,7 +2,7 @@ import { z } from "zod";
 import { LLMApiKeySchema, LLMConnectionConfigSchema } from "@langfuse/shared";
 
 import { LlmConnectionService } from "@/src/features/llm-api-key/server/llmConnectionService";
-import { BedrockAuthMethodSchema } from "@/src/features/llm-api-key/types";
+import { LlmConnectionAuthMethodSchema } from "@/src/features/llm-api-key/types";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 
@@ -27,7 +27,7 @@ const LlmConnectionOutput = z
     availableModels: z.array(z.string()),
     decisionModels: z.array(z.string()),
     config: LLMConnectionConfigSchema.nullable(),
-    authMethod: BedrockAuthMethodSchema.optional(),
+    authMethod: LlmConnectionAuthMethodSchema.optional(),
   });
 
 export const [listLlmConnectionsTool, handleListLlmConnections] = defineTool({
