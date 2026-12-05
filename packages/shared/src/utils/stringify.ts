@@ -3,10 +3,12 @@ import { decodeUnicodeEscapesOnly } from "./unicode";
 
 // Replacer that keeps bigints JSON-serializable and decodes \uXXXX escapes so
 // that non-ASCII content (e.g. Japanese ingested with Python ensure_ascii=True)
-// renders as real characters instead of escape sequences.
+// renders as real characters instead of escape sequences. Escapes that a JSON
+// string requires stay, so JSON text in string fields remains valid JSON.
 const stringifyReplacer = (_key: string, value: unknown) => {
   if (typeof value === "bigint") return Number.parseInt(value.toString());
-  if (typeof value === "string") return decodeUnicodeEscapesOnly(value, true);
+  if (typeof value === "string")
+    return decodeUnicodeEscapesOnly(value, true, true);
   return value;
 };
 
@@ -25,6 +27,7 @@ export const stringify = (data: any, key?: string, indent?: number): string => {
  * are passed through JSON.stringify and then CSV-escaped.
  */
 export const stringifyForCsv = (data: any, key?: string): string => {
-  if (typeof data === "string") return decodeUnicodeEscapesOnly(data, true);
+  if (typeof data === "string")
+    return decodeUnicodeEscapesOnly(data, true, true);
   return stringify(data, key);
 };
