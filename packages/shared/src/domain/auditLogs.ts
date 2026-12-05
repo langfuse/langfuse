@@ -66,6 +66,8 @@ const AuditLogActorSchema = z.discriminatedUnion("type", [
     userId: z.string().optional(),
     name: z.string().optional(),
     email: z.string().optional(),
+    // Set when that user acts through a ConductorOne support access grant.
+    supportAccess: z.literal(true).optional(),
   }),
   z.object({
     type: z.literal("SYSTEM"),
