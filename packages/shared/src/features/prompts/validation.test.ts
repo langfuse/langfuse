@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { RESERVED_PROMPT_NAMES } from "./constants";
+import { DeletePromptQuerySchema } from "./types";
 import { PromptNameSchema } from "./validation";
 
 describe("PromptNameSchema", () => {
@@ -61,4 +62,18 @@ describe("PromptNameSchema", () => {
   it("trims surrounding whitespace from valid names", () => {
     expect(PromptNameSchema.safeParse(" my-prompt ").data).toBe("my-prompt");
   });
+});
+
+describe("DeletePromptQuerySchema", () => {
+  // A filter that is present but empty or not a real version must not fall
+  // back to deleting every version of the prompt.
+  it.each([{ version: "0" }, { version: "" }, { label: "" }])(
+    "rejects %o",
+    (filter) => {
+      expect(
+        DeletePromptQuerySchema.safeParse({ promptName: "p", ...filter })
+          .success,
+      ).toBe(false);
+    },
+  );
 });
