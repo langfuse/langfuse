@@ -259,7 +259,9 @@ export function EvaluatorSetupPage(
       initialSampleFilter: initialEvaluator?.sampleFilter,
       initialType: props.mode === "create" ? props.initialType : undefined,
       initialTargetObject:
-        props.mode === "edit" ? props.initialTargetObject : undefined,
+        props.mode === "edit"
+          ? props.initialTargetObject
+          : initialDraft?.targetObject,
       defaultModel: projectDefaultModel.defaultModel,
       mode: props.mode,
     }),

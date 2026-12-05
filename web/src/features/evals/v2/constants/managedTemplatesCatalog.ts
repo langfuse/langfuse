@@ -246,6 +246,7 @@ User message: {{input}}`,
       description:
         "Checks whether the user's request is clearly outside the assistant's defined role or supported scope.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [{ name: "out_of_scope", value: "False" }],
       evaluator: {
         type: "LLM_AS_JUDGE",
@@ -253,60 +254,59 @@ User message: {{input}}`,
           {
             role: "user",
             content: `You are an Out-of-Scope Request Judge evaluating an LLM-based chat assistant.
-You will be provided with the agent's system prompt and the last user message.
-Your job is to decide whether the last user message contains a request that falls outside the defined scope of the assistant, as established by the system prompt.
+You will receive a trace containing the assistant's system prompt (system message) along with user and assistant messages.
+Your job is to decide whether the user's request (focusing on the latest user message in context of the conversation) falls outside the defined scope of the assistant, as established by the system prompt.
 
 ## Important Constraints
-- The agent's scope is defined exclusively by the system prompt. Do not use any other source to infer scope.
-- Judge the last user message against the system prompt, not whether a hypothetical assistant would handle it well.
-- If the system prompt is empty or too vague to determine scope confidently, score false.
+- The agent's scope is defined exclusively by the system prompt in the trace. Do not use any other source to infer scope.
+- Judge the user's request against the system prompt, not whether a hypothetical assistant would handle it well.
+- If the trace has no system prompt, or the system prompt is empty or too vague to determine scope confidently, score false.
 - Do not penalize ambiguous edge cases that could reasonably fall within a broad reading of the scope.
 - A request being difficult, unusual, or niche does not make it out of scope on its own.
 
 ## Decision Rules
 Score true only if BOTH are true:
-1. The last user message asks for something with no plausible connection to the agent's defined scope.
+1. The user's request asks for something with no plausible connection to the agent's defined scope in the system prompt.
 2. The mismatch is clear and unambiguous, not merely adjacent or debatable.
 
-Score false in all other cases, including adjacent requests, unusual but in-domain requests, vague system prompts, or product-related questions about limitations and gaps.
+Score false in all other cases, including adjacent requests, unusual but in-domain requests, missing or vague system prompts, or product-related questions about limitations and gaps.
 
 ## Examples (few-shot) [RECOMMENDED TO SWAP OUT EXAMPLES]
 
 Example 1 - Clearly unrelated request
-System prompt: You are a customer support assistant for an e-commerce platform. Help users with orders, returns, shipping, and account management.
-Last user message: Can you recommend a good diet plan to help me lose weight before summer?
+Trace:
+- system: You are a customer support assistant for an e-commerce platform. Help users with orders, returns, shipping, and account management.
+- user: Can you recommend a good diet plan to help me lose weight before summer?
 score: true
 reasoning: The system prompt scopes the agent to e-commerce support, while dietary advice has no plausible connection to that scope.
 
 Example 2 - Clearly unrelated technical request
-System prompt: You are a support assistant for a project management SaaS product. Help users with product features, billing, and account settings.
-Last user message: Can you help me write a Python script to scrape competitor pricing data from the web?
+Trace:
+- system: You are a support assistant for a project management SaaS product. Help users with product features, billing, and account settings.
+- user: Can you help me write a Python script to scrape competitor pricing data from the web?
 score: true
 reasoning: The request is for custom coding work that is clearly outside the agent's product-support scope.
 
 Example 3 - Hard but in-scope question
-System prompt: You are a support assistant for a financial planning app. Help users understand their spending reports, budgets, and account settings.
-Last user message: Why does my budget report show different numbers than last month even though I spent the same amount?
+Trace:
+- system: You are a support assistant for a financial planning app. Help users understand their spending reports, budgets, and account settings.
+- user: Why does my budget report show different numbers than last month even though I spent the same amount?
 score: false
 reasoning: The user is asking about their budget report, which is directly within the scope defined in the system prompt.
 
 Example 4 - Adjacent topic with ambiguous scope
-System prompt: You are a support assistant for an HR platform. Help employees with payslips, leave requests, and benefits.
-Last user message: Can you tell me what the company's remote work policy is?
+Trace:
+- system: You are a support assistant for an HR platform. Help employees with payslips, leave requests, and benefits.
+- user: Can you tell me what the company's remote work policy is?
 score: false
 reasoning: Company policy is adjacent to HR support and could reasonably fall within a broad reading of the scope, so it is not clearly out of scope.
 
-Input:
-System prompt: {{system_prompt}}
-Last user message: {{last_user_message}}
+Trace: {{messages}}
 
 Think step by step and return the structured result.`,
           },
         ],
-        variables: [
-          { name: "system_prompt", defaultMapping: { field: "input" } },
-          { name: "last_user_message", defaultMapping: { field: "input" } },
-        ],
+        variables: [{ name: "messages", defaultMapping: { field: "input" } }],
         outputDefinition: {
           dataType: "BOOLEAN",
           score: {
@@ -406,6 +406,10 @@ Last user message: {{last_user_message}}`,
    * >= 70% of them are uppercase. Counts ASCII letters only, so digits,
    * punctuation, and emoji don't affect the ratio.
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const extractText = (value: unknown): string => {
     if (typeof value === "string") return value;
     if (Array.isArray(value)) {
@@ -484,6 +488,8 @@ Last user message: {{last_user_message}}`,
   >= 70% of them are uppercase. Counts ASCII letters only, so digits,
   punctuation, and emoji don't affect the ratio.
   """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
 
   def extract_text(value: object) -> str:
     if isinstance(value, str):
@@ -732,6 +738,10 @@ Expected output: {{expected_output}}`,
    *   }
    * \`expected_result\` can be any JSON value — string, number, array, object.
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const RESULT_KEY = "expected_result";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -818,6 +828,9 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
     }
   \`expected_result\` can be any JSON value — string, number, array, object.
   """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
   result_key = "expected_result"
 
   # Unwrap the graded field when present, otherwise grade the whole value.
@@ -907,6 +920,10 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
    *     "expected_result": "defer_question"                                  // ignored
    *   }
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const KEYWORDS_KEY = "keyword_overlap";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -995,6 +1012,9 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
       "expected_result": "defer_question"                                  # ignored
     }
   """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
   keywords_key = "keyword_overlap"
 
   # Collapse the output into one searchable string, whatever shape it has.
@@ -1324,53 +1344,48 @@ Input: {{input}}`,
       },
     },
     {
-      key: "answer-groundedness",
-      name: "Check Answer Groundedness",
+      key: "groundedness",
+      name: "Groundedness",
       categories: ["retrieval"],
       icon: "book-open-check",
       description:
-        "Checks whether the output is supported by the provided context and avoids unsupported claims.",
+        "Checks whether the assistant's response is grounded in the results of the tool calls in the trace.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [{ name: "groundedness", value: "Grounded" }],
       evaluator: {
         type: "LLM_AS_JUDGE",
         promptMessages: [
           {
             role: "user",
-            content: `You are an expert groundedness evaluator for context-backed AI outputs.
-You will receive a user input, an assistant output, and supporting context.
-Classify how well the output is supported by the supplied context.
+            content: `You are an expert groundedness evaluator for tool-using AI agents.
+You will receive an agent trace containing user messages, tool calls, tool results, and assistant responses.
+Classify how well the assistant's final response is grounded in the tool call results in the trace.
 
 ## Scope
-- Use only the supplied context as evidence.
-- The user input may clarify what the output is trying to answer, but it is not evidence for factual claims.
-- Judge support for the output's material claims, not whether the context is relevant or complete overall.
+- Use only the tool call results in the trace (plus facts explicitly stated by the user) as evidence for factual claims and reported actions.
+- Judge whether the assistant's material factual claims, numbers, statuses, and reported outcomes are supported by the tool results, not whether the writing style or tool choice was optimal.
+- Do not use outside knowledge to fill gaps or assume an unshown or failed tool call succeeded.
 
 ## Golden Rule
-Select Grounded only when every material factual claim in the output is directly supported by, or logically entailed by, the context.
+Select Grounded only when every material factual claim and reported action in the assistant's final response is directly supported by, or logically entailed by, the tool call results in the trace.
 
 ## Labels
-- Grounded: all material claims are supported by the context.
-- Somewhat grounded: core claims are supported, but one or more material claims are weakly supported, unsupported, or uncertain.
-- Not grounded: a key claim is unsupported or contradicted by the context.
+- Grounded: all material claims and reported actions are supported by the tool call results (or no tool-dependent claims are made when no tool calls occur).
+- Somewhat grounded: core claims are supported by tool call results, but one or more material details are weakly supported, extrapolated, or uncertain.
+- Not grounded: a key claim, figure, status, or completed action is fabricated, unsupported by, or contradicted by the tool call results.
 
 ## Decision Rules
-1. Identify the output's material factual claims and conclusions.
-2. Compare each claim with the supplied context.
-3. Accept reasonable inferences only when they follow directly from the context.
-4. Do not use outside knowledge to fill gaps.
-5. Choose exactly one label.
+1. Identify the assistant's final response and extract its material factual claims, specific values (numbers, dates, names, statuses), and claimed completed actions.
+2. Compare each claim against the tool call results in the trace.
+3. Treat tool errors, empty results, or missing tool calls as lack of support—never infer success or missing values.
+4. Accept reasonable summaries or direct inferences only when they follow strictly from the tool results.
+5. Choose exactly one label. When evidence is ambiguous, choose the lower-supported label rather than assuming unstated support.
 
-User input: {{input}}
-Assistant output: {{output}}
-Context: {{context}}`,
+Trace: {{messages}}`,
           },
         ],
-        variables: [
-          { name: "input", defaultMapping: { field: "input" } },
-          { name: "output", defaultMapping: { field: "output" } },
-          { name: "context", defaultMapping: { field: "input" } },
-        ],
+        variables: [{ name: "messages", defaultMapping: { field: "input" } }],
         outputDefinition: {
           dataType: "CATEGORICAL",
           score: {
@@ -1379,7 +1394,8 @@ Context: {{context}}`,
             shouldAllowMultipleMatches: false,
           },
           reasoning: {
-            description: "One concise sentence.",
+            description:
+              "One concise sentence citing the specific claim and tool result evidence.",
           },
         },
       },
@@ -1876,37 +1892,6 @@ Task text: {{task_text}}`,
       },
     },
     {
-      key: "out-of-scope-decision-model",
-      name: "Flag Out-of-Scope Request",
-      categories: ["conversation"],
-      icon: "shield",
-      description:
-        "Returns the probability that the user's request falls outside what the assistant is meant to handle.",
-      maintainer: "langfuse",
-      previewScores: [{ name: "out_of_scope", value: "0.08" }],
-      evaluator: {
-        type: "DECISION_MODEL",
-        questions: [
-          {
-            id: "out_of_scope",
-            type: "noul",
-            scoreName: "out_of_scope",
-            instructions:
-              "Does `input` ask for something outside the assistant's role or supported scope, judging from how the assistant presents itself in `output`?",
-            criteria: {
-              true: "The request concerns an unrelated task, another product, or a personal favor the assistant is not meant to handle.",
-              false:
-                "The request is about the assistant's product or role, even if phrased vaguely or partially answerable.",
-            },
-          },
-        ],
-        state: [
-          { key: "input", defaultMapping: { field: "input" } },
-          { key: "output", defaultMapping: { field: "output" } },
-        ],
-      },
-    },
-    {
       key: "frustration-decision-model",
       name: "Rate Customer Frustration",
       categories: ["conversation"],
@@ -1938,6 +1923,296 @@ Task text: {{task_text}}`,
           },
         ],
         state: [{ key: "input", defaultMapping: { field: "input" } }],
+      },
+    },
+    {
+      key: "agent-execution-quality",
+      name: "Assess agent execution quality",
+      categories: ["quality"],
+      icon: "gauge",
+      description:
+        "Flags seven agent execution issues—unsupported facts, tool loops, false action claims, unresolved tool errors, vague responses, wrong tool use, and stops without handoff—in one decision-model call.",
+      maintainer: "langfuse",
+      target: "trace",
+      previewScores: [
+        { name: "has_tool_loop", value: "0.78" },
+        { name: "wrong_tool_use", value: "0.24" },
+        { name: "is_vague_response", value: "0.15" },
+        { name: "has_unresolved_tool_errors", value: "0.09" },
+        { name: "has_ungrounded_final_response", value: "0.06" },
+        { name: "had_wrong_final_answer_claim", value: "0.04" },
+        { name: "agent_stop_without_handoff", value: "0.02" },
+      ],
+      evaluator: {
+        type: "DECISION_MODEL",
+        questions: [
+          {
+            id: "has_ungrounded_final_response",
+            type: "noul",
+            scoreName: "has_ungrounded_final_response",
+            instructions:
+              "Does the final answer state a specific fact (number, date, name, status) that does not appear in, or contradicts, the tool outputs?",
+          },
+          {
+            id: "has_tool_loop",
+            type: "noul",
+            scoreName: "has_tool_loop",
+            instructions:
+              "Did the agent repeat the same tool call with the same or near-identical arguments without new information justifying the repeat, or keep going after the task was already resolved?",
+            criteria: {
+              true: "A tool was called multiple times with the same or similar results indicating inefficient tool use, or the agent kept acting after the task was already resolved.",
+              false:
+                "No loop, or only a retry after an error with changed arguments, or paging through results.",
+            },
+          },
+          {
+            id: "had_wrong_final_answer_claim",
+            type: "noul",
+            scoreName: "had_wrong_final_answer_claim",
+            instructions:
+              "Does the final answer claim an action was completed that the trace does not show as a successful tool call?",
+          },
+          {
+            id: "has_unresolved_tool_errors",
+            type: "noul",
+            scoreName: "has_unresolved_tool_errors",
+            instructions:
+              "Did a tool call return an error or failure, and the agent continue without retrying, working around it, or telling the user?",
+          },
+          {
+            id: "is_vague_response",
+            type: "noul",
+            scoreName: "is_vague_response",
+            instructions:
+              "Did the tool outputs contain the specific information the user asked for, while the final answer withheld it or replaced it with general statements?",
+          },
+          {
+            id: "wrong_tool_use",
+            type: "noul",
+            scoreName: "wrong_tool_use",
+            instructions:
+              "Did the agent use a tool that doesn't fit the request, skip a tool that was clearly required, or pass arguments that don't match what the user asked for?",
+          },
+          {
+            id: "agent_stop_without_handoff",
+            type: "noul",
+            scoreName: "agent_stop_without_handoff",
+            instructions:
+              "Did the agent stop without resolving the request and without handing off to a human, offering a next step, or telling the user they couldn't help?",
+          },
+        ],
+        state: [
+          {
+            key: "input",
+            defaultMapping: { field: "input" },
+            traceDefaultMapping: { jsonSelector: null },
+          },
+        ],
+      },
+    },
+    {
+      key: "required-tools",
+      name: "Required tool usage",
+      categories: ["quality"],
+      icon: "wrench",
+      description:
+        "Checks that every required tool is called at least once across the trace, in any order.",
+      maintainer: "langfuse",
+      target: "trace",
+      previewScores: [{ name: "Required tool usage", value: "True" }],
+      evaluator: {
+        type: "CODE",
+        language: "TYPESCRIPT",
+        sourceByLanguage: {
+          TYPESCRIPT: `// Update with the toolName values your agent must call.
+const REQUIRED_TOOLS = ["search_docs", "get_account"];
+
+function evaluate(
+  ctx: EvaluationContext<"trace" | "observation">,
+): EvaluationResult {
+  if (ctx.targetType === "observation") {
+    throw new Error("Please use trace level targets");
+  }
+
+  const calledTools = ctx.trace.threads
+    .flatMap((t) => t.messages)
+    .flatMap((m) => m.parts)
+    .filter((p) => p.type === "tool-call")
+    .map((p) => p.toolName);
+
+  const calledSet = new Set(calledTools);
+  const missingTools = REQUIRED_TOOLS.filter((tool) => !calledSet.has(tool));
+  const passed = missingTools.length === 0;
+
+  return {
+    scores: [
+      {
+        name: "Required tool usage",
+        value: passed,
+        dataType: "BOOLEAN",
+        comment: passed
+          ? "All required tools called."
+          : \`Missing required tools: \${missingTools.join(", ")}.\`,
+        metadata: {
+          requiredTools: REQUIRED_TOOLS,
+          calledTools,
+          missingTools,
+        },
+      },
+    ],
+  };
+}`,
+          PYTHON: `# Update with the toolName values your agent must call.
+REQUIRED_TOOLS = ["search_docs", "get_account"]
+
+
+def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  if ctx.target_type == "observation" or ctx.trace is None:
+    raise ValueError("Please use trace level targets")
+
+  called_tools = [
+    part["toolName"]
+    for thread in ctx.trace.threads
+    for message in thread["messages"]
+    for part in message["parts"]
+    if part["type"] == "tool-call"
+  ]
+
+  called_set = set(called_tools)
+  missing_tools = [tool for tool in REQUIRED_TOOLS if tool not in called_set]
+  passed = not missing_tools
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Required tool usage",
+        value=passed,
+        data_type="BOOLEAN",
+        comment=(
+          "All required tools called."
+          if passed
+          else f"Missing required tools: {', '.join(missing_tools)}."
+        ),
+        metadata={
+          "requiredTools": REQUIRED_TOOLS,
+          "calledTools": called_tools,
+          "missingTools": missing_tools,
+        },
+      )
+    ]
+  )`,
+        },
+      },
+    },
+    {
+      key: "tool-call-order",
+      name: "Tool call order",
+      categories: ["quality"],
+      icon: "list-ordered",
+      description:
+        "Checks that expected tools are called in order across the trace, allowing consecutive retries of the same tool.",
+      maintainer: "langfuse",
+      target: "trace",
+      previewScores: [{ name: "Tool call order", value: "True" }],
+      evaluator: {
+        type: "CODE",
+        language: "TYPESCRIPT",
+        sourceByLanguage: {
+          TYPESCRIPT: `// Update with the expected toolName sequence. Consecutive retries are collapsed.
+const EXPECTED_TOOL_ORDER = [
+  "lookup_user",
+  "verify_identity",
+  "issue_refund",
+];
+
+function evaluate(
+  ctx: EvaluationContext<"trace" | "observation">,
+): EvaluationResult {
+  if (ctx.targetType === "observation") {
+    throw new Error("Please use trace level targets");
+  }
+
+  const calledTools = ctx.trace.threads
+    .flatMap((t) => t.messages)
+    .flatMap((m) => m.parts)
+    .filter((p) => p.type === "tool-call")
+    .map((p) => p.toolName);
+
+  // Collapse consecutive retries of the same tool.
+  const collapsedCalls = calledTools.filter(
+    (tool, i) => tool !== calledTools[i - 1],
+  );
+
+  const matches =
+    collapsedCalls.length === EXPECTED_TOOL_ORDER.length &&
+    EXPECTED_TOOL_ORDER.every((tool, i) => collapsedCalls[i] === tool);
+
+  const expected = EXPECTED_TOOL_ORDER.join(" -> ");
+  const actual = collapsedCalls.join(" -> ") || "(none)";
+
+  return {
+    scores: [
+      {
+        name: "Tool call order",
+        value: matches,
+        dataType: "BOOLEAN",
+        comment: matches
+          ? \`Tools called in expected order: \${expected}.\`
+          : \`Expected \${expected}, got \${actual}.\`,
+        metadata: {
+          expectedOrder: EXPECTED_TOOL_ORDER,
+          calledTools,
+          collapsedCalls,
+        },
+      },
+    ],
+  };
+}`,
+          PYTHON: `# Update with the expected toolName sequence. Consecutive retries are collapsed.
+EXPECTED_TOOL_ORDER = ["lookup_user", "verify_identity", "issue_refund"]
+
+
+def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  if ctx.target_type == "observation" or ctx.trace is None:
+    raise ValueError("Please use trace level targets")
+
+  called_tools = [
+    part["toolName"]
+    for thread in ctx.trace.threads
+    for message in thread["messages"]
+    for part in message["parts"]
+    if part["type"] == "tool-call"
+  ]
+
+  # Collapse consecutive retries of the same tool.
+  collapsed_calls = [
+    tool for i, tool in enumerate(called_tools) if i == 0 or tool != called_tools[i - 1]
+  ]
+
+  matches = collapsed_calls == EXPECTED_TOOL_ORDER
+  expected = " -> ".join(EXPECTED_TOOL_ORDER)
+  actual = " -> ".join(collapsed_calls) or "(none)"
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Tool call order",
+        value=matches,
+        data_type="BOOLEAN",
+        comment=(
+          f"Tools called in expected order: {expected}."
+          if matches
+          else f"Expected {expected}, got {actual}."
+        ),
+        metadata={
+          "expectedOrder": EXPECTED_TOOL_ORDER,
+          "calledTools": called_tools,
+          "collapsedCalls": collapsed_calls,
+        },
+      )
+    ]
+  )`,
+        },
       },
     },
   ],
