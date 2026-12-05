@@ -541,6 +541,31 @@ describe("executeLLMAsJudgeEvaluation", () => {
         }),
       );
     });
+
+    it("should fail terminally without calling the LLM when all mapped variables are null", async () => {
+      const callLLM = mockSuccessfulLLMCall(0.5, "Nothing to judge");
+      const uploadScore = vi.fn();
+      const deps = createSuccessfulDeps({ callLLM, uploadScore });
+
+      await expect(
+        executeLLMAsJudgeEvaluation(
+          createExecutionParams({
+            template: {
+              ...mockEvalTemplate,
+              prompt: "Compare input: {{input}} with output: {{output}}",
+              vars: ["input", "output"],
+            },
+            variables: [
+              { var: "input", value: null },
+              { var: "output", value: undefined },
+            ],
+            deps,
+          }),
+        ),
+      ).rejects.toThrow(UnrecoverableError);
+      expect(callLLM).not.toHaveBeenCalled();
+      expect(uploadScore).not.toHaveBeenCalled();
+    });
   });
 
   describe("LLM call parameters", () => {
