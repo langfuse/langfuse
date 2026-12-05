@@ -1,13 +1,14 @@
 import { cva } from "class-variance-authority";
 import { type IconColor, type IconComponent } from "@langfuse/icons";
 import { type ComponentProps, type Ref } from "react";
-import { cn } from "@/src/utils/tailwind";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
+        plain:
+          "text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
@@ -17,13 +18,13 @@ const buttonVariants = cva(
         subtle:
           "hover:bg-border aria-expanded:bg-border focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         toolbar:
-          "text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:text-primary rounded-sm focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+          "text-muted-foreground hover:bg-accent hover:text-foreground aria-pressed:text-primary focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
       },
       size: {
-        xs: "size-4 rounded-sm",
-        xsTouch: "size-4 rounded-sm pointer-coarse:size-8",
+        xs: "size-4",
+        xsTouch: "size-4 pointer-coarse:size-8",
         sm: "size-6",
         md: "size-8",
       },
@@ -48,6 +49,7 @@ type IconButtonProps = NativeButtonProps & {
   size?: "xs" | "xsTouch" | "sm" | "md";
   variant?:
     | "ghost"
+    | "plain"
     | "outline"
     | "outlineDestructive"
     | "subtle"
@@ -56,6 +58,7 @@ type IconButtonProps = NativeButtonProps & {
 };
 
 const iconColors = {
+  plain: "inherit",
   ghost: "default",
   outline: "default",
   outlineDestructive: "destructive",
@@ -73,20 +76,23 @@ export function IconButton({
   variant,
   ...buttonProps
 }: IconButtonProps) {
+  const isCompact =
+    variant === "toolbar" || size === "xs" || size === "xsTouch";
+
   return (
     <button
       {...buttonProps}
       aria-label={label}
-      className={cn(buttonVariants({ size, variant }))}
+      className={buttonVariants({
+        size,
+        variant,
+        className: isCompact ? "rounded-sm" : "rounded-md",
+      })}
       ref={ref}
       type={type}
     >
       <Icon
-        size={
-          variant === "toolbar" || size === "xs" || size === "xsTouch"
-            ? "sm"
-            : "base"
-        }
+        size={isCompact ? "sm" : "base"}
         color={iconColors[variant ?? "ghost"]}
         aria-hidden
       />

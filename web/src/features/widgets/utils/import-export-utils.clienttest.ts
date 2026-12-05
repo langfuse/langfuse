@@ -2,6 +2,7 @@
 
 import {
   buildWidgetExport,
+  getWidgetImportAccessError,
   buildWidgetImportAllowedValues,
   importWidgetFile,
   parseImportedWidgetJson,
@@ -9,6 +10,25 @@ import {
   parsePastedWidget,
   WIDGET_FILE_FORMAT_VERSION,
 } from "./import-export-utils";
+
+describe("widget import access", () => {
+  it("rejects a mixed import before writes while allowing classic imports and authors", () => {
+    const classic = { definition: null };
+    const rich = {
+      definition: {
+        schemaVersion: 1 as const,
+        kind: "markdown" as const,
+        config: { title: "", content: "## Context" },
+      },
+    };
+    expect(getWidgetImportAccessError([classic, rich], false)).toBe(
+      "Enable the New dashboards feature preview to edit this widget.",
+    );
+    expect(getWidgetImportAccessError([rich], false)).toBeDefined();
+    expect(getWidgetImportAccessError([classic], false)).toBeUndefined();
+    expect(getWidgetImportAccessError([classic, rich], true)).toBeUndefined();
+  });
+});
 
 describe("parseAndNormalizeImportedWidget", () => {
   const baseWidget = {
@@ -267,7 +287,7 @@ describe("buildWidgetExport", () => {
     });
 
     expect(exported.$langfuseWidget).toBe(true);
-    expect(exported.version).toBe(WIDGET_FILE_FORMAT_VERSION);
+    expect(exported.version).toBe(1);
     expect(exported.name).toBe("My widget");
   });
 });
@@ -289,6 +309,26 @@ describe("parsePastedWidget", () => {
     expect(parsePastedWidget("hello world", { isV4: false })).toEqual({
       status: "not-widget",
     });
+  });
+
+  it("retains a saved Markdown definition through export and clipboard import", () => {
+    const definition = {
+      schemaVersion: 1 as const,
+      kind: "markdown" as const,
+      config: {
+        title: "Context",
+        content: "## Weekly report",
+      },
+    };
+    const exported = buildWidgetExport({ ...baseWidget, definition });
+    expect(exported.definition).toEqual(definition);
+    expect(exported.version).toBe(2);
+    const imported = parsePastedWidget(JSON.stringify(exported), {
+      isV4: false,
+    });
+    expect(imported.status).toBe("widget");
+    if (imported.status === "widget")
+      expect(imported.widget.definition).toEqual(definition);
   });
 
   it("ignores JSON without the widget envelope", () => {

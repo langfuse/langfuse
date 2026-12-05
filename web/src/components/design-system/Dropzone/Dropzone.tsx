@@ -1,11 +1,11 @@
 /* eslint-disable @repo/no-length-as-boolean */
 "use client";
 
+import { clsx } from "clsx";
 import { cva } from "class-variance-authority";
 import { PaperclipIcon, UploadIcon } from "@langfuse/icons";
 import { useMemo } from "react";
-import { DropzoneController } from "../DropzoneController/DropzoneController";
-import { cn } from "@/src/utils/tailwind";
+import { DropzoneController } from "../DropzoneController/DropzoneController.pure";
 
 const renderBytes = (bytes: number) => {
   const units = ["B", "KB", "MB", "GB", "TB", "PB"];
@@ -148,18 +148,18 @@ export const Dropzone = ({
                 <UploadIcon size="base" />
               </div>
               <p
-                className={cn(
-                  "my-2 w-full truncate text-sm font-bold",
-                  !src?.length && "text-wrap",
+                className={clsx(
+                  "my-2 w-full text-sm font-bold",
+                  src?.length ? "truncate" : "text-wrap",
                 )}
                 title={panelTitle}
               >
                 {panelTitle}
               </p>
               <p
-                className={cn(
-                  "text-muted-foreground w-full text-xs text-wrap",
-                  !src?.length && "truncate",
+                className={clsx(
+                  "text-muted-foreground w-full text-xs",
+                  src?.length ? "text-wrap" : "truncate",
                 )}
                 title={src?.length ? undefined : panelDescription}
               >

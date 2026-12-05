@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { type FilterState, type QueryType } from "@langfuse/shared";
 import {
   SCORES_LISTABLE_COUNT_VIEW,
+  type TypedQuery,
   type ViewVersion,
 } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
@@ -107,8 +108,8 @@ export function ScoresOutlierStrip({
   );
   const canApplyFilters = canApplyScoreOutlierStripFilters(filterState);
 
-  const countQuery: QueryType = useMemo(
-    () => ({
+  const countQuery = useMemo(
+    (): TypedQuery<typeof SCORES_LISTABLE_COUNT_VIEW, ViewVersion> => ({
       // Internal-only view, scoped to every listable score type — see its
       // doc comment in `dataModel.ts`.
       view: SCORES_LISTABLE_COUNT_VIEW,
@@ -124,8 +125,8 @@ export function ScoresOutlierStrip({
     [countFilters, granularity.granularity, fromTimestamp, toTimestamp],
   );
 
-  const valueQuery: QueryType = useMemo(
-    () => ({
+  const valueQuery = useMemo(
+    (): TypedQuery<"scores-numeric", ViewVersion> => ({
       view: "scores-numeric",
       dimensions: [],
       // Numeric/Boolean value only — the count-only query above already

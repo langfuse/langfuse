@@ -35,3 +35,20 @@ export const AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY =
  */
 export const AI_GATEWAY_GUARDRAIL_METADATA_PREFIX =
   "langfuse.gateway.guardrails.";
+
+/**
+ * Metadata key prefix stamped by the gateway for each shared spend limit
+ * charged by a request: `langfuse.gateway.budgets.<limitId> = "charged"`.
+ * Scope-agnostic so historical ClickHouse events remain directly queryable
+ * across a future budget-centric migration via `idx_metadata_names`.
+ */
+export const AI_GATEWAY_BUDGET_METADATA_PREFIX = "langfuse.gateway.budgets.";
+
+/** gatewayApiFormats are the API formats the AI gateway resolves keys for */
+export const gatewayApiFormats = [
+  "openai.responses",
+  "openai.chat-completions",
+  "openai.decisions",
+  "openai.embeddings",
+  "anthropic.messages",
+] as const;

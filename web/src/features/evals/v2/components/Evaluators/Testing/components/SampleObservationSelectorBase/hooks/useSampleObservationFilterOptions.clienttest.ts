@@ -1,6 +1,10 @@
 import { renderHook } from "@testing-library/react";
+import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
 
-import { EVALUATOR_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
+import {
+  EVALUATOR_FIELD_REGISTRY,
+  TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
+} from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
 import { useSampleObservationFilterOptions } from "./useSampleObservationFilterOptions";
 
 const { useEventsFilterOptionsMock } = vi.hoisted(() => ({
@@ -41,6 +45,7 @@ describe("useSampleObservationFilterOptions", () => {
         datasetOptions: [{ id: "dataset-id", name: "Support tickets" }],
         mapObservedOptions: (observed) => observed,
         activeRegistry: EVALUATOR_FIELD_REGISTRY,
+        targetObject: EvalTargetObject.EVENT,
       }),
     );
 
@@ -78,5 +83,38 @@ describe("useSampleObservationFilterOptions", () => {
     ).toMatchObject({
       options: [{ value: "dataset-id", displayValue: "Support tickets" }],
     });
+  });
+
+  it("offers no experiment filters for trace scope", () => {
+    const experimentColumns = [
+      "experimentId",
+      "experimentName",
+      "experimentDatasetId",
+      "isExperimentItemRootSpan",
+    ];
+    const { result } = renderHook(() =>
+      useSampleObservationFilterOptions({
+        projectId: "project-id",
+        startTimeFilter: [],
+        refiningFilter,
+        filterMode: "builder",
+        datasetOptions: [],
+        mapObservedOptions: (observed) => observed,
+        activeRegistry: TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,
+        targetObject: TopicsTargetObject,
+      }),
+    );
+
+    const queryColumns = result.current.searchRegistry.fields.map(
+      (field) => field.filterColumn ?? field.id,
+    );
+    expect(queryColumns).toContain("isRootObservation");
+    expect(
+      queryColumns.filter((column) => experimentColumns.includes(column)),
+    ).toEqual([]);
+    // Hidden unless already selected, so saved filters stay removable.
+    expect(result.current.queryOnlyColumnIds).toEqual(
+      expect.arrayContaining(experimentColumns),
+    );
   });
 });

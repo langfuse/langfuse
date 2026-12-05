@@ -92,10 +92,12 @@ import {
 } from "./TopicsMapPicker";
 import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
 import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
+import { TopicsNoMapsState } from "./TopicsNoMapsState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
 import { TopicSliceDialogController } from "./TopicSliceDialogController";
 import { type TopicsPageState } from "./topicsAnalytics";
-import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 
 const COST_POLL_INTERVAL_MS = 30_000;
 const COST_STALE_TIME_MS = 5 * 60_000;
@@ -499,10 +501,11 @@ function TopicsWorkspaceContent({
       shallow: true,
     });
   };
-  const setupBlockedReason = startBlockedReason(
-    running,
-    modelSettings.automaticProcessing.state.status === "on",
-  );
+  // Only live maps analyze new traces, so with none the switch alone summarizes nothing.
+  const analyzingTraces =
+    modelSettings.automaticProcessing.state.status === "on" &&
+    Boolean(maps.data?.rules.length);
+  const setupBlockedReason = startBlockedReason(running, analyzingTraces);
   const awaitingSetupMap =
     selectedRule !== undefined &&
     !selectedRule.lastRefitAt &&
@@ -515,7 +518,7 @@ function TopicsWorkspaceContent({
       Boolean(setup?.active) ||
       Boolean(selectedRule?.refresh?.running) ||
       awaitingSetupMap,
-    pollForSummaries: modelSettings.automaticProcessing.state.status === "on",
+    pollForSummaries: analyzingTraces,
     refreshAfter: Math.max(refreshAfter, refitAfter),
     ruleId: selectedRule?.id,
     enabled: !analysisId,
@@ -585,10 +588,7 @@ function TopicsWorkspaceContent({
     !results.error &&
     !hasStoredSummaries;
   // Without a tracked setup run, automatic processing still shows progress.
-  const waitingForTraces =
-    showLanding &&
-    !showSetupProgress &&
-    modelSettings.automaticProcessing.state.status === "on";
+  const waitingForTraces = showLanding && !showSetupProgress && analyzingTraces;
   // A setup keeps the header while other maps exist, so they stay reachable.
   const setupInline =
     showSetupProgress &&
@@ -611,6 +611,14 @@ function TopicsWorkspaceContent({
     selectedRule.enabled !== false &&
     !selectedRule.lastRefitAt &&
     !shownFacets.some((facet) => facet.map);
+  // Facets and summaries outlive their maps. Once no map is left to show, not
+  // even a run without a rule, the results area offers a new map instead.
+  const showNoMaps =
+    !showOnboarding &&
+    maps.data !== undefined &&
+    mapCount === 0 &&
+    hasStoredSummaries &&
+    !shownFacets.some((facet) => facet.map);
   const landingShown = showLanding && !showSetupProgress && !waitingForTraces;
   const pageResolved =
     maps.data !== undefined &&
@@ -624,9 +632,10 @@ function TopicsWorkspaceContent({
         waitingForTraces,
         landing: showLanding,
         building: showBuilding,
+        noMaps: showNoMaps,
       })
     : null;
-  useTopicsViewCapture(pageState === null ? null : "page", () => {
+  useViewCapture(pageState === null ? null : "page", () => {
     if (pageState)
       capture("topics:page_viewed", { pageState, canWrite, mapCount });
   });
@@ -832,13 +841,14 @@ function TopicsWorkspaceContent({
                   {mapStatus}
                 </span>
               ) : undefined,
-              actionButtonsLeft: showOnboarding ? null : (
-                <div className="flex items-center gap-3">
-                  {mapPicker}
-                  {!hasStrip && viewControls}
-                  {!hasStrip && unassignedSwitch}
-                </div>
-              ),
+              actionButtonsLeft:
+                showOnboarding || showNoMaps ? null : (
+                  <div className="flex items-center gap-3">
+                    {mapPicker}
+                    {!hasStrip && viewControls}
+                    {!hasStrip && unassignedSwitch}
+                  </div>
+                ),
               actionButtonsRight: <TopicsHeaderActions actions={actions} />,
               actionButtonsMenu: ({ closeMenu }) => (
                 <TopicsActionsMenu actions={actions} closeMenu={closeMenu} />
@@ -861,18 +871,20 @@ function TopicsWorkspaceContent({
                   showOnboarding && "p-2",
                 )}
               >
-                {!showOnboarding && (mapPicker || headerFacetId) && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
-                    {mapPicker}
-                    {headerFacetId && (
-                      <TopicsMobileControls
-                        facets={shownFacets}
-                        selectedFacet={headerFacetId}
-                        onSelectFacet={traceFilters.selectFacet}
-                      />
-                    )}
-                  </div>
-                )}
+                {!showOnboarding &&
+                  !showNoMaps &&
+                  (mapPicker || headerFacetId) && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
+                      {mapPicker}
+                      {headerFacetId && (
+                        <TopicsMobileControls
+                          facets={shownFacets}
+                          selectedFacet={headerFacetId}
+                          onSelectFacet={traceFilters.selectFacet}
+                        />
+                      )}
+                    </div>
+                  )}
                 {selectedAnalysis && (
                   <TopicMapStrip.Analysis
                     analysis={selectedAnalysis}
@@ -1002,7 +1014,9 @@ function TopicsWorkspaceContent({
                       onViewRun={() => openExecution(analysisId)}
                     />
                   ) : null}
+                  {showNoMaps ? <TopicsNoMapsState actions={actions} /> : null}
                   {!showOnboarding &&
+                    !showNoMaps &&
                     !showBuilding &&
                     !setupInline &&
                     !analysisState && (
@@ -1195,6 +1209,7 @@ function topicsPageState(shown: {
   waitingForTraces: boolean;
   landing: boolean;
   building: boolean;
+  noMaps: boolean;
 }): TopicsPageState {
   if (shown.snapshot) return "snapshot";
   if (shown.setup === "failed") return "setup_failed";
@@ -1202,6 +1217,7 @@ function topicsPageState(shown: {
   if (shown.waitingForTraces) return "waiting_for_traces";
   if (shown.landing) return "landing";
   if (shown.building) return "building";
+  if (shown.noMaps) return "no_maps";
   return "results";
 }
 

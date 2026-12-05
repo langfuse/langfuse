@@ -119,6 +119,7 @@ export function FilterValuesPopover({
       ) : null}
       <div className="max-h-[min(420px,55vh)] overflow-y-auto py-1">
         <CategoricalFilterSelect
+          compact
           filterKey={state.template.key}
           loading={pending && model.options.length === 0}
           options={model.options}

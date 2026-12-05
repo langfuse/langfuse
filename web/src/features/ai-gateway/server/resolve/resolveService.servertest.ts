@@ -108,9 +108,21 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
+    gatewayModelAccessPolicy: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            id: "default",
+            allowedModels: ["*"],
+            onlyPricedModels: false,
+            assignments: [{ scope: "ORGANIZATION" }],
+          },
+        ]),
+    },
     gatewayAiConnection: {
       findMany: () => Promise.resolve(guardrailConnections),
     },
+    groupMembership: { findMany: () => Promise.resolve([]) },
     roleAssignment: {
       findMany: () =>
         Promise.resolve([
@@ -836,6 +848,18 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "default",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
       roleAssignment: {
         findMany: () =>
           Promise.resolve([
@@ -952,6 +976,18 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        gatewayModelAccessPolicy: {
+          findMany: () =>
+            Promise.resolve([
+              {
+                id: "default",
+                allowedModels: ["*"],
+                onlyPricedModels: false,
+                assignments: [{ scope: "ORGANIZATION" }],
+              },
+            ]),
+        },
+        groupMembership: { findMany: () => Promise.resolve([]) },
         roleAssignment: {
           findMany: () =>
             Promise.resolve([

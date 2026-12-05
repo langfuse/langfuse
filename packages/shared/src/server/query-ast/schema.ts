@@ -4,8 +4,8 @@
  *
  *  - `ClickHouseDatabase` — the Kysely row types (column autocomplete and typed
  *    comparisons).
- *  - `COLUMN_DATA_TYPES` — the coarse runtime type map the aggregate type-check
- *    pass consults (`typecheck.ts`).
+ *  - `TABLE_DATA_TYPES` — the coarse runtime type per column, per table, the
+ *    aggregate type-check pass consults (`typecheck.ts`).
  *  - `TABLE_BIND_TYPES` — the ClickHouse bind types the compiler uses when a
  *    value is compared to a known column (`compiler.ts`).
  *  - `DEDUP_SPECS` — the per-table read idiom the lowering pass applies
@@ -19,10 +19,11 @@
  *
  * Every physical column of a registered table is either declared here or
  * listed in {@link UNMODELED_COLUMNS}. `query-ast-registry-ddl.servertest.ts`
- * checks both directions against the migrated ClickHouse schema: a declared
- * column must exist with its declared type, and a column a migration adds
- * fails until it is modeled or listed. The failure prints the `defineTable`
- * line to paste for each new column.
+ * checks both directions against the migrated ClickHouse schema:
+ *
+ *  - a declared column must exist with its declared type;
+ *  - a column a migration adds fails until it is modeled or listed, and the
+ *    failure prints the `defineTable` line to paste.
  */
 
 /**
@@ -61,11 +62,9 @@ type SkillRef = {
 
 /**
  * Logical TS type of a column: the value a caller binds, and what a result
- * value means once parsed. Not the wire type — `JSONEachRow` returns
- * `DateTime64` as a `YYYY-MM-DD hh:mm:ss.ffffff` string, and `UInt64` as a
- * string on servers that quote 64-bit integers. Rows inferred from a builder
- * (`InferResult`) therefore do not describe raw query results; read those
- * through a read schema and converter.
+ * value means once parsed. Not the wire type: `JSONEachRow` returns
+ * `DateTime` / `DateTime64` as a `YYYY-MM-DD hh:mm:ss[.ffffff]` string. Type
+ * raw query results with `WireRow`, which maps `Date` to `string`.
  */
 type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
   ? string
@@ -374,6 +373,7 @@ const TABLE_REGISTRY = {
       radius: "Float64",
       labels: "Array(String)",
       cost_details: "Map(String, Decimal(18,12))",
+      metadata: "String",
     },
   }),
   // No dedup: the latest-summary key spans facet versions and is computed
@@ -405,6 +405,7 @@ const TABLE_REGISTRY = {
       cost_details: "Map(String, Decimal(18,12))",
       total_cost: "Decimal(18,12)",
       created_at: "DateTime64(3, 'UTC')",
+      metadata: "String",
     },
   }),
   // No dedup: each read keys the latest row differently (per source, per
@@ -592,17 +593,15 @@ export const UNMODELED_COLUMNS: Record<
     "ingestion_sdk_version",
   ],
   // Column types the registry has no `ChColumnType` for (Enum8, float
-  // arrays, `Nullable(Float32)`, tuple arrays), `metadata` (a String here
-  // and a Map on scores, sharing one `COLUMN_DATA_TYPES` entry), and
-  // columns no Topics read selects.
-  topics: ["centroid", "representative_summaries", "metadata"],
+  // arrays, `Nullable(Float32)`, tuple arrays) and columns no Topics read
+  // selects.
+  topics: ["centroid", "representative_summaries"],
   topic_facet_summaries: [
     "processing_state",
     "embedding",
     "calculated_input_cost",
     "calculated_output_cost",
     "calculated_total_cost",
-    "metadata",
   ],
   topic_assignments: [
     "unit_hash",
@@ -615,17 +614,22 @@ export const UNMODELED_COLUMNS: Record<
 };
 
 /**
- * Derived coarse runtime column-type map (column name -> category), consumed by
- * the aggregate type-check pass. Column names are consistent across tables in
- * this schema, so a flat map is unambiguous.
+ * Coarse runtime type per column, per registry table, consumed by the aggregate
+ * type-check pass: `TABLE_DATA_TYPES.scores.metadata` → `"map"`,
+ * `TABLE_DATA_TYPES.topics.metadata` → `"string"`.
  */
-export const COLUMN_DATA_TYPES: Record<string, ColumnDataType> = lookupTable(
-  Object.values(TABLE_REGISTRY).flatMap((table) =>
-    Object.entries(table.columns).map(([name, chType]) => [
-      name,
-      RUNTIME_TYPE[chType],
-    ]),
-  ),
+export const TABLE_DATA_TYPES: Record<
+  string,
+  Record<string, ColumnDataType>
+> = perTableColumns(RUNTIME_TYPE);
+
+/**
+ * Column names of all registry tables together. The shadowing pass rejects a
+ * FROM/JOIN alias in this set: ClickHouse may read `<alias>.<field>` as a
+ * subcolumn of the column with that name.
+ */
+export const REGISTRY_COLUMN_NAMES: ReadonlySet<string> = new Set(
+  Object.values(TABLE_REGISTRY).flatMap((spec) => Object.keys(spec.columns)),
 );
 
 /** Every registry relation name, the logical events relations included. */
@@ -640,9 +644,12 @@ export const DEDUP_SPECS: Record<string, DedupSpec> = lookupTable(
   ),
 );
 
+/** The last second a `DateTime` holds: 2106-02-07 06:28:15 UTC. */
+export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
+
 /**
  * ClickHouse bind type for a JS value compared against this column. Wider than
- * the coarse {@link COLUMN_DATA_TYPES} category, so an integer literal compared
+ * the coarse {@link TABLE_DATA_TYPES} category, so an integer literal compared
  * to `value` still becomes `{p:Float64}`.
  */
 const BIND_TYPE: Record<ChColumnType, string> = {
@@ -678,17 +685,27 @@ const BIND_TYPE: Record<ChColumnType, string> = {
 export const TABLE_BIND_TYPES: Record<
   string,
   Record<string, string>
-> = lookupTable(
-  Object.entries(TABLE_REGISTRY).map(([table, spec]) => [
-    table,
-    lookupTable(
-      Object.entries(spec.columns).map(([name, chType]) => [
-        name,
-        BIND_TYPE[chType],
-      ]),
-    ),
-  ]),
-);
+> = perTableColumns(BIND_TYPE);
+
+/**
+ * Registry columns mapped through `byType`, per table:
+ * `perTableColumns(BIND_TYPE).scores.value` → `"Float64"`.
+ */
+function perTableColumns<V>(
+  byType: Record<ChColumnType, V>,
+): Record<string, Record<string, V>> {
+  return lookupTable(
+    Object.entries(TABLE_REGISTRY).map(([table, spec]) => [
+      table,
+      lookupTable(
+        Object.entries(spec.columns).map(([name, chType]) => [
+          name,
+          byType[chType],
+        ]),
+      ),
+    ]),
+  );
+}
 
 /**
  * `Object.fromEntries` without `Object.prototype`, so a lookup by a name such

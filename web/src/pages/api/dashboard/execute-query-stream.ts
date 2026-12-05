@@ -1,4 +1,3 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { once } from "node:events";
 import type { NextApiRequest, NextApiResponse } from "next";
 import * as z from "zod/v4";
@@ -7,6 +6,7 @@ import {
   isRow,
   isException,
   ClickHouseResourceError,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
   logger,
 } from "@langfuse/shared/src/server";

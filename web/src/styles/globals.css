@@ -32,7 +32,7 @@
     Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
   --font-weight-normal: 400;
-  --font-weight-bold: 540;
+  --font-weight-bold: 500;
 }
 
 @theme inline {
@@ -259,20 +259,20 @@
   --text-3xl--font-weight: var(--font-weight-normal);
 
   /* Bold weight per text size, applied by `@utility text-*` below. */
-  --bold-weight-2xs: 540;
-  --bold-weight-xs: 540;
-  --bold-weight-sm: 540;
-  --bold-weight-base: 540;
-  --bold-weight-lg: 500;
-  --bold-weight-xl: 500;
-  --bold-weight-2xl: 500;
-  --bold-weight-3xl: 500;
-  --bold-weight-4xl: 500;
-  --bold-weight-5xl: 500;
-  --bold-weight-6xl: 500;
-  --bold-weight-7xl: 500;
-  --bold-weight-8xl: 500;
-  --bold-weight-9xl: 500;
+  --bold-weight-2xs: 500;
+  --bold-weight-xs: 500;
+  --bold-weight-sm: 500;
+  --bold-weight-base: 500;
+  --bold-weight-lg: 480;
+  --bold-weight-xl: 480;
+  --bold-weight-2xl: 480;
+  --bold-weight-3xl: 480;
+  --bold-weight-4xl: 480;
+  --bold-weight-5xl: 480;
+  --bold-weight-6xl: 480;
+  --bold-weight-7xl: 480;
+  --bold-weight-8xl: 480;
+  --bold-weight-9xl: 480;
 
   --animate-rainbow: rainbow var(--speed, 2s) infinite linear;
   --animate-accordion-down: accordion-down 0.2s ease-out;
@@ -982,21 +982,28 @@
   /* Custom styles for react-grid-layout resize handle */
   .react-resizable-handle {
     position: absolute;
-    bottom: 5px !important;
-    right: 5px !important;
+    bottom: 8px !important;
+    right: 8px !important;
     background-image: none !important;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: hsl(var(--muted-foreground));
+    color: hsl(var(--foreground-tertiary));
   }
 
+  /* Three dots in the corner: one dot, the other two are its shadows. */
   .react-resizable-handle::after {
     content: "";
-    width: 10px !important;
-    height: 10px !important;
-    border-right: 2px solid currentColor !important;
-    border-bottom: 2px solid currentColor !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 3px !important;
+    height: 3px !important;
+    border: 0 !important;
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow:
+      -6px 0 0 currentColor,
+      0 -6px 0 currentColor;
   }
 }
 

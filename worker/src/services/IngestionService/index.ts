@@ -461,8 +461,11 @@ export class IngestionService {
       experiment_item_expected_output: eventData.experimentItemExpectedOutput,
       experiment_item_metadata_names:
         eventData.experimentItemMetadataNames ?? [],
-      experiment_item_metadata_values:
-        eventData.experimentItemMetadataValues ?? [],
+      // Evaluation reads these values from this record, so a null is the
+      // empty string ClickHouse stores for it.
+      experiment_item_metadata_values: (
+        eventData.experimentItemMetadataValues ?? []
+      ).map((value) => value ?? ""),
 
       // System timestamps
       created_at: now,
@@ -494,6 +497,16 @@ export class IngestionService {
   ): Promise<EventRecordInsertType> {
     const { event_bytes: _eventBytes, ...persistedRecord } =
       await applyObservationFieldOverflow(eventRecord);
+
+    // JSONEachRow can preserve a lone surrogate and the next newline as literal
+    // escape text. Overflow already encodes uploaded fields as UTF-8, so only
+    // normalize the strings that will actually reach ClickHouse.
+    if (typeof persistedRecord.input === "string") {
+      persistedRecord.input = persistedRecord.input.toWellFormed();
+    }
+    if (typeof persistedRecord.output === "string") {
+      persistedRecord.output = persistedRecord.output.toWellFormed();
+    }
 
     const recordToInsert = clickhouseComputesEventBytes()
       ? persistedRecord

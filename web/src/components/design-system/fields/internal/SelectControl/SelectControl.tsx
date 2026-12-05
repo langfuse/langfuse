@@ -1,20 +1,19 @@
+import { clsx } from "clsx";
 import { Slot } from "@radix-ui/react-slot";
 import { X } from "@langfuse/icons";
 import { type ComponentProps, type ReactNode } from "react";
 
-import { cn } from "@/src/utils/tailwind";
 import { DropdownIndicator } from "../../../DropdownIndicator/DropdownIndicator";
 import { InputControl } from "../InputControl/InputControl";
 
 const triggerPadding = {
-  // Reserves the shared 14px indicator, 6px from the border, plus a 4px gap.
-  field: "py-2 pl-3 pr-6",
-  compact: "pl-1.5 pr-6",
+  field: "py-2 pl-3",
+  compact: "pl-1.5",
 } as const;
 
-type SelectControlProps = Omit<
+type SelectControlProps = Pick<
   ComponentProps<typeof InputControl>,
-  "contentLayout" | "trailingAction" | "children" | "focusTarget"
+  "disabled" | "error" | "height" | "prefix" | "ref"
 > & {
   children: ReactNode;
   /** `compact` matches tag inputs, whose content sits closer to the border. */
@@ -56,9 +55,11 @@ export function SelectControl({
     >
       <div className="relative flex w-full min-w-0 items-center">
         <Slot
-          className={cn(
+          className={clsx(
             "flex h-full min-w-0 flex-1 items-center gap-1 text-left outline-hidden focus:ring-0",
             triggerPadding[inset],
+            // Reserve room for the trailing indicator and its gap.
+            clear ? "pr-7" : "pr-6",
           )}
         >
           {children}

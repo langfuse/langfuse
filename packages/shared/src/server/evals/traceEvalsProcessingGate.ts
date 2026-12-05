@@ -3,15 +3,15 @@ import { TRACE_TRANSCRIPT_EVAL_TYPES } from "../../features/evals/traceTranscrip
 import { TopicsTargetObject } from "../../features/evals/types";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
-import { isTraceEvalsProjectEnabled } from "./traceEvalsConfig";
+import { isTraceEvalsEnabled } from "./traceEvalsConfig";
 
 // Rule saves delete the key; the TTL bounds a missed delete or a fill
 // that read Postgres before a concurrent save committed.
 const CACHE_TTL_SECONDS = 300;
 // Ingestion awaits this lookup, so a slow or unreachable Postgres must not hold it.
 const LOOKUP_TIMEOUT_MS = 2_000;
-// After a failed lookup the allowlist answer is cached briefly, so an outage
-// costs one slow lookup per project per window instead of one per batch.
+// After a failed lookup 0 is cached briefly, so an outage costs one slow
+// lookup per project per window instead of one per batch.
 const FAILURE_TTL_SECONDS = 30;
 const CACHE_KEY_PREFIX = "langfuse:trace-evals:processing-active";
 
@@ -21,21 +21,20 @@ const cacheKey = (projectId: string) => `${CACHE_KEY_PREFIX}:${projectId}`;
  * The share of the project's new traces that enter trace-batch processing for
  * trace evals: the largest sampling rate of the active transcript rules that
  * run at least one judge or decision-model evaluator that is not blocked,
- * when the project is allowlisted; otherwise 0. The answer is cached in
- * Redis. A failed or timed-out lookup caches the allowlist answer (1) briefly
- * and propagates.
+ * when trace evals are enabled; otherwise 0. The answer is cached in Redis.
+ * A failed or timed-out lookup caches 0 briefly and propagates.
  */
 export async function getTraceEvalsProcessingSampling(
   projectId: string,
 ): Promise<number> {
-  if (!isTraceEvalsProjectEnabled(projectId)) return 0;
+  if (!isTraceEvalsEnabled()) return 0;
   const cached = await readCache(projectId);
   if (cached !== null) return cached;
   let sampling: number;
   try {
     sampling = await withTimeout(lookupProcessingSampling(projectId));
   } catch (error) {
-    await writeCache(projectId, 1, FAILURE_TTL_SECONDS);
+    await writeCache(projectId, 0, FAILURE_TTL_SECONDS);
     throw error;
   }
   await writeCache(projectId, sampling, CACHE_TTL_SECONDS);

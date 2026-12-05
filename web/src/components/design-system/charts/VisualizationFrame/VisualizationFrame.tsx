@@ -1,9 +1,10 @@
+import { clsx } from "clsx";
+import { cva } from "class-variance-authority";
 import { useEffect, useState, type ComponentProps } from "react";
 import { SLOW_QUERY_HINT_TEXT, truncate } from "@langfuse/shared";
 import { Tooltip } from "../../Tooltip/Tooltip";
 import { ExpandToggle } from "../../ExpandToggle/ExpandToggle";
 import { useFitRowCount } from "./useFitRowCount";
-import { cn } from "@/src/utils/tailwind";
 import { LineChart } from "../LineChart/LineChart";
 import { AreaChart } from "../AreaChart/AreaChart";
 import { BarChart } from "../BarChart/BarChart";
@@ -14,18 +15,49 @@ import { PieChart } from "../PieChart/PieChart";
 import { HistogramChart } from "../HistogramChart/HistogramChart";
 import { ValueChart } from "../ValueChart/ValueChart";
 import { assertUnreachable } from "@/src/utils/types";
-import { AlertCircle } from "@langfuse/icons";
 import { Button } from "../../Button/Button";
 import { Spinner } from "../../Spinner/Spinner";
 import { CartesianChart } from "../internal/CartesianChart";
 
+const statusDescriptionVariants = cva("text-muted-foreground", {
+  variants: {
+    layout: {
+      default: "text-sm",
+      compact: "line-clamp-4 text-xs",
+      tight: "line-clamp-3 text-xs",
+    },
+  },
+  defaultVariants: { layout: "default" },
+});
+
+const loadingStackVariants = cva("flex flex-col", {
+  variants: {
+    layout: {
+      default: "gap-4",
+      compact: "gap-3",
+      tight: "gap-2",
+    },
+  },
+});
+
+const loadingHintVariants = cva("text-muted-foreground text-left", {
+  variants: {
+    layout: {
+      default: "line-clamp-3 min-h-10 text-xs leading-5",
+      compact: "line-clamp-4 min-h-8 text-xs leading-4",
+    },
+  },
+});
+
 export type Visualization =
   | ({ type: "loading" } & ChartLoadingStateProps)
   | { type: "empty"; message?: string; description?: string; href?: string }
-  | ({ type: "error"; message: string; onRetry?: () => void } & Pick<
-      ChartLoadingStateProps,
-      "layout"
-    >)
+  | ({
+      type: "error";
+      title?: string;
+      message: string;
+      onRetry?: () => void;
+    } & Pick<ChartLoadingStateProps, "layout">)
   | {
       type: "confirmation";
       title: string;
@@ -102,7 +134,8 @@ function ChartStatusState({
   const isTight = layout === "tight";
   const title = (() => {
     if (content.type === "confirmation") return content.title;
-    if (content.type === "error") return "Query needs attention";
+    if (content.type === "error")
+      return content.title ?? "Query needs attention";
     return content.message ?? "No data";
   })();
   const description =
@@ -114,11 +147,6 @@ function ChartStatusState({
       return { label: "Retry", onClick: content.onRetry };
     return undefined;
   })();
-  const descriptionClassName = (() => {
-    if (isTight) return "line-clamp-3 text-[11px] leading-4";
-    if (layout === "compact") return "line-clamp-4 text-xs leading-4";
-    return "text-xs leading-5";
-  })();
 
   return (
     <div
@@ -127,12 +155,9 @@ function ChartStatusState({
     >
       <div className="m-auto w-full max-w-sm px-4 py-4 text-center">
         <div className="flex flex-col items-center gap-2">
-          {content.type === "confirmation" && (
-            <AlertCircle size="base" aria-hidden />
-          )}
           <div className="flex flex-col gap-1">
             <p
-              className={cn(
+              className={clsx(
                 "text-foreground font-bold",
                 isTight ? "text-xs" : "text-sm",
               )}
@@ -140,7 +165,7 @@ function ChartStatusState({
               {title}
             </p>
             {description && (
-              <p className={cn("text-muted-foreground", descriptionClassName)}>
+              <p className={statusDescriptionVariants({ layout })}>
                 {description}
               </p>
             )}
@@ -150,7 +175,7 @@ function ChartStatusState({
               href={content.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs leading-5 underline underline-offset-2"
+              className="text-sm underline underline-offset-2"
             >
               Read docs
             </a>
@@ -204,7 +229,7 @@ function QueryProgressBar({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={hasProgress ? Math.round(percent) : undefined}
-        className={cn(
+        className={clsx(
           "bg-muted/80 overflow-hidden rounded-full",
           compactLayout ? "h-1.5" : "h-2",
         )}
@@ -218,7 +243,7 @@ function QueryProgressBar({
       </div>
       {layout !== "tight" ? (
         <p
-          className={cn(
+          className={clsx(
             "text-muted-foreground mt-2 tabular-nums",
             compactLayout ? "text-[11px] leading-4" : "text-xs",
           )}
@@ -358,7 +383,7 @@ function ChartLoadingStateContent({
         }
         <div
           aria-hidden="true"
-          className="bg-background/80 pointer-events-none absolute inset-0 flex items-center justify-center backdrop-blur-xs"
+          className="bg-surface/80 pointer-events-none absolute inset-0 flex items-center justify-center backdrop-blur-xs"
         >
           <Spinner size="sm" />
         </div>
@@ -367,18 +392,7 @@ function ChartLoadingStateContent({
   }
 
   const shouldRenderHint = showHintImmediately || showHint;
-  const isCompact = layout !== "default";
   const isTight = layout === "tight";
-  const contentGap = (() => {
-    if (isTight) return "gap-2";
-    if (isCompact) return "gap-3";
-    return "gap-4";
-  })();
-  const hintClassName = (() => {
-    if (isTight) return "line-clamp-3 min-h-12 text-[11px] leading-4";
-    if (isCompact) return "line-clamp-4 min-h-8 text-xs leading-4";
-    return "line-clamp-3 min-h-10 text-xs leading-5";
-  })();
 
   return (
     <div
@@ -388,12 +402,12 @@ function ChartLoadingStateContent({
       className="text-muted-foreground flex h-full min-h-0 w-full flex-col overflow-hidden"
     >
       <div
-        className={cn(
+        className={clsx(
           "m-auto w-full",
           isTight ? "max-w-[12rem] px-3 py-2" : "max-w-sm px-4 py-4",
         )}
       >
-        <div className={cn("flex flex-col", contentGap)}>
+        <div className={loadingStackVariants({ layout })}>
           {!isTight ? (
             <p className="text-foreground text-left text-sm font-bold">
               Running query
@@ -402,10 +416,9 @@ function ChartLoadingStateContent({
           <QueryProgressBar progress={progress} layout={layout} />
           {isTight ? null : (
             <p
-              className={cn(
-                "text-muted-foreground text-left",
-                shouldRenderHint ? "animate-in fade-in-0 duration-300" : "",
-                hintClassName,
+              className={clsx(
+                loadingHintVariants({ layout }),
+                shouldRenderHint && "animate-in fade-in-0 duration-300",
               )}
             >
               {shouldRenderHint ? (
@@ -484,7 +497,7 @@ function DataTableContent({
         {/* Keep the vertical fade off the horizontal scrollbar. */}
         <div className="scroll-fade-b h-full w-max min-w-full overflow-x-hidden overflow-y-auto">
           <table className="divide-border animate-in animate-out min-w-full divide-y">
-            <thead className="bg-background sticky top-0 z-10">
+            <thead className="bg-surface sticky top-0 z-10">
               <tr>
                 {columns.map((column) => {
                   const label = (
@@ -504,7 +517,7 @@ function DataTableContent({
                       aria-sort={
                         column.sort ? ARIA_SORT[column.sort] : undefined
                       }
-                      className={cn(
+                      className={clsx(
                         "text-primary py-3.5 pr-3 pl-4 text-xs font-bold whitespace-nowrap sm:pl-0",
                         column.align === "right" ? "text-right" : "text-left",
                       )}
@@ -525,7 +538,7 @@ function DataTableContent({
               {visibleRows.map((row) => (
                 <tr
                   key={row.id}
-                  className={cn(
+                  className={clsx(
                     row.emphasis === "subtotal" && "bg-muted/30 font-bold",
                     row.emphasis === "total" && "bg-muted/50 font-bold",
                   )}
@@ -535,6 +548,7 @@ function DataTableContent({
                       (cell) => cell.columnId === column.id,
                     );
                     if (!cell) return <td key={column.id} />;
+                    const isDeeplyIndented = (cell.indent ?? 0) >= 2;
                     const text =
                       cell.truncateAt === undefined
                         ? cell.value
@@ -561,15 +575,16 @@ function DataTableContent({
                       <td
                         key={column.id}
                         title={cell.title}
-                        className={cn(
-                          "text-muted-foreground py-2 pr-2 pl-3 text-xs whitespace-nowrap sm:pl-0",
+                        className={clsx(
+                          "text-muted-foreground py-2 pr-2 text-xs whitespace-nowrap",
                           column.align === "right"
                             ? "text-right tabular-nums"
                             : "text-left",
                           cell.indent === 1 && "pl-6 sm:pl-6",
-                          cell.indent !== undefined &&
-                            cell.indent >= 2 &&
-                            "pl-10 sm:pl-10",
+                          isDeeplyIndented && "pl-10 sm:pl-10",
+                          cell.indent !== 1 &&
+                            !isDeeplyIndented &&
+                            "pl-3 sm:pl-0",
                         )}
                       >
                         {cell.detail ? (
@@ -594,7 +609,7 @@ function DataTableContent({
       </div>
       {collapse && expandedCount > collapsedCount && (
         <div
-          className={cn(
+          className={clsx(
             "mt-2 flex shrink-0 justify-center",
             loading && "invisible",
           )}
