@@ -485,7 +485,7 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
     } else if facts.client_disconnected {
         (
             "WARNING",
-            Some("Client disconnected before the provider responded".into()),
+            Some("Client disconnected before the response completed".into()),
         )
     } else if facts.outcome == RelayOutcome::Cancelled
         && facts.inference.provider_status.as_deref() != Some("completed")

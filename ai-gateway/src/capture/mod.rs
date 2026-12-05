@@ -420,7 +420,7 @@ impl ExecutionCapture {
         self.delivery.is_some() || self.spend_limits.is_some()
     }
 
-    /// The caller hung up before the response arrived, so an execution that still
+    /// The caller hung up before the response completed, so an execution that still
     /// reads the response to its end is recorded as cancelled.
     pub(crate) fn record_client_disconnect(&mut self) {
         self.client_disconnected = true;
