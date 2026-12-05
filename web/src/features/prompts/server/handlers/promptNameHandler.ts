@@ -7,6 +7,7 @@ import {
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
 import {
+  DeletePromptQuerySchema,
   GetPromptByNameSchema,
   LangfuseNotFoundError,
   PRODUCTION_LABEL,
@@ -53,7 +54,7 @@ export const promptNameHandler = withMiddlewares({
   DELETE: createAuthedProjectAPIRoute({
     name: "Delete Prompt",
     action: "prompts:CUD",
-    querySchema: GetPromptByNameSchema,
+    querySchema: DeletePromptQuerySchema,
     responseSchema: z.void(),
     successStatusCode: 204,
     allowInAppAgentKey: true,
