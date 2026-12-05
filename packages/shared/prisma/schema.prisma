@@ -1770,6 +1770,8 @@ model TopicConfig {
   summaryLlmApiKeyId String?     @map("summary_llm_api_key_id")
   summaryLlmApiKey   LlmApiKeys? @relation("TopicConfigSummaryLlmApiKey", fields: [summaryLlmApiKeyId], references: [id], onDelete: SetNull)
   summaryModel       String?     @map("summary_model")
+  // Request settings the setup model check found working, e.g. { "reasoning_effort": "low" }.
+  summaryModelParams Json?       @map("summary_model_params")
 
   embeddingLlmApiKeyId String?     @map("embedding_llm_api_key_id")
   embeddingLlmApiKey   LlmApiKeys? @relation("TopicConfigEmbeddingLlmApiKey", fields: [embeddingLlmApiKeyId], references: [id], onDelete: SetNull)
@@ -1780,6 +1782,7 @@ model TopicConfig {
   clusteringLlmApiKeyId String?     @map("clustering_llm_api_key_id")
   clusteringLlmApiKey   LlmApiKeys? @relation("TopicConfigClusteringLlmApiKey", fields: [clusteringLlmApiKeyId], references: [id], onDelete: SetNull)
   clusteringModel       String?     @map("clustering_model")
+  clusteringModelParams Json?       @map("clustering_model_params")
 
   @@index([summaryLlmApiKeyId])
   @@index([embeddingLlmApiKeyId])
