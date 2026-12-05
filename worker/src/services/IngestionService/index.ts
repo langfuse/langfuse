@@ -1,3 +1,4 @@
+/* oxlint-disable guard-for-in -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import { Cluster, Redis } from "ioredis";
 import { v4 } from "uuid";

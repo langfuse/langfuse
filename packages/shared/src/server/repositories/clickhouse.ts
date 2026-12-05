@@ -1,3 +1,4 @@
+/* oxlint-disable guard-for-in -- baseline before rule enablement */
 import { type Readable } from "stream";
 import { env } from "../../env";
 import {
