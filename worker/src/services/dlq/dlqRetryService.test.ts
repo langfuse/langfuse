@@ -138,23 +138,18 @@ describe("DlqRetryService", () => {
     expect(job.updateData).not.toHaveBeenCalled();
   });
 
-  it("restores the DLQ retry count when BullMQ rejects the retry", async () => {
+  it("keeps the retry budget consumed when BullMQ returns an ambiguous retry error", async () => {
     const job = createFailedJob({
       timestamp: Date.now(),
-      retry: vi.fn().mockRejectedValue(new Error("retry rejected")),
+      retry: vi.fn().mockRejectedValue(new Error("retry outcome unknown")),
     });
-    const originalData = { ...job.data };
     configureProjectDeleteQueue(job);
 
     await DlqRetryService.retryDeadLetterQueue();
 
     expect(job.retry).toHaveBeenCalledOnce();
-    expect(job.updateData).toHaveBeenNthCalledWith(1, {
-      ...originalData,
-      dlqRetryCount: 1,
-    });
-    expect(job.updateData).toHaveBeenNthCalledWith(2, originalData);
-    expect(job.data).toEqual(originalData);
+    expect(job.updateData).toHaveBeenCalledOnce();
+    expect(job.data.dlqRetryCount).toBe(1);
   });
 
   it("does not requeue a job when its retry budget cannot be persisted", async () => {
