@@ -65,20 +65,30 @@ export class DlqRetryService {
             );
           }
 
-          await job.retry();
+          // Persist the retry budget before moving the job out of the failed
+          // set. If persistence fails, fail closed and leave the job failed;
+          // otherwise a successful requeue could run without consuming budget.
+          const previousJobData = job.data;
+          await job.updateData({
+            ...previousJobData,
+            dlqRetryCount: retryCount + 1,
+          });
 
-          // Persist only after BullMQ accepts the retry, so rejected retries
-          // do not consume the DLQ retry budget. The job data survives restarts.
           try {
-            await job.updateData({
-              ...job.data,
-              dlqRetryCount: retryCount + 1,
-            });
+            await job.retry();
           } catch (error) {
-            logger.error(
-              `Retried job ${job.id} in queue ${queueName}, but failed to persist its DLQ retry count:`,
-              error,
-            );
+            // A rejected retry must not consume the DLQ budget. Restore the
+            // previous count; if rollback fails, log it so the inconsistency
+            // is visible rather than silently hiding the exhausted budget.
+            try {
+              await job.updateData(previousJobData);
+            } catch (rollbackError) {
+              logger.error(
+                `Failed to restore DLQ retry count for job ${job.id} in queue ${queueName} after retry rejection:`,
+                rollbackError,
+              );
+            }
+            throw error;
           }
 
           logger.info(
