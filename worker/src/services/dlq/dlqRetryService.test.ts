@@ -138,17 +138,34 @@ describe("DlqRetryService", () => {
     expect(job.updateData).not.toHaveBeenCalled();
   });
 
-  it("does not spend a DLQ retry when BullMQ rejects the retry", async () => {
+  it("restores the DLQ retry count when BullMQ rejects the retry", async () => {
     const job = createFailedJob({
       timestamp: Date.now(),
       retry: vi.fn().mockRejectedValue(new Error("retry rejected")),
     });
+    const originalData = { ...job.data };
     configureProjectDeleteQueue(job);
 
     await DlqRetryService.retryDeadLetterQueue();
 
     expect(job.retry).toHaveBeenCalledOnce();
-    expect(job.updateData).not.toHaveBeenCalled();
+    expect(job.updateData).toHaveBeenNthCalledWith(1, {
+      ...originalData,
+      dlqRetryCount: 1,
+    });
+    expect(job.updateData).toHaveBeenNthCalledWith(2, originalData);
+    expect(job.data).toEqual(originalData);
+  });
+
+  it("does not requeue a job when its retry budget cannot be persisted", async () => {
+    const job = createFailedJob({ timestamp: Date.now() });
+    job.updateData = vi.fn().mockRejectedValue(new Error("Redis write failed"));
+    configureProjectDeleteQueue(job);
+
+    await DlqRetryService.retryDeadLetterQueue();
+
+    expect(job.updateData).toHaveBeenCalledOnce();
+    expect(job.retry).not.toHaveBeenCalled();
   });
 
   it("keeps the persisted retry count across sweeps and stops at the limit", async () => {
