@@ -1507,6 +1507,8 @@ model Evaluator {
   blockedAt       DateTime?             @map("blocked_at")
   blockReason     EvaluatorBlockReason? @map("block_reason")
   blockMessage    String?               @map("block_message")
+  // Unversioned settings shaped by the evaluator type; changing them keeps the current version.
+  settings        Json?
 
   versions    EvaluatorVersion[]
   assignments EvaluationRuleEvaluatorAssignment[]
