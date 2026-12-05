@@ -42,7 +42,10 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import { randomUUID } from "crypto";
 import { env } from "../../env";
-import { assertExportSourceWritable } from "../exportWriteModeGuard";
+import {
+  assertExportSourceWritable,
+  v3ExportCutoffDisabledNotice,
+} from "../exportWriteModeGuard";
 import { isExportCaughtUp } from "../../services/exportStalenessMetric";
 import {
   buildBlobExportManifest,
@@ -342,6 +345,7 @@ export const handleBlobStorageIntegrationProjectJob = async (
     assertExportSourceWritable(
       blobStorageIntegration.exportSource,
       "Select the enriched export source (OBSERVATIONS_V2) in the blob storage integration settings.",
+      projectId,
     );
 
     // Preflight the persisted integration endpoint once per job inside the
@@ -683,6 +687,11 @@ export const handleBlobStorageIntegrationProjectJob = async (
         // it and nothing would carry an interrupted dispatch.
         await notifyBlobStorageExportFailed(projectId, {
           disabledMessage: (projectName) =>
+            v3ExportCutoffDisabledNotice({
+              error,
+              exportLabel: "blob storage export",
+              projectName,
+            }) ??
             `The blob storage export for project "${projectName}" has been disabled after a configuration fault. This usually means the destination configuration or credentials are no longer valid. Once you have updated them, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
         });
         return; // resolving is the point; a throw would light the monitor
