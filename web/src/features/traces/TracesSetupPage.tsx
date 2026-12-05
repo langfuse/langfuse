@@ -73,7 +73,7 @@ export const TracingSetup = ({
             projectId={projectId}
             baseUrl={baseUrl}
             className="mt-4"
-            showApiAndMcpTabs={false}
+            showSetupTabs={false}
           />
         ) : (
           <div className="flex flex-col gap-4">

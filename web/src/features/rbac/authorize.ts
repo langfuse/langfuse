@@ -2,10 +2,11 @@
 import {
   hasGroupKind,
   hasProjectKind,
+  OrganizationId,
+  ProjectId,
   type Action,
   type Effect,
-  type OrganizationId,
-  type ProjectId,
+  type ProjectAction,
   type ResourceId,
   type RoleId,
   type TenantId,
@@ -40,6 +41,21 @@ export function authorize(
     }
   }
   return { success: true };
+}
+
+/** authorizeProject decides whether ctx may perform action in projectId, authorized in the organization that holds it. */
+export function authorizeProject(
+  ctx: AuthorizationContext,
+  action: ProjectAction,
+  projectId: string,
+): Decision {
+  const tenant = owningTenant(ctx, projectId);
+  if (!tenant) {
+    return forbiddenError(
+      "Project not found or this API key has no access to it.",
+    );
+  }
+  return authorize(ctx, tenant, action, ProjectId(projectId));
 }
 
 /** rolesFor lists the roles whose policies govern resource in tenant, an exact resource match taking precedence over a wildcard. */
@@ -102,6 +118,19 @@ function groupAssignedPolicies(
   return policies
     .filter(isGroupPolicy)
     .filter(namesResourceOrWildcard(resource));
+}
+
+/** owningTenant is the tenant holding projectId among the principal's organizations; an admin spans every tenant. */
+function owningTenant(
+  ctx: AuthorizationContext,
+  projectId: string,
+): TenantId | undefined {
+  if (ctx.principal.kind === "admin") return wildcardOrgId;
+  const org = ctx.principal.organizations.find((candidate) =>
+    candidate.projectIds.includes(projectId),
+  );
+  if (!org) return undefined;
+  return OrganizationId(org.orgId);
 }
 
 /** deniedError is the 403 naming the missing permission. */

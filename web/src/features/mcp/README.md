@@ -22,7 +22,7 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
    - Navigate to `http://localhost:3000/project/{project-id}/settings`
    - Create a project-scoped API key and copy its secret key (`sk-lf-...`)
    - Copy the project ID from the URL or the project settings
-   - Note: Organization-level keys are not supported
+   - Organization keys work too; see [Multi-project access](#multi-project-access)
 
 2. **Encode Credentials**
 
@@ -90,9 +90,9 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 ```
 1. Client sends request with Authorization header
    ↓
-2. API endpoint validates BasicAuth (PROJECT_ID:SECRET_KEY)
+2. API endpoint validates BasicAuth (PROJECT_ID:SECRET_KEY) or Bearer (SECRET_KEY)
    ↓
-3. Verify API key has project-level scope
+3. Verify the API key's secret key was presented
    ↓
 4. Build ServerContext from API key metadata
    ↓
@@ -107,13 +107,17 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 
 ```typescript
 {
-  projectId: "proj-123",      // Auto-injected from API key
+  projectId: "proj-123",      // Auto-injected from API key; absent for organization keys
   orgId: "org-456",           // Auto-injected from API key
   apiKeyId: "key-789",        // For audit logging
   publicKey: "pk-lf-...",     // For reference
   auth: { principal, policies } // Authorizes each tool call
 }
 ```
+
+### Multi-project access
+
+Keys bound to no project, such as organization keys, pass a required `projectId` on every project tool call; `listProjects` lists the projects they can access. Each call is authorized on the project it names.
 
 ### Tool Annotations
 
@@ -162,7 +166,7 @@ A host sends a view its tool result once. A view that starts again in the same f
 
 ## Authentication
 
-All clients require BasicAuth authentication using your project ID and a Langfuse secret key.
+All clients require BasicAuth authentication using your project ID and a Langfuse secret key, or Bearer authentication using the secret key alone.
 
 ### 1. Generate Basic Auth Token
 

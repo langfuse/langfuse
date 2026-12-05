@@ -93,7 +93,11 @@ it("lets project API keys author and read versioned widgets without a user flag"
     auth: { ...setup.context.auth, policies: [] },
   };
   expect(() =>
-    mcpServerTest.assertToolAuthorized(save.definition, noWriteAccess),
+    mcpServerTest.assertToolAuthorized(
+      save.definition.action,
+      noWriteAccess,
+      undefined,
+    ),
   ).toThrow(/access|permission|forbidden/i);
   const updated = (await save.handler(edit, setup.context)) as {
     widget: { revision: number };
