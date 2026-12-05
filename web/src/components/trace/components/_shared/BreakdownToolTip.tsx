@@ -86,11 +86,7 @@ export const BreakdownTooltip = ({
     : details;
 
   const formatValueWithPadding = (value: number, maxDecimals: number) => {
-    return !value
-      ? "0"
-      : isCost
-        ? `$${value.toFixed(maxDecimals)}`
-        : value.toLocaleString();
+    return isCost ? `$${value.toFixed(maxDecimals)}` : value.toLocaleString();
   };
 
   const maxDecimals = isCost

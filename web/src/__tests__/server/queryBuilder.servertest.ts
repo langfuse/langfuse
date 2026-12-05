@@ -324,7 +324,7 @@ describe("queryBuilder", () => {
             trace_id: data.traceId,
             observation_id: data.observationId,
             name: data.name,
-            value: data.dataType === "NUMERIC" ? data.value || 0 : null,
+            value: data.dataType === "NUMERIC" ? (data.value ?? 0) : null,
             string_value: ["CATEGORICAL", "BOOLEAN", "TEXT"].includes(
               data.dataType,
             )
