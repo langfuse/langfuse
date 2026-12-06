@@ -57,22 +57,9 @@ export function adaptEventsToTraceFormat(params: {
   const root = events.find((e) => !e.parentObservationId);
   const primaryObservation = root ?? earliest;
 
-  const latestTaggedEvent = events.reduce<EventsTraceObservation | null>(
-    (latest, event) => {
-      if (event.traceTags.length === 0) return latest;
-      if (!latest) return event;
-
-      if (event.updatedAt.getTime() > latest.updatedAt.getTime()) return event;
-      if (event.updatedAt.getTime() < latest.updatedAt.getTime()) return latest;
-
-      return event.createdAt.getTime() > latest.createdAt.getTime()
-        ? event
-        : latest;
-    },
-    null,
-  );
-
-  const traceTags = latestTaggedEvent?.traceTags;
+  const traceTags = Array.from(
+    new Set(events.flatMap((event) => event.traceTags)),
+  ).sort();
 
   const endTimes = events
     .map((e) => e.endTime)
@@ -95,7 +82,7 @@ export function adaptEventsToTraceFormat(params: {
       stringifyMetadata(
         rootIO?.metadata ?? primaryObservation?.metadata ?? {},
       ) ?? "{}",
-    tags: traceTags ?? [],
+    tags: traceTags,
     bookmarked: primaryObservation?.bookmarked ?? false,
     public: primaryObservation?.public ?? false,
     release: primaryObservation.release ?? null,
