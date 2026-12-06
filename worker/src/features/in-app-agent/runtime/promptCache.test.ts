@@ -497,6 +497,90 @@ describe("applyPromptCacheToCall", () => {
     });
   });
 
+  it("stamps Bedrock cache points for an application inference profile ARN with a Claude capability hint", () => {
+    // The ARN is opaque, so detection runs against the operator-provided
+    // capability model id while the ARN stays the invoked model.
+    const options = {
+      prompt: twoMessagePrompt,
+      maxOutputTokens: 1024,
+    };
+
+    expect(
+      applyPromptCacheToCall({
+        provider: "amazon-bedrock",
+        modelId:
+          "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+        capabilityModelId: "us.anthropic.claude-opus-5",
+        options,
+      }),
+    ).toEqual({
+      maxOutputTokens: 1024,
+      prompt: [
+        {
+          role: "system",
+          content: "You are the Langfuse assistant.",
+          providerOptions: bedrockCachePoint,
+        },
+        {
+          role: "user",
+          content: [{ type: "text", text: "hello" }],
+          providerOptions: bedrockCachePoint,
+        },
+      ],
+    });
+  });
+
+  it("keeps an application inference profile ARN non-Claude when no hint is set", () => {
+    const options = {
+      prompt: twoMessagePrompt,
+      maxOutputTokens: 1024,
+    };
+
+    expect(
+      applyPromptCacheToCall({
+        provider: "amazon-bedrock",
+        modelId:
+          "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+        options,
+      }),
+    ).toBe(options);
+  });
+
+  it("keeps an ARN non-Claude when the capability hint names a non-Claude model", () => {
+    // cachePoint and Anthropic thinking fields are rejected by non-Claude
+    // models, so the hint must decide Claude-ness, not the ARN.
+    const options = {
+      prompt: twoMessagePrompt,
+      maxOutputTokens: 1024,
+    };
+
+    expect(
+      applyPromptCacheToCall({
+        provider: "amazon-bedrock",
+        modelId:
+          "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+        capabilityModelId: "meta.llama3-70b-instruct-v1:0",
+        options,
+      }),
+    ).toBe(options);
+  });
+
+  it("ignores the capability hint for non-Bedrock providers", () => {
+    const options = {
+      prompt: twoMessagePrompt,
+      maxOutputTokens: 1024,
+    };
+
+    expect(
+      applyPromptCacheToCall({
+        provider: "openai.responses",
+        modelId: "gpt-5.6-sol",
+        capabilityModelId: "us.anthropic.claude-opus-5",
+        options,
+      }),
+    ).toBe(options);
+  });
+
   it("stamps Bedrock cache points for Claude models and leaves other models unchanged", () => {
     const options = {
       prompt: twoMessagePrompt,
