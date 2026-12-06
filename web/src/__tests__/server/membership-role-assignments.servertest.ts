@@ -821,6 +821,23 @@ describe("membership role assignments", () => {
       Object.assign(mutableEnv, savedEnv);
     });
 
+    it("does not store a membership for the demo project", async () => {
+      mutableEnv.NEXT_PUBLIC_DEMO_ORG_ID = orgId;
+      mutableEnv.NEXT_PUBLIC_DEMO_PROJECT_ID = projectId;
+      const user = await createUser();
+
+      await createProjectMembershipsOnSignup(user);
+
+      expect(
+        (await rolesOf(user.id)).filter((role) => role.startsWith(`${orgId} `)),
+      ).toEqual([]);
+      expect(
+        await prisma.organizationMembership.count({
+          where: { userId: user.id, orgId },
+        }),
+      ).toBe(0);
+    });
+
     it("assigns the default organization role", async () => {
       mutableEnv.LANGFUSE_DEFAULT_ORG_ID = [orgId];
       mutableEnv.LANGFUSE_DEFAULT_ORG_ROLE = Role.MEMBER;
