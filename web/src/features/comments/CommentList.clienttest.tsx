@@ -175,7 +175,7 @@ describe("CommentList draft lifecycle", () => {
 
 describe("CommentList search", () => {
   it("finds text that contains markdown characters", () => {
-    const content = "Fixed user_id in #1234, cc @[Maya](user:maya-1)";
+    const content = `Fixed user_id in #1234, cc @[${"Maya ".repeat(30)}](user:maya-1)`;
     useCommentsQuery.mockReturnValue({
       data: [
         {

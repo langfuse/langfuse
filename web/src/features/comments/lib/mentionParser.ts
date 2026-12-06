@@ -29,10 +29,18 @@ const MENTION_REGEX = new RegExp(
 
 /**
  * Replaces mention markup with the "@Display Name" text the UI shows, so
- * the hidden `user:<id>` part doesn't match searches.
+ * the hidden `user:<id>` part doesn't match searches. Unlike MENTION_REGEX
+ * there are no length limits: the UI hides every `user:` link target.
  */
 export function mentionsToDisplayText(content: string): string {
-  return content.replace(new RegExp(MENTION_REGEX.source, "gi"), "@$1");
+  // The name stops at the first `](user:`, so long comments stay fast
+  return content.replace(
+    new RegExp(
+      `@\\[((?:(?!\\]\\(${MENTION_USER_PREFIX})[\\s\\S])*)\\]\\(${MENTION_USER_PREFIX}[^)\\s]*\\)`,
+      "gi",
+    ),
+    "@$1",
+  );
 }
 
 /**
