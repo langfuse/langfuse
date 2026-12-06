@@ -43,7 +43,10 @@ export async function withProjectLlmSlot<T>(
     return await fn();
   } finally {
     slot.inFlight -= needed;
-    const next = slot.waiters.shift();
-    if (next) next();
+    // Wake every waiter, not just one: a weighted call can free several
+    // permits at once, and each woken waiter re-checks whether it fits.
+    // Waiters that still do not fit simply re-queue themselves.
+    const woken = slot.waiters.splice(0);
+    for (const wake of woken) wake();
   }
 }

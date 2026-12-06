@@ -44,6 +44,30 @@ describe("withProjectLlmSlot", () => {
     }
   });
 
+  it("wakes all waiters that fit after a weighted call releases several permits", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const task = (weight: number) =>
+      withProjectLlmSlot(
+        "p4",
+        3,
+        async () => {
+          inFlight += weight;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          inFlight -= weight;
+        },
+        weight,
+      );
+    const batch = task(3); // holds all 3 permits
+    await tick(); // let the batch acquire first
+    const waiters = [task(1), task(1), task(1)];
+    await Promise.all([batch, ...waiters]);
+    // All three waiters must have run at once after the batch released its
+    // permits; waking a single waiter would cap them at 1.
+    expect(maxInFlight).toBe(3);
+  });
+
   it("reserves `weight` permits so batched calls count per HTTP request", async () => {
     let inFlight = 0;
     let maxInFlight = 0;
