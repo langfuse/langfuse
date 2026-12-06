@@ -227,7 +227,7 @@
     "eslint-plugin-react-you-might-not-need-an-effect": "^1.0.1",
     "eslint-plugin-storybook": "10.6.2",
     "eslint-plugin-tailwindcss": "4.4.0",
-    "jsdom": "^26.1.0",
+    "jsdom": "^27.4.0",
     "node-mocks-http": "^1.17.2",
     "oxfmt": "^0.78.0",
     "prettier": "^3.8.3",
