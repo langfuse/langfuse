@@ -1518,7 +1518,7 @@ export default function ObservationsEventsTable({
           return <span>{usdFormatter(value)}</span>;
         }
         return row.original.traceTotalCostLoading ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : undefined;
       },
       enableHiding: true,
