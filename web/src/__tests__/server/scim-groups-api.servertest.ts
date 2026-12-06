@@ -28,7 +28,7 @@ const GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group";
 const PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
 describe("SCIM Groups API", () => {
-  const orgId = "seed-org-id";
+  const orgId = `scim-groups-org-${randomUUID().substring(0, 8)}`;
   const orgApiKey = `pk-lf-org-${randomUUID().substring(0, 8)}`;
   const orgSecretKey = `sk-lf-org-${randomUUID().substring(0, 8)}`;
   const otherOrgId = `scim-groups-other-org-${randomUUID().substring(0, 8)}`;
@@ -81,12 +81,20 @@ describe("SCIM Groups API", () => {
     const keyCreator = await prisma.user.create({
       data: { email: `apikey-creator-${randomUUID()}@example.com` },
     });
+    // SCIM requires the `scim-api` entitlement (Enterprise). Both orgs share
+    // the plan, so only org isolation is tested.
+    await prisma.organization.create({
+      data: {
+        id: orgId,
+        name: "SCIM groups org",
+        cloudConfig: { plan: "Enterprise" },
+      },
+    });
     await prisma.organization.create({
       data: {
         id: otherOrgId,
         name: "SCIM groups other org",
-        // Same plan as the seed org, so only org isolation is tested
-        cloudConfig: { plan: "Team" },
+        cloudConfig: { plan: "Enterprise" },
       },
     });
     await createApiKey(prisma, {
@@ -114,7 +122,9 @@ describe("SCIM Groups API", () => {
   });
 
   afterAll(async () => {
-    await prisma.organization.delete({ where: { id: otherOrgId } });
+    await prisma.organization.deleteMany({
+      where: { id: { in: [orgId, otherOrgId] } },
+    });
   });
 
   describe("discovery", () => {
