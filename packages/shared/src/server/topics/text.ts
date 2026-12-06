@@ -28,9 +28,10 @@ import {
 import { logger } from "../logger";
 import { parseOutboundUrl } from "../outbound-url/validation";
 import { writeInternalTraceViaOtelIngestion } from "../otel/internalTraceOtelWriter";
+import { env } from "../../env";
 import type { TopicsModel } from "./model-config";
 
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = env.LANGFUSE_TOPICS_LLM_TIMEOUT_MS;
 /** Output floors when Topics cannot turn reasoning off. Older OpenAI models such as gpt-4-turbo cap output at 4,096. */
 export const TOPICS_OPENAI_REASONING_OUTPUT_TOKENS = 4_096;
 /** Reasoning models, such as o3 or Mistral's GLM, reason past 4,096 tokens. */

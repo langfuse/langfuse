@@ -3,6 +3,7 @@ import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
 import {
+  topicProcessingConfigSchema,
   topicsAutomaticProcessingSchema,
   topicsSetupSchema,
   type TopicRule,
@@ -88,6 +89,7 @@ export async function saveTopicsSetup(
       models,
       setup.traceIdleMs,
       () => Promise.resolve(null),
+      setup.processing,
     );
     return null;
   }
@@ -104,6 +106,7 @@ export async function saveTopicsSetup(
     },
     models,
     setup.traceIdleMs,
+    setup.processing,
   );
 }
 
@@ -115,6 +118,7 @@ export async function saveTopicRuleAndModels(
   rule: TopicRuleInput,
   models: Parameters<typeof writeTopicsModelSettings>[1],
   traceIdleMs: number,
+  processing?: z.input<typeof topicProcessingConfigSchema>,
 ): Promise<TopicRule> {
   return writeModelsAndReadiness(
     rule.projectId,
@@ -122,6 +126,7 @@ export async function saveTopicRuleAndModels(
     models,
     traceIdleMs,
     (tx) => writeTopicRule(tx, rule),
+    processing,
   );
 }
 
@@ -131,10 +136,15 @@ async function writeModelsAndReadiness<T>(
   models: Parameters<typeof writeTopicsModelSettings>[1],
   traceIdleMs: number,
   writeRule: (tx: Prisma.TransactionClient) => Promise<T>,
+  processing?: z.input<typeof topicProcessingConfigSchema>,
 ): Promise<T> {
   const saved = await prisma.$transaction(async (tx) => {
     const saved = await writeRule(tx);
-    await writeTopicsModelSettings(projectId, models, { userId, tx });
+    await writeTopicsModelSettings(projectId, models, {
+      userId,
+      tx,
+      processing,
+    });
     await writeTracingReadinessSettings(tx, projectId, { traceIdleMs }, userId);
     return saved;
   });

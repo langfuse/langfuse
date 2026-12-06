@@ -28,6 +28,10 @@ const emptyDraft = {
   embeddingDimensions: "1024",
   clustering: null,
   idleSeconds: "600",
+  llmTimeoutSeconds: "60",
+  maxOutputTokens: "512",
+  maxRetries: "2",
+  maxConcurrentLlmCalls: "",
   hasEmbeddings: false,
   automaticProcessing: false,
 } satisfies ConfigureTopicsDraft;
@@ -38,6 +42,10 @@ const filledDraft = {
   embeddingDimensions: "1024",
   clustering: { provider: "Amazon Bedrock", model: "us.openai.gpt-5.6-terra" },
   idleSeconds: "600",
+  llmTimeoutSeconds: "60",
+  maxOutputTokens: "512",
+  maxRetries: "2",
+  maxConcurrentLlmCalls: "",
   hasEmbeddings: true,
   automaticProcessing: true,
 } satisfies ConfigureTopicsDraft;

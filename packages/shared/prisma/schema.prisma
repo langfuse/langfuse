@@ -1796,6 +1796,10 @@ model TopicConfig {
   clusteringLlmApiKey   LlmApiKeys? @relation("TopicConfigClusteringLlmApiKey", fields: [clusteringLlmApiKeyId], references: [id], onDelete: SetNull)
   clusteringModel       String?     @map("clustering_model")
 
+  // Per-project processing knobs (topicProcessingConfigSchema); null fields fall
+  // back to the deployment-wide env defaults.
+  processing Json? @map("processing")
+
   @@index([summaryLlmApiKeyId])
   @@index([embeddingLlmApiKeyId])
   @@index([clusteringLlmApiKeyId])

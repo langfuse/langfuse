@@ -1,4 +1,5 @@
 export * from "./execution-store";
+export * from "./processing-config";
 export * from "./postgres";
 export * from "./clickhouse";
 export * from "./read-after-write";

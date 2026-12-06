@@ -108,6 +108,14 @@ function ConfigureTopicsSettings({
     embeddingDimensions: String(stored.embeddingDimensions),
     clustering: stored.clustering,
     idleSeconds: String((traceIdleMs ?? 600_000) / 1000),
+    llmTimeoutSeconds: String(
+      (stored.processing?.llmTimeoutMs ?? 60_000) / 1000,
+    ),
+    maxOutputTokens: String(stored.processing?.maxOutputTokens ?? 512),
+    maxRetries: String(stored.processing?.maxRetries ?? 2),
+    maxConcurrentLlmCalls: stored.processing?.maxConcurrentLlmCalls
+      ? String(stored.processing.maxConcurrentLlmCalls)
+      : "",
     hasEmbeddings: hasEmbeddings.data ?? false,
     automaticProcessing: stored.enabled ?? false,
   };

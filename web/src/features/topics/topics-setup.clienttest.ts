@@ -15,6 +15,10 @@ const draft: ConfigureTopicsSaveDraft = {
   embeddingDimensions: "1024",
   clustering: null,
   idleSeconds: "120",
+  llmTimeoutSeconds: "",
+  maxOutputTokens: "",
+  maxRetries: "",
+  maxConcurrentLlmCalls: "",
 };
 
 describe("topicsSetupPayload", () => {
@@ -44,5 +48,30 @@ describe("topicsSetupPayload", () => {
     expect(() =>
       topicsSetupPayload({ ...draft, idleSeconds: "59" }, slots),
     ).toThrow();
+  });
+
+  it("maps advanced processing knobs, null when emptied", () => {
+    const payload = topicsSetupPayload(
+      {
+        ...draft,
+        llmTimeoutSeconds: "10000",
+        maxOutputTokens: "256",
+        maxRetries: "4",
+        maxConcurrentLlmCalls: "5",
+      },
+      slots,
+    );
+    expect(payload.processing).toEqual({
+      llmTimeoutMs: 10_000_000,
+      maxOutputTokens: 256,
+      maxRetries: 4,
+      maxConcurrentLlmCalls: 5,
+    });
+    expect(topicsSetupPayload(draft, slots).processing).toEqual({
+      llmTimeoutMs: null,
+      maxOutputTokens: null,
+      maxRetries: null,
+      maxConcurrentLlmCalls: null,
+    });
   });
 });

@@ -30,6 +30,8 @@ import {
   summarizedTopicMatchesQuery,
   saveTopicRun,
   getTopicsModels,
+  getTopicProcessingConfig,
+  type ResolvedTopicProcessingConfig,
   type TopicsModels,
 } from "@langfuse/shared/topics/server";
 import {
@@ -664,9 +666,11 @@ async function nameGroupAvoidingConflicts(
   group: Parameters<typeof nameTopicGroup>[1],
   metadata: Record<string, unknown> & { run_id: string },
   onCost: (costDetails: Record<string, number>) => void,
+  processing?: ResolvedTopicProcessingConfig,
 ) {
+  processing ??= await getTopicProcessingConfig(models.projectId);
   const nameGroup = (conflict?: NamingConflict) =>
-    nameTopicGroup(models, group, metadata, conflict, onCost);
+    nameTopicGroup(models, group, metadata, conflict, onCost, processing);
   let { output: label } = await nameGroup();
   const conflict = named.get(label.name.toLowerCase());
   if (conflict) {

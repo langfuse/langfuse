@@ -192,6 +192,10 @@ export const topicsModelSettingsSchema = z.object({
 export type TopicsModelSettings = z.infer<typeof topicsModelSettingsSchema>;
 export const topicProcessingConfigSchema = z.object({
   maxOutputTokens: z.number().int().min(64).max(512).default(512),
+  // Null/undefined fields fall back to the deployment-wide env defaults.
+  llmTimeoutMs: z.number().int().positive().nullish(),
+  maxRetries: z.number().int().min(0).max(5).nullish(),
+  maxConcurrentLlmCalls: z.number().int().min(1).max(100).nullish(),
 });
 export type TopicProcessingConfig = z.infer<typeof topicProcessingConfigSchema>;
 export const topicMinimumTraceCountSchema = z.number().int().min(3);
@@ -321,6 +325,8 @@ export const topicsSetupSchema = topicsModelSettingsSchema.extend({
       if (error) ctx.addIssue({ code: "custom", message: error });
     })
     .optional(),
+  // Per-project processing knobs; omitted keeps the stored values.
+  processing: topicProcessingConfigSchema.partial().optional(),
 });
 export type TopicsSetup = z.infer<typeof topicsSetupSchema>;
 

@@ -795,6 +795,14 @@ const EnvSchema = z.object({
     .positive()
     .default(DEFAULT_LLM_COMPLETION_TIMEOUT_MS), // 2 minutes
 
+  // Per-request timeout for Topics LLM calls (facet summaries, naming) and
+  // topic embeddings. Independent from LANGFUSE_FETCH_LLM_COMPLETION_TIMEOUT_MS.
+  LANGFUSE_TOPICS_LLM_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(60_000),
+
   // LANGFUSE_AI_PROVIDER is optional at boot. Unset means unconfigured;
   // bedrock requires LANGFUSE_AI_PROVIDER=bedrock.
   // LANGFUSE_AI_MODEL / LANGFUSE_AI_SMALL_MODEL / LANGFUSE_AI_AWS_BEDROCK_REGION

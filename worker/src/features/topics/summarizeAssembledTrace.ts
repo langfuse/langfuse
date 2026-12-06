@@ -18,9 +18,11 @@ import {
   type Transcript,
 } from "@langfuse/shared/src/server";
 import {
+  getTopicProcessingConfig,
   prepareAssembledTopicTranscript,
   renderStoredTopicText,
   TOPICS_TEXT_VERSION,
+  type ResolvedTopicProcessingConfig,
 } from "@langfuse/shared/topics/server";
 import { context as otelContext } from "@opentelemetry/api";
 import { env as workerEnv } from "../../env";
@@ -159,7 +161,8 @@ async function summarizeEnabledTrace(
 ): Promise<AssembledTraceResult> {
   const { models, facets } = input;
   const embeddingModel = models.embedding.model;
-  const config = topicProcessingConfigSchema.parse({});
+  const processing = await getTopicProcessingConfig(models.projectId);
+  const config = processing;
   const pending: TraceFacet[] = [];
   // Built-in facets first, each group in listing order, so the cached prompt prefix stays stable.
   const ordered = [
@@ -211,6 +214,7 @@ async function summarizeEnabledTrace(
       transcript: input.transcript,
       executionIssues: input.executionIssues,
       config,
+      processing,
       metrics,
     });
   } catch (error) {
@@ -247,6 +251,7 @@ async function summarizeEnabledTrace(
             models.embedding.dimensions,
             models.projectId,
             callMetadata(applicable.map(({ base }) => base)),
+            processing,
           ),
         );
       } catch (error) {
@@ -306,6 +311,7 @@ async function summarizeTraceFacets(params: {
   transcript: Transcript | null;
   executionIssues: ExecutionIssue[];
   config: TopicProcessingConfig;
+  processing?: ResolvedTopicProcessingConfig;
   metadata: Record<string, unknown>;
   metrics: TopicMetrics;
 }): Promise<
@@ -360,6 +366,7 @@ async function summarizeTraceFacets(params: {
         text,
         config,
         params.metadata,
+        params.processing,
       );
       // An applicable status without a description says nothing; keep it as insufficient input.
       outputs = Object.fromEntries(
