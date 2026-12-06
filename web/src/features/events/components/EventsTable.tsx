@@ -142,7 +142,10 @@ import type { TableAction } from "@/src/features/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { scoreFilters } from "@/src/features/scores/lib/scoreColumns";
 import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
-import { useEventsTableData } from "@/src/features/events/hooks/useEventsTableData";
+import {
+  useEventsTableData,
+  useTraceTotalCosts,
+} from "@/src/features/events/hooks/useEventsTableData";
 import {
   useAppRootDefault,
   useApplyAppRootFallback,
@@ -250,6 +253,8 @@ export type EventsTableRow = {
   };
   usageDetails: Record<string, number>;
   totalCost?: number;
+  traceTotalCost?: number;
+  traceTotalCostLoading?: boolean;
   cost: {
     inputCost?: number;
     outputCost?: number;
@@ -507,6 +512,7 @@ export default function ObservationsEventsTable({
       utils.events.countAll.invalidate(),
       // Invalidate filterOptions too so the "Total ≈ X" count refreshes.
       utils.events.filterOptions.invalidate(),
+      utils.events.traceTotalCosts.invalidate(),
       utils.dashboard.executeQuery.invalidate(),
     ]);
   }, [utils]);
@@ -1173,6 +1179,7 @@ export default function ObservationsEventsTable({
       utils.events.countAll.invalidate();
       // Refresh filterOptions so the "Total ≈ X" count updates after a delete.
       utils.events.filterOptions.invalidate();
+      utils.events.traceTotalCosts.invalidate();
       utils.traces.all.invalidate();
     },
   });
@@ -1495,6 +1502,27 @@ export default function ObservationsEventsTable({
       },
       enableHiding: true,
       enableSorting,
+    },
+    {
+      accessorKey: "traceTotalCost",
+      header: "Trace Total Cost ($)",
+      id: "traceTotalCost",
+      size: 150,
+      headerTooltip: {
+        description:
+          "Sum of the cost of all observations (LLM calls) in this row's trace, as shown in the trace detail view. Not this observation's own cost.",
+      },
+      cell: ({ row }) => {
+        const value: number | undefined = row.getValue("traceTotalCost");
+        if (value !== undefined) {
+          return <span>{usdFormatter(value)}</span>;
+        }
+        return row.original.traceTotalCostLoading ? (
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
+        ) : undefined;
+      },
+      enableHiding: true,
+      enableSorting: false,
     },
     {
       accessorKey: "cost",
@@ -1877,6 +1905,13 @@ export default function ObservationsEventsTable({
     columns,
   );
 
+  const { costs: traceTotalCosts, isLoading: isTraceTotalCostLoading } =
+    useTraceTotalCosts({
+      projectId,
+      rows: observations.status === "success" ? observations.rows : undefined,
+      enabled: !chartActive && columnVisibility.traceTotalCost !== false,
+    });
+
   const peekNavigationProps = usePeekNavigation({
     queryParams: ["observation", "display", "timestamp", "traceId"],
     tableName: eventsFilterConfig.tableName,
@@ -1990,6 +2025,10 @@ export default function ObservationsEventsTable({
               scores: observation.scores ?? {},
               latency: observation.latency ?? undefined,
               totalCost: observation.totalCost ?? undefined,
+              traceTotalCost: observation.traceId
+                ? traceTotalCosts.get(observation.traceId)
+                : undefined,
+              traceTotalCostLoading: isTraceTotalCostLoading,
               cost: {
                 inputCost: observation.inputCost ?? undefined,
                 outputCost: observation.outputCost ?? undefined,
@@ -2039,7 +2078,7 @@ export default function ObservationsEventsTable({
         : [];
 
     return result;
-  }, [observations]);
+  }, [observations, traceTotalCosts, isTraceTotalCostLoading]);
 
   const visibleRows = useMemo(
     () =>
