@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Star,
   User,
+  Users,
   type IconComponent,
 } from "@langfuse/icons";
 
@@ -28,4 +29,5 @@ export const roleIcons: Record<SystemRole, IconComponent> = {
   APPLICATION: BotMessageSquare,
   AI_GATEWAY: Network,
   AI_GATEWAY_INFERENCE: Network,
+  SCIM: Users,
 };
