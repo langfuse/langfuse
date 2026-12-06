@@ -16,6 +16,7 @@ import {
   replaceGroupMembers,
 } from "@/src/ee/features/groups/server/groupService";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { parseScimListPagination } from "@/src/ee/features/scim/server/parseScimListPagination";
 
 // SCIM 2.0 Groups (RFC 7643 4.2, RFC 7644 3) as sent by Okta and Entra ID. Never touches role assignments;
 // MANUAL and SYSTEM groups are invisible to SCIM.
@@ -569,18 +570,12 @@ export async function handleScimGroupsCollection(
 
   try {
     if (req.method === "GET") {
-      const startIndex = Math.max(
-        parseInt(String(req.query.startIndex ?? "1"), 10) || 1,
-        1,
-      );
-      const parsedCount = parseInt(String(req.query.count ?? ""), 10);
-      const count = Math.min(
-        Math.max(
-          Number.isNaN(parsedCount) ? SCIM_GROUPS_MAX_RESULTS : parsedCount,
-          0,
-        ),
+      const pagination = parseScimListPagination(
+        req.query,
         SCIM_GROUPS_MAX_RESULTS,
       );
+      const startIndex = pagination.startIndex;
+      const count = Math.min(pagination.count, SCIM_GROUPS_MAX_RESULTS);
       const { totalResults, groups } = await listScimGroups({
         orgId: actor.orgId,
         where: parseGroupFilter(req.query.filter),
