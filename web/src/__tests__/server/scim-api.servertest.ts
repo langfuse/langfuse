@@ -173,7 +173,7 @@ const ResourceTypesResponseSchema = z.object({
 
 describe("SCIM API", () => {
   // Test variables
-  const orgId = "seed-org-id";
+  const orgId = `scim-enterprise-org-${randomUUID().substring(0, 8)}`;
   const orgApiKey = `pk-lf-org-${randomUUID().substring(0, 8)}`;
   const orgSecretKey = `sk-lf-org-${randomUUID().substring(0, 8)}`;
   const projectApiKey = "pk-lf-1234567890";
@@ -183,6 +183,15 @@ describe("SCIM API", () => {
   let testUserId: string;
 
   beforeAll(async () => {
+    // SCIM requires the `scim-api` entitlement (Enterprise); the seed org is
+    // on the Team plan.
+    await prisma.organization.create({
+      data: {
+        id: orgId,
+        name: "SCIM enterprise org",
+        cloudConfig: { plan: "Enterprise" },
+      },
+    });
     const keyCreator = await prisma.user.create({
       data: { email: `apikey-creator-${randomUUID()}@example.com` },
     });
@@ -196,6 +205,10 @@ describe("SCIM API", () => {
         secretKey: orgSecretKey,
       },
     });
+  });
+
+  afterAll(async () => {
+    await prisma.organization.deleteMany({ where: { id: orgId } });
   });
 
   describe("GET /api/public/scim/ServiceProviderConfig", () => {
@@ -1173,8 +1186,10 @@ describe("SCIM API", () => {
       });
 
       it("should capture cascade-deleted project memberships in the delete audit before payload", async () => {
-        // Seeded project that belongs to seed-org-id.
-        const seededProjectId = "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a";
+        const seededProjectId = randomUUID();
+        await prisma.project.create({
+          data: { id: seededProjectId, name: "scim-audit-project", orgId },
+        });
         const orgMembership =
           await prisma.organizationMembership.findFirstOrThrow({
             where: { userId: testUserId, orgId: orgId },
@@ -1361,8 +1376,7 @@ describe("SCIM API", () => {
 
     describe("Last OWNER protection", () => {
       // Each scenario needs a fresh organization with exactly one OWNER so we
-      // can exercise the guard without interfering with the seeded OWNER on
-      // `seed-org-id`.
+      // can exercise the guard without interfering with the shared SCIM org.
       let scopedOrgId: string;
       let scopedOwnerUserId: string;
       let scopedOrgPublicKey: string;
@@ -1372,10 +1386,10 @@ describe("SCIM API", () => {
         const org = await prisma.organization.create({
           data: {
             name: `scim-last-owner-${randomUUID().substring(0, 8)}`,
-            // Team plan carries the `admin-api` entitlement that gates SCIM, so
+            // Enterprise carries the `scim-api` entitlement that gates SCIM, so
             // these requests reach the last-OWNER guard rather than the plan
             // check.
-            cloudConfig: { plan: "Team" },
+            cloudConfig: { plan: "Enterprise" },
           },
         });
         scopedOrgId = org.id;
@@ -1592,7 +1606,7 @@ describe("SCIM API", () => {
     const createdUserIds: string[] = [];
 
     // A user that exists on the instance but is NOT a member of the caller's
-    // organization (seed-org-id) — i.e. a user belonging to some other org.
+    // organization — i.e. a user belonging to some other org.
     const createNonMemberUser = async () => {
       const user = await prisma.user.create({
         data: {
@@ -1716,163 +1730,154 @@ describe("SCIM API", () => {
     });
   });
 
-  // SCIM provisioning is gated behind the `admin-api` entitlement, matching the
-  // sibling organization admin REST endpoints (memberships, projects, apiKeys).
-  // Plans without that entitlement (e.g. Hobby) must be rejected before any
-  // user account is created or any membership is mutated.
-  describe("Entitlement gating (admin-api)", () => {
+  // SCIM provisioning is gated behind the `scim-api` entitlement (Enterprise
+  // only). Plans without it, including Team, which still has `admin-api`, must
+  // be rejected before any user account is created or any membership mutated.
+  describe("Entitlement gating (scim-api)", () => {
     const PLAN_DETAIL = "This feature is not available on your current plan.";
+    const SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
 
-    let hobbyOrgId: string;
-    let hobbyPublicKey: string;
-    let hobbySecretKey: string;
+    const deniedPlans = ["Hobby", "Team"] as const;
+    const orgIds: string[] = [];
+    const authByPlan: Record<string, string> = {};
 
-    let teamOrgId: string;
-    let teamPublicKey: string;
-    let teamSecretKey: string;
+    const createOrgWithKey = async (plan: "Hobby" | "Team" | "Enterprise") => {
+      const org = await prisma.organization.create({
+        data: {
+          name: `scim-gate-${plan}-${randomUUID().substring(0, 8)}`,
+          cloudConfig: { plan },
+        },
+      });
+      orgIds.push(org.id);
+      const publicKey = `pk-lf-org-${randomUUID().substring(0, 8)}`;
+      const secretKey = `sk-lf-org-${randomUUID().substring(0, 8)}`;
+      const keyCreator = await prisma.user.create({
+        data: { email: `apikey-creator-${randomUUID()}@example.com` },
+      });
+      await createApiKey(prisma, {
+        tenant: OrganizationId(org.id),
+        scope: OrganizationId(org.id),
+        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
+        createdBy: UserId(keyCreator.id),
+        predefinedKeys: { publicKey, secretKey },
+      });
+      return createBasicAuthHeader(publicKey, secretKey);
+    };
 
     beforeAll(async () => {
-      // Hobby has no `admin-api` entitlement → SCIM must be blocked.
-      const hobbyOrg = await prisma.organization.create({
-        data: {
-          name: `scim-gate-hobby-${randomUUID().substring(0, 8)}`,
-          cloudConfig: { plan: "Hobby" },
-        },
-      });
-      hobbyOrgId = hobbyOrg.id;
-      hobbyPublicKey = `pk-lf-org-${randomUUID().substring(0, 8)}`;
-      hobbySecretKey = `sk-lf-org-${randomUUID().substring(0, 8)}`;
-      const hobbyKeyCreator = await prisma.user.create({
-        data: { email: `apikey-creator-${randomUUID()}@example.com` },
-      });
-      await createApiKey(prisma, {
-        tenant: OrganizationId(hobbyOrgId),
-        scope: OrganizationId(hobbyOrgId),
-        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
-        createdBy: UserId(hobbyKeyCreator.id),
-        predefinedKeys: {
-          publicKey: hobbyPublicKey,
-          secretKey: hobbySecretKey,
-        },
-      });
-
-      // Team carries `admin-api` → positive control that the gate does not
-      // over-block entitled plans.
-      const teamOrg = await prisma.organization.create({
-        data: {
-          name: `scim-gate-team-${randomUUID().substring(0, 8)}`,
-          cloudConfig: { plan: "Team" },
-        },
-      });
-      teamOrgId = teamOrg.id;
-      teamPublicKey = `pk-lf-org-${randomUUID().substring(0, 8)}`;
-      teamSecretKey = `sk-lf-org-${randomUUID().substring(0, 8)}`;
-      const teamKeyCreator = await prisma.user.create({
-        data: { email: `apikey-creator-${randomUUID()}@example.com` },
-      });
-      await createApiKey(prisma, {
-        tenant: OrganizationId(teamOrgId),
-        scope: OrganizationId(teamOrgId),
-        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
-        createdBy: UserId(teamKeyCreator.id),
-        predefinedKeys: {
-          publicKey: teamPublicKey,
-          secretKey: teamSecretKey,
-        },
-      });
+      for (const plan of deniedPlans) {
+        authByPlan[plan] = await createOrgWithKey(plan);
+      }
+      authByPlan["Enterprise"] = await createOrgWithKey("Enterprise");
     });
 
     afterAll(async () => {
-      await prisma.organization.deleteMany({
-        where: { id: { in: [hobbyOrgId, teamOrgId] } },
+      await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+    });
+
+    describe.each(deniedPlans)("%s plan", (plan) => {
+      it("rejects every SCIM endpoint with 403", async () => {
+        const unknownId = randomUUID();
+        const calls: [string, string, unknown?][] = [
+          ["GET", "/api/public/scim/ServiceProviderConfig"],
+          ["GET", "/api/public/scim/Schemas"],
+          ["GET", "/api/public/scim/ResourceTypes"],
+          ["GET", "/api/public/scim/Users"],
+          ["GET", `/api/public/scim/Users/${unknownId}`],
+          ["DELETE", `/api/public/scim/Users/${unknownId}`],
+          ["GET", "/api/public/scim/Groups"],
+          ["GET", `/api/public/scim/Groups/${unknownId}`],
+          [
+            "PUT",
+            `/api/public/scim/Users/${unknownId}`,
+            {
+              schemas: [SCIM_USER_SCHEMA],
+              userName: "someone@example.com",
+              active: true,
+              roles: ["OWNER"],
+            },
+          ],
+        ];
+
+        for (const [method, path, body] of calls) {
+          const result = await makeAPICall<{ detail: string }>(
+            method as "GET" | "PUT" | "DELETE",
+            path,
+            body,
+            authByPlan[plan],
+          );
+          expect(result.status, `${method} ${path}`).toBe(403);
+          expect(result.body.detail, `${method} ${path}`).toBe(PLAN_DETAIL);
+        }
+      });
+
+      it("POST /Users creates no account", async () => {
+        const uniqueEmail = `scim.gate.${randomUUID().substring(0, 8)}@example.com`;
+        const result = await makeAPICall<{ detail: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            schemas: [SCIM_USER_SCHEMA],
+            userName: uniqueEmail,
+            name: { formatted: "Backdoor" },
+            roles: ["OWNER"],
+            active: true,
+          },
+          authByPlan[plan],
+        );
+
+        expect(result.status).toBe(403);
+        expect(result.body.detail).toBe(PLAN_DETAIL);
+        expect(
+          await prisma.user.findUnique({
+            where: { email: uniqueEmail.toLowerCase() },
+          }),
+        ).toBeNull();
       });
     });
 
-    it("POST /Users is rejected on a plan without admin-api and creates no account", async () => {
-      const uniqueEmail = `scim.gate.${randomUUID().substring(0, 8)}@example.com`;
-      const result = await makeAPICall<{ detail: string }>(
-        "POST",
-        "/api/public/scim/Users",
-        {
-          schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-          userName: uniqueEmail,
-          name: { formatted: "Backdoor" },
-          password: "Backdoor2026!",
-          roles: ["OWNER"],
-          active: true,
-        },
-        createBasicAuthHeader(hobbyPublicKey, hobbySecretKey),
-      );
-
-      expect(result.status).toBe(403);
-      expect(result.body.detail).toBe(PLAN_DETAIL);
-
-      // The blocked request must not have created the user account.
-      const user = await prisma.user.findUnique({
-        where: { email: uniqueEmail.toLowerCase() },
-      });
-      expect(user).toBeNull();
-    });
-
-    it("GET /Users is rejected on a plan without admin-api", async () => {
-      const result = await makeAPICall<{ detail: string }>(
+    it("Team keeps access to the Admin API", async () => {
+      const result = await makeAPICall(
         "GET",
-        "/api/public/scim/Users",
+        "/api/public/organizations/projects",
         undefined,
-        createBasicAuthHeader(hobbyPublicKey, hobbySecretKey),
+        authByPlan["Team"],
       );
 
-      expect(result.status).toBe(403);
-      expect(result.body.detail).toBe(PLAN_DETAIL);
+      expect(result.status).toBe(200);
     });
 
-    it("PUT /Users/{id} is rejected on a plan without admin-api (before user lookup)", async () => {
-      const result = await makeAPICall<{ detail: string }>(
-        "PUT",
-        `/api/public/scim/Users/${randomUUID()}`,
-        {
-          schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-          userName: "someone@example.com",
-          active: true,
-          roles: ["OWNER"],
-        },
-        createBasicAuthHeader(hobbyPublicKey, hobbySecretKey),
-      );
+    it("Enterprise can use SCIM discovery and Users endpoints", async () => {
+      for (const path of [
+        "ServiceProviderConfig",
+        "Schemas",
+        "ResourceTypes",
+      ]) {
+        const result = await makeAPICall(
+          "GET",
+          `/api/public/scim/${path}`,
+          undefined,
+          authByPlan["Enterprise"],
+        );
+        expect(result.status, path).toBe(200);
+      }
 
-      expect(result.status).toBe(403);
-      expect(result.body.detail).toBe(PLAN_DETAIL);
-    });
-
-    it("DELETE /Users/{id} is rejected on a plan without admin-api", async () => {
-      const result = await makeAPICall<{ detail: string }>(
-        "DELETE",
-        `/api/public/scim/Users/${randomUUID()}`,
-        undefined,
-        createBasicAuthHeader(hobbyPublicKey, hobbySecretKey),
-      );
-
-      expect(result.status).toBe(403);
-      expect(result.body.detail).toBe(PLAN_DETAIL);
-    });
-
-    it("POST /Users still succeeds on a plan with admin-api", async () => {
       const uniqueEmail = `scim.gate.ok.${randomUUID().substring(0, 8)}@example.com`;
       const result = await makeAPICall<{ userName: string }>(
         "POST",
         "/api/public/scim/Users",
         {
-          schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+          schemas: [SCIM_USER_SCHEMA],
           userName: uniqueEmail,
           name: { formatted: "Allowed User" },
           active: true,
         },
-        createBasicAuthHeader(teamPublicKey, teamSecretKey),
+        authByPlan["Enterprise"],
       );
 
       expect(result.status).toBe(201);
       expect(result.body.userName).toBe(uniqueEmail);
 
-      // Cleanup the account created by the positive-control request.
       await prisma.user.deleteMany({
         where: { email: uniqueEmail.toLowerCase() },
       });
@@ -1891,7 +1896,7 @@ describe("SCIM ownership boundary", () => {
 
   beforeEach(async () => {
     const org = await prisma.organization.create({
-      data: { name: randomUUID(), cloudConfig: { plan: "Team" } },
+      data: { name: randomUUID(), cloudConfig: { plan: "Enterprise" } },
     });
     orgId = org.id;
     const [owner, secondOwner, member] = await Promise.all(

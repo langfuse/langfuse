@@ -11,11 +11,7 @@ import { logger, withSerializableRetry } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
-import {
-  isBaseError,
-  LangfuseConflictError,
-  hasEntitlementBasedOnPlan,
-} from "@langfuse/shared";
+import { isBaseError, LangfuseConflictError } from "@langfuse/shared";
 import { z } from "zod";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/ownershipChange";
@@ -24,6 +20,7 @@ import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import { enforceScimEntitlement } from "@/src/features/scim/server/scimEntitlement";
 
 // Parse the first valid role from a SCIM `roles` array. Returns undefined when
 // the attribute is absent, empty, or unparsable, which the provisioning logic
@@ -345,21 +342,8 @@ export default async function handler(
   }
   // END CHECK AUTH
 
-  // Gate SCIM provisioning behind the `admin-api` entitlement, matching the
-  // sibling organization admin endpoints (memberships, projects, apiKeys).
-  // Without this, any org-scoped key could mutate memberships and roles on
-  // plans that do not include the feature.
-  if (
-    !hasEntitlementBasedOnPlan({
-      plan: authCheck.scope.plan,
-      entitlement: "admin-api",
-    })
-  ) {
-    return res.status(403).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: "This feature is not available on your current plan.",
-      status: 403,
-    });
+  if (!enforceScimEntitlement(res, authCheck.scope.plan)) {
+    return;
   }
 
   logger.info(

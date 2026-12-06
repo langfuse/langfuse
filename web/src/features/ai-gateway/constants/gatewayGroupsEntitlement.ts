@@ -1,4 +1,4 @@
-/** Entitlement required for organization groups across Langfuse (matches `groupsRouter` and SCIM `/Groups`). */
+/** Entitlement required for organization groups across Langfuse (matches `groupsRouter`; the SCIM `/Groups` endpoints additionally require `scim-api`). */
 export const GATEWAY_GROUPS_ENTITLEMENT = "admin-api" as const;
 
 export const GATEWAY_GROUPS_ENTITLEMENT_REASON =

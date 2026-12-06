@@ -1,9 +1,9 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { logger } from "@langfuse/shared/src/server";
 import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import { enforceScimEntitlement } from "@/src/features/scim/server/scimEntitlement";
 
 // Gate for the SCIM 2.0 Groups endpoints: authentication and the entitlement check live here,
 // the implementation they unlock lives in web/src/ee/features/scim/server.
@@ -49,17 +49,7 @@ export async function authorizeScimGroupsRequest(
     return null;
   }
 
-  if (
-    !hasEntitlementBasedOnPlan({
-      plan: authCheck.scope.plan,
-      entitlement: "admin-api",
-    })
-  ) {
-    writeScimErrorResponse(
-      res,
-      403,
-      "This feature is not available on your current plan.",
-    );
+  if (!enforceScimEntitlement(res, authCheck.scope.plan)) {
     return null;
   }
 
