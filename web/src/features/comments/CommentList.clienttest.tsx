@@ -172,3 +172,45 @@ describe("CommentList draft lifecycle", () => {
     expect(composer).not.toBeInTheDocument();
   });
 });
+
+describe("CommentList search", () => {
+  it("finds text that contains markdown characters", () => {
+    const content = "Fixed user_id in #1234, cc @[Maya](user:maya-1)";
+    useCommentsQuery.mockReturnValue({
+      data: [
+        {
+          id: "comment-1",
+          content,
+          createdAt: new Date("2026-09-01T12:00:00Z"),
+          updatedAt: new Date("2026-09-01T12:00:00Z"),
+          authorUserId: "reviewer",
+          authorUserName: "Reviewer",
+          authorUserImage: null,
+          dataField: null,
+          path: [],
+          rangeStart: [],
+          rangeEnd: [],
+        },
+      ],
+      isPending: false,
+      isError: false,
+      refetch: vi.fn(),
+    });
+
+    render(
+      <CommentList
+        projectId="project-1"
+        objectId="trace-1"
+        objectType="TRACE"
+      />,
+    );
+    const search = screen.getByRole("textbox", { name: "Search comments" });
+
+    fireEvent.change(search, { target: { value: "user_id in #1234" } });
+    expect(screen.getByText(content)).toBeInTheDocument();
+
+    // The hidden mention target is not searchable text
+    fireEvent.change(search, { target: { value: "user:maya" } });
+    expect(screen.queryByText(content)).not.toBeInTheDocument();
+  });
+});
