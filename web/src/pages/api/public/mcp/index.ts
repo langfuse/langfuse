@@ -35,8 +35,10 @@ import { RateLimitService } from "@/src/features/public-api/server/RateLimitServ
 import { BaseError, ForbiddenError, safeJsonParse } from "@langfuse/shared";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
-import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import {
+  __dangerouslySkipAuthz,
+  enforceAuth,
+} from "@/src/features/public-api/server/enforceAuth";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 
@@ -72,10 +74,9 @@ export default async function handler(
     }
 
     // Each tool authorizes its own action.
-    const authResult = await shadowAuth({
+    const authResult = await enforceAuth({
       req,
       action: __dangerouslySkipAuthz,
-      allowedAccessLevels: ["project"],
       allowInAppAgentKey: true,
     });
 
@@ -85,8 +86,13 @@ export default async function handler(
 
     const { scope, ctx } = authResult;
 
-    // MCP requires project-scoped access (no Bearer auth, no org-level keys)
-    if (scope.accessLevel !== "project" || !scope.projectId) {
+    // MCP requires a secret key resolved to a project: public keys and
+    // org keys without a target project are rejected.
+    if (
+      ctx.principal.kind !== "apiKey" ||
+      ctx.principal.presentation !== "privateKey" ||
+      !scope.projectId
+    ) {
       throw new ForbiddenError(
         "Access denied: MCP requires project-scoped API keys with BasicAuth",
       );
@@ -126,7 +132,6 @@ export default async function handler(
       orgId: scope.orgId,
       userId: undefined, // API keys don't have associated users
       apiKeyId: scope.apiKeyId,
-      accessLevel: "project",
       publicKey: scope.publicKey,
       plan: scope.plan,
       rateLimitOverrides: scope.rateLimitOverrides,
@@ -182,6 +187,12 @@ export default async function handler(
       } else if (isUserInputError(error) || error instanceof ZodError) {
         // User-caused errors (invalid input, validation failures)
         status = 400;
+      }
+
+      // The MCP server has no OAuth discovery, so the challenge header is how
+      // a client learns that it must send Basic auth.
+      if (status === 401) {
+        res.setHeader("WWW-Authenticate", 'Basic realm="Langfuse MCP"');
       }
 
       res.status(status).json({

@@ -1,13 +1,12 @@
 import { Avatar } from "@/src/components/design-system/Avatar/Avatar";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
-import { cn } from "@/src/utils/tailwind";
 
 /**
  * Positioned, so each item paints its ring over the item before it; the
  * avatar inside is positioned too and would otherwise cover that ring.
  */
 const stackedItemClass =
-  "ring-background relative inline-flex shrink-0 rounded-full ring-2";
+  "bg-background ring-background relative inline-flex shrink-0 rounded-full ring-2";
 
 type AvatarGroupProps = {
   /** Each person's email is listed under their name in the hover card. */
@@ -40,7 +39,7 @@ function AvatarGroup({ avatars, max, label }: AvatarGroupProps) {
           aria-label={label}
           tabIndex={0}
         >
-          <p className="font-medium">{label}</p>
+          <p className="font-bold">{label}</p>
           <ul className="flex flex-col gap-1.5">
             {avatars.map((avatar) => (
               <li key={avatar.id} className="flex items-center gap-2">
@@ -84,10 +83,7 @@ function AvatarGroup({ avatars, max, label }: AvatarGroupProps) {
           {shown.map((avatar) => (
             // The opaque backdrop keeps the previous avatar from showing
             // through a translucent tinted fallback.
-            <span
-              key={avatar.id}
-              className={cn(stackedItemClass, "bg-background")}
-            >
+            <span key={avatar.id} className={stackedItemClass}>
               <Avatar
                 aria-hidden
                 size="sm"
@@ -101,7 +97,7 @@ function AvatarGroup({ avatars, max, label }: AvatarGroupProps) {
           {overflow > 0 && (
             // Opaque backing, same as the avatars: the count fill is
             // translucent and the stack overlaps the previous avatar.
-            <span className={cn(stackedItemClass, "bg-background")}>
+            <span className={stackedItemClass}>
               {/* Sits a pixel left of centre: the plus sign is lighter than
                   the digits, so a centred count reads as pushed right. */}
               <span className="bg-foreground/5 text-muted-foreground dark:bg-foreground/10 flex h-6 min-w-6 items-center justify-center rounded-full pr-1.25 pl-0.75 text-xs tabular-nums">

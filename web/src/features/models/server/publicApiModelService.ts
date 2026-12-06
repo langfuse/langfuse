@@ -189,6 +189,8 @@ export const listModelsForApi = async ({
             nulls: "last",
           },
         },
+        // Unique tiebreaker keeps offset pages disjoint.
+        { id: "asc" },
       ],
       include: modelPricingInclude,
       take: limit,

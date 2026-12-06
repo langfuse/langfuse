@@ -1,4 +1,5 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   deleteEventsByTraceIds,
   deleteObservationsByTraceIds,
@@ -6,6 +7,7 @@ import {
   deleteTraces,
   getS3MediaStorageClient,
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   removeIngestionEventsFromS3AndDeleteClickhouseRefsForTraces,
   traceException,
@@ -19,7 +21,7 @@ const deleteTopicResultsForTraces = async (
   projectId: string,
   traceIds: string[],
 ): Promise<void> => {
-  if (!traceIds.length) return;
+  if (traceIds.length === 0) return;
 
   await Promise.all(
     [

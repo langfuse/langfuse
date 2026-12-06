@@ -11,7 +11,6 @@ import React, {
 } from "react";
 import { cn } from "@/src/utils/tailwind";
 
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { LangfuseMediaView } from "@/src/components/ui/LangfuseMediaView";
 
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
@@ -582,9 +581,9 @@ export function PrettyJsonViewContent(props: {
             )}
           >
             <div className="space-y-2">
-              <Skeleton className="h-3 w-3/4" />
-              <Skeleton className="h-3 w-1/2" />
-              <Skeleton className="h-3 w-2/3" />
+              <div className="bg-skeleton h-3 w-3/4 rounded-md" />
+              <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+              <div className="bg-skeleton h-3 w-2/3 rounded-md" />
               {isParsing && (
                 <div className="text-muted-foreground mt-2 text-xs">
                   Parsing in background...
@@ -647,7 +646,7 @@ export function PrettyJsonViewContent(props: {
               )}
             >
               {isLoading ? (
-                <Skeleton className="m-3 h-3 w-3/4" />
+                <div className="bg-skeleton m-3 h-3 w-3/4 rounded-md" />
               ) : (
                 <JsonPrettyTable
                   data={tableData}

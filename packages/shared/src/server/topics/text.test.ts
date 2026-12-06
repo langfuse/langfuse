@@ -569,6 +569,83 @@ describe("generateTopicText", () => {
     },
   );
 
+  it("stamps langfuse-topics-internal provenance onto untraced OpenRouter text and embedding calls", async () => {
+    const captured: Array<{ headers: Headers; body: Record<string, unknown> }> =
+      [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const request = new Request(input, init);
+        captured.push({
+          headers: request.headers,
+          body: JSON.parse(await request.text()) as Record<string, unknown>,
+        });
+        if (request.url.endsWith("/embeddings")) {
+          return Response.json({
+            object: "list",
+            data: [{ object: "embedding", index: 0, embedding: [0.1, 0.2] }],
+            usage: { prompt_tokens: 2, total_tokens: 2 },
+          });
+        }
+        return Response.json({
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: '{"summary":"Account access"}',
+              },
+            },
+          ],
+          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+        });
+      }),
+    );
+
+    const openRouterConnection = {
+      secretKey: encrypt("sk-test"),
+      baseURL: "https://openrouter.ai/api/v1",
+    };
+
+    await generateTopicText({
+      model: {
+        slot: "summary",
+        provider: "openrouter",
+        adapter: LLMAdapter.OpenAI,
+        model: "openai/gpt-6-luna",
+        connection: openRouterConnection,
+      },
+      system: [{ text: "Summarize." }],
+      input: "I cannot sign in.",
+      schema: z.object({ summary: z.string() }),
+      maxOutputTokens: 256,
+    });
+
+    await generateTopicEmbeddings({
+      model: {
+        slot: "embedding",
+        provider: "openrouter",
+        adapter: LLMAdapter.OpenAI,
+        model: "openai/text-embedding-3-small",
+        connection: openRouterConnection,
+      },
+      summaries: ["Account access"],
+      dimensions: 256,
+    });
+
+    expect(captured).toHaveLength(2);
+    for (const call of captured) {
+      expect(call.headers.get("x-openrouter-trace-environment")).toBe(
+        "langfuse-topics-internal",
+      );
+      expect(call.body.trace).toEqual({
+        environment: "langfuse-topics-internal",
+      });
+    }
+    expect(publishToOtelIngestionQueue).not.toHaveBeenCalled();
+  });
+
   it("records why InvokeModel output could not be parsed", async () => {
     vi.stubGlobal(
       "fetch",
@@ -1095,6 +1172,65 @@ describe("generateTopicEmbeddings", () => {
       expect(result.embeddings[0]).toHaveLength(1536);
     },
   );
+
+  it("retries without the size option when an OpenAI-compatible provider rejects it with 422", async () => {
+    const vectors = [
+      Array.from({ length: 1024 }, () => 0.25),
+      Array.from({ length: 1024 }, () => 0.5),
+    ];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+      const { dimensions } = (await new Request(url, init).json()) as {
+        dimensions?: number;
+      };
+      return dimensions
+        ? Response.json(
+            {
+              object: "error",
+              message: {
+                detail: [
+                  {
+                    type: "extra_forbidden",
+                    loc: ["body", "EmbeddingRequest", "dimensions"],
+                    msg: "Extra inputs are not permitted",
+                    input: dimensions,
+                  },
+                ],
+              },
+            },
+            { status: 422, statusText: "Unprocessable Entity" },
+          )
+        : Response.json({
+            data: vectors.map((embedding, index) => ({ embedding, index })),
+            usage: { prompt_tokens: 6 },
+          });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    const result = await generateTopicEmbeddings({
+      model: {
+        slot: "embedding",
+        provider: "mistral-topics",
+        adapter: LLMAdapter.OpenAI,
+        model: "mistral-embed",
+        connection: {
+          secretKey: encrypt("mistral-key"),
+          baseURL: "https://api.mistral.ai/v1",
+        },
+      },
+      summaries: ["Account access", "Refund request"],
+      dimensions: 1024,
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await new Request(...fetch.mock.calls[0]).json()).toMatchObject({
+      model: "mistral-embed",
+      dimensions: 1024,
+    });
+    expect(await new Request(...fetch.mock.calls[1]).json()).not.toHaveProperty(
+      "dimensions",
+    );
+    expect(result.embeddings).toEqual(vectors);
+  });
 
   it("falls back when a rate-limit retry precedes the size rejection", async () => {
     const vector = Array.from({ length: 1536 }, () => 0.5);

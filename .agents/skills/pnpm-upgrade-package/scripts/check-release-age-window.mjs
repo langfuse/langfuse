@@ -27,7 +27,23 @@ const workspaceConfig = readWorkspaceConfig(
   join(repoRoot, "pnpm-workspace.yaml"),
 );
 const minimumReleaseAgeMinutes = workspaceConfig.minimumReleaseAge ?? 0;
-const thresholdMs = Date.now() - minimumReleaseAgeMinutes * 60 * 1000;
+const referenceTime =
+  process.env.PNPM_CONFIG_REFERENCE_TIME ?? workspaceConfig.referenceTime;
+const nowMs = Date.now();
+const referenceTimeMs =
+  referenceTime == null ? nowMs : Date.parse(referenceTime);
+// pnpm accepts RFC 3339 timestamps with up to ten minutes of clock skew.
+if (
+  referenceTime != null &&
+  (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i.test(
+    referenceTime,
+  ) ||
+    !Number.isFinite(referenceTimeMs) ||
+    referenceTimeMs > nowMs + 10 * 60_000)
+) {
+  throw new Error("Expected a past RFC 3339 timestamp for referenceTime.");
+}
+const thresholdMs = referenceTimeMs - minimumReleaseAgeMinutes * 60_000;
 const REGISTRY_FETCH_TIMEOUT_MS = 30_000;
 const registryCache = new Map();
 const workspaceReferenceCache = new Map();
@@ -46,10 +62,6 @@ const getWorkspaceReferences = (name) => {
 function printSectionHeader(title) {
   console.log("");
   console.log(title);
-}
-
-function isPrerelease(version) {
-  return version.includes("-");
 }
 
 function isExactVersion(spec) {
@@ -111,8 +123,9 @@ function getInstallability(metadata, name, version) {
   const publishedAt = metadata.time?.[version] ?? null;
   const publishedAtMs = publishedAt ? Date.parse(publishedAt) : null;
   const matchingExcludeEntries = getMatchingExcludeEntries(name, version);
-  const isYoungerThanMinimumReleaseAge =
-    publishedAtMs != null ? publishedAtMs > thresholdMs : null;
+  const isYoungerThanMinimumReleaseAge = Number.isFinite(publishedAtMs)
+    ? minimumReleaseAgeMinutes > 0 && publishedAtMs > thresholdMs
+    : null;
   const isInstallableWithoutNewExclude =
     isYoungerThanMinimumReleaseAge == null
       ? null
@@ -131,15 +144,17 @@ function getInstallability(metadata, name, version) {
 }
 
 function selectLatestInstallableVersion(metadata, name) {
-  const times = metadata.time ?? {};
-
-  return (
-    Object.keys(metadata.versions ?? {})
-      .filter((version) => times[version] && !isPrerelease(version))
-      .sort((left, right) => Date.parse(times[right]) - Date.parse(times[left]))
-      .map((version) => getInstallability(metadata, name, version))
-      .find((candidate) => candidate.isInstallableWithoutNewExclude) ?? null
-  );
+  // Stable SemVer precedence is numeric major, minor, patch. Build metadata
+  // does not affect precedence, and backports can be published after a major.
+  const numeric = new Intl.Collator("en", { numeric: true });
+  const stable = Object.keys(metadata.versions ?? {})
+    .filter((version) => /^\d+\.\d+\.\d+(?:\+|$)/.test(version))
+    .sort((a, b) => numeric.compare(b.split("+")[0], a.split("+")[0]));
+  for (const version of stable) {
+    const candidate = getInstallability(metadata, name, version);
+    if (candidate.isInstallableWithoutNewExclude) return candidate;
+  }
+  return null;
 }
 
 function collectManifestEntries(manifest, fields) {
@@ -221,6 +236,7 @@ function printWorkspaceReferences(title, references) {
 function printRootPnpmControls(rootPnpm) {
   printSectionHeader("Root pnpm controls:");
   if (
+    rootPnpm.catalogSpec == null &&
     rootPnpm.overrideMatches.length === 0 &&
     rootPnpm.patchedDependencyMatches.length === 0
   ) {
@@ -228,6 +244,9 @@ function printRootPnpmControls(rootPnpm) {
     return;
   }
 
+  if (rootPnpm.catalogSpec != null) {
+    console.log(`- default catalog: ${rootPnpm.catalogSpec}`);
+  }
   for (const match of rootPnpm.overrideMatches) {
     console.log(`- override ${match.selector}: ${match.value}`);
   }
@@ -316,7 +335,7 @@ if (!packageMetadata.versions?.[targetVersion]) {
 }
 
 const packageWorkspaceReferences = getWorkspaceReferences(packageName);
-const rootPnpm = getRootPnpmControls(repoRoot, packageName);
+const rootPnpm = getRootPnpmControls(workspaceConfig, packageName);
 const latestInstallableWithoutNewExclude = selectLatestInstallableVersion(
   packageMetadata,
   packageName,
@@ -346,6 +365,7 @@ const result = {
   packageWorkspaceReferences,
   rootPnpm,
   minimumReleaseAgeMinutes,
+  referenceTimeIso: new Date(referenceTimeMs).toISOString(),
   thresholdIso: new Date(thresholdMs).toISOString(),
   latestRegistryVersion: latestVersion,
   latestRegistryPublishedAt:
@@ -388,6 +408,7 @@ printRootPnpmControls(rootPnpm);
 
 printSectionHeader("Release-age window:");
 console.log(`minimumReleaseAge: ${minimumReleaseAgeMinutes} minutes`);
+console.log(`Reference time: ${result.referenceTimeIso}`);
 console.log(`Threshold: ${result.thresholdIso}`);
 console.log(
   `Latest registry version: ${result.latestRegistryVersion ?? "unknown"}`,

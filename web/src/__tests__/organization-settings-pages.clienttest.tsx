@@ -92,6 +92,13 @@ vi.mock("@/src/features/organizations/components/AIFeatureSwitch", () => ({
   default: () => null,
 }));
 
+vi.mock(
+  "@/src/ee/features/public-sharing/components/PublicSharingSettings",
+  () => ({
+    PublicSharingSettings: () => null,
+  }),
+);
+
 vi.mock("@/src/ee/features/billing/utils/isCloudBilling", () => ({
   useIsCloudBillingAvailable: vi.fn(),
 }));
@@ -177,6 +184,16 @@ describe("useOrganizationSettingsPages", () => {
     expect(result.current.find((page) => page.slug === "api-keys")?.show).toBe(
       false,
     );
+  });
+
+  it("shows Groups with groups:read even without the admin-api entitlement", () => {
+    grantScopesOf(Role.MEMBER);
+
+    expect(visibleSlugs()).toContain("groups");
+
+    vi.mocked(useHasEntitlement).mockImplementation(() => false);
+
+    expect(visibleSlugs()).toContain("groups");
   });
 
   it("gates the v4 migration link on deployment availability", () => {

@@ -31,6 +31,10 @@
       "import": "./dist/src/server/index.js",
       "require": "./dist/src/server/index.js"
     },
+    "./src/server/queries/clickhouse-sql": {
+      "import": "./dist/src/server/queries/clickhouse-sql/index.js",
+      "require": "./dist/src/server/queries/clickhouse-sql/index.js"
+    },
     "./src/server/v4Cutoff": {
       "import": "./dist/src/server/v4Cutoff.js",
       "require": "./dist/src/server/v4Cutoff.js"
@@ -111,6 +115,30 @@
       "import": "./dist/src/server/ee/fips/index.js",
       "require": "./dist/src/server/ee/fips/index.js"
     },
+    "./src/server/ee/encryption/errors": {
+      "import": "./dist/src/server/ee/encryption/errors.js",
+      "require": "./dist/src/server/ee/encryption/errors.js"
+    },
+    "./src/server/ee/encryption/keyring": {
+      "import": "./dist/src/server/ee/encryption/keyring.js",
+      "require": "./dist/src/server/ee/encryption/keyring.js"
+    },
+    "./src/server/ee/encryption/keyStore": {
+      "import": "./dist/src/server/ee/encryption/keyStore.js",
+      "require": "./dist/src/server/ee/encryption/keyStore.js"
+    },
+    "./src/server/ee/encryption/policy": {
+      "import": "./dist/src/server/ee/encryption/policy.js",
+      "require": "./dist/src/server/ee/encryption/policy.js"
+    },
+    "./src/server/ee/encryption/providers/envKey": {
+      "import": "./dist/src/server/ee/encryption/providers/envKey.js",
+      "require": "./dist/src/server/ee/encryption/providers/envKey.js"
+    },
+    "./src/server/ee/encryption/values": {
+      "import": "./dist/src/server/ee/encryption/values.js",
+      "require": "./dist/src/server/ee/encryption/values.js"
+    },
     "./src/server/ee/licenseCheck": {
       "import": "./dist/src/server/ee/licenseCheck/index.js",
       "require": "./dist/src/server/ee/licenseCheck/index.js"
@@ -138,6 +166,10 @@
     "./src/server/ee/clickhouseBilling": {
       "import": "./dist/src/server/ee/clickhouseBilling/index.js",
       "require": "./dist/src/server/ee/clickhouseBilling/index.js"
+    },
+    "./dashboards": {
+      "import": "./dist/src/features/dashboards/index.js",
+      "require": "./dist/src/features/dashboards/index.js"
     },
     "./query": {
       "import": "./dist/src/features/query/index.js",
@@ -277,6 +309,7 @@
     "@aws-sdk/credential-providers": "catalog:",
     "@aws-sdk/lib-storage": "catalog:",
     "@aws-sdk/s3-request-presigner": "catalog:",
+    "@azure/identity": "^4.14.1",
     "@azure/storage-blob": "^12.26.0",
     "@clickhouse/client": "1.23.1",
     "@google-cloud/storage": "^8.4.0",
@@ -302,7 +335,7 @@
     "decimal.js": "^10.4.3",
     "exponential-backoff": "^3.1.2",
     "google-auth-library": "^11.3.3",
-    "ioredis": "^5.10.1",
+    "ioredis": "catalog:",
     "ipaddr.js": "^2.2.0",
     "jsonpath-plus": "10.3.0",
     "kysely": "0.29.9",

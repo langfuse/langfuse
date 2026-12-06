@@ -1,18 +1,18 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 const avatarVariants = cva("relative flex shrink-0 overflow-hidden", {
   variants: {
     size: {
-      sm: "h-6 w-6 text-xs",
-      md: "h-7 w-7 text-sm",
-      lg: "h-8 w-8 text-sm",
+      sm: "h-6 w-6 text-2xs",
+      md: "h-7 w-7 text-xs",
+      lg: "h-8 w-8 text-xs",
     },
     shape: {
       circle: "rounded-full",
@@ -26,10 +26,9 @@ const avatarVariants = cva("relative flex shrink-0 overflow-hidden", {
 });
 
 const tintedFallbackClasses = [
-  "bg-light-blue text-dark-blue",
-  "bg-light-green text-dark-green",
-  "bg-light-yellow text-dark-yellow",
-  "bg-light-violet text-dark-violet",
+  "bg-category-violet-highlight/30 text-category-violet-foreground dark:bg-category-violet-highlight/45",
+  "bg-category-blue-highlight/30 text-category-blue-foreground dark:bg-category-blue-highlight/45",
+  "bg-category-amber-highlight/30 text-category-amber-foreground dark:bg-category-amber-highlight/45",
 ];
 
 /** Stable per name, so the same person keeps their color across renders. */
@@ -106,8 +105,8 @@ const Avatar = React.forwardRef<
               />
             ) : null}
             <AvatarPrimitive.Fallback
-              className={cn(
-                "flex h-full w-full items-center justify-center rounded-[inherit]",
+              className={clsx(
+                "flex h-full w-full items-center justify-center rounded-[inherit] font-mono leading-none",
                 tone === "tinted"
                   ? tintedFallbackClass(normalizedDisplayName)
                   : "bg-foreground/5 dark:bg-foreground/10",

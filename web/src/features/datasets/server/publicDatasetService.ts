@@ -46,6 +46,7 @@ import {
 
 import {
   ApiError,
+  InvalidRequestError,
   type JSONValue,
   LangfuseConflictError,
   LangfuseNotFoundError,
@@ -610,11 +611,29 @@ export const getDatasetItemForApi = async ({
   };
 };
 
+function assertNoNulInDatasetItemIdentifiers(
+  input: CreateDatasetItemInput["input"],
+): void {
+  for (const [field, value] of Object.entries({
+    id: input.id,
+    datasetName: "datasetName" in input ? input.datasetName : undefined,
+    datasetId: "datasetId" in input ? input.datasetId : undefined,
+    sourceTraceId: input.sourceTraceId,
+    sourceObservationId: input.sourceObservationId,
+  })) {
+    if (value?.includes("\u0000")) {
+      throw new InvalidRequestError(field + " cannot contain NUL characters");
+    }
+  }
+}
+
 export const createDatasetItemForApi = async ({
   input,
   projectId,
   auditScope,
 }: CreateDatasetItemInput) => {
+  assertNoNulInDatasetItemIdentifiers(input);
+
   const datasetIdentifierForLog =
     "datasetId" in input ? input.datasetId : input.datasetName;
 

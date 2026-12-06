@@ -9,9 +9,13 @@ import {
 } from "../features/topics/ruleSetup";
 import { tickTopicSnapshotSetup } from "../features/topics/snapshotSetup";
 import { runTopicCostEstimate } from "../features/topics/costEstimate";
+import {
+  TOPIC_FACET_BACKFILL_TICK_MS,
+  tickTopicFacetBackfill,
+} from "../features/topics/facetBackfill";
 import { withTopicsOrg } from "../features/topics/orgContext";
 
-/** The job is only the clock; the rule's setup record, the snapshot's execution, or the estimate record holds the state. */
+/** The job is only the clock; the rule's setup record, the snapshot's execution, the estimate or the backfill record holds the state. */
 export const topicsSetupQueueProcessor: Processor<
   TQueueJobTypes[QueueName.TopicsSetup]
 > = async (job, token) => {
@@ -23,12 +27,18 @@ export const topicsSetupQueueProcessor: Processor<
     );
     return;
   }
-  const active = await withTopicsOrg(payload.projectId, () =>
-    "executionId" in payload
+  const active = await withTopicsOrg(payload.projectId, () => {
+    if ("facetBackfillId" in payload)
+      return tickTopicFacetBackfill(payload.projectId, payload.facetBackfillId);
+    return "executionId" in payload
       ? tickTopicSnapshotSetup(payload.projectId, payload.executionId)
-      : tickTopicRuleSetup(payload.projectId, payload.ruleId),
-  );
+      : tickTopicRuleSetup(payload.projectId, payload.ruleId);
+  });
   if (!active) return;
-  await job.moveToDelayed(Date.now() + TOPIC_RULE_SETUP_TICK_MS, token);
+  const tickMs =
+    "facetBackfillId" in payload
+      ? TOPIC_FACET_BACKFILL_TICK_MS
+      : TOPIC_RULE_SETUP_TICK_MS;
+  await job.moveToDelayed(Date.now() + tickMs, token);
   throw new DelayedError();
 };

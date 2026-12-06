@@ -8,11 +8,14 @@ import { useRouter } from "next/router";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 
 import { BillingUsageChart } from "./BillingUsageChart";
-import { BillingActionButtons } from "./BillingActionButtons";
+import { BillingPlanCard } from "./BillingPlanCard";
 import { BillingScheduleNotification } from "./BillingScheduleNotification";
+import {
+  ChbCheckoutActivationBanner,
+  useChbCheckoutActivation,
+} from "./ChbCheckoutActivationBanner";
+import { ChbPlanChangeBanner, useChbPlanChange } from "./ChbPlanChangeBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
-import { BillingDiscountView } from "./BillingDiscountView";
-import { BillingPlanPeriodView } from "@/src/ee/features/billing/components/BillingPlanPeriodView";
 import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCloudBilling";
 import { SpendAlertsSection } from "./SpendAlerts/SpendAlertsSection";
 import { useBillingInformation } from "./useBillingInformation";
@@ -40,6 +43,8 @@ export const BillingSettings = () => {
     cancellation,
     scheduledPlanSwitch,
   } = useBillingInformation();
+  const chbCheckoutActivation = useChbCheckoutActivation();
+  const chbPlanChange = useChbPlanChange();
   const usage = api.cloudBilling.getUsage.useQuery(
     { orgId: organization?.id ?? "" },
     {
@@ -88,6 +93,17 @@ export const BillingSettings = () => {
 
       <Header title="Usage & Billing" />
       <div className="space-y-6">
+        {chbCheckoutActivation && (
+          <ChbCheckoutActivationBanner activation={chbCheckoutActivation} />
+        )}
+        {chbPlanChange && <ChbPlanChangeBanner change={chbPlanChange} />}
+        <BillingPlanCard
+          showDiscount={showBillingDiscount}
+          isActivating={
+            chbCheckoutActivation?.state === "activating" ||
+            chbPlanChange?.state === "activating"
+          }
+        />
         {organization?.plan === "cloud:enterprise-trial" &&
           organization.cloudConfig?.enterpriseTrial && (
             <Banner variant="info" title="Enterprise trial">
@@ -113,16 +129,6 @@ export const BillingSettings = () => {
           />
         )}
         {organization && <OrganizationUsageBreakdown orgId={organization.id} />}
-        <BillingPlanPeriodView />
-        {showBillingDiscount && organization && (
-          <BillingDiscountView
-            orgId={organization.id}
-            hasStripeCustomer={Boolean(
-              organization.cloudConfig?.stripe?.customerId,
-            )}
-          />
-        )}
-        <BillingActionButtons />
         {isCloudBillingAvailable &&
           organization &&
           Boolean(

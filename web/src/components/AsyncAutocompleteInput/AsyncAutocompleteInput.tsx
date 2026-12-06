@@ -52,7 +52,6 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
   name?: string;
   "aria-label"?: string;
   "aria-describedby"?: string;
-  "aria-invalid"?: boolean;
   loading?: { message: string };
   /** Fallback chip rendered when `value` is empty (e.g. "All enabled models"). */
   emptyTag?: {
@@ -69,7 +68,7 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
 
 /**
  * Search and selection are caller-owned; options are rendered without filtering.
- * Mirrors `AsyncMultiSelectTagInput` with an inline text input for autocomplete.
+ * Mirrors `ControlledMultiSelectTagInput` with an inline text input for autocomplete.
  */
 export function AsyncAutocompleteInput<V extends string = string>({
   value: selected,
@@ -85,7 +84,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   name,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
-  "aria-invalid": ariaInvalid,
   loading,
   emptyTag,
   onEditItem,
@@ -293,9 +291,9 @@ export function AsyncAutocompleteInput<V extends string = string>({
             data-async-autocomplete-input
             onMouseDown={handleContainerMouseDown}
             className={cn(
-              "ph-no-capture bg-background ring-offset-background border-input focus-within:ring-ring flex min-h-8 w-full items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:ring-2 focus-within:ring-offset-2",
+              "ph-no-capture bg-background border-input flex min-h-8 w-full items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
               error &&
-                "border-destructive focus-within:ring-destructive/40 focus-within:ring-offset-0",
+                "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
               disabled && "cursor-not-allowed opacity-50",
             )}
           >
@@ -331,7 +329,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 aria-controls={listId}
                 aria-expanded={!disabled && open}
                 aria-describedby={ariaDescribedBy}
-                aria-invalid={ariaInvalid ?? (error || undefined)}
+                aria-invalid={error || undefined}
                 className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
                 placeholder={placeholder}
                 value={search.value}

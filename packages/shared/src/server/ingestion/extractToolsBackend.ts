@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { z } from "zod";
 import { defineOwnValue } from "../../utils/objects";
 
@@ -894,7 +895,11 @@ export function convertCallsToArrays(args: ClickhouseToolArgument[]): {
   const tool_call_names: string[] = [];
 
   for (const arg of args) {
-    tool_call_names.push(arg.name);
+    // A name can be any truthy JSON value. ClickHouse stores one that is not a
+    // string as its JSON text, so readers of this array get the same text.
+    tool_call_names.push(
+      typeof arg.name === "string" ? arg.name : JSON.stringify(arg.name),
+    );
     tool_calls.push(
       JSON.stringify({
         id: arg.id,

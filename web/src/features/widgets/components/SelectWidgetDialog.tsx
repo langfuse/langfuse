@@ -1,7 +1,9 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-import React, { useEffect, useRef } from "react";
+import React, { useContext, useEffect, useRef } from "react";
+import { DashboardBlocksContext } from "@/src/features/dashboard-blocks/dashboard-block-context";
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
+import { type WidgetDefinition } from "@langfuse/shared/dashboards";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   Dialog,
@@ -29,6 +31,22 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { AddWidgetDialog } from "@/src/features/dashboard-blocks/AddWidgetDialog";
+import { chartOptions } from "@/src/features/dashboard-blocks/multi-query/ChartTypePicker";
+
+const MARKDOWN_OPTION = {
+  id: "markdown",
+  name: "Markdown",
+  illustration: "MARKDOWN",
+};
+
+function widgetIllustration(widget: WidgetItem) {
+  const definition = widget.definition;
+  if (definition?.kind === "markdown") return "MARKDOWN";
+  if (definition?.kind !== "multiQuery") return widget.chartType;
+  const config = definition.config;
+  return config.display.chartType;
+}
 
 export type WidgetItem = {
   id: string;
@@ -36,6 +54,8 @@ export type WidgetItem = {
   description: string;
   view: string;
   chartType: string;
+  definition?: WidgetDefinition | null;
+  invalid?: boolean;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -61,27 +81,39 @@ function WidgetRow({
   widget: WidgetItem;
   onClick: () => void;
 }) {
+  const description =
+    widget.definition?.kind === "markdown" ? "" : widget.description;
+  const summary = (() => {
+    if (widget.invalid)
+      return "Invalid configuration — repair this widget before adding it";
+    if (widget.definition?.kind === "markdown") return "Markdown";
+    if (widget.definition?.kind === "multiQuery") {
+      const config = widget.definition.config;
+      return `${config.queries.length} series`;
+    }
+    return `${getChartTypeDisplayName(widget.chartType as DashboardWidgetChartType)} · ${startCase(widget.view.toLowerCase())}`;
+  })();
   return (
-    <button type="button" onClick={onClick} className={rowClassName}>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={widget.invalid}
+      className={rowClassName}
+    >
       <RowIllustration type={widget.chartType} />
       <div className="min-w-0 flex-1">
         <div className="truncate font-bold" title={widget.name}>
           {widget.name}
         </div>
-        {widget.description ? (
+        {description ? (
           <div
             className="text-muted-foreground truncate text-xs"
-            title={widget.description}
+            title={description}
           >
-            {widget.description}
+            {description}
           </div>
         ) : null}
-        <div className="text-muted-foreground/80 mt-0.5 text-xs">
-          {getChartTypeDisplayName(
-            widget.chartType as DashboardWidgetChartType,
-          )}{" "}
-          · {startCase(widget.view.toLowerCase())}
-        </div>
+        <div className="text-muted-foreground/80 mt-0.5 text-xs">{summary}</div>
       </div>
     </button>
   );
@@ -106,6 +138,7 @@ export function SelectWidgetDialog({
   dashboardId,
 }: SelectWidgetDialogProps) {
   const router = useRouter();
+  const authoring = useContext(DashboardBlocksContext);
   const capture = usePostHogClientCapture();
   const { isAvailable, openAssistant, submit } = useInAppAiAgent();
 
@@ -138,9 +171,15 @@ export function SelectWidgetDialog({
   // Legacy trace widgets stay listed and editable under /widgets. (LFE-14444)
   const { isV4, isResolved } = useReadPath();
   const suggestedVersion: ViewVersion = isV4 ? "v2" : "v1";
-  const allProjectWidgets = widgets.data?.widgets ?? [];
-  const projectWidgets = allProjectWidgets.filter((widget) =>
-    isSuggestedWidgetView(widget.view, suggestedVersion),
+  const allProjectWidgets = (widgets.data?.widgets ?? []).map((widget) => ({
+    ...widget,
+    definition: widget.invalid ? undefined : widget.definition,
+  }));
+  const projectWidgets = allProjectWidgets.filter(
+    (widget) =>
+      widget.invalid ||
+      widget.definition != null ||
+      isSuggestedWidgetView(widget.view, suggestedVersion),
   );
   const hiddenWidgetCount = allProjectWidgets.length - projectWidgets.length;
   // Replaces the generic empty state when it hid every widget, so the two can
@@ -161,6 +200,103 @@ export function SelectWidgetDialog({
     onSelectWidget(widget);
     onOpenChange(false);
   };
+
+  if (authoring?.capabilities.multiQuery) {
+    // An unresolved session reads as v3: wait rather than list v3 templates.
+    const ready = !widgets.isPending && isResolved;
+    return (
+      <AddWidgetDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        halo={isAvailable ? { openAssistant, submit } : undefined}
+        chartTypes={[
+          ...chartOptions
+            // The editor offers bars over time as a switch on the bar chart.
+            .filter((option) => option.value !== "BAR_TIME_SERIES")
+            .map((option) => ({
+              id: option.value,
+              name: option.label,
+              illustration: option.value,
+            })),
+          ...(authoring.capabilities.markdown ? [MARKDOWN_OPTION] : []),
+        ]}
+        onSelectChartType={(id) => {
+          if (id === MARKDOWN_OPTION.id) {
+            capture("dashboard:new_widget_form_open", {
+              source: "add_widget_dialog",
+              widgetKind: "markdown",
+              dashboard_id: dashboardId,
+            });
+            onOpenChange(false);
+            authoring.openEditor({ kind: "markdown" });
+            return;
+          }
+          const chartType = chartOptions.find(
+            (option) => option.value === id,
+          )?.value;
+          if (!chartType) return;
+          capture("dashboard:new_widget_form_open", {
+            source: "add_widget_dialog",
+            widgetKind: "chart",
+            chartType,
+            dashboard_id: dashboardId,
+          });
+          onOpenChange(false);
+          authoring.openEditor({ kind: "multiQuery", chartType });
+        }}
+        templates={
+          ready
+            ? HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
+                const meta = getHomePresetMetadata(presetId, suggestedVersion);
+                return { id: presetId, ...meta };
+              })
+            : undefined
+        }
+        widgets={
+          ready && !widgets.isError
+            ? projectWidgets.map((widget) => ({
+                id: widget.id,
+                name: widget.name,
+                description:
+                  widget.definition?.kind === "markdown"
+                    ? ""
+                    : widget.description,
+                illustration: widgetIllustration(widget as WidgetItem),
+                disabled: widget.invalid,
+              }))
+            : undefined
+        }
+        error={widgets.error?.message}
+        onSelectTemplate={(id) => {
+          const presetId = HOME_DASHBOARD_PRESET_IDS.find(
+            (preset) => preset === id,
+          );
+          if (!presetId) return;
+          capture("dashboard:widget_added", {
+            kind: "home_preset",
+            preset_id: presetId,
+            dashboard_id: dashboardId,
+          });
+          onOpenChange(false);
+          authoring.openEditor({
+            kind: "multiQuery",
+            preset: {
+              source: { placementId: "", presetId },
+              selection: {},
+              template: true,
+            },
+          });
+        }}
+        onSelectWidget={(id) => {
+          const widget = projectWidgets.find((item) => item.id === id);
+          if (widget) selectWidget(widget as WidgetItem);
+        }}
+        onOpenList={(tab) =>
+          capture("dashboard:add_widget_tab_switch", { tab })
+        }
+      />
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -202,7 +338,7 @@ export function SelectWidgetDialog({
               >
                 <RowIllustration type="CUSTOM" />
                 <div className="min-w-0 flex-1">
-                  <div className="font-bold">Custom Chart</div>
+                  <div className="font-bold">New chart</div>
                   <div className="text-muted-foreground text-xs">
                     Pick a data view, metrics, and chart type from scratch
                   </div>
@@ -275,8 +411,8 @@ export function SelectWidgetDialog({
                                   preset_id: presetId,
                                   dashboard_id: dashboardId,
                                 });
-                                onSelectPreset(presetId);
                                 onOpenChange(false);
+                                onSelectPreset(presetId);
                               }}
                               className={rowClassName}
                             >

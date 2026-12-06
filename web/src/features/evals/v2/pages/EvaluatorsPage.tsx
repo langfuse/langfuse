@@ -34,7 +34,6 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { EvaluatorsEmptyState } from "../components/EvaluatorsEmptyState/EvaluatorsEmptyState";
 import { PopoverTrigger } from "@/src/components/ui/popover";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { EvaluatorActionsCell } from "../components/Evaluators/EvaluatorActionsCell/EvaluatorActionsCell";
 import {
   EvaluatorBulkDeleteDialogController,
@@ -44,7 +43,7 @@ import { EvaluatorGalleryDialog } from "../components/EvaluatorGalleryDialog/Eva
 import { EvaluatorStatusBadge } from "../components/Evaluators/EvaluatorStatusBadge/EvaluatorStatusBadge";
 import { EvaluatorTypeBadge } from "../components/Evaluators/EvaluatorTypeBadge/EvaluatorTypeBadge";
 import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -201,7 +200,7 @@ function EvaluatorsPageContent({
   >[0];
 }) {
   const router = useRouter();
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const projectId = router.query.projectId as string;
   const evaluatorAlerts = useEvaluatorAlerts({
     scope: "allEvaluators",
@@ -433,7 +432,7 @@ function EvaluatorsPageContent({
             !row.original.blockedAt &&
             row.original._count.assignments > 0
           ) {
-            return <Skeleton className="h-4 w-16" />;
+            return <div className="bg-skeleton h-4 w-16 rounded-md" />;
           }
           return (
             <EvaluatorStatusBadge

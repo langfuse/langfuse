@@ -48,7 +48,7 @@ pnpm exec knip       # unused files, exports and dependencies
 pnpm run test        # see "Running Unit Tests" below for the setup this needs
 ```
 
-`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — every pull request gets a full preview deployment at `pr-<N>.preview.langfuse.com`.
+`lint` and `typecheck` are cached, so a pass can be a replay of an earlier run. Read turbo's `Cached:` line as well as its `Tasks:` line, and re-run with `pnpm exec turbo run lint --force` if you need to be sure it executed. For a user-visible change, also open the affected screen in a browser and check it — maintainers can add the `preview` label to a same-repo pull request to get a full preview deployment at `pr-<N>.preview.langfuse.com`.
 
 Repository formatting uses [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html). Run `pnpm run format` to format JavaScript, TypeScript, and CSS, or `pnpm run format:check` to check them. The configuration keeps 80-column lines and uses Oxfmt's default Tailwind class sorting in `web`; extra helper-call sorting (`cn`/`clsx`) is not enabled. VS Code and Cursor use the recommended Oxc extension. The web app still uses Prettier standalone in the browser for code evaluator editing.
 
@@ -202,9 +202,10 @@ inside Cloud should also set secret `LINEAR_API_KEY` (personal Linear API key)
 in the Cloud Agents dashboard; Linear MCP OAuth does not complete in Cloud.
 
 After local verification, a Cursor agent should open a same-repo reviewable
-PR (not a draft), apply the GitHub `cursor` label, and test its
+PR (not a draft) and apply the GitHub `cursor` label. When a live deployment
+helps verify the change, it also adds the `preview` label and tests the
 `pr-<N>.preview.langfuse.com` deployment.
-Use Linear's git branch name (`lfe-XXXX-short-title`), not a `cursor/` prefix.
+Follow the [Git workflow branch guidance](.agents/skills/git-workflow/SKILL.md#branch-names), including its tracker-free fallback. Do not require a tracker lookup just to name a branch, and never use a `cursor/` prefix.
 When handing work to a human, give a one-sentence TL;DR, a preview URL with
 exact test steps (including how to seed or hit the same path on
 `http://localhost:3000`), and proof of the fix for user-visible changes
@@ -504,7 +505,7 @@ You can use the staging environment end-to-end with the Langfuse integrations or
 
 ## Production environment
 
-The default-branch PR and approval policy also covers release version commits. The current `pnpm run release` command creates and pushes a commit on its release branch; do not run it on `main` until that path is migrated to an approved PR or explicitly configured GitHub App flow. The promotion workflows below write `production`, whose rules and approved automation identity must be checked separately; their existence does not grant a default-branch bypass.
+The default-branch PR and approval policy also covers release version commits. `pnpm run release` runs local preflight checks and dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) instead of pushing directly from a local machine. The promotion workflows below write `production`, whose rules and approved automation identity must be checked separately; their existence does not grant a default-branch bypass.
 
 We run two separate release/deployment processes:
 
@@ -512,7 +513,7 @@ We run two separate release/deployment processes:
    - Every commit on the `production` branch triggers an ECS deployment to Langfuse Cloud.
    - To deploy current `main` to Langfuse Cloud, promote `main` to `production` via [`promote-main-to-production.yml`](.github/workflows/promote-main-to-production.yml) (instead of force pushing from a local machine).
 2. **Open-source release (less frequent):**
-   - The open-source Docker release process is handled via [`release.yml`](.github/workflows/release.yml) for self-hosted production users.
+   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**), which dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) to bump versions, push the `vX.Y.Z` tag, and create the GitHub Release; that tag triggers Docker image builds in [`pipeline.yml`](.github/workflows/pipeline.yml) and Cloud promotion in [`release.yml`](.github/workflows/release.yml) for `main` releases.
 
 You can trigger the Langfuse Cloud promotion in either way:
 
@@ -581,7 +582,7 @@ The background color of the following component will be `hsl(var(--primary))` an
 | --dark-yellow                    | Dark yellow for warning text                                       | LevelColor                       |
 | --light-green                    | Light green for success status badge background                    | StatusBadge                      |
 | --dark-green                     | Dark green for success text, badge text and dots (emerald-800)     | StatusBadge, Badge, Switch       |
-| --light-blue                     | Light blue for background of Staging label                         | LangfuseLogo                     |
+| --light-blue                     | Light blue for background of Staging label                         | StatusBadge                      |
 | --dark-blue                      | Dark blue for info text, links and badge text (blue-800)           | StatusBadge, Badge, Banner       |
 | --accent-light-blue              | Light blue accent for table link hover effect                      | TableLink                        |
 | --accent-dark-blue               | Dark blue accent for table link text                               | TableLink                        |

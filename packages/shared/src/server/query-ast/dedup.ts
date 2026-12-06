@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /**
  * Per-table dedup lowering. Always-on: every compile walks this pass.
  * The physical idiom is the one already used in production SQL for that
@@ -66,8 +67,9 @@ export class DedupLoweringPlugin implements KyselyPlugin {
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     const transformer = new DedupLoweringTransformer();
     const lowered = transformer.transformNode(args.node) as RootOperationNode;
-    // A rewritten root is a new object; restamp so the compiler will emit.
-    return stampCompiledTree(lowered);
+    // A rewritten root is a new object; it carries over the tenancy stamp
+    // only when the input root has one.
+    return stampCompiledTree(args.node, lowered);
   }
 
   async transformResult(args: PluginTransformResultArgs) {

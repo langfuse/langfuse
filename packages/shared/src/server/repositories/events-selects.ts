@@ -4,6 +4,8 @@ import type {
   ExpressionBuilder,
   SelectCallback,
   SelectExpression,
+  SelectQueryBuilder,
+  Selection,
 } from "kysely";
 
 import { renderClickhouseSelections } from "../query-ast/compile";
@@ -31,6 +33,7 @@ import {
   latestNonEmpty,
   literal,
   mapFromArrays,
+  mapLength,
   mapKeys,
   mapValue,
   metadataValue,
@@ -38,6 +41,7 @@ import {
   multiIf,
   notEmpty,
   nullIf,
+  sum,
   sumMap,
   sumMapValuesWhereKeyContains,
   toBool,
@@ -46,35 +50,32 @@ import {
   uniqIf,
 } from "../query-ast/extensions";
 import type { ClickHouseDatabase } from "../query-ast/schema";
+import type { WireRow } from "../query-ast/wireRow";
+import { QueryCompileError } from "../query-ast/errors";
 import {
+  EVENTS_FIELD_ORDER,
   orderedFieldKeys,
   type EventsFieldKey,
-  type FieldSetFieldKey,
 } from "./events-field-sets";
 
-/** One row of the session aggregation (`sessionAggregationSelects`). */
-export type SessionEventsMetricsRow = {
-  session_id: string;
-  max_timestamp: string;
-  min_timestamp: string;
-  trace_ids: string[];
-  user_ids: string[];
-  trace_count: number;
-  trace_tags: string[];
-  environment?: string;
-  total_observations: number;
-  duration: number;
-  session_usage_details: Record<string, number>;
-  session_cost_details: Record<string, number>;
-  session_input_cost: string;
-  session_output_cost: string;
-  session_total_cost: string;
-  session_input_usage: string;
-  session_output_usage: string;
-  session_total_usage: string;
-};
+/** A session aggregate a result row can hold. */
+export type SessionEventsField = Exclude<
+  keyof ReturnType<typeof sessionAggregationSelectMap>,
+  SessionFilterField
+>;
 
-export type SessionEventsField = keyof SessionEventsMetricsRow;
+/** One row of the session aggregation over every field, on the wire. */
+export type SessionEventsMetricsRow = WireRow<
+  SelectQueryBuilder<
+    EventsDb,
+    "e",
+    Selection<
+      EventsDb,
+      "e",
+      ReturnType<typeof sessionAggregationSelectMap>[SessionEventsField]
+    >
+  >
+>;
 
 /** Session aggregates that only filters and sorts read, never a result row. */
 type SessionFilterField =
@@ -83,8 +84,6 @@ type SessionFilterField =
   | "tool_calls_count"
   | "metadata_names"
   | "metadata_values";
-
-type SessionAggregationField = SessionEventsField | SessionFilterField;
 
 type EventsDb = { e: ClickHouseDatabase["events"] };
 type EventsRow = ClickHouseDatabase["events"];
@@ -225,8 +224,34 @@ export const eventsTraceName = scopedToEvents((eb) =>
  * physical String column of the same name once a query also filters and sorts
  * on it (ClickHouse AMBIGUOUS_COLUMN_NAME).
  */
-export const eventsTraceNameOrEmpty = scopedToEvents((eb) =>
+const eventsTraceNameOrEmpty = scopedToEvents((eb) =>
   ifNull(eventsTraceName(eb), literal("")),
+);
+
+/**
+ * A trace's name over its events, grouped by trace: the latest non-empty
+ * `trace_name`, else the latest non-empty name of a root observation, else
+ * NULL. The aggregate counterpart of {@link eventsTraceName}.
+ */
+export const eventsTraceNameAggregate = scopedToEvents((eb) =>
+  eb.fn.coalesce(
+    nullIf(
+      argMaxIf(
+        eb.ref("e.trace_name"),
+        eb.ref("e.event_ts"),
+        eb("e.trace_name", "<>", literal("")),
+      ),
+      literal(""),
+    ),
+    nullIf(
+      argMaxIf(
+        eb.ref("e.name"),
+        eb.ref("e.event_ts"),
+        eb.and([eventsIsRootObservation(eb), eb("e.name", "<>", literal(""))]),
+      ),
+      literal(""),
+    ),
+  ),
 );
 
 const traceNameSelect = (eb: EventsExpressionBuilder) =>
@@ -238,8 +263,15 @@ const latestNonEmptyOf = (
   column: `e.${StringColumn}`,
 ) => latestNonEmpty(eb.ref(column), eb.ref("e.event_ts"));
 
-/** `column` of the trace's root observation. */
-const ofRootSpan = (eb: EventsExpressionBuilder, column: `e.${EventsColumn}`) =>
+/**
+ * `column` of the trace's root observation. Generic in the column, so the
+ * aggregate keeps that column's type (`e.bookmarked` → `boolean`), not the
+ * union of every events column type.
+ */
+const ofRootSpan = <C extends EventsColumn>(
+  eb: EventsExpressionBuilder,
+  column: `e.${C}`,
+) =>
   argMaxIf(
     eb.ref(column),
     eb.ref("e.event_ts"),
@@ -262,29 +294,7 @@ function traceAggregationSelectMap(eb: EventsExpressionBuilder) {
   return {
     id: eb.ref("e.trace_id").as("id"),
     project_id: "e.project_id as project_id",
-    name: eb.fn
-      .coalesce(
-        nullIf(
-          argMaxIf(
-            eb.ref("e.trace_name"),
-            eb.ref("e.event_ts"),
-            eb("e.trace_name", "<>", literal("")),
-          ),
-          literal(""),
-        ),
-        nullIf(
-          argMaxIf(
-            eb.ref("e.name"),
-            eb.ref("e.event_ts"),
-            eb.and([
-              eventsIsRootObservation(eb),
-              eb("e.name", "<>", literal("")),
-            ]),
-          ),
-          literal(""),
-        ),
-      )
-      .as("name"),
+    name: eventsTraceNameAggregate(eb).as("name"),
     timestamp: eb.fn.min("e.start_time").as("timestamp"),
     environment: latestNonEmptyOf(eb, "e.environment").as("environment"),
     version: latestNonEmptyOf(eb, "e.version").as("version"),
@@ -299,7 +309,7 @@ function traceAggregationSelectMap(eb: EventsExpressionBuilder) {
     ).as("metadata"),
     created_at: eb.fn.min("e.created_at").as("created_at"),
     updated_at: eb.fn.max("e.updated_at").as("updated_at"),
-    total_cost: eb.fn.sum("e.total_cost").as("total_cost"),
+    total_cost: sum(eb.ref("e.total_cost")).as("total_cost"),
     latency_milliseconds: ifElse(
       eb(eb.fn.max("e.end_time"), "is", null),
       literal(null),
@@ -448,7 +458,7 @@ function sessionAggregationSelectMap(eb: EventsExpressionBuilder) {
       sumMap(eb.ref("e.usage_details")),
       literal("total"),
     ).as("session_total_usage"),
-  } satisfies Record<SessionAggregationField, EventsSelection>;
+  } satisfies Record<string, EventsSelection>;
 }
 
 /** Orders a session's events by start, then write time, then span id. */
@@ -493,7 +503,7 @@ const experimentAggregationSelects = scopedToEvents(
 );
 
 /** Milliseconds from an event's start to `end`, NULL while `end` is unset. */
-export const millisecondsSinceStart = scopedToEvents(
+const millisecondsSinceStart = scopedToEvents(
   (
     eb: EventsExpressionBuilder,
     end: "e.end_time" | "e.completion_start_time",
@@ -522,42 +532,48 @@ export const secondsSinceStart = scopedToEvents(
     ),
 );
 
-type RowFieldSet =
-  | "core"
-  | "basic"
-  | "time"
-  | "metadata"
-  | "model_export"
-  | "usage"
-  | "prompt"
-  | "metrics"
-  | "trace_context"
-  | "tools"
-  | "export";
+/** A row-level events field: no aggregate, no `input`/`output`. */
+type RowFieldKey = Exclude<
+  EventsFieldKey,
+  "count" | "uniqueTraceCount" | "input" | "output"
+>;
 
-type RowFieldKey =
-  | FieldSetFieldKey<RowFieldSet>
-  | (typeof OBSERVATION_BY_ID_FIELDS)[number];
+const pickRowFieldSelects = pickSelects(rowFieldSelectMap);
 
 /**
  * Row-level event fields for `keys`, in that order. Pass keys in
  * `eventsFieldSetKeys` order: clustered reads align result blocks by column
- * position.
+ * position. `K` accepts only a {@link RowFieldKey}: an aggregate (`count`)
+ * or `input`/`output` is a type error.
  */
-export const eventsRowFieldSelects = pickSelects(rowFieldSelectMap);
+export const eventsRowFieldSelects = <K extends RowFieldKey>(
+  keys: ReadonlyArray<K>,
+) => pickRowFieldSelects(keys);
 
 /** One observation's fields, without input/output. */
 export const observationByIdSelects = eventsRowFieldSelects(
   OBSERVATION_BY_ID_FIELDS,
 );
 
+/** One observation's identity: `id`, `trace_id`, `type`, `start_time`. */
+export const observationIdentitySelects = eventsRowFieldSelects(
+  orderedFieldKeys(["id", "traceId", "type", "startTime"]),
+);
+
 /**
- * Row-level event fields, keyed like the legacy builder's field sets. Select
- * them in `eventsFieldSetKeys` order: clustered reads align result blocks by
- * column position.
+ * Every events field, keyed like the field sets of `events-field-sets.ts`, in
+ * `EVENTS_FIELD_ORDER`. Select them in `eventsFieldSetKeys` order: clustered
+ * reads align result blocks by column position. `count` and
+ * `uniqueTraceCount` are aggregates and `input`/`output` need the full table:
+ * `RowFieldKey` keeps them out of {@link eventsRowFieldSelects}.
  */
 function rowFieldSelectMap(eb: EventsExpressionBuilder) {
   return {
+    // `count(*)`: the golden SQL baselines pin this exact text.
+    count: eb.fn.countAll<number>().as("count"),
+    // Approximate distinct count: bounded memory even when the filtered set
+    // spans millions of traces.
+    uniqueTraceCount: uniq(eb.ref("e.trace_id")).as("unique_trace_count"),
     id: "e.span_id as id",
     traceId: "e.trace_id as trace_id",
     projectId: "e.project_id as project_id",
@@ -567,6 +583,7 @@ function rowFieldSelectMap(eb: EventsExpressionBuilder) {
     isRootObservation: toBool(eventsIsRootObservation(eb)).as(
       "is_root_observation",
     ),
+    isAppRoot: "e.is_app_root as is_app_root",
     name: "e.name as name",
     level: "e.level as level",
     statusMessage: "e.status_message as status_message",
@@ -598,19 +615,85 @@ function rowFieldSelectMap(eb: EventsExpressionBuilder) {
     toolDefinitions: "e.tool_definitions as tool_definitions",
     toolCalls: "e.tool_calls as tool_calls",
     toolCallNames: "e.tool_call_names as tool_call_names",
+    toolDefinitionsCount: mapLength(eb.ref("e.tool_definitions")).as(
+      "tool_definitions_count",
+    ),
+    toolCallsCount: arrayLength(eb.ref("e.tool_calls")).as("tool_calls_count"),
     usagePricingTierId: "e.usage_pricing_tier_id as usage_pricing_tier_id",
     usagePricingTierName:
       "e.usage_pricing_tier_name as usage_pricing_tier_name",
+    input: "e.input",
+    output: "e.output",
     metadata: eventsMetadataMap(eb).as("metadata"),
     tags: "e.tags as tags",
     release: "e.release as release",
     modelId: "e.model_id as model_id",
+    experimentId: "e.experiment_id as experiment_id",
+    experimentName: "e.experiment_name as experiment_name",
+    experimentDescription: "e.experiment_description as experiment_description",
+    experimentDatasetId: "e.experiment_dataset_id as experiment_dataset_id",
+    experimentMetadata: mapFromArrays(
+      eb.ref("e.experiment_metadata_names"),
+      eb.ref("e.experiment_metadata_values"),
+    ).as("experiment_metadata"),
+    experimentItemId: "e.experiment_item_id as experiment_item_id",
+    experimentItemRootSpanId:
+      "e.experiment_item_root_span_id as experiment_item_root_span_id",
+    experimentItemExpectedOutput:
+      "e.experiment_item_expected_output as experiment_item_expected_output",
+    experimentItemMetadata: mapFromArrays(
+      eb.ref("e.experiment_item_metadata_names"),
+      eb.ref("e.experiment_item_metadata_values"),
+    ).as("experiment_item_metadata"),
+    experimentItemVersion:
+      "e.experiment_item_version as experiment_item_version",
     latency: millisecondsSinceStart(eb, "e.end_time").as("latency"),
     timeToFirstToken: millisecondsSinceStart(eb, "e.completion_start_time").as(
       "time_to_first_token",
     ),
-  } satisfies Record<RowFieldKey, EventsSelection>;
+  } satisfies Record<EventsFieldKey, EventsSelection>;
 }
+
+/** A select as SQL text (`e.span_id as id`) and its output column (`id`). */
+type RenderedSelect = { sql: string; name: string };
+
+/**
+ * Every events field of {@link rowFieldSelectMap} as SQL text and output
+ * column, keyed by field. Each field renders alone, so a field maps to its own
+ * select whatever its output name.
+ */
+const EVENTS_FIELD_SQL: Partial<Record<EventsFieldKey, RenderedSelect>> =
+  Object.fromEntries(
+    EVENTS_FIELD_ORDER.map((key) => {
+      const [[name, sql]] = Object.entries(
+        renderEventsSelects((eb) => [rowFieldSelectMap(eb)[key]]),
+      );
+      return [key, { sql, name }];
+    }),
+  );
+
+/**
+ * The SQL text and output column of events field `key`, for the raw-SQL
+ * `EventsQueryBuilder`. Every `EventsFieldKey` renders, `count` and `input`
+ * included, since the raw builder selects them too. `sql` carries the
+ * `as <name>` alias where the field has one (`e.input` has none). The throw
+ * only guards the `Partial` map and fails closed.
+ */
+export function eventsFieldSelect(key: EventsFieldKey): RenderedSelect {
+  const select = EVENTS_FIELD_SQL[key];
+  if (!select) {
+    throw new QueryCompileError(`Events field ${key} has no rendered select`);
+  }
+  return select;
+}
+
+/**
+ * An event's latency in milliseconds ({@link millisecondsSinceStart}) as SQL
+ * text, aliased `latency_ms`, for the raw-SQL experiment item read.
+ */
+export const EVENTS_LATENCY_MS_SQL = renderEventsSelects((eb) => [
+  millisecondsSinceStart(eb, "e.end_time").as("latency_ms"),
+]).latency_ms;
 
 /** The `metrics` field set with latencies in seconds instead of milliseconds. */
 export const eventsMetricsSecondsSelects = scopedToEvents(
@@ -654,8 +737,8 @@ function renderEventsSelects<S extends SelectCallback<EventsDb, "e">>(
  * Makes `build` callable with the calling query's expression builder, which
  * must satisfy {@link ReadsEvents}. Every expression export of this module
  * goes through it, and so must any helper that composes them: called with the
- * query's own builder, using one outside a query that reads only events as `e`
- * is a type error. Never pass a query's own builder to a helper typed
+ * query's own builder, using one outside a query that reads a full events row
+ * as `e` is a type error. Never pass a query's own builder to a helper typed
  * `ExpressionBuilder<{ e: … }, "e">`: that accepts any query's builder and the
  * check is lost. Wrap the helper in `scopedToEvents` instead.
  */
@@ -664,15 +747,19 @@ export function scopedToEvents<A extends unknown[], R>(
 ) {
   return <DB, TB extends keyof DB>(eb: ReadsEvents<DB, TB>, ...args: A): R =>
     // Sound when `eb` is the query's own builder: `ReadsEvents` then proves the
-    // query reads only a full events row as `e`.
+    // query reads a full events row as `e`, and the compiler's qualify rule
+    // keeps the helpers' `e.…` columns on it under a join.
     build(eb as unknown as EventsExpressionBuilder, ...args);
 }
 
-/** For a keyed select map: the selects of the given keys, in their order. */
+/**
+ * Generic in the picked keys, so a query's inferred row has only the picked
+ * columns, not every key of the map.
+ */
 function pickSelects<M extends Record<string, EventsSelection>>(
   map: (eb: EventsExpressionBuilder) => M,
 ) {
-  return (keys: ReadonlyArray<keyof M>) =>
+  return <K extends keyof M>(keys: ReadonlyArray<K>) =>
     scopedToEvents((eb) => {
       const selects = map(eb);
       return keys.map((key) => selects[key]);
@@ -680,18 +767,24 @@ function pickSelects<M extends Record<string, EventsSelection>>(
 }
 
 /**
- * The expression builder of a query that reads only a full events row, as
- * `e`. Anything else resolves to `never`: no `e`, no FROM (`selectNoFrom`), a
- * join (no caller joins; with one, an unqualified column added here later
- * would silently read the other table), or an `e` missing an events column
- * (`observations as e`, a narrower subquery). `ExpressionBuilder` alone would
- * accept the narrower `e`, because it is contravariant in `DB`.
+ * The expression builder of a query that reads a full events row as `e`.
+ *
+ * Accepted, `e` alone or beside other relations:
+ * - `events as e`
+ * - `events as e left join scores_agg as s`
+ *
+ * Anything else resolves to `never`:
+ * - no `e` in scope: `traces as t`, or a CTE named `e` the FROM does not read;
+ * - no FROM: `selectNoFrom`;
+ * - an `e` missing an events column: `observations as e`, a narrower
+ *   subquery, a left-joined `e` (its columns turn nullable).
+ *
+ * The `[DB] extends [EventsDb]` check rejects the narrower `e`, which
+ * `ExpressionBuilder<DB, TB>` accepts since it is contravariant in `DB`.
+ *
+ * Joins need no type check: the helpers write every column `e.…`, and the
+ * compiler rejects an unqualified column in a select that reads several
+ * relations (`compiler.ts`, README "Qualify every column…").
  */
 type ReadsEvents<DB, TB extends keyof DB> = ExpressionBuilder<DB, TB> &
-  ([DB] extends [EventsDb]
-    ? [TB] extends ["e"]
-      ? ["e"] extends [TB]
-        ? unknown
-        : never
-      : never
-    : never);
+  ([DB] extends [EventsDb] ? (["e"] extends [TB] ? unknown : never) : never);

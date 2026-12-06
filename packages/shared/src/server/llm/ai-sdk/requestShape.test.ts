@@ -10,6 +10,7 @@ import {
   type ChatMessage,
   ChatMessageRole,
   ChatMessageType,
+  LangfuseInternalTraceEnvironment,
   LLMAdapter,
   type ModelParams,
   type TraceSinkParams,
@@ -17,6 +18,7 @@ import {
 import { generateLangfuseAIText } from "../langfuseAiCompletion";
 import {
   createLLMOutput,
+  embedLLMText,
   generateLLMText,
   mapLegacyLLMCompletionParams,
 } from "../llmText";
@@ -183,6 +185,7 @@ async function runCompletion(params: {
   extraHeaders?: Record<string, string>;
   llmConnectionConfig?: Record<string, string | boolean>;
   openAIChatProvider?: "native";
+  internalEnvironment?: LangfuseInternalTraceEnvironment;
   output?: ReturnType<typeof createLLMOutput>;
   response: unknown;
   trace?: TraceSinkParams;
@@ -203,6 +206,7 @@ async function runCompletion(params: {
       },
     }),
     openAIChatProvider: params.openAIChatProvider,
+    internalEnvironment: params.internalEnvironment,
     timeout: 10_000,
     output: params.output,
     trace: params.trace,
@@ -269,6 +273,95 @@ describe("AI SDK request shapes", () => {
     expect(request.headers.get("authorization")).toBe("Bearer sk-test");
     expect(request.body.model).toBe("gpt-4o");
   });
+
+  it("OpenAI: a web_search tool in provider options reaches the Responses API and is rejected for Chat Completions", async () => {
+    const modelParams: ModelParams = {
+      provider: "openai",
+      adapter: LLMAdapter.OpenAI,
+      model: "gpt-4o",
+      providerOptions: {
+        tools: [
+          {
+            type: "web_search",
+            search_context_size: "low",
+            filters: { allowed_domains: ["langfuse.com"] },
+          },
+        ],
+      },
+    };
+
+    const { request } = await runCompletion({
+      modelParams,
+      apiKey: "sk-test",
+      llmConnectionConfig: { useResponsesApi: true },
+      response: OPENAI_RESPONSES_RESPONSE,
+    });
+
+    expect(request.url).toBe("https://api.openai.com/v1/responses");
+    expect(request.body.tools).toEqual([
+      {
+        type: "web_search",
+        search_context_size: "low",
+        filters: { allowed_domains: ["langfuse.com"] },
+      },
+    ]);
+
+    // Chat Completions cannot run the tool and the provider would drop it.
+    await expect(
+      runCompletion({
+        modelParams,
+        apiKey: "sk-test",
+        response: OPENAI_CHAT_RESPONSE,
+      }),
+    ).rejects.toThrow(/Responses API/);
+  });
+
+  it("Anthropic: a web search tool in provider options is sent as a server tool", async () => {
+    const { request } = await runCompletion({
+      modelParams: {
+        provider: "anthropic",
+        adapter: LLMAdapter.Anthropic,
+        model: "claude-sonnet-5",
+        max_tokens: 256,
+        providerOptions: {
+          tools: [
+            { type: "web_search_20250305", name: "web_search", max_uses: 5 },
+          ],
+        },
+      },
+      apiKey: "anthropic-key",
+      response: ANTHROPIC_RESPONSE,
+    });
+
+    expect(request.body.tools).toEqual([
+      { type: "web_search_20250305", name: "web_search", max_uses: 5 },
+    ]);
+  });
+
+  it.each([
+    [{ type: "toString" }, /tool type "toString" is not supported/],
+    [
+      { type: "web_search_20250305", constructor: {} },
+      /tool field "constructor" is not supported/,
+    ],
+  ])(
+    "Anthropic: rejects inherited property names in provider option tools",
+    async (tool, message) => {
+      await expect(
+        runCompletion({
+          modelParams: {
+            provider: "anthropic",
+            adapter: LLMAdapter.Anthropic,
+            model: "claude-sonnet-5",
+            max_tokens: 256,
+            providerOptions: { tools: [tool] },
+          },
+          apiKey: "anthropic-key",
+          response: ANTHROPIC_RESPONSE,
+        }),
+      ).rejects.toThrow(message);
+    },
+  );
 
   it.each(["eu.api.openai.com", "api.openai.com."])(
     "preserves saved evaluator options on %s",
@@ -416,8 +509,80 @@ describe("AI SDK request shapes", () => {
       });
 
       expect(request.body.trace).toEqual(expectedTrace);
+      expect(request.headers.get("x-openrouter-trace-environment")).toBe(
+        internalTrace.environment,
+      );
     },
   );
+
+  it("OpenRouter: stamps header and body trace.environment for native chat, responses, and embeddings without trace sink", async () => {
+    const nativeChat = await runCompletion({
+      modelParams: {
+        provider: "openrouter",
+        adapter: LLMAdapter.OpenAI,
+        model: "openai/gpt-4o-mini",
+      },
+      apiKey: "openrouter-key",
+      baseURL: "https://openrouter.ai/api/v1",
+      openAIChatProvider: "native",
+      internalEnvironment: LangfuseInternalTraceEnvironment.Topics,
+      response: OPENAI_CHAT_RESPONSE,
+    });
+    expect(
+      nativeChat.request.headers.get("x-openrouter-trace-environment"),
+    ).toBe("langfuse-topics-internal");
+    expect(nativeChat.request.body.trace).toEqual({
+      environment: "langfuse-topics-internal",
+    });
+
+    const responses = await runCompletion({
+      modelParams: {
+        provider: "openrouter",
+        adapter: LLMAdapter.OpenAI,
+        model: "openai/gpt-4o-mini",
+      },
+      apiKey: "openrouter-key",
+      baseURL: "https://openrouter.ai/api/v1",
+      llmConnectionConfig: { useResponsesApi: true },
+      internalEnvironment: LangfuseInternalTraceEnvironment.Topics,
+      response: OPENAI_RESPONSES_RESPONSE,
+    });
+    expect(
+      responses.request.headers.get("x-openrouter-trace-environment"),
+    ).toBe("langfuse-topics-internal");
+    expect(responses.request.body.trace).toEqual({
+      environment: "langfuse-topics-internal",
+    });
+
+    const { calls, fetch } = createCaptureFetch({
+      object: "list",
+      data: [{ object: "embedding", index: 0, embedding: [0.1, 0.2] }],
+      model: "openai/text-embedding-3-small",
+      usage: { prompt_tokens: 2, total_tokens: 2 },
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    await embedLLMText({
+      model: {
+        adapter: LLMAdapter.OpenAI,
+        id: "openai/text-embedding-3-small",
+      },
+      connection: {
+        secretKey: encrypt("openrouter-key"),
+        baseURL: "https://openrouter.ai/api/v1",
+      },
+      values: ["summary text"],
+      internalEnvironment: LangfuseInternalTraceEnvironment.Topics,
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.get("x-openrouter-trace-environment")).toBe(
+      "langfuse-topics-internal",
+    );
+    expect(calls[0]?.body.trace).toEqual({
+      environment: "langfuse-topics-internal",
+    });
+  });
 
   it("other OpenAI-compatible endpoints keep customer trace metadata unchanged", async () => {
     const { request } = await runCompletion({
@@ -438,6 +603,7 @@ describe("AI SDK request shapes", () => {
       response: OPENAI_CHAT_RESPONSE,
     });
 
+    expect(request.headers.get("x-openrouter-trace-environment")).toBeNull();
     expect(request.body.trace).toEqual({
       environment: "customer-environment",
       feature: "support-agent",

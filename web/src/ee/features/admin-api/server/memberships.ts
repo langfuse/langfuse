@@ -2,11 +2,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
 
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
-import {
-  deleteUserBoundApiKeys,
-  evictRevokedApiKeys,
-  evictUserGatewayResolveCache,
-} from "@/src/features/ai-gateway/server/apiKey/userBoundApiKeys";
+import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
@@ -20,6 +16,9 @@ import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/owners
 import { Role } from "@langfuse/shared";
 import { OrganizationId } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
+import { withTransaction } from "@/src/features/context/withTransaction";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 // Schema for request body validation
 const MembershipSchema = z.object({
@@ -130,9 +129,9 @@ export async function handleUpdateMembership(
     });
     return after;
   });
-  await evictUserGatewayResolveCache(prisma, {
+  await evictUserAccessCaches(prisma, {
     orgId,
-    userId: membership.userId,
+    userIds: [membership.userId],
   });
 
   await getSfdcService()?.setUserRole({
@@ -166,12 +165,13 @@ export async function handleDeleteMembership(
     });
   }
 
-  const { deleted, revokedKeys } = await prisma.$transaction(async (tx) => {
+  const callerCtx = withPrisma(context);
+  const deleted = await withTransaction(callerCtx, async (txCtx, tx) => {
     const before = await tx.organizationMembership.findUnique({
       where: { orgId_userId: { orgId, userId: validatedBody.data.userId } },
     });
     assertAuthorizeMembershipChange(context, orgId);
-    if (!before) return { deleted: false, revokedKeys: [] };
+    if (!before) return false;
     await assertValidOrgOwnershipChange({
       tx,
       context,
@@ -190,17 +190,16 @@ export async function handleDeleteMembership(
       },
       tx,
     );
-    const revokedKeys = await deleteUserBoundApiKeys(tx, {
-      userId: validatedBody.data.userId,
+    await deleteApiKeys(txCtx, {
+      userId: before.userId,
       orgId,
     });
     await deleteSessionViewsWithoutProjectAccess(tx, {
       userId: validatedBody.data.userId,
       orgId,
     });
-    return { deleted: true, revokedKeys };
+    return true;
   });
-  await evictRevokedApiKeys(revokedKeys, { apiKeyId });
 
   if (deleted) {
     const user = await prisma.user.findUnique({

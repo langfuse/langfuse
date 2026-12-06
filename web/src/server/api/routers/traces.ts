@@ -6,6 +6,7 @@ import {
   refsIf,
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { capturePublicShareChanged } from "@/src/features/posthog-analytics/server/publicShareEvents";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import {
@@ -76,6 +77,7 @@ import {
   toDomainArrayWithStringifiedMetadata,
 } from "@/src/utils/clientSideDomainTypes";
 import { scoreFilters } from "@/src/features/scores/lib/scoreColumns";
+import { throwIfPublicSharingDisabled } from "@/src/ee/features/public-sharing/server/publicSharing";
 import partition from "lodash/partition";
 import chunk from "lodash/chunk";
 
@@ -663,6 +665,12 @@ export const traceRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "objects:publish",
       });
+      if (input.public) {
+        await throwIfPublicSharingDisabled({
+          prisma: ctx.prisma,
+          projectId: input.projectId,
+        });
+      }
       await auditLog({
         session: ctx.session,
         resourceType: "trace",
@@ -693,6 +701,10 @@ export const traceRouter = createTRPCRouter({
         );
       }
       await Promise.all(promises);
+      capturePublicShareChanged(ctx.session.user.id, {
+        kind: "trace",
+        isPublic: input.public,
+      });
       return clickhouseTrace;
     }),
   getAgentGraphData: protectedGetTraceProcedure

@@ -94,15 +94,7 @@ const parseAbsoluteUrl = (href: string): URL | null => {
 
 // Uses client-side navigation for links within the current project
 // and opens all other links in a new tab.
-function SmartLink({
-  children,
-  className,
-  href,
-}: {
-  children: ReactNode;
-  className?: string;
-  href?: string;
-}) {
+function SmartLink({ children, href }: { children: ReactNode; href?: string }) {
   const safeHref = getSafeLinkUrl(href);
   const currentProjectId = useProjectIdFromURL();
 
@@ -128,10 +120,7 @@ function SmartLink({
           parsedUrl.origin === currentOrigin))
     ) {
       return (
-        <Link
-          href={`${pathname}${parsedUrl.search}${parsedUrl.hash}`}
-          className={className}
-        >
+        <Link href={`${pathname}${parsedUrl.search}${parsedUrl.hash}`}>
           {children}
         </Link>
       );
@@ -141,12 +130,7 @@ function SmartLink({
   }
 
   return (
-    <a
-      href={safeHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      className={className}
-    >
+    <a href={safeHref} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   );
@@ -1257,11 +1241,9 @@ function TableCopyButton({
 }
 
 function ThinkingIndicator({
-  className,
   label = "Thinking...",
   isCompact = false,
 }: {
-  className?: string;
   label?: string;
   isCompact?: boolean;
 }) {
@@ -1270,7 +1252,6 @@ function ThinkingIndicator({
       className={cn(
         "flex items-center",
         isCompact ? "gap-1.5 text-[0.775rem]" : "gap-2 text-sm",
-        className,
       )}
     >
       <Loader2 size={isCompact ? "sm" : "base"} __rawClassName="animate-spin" />

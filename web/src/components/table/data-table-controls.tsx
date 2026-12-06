@@ -1,4 +1,4 @@
-/* eslint-disable @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
 /* eslint-disable @repo/no-style-props, @repo/no-margin-on-root-elements */
 import {
   type default as React,
@@ -58,11 +58,8 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
@@ -603,6 +600,7 @@ export function DataTableControls({
           keyOptions={filter.keyOptions}
           keyLevels={filter.keyLevels}
           availableValues={filter.availableValues}
+          displayByKeyValue={filter.displayByKeyValue}
           value={filter.value}
           onChange={filter.onChange}
           isActive={filter.isActive}
@@ -874,9 +872,10 @@ export function DataTableControls({
         {/* Mirror the expanded header's metrics (h-10 row, border-b, 24px
             button) so the toggle icon doesn't shift when collapsing. */}
         <div className="flex h-10 w-full shrink-0 items-center justify-center border-b">
-          <Tooltip>
-            <TooltipTrigger asChild>
+          <Tooltip label="Show filters" placement="right">
+            {({ getTriggerProps }) => (
               <Button
+                {...getTriggerProps()}
                 variant="ghost"
                 size="icon"
                 onClick={() => {
@@ -888,17 +887,38 @@ export function DataTableControls({
               >
                 <PanelLeftOpen size="base" color="default" />
               </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">Show filters</TooltipContent>
+            )}
           </Tooltip>
         </div>
         {activeFilterCount > 0 && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              {/* The badge doubles as an expand affordance: the rail hides
-                  everything else about the filters, so the count is where
-                  people click to see them. */}
+          <CustomTooltip
+            placement="right"
+            content={
+              <div className="ph-no-capture max-w-64 text-xs">
+                <p className="font-bold">
+                  {activeFilterCount} active{" "}
+                  {activeFilterCount === 1 ? "filter" : "filters"}
+                </p>
+                {queryFilter.filters
+                  .filter((filter) => filter.isActive)
+                  .slice(0, 6)
+                  .map((filter) => {
+                    const line = `${filter.label}: ${
+                      getFacetSummary(filter) ?? "filtered"
+                    }`;
+                    return (
+                      <p key={filter.column} className="truncate" title={line}>
+                        {line}
+                      </p>
+                    );
+                  })}
+                {activeFilterCount > 6 && <p>+{activeFilterCount - 6} more</p>}
+              </div>
+            }
+          >
+            {({ getTriggerProps }) => (
               <button
+                {...getTriggerProps()}
                 type="button"
                 onClick={() => {
                   setOpen(true);
@@ -915,28 +935,8 @@ export function DataTableControls({
                   text={String(activeFilterCount)}
                 />
               </button>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="max-w-64 text-xs">
-              <p className="font-bold">
-                {activeFilterCount} active{" "}
-                {activeFilterCount === 1 ? "filter" : "filters"}
-              </p>
-              {queryFilter.filters
-                .filter((filter) => filter.isActive)
-                .slice(0, 6)
-                .map((filter) => {
-                  const line = `${filter.label}: ${
-                    getFacetSummary(filter) ?? "filtered"
-                  }`;
-                  return (
-                    <p key={filter.column} className="truncate" title={line}>
-                      {line}
-                    </p>
-                  );
-                })}
-              {activeFilterCount > 6 && <p>+{activeFilterCount - 6} more</p>}
-            </TooltipContent>
-          </Tooltip>
+            )}
+          </CustomTooltip>
         )}
       </div>
       <div
@@ -974,9 +974,10 @@ export function DataTableControls({
               </Button>
             )}
             {layout !== "inline" && !isMobile && (
-              <Tooltip>
-                <TooltipTrigger asChild>
+              <Tooltip label="Hide filters">
+                {({ getTriggerProps }) => (
                   <Button
+                    {...getTriggerProps()}
                     variant="ghost"
                     size="icon"
                     onClick={() => {
@@ -988,8 +989,7 @@ export function DataTableControls({
                   >
                     <PanelLeftClose size="base" color="default" />
                   </Button>
-                </TooltipTrigger>
-                <TooltipContent>Hide filters</TooltipContent>
+                )}
               </Tooltip>
             )}
             {layout !== "inline" && (
@@ -1010,15 +1010,19 @@ export function DataTableControls({
           <div className="flex items-center gap-1">
             {filterWithAI && isLangfuseCloud && (
               <Popover open={aiPopoverOpen} onOpenChange={setAiPopoverOpen}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
+                <Tooltip label="Filter with AI">
+                  {({ getTriggerProps }) => (
                     <PopoverTrigger asChild>
-                      <Button variant="ghost" size="icon" className="h-8 w-8">
+                      <Button
+                        {...getTriggerProps()}
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                      >
                         <WandSparkles size="base" color="default" />
                       </Button>
                     </PopoverTrigger>
-                  </TooltipTrigger>
-                  <TooltipContent>Filter with AI</TooltipContent>
+                  )}
                 </Tooltip>
                 <PopoverContent align="center" className="w-[400px]">
                   <DataTableAIFilters
@@ -1032,9 +1036,16 @@ export function DataTableControls({
                 facets ON SCREEN, so a search narrowing the list cannot leave
                 the button offering to collapse something nobody can see.
                 Facets hidden by a query keep whatever expansion they had. */}
-            <Tooltip>
-              <TooltipTrigger asChild>
+            <Tooltip
+              label={
+                expandedVisibleCount === 0
+                  ? "Expand all filters"
+                  : "Collapse all filters"
+              }
+            >
+              {({ getTriggerProps }) => (
                 <Button
+                  {...getTriggerProps()}
                   variant="ghost"
                   size="icon"
                   className="h-6 w-6"
@@ -1072,12 +1083,7 @@ export function DataTableControls({
                     <FoldVertical size="base" color="default" />
                   )}
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                {expandedVisibleCount === 0
-                  ? "Expand all filters"
-                  : "Collapse all filters"}
-              </TooltipContent>
+              )}
             </Tooltip>
             <DropdownMenu
               placement="bottom-end"
@@ -1130,11 +1136,11 @@ export function DataTableControls({
                   : undefined
               }
             >
-              {({ getTriggerProps }) => (
-                <Tooltip>
-                  <TooltipTrigger asChild>
+              {({ getTriggerProps: getMenuTriggerProps }) => (
+                <Tooltip label="Filter options">
+                  {({ getTriggerProps }) => (
                     <Button
-                      {...getTriggerProps()}
+                      {...getTriggerProps(getMenuTriggerProps())}
                       variant="ghost"
                       size="icon"
                       className="h-6 w-6"
@@ -1142,8 +1148,7 @@ export function DataTableControls({
                     >
                       <MoreVertical size="base" color="default" />
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Filter options</TooltipContent>
+                  )}
                 </Tooltip>
               )}
             </DropdownMenu>
@@ -1312,6 +1317,7 @@ interface KeyValueFacetProps extends BaseFacetProps {
   keyOptions?: string[];
   keyLevels?: KeyScoreLevels;
   availableValues: Record<string, string[]>;
+  displayByKeyValue?: Record<string, Record<string, string>>;
   value: KeyValueFilterEntry[];
   onChange: (filters: KeyValueFilterEntry[]) => void;
   keyPlaceholder?: string;
@@ -1340,7 +1346,6 @@ interface StringKeyValueFacetProps extends BaseFacetProps {
   numericValues?: boolean;
   value: StringKeyValueFilterEntry[];
   onChange: (filters: StringKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 // Non-animated accordion components for filters
@@ -1411,17 +1416,17 @@ function FilterAccordionItem({
             onReset={onReset}
           >
             {isDisabled && disabledReason ? (
-              <Tooltip delayDuration={80}>
-                <TooltipTrigger asChild>
-                  <span className="flex min-w-0 items-center gap-1">
+              <Tooltip label={disabledReason} delay={80}>
+                {({ getTriggerProps }) => (
+                  <span
+                    {...getTriggerProps()}
+                    className="flex min-w-0 items-center gap-1"
+                  >
                     <span className="min-w-0 truncate" title={label}>
                       {label}
                     </span>
                   </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-80 text-xs">
-                  {disabledReason}
-                </TooltipContent>
+                )}
               </Tooltip>
             ) : (
               <div className="flex min-w-0 items-center gap-1">
@@ -1438,13 +1443,12 @@ function FilterAccordionItem({
                 {!help && tooltip && (
                   // The tooltip triggers on the ⓘ icon only — hovering the label
                   // itself must not pop explanatory text.
-                  <Tooltip delayDuration={80}>
-                    <TooltipTrigger asChild>
-                      <InfoIcon size="sm" color="muted" />
-                    </TooltipTrigger>
-                    <TooltipContent className="max-w-80 text-xs">
-                      {tooltip}
-                    </TooltipContent>
+                  <Tooltip label={tooltip} delay={80}>
+                    {({ getTriggerProps }) => (
+                      <span {...getTriggerProps()} className="inline-flex">
+                        <InfoIcon size="sm" color="muted" />
+                      </span>
+                    )}
                   </Tooltip>
                 )}
               </div>
@@ -1896,6 +1900,7 @@ function KeyValueFacet({
   keyOptions,
   keyLevels,
   availableValues,
+  displayByKeyValue,
   value,
   onChange,
   isActive,
@@ -1926,6 +1931,7 @@ function KeyValueFacet({
           keyOptions={keyOptions}
           keyLevels={keyLevels}
           availableValues={availableValues}
+          displayByKeyValue={displayByKeyValue}
           activeFilters={value}
           onChange={onChange}
           keyPlaceholder={keyPlaceholder}
@@ -2049,7 +2055,6 @@ function StringKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: StringKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -2076,7 +2081,6 @@ function StringKeyValueFacet({
           numericValues={numericValues}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
         />
       )}
     </FilterAccordionItem>

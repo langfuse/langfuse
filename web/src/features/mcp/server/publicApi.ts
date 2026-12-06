@@ -10,7 +10,6 @@ export type McpPublicApiAuth = {
     orgId: string;
     apiKeyId: string;
     publicKey: string;
-    accessLevel: "project";
     plan: Plan;
     rateLimitOverrides: [];
     isIngestionSuspended: false;
@@ -38,7 +37,6 @@ export const getMcpPublicApiAuth = async (
       orgId: context.orgId,
       apiKeyId: context.apiKeyId,
       publicKey: context.publicKey,
-      accessLevel: "project",
       plan: getOrganizationPlanServerSide(cloudConfig),
       rateLimitOverrides: [],
       isIngestionSuspended: false,

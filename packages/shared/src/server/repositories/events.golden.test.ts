@@ -4,6 +4,7 @@
 import {
   afterAll,
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -38,9 +39,12 @@ import {
   getEventsForBlobStorageExport,
   getEventsForBlobStorageExportParquet,
   getEventsForBlobStorageExportRaw,
+  getGatewayApiKeysLastUsedAtFromEvents,
+  getGatewaySpendSinceFromEvents,
   getLastTraceTimestampsByProjectsFromEventsTable,
   getLatestSdkVersionInfoFromEvents,
   getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getObservationMetricsForPromptsFromEvents,
   getObservationFullIOForSessionFromEventsTable,
   getObservationIOFieldByteLengthFromEventsTable,
@@ -75,6 +79,7 @@ import { getEventsDispatchEventStream } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { QueryCompileError } from "../query-ast/errors";
 import type { FilterState } from "../../types";
 import type { OrderByState } from "../../interfaces/orderBy";
 import type { TracingSearchType } from "../../interfaces/search";
@@ -108,6 +113,17 @@ async function captureObservationById(
     await getObservationByIdFromEventsTable(args);
   } catch (error) {
     // The harness returns no rows; the wrapper throws after the exec seam.
+    if (!(error instanceof LangfuseNotFoundError)) throw error;
+  }
+}
+
+async function captureObservationIdentityById(
+  args: Parameters<typeof getObservationIdentityByIdFromEventsTable>[0],
+) {
+  try {
+    await getObservationIdentityByIdFromEventsTable(args);
+  } catch (error) {
+    // The harness returns no rows; the read throws after the exec seam.
     if (!(error instanceof LangfuseNotFoundError)) throw error;
   }
 }
@@ -252,6 +268,33 @@ describeWithClickhouse("golden: events point-reads & existence family", () => {
       projectId: FIXED_PROJECT_ID,
       fetchWithInputOutput: true,
       renderingProps: { truncated: false, shouldJsonParse: true },
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable base", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable startTime", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+      startTime: FIXED_START_TIME,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getObservationIdentityByIdFromEventsTable traceId+startTimeLowerBound", async () => {
+    await captureObservationIdentityById({
+      id: FIXED_OBSERVATION_ID,
+      projectId: FIXED_PROJECT_ID,
+      traceId: FIXED_TRACE_ID,
+      startTimeLowerBound: FIXED_FROM_TIMESTAMP,
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
@@ -1572,12 +1615,70 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     },
   );
 
+  // Two observation-score leaves on one name plus one on another: the
+  // pushdown list holds each name once.
+  it("planner filter=obsScore x2 names", async () => {
+    await captureRowSelection([
+      ...OBSERVATION_SCORE_FILTER,
+      {
+        column: "scores_avg",
+        type: "numberObject",
+        key: "quality",
+        operator: "<",
+        value: 0.9,
+      },
+      {
+        column: "score_booleans",
+        type: "booleanObject",
+        key: "correct",
+        operator: "=",
+        value: true,
+      },
+    ]);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // A score sort next to a score filter: the sort needs the complete source,
+  // so there is no name pushdown, and both score CTEs are built.
+  it("planner filter=traceScore orderBy=scores_avg", async () => {
+    await captureRowSelection(
+      [
+        {
+          column: "trace_scores_avg",
+          type: "numberObject",
+          key: "quality",
+          operator: ">=",
+          value: 1,
+        },
+      ],
+      { orderBy: { column: "scores_avg", order: "DESC" } },
+    );
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  describe("scores dedup skipped", () => {
+    const originalSkipIds = env.LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS;
+    beforeAll(() => {
+      env.LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS = new Set([FIXED_PROJECT_ID]);
+    });
+    afterAll(() => {
+      env.LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS = originalSkipIds;
+    });
+
+    // A project listed in LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS reads both
+    // score CTEs without FINAL.
+    it("planner filter=obsScore scoresDedup=skip", async () => {
+      await captureRowSelection(OBSERVATION_SCORE_FILTER);
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    });
+  });
+
   it("planner filter=comments throws before the read", async () => {
     await expect(
       captureRowSelection([
         { column: "commentCount", type: "number", operator: ">", value: 0 },
       ]),
-    ).rejects.toThrow(InvalidRequestError);
+    ).rejects.toThrow(QueryCompileError);
     expect(capturedQueries).toHaveLength(0);
   });
 
@@ -1679,6 +1780,32 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
+
+  // Session observations card: the size cap owns the I/O and metadata selects.
+  it("planner ioSizeCap=set selectIOAndMetadata", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      selectIOAndMetadata: true,
+      ioSizeCap: { inlineChars: 300_000, previewChars: 4_000 },
+      dedupeBySpanId: true,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Events table list: tool counts replace the full tool columns.
+  it("planner toolData=counts", async () => {
+    await getObservationsWithModelDataFromEventsTable({
+      projectId: FIXED_PROJECT_ID,
+      filter: NATIVE_FILTER,
+      limit: 50,
+      offset: 0,
+      toolData: "counts",
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 });
 
 describe("events row-selection planner guards", () => {
@@ -1752,37 +1879,235 @@ describeWithClickhouse("golden: events filtered streams family", () => {
   });
 
   // The batch export builds the query the worker runs; `startTimeFrom` feeds
-  // the worker's distinct-score-names read. Its scores join is written
-  // `scores_agg s ON s.trace_id = … AND s.observation_id = …`, unlike the
-  // planner's `scores_agg AS s` (#15591); kept byte-equal.
-  it.each([
+  // the worker's distinct-score-names read. Its scores join is on
+  // `s.trace_id = … AND s.observation_id = …`, unlike the planner's
+  // `s.observation_id = …` alone.
+  function renderBlobExportStream(
+    input: Partial<Parameters<typeof buildEventsBlobExportStreamQuery>[0]>,
+  ) {
+    const { query, params, startTimeFrom } = buildEventsBlobExportStreamQuery({
+      projectId: FIXED_PROJECT_ID,
+      cutoffCreatedAt: FIXED_TO_TIMESTAMP,
+      filter: [],
+      rowLimit: 100,
+      ...input,
+    });
+    return {
+      queries: normalizeCapturedQueries([
+        { fn: "buildEventsBlobExportStreamQuery", query, params },
+      ]),
+      startTimeFrom,
+    };
+  }
+
+  // The export always reads the complete score source, so no score filter
+  // pushes `name IN (…)` into the CTEs; score leaves only change the WHERE.
+  // Exclusions (`none of`, `<>`) over the obs/trace union join with AND,
+  // inclusions with OR.
+  it.each<
+    [
+      string,
+      FilterState,
+      { searchQuery?: string; searchType?: TracingSearchType[] },
+    ]
+  >([
     ["none", [], {}],
     ["native", NATIVE_FILTER, {}],
     ["obsScore", OBSERVATION_SCORE_FILTER, {}],
-    ["startTime>=", START_TIME_FROM_FILTER, {}],
     [
-      "search",
-      [],
-      { searchQuery: "golden", searchType: ["id", "content"] as const },
+      "obsScore categoryOptions none of",
+      [
+        {
+          column: "score_categories",
+          type: "categoryOptions",
+          key: "sentiment",
+          operator: "none of",
+          value: ["negative"],
+        },
+      ],
+      {},
     ],
-  ] as const)(
+    [
+      "obsScore categoryOptions any of",
+      [
+        {
+          column: "score_categories",
+          type: "categoryOptions",
+          key: "sentiment",
+          operator: "any of",
+          value: ["positive"],
+        },
+      ],
+      {},
+    ],
+    [
+      "obsScore booleanObject <>",
+      [
+        {
+          column: "score_booleans",
+          type: "booleanObject",
+          key: "correct",
+          operator: "<>",
+          value: true,
+        },
+      ],
+      {},
+    ],
+    [
+      "obsScore booleanObject =",
+      [
+        {
+          column: "score_booleans",
+          type: "booleanObject",
+          key: "correct",
+          operator: "=",
+          value: true,
+        },
+      ],
+      {},
+    ],
+    [
+      "traceScore",
+      [
+        {
+          column: "trace_scores_avg",
+          type: "numberObject",
+          key: "quality",
+          operator: ">=",
+          value: 1,
+        },
+      ],
+      {},
+    ],
+    // A trace-score leaf before an observation-score leaf: pins the order of
+    // the score conjuncts.
+    [
+      "traceScore+obsScore",
+      [
+        {
+          column: "trace_scores_avg",
+          type: "numberObject",
+          key: "quality",
+          operator: ">",
+          value: 1,
+        },
+        {
+          column: "scores_avg",
+          type: "numberObject",
+          key: "accuracy",
+          operator: ">",
+          value: 2,
+        },
+      ],
+      {},
+    ],
+    // `null` on a score column reads its own aggregate only (`s`, or `ts`
+    // for a trace column), by id or UI name.
+    [
+      "obsScore+traceScore null",
+      [
+        {
+          column: "scores_avg",
+          type: "null",
+          operator: "is not null",
+          value: "",
+        },
+        {
+          column: "score_categories",
+          type: "null",
+          operator: "is null",
+          value: "",
+        },
+        {
+          column: "score_booleans",
+          type: "null",
+          operator: "is not null",
+          value: "",
+        },
+        {
+          column: "trace_scores_avg",
+          type: "null",
+          operator: "is null",
+          value: "",
+        },
+        {
+          column: "trace_score_categories",
+          type: "null",
+          operator: "is not null",
+          value: "",
+        },
+        {
+          column: "Trace Scores (boolean)",
+          type: "null",
+          operator: "is null",
+          value: "",
+        },
+      ],
+      {},
+    ],
+    ["startTime>=", START_TIME_FROM_FILTER, {}],
+    ["search", [], { searchQuery: "golden", searchType: ["id", "content"] }],
+  ])(
     "buildEventsBlobExportStreamQuery filter=%s",
     async (_name, filter, search) => {
-      const { queryBuilder, startTimeFrom } = buildEventsBlobExportStreamQuery({
-        projectId: FIXED_PROJECT_ID,
-        cutoffCreatedAt: FIXED_TO_TIMESTAMP,
-        filter: [...filter],
-        searchQuery: "searchQuery" in search ? search.searchQuery : undefined,
-        searchType: "searchType" in search ? [...search.searchType] : undefined,
-        rowLimit: 100,
-      });
-      const { query, params } = queryBuilder.buildWithParams();
-      expect({
-        queries: normalizeCapturedQueries([
-          { fn: "buildEventsBlobExportStreamQuery", query, params },
-        ]),
-        startTimeFrom,
-      }).toMatchSnapshot();
+      expect(renderBlobExportStream({ filter, ...search })).toMatchSnapshot();
     },
   );
+
+  // `cutoffCreatedAt` is optional on the exported input: unset drops the
+  // `startTime <` leaf. The worker always sets it.
+  it("buildEventsBlobExportStreamQuery cutoff=unset", async () => {
+    expect(
+      renderBlobExportStream({
+        cutoffCreatedAt: undefined,
+        filter: NATIVE_FILTER,
+      }),
+    ).toMatchSnapshot();
+  });
+
+  describe("scores dedup skipped", () => {
+    const originalSkipIds = env.LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS;
+    beforeAll(() => {
+      env.LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS = new Set([FIXED_PROJECT_ID]);
+    });
+    afterAll(() => {
+      env.LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS = originalSkipIds;
+    });
+
+    // A project listed in LANGFUSE_SKIP_SCORES_DEDUP_PROJECT_IDS reads both
+    // score CTEs without FINAL.
+    it("buildEventsBlobExportStreamQuery scoresDedup=skip", async () => {
+      expect(renderBlobExportStream({})).toMatchSnapshot();
+    });
+  });
+});
+
+describeWithClickhouse("golden: events AI gateway family", () => {
+  beforeEach(() => resetCaptures());
+
+  // The subject column is the only SQL branch: the key id, the key owner's
+  // metadata entry, or the ingestion project.
+  it.each(["API_KEY", "USER", "ORGANIZATION"] as const)(
+    "getGatewaySpendSinceFromEvents scope=%s",
+    async (scope) => {
+      await getGatewaySpendSinceFromEvents({
+        projectId: FIXED_PROJECT_ID,
+        scope,
+        subjects: [
+          { id: "golden-subject", since: FIXED_FROM_TIMESTAMP },
+          { id: "golden-subject-b", since: FIXED_START_TIME },
+        ],
+      });
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
+  it("getGatewayApiKeysLastUsedAtFromEvents", async () => {
+    await getGatewayApiKeysLastUsedAtFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      apiKeyIds: ["golden-key", "golden-key-b"],
+      since: FIXED_FROM_TIMESTAMP,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 });

@@ -55,11 +55,13 @@ const AI_USAGE_RULES: &[UsageRule] = &[
     ("total", &["ai.usage.tokens"]),
 ];
 
-/// Parse complete numeric strings so `"1e3"` means 1000 and `"12abc"` is rejected.
-/// This intentionally differs from TypeScript's `parseInt` coercion for these
-/// AI SDK/Genkit counts. Failed parses are omitted here; `ai_sdk_usage` defaults
-/// missing input/output counts to zero.
-fn read_usage(
+/// Read each rule's first present source field and keep the counts that are numbers.
+///
+/// With the rule `("input", &["inputTokens"])`, `{"inputTokens": 12}` and
+/// `{"inputTokens": "1e3"}` give `input` 12 and 1000. `{"inputTokens": "12abc"}`,
+/// `{"inputTokens": true}` and `{}` give no `input` at all, and so does any count that
+/// `coerce` turns down.
+fn read_numeric_counts(
     attributes: &JsonObject,
     rules: &[UsageRule],
     coerce: impl Fn(f64) -> Option<f64>,
@@ -141,7 +143,8 @@ fn provider_usage(
     match scope_name {
         "genkit-tracer" => genkit_usage(attributes, parse_cache)
             .unwrap_or_else(|| generic_usage(attributes, scope_name, parse_cache)),
-        "ai" => ai_sdk_usage(attributes, parse_cache),
+        "ai" => ai_sdk_usage(attributes, parse_cache)
+            .unwrap_or_else(|| generic_usage(attributes, scope_name, parse_cache)),
         _ => generic_usage(attributes, scope_name, parse_cache),
     }
 }
@@ -154,35 +157,98 @@ fn genkit_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Op
     let Some(value) = value.as_object() else {
         return Some(Usage::new());
     };
-    let mut usage = read_usage(value, GENKIT_USAGE_RULES, |value| {
+    // OpenAI-compatible plugins count thoughts inside `outputTokens`, Gemini plugins beside
+    // them. A total that differs from input + output shows the latter; without all three
+    // counts, output is read as inclusive.
+    let count = |key: &str| value.get(key).and_then(Value::as_f64);
+    let thoughts_counted_apart = matches!(
+        (count("inputTokens"), count("outputTokens"), count("totalTokens")),
+        (Some(input), Some(output), Some(total)) if total != 0.0 && input + output != total
+    );
+    let mut usage = read_numeric_counts(value, GENKIT_USAGE_RULES, |value| {
         (value != 0.0).then_some(value)
     });
     if let Some(output) = usage.get("output").copied() {
-        let reasoning = usage.get("output_reasoning").copied().unwrap_or(0.0);
+        let reasoning = if thoughts_counted_apart {
+            0.0
+        } else {
+            usage.get("output_reasoning").copied().unwrap_or(0.0)
+        };
         usage.insert("output".to_owned(), (output - reasoning).max(0.0));
     }
     Some(usage)
 }
 
-fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Usage {
-    let mut usage = read_usage(attributes, AI_USAGE_RULES, |value| Some(value.trunc()));
-    // AI SDK creates these fields before total and provider-specific counters.
-    for (index, key) in ["input", "output"].into_iter().enumerate() {
-        let count = usage.get(key).copied().unwrap_or(0.0);
-        usage.shift_insert(index, key.to_owned(), count);
+/// Read AI SDK counts, as the TypeScript path does.
+///
+/// A span with `gen_ai.usage.input_tokens = 120` and no output count gives
+/// `{input: 120, output: 0}`. `None` means the span's usage attributes are not in the form
+/// the AI SDK writes, and the caller reads the generic usage attributes instead. A span
+/// whose `ai.usage.reasoningTokens` is the text `n/a`, or whose
+/// `ai.response.providerMetadata` is the cut-off JSON `{"anthropic":`, is such a span: with
+/// no other usage attribute it has no usage, and with `gen_ai.usage.input_tokens = 120` it
+/// has `{input: 120}`.
+fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Option<Usage> {
+    let mut usage = Usage::new();
+    for &(destination, sources) in AI_USAGE_RULES {
+        let count = match select_first(attributes, sources, |_| true) {
+            // An absent or null input or output count is zero; an absent total stays absent.
+            None if destination != "total" => Some(0.0),
+            Some(Value::Null) => Some(0.0),
+            // A count that is present but is not a number is unknown, not zero:
+            // `gen_ai.usage.output_tokens = "NaN"` gives no `output`. Text is read when all of
+            // it is a number, so `"1e3"` is 1000 where `parseInt` reads 1.
+            source => value_as_f64(source)
+                .map(f64::trunc)
+                .and_then(check_usage_upper_bound),
+        };
+        if let Some(count) = count {
+            usage.insert(destination.to_owned(), count);
+        }
+    }
+    // A total that is present but null counts as zero, as it does on the TypeScript path; an
+    // absent total stays absent.
+    if attributes
+        .get("ai.usage.tokens")
+        .is_some_and(Value::is_null)
+    {
+        usage.insert("total".to_owned(), 0.0);
     }
     for (destination, source) in [
         ("input_cached_tokens", "ai.usage.cachedInputTokens"),
         ("output_reasoning_tokens", "ai.usage.reasoningTokens"),
     ] {
-        if let Some(value) = ai_usage_number(attributes.get(source), parse_cache) {
-            usage.insert(destination.to_owned(), value);
+        let Some(attribute) = attributes.get(source) else {
+            continue;
+        };
+        match parse_cache.parse(Some(attribute)) {
+            // Text that is not JSON, such as `n/a`, or a null. A number such as `7` and JSON
+            // such as `{"intValue": 7}` are read below.
+            None | Some(Value::Null) => return None,
+            Some(parsed) => {
+                if let Some(value) = ai_usage_number(parsed) {
+                    usage.insert(destination.to_owned(), value);
+                }
+            }
         }
     }
-    if let Some(provider) = parse_cache.parse(attributes.get("ai.response.providerMetadata")) {
+    let mut input_excludes_cache_tokens = false;
+    let metadata = attributes
+        .get("ai.response.providerMetadata")
+        .filter(|value| is_js_truthy(value));
+    if let Some(metadata) = metadata {
+        let provider = parse_cache
+            .parse(Some(metadata))
+            .filter(|provider| ai_sdk_metadata_is_readable(provider))?;
         let anthropic = provider
             .get("anthropic")
             .and_then(|value| value.get("usage"));
+        // Anthropic's own `input_tokens` leaves cache reads and writes out, so a reported
+        // input equal to it has no cache tokens to subtract.
+        input_excludes_cache_tokens = anthropic
+            .and_then(|value| value.get("input_tokens"))
+            .and_then(Value::as_f64)
+            .is_some_and(|uncached| usage.get("input") == Some(&uncached));
         copy_missing_usage_fields(&mut usage, provider.get("openai"), OPENAI_USAGE_FIELDS);
         let cache_creation = anthropic
             .and_then(|value| value.get("cache_creation"))
@@ -212,19 +278,38 @@ fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Us
             BEDROCK_USAGE_FIELDS,
         );
     }
-    subtract_usage(
-        &mut usage,
-        "input",
+    let cache_tokens_in_input: &[&str] = if input_excludes_cache_tokens {
+        &[]
+    } else {
         &[
             "input_cached_tokens",
             "input_cache_creation",
             "input_cache_creation_5m",
             "input_cache_creation_1h",
             "input_cache_read",
-        ],
-    );
+        ]
+    };
+    subtract_usage(&mut usage, "input", cache_tokens_in_input);
     subtract_usage(&mut usage, "output", &["output_reasoning_tokens"]);
-    usage
+    Some(usage)
+}
+
+/// Whether the TypeScript path can read this provider metadata. It gives up on AI SDK usage
+/// when the metadata or its Anthropic entry is not an object or array, or when the Anthropic
+/// usage, the OpenAI entry or the Bedrock entry is null.
+///
+/// Readable: `{"openai": {"cachedPromptTokens": 3}}`, `{"anthropic": {"usage": {}}}`, `{}`.
+/// Not readable: `7`, `{"anthropic": "x"}`, `{"anthropic": {"usage": null}}`,
+/// `{"openai": null}`, `{"bedrock": null}`.
+fn ai_sdk_metadata_is_readable(provider: &Value) -> bool {
+    let is_container = |value: &Value| matches!(value, Value::Object(_) | Value::Array(_));
+    let is_null = |value: Option<&Value>| matches!(value, Some(Value::Null));
+    let anthropic = provider.get("anthropic");
+    is_container(provider)
+        && anthropic.is_none_or(is_container)
+        && !is_null(anthropic.and_then(|value| value.get("usage")))
+        && !is_null(provider.get("openai"))
+        && !is_null(provider.get("bedrock"))
 }
 
 fn generic_usage(
@@ -364,8 +449,8 @@ fn numeric_cost_value(value: &Value) -> Option<Value> {
     number.is_finite().then(|| number_value(number))
 }
 
-fn ai_usage_number(value: Option<&Value>, parse_cache: &mut JsonParseCache) -> Option<f64> {
-    match parse_cache.parse(value)? {
+fn ai_usage_number(parsed: &Value) -> Option<f64> {
+    match parsed {
         value @ (Value::Number(_) | Value::String(_)) => value_as_f64(Some(value)),
         Value::Object(value) => value_as_f64(value.get("intValue")),
         Value::Null | Value::Bool(_) | Value::Array(_) => None,
@@ -847,6 +932,47 @@ mod tests {
     }
 
     #[test]
+    fn genkit_keeps_output_when_the_total_counts_thoughts_apart() {
+        for (counts, expected_output) in [
+            // Gemini: 100 + 200 + 1500 = 1800.
+            (
+                json!({"inputTokens": 100, "outputTokens": 200, "thoughtsTokens": 1500, "totalTokens": 1800}),
+                200,
+            ),
+            // OpenAI-compatible: 1618 + 337 = 1955, so the 320 are part of the 337.
+            (
+                json!({"inputTokens": 1618, "outputTokens": 337, "thoughtsTokens": 320, "totalTokens": 1955}),
+                17,
+            ),
+            // A missing or zero count proves nothing.
+            (
+                json!({"inputTokens": 1618, "outputTokens": 337, "thoughtsTokens": 320}),
+                17,
+            ),
+            (
+                json!({"outputTokens": 337, "thoughtsTokens": 320, "totalTokens": 1955}),
+                17,
+            ),
+            (
+                json!({"inputTokens": 1618, "outputTokens": 337, "thoughtsTokens": 320, "totalTokens": 0}),
+                17,
+            ),
+        ] {
+            let attrs = json!({"genkit:output": {"usage": counts}});
+            let usage = extract_usage_details(
+                attrs.as_object().unwrap(),
+                "genkit-tracer",
+                &mut JsonParseCache::default(),
+            );
+            assert_eq!(
+                usage.get("output"),
+                Some(&json!(expected_output)),
+                "{counts}"
+            );
+        }
+    }
+
+    #[test]
     fn explicit_usage_fallback_matches_javascript_truthiness() {
         let cases = [
             (None, true),
@@ -933,6 +1059,14 @@ mod tests {
                 expected
             );
         }
+        // A null total is a reported zero, unlike the absent total above.
+        let attributes = json!({"gen_ai.usage.input_tokens": 5, "ai.usage.tokens": null});
+        let usage = extract_usage_details(
+            attributes.as_object().unwrap(),
+            "ai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(usage.get("total"), Some(&json!(0)));
         for (aggregate, expected_input, expected_creation) in [(Some(30), 60, 5), (None, 65, 0)] {
             let mut anthropic_usage = json!({
                 "cache_read_input_tokens": 10,
@@ -970,6 +1104,34 @@ mod tests {
                 .map(|(key, value)| (key.to_owned(), json!(value)))
                 .collect::<Vec<_>>()
             );
+        }
+    }
+
+    #[test]
+    fn ai_usage_keeps_input_that_equals_anthropic_uncached_input() {
+        for (reported_input, expected_input) in [
+            // AI SDK v5 reports Anthropic's `input_tokens` unchanged.
+            (6778, 6778),
+            // Later versions report input_tokens + cache read + cache write.
+            (6778 + 23333 + 40, 6778),
+        ] {
+            let attributes = json!({
+                "gen_ai.usage.input_tokens": reported_input,
+                "gen_ai.usage.output_tokens": 50,
+                "ai.response.providerMetadata": {"anthropic": {"usage": {
+                    "input_tokens": 6778,
+                    "cache_read_input_tokens": 23333,
+                    "cache_creation_input_tokens": 40,
+                }}},
+            });
+            let usage = extract_usage_details(
+                attributes.as_object().unwrap(),
+                "ai",
+                &mut JsonParseCache::default(),
+            );
+            assert_eq!(usage.get("input"), Some(&json!(expected_input)));
+            assert_eq!(usage.get("input_cached_tokens"), Some(&json!(23333)));
+            assert_eq!(usage.get("input_cache_creation"), Some(&json!(40)));
         }
     }
 

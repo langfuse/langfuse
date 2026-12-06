@@ -828,6 +828,73 @@ const directedProviderExamples: ProviderReplaySeed[][] = [
       },
     ]),
   ],
+  // A description and a call type that are not strings are stored as received.
+  [
+    genericProviderSeed([
+      {
+        key: "langfuse.observation.input",
+        value: JSON.stringify({
+          tools: [
+            { name: "weather", description: { text: "Look up weather" } },
+            { name: "time", description: null, desc: false },
+            { name: "plain" },
+          ],
+        }),
+      },
+      {
+        key: "langfuse.observation.output",
+        value: JSON.stringify({
+          tool_calls: [
+            {
+              id: "call-1",
+              type: 1,
+              function: { name: "weather", arguments: "{}" },
+            },
+            {
+              id: "call-2",
+              type: null,
+              function: { name: "time", arguments: "{}" },
+            },
+            { id: "call-3", function: "f", name: "plain", arguments: "{}" },
+            {
+              id: "call-4",
+              type: { kind: "x" },
+              name: "plain",
+              arguments: "{}",
+            },
+          ],
+        }),
+      },
+    ]),
+  ],
+  // A call whose name is not a string is kept, with the name stored as JSON text.
+  [
+    genericProviderSeed([
+      {
+        key: "langfuse.observation.output",
+        value: JSON.stringify({
+          tool_calls: [
+            {
+              id: "call-1",
+              type: "function",
+              function: {
+                name: { omitted: true, type: "text", chars: 13 },
+                arguments: '{"city":"Berlin"}',
+              },
+            },
+            { id: "call-2", name: 5, arguments: {} },
+            { name: { x: 1 }, arguments: {} },
+            { name: { y: 2 }, arguments: {} },
+            {
+              id: "call-3",
+              type: "function",
+              function: { name: "weather", arguments: {} },
+            },
+          ],
+        }),
+      },
+    ]),
+  ],
   [
     genericProviderSeed([
       {
@@ -1112,7 +1179,8 @@ const processorAttributeReplayArbitrary: Arbitrary<ProviderReplaySeed> =
   });
 
 // Spans the two paths must read the same way: one without attributes, model
-// parameters encoded three times, and an integer above 2^53.
+// parameters encoded three times, an integer above 2^53, and a generation
+// whose prompt version is the number 1e21.
 const directedEvaluationExamples: ProviderReplaySeed[][] = [
   [genericProviderSeed([])],
   ...[
@@ -1123,6 +1191,15 @@ const directedEvaluationExamples: ProviderReplaySeed[][] = [
       { key: "langfuse.observation.model.parameters", value },
     ]),
   ]),
+  [
+    {
+      ...genericProviderSeed([
+        { key: "gen_ai.request.model", value: "gpt-4" },
+        { key: "langfuse.observation.prompt.version", value: 1e21 },
+      ]),
+      scope: "ai",
+    },
+  ],
 ];
 
 // Rust strings cannot hold a lone surrogate, and a `__proto__` key is lost
@@ -1151,14 +1228,6 @@ function recordEvaluationObservations() {
       const uploaded = withoutUnportableText(
         JSON.parse(JSON.stringify(loadSnapshot())),
       ) as Record<string, Json>;
-      // Rust hands over a null experiment item metadata value as the empty
-      // string it is stored as.
-      const itemMetadata = uploaded.experiment_item_metadata;
-      if (itemMetadata && typeof itemMetadata === "object") {
-        uploaded.experiment_item_metadata = Object.fromEntries(
-          Object.entries(itemMetadata).map(([key, item]) => [key, item ?? ""]),
-        );
-      }
       recorded.set(observation.span_id, uploaded);
     },
   );

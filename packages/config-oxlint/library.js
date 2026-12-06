@@ -129,10 +129,16 @@ export default {
         "no-else-return": "warn",
         "default-case-last": "warn",
         "no-unneeded-ternary": "warn",
+        "no-useless-rename": "warn",
         "no-nested-ternary": "warn",
         "unicorn/throw-new-error": "warn",
         "prefer-promise-reject-errors": "warn",
         radix: "warn",
+        "default-param-last": "warn",
+        "prefer-const": "warn",
+        "prefer-object-has-own": "warn",
+        "no-self-compare": "warn",
+        "no-param-reassign": "warn",
         "no-use-before-define": [
           "warn",
           {
@@ -141,6 +147,7 @@ export default {
           },
         ],
         "@repo/no-exotic-operators": "warn",
+        "@repo/no-length-as-boolean": "error",
         "@repo/no-restricted-prisma-writes": [
           "warn",
           {

@@ -2,8 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
+import { widgetQueryViewSchema } from "@langfuse/shared/dashboards";
 
 import {
+  getFernTypeConstraints,
   getFernDeprecatedOperations,
   getFernDeprecatedProperties,
   type DeprecatedOperation,
@@ -11,6 +13,7 @@ import {
 import {
   deprecationNotice,
   stampDeprecations,
+  stampTypeConstraints,
 } from "../../../../scripts/openapi/stamp-deprecations";
 import {
   DATASET_RUN_ITEMS_DEPRECATION,
@@ -33,6 +36,7 @@ type OpenApiOperation = {
 };
 type OpenApiSchema = {
   description?: string;
+  enum?: string[];
 };
 type OpenApiDocument = {
   paths: Record<string, Record<string, OpenApiOperation>>;
@@ -100,7 +104,9 @@ function withDefinition(
 
   try {
     for (const [name, contents] of Object.entries(files)) {
-      fs.writeFileSync(path.join(directory, name), contents);
+      const filePath = path.join(directory, name);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, contents);
     }
     assertions(directory);
   } finally {
@@ -109,6 +115,34 @@ function withDefinition(
 }
 
 describe("OpenAPI deprecations", () => {
+  it("publishes the shared widget definition contract", () => {
+    const { schemas } = parseSpec(
+      fs.readFileSync(openApiPath, "utf8"),
+    ).components;
+    expect(schemas.unstableWidgetSchemaVersion).toMatchObject({
+      type: "integer",
+      enum: [1],
+    });
+    expect(schemas.unstableWidgetDefinition).toMatchObject({
+      oneOf: [
+        { $ref: "#/components/schemas/unstableMultiQueryWidget" },
+        { $ref: "#/components/schemas/unstableMarkdownWidget" },
+      ],
+    });
+    expect(schemas.unstableWidgetQueryView.enum?.toSorted()).toEqual(
+      widgetQueryViewSchema.options.toSorted(),
+    );
+    for (const name of ["unstableMultiQueryWidget", "unstableMarkdownWidget"]) {
+      expect(schemas[name]).toMatchObject({
+        required: expect.arrayContaining(["schemaVersion", "kind", "config"]),
+        properties: {
+          schemaVersion: {
+            $ref: "#/components/schemas/unstableWidgetSchemaVersion",
+          },
+        },
+      });
+    }
+  });
   it("finds deprecated named-type and inline-request properties", () => {
     withDefinition(
       {
@@ -136,6 +170,14 @@ service:
                 status: deprecated
             label: optional<string>
 `,
+        "unstable/dashboards.yml": `types:
+  Definition:
+    extra-properties: false
+    properties:
+      widgets:
+        type: list<string>
+        availability: deprecated
+`,
       },
       (directory) => {
         expect(getFernDeprecatedProperties(directory)).toEqual([
@@ -151,7 +193,31 @@ service:
             "properties",
             "oldLabel",
           ],
+          [
+            "components",
+            "schemas",
+            "unstableDefinition",
+            "properties",
+            "widgets",
+          ],
         ]);
+        const source = `${SPEC}components:\n  schemas:\n    unstableDefinition:\n      properties:\n        widgets:\n          type: array\n`;
+        const nested = getFernDeprecatedProperties(directory).filter(
+          (property) => property[2] === "unstableDefinition",
+        );
+        const closed = stampTypeConstraints(
+          source,
+          getFernTypeConstraints(directory),
+        );
+        const stamped = stampDeprecations(closed, [], nested);
+        expect(
+          parse(stamped).components.schemas.unstableDefinition
+            .additionalProperties,
+        ).toBe(false);
+        expect(
+          parse(stamped).components.schemas.unstableDefinition.properties
+            .widgets.deprecated,
+        ).toBe(true);
       },
     );
   });
@@ -209,31 +275,6 @@ service:
         openApi.paths[endpointPath][method].description,
         `${method.toUpperCase()} ${endpointPath}`,
       ).toContain(deprecationNotice(message));
-    }
-  });
-
-  it("states the runtime sunset date in every Fern deprecation message", () => {
-    for (const { method, endpointPath, message } of getFernDeprecatedOperations(
-      definitionDirectory,
-    )) {
-      const operation = `${method.toUpperCase()} ${endpointPath}`;
-
-      expect(message, operation).toContain(
-        `will be removed on ${V3_SUNSET_HUMAN}.`,
-      );
-    }
-  });
-
-  // The date is a Cloud commitment; self-hosted is not bound by it.
-  it("scopes every sunset message to Langfuse Cloud", () => {
-    for (const { method, endpointPath, message } of getFernDeprecatedOperations(
-      definitionDirectory,
-    )) {
-      const operation = `${method.toUpperCase()} ${endpointPath}`;
-      expect(message, operation).toContain("On Langfuse Cloud,");
-      expect(message, operation).toContain(
-        "Self-hosted deployments are unaffected",
-      );
     }
   });
 

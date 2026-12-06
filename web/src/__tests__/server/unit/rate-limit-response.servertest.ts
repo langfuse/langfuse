@@ -103,7 +103,6 @@ describe("sendRateLimitResponse", () => {
       projectId: "project-1",
       orgId: "org-1",
       plan: "cloud:hobby",
-      accessLevel: "project",
       rateLimitOverrides: [],
       apiKeyId: "api-key-1",
       publicKey: "pk-test",
