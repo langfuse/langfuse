@@ -148,6 +148,13 @@ export async function executeInAppAgentRun(params: {
   activeRunAborts.add(abortController);
 
   let heartbeatTimer: NodeJS.Timeout | undefined;
+  let heartbeatStopped = false;
+  // Once this worker writes its own terminal status, a heartbeat would see
+  // the non-RUNNING row and fence the run it just finished.
+  const stopHeartbeat = () => {
+    heartbeatStopped = true;
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+  };
   let mcpApiKey: { id: string; publicKey: string; secretKey: string } | null =
     null;
   let mcpApiKeyCleanup: Promise<void> | undefined;
@@ -413,10 +420,16 @@ export async function executeInAppAgentRun(params: {
     // ---- Heartbeat: lease renewal out, cancel signal back, one query. ----
     let heartbeatInFlight = false;
     heartbeatTimer = setInterval(() => {
-      if (heartbeatInFlight || abortController.signal.aborted) return;
+      if (
+        heartbeatStopped ||
+        heartbeatInFlight ||
+        abortController.signal.aborted
+      )
+        return;
       heartbeatInFlight = true;
       heartbeatClaimedRun({ prisma, projectId, runId })
         .then((result) => {
+          if (heartbeatStopped) return;
           if (result.fenced) {
             abortController.abort("fenced" satisfies AbortReason);
           } else if (result.cancelRequestedAt) {
@@ -448,6 +461,12 @@ export async function executeInAppAgentRun(params: {
         pendingEvents: pendingPersistedEvents,
         finish,
       });
+    const finishRun = (
+      finish: NonNullable<Parameters<typeof flushPersistedRunEvents>[0]>,
+    ) => {
+      stopHeartbeat();
+      return flushPersistedRunEvents(finish);
+    };
 
     let interruptRequest: InAppAgentToolApprovalRequest | undefined;
 
@@ -539,7 +558,7 @@ export async function executeInAppAgentRun(params: {
             recordIncrement("langfuse.in_app_agent.output_limit_reached", 1);
           }
 
-          await flushPersistedRunEvents(
+          await finishRun(
             interruptRequest
               ? { status: InAppAgentRunStatus.AWAITING_APPROVAL }
               : resolveCompletedRunFinish(outcome),
@@ -560,7 +579,7 @@ export async function executeInAppAgentRun(params: {
             // and recording plain CANCELLED would read as "nothing happened".
             const unknownOutcome = failureCode();
 
-            await flushPersistedRunEvents(
+            await finishRun(
               unknownOutcome
                 ? { status: InAppAgentRunStatus.FAILED, ...unknownOutcome }
                 : {
@@ -572,7 +591,7 @@ export async function executeInAppAgentRun(params: {
             return;
           }
 
-          await flushPersistedRunEvents({
+          await finishRun({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
               errorCode: InAppAgentRunErrorCode.WORKER_SHUTDOWN,
@@ -585,7 +604,7 @@ export async function executeInAppAgentRun(params: {
           // erroring it. Mark the job span now so Datadog APM status:error
           // still has @error.message after we ACK the BullMQ job.
           traceException(error);
-          await flushPersistedRunEvents({
+          await finishRun({
             status: InAppAgentRunStatus.FAILED,
             ...(failureCode() ?? {
               errorCode: InAppAgentRunErrorCode.AGENT_ERROR,
@@ -650,6 +669,7 @@ export async function executeInAppAgentRun(params: {
     // FAILED. Both writers classify identically: the durability check first,
     // then agent_error for loop-phase failures and init_failed only before
     // the loop existed.
+    stopHeartbeat();
     await finishClaimedRun({
       prisma,
       projectId,
@@ -674,7 +694,7 @@ export async function executeInAppAgentRun(params: {
       traceException(error);
     }
   } finally {
-    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    stopHeartbeat();
     activeRunAborts.delete(abortController);
   }
 }
