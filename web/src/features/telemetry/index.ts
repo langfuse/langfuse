@@ -27,6 +27,16 @@ const JOB_INTERVAL_MINUTES = Prisma.raw("720"); // 12 hours
 // Timeout for job in minutes, if job is not finished in this time, it will be retried
 const JOB_TIMEOUT_MINUTES = Prisma.raw("10"); // 10 minutes
 
+// The job is due every 12 hours, so each process asks Postgres whether it is due
+// at most once per interval instead of on every request that calls telemetry()
+const SCHEDULE_CHECK_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+let nextScheduleCheckAt = 0;
+
+/** Only for tests */
+export function resetTelemetryScheduleCheck() {
+  nextScheduleCheckAt = 0;
+}
+
 export async function telemetry() {
   try {
     // Only run in prod
@@ -49,6 +59,12 @@ export async function telemetry() {
       return;
     // Do not run in CI
     if (process.env.CI) return;
+
+    // telemetry() is called on health and ready probes and on ingestion requests.
+    // Set the next check before awaiting, so concurrent callers do not all query.
+    const now = Date.now();
+    if (now < nextScheduleCheckAt) return;
+    nextScheduleCheckAt = now + SCHEDULE_CHECK_INTERVAL_MS;
 
     // Check via db cron_jobs table if it is time to run job
     const job = await jobScheduler();
