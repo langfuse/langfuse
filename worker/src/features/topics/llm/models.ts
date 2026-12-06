@@ -138,6 +138,8 @@ async function topicModelCall<T>(
   metadata: TopicCallMetadata | undefined,
   call: (maxRetries: number) => Promise<T>,
   processing?: ResolvedTopicProcessingConfig,
+  /** Permits this call reserves; >1 for batched calls that fan out HTTP requests. */
+  slotWeight = 1,
 ): Promise<T> {
   // A summary 429 waits for the trace queue's backoff; other stages keep the SDK's retries.
   const ownRetries = stage === "summary";
@@ -168,6 +170,7 @@ async function topicModelCall<T>(
             projectId,
             processing?.maxConcurrentLlmCalls,
             () => call(ownRetries ? 0 : maxRetries),
+            slotWeight,
           );
           recordTopicModelCall(stage, model.adapter, {});
           // Shared egress metric; like llmaj, counted after a successful send.
@@ -831,14 +834,24 @@ export async function embedTopicSummaries(
       `Topics embeddings require non-empty text and ${TOPICS_MIN_EMBEDDING_DIMENSIONS} to ${TOPICS_MAX_EMBEDDING_DIMENSIONS.toLocaleString("en-US")} dimensions.`,
       "invalid_input",
     );
+  // The batch fans out up to `parallel` HTTP requests, so it reserves one
+  // semaphore permit per request to keep total in-flight calls within the cap.
+  const parallel = Math.min(10, processing?.maxConcurrentLlmCalls ?? 10);
   const result = await topicModelCall(
     "embedding",
     model,
     projectId,
     llmRequestEgressBytes(summaries),
     metadata,
-    () => generateTopicEmbeddings({ model, summaries, dimensions, processing }),
+    () =>
+      generateTopicEmbeddings({
+        model,
+        summaries,
+        dimensions,
+        processing: { ...processing, maxConcurrentLlmCalls: parallel },
+      }),
     processing,
+    parallel,
   );
   recordTopicTokenUsage("embedding", { input: result.tokens });
   // ClickHouse stores Float32; calibration and future classification must use those same vectors.
