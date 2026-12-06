@@ -5,8 +5,6 @@ import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Check } from "@langfuse/icons";
 
-import { cn } from "@/src/utils/tailwind";
-
 const checkboxVariants = cva(
   "border-control-border ring-offset-background focus-visible:ring-ring data-[state=checked]:bg-control-fill data-[state=checked]:border-control-fill data-[state=checked]:text-primary-foreground peer shrink-0 rounded-sm border focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
@@ -49,7 +47,7 @@ const Checkbox = React.forwardRef<
 >(({ size, variant, ...props }, ref) => (
   <CheckboxPrimitive.Root
     ref={ref}
-    className={cn(checkboxVariants({ size, variant }))}
+    className={checkboxVariants({ size, variant })}
     {...props}
   >
     <CheckboxPrimitive.Indicator className="flex items-center justify-center text-current">

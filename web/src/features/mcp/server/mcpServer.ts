@@ -41,10 +41,11 @@ const MCP_SERVER_NAME = "langfuse";
 // This MCP server is self-describing. Clients should dynamically inspect available tools and schemas.
 // Tool availability and schemas may evolve over time, including the addition, removal, or modification of tools and fields.
 // Clients are expected to tolerate schema changes and refresh capabilities dynamically.
-const MCP_SERVER_VERSION = "0.3.0-unstable";
+const MCP_SERVER_VERSION = "0.4.0-unstable";
 const MCP_SERVER_INSTRUCTIONS = [
   "Use this server for project-scoped Langfuse data and actions such as prompts, datasets, scores, comments, metrics, observations etc.",
   "Inspect the available tools and their schemas dynamically; do not assume a fixed tool list.",
+  "Dashboard widget writes accept only the current definition contract (schemaVersion, kind, config), not classic view/metrics/chartType bodies. Read getDashboardWidgetGuide before authoring: it includes Markdown sections, named formula-only comparisons using filtered queries when a breakdown is restricted, and backend query limits. Re-read tool schemas after a validation error rather than repeating an old request format.",
   "For conceptual Langfuse product guidance, SDK/API documentation, instrumentation help, or prompt-migration guidance, prefer the Langfuse docs MCP server or installed Langfuse agent skills when they are available.",
   "Discover bundled Langfuse skills with skills/list, retrieve metadata with skills/get, and read skill files with resources/read.",
 ];
@@ -125,9 +126,11 @@ export async function createMcpServer(
         _meta: definition._meta,
       }),
     );
-    const tools = clientMayRenderApps(clientCapabilities)
-      ? definitions
-      : definitions.filter((definition) => !isAppTool(definition));
+    // The in-app agent renders app tool results natively from their `_meta`.
+    const tools =
+      context.inAppAgent || clientMayRenderApps(clientCapabilities)
+        ? definitions
+        : definitions.filter((definition) => !isAppTool(definition));
 
     logger.debug("MCP ListTools", {
       projectId: context.projectId,

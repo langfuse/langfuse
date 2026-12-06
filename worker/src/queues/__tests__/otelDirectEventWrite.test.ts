@@ -671,8 +671,8 @@ describe("trace-rule recording at the evaluation stage", () => {
               ? "langfuse-llm-as-a-judge"
               : "production",
         }),
-        // OTel attributes can contain numbers; the eval schema requires a string.
-        version: input.spanId === invalidSpanId ? 123 : "test-version",
+        // Non-scalar values fail observationForEvalSchema validation.
+        version: input.spanId === invalidSpanId ? ["invalid"] : "test-version",
       }));
       const persistedMatch = { input: "matched payload" };
       const persistedOther = { input: "other payload 🔥" };

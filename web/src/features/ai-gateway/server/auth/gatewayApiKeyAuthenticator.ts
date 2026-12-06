@@ -11,8 +11,15 @@ import { OrganizationId } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
 import { getPoliciesForApiKey } from "@/src/features/auth/policy/contextResolver";
-import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
+import {
+  findOrganizationModelPrices,
+  getOrganizationPlanServerSide,
+} from "@langfuse/shared/src/server";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -23,10 +30,10 @@ import {
   gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
+import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
 import {
   type CachedResolveContext,
@@ -47,6 +54,8 @@ export type GatewayApiKeyAuthContext = Omit<
 > & {
   connection: CachedResolveContext["connections"][number] | null;
   providerModel: string | null;
+  /** True when the caller's policy requires a price check that was deferred to run alongside rate limiting. */
+  requiresModelPriceCheck?: boolean;
 };
 
 type GatewayApiKeyAuthenticatorConfig = {
@@ -57,6 +66,7 @@ export class GatewayApiKeyAuthenticator {
   private readonly repository: GatewayResolveRepository;
   private readonly spendLimits: GatewaySpendLimitRepository;
   private readonly guardrails: GatewayGuardrailService;
+  private readonly modelAccessPolicies: GatewayModelAccessPolicyService;
   private readonly cache: GatewayResolveCache;
   private readonly modelRoutingService = new GatewayModelRoutingService();
 
@@ -67,6 +77,7 @@ export class GatewayApiKeyAuthenticator {
     this.repository = new GatewayResolveRepository(prisma);
     this.spendLimits = new GatewaySpendLimitRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
+    this.modelAccessPolicies = new GatewayModelAccessPolicyService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
   }
 
@@ -74,42 +85,102 @@ export class GatewayApiKeyAuthenticator {
     fastHashedSecretKey: string;
     apiFormat: GatewayApiFormat;
     model: string;
+    /** Defer the `onlyPricedModels` check so /resolve can run it in parallel with rate limiting. */
+    deferModelPriceCheck?: boolean;
   }): Promise<GatewayApiKeyAuthContext> {
     const context = await this.authenticateKey(params);
+    const policyMatcher = compileGatewayModelAccessPolicies(
+      context.modelAccessPolicies,
+    );
     const route = this.modelRoutingService.resolve(
       params.model,
       context.connections,
       params.apiFormat,
       context.keyAllowedModels,
+      policyMatcher,
     );
     if (!route) {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
-    // A key's patterns only narrow what the admin enabled, and a denial reads
-    // the same either way.
-    if (
-      route.connection &&
-      !isGatewayModelAllowed(
-        route.connection.allowedModels,
+    let requiresModelPriceCheck = false;
+    // Policies govern which models a caller may use, and a key's own patterns
+    // narrow them further; a denial reads the same either way.
+    if (route.connection) {
+      const slug = formatGatewayModelSlug(
+        route.connection.name,
         route.providerModel,
-        {
-          connectionName: route.connection.name,
-          allowedModels: context.keyAllowedModels,
-        },
-      )
-    ) {
-      throw new GatewayControlPlaneError(
-        "Model is not allowed for this provider connection",
-        403,
-        "model_not_allowed",
       );
+      if (!matchesGatewayModelPatterns(context.keyAllowedModels, slug)) {
+        throw new GatewayControlPlaneError(
+          "Model is not allowed for this provider connection",
+          403,
+          "model_not_allowed",
+        );
+      }
+      const policyVerdict = policyMatcher.evaluate(slug);
+      if (policyVerdict === "denied") {
+        throw new GatewayControlPlaneError(
+          "Model is not allowed for this provider connection",
+          403,
+          "model_not_allowed",
+        );
+      }
+      if (
+        policyVerdict === "needs_price" &&
+        !providerReportsBilledCost(route.connection.provider)
+      ) {
+        if (params.deferModelPriceCheck) {
+          requiresModelPriceCheck = true;
+        } else {
+          await this.assertModelPriced(
+            context.organizationId,
+            route.providerModel,
+          );
+        }
+      }
     }
 
     return {
       ...context,
       providerModel: route.providerModel,
       connection: route.connection,
+      requiresModelPriceCheck,
     };
+  }
+
+  /**
+   * Verifies `onlyPricedModels` when deferred from `authenticateRequest`.
+   * Starts immediately so /resolve can run it alongside rate limiting.
+   */
+  verifyModelPrice(context: GatewayApiKeyAuthContext): Promise<void> {
+    if (!context.requiresModelPriceCheck || !context.providerModel) {
+      return Promise.resolve();
+    }
+    const check = this.assertModelPriced(
+      context.organizationId,
+      context.providerModel,
+    );
+    // Avoid an unhandled rejection if rate limiting rejects before callers await this.
+    check.catch(() => {});
+    return check;
+  }
+
+  private async assertModelPriced(
+    organizationId: string,
+    providerModel: string,
+  ): Promise<void> {
+    const prices = await findOrganizationModelPrices({
+      organizationId,
+      models: [providerModel],
+      prismaClient: this.prisma,
+    });
+    if (!Object.hasOwn(prices, providerModel)) {
+      throw new GatewayControlPlaneError(
+        "Model is not allowed for this provider connection",
+        403,
+        "model_not_allowed",
+      );
+    }
   }
 
   async authenticateModelsRequest(params: {
@@ -190,27 +261,37 @@ export class GatewayApiKeyAuthenticator {
       : [];
     // Needs the key's organization and user, so it follows the key lookup, but
     // runs alongside the permission check rather than after it.
-    const [guardrails, , { groupTotalLimits, winningGroupMemberDefault }] =
-      await Promise.all([
-        this.guardrails.resolveForKey({
-          organizationId,
-          apiKeyId: row.id,
-          userId: row.userId,
-        }),
-        // Any organization key may call the gateway when its roles grant
-        // gateway:invoke.
-        assertCanInvokeGateway(this.prisma, row, organizationId),
-        row.userId && hasGroupsEntitlement
-          ? this.spendLimits.resolveGroupLimitsForUser({
-              organizationId,
-              userId: row.userId,
-              hasOwnUserLimit: userOwnSpendLimits.length > 0,
-            })
-          : Promise.resolve({
-              groupTotalLimits: [],
-              winningGroupMemberDefault: null,
-            }),
-      ]);
+    const [
+      guardrails,
+      modelAccessPolicies,
+      ,
+      { groupTotalLimits, winningGroupMemberDefault },
+    ] = await Promise.all([
+      this.guardrails.resolveForKey({
+        organizationId,
+        apiKeyId: row.id,
+        userId: row.userId,
+      }),
+      this.modelAccessPolicies.resolveForKey({
+        organizationId,
+        apiKeyId: row.id,
+        userId: row.userId,
+        includeGroups: hasGroupsEntitlement,
+      }),
+      // Any organization key may call the gateway when its roles grant
+      // gateway:invoke.
+      assertCanInvokeGateway(this.prisma, row, organizationId),
+      row.userId && hasGroupsEntitlement
+        ? this.spendLimits.resolveGroupLimitsForUser({
+            organizationId,
+            userId: row.userId,
+            hasOwnUserLimit: userOwnSpendLimits.length > 0,
+          })
+        : Promise.resolve({
+            groupTotalLimits: [],
+            winningGroupMemberDefault: null,
+          }),
+    ]);
     const context: CachedResolveContext = {
       organizationId,
       apiKeyId: row.id,
@@ -222,6 +303,7 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
+      modelAccessPolicies,
       // Additive layers: key budget, user budget (explicit USER > winning
       // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
       // the organization budget. Whichever is reached first blocks the request.
@@ -262,7 +344,6 @@ export class GatewayApiKeyAuthenticator {
       rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],
       connections: organization.gatewayAiConnections.map((connection) => ({
         ...connection,
-        allowedModels: parseGatewayAllowedModels(connection.allowedModels),
         config:
           GatewayProviderConfigSchema.safeParse(connection.config).data ?? null,
       })),

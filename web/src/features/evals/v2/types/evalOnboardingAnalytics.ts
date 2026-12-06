@@ -1,6 +1,8 @@
 import type { EvalTemplateType } from "@langfuse/shared";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import type { TraceTranscriptUnavailableReason } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 
 // Funnel for creating an evaluator: gallery -> setup page -> saved dialog.
 // Metadata only — enums, counts, lengths, booleans and Langfuse-owned template
@@ -110,5 +112,26 @@ export type EvalOnboardingEventMap = {
   "eval:onboarding_create_rule_opened": SetupContext;
   "eval:onboarding_execution_skipped": SetupContext & {
     method: "skip_button" | "dialog_dismissed" | "rule_editor_closed";
+  };
+};
+
+type TraceSample = { reason: TraceTranscriptUnavailableReason };
+
+// Trace evaluation friction, in setup and in every rule editor. Never a trace
+// id, evaluator name or mapping.
+export type EvalTargetEventMap = {
+  "evaluators:test_target_changed": SetupContext & { isEditing: boolean };
+  // Once per sample trace per mount.
+  "evaluators:trace_sample_unavailable":
+    | (TraceSample & EvaluatorContext & { surface: "evaluator_setup" })
+    | (TraceSample & { surface: "rule_dialog" });
+  "evaluators:trace_sample_docs_click": TraceSample & {
+    surface: "evaluator_setup";
+  };
+  // Once per evaluator per dialog. `targetObject` is the rule's target.
+  "evaluation_rules:target_mismatch_shown": EvaluatorContext & {
+    targetObject: RuleTargetObject;
+    isBlocking: boolean;
+    surface: "create_rule" | "edit_rule" | "experiment" | "batch_run";
   };
 };

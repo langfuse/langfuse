@@ -48,6 +48,7 @@ export function CredentialStep({
       title="Add a provider connection"
       status={status}
       isCollapsible={false}
+      size="md"
       description={credentialStepDescription({ status, firstConnection })}
     >
       {status === "current" ? (

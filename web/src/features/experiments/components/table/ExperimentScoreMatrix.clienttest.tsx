@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import type { PaginationState } from "@tanstack/react-table";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   ExperimentScoreMatrix,
   type ScoreMatrixColumn,
@@ -44,7 +44,7 @@ const renderMatrix = ({
   totalCount: number | null;
 }) =>
   render(
-    <TooltipProvider>
+    <LayerProvider>
       <ExperimentScoreMatrix
         rows={rows}
         scoreRows={scoreRows}
@@ -53,7 +53,7 @@ const renderMatrix = ({
         isLoading={false}
         pagination={{ totalCount, onChange, state }}
       />
-    </TooltipProvider>,
+    </LayerProvider>,
   );
 
 describe("ExperimentScoreMatrix pagination", () => {
@@ -78,7 +78,7 @@ describe("ExperimentScoreMatrix pagination", () => {
 
   it("keeps the page controls when no score has a value on this page", () => {
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ExperimentScoreMatrix
           rows={[itemRow("a", 0.5)]}
           scoreRows={[]}
@@ -91,7 +91,7 @@ describe("ExperimentScoreMatrix pagination", () => {
             state: { pageIndex: 1, pageSize: 1 },
           }}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(

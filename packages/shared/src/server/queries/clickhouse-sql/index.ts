@@ -78,6 +78,7 @@ export { buildEventsBlobExportStreamQuery } from "./events-stream-query";
 export { buildEventsStreamQuery } from "./events-stream-query";
 export { type EventsStreamQuery } from "./events-stream-query";
 export { type EventsStreamQueryInput } from "./events-stream-query";
+export { buildEventsBatchExportFormattedQuery } from "./events-batch-export-format";
 export { buildEventsObservationRowSelection } from "./events-observation-row-selection";
 export { eventSearchCondition } from "./events-observation-row-selection";
 export { groupEventsObservationFilters } from "./events-observation-row-selection";

@@ -4,7 +4,6 @@ import { QueryParamProvider } from "use-query-params";
 import { WindowHistoryAdapter } from "use-query-params/adapters/window";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { api } from "@/src/utils/api";
 import { LlmApiKeyList } from "./LlmApiKeyList";
 
@@ -78,9 +77,7 @@ vi.mock("@/src/utils/api", () => ({
 function TestProvider({ children }: PropsWithChildren) {
   return (
     <QueryParamProvider adapter={WindowHistoryAdapter}>
-      <TooltipProvider>
-        <LayerProvider>{children}</LayerProvider>
-      </TooltipProvider>
+      <LayerProvider>{children}</LayerProvider>
     </QueryParamProvider>
   );
 }

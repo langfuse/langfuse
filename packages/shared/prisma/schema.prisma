@@ -85,6 +85,7 @@ model User {
   tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
+  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
   annotationQueueAssignment AnnotationQueueAssignment[]
   surveys                   Survey[]
   commentReactions          CommentReaction[]
@@ -101,6 +102,7 @@ model User {
   gatewaySpendLimitsOwned   GatewaySpendLimit[]         @relation("GatewaySpendLimitOwner")
   gatewaySpendLimits        GatewaySpendLimit[]         @relation("GatewaySpendLimitUser")
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
 
@@ -154,6 +156,8 @@ model Organization {
   gatewaySpendLimits               GatewaySpendLimit[]
   gatewayGuardrails                GatewayGuardrail[]
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
@@ -280,6 +284,7 @@ model ApiKey {
   gatewayAssociation  GatewayApiKeyAssociation?
   gatewaySpendLimits  GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
   roleAssignments     RoleAssignment[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentApiKey") @ignore
@@ -607,6 +612,59 @@ model GatewayGuardrailAssignment {
   @@map("gateway_guardrail_assignments")
 }
 
+enum GatewayModelAccessAssignmentScope {
+  ORGANIZATION
+  GROUP
+  USER
+  API_KEY
+}
+
+// A named set of allowed model patterns (glob `*` and `-` excludes) that grants
+// callers access to models. Policies assigned to a group, user, or API key
+// replace any ORGANIZATION ("Everyone") policy for that caller.
+model GatewayModelAccessPolicy {
+  id               String                               @id @default(cuid())
+  organizationId   String                               @map("organization_id")
+  organization     Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name             String
+  // Model patterns granted by this policy; `[]` grants no models.
+  allowedModels    Json                                 @default("[]") @map("allowed_models") @db.JsonB
+  // When true, models without an organization or Langfuse price are denied
+  // (unless the connection's provider reports billed cost directly).
+  onlyPricedModels Boolean                              @default(false) @map("only_priced_models")
+  createdBy        String?                              @map("created_by")
+  createdByUser  User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime                             @default(now()) @map("created_at")
+  updatedAt      DateTime                             @default(now()) @updatedAt @map("updated_at")
+  assignments    GatewayModelAccessPolicyAssignment[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("gateway_model_access_policies")
+}
+
+// Applies a model access policy to Everyone (ORGANIZATION), a Group, a User, or
+// one gateway API key. Each scope sets exactly its subject column (checked in
+// the database); each policy has at most one assignment per subject.
+model GatewayModelAccessPolicyAssignment {
+  id             String                            @id @default(cuid())
+  policyId       String                            @map("policy_id")
+  policy         GatewayModelAccessPolicy          @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  organizationId String                            @map("organization_id")
+  organization   Organization                      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          GatewayModelAccessAssignmentScope
+  apiKeyId       String?                           @map("api_key_id")
+  apiKey         ApiKey?                           @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  userId         String?                           @map("user_id")
+  user           User?                             @relation("GatewayModelAccessPolicyAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                           @map("group_id")
+  group          Group?                            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                          @default(now()) @map("created_at")
+
+  @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
+  @@map("gateway_model_access_policy_assignments")
+}
+
 enum InAppAgentConversationVisibilityScope {
   PERSONAL
   PROJECT
@@ -795,6 +853,7 @@ model Group {
   roleAssignments             RoleAssignment[]
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
 
   @@index([orgId, displayName])
   @@map("groups")
@@ -2577,8 +2636,9 @@ model Survey {
 }
 
 enum SurveyName {
-  ORG_ONBOARDING  @map("org_onboarding")
-  USER_ONBOARDING @map("user_onboarding")
+  ORG_ONBOARDING   @map("org_onboarding")
+  USER_ONBOARDING  @map("user_onboarding")
+  ORG_CANCELLATION @map("org_cancellation")
 
   @@map("SurveyName")
 }

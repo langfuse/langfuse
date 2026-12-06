@@ -3224,23 +3224,17 @@ export async function getAgentGraphDataFromEventsTable(
 
   const baseBuilder = db
     .selectFrom("events_truncated as e")
-    .select((eb) => {
-      const metadata = metadataMap(
-        eb.ref("e.metadata_names"),
-        eb.ref("e.metadata_values"),
-      );
-      return [
-        "e.span_id as id",
-        "e.trace_id as trace_id",
-        "e.parent_span_id as parent_observation_id",
-        "e.type as type",
-        "e.name as name",
-        "e.start_time as start_time",
-        "e.end_time as end_time",
-        mapValue<string>(metadata, literal("langgraph_node")).as("node"),
-        mapValue<string>(metadata, literal("langgraph_step")).as("step"),
-      ];
-    })
+    .select((eb) => [
+      "e.span_id as id",
+      "e.trace_id as trace_id",
+      "e.parent_span_id as parent_observation_id",
+      "e.type as type",
+      "e.name as name",
+      "e.start_time as start_time",
+      "e.end_time as end_time",
+      eventsMetadataValue(eb, literal("langgraph_node")).as("node"),
+      eventsMetadataValue(eb, literal("langgraph_step")).as("step"),
+    ])
     .where("e.start_time", ">=", minStartTime)
     .where("e.start_time", "<=", maxStartTime);
 

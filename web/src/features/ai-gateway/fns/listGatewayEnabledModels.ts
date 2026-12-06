@@ -1,10 +1,8 @@
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import type { RouterOutputs } from "@/src/utils/api";
 
-/** Every discovered model the admin enabled, across the organization's provider connections. */
+/** Every discovered model across the organization's enabled provider connections. */
 export function listGatewayEnabledModels(
   connections: RouterOutputs["aiGateway"]["listModelConnections"],
   results: RouterOutputs["aiGateway"]["refreshModels"],
@@ -13,20 +11,15 @@ export function listGatewayEnabledModels(
     const result = results.find(
       ({ connectionId }) => connectionId === connection.id,
     );
-    const allowedModels = toGatewayAllowedModelsSet(connection.allowedModels);
-    // Without the catalog, an allowlist that allows everything names no models.
     const isCatalogUnknown =
-      !result?.success ||
-      (Boolean(result.catalogUnavailable) && allowedModels === null);
+      !result?.success || Boolean(result.catalogUnavailable);
     const models =
       result?.success && !isCatalogUnknown
-        ? result.models
-            .filter((model) => isGatewayModelAllowed(allowedModels, model))
-            .map((model) => ({
-              slug: formatGatewayModelSlug(connection.name, model),
-              model,
-              provider: connection.provider,
-            }))
+        ? result.models.map((model) => ({
+            slug: formatGatewayModelSlug(connection.name, model),
+            model,
+            provider: connection.provider,
+          }))
         : [];
     return { name: connection.name, isCatalogUnknown, models };
   });

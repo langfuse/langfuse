@@ -485,20 +485,31 @@ export async function queryClickhouseExecRaw(
 
     // Failures reject into the outer catch, which enriches with the query_id
     // and wraps resource errors exactly once.
-    const res = await context.with(trace.setSpan(context.active(), span), () =>
-      clickhouseClient(
-        opts.clickhouseConfigs,
-        opts.preferredClickhouseService,
-      ).exec({
-        query: queryWithFormat,
-        query_params: opts.params,
-        use_multipart_params_auto: opts.useMultipartParamsAuto,
-        query_id: queryId,
-        clickhouse_settings: {
-          ...opts.clickhouseSettings,
-          log_comment: JSON.stringify(normalizedTags),
-        },
-      }),
+    const res = await context.with(
+      trace.setSpan(context.active(), span),
+      async () => {
+        const client = clickhouseClient(
+          opts.clickhouseConfigs,
+          opts.preferredClickhouseService,
+        );
+        // `exec()` resolves on response headers; compare with `ch.elapsed_ns`.
+        const startedAt = performance.now();
+        const res = await client.exec({
+          query: queryWithFormat,
+          query_params: opts.params,
+          use_multipart_params_auto: opts.useMultipartParamsAuto,
+          query_id: queryId,
+          clickhouse_settings: {
+            ...opts.clickhouseSettings,
+            log_comment: JSON.stringify(normalizedTags),
+          },
+        });
+        span.setAttribute(
+          "ch.client.time_to_headers_ms",
+          performance.now() - startedAt,
+        );
+        return res;
+      },
     );
     for (const [key, value] of Object.entries(normalizedTags)) {
       span.setAttribute(`ch.tag.${key}`, value);
@@ -672,10 +683,13 @@ async function sendClickhouseQuery<F extends DataFormat>(opts: {
   abortSignal?: AbortSignal;
 }) {
   const normalizedTags = normalizeClickHouseQueryTags(opts.tags);
-  const res = await clickhouseClient(
+  const client = clickhouseClient(
     opts.clickhouseConfigs,
     opts.preferredClickhouseService,
-  ).query({
+  );
+  // `query()` resolves on response headers; compare with `ch.elapsed_ns`.
+  const startedAt = performance.now();
+  const res = await client.query({
     query: opts.query,
     format: opts.format,
     query_params: opts.params,
@@ -687,6 +701,10 @@ async function sendClickhouseQuery<F extends DataFormat>(opts: {
       log_comment: JSON.stringify(normalizedTags),
     },
   });
+  opts.span.setAttribute(
+    "ch.client.time_to_headers_ms",
+    performance.now() - startedAt,
+  );
 
   if (env.NODE_ENV === "development") {
     logger.info(`clickhouse:query ${res.query_id} ${opts.query}`);

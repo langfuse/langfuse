@@ -498,6 +498,16 @@ export class IngestionService {
     const { event_bytes: _eventBytes, ...persistedRecord } =
       await applyObservationFieldOverflow(eventRecord);
 
+    // JSONEachRow can preserve a lone surrogate and the next newline as literal
+    // escape text. Overflow already encodes uploaded fields as UTF-8, so only
+    // normalize the strings that will actually reach ClickHouse.
+    if (typeof persistedRecord.input === "string") {
+      persistedRecord.input = persistedRecord.input.toWellFormed();
+    }
+    if (typeof persistedRecord.output === "string") {
+      persistedRecord.output = persistedRecord.output.toWellFormed();
+    }
+
     const recordToInsert = clickhouseComputesEventBytes()
       ? persistedRecord
       : {

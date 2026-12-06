@@ -70,7 +70,7 @@ import {
 import { escapeSqlLikePattern } from "../utils/sqlLike";
 import { clickhouseCompliantRandomCharacters } from "./clickhouse";
 import {
-  EVENTS_FIELD_LOWERINGS,
+  eventsFieldLowering,
   type EventsFieldLowering,
   type FieldLowering,
   type ScalarFieldLowering,
@@ -243,7 +243,7 @@ function resolveCondition(condition: PredicateCondition): {
       `Invalid filter '${condition.type}' '${condition.op}' for column '${condition.field.id}'.`,
     );
   }
-  const lowering = EVENTS_FIELD_LOWERINGS[field.id];
+  const lowering = eventsFieldLowering(field.id);
   if (!lowering) {
     throw new QueryCompileError(
       `Conditions on '${field.id}' have no events predicate lowering; score and comment conditions compile through their own filters.`,

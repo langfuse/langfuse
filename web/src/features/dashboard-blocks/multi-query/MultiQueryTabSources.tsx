@@ -6,8 +6,12 @@ import { BracesIcon, PlusIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { MultiQuerySourceEditor } from "./MultiQuerySourceEditor";
 import { MultiQueryFormulaEditor } from "./MultiQueryFormulaEditor";
+import { MultiQueryRowLimit } from "./MultiQueryRowLimit";
 import { createMultiQueryTab } from "./multiQueryModel";
-import { nextEditorId } from "./multiQueryTabEditing";
+import {
+  hideFormulaSourcesOnUnitClash,
+  nextEditorId,
+} from "./multiQueryTabEditing";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
 
 export function MultiQueryTabSources({
@@ -29,6 +33,12 @@ export function MultiQueryTabSources({
 }) {
   const formulas = tab.formulas ?? [];
   const ids = [...tab.queries, ...formulas];
+  const hasRowLimit = [
+    "PIVOT_TABLE",
+    "VERTICAL_BAR",
+    "HORIZONTAL_BAR",
+    "PIE",
+  ].includes(tab.display.chartType);
   const addSource = (source?: MultiQueryTab["queries"][number]) => {
     const id = nextEditorId("series_", ids);
     const query = source
@@ -73,6 +83,12 @@ export function MultiQueryTabSources({
           source={source}
           index={index}
           context={context}
+          lastRow={
+            // One limit for the whole chart, shown once.
+            index === 0 && hasRowLimit ? (
+              <MultiQueryRowLimit tab={tab} onChange={onChange} />
+            ) : undefined
+          }
           onHasInvalidFiltersChange={(invalid) =>
             onInvalidChange(source.id, invalid)
           }
@@ -108,12 +124,20 @@ export function MultiQueryTabSources({
           formula={formula}
           validationMessage={formulaErrors.get(formula)}
           track={track}
-          onChange={(next) =>
-            onChange({
+          onChange={(next) => {
+            const changed = {
               ...tab,
               formulas: formulas.map((f) => (f.id === formula.id ? next : f)),
-            })
-          }
+            };
+            onChange(
+              hideFormulaSourcesOnUnitClash(
+                tab,
+                changed,
+                formula.id,
+                context.readPath,
+              ),
+            );
+          }}
           onRemove={() => {
             onChange({
               ...tab,

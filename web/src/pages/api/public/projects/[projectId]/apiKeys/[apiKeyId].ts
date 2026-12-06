@@ -79,8 +79,7 @@ export default async function handler(
           res,
           projectId,
           apiKeyId,
-          authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
+          authCheck.ctx,
         );
       default:
         res.status(405).json({ message: "Method Not Allowed" });

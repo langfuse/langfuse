@@ -31,11 +31,15 @@ import {
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   arrayDistinct,
+  arrayEnumerateUniq,
   arrayExists,
   arrayJoinElements,
   arrayLength,
   arrayMap,
+  arrayReverse,
+  assumeNotNull,
   avgIf,
+  cast,
   cityHash64,
   count,
   cube,
@@ -44,7 +48,9 @@ import {
   firstMetadataValue,
   grouping,
   groupingSets,
+  has,
   histogram,
+  ifElse,
   interval,
   latestNonEmpty,
   leftUTF8,
@@ -52,6 +58,7 @@ import {
   literal,
   mapExists,
   mapFilter,
+  mapLength,
   mapValue,
   medianExact,
   metadataMap,
@@ -71,6 +78,7 @@ import {
   toStartOfMonth,
   tupleArrayField,
   tupleElement,
+  typedNull,
   typedValue,
   uniq,
   uniqCombined,
@@ -120,6 +128,16 @@ describe("schema-typed selection (condition 7)", () => {
       TypeCompatibilityError,
     );
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(/environment/);
+  });
+
+  it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topics as t")
+      .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
+
+    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
+      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+    );
   });
 
   it("does not type a column named like an Object prototype key", () => {
@@ -375,6 +393,19 @@ describe("leftUTF8", () => {
   });
 });
 
+describe("arrayReverse", () => {
+  it("compiles to a call on the array column", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayReverse(eb.ref("e.tags")).as("tags")]);
+
+    const { sql: compiled } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayReverse(e.tags) as tags from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
 describe("tupleArrayField", () => {
   it("reads a named tuple element as a subcolumn and stays on events_core", () => {
     const qb = getClickhouseKysely()
@@ -583,6 +614,39 @@ describe("tupleElement", () => {
     );
     expect(() => tupleElement(literal("x"), "skillName")).toThrow(
       QueryCompileError,
+    );
+  });
+});
+
+describe("arrayEnumerateUniq", () => {
+  it("compiles through the function guard", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayEnumerateUniq(eb.ref("e.tags")).as("occurrence")]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayEnumerateUniq(e.tags) as occurrence from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
+describe("assumeNotNull", () => {
+  it("compiles through the function guard inside a lambda", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap(
+          (skill) =>
+            assumeNotNull(
+              tupleElement<string | null>(skill, "langfuseSkillId"),
+            ),
+          eb.ref("e.skills_available"),
+        ).as("skill_ids"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayMap(v -> assumeNotNull(v.langfuseSkillId), e.skills_available) as skill_ids" +
+        " from events_core as e where e.project_id = {p1:String}",
     );
   });
 });
@@ -962,6 +1026,9 @@ describe("64-bit results", () => {
     expectTypeOf(arrayLength(eb.ref("e.tags")).expressionType).toEqualTypeOf<
       number | undefined
     >();
+    expectTypeOf(
+      mapLength(eb.ref("e.tool_definitions")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
@@ -1025,6 +1092,65 @@ describe("literal", () => {
         projectId,
       ),
     ).toThrow(QueryCompileError);
+  });
+});
+
+describe("cast", () => {
+  const scoreVariant = "Variant(Array(Float64), Array(String))";
+
+  // The Variant lets the numeric and the string branch of `if` share a type,
+  // as the formatted events export needs for its score arrays.
+  it("inlines the target type so two branches of different types share it", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayMap<string, number[] | string[]>(
+          (name) =>
+            ifElse(
+              has(eb.ref("e.tags"), name),
+              cast<number[] | string[]>(
+                arrayMap<string, number>(
+                  (tag) => toFloat64(tag),
+                  eb.ref("e.tags"),
+                ),
+                scoreVariant,
+              ),
+              cast<number[] | string[]>(eb.ref("e.tags"), scoreVariant),
+            ),
+          eb.ref("e.metadata_names"),
+        ).as("scores"),
+      ]);
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toContain(
+      "arrayMap(v -> if(has(e.tags, v), CAST(arrayMap(v1 -> toFloat64(v1), e.tags), 'Variant(Array(Float64), Array(String))'), CAST(e.tags, 'Variant(Array(Float64), Array(String))')), e.metadata_names) as scores",
+    );
+    expect(Object.values(params)).not.toContain(scoreVariant);
+  });
+
+  it("casts NULL for typedNull", () => {
+    expect(renderClickhouseExpression(typedNull("Nullable(Int64)"))).toBe(
+      "CAST(null, 'Nullable(Int64)')",
+    );
+  });
+
+  it("types the result as the caller names it, unknown otherwise", () => {
+    const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+    expectTypeOf(
+      cast<number[] | string[]>(eb.ref("e.tags"), scoreVariant).expressionType,
+    ).toEqualTypeOf<number[] | string[] | undefined>();
+    expectTypeOf(
+      cast(eb.ref("e.tags"), scoreVariant).expressionType,
+    ).toEqualTypeOf<unknown>();
+  });
+
+  // `assertValueType` rejects anything but a type name with optional
+  // arguments, so it catches a malformed type at the call.
+  it("rejects a type that is not a type name, at the call", () => {
+    const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
+    expect(() => cast(eb.ref("e.name"), "String} or 1=1")).toThrow(
+      QueryCompileError,
+    );
   });
 });
 

@@ -140,11 +140,7 @@ export function DataCard({
   ));
   const isToggle = tabs?.variant === "toggle";
   const actionBar = actions && (
-    <DataCardActionBar
-      actions={actions}
-      placement={actions.inline ? "inline" : "overlay"}
-      noCapture={actions.noCapture}
-    />
+    <DataCardActionBar actions={actions} noCapture={actions.noCapture} />
   );
 
   const header = (
