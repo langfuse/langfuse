@@ -260,12 +260,6 @@ where
     T: Send + 'static,
 {
     let (sender, receiver) = mpsc::channel(1);
-    // The provider bills a stream to its end even when the caller leaves, and a
-    // stream reports its usage last, so a recorded execution is read to its end.
-    let drain_on_disconnect = feed_capture
-        && capture
-            .as_ref()
-            .is_some_and(ExecutionCapture::records_on_finish);
     // Covers the response body after provider headers until the relay is
     // finalized, which the header-scoped client span cannot see.
     let span = provider.map_or_else(tracing::Span::none, |_| {
@@ -290,9 +284,6 @@ where
         released: Notify::new(),
         bytes: AtomicUsize::new(0),
         chunks: AtomicUsize::new(0),
-        drain_on_disconnect,
-        client_gone: AtomicBool::new(false),
-        upstream_done: AtomicBool::new(false),
     });
     let pump_resources = resources.clone();
     let task = tokio::spawn(async move {
@@ -310,9 +301,6 @@ where
                 if feed_capture {
                     pump_resources.observe(|capture| capture.push_bytes(&chunk));
                 }
-                if pump_resources.client_gone.load(Ordering::Acquire) {
-                    continue;
-                }
                 // One queued chunk plus one pending send; no per-chunk tasks.
                 for bytes in chunk.chunks(64 * 1024) {
                     let sent = tokio::time::timeout(
@@ -322,15 +310,10 @@ where
                     .await
                     .map_err(|_| ProviderError::Timeout)?;
                     if sent.is_err() {
-                        if !pump_resources.drain_on_disconnect {
-                            return Ok(());
-                        }
-                        pump_resources.record_client_gone();
-                        break;
+                        return Ok(());
                     }
                 }
             }
-            pump_resources.upstream_done.store(true, Ordering::Release);
             if feed_capture {
                 pump_resources.observe(ExecutionCapture::end_body);
             }
@@ -339,10 +322,7 @@ where
         match tokio::time::timeout_at(deadline, pump).await {
             Ok(Ok(())) => {}
             result => {
-                // A drain that ends early leaves the provider's final state unobserved.
-                let outcome = if pump_resources.client_gone.load(Ordering::Acquire) {
-                    RelayOutcome::Cancelled
-                } else if matches!(result, Err(_) | Ok(Err(ProviderError::Timeout))) {
+                let outcome = if matches!(result, Err(_) | Ok(Err(ProviderError::Timeout))) {
                     RelayOutcome::Timeout
                 } else {
                     RelayOutcome::TransportError
@@ -351,9 +331,17 @@ where
             }
         }
         drop(sender);
-        pump_resources
-            .release_after_upstream(deadline.min(Instant::now() + stall_timeout))
-            .await;
+        // Upstream EOF alone does not release admission: the downstream may still
+        // have queued bytes. The stall timeout also covers an unpolled downstream body.
+        if tokio::time::timeout_at(
+            deadline.min(Instant::now() + stall_timeout),
+            pump_resources.released.notified(),
+        )
+        .await
+        .is_err()
+        {
+            pump_resources.release(RelayOutcome::Timeout);
+        }
     });
     Body::from_stream(ResponseStream {
         receiver,
@@ -378,29 +366,9 @@ struct StreamResources<T> {
     released: Notify,
     bytes: AtomicUsize,
     chunks: AtomicUsize,
-    drain_on_disconnect: bool,
-    /// The downstream body was dropped while the upstream is still read to its end.
-    client_gone: AtomicBool,
-    upstream_done: AtomicBool,
 }
 
 impl<T> StreamResources<T> {
-    /// Upstream EOF alone does not release admission: the downstream may still
-    /// have queued bytes. The stall timeout also covers an unpolled downstream body.
-    async fn release_after_upstream(&self, until: Instant) {
-        let waited = tokio::time::timeout_at(until, self.released.notified()).await;
-        if self.client_gone.load(Ordering::Acquire) {
-            self.release(RelayOutcome::Eof);
-        } else if waited.is_err() {
-            self.release(RelayOutcome::Timeout);
-        }
-    }
-
-    fn record_client_gone(&self) {
-        self.client_gone.store(true, Ordering::Release);
-        self.observe(ExecutionCapture::record_client_disconnect);
-    }
-
     fn release(&self, outcome: RelayOutcome) {
         let (relay, outcome) = {
             // A poisoned lock means capture code panicked mid-update: the body
@@ -499,15 +467,6 @@ impl<T> Stream for ResponseStream<T> {
 
 impl<T> Drop for ResponseStream<T> {
     fn drop(&mut self) {
-        if self.resources.drain_on_disconnect
-            && !self.done
-            && !self.resources.upstream_done.load(Ordering::Acquire)
-        {
-            // The pump keeps reading under the same deadlines and releases on its own.
-            self.resources.record_client_gone();
-            self.resources.released.notify_one();
-            return;
-        }
         self.task.abort();
         self.resources.release(RelayOutcome::Cancelled);
     }
@@ -541,9 +500,6 @@ mod tests {
                 released: Notify::new(),
                 bytes: AtomicUsize::new(0),
                 chunks: AtomicUsize::new(0),
-                drain_on_disconnect: false,
-                client_gone: AtomicBool::new(false),
-                upstream_done: AtomicBool::new(false),
             };
             resources.release(first);
             resources.release(RelayOutcome::Timeout);
@@ -570,9 +526,6 @@ mod tests {
             released: Notify::new(),
             bytes: AtomicUsize::new(0),
             chunks: AtomicUsize::new(0),
-            drain_on_disconnect: false,
-            client_gone: AtomicBool::new(false),
-            upstream_done: AtomicBool::new(false),
         };
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _relay = resources.relay.lock();

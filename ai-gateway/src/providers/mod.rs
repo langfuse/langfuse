@@ -412,16 +412,18 @@ impl ProviderTransport {
             api_format,
             stall_timeout: self.limits.execution.stall_timeout,
         };
-        let (response, execution) =
-            if !route.captures_generation() || !execution.capture.records_on_finish() {
-                execution
-                    .send(upstream, headers_deadline, observation, started)
-                    .await?
-            } else {
-                execution
-                    .send_detached(upstream, headers_deadline, observation.clone(), started)
-                    .await?
-            };
+        let (response, execution) = if streaming
+            || !route.captures_generation()
+            || !execution.capture.records_on_finish()
+        {
+            execution
+                .send(upstream, headers_deadline, observation, started)
+                .await?
+        } else {
+            execution
+                .send_detached(upstream, headers_deadline, observation.clone(), started)
+                .await?
+        };
         if let Some(request_id) = transport::provider_request_id(response.headers(), api_format) {
             tracing::Span::current().record("provider_request_id", request_id);
         }
@@ -612,10 +614,10 @@ impl InFlight {
         Ok((response, self))
     }
 
-    /// The provider generates and bills a response even when the caller hangs up
-    /// before it arrives, so the call runs in its own task. Without a caller, that
-    /// task reads the response to its end, still holding the admission, memory and
-    /// deadline, to record its usage and spend.
+    /// The provider generates and bills a non-streamed response even when the
+    /// caller hangs up before it arrives, so the call runs in its own task. Without
+    /// a caller, that task reads the response to its end, still holding the
+    /// admission, memory and deadline, to record its usage and spend.
     async fn send_detached(
         self,
         upstream: reqwest_middleware::RequestBuilder,
