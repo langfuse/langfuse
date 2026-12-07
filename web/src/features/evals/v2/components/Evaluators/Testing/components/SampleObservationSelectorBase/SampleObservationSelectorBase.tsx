@@ -57,6 +57,7 @@ import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useR
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type SampleObservation =
   RouterOutputs["events"]["all"]["observations"][number];
@@ -668,13 +669,15 @@ export function SampleObservationSelectorBase(
             spacing="flush"
           />
         ) : (
-          <ObservationFilterBuilder
-            columns={builderColumns}
-            filterState={filterState}
-            onChange={setFilters}
-            queryOnlyColumnIds={queryOnlyColumnIds}
-            operators={builderOperators}
-          />
+          <ScopedPopoverLayer>
+            <ObservationFilterBuilder
+              columns={builderColumns}
+              filterState={filterState}
+              onChange={setFilters}
+              queryOnlyColumnIds={queryOnlyColumnIds}
+              operators={builderOperators}
+            />
+          </ScopedPopoverLayer>
         )}
         {showTraceDetail && (
           <div className="flex items-center gap-2">

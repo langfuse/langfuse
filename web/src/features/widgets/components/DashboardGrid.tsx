@@ -1,6 +1,8 @@
 import { Responsive, type Layout } from "react-grid-layout";
 import {
   contentSizedGridLayout,
+  contentSizedResizeRows,
+  MIN_TEXT_CARD_ROWS,
   dashboardGridCompactType,
   persistedGridLayout,
 } from "../dashboardGridContentHeight";
@@ -30,6 +32,9 @@ import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardC
 
 export type WidgetDuplicateSurface = "grid_menu" | "grid_toolbar";
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
+
+// Controls inside a card header keep their own clicks; the rest of the header drags the card.
+const DRAG_CANCEL = "button, a, input, [role='tab'], [role='combobox']";
 
 // Hook to detect screen size
 function useMediaQuery(query: string) {
@@ -146,6 +151,21 @@ export function DashboardGrid({
     },
     [],
   );
+  const [textCardIds, setTextCardIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const handleTextCardChange = useCallback(
+    (placementId: string, isTextCard: boolean) => {
+      setTextCardIds((current) => {
+        if (current.has(placementId) === isTextCard) return current;
+        const next = new Set(current);
+        if (isTextCard) next.add(placementId);
+        else next.delete(placementId);
+        return next;
+      });
+    },
+    [],
+  );
   // Matches the page padding (p-3) around the grid.
   const GRID_GAP = 12;
   const { ref: containerRef, width, rowHeight } = useDashboardGridWidth();
@@ -155,6 +175,8 @@ export function DashboardGrid({
   // grid-mode sizing (e.g. smaller chart flex bases that rely on grow), so the
   // stacked layout must never overlap them. (LFE-10813)
   const isSmallScreen = useMediaQuery("(max-width: 1023.98px)");
+  // On touch a swipe over a card header scrolls the page; only the grip drags.
+  const isTouch = useMediaQuery("(pointer: coarse), (hover: none)");
 
   const contentSizedIds = new Set(
     widgets
@@ -166,6 +188,10 @@ export function DashboardGrid({
       )
       .map((widget) => widget.id),
   );
+  const minRows = (placementId: string) => {
+    if (contentSizedIds.has(placementId)) return 0;
+    return textCardIds.has(placementId) ? MIN_TEXT_CARD_ROWS : 2;
+  };
   const measuredLayout = contentSizedGridLayout(
     widgets,
     contentHeights,
@@ -184,12 +210,35 @@ export function DashboardGrid({
         w.type === "preset" && w.presetId === "home-score-analytics"
           ? Math.max(w.y_size, contentRows)
           : measuredLayout[index]!.h,
-      isResizable: canEdit && !contentSizedIds.has(w.id),
+      isResizable: canEdit,
       isDraggable: canEdit && !isSmallScreen,
       minW: 2,
-      minH: contentSizedIds.has(w.id) ? 0 : 2,
+      minH: Math.min(w.y_size, minRows(w.id)),
     };
   });
+
+  const holdContentSizedRows = (
+    _layout: Layout[],
+    startItem: Layout,
+    item: Layout,
+    placeholder: Layout,
+  ) => {
+    if (!contentSizedIds.has(item.i)) return;
+    const rows = contentSizedResizeRows(item, startItem.h);
+    item.h = rows;
+    placeholder.h = rows;
+  };
+
+  // Each card's position and size as the grid held it when a drag or resize began.
+  const gestureStartLayout = useRef(new Map<string, string>());
+  const rememberGestureStart = (gridLayout: any[]) => {
+    gestureStartLayout.current = new Map(
+      gridLayout.map((item) => [
+        item.i,
+        `${item.x},${item.y},${item.w},${item.h}`,
+      ]),
+    );
+  };
 
   const handleLayoutChange = (newLayout: any[]) => {
     // Safety checks: prevent layout changes on small screens and when editing is disabled
@@ -199,17 +248,29 @@ export function DashboardGrid({
     // Additional safety: ensure the layout change is meaningful
     if (!newLayout || newLayout.length === 0) return;
 
+    // A press on a drag or resize handle without a move leaves the layout as it was.
+    const unchanged = newLayout.every(
+      (item) =>
+        gestureStartLayout.current.get(item.i) ===
+        `${item.x},${item.y},${item.w},${item.h}`,
+    );
+    if (unchanged) return;
+
     const updatedWidgets = persistedGridLayout(
       widgets,
       newLayout,
       contentSizedIds,
+      textCardIds,
     );
 
     onChange(updatedWidgets);
   };
 
   const [isGestureActive, setIsGestureActive] = useState(false);
-  const handleGestureStart = () => setIsGestureActive(true);
+  const handleGestureStart = (gridLayout: Layout[]) => {
+    rememberGestureStart(gridLayout);
+    setIsGestureActive(true);
+  };
   const handleGestureStop = (newLayout: Layout[]) => {
     setIsGestureActive(false);
     handleLayoutChange(newLayout);
@@ -269,6 +330,7 @@ export function DashboardGrid({
     ) : (
       <DashboardWidget
         onContentHeightChange={handleContentHeightChange}
+        onTextCardChange={handleTextCardChange}
         dashboardId={dashboardId}
         chartSync={chartSync}
         projectId={projectId}
@@ -355,10 +417,16 @@ export function DashboardGrid({
           onDragStart={handleGestureStart}
           onResizeStart={handleGestureStart}
           onDrag={followPointer}
-          onResize={followPointer}
+          onResize={(gridLayout, startItem, item, placeholder, event) => {
+            holdContentSizedRows(gridLayout, startItem, item, placeholder);
+            followPointer(gridLayout, startItem, item, placeholder, event);
+          }}
           onDragStop={handleGestureStop} // Save immediately when drag stops
           onResizeStop={handleGestureStop} // Save immediately when resize stops
-          draggableHandle=".drag-handle"
+          draggableHandle={
+            isTouch ? ".drag-handle" : ".drag-handle, [data-card-drag-handle]"
+          }
+          draggableCancel={DRAG_CANCEL}
           useCSSTransforms
         >
           {widgets.map((widget) => (

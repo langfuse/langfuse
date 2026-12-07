@@ -18,6 +18,14 @@ export default mergeConfig(sharedConfig, {
             "@testing-library/jest-dom/vitest",
             "./src/__tests__/flush-focus-scope-timers.ts",
           ],
+          server: {
+            deps: {
+              // Vitest inlines linked workspace packages, which would run each
+              // generated icon barrel's thousands of modules through Vite in
+              // every test file that renders an icon. Node loads them faster.
+              external: [/\/packages\/icons\/dist\//],
+            },
+          },
         },
       },
     ],
