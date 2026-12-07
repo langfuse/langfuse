@@ -136,7 +136,8 @@ overrides:
   "undici@7": 7.30.5
   zod: 4.6.6
   nanoid: 3.3.18
-  tar-fs: ^2.1.2
+  # CVE-2026-145489: symlink-chain traversal in extract, fixed in 2.1.6.
+  tar-fs: ^2.1.6
   rollup@^4.0.0: ^4.22.4
   "@types/node-fetch": ^2.6.13
   "@types/react-dom": 19.3.0
