@@ -3,6 +3,7 @@ import { LLMAdapter, type Plan, Role } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createApiKey,
+  apiKeyCacheInvalidated,
   createAuthzContextCacheKey,
   createShaHash,
 } from "@langfuse/shared/src/server";
@@ -62,11 +63,11 @@ import { gatewayApiFormats } from "@/src/features/ai-gateway/server/provider/reg
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
 import { handleDeleteProject } from "@/src/ee/features/admin-api/server/projects/projectById";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
 import { handleDeleteOrganization } from "@/src/ee/features/admin-api/server/organizations/organizationById";
 import {
   createRedisTestClient,
   ensureRedisReady,
-  getRedisKeysByPattern,
   setRedisValue,
   type RedisTestClient,
 } from "@/src/__tests__/server/redis-test-utils";
@@ -153,8 +154,10 @@ async function orgMembershipIdOf(orgId: string, userId: string) {
 async function survivingKeys(keys: string[]) {
   const present: string[] = [];
   for (const key of keys) {
-    const [hit] = await getRedisKeysByPattern(redis, key);
-    if (hit) present.push(hit);
+    const value = await redis.get(key);
+    if (value !== null && value !== JSON.stringify(apiKeyCacheInvalidated)) {
+      present.push(key);
+    }
   }
   return present;
 }
@@ -420,7 +423,7 @@ describe("API-key cache invalidation on project/org lifecycle", () => {
       res,
       projectId,
       { orgId, apiKeyId: "ADMIN_KEY" } as any,
-      { principal: { kind: "admin", userId: null }, policies: [] },
+      adminContext(),
     );
 
     expect(res.statusCode).toBe(202);

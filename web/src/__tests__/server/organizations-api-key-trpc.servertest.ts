@@ -396,6 +396,7 @@ describe("organization API keys trpc", () => {
           userEmail: null,
           keyMetadata: {},
           keyAllowedModels: null,
+          modelAccessPolicies: null,
           spendLimits: [],
           guardrails: [],
           ingestionProjectId: null,
@@ -570,6 +571,7 @@ describe("organization API keys trpc", () => {
           userEmail: null,
           keyMetadata: {},
           keyAllowedModels: null,
+          modelAccessPolicies: null,
           spendLimits: [],
           guardrails: [],
           ingestionProjectId: null,
@@ -612,7 +614,7 @@ describe("organization API keys trpc", () => {
           orgId: organizationId,
           id: inAppAgentKey.id,
         }),
-      ).resolves.toBe(false);
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       await expect(
         prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),

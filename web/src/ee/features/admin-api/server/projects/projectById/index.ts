@@ -3,14 +3,9 @@ import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { ProjectService } from "@/src/features/projects/server/projectService";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
-import {
-  logger,
-  redis,
-  type ApiAccessScope,
-} from "@langfuse/shared/src/server";
+import { logger, type ApiAccessScope } from "@langfuse/shared/src/server";
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { projectRetentionSchema } from "@/src/features/auth/lib/projectRetentionSchema";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
@@ -79,23 +74,15 @@ export async function handleUpdateProject(
       }
     }
 
-    // Update the project with the new retention setting
-    const updatedProject = await prisma.project.update({
-      where: {
-        id: projectId,
-        orgId: scope.orgId,
-      },
+    const updatedProject = await new ProjectService(prisma).update({
+      organizationId: scope.orgId,
+      projectId,
       data: {
         name,
         ...(retention !== undefined ? { retentionDays: retention } : {}),
         ...(metadata !== undefined ? { metadata: parsedMetadata } : {}),
       },
-      select: {
-        id: true,
-        name: true,
-        retentionDays: true,
-        metadata: true,
-      },
+      actor: { apiKeyId: scope.apiKeyId, orgId: scope.orgId, projectId },
     });
 
     return res.status(200).json({
@@ -125,10 +112,11 @@ export async function handleDeleteProject(
       action: "gateway:manage",
       orgId: scope.orgId,
     });
-    await new ProjectService(prisma, new ApiAuthService(prisma, redis)).delete({
+    await new ProjectService(prisma).delete({
       organizationId: scope.orgId,
       projectId,
       actor: { apiKeyId: scope.apiKeyId, orgId: scope.orgId, projectId },
+      context: ctx,
       canManageGateway,
     });
 

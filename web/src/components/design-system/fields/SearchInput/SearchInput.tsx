@@ -1,4 +1,3 @@
-/* eslint-disable boundaries/dependencies */
 "use client";
 
 import * as React from "react";
@@ -10,6 +9,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
+  // eslint-disable-next-line boundaries/dependencies -- Existing search filter menu.
 } from "@/src/components/ui/dropdown-menu";
 
 const searchInputVariants = cva(

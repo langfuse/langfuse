@@ -21,6 +21,7 @@ import {
   TableNode,
   TupleNode,
   ValueNode,
+  isOperationNodeSource,
   type CollateNode,
   type CommonTableExpressionNameNode,
   type CommonTableExpressionNode,
@@ -141,26 +142,44 @@ const DATE_WRAPPER_FNS = new Set([
 ]);
 
 // Interning key for a bound value: equal keys share one placeholder within a
-// compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
-// → `t:["b",2]` bind as two placeholders. Object values need an explicit
-// branch, because `String(value)` renders every plain object as
-// `[object Object]`.
+// compile, so values the client would send differently need different keys at
+// any depth. The key is one `JSON.stringify` over a tagged tree: stringifying
+// the value itself renders a JS `Map` as `{}` and a nested `Date` as its ISO
+// string, and joining element keys by hand lets a string forge a delimiter.
 function canonicalParamValue(value: unknown): string {
+  return JSON.stringify(canonicalParamTree(value));
+}
+
+// Only strings, numbers and arrays of them, so a raw `Map` or `Date` cannot
+// reach `JSON.stringify` and collapse to `{}` or a string.
+type ParamKeyTree = string | number | readonly ParamKeyTree[];
+
+function canonicalParamTree(value: unknown): ParamKeyTree {
   if (value instanceof TypedParam) {
-    return `typed:${canonicalParamValue(value.value)}`;
+    return ["typed", value.type, canonicalParamTree(value.value)];
   }
-  if (value instanceof Date) return `d:${value.toISOString()}`;
+  if (value instanceof Date) return ["d", value.getTime()];
   if (value instanceof TupleParam) {
-    return `t:${JSON.stringify(value.values)}`;
+    return ["t", value.values.map(canonicalParamTree)];
   }
-  if (Array.isArray(value)) {
-    return `a:${JSON.stringify(value)}`;
+  if (Array.isArray(value)) return ["a", value.map(canonicalParamTree)];
+  // A Map(...) bind: a JS `Map`, or a plain object such as `{ k: "a" }`.
+  if (value instanceof Map) {
+    return [
+      "m",
+      [...value].map(([k, v]) => [
+        canonicalParamTree(k),
+        canonicalParamTree(v),
+      ]),
+    ];
   }
-  // A Map(...) bind, e.g. `metadata = { k: "a" }`.
   if (value !== null && typeof value === "object") {
-    return `o:${JSON.stringify(value)}`;
+    return [
+      "o",
+      Object.entries(value).map(([k, v]) => [k, canonicalParamTree(v)]),
+    ];
   }
-  return `${typeof value}:${String(value)}`;
+  return [typeof value, String(value)];
 }
 
 // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
@@ -1313,20 +1332,41 @@ function assertNotMixedValueList(node: ValueListNode): void {
 }
 
 /**
- * A {@link TypedParam} binds with its own type only as a whole value. As an
- * element of one array bind (`name in [typedValue("a", "LowCardinality(String)")]`
- * → `{p:Array(String)}`), its type would be dropped and the wrapper object
- * sent as the value.
+ * A {@link TypedParam} binds with its own type only as a whole value. Nested
+ * at any depth, as an element of an array bind
+ * (`name in [typedValue("a", "LowCardinality(String)")]` → `{p:Array(String)}`),
+ * a tuple element, or a Map key or value, its type would be dropped and the
+ * wrapper object sent as the value.
+ *
+ * Kysely compiles an expression, such as the one `typedValue(...)` returns,
+ * only as a whole value or an IN-list element. Inside a Map, an `eb.val([...])`
+ * array or another typedValue it stays an object, so it is rejected too.
  */
 function assertNoNestedTypedParam(value: unknown): void {
-  let elements: readonly unknown[] = [];
-  if (value instanceof TupleParam) elements = value.values;
-  else if (Array.isArray(value)) elements = value;
-  if (elements.some((element) => element instanceof TypedParam)) {
+  const root = value instanceof TypedParam ? value.value : value;
+  if (containsTypedParamOrExpression(root)) {
     throw new QueryCompileError(
-      "A typedValue(...) inside an IN list or tuple loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole array.",
+      "A typedValue(...) inside an IN list or tuple, or a typedValue(...) or other expression anywhere inside another bound value, loses its type. Pass plain values (they bind with the compared column's type), or one typedValue over the whole value.",
     );
   }
+}
+
+function containsTypedParamOrExpression(value: unknown): boolean {
+  if (value instanceof TypedParam || isOperationNodeSource(value)) return true;
+  if (value instanceof TupleParam) {
+    return value.values.some(containsTypedParamOrExpression);
+  }
+  if (Array.isArray(value)) return value.some(containsTypedParamOrExpression);
+  if (value instanceof Map) {
+    return [...value].some(
+      ([k, v]) =>
+        containsTypedParamOrExpression(k) || containsTypedParamOrExpression(v),
+    );
+  }
+  if (value instanceof Date || value === null || typeof value !== "object") {
+    return false;
+  }
+  return Object.values(value).some(containsTypedParamOrExpression);
 }
 
 function isImmediateValue(node: OperationNode): boolean {

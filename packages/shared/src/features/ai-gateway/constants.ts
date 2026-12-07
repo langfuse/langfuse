@@ -43,3 +43,12 @@ export const AI_GATEWAY_GUARDRAIL_METADATA_PREFIX =
  * across a future budget-centric migration via `idx_metadata_names`.
  */
 export const AI_GATEWAY_BUDGET_METADATA_PREFIX = "langfuse.gateway.budgets.";
+
+/** gatewayApiFormats are the API formats the AI gateway resolves keys for */
+export const gatewayApiFormats = [
+  "openai.responses",
+  "openai.chat-completions",
+  "openai.decisions",
+  "openai.embeddings",
+  "anthropic.messages",
+] as const;

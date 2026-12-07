@@ -287,7 +287,7 @@ function toApiDashboardWidget(widget: WidgetDomain) {
   return PostUnstableDashboardWidgetResponse.parse(publicWidgetFields(widget));
 }
 
-export function toApiDashboardWidgetRead(widget: WidgetReadDomain) {
+function toApiDashboardWidgetRead(widget: WidgetReadDomain) {
   return GetUnstableDashboardWidgetResponse.parse(publicWidgetFields(widget));
 }
 

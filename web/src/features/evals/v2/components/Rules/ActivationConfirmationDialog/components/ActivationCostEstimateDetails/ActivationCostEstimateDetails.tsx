@@ -14,14 +14,12 @@ export function ActivationCostEstimateDetails({
   matchingObservations,
   sampling,
   onSamplingChange,
-  descriptionAsTooltip = false,
 }: {
   estimates: ActivationEstimate[];
   unavailableEstimateCount: number;
   matchingObservations: number;
   sampling: number;
   onSamplingChange?: (sampling: number) => void;
-  descriptionAsTooltip?: boolean;
 }) {
   const hasNoMatchingObservations = matchingObservations === 0;
   const hasOnlyUnavailableEstimates =
@@ -45,20 +43,7 @@ export function ActivationCostEstimateDetails({
 
   return (
     <div className="flex flex-col gap-4">
-      {descriptionAsTooltip ? (
-        <div>
-          <div className="flex items-center gap-1.5">
-            <p className="text-sm font-bold">Cost estimation</p>
-            <InfoHint label="About cost estimation" content={description} />
-          </div>
-          <p className="text-muted-foreground text-sm">
-            Review the expected cost before running this evaluator
-            automatically.
-          </p>
-        </div>
-      ) : (
-        <p className="text-muted-foreground text-sm">{description}</p>
-      )}
+      <p className="text-muted-foreground text-sm">{description}</p>
 
       {estimates.length > 0 ? (
         <>

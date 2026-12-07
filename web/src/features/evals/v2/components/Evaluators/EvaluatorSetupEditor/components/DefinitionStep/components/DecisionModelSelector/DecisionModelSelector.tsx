@@ -12,10 +12,8 @@ import {
   JudgeModelPicker,
   JudgeModelPickerTrigger,
 } from "@/src/features/evals/v2/components/Evaluators/JudgeModelPicker/JudgeModelPicker";
-import {
-  decisionModelsByProvider,
-  preferredDecisionModel,
-} from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
+import { decisionModelsByProvider } from "@/src/features/evals/v2/fns/evaluators/decisionModelsByProvider";
+import { preferredDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api } from "@/src/utils/api";
 

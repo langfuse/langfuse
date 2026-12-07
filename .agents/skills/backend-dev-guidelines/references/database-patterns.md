@@ -193,38 +193,13 @@ The `@repo/no-restricted-clickhouse-imports` rule enforces this. In `web/src`, `
 
 `queryClickhouseAst` compiles the builder with `compileClickhouseQuery`, runs it, and types each row from the builder. The rule does not flag it, so a new AST read needs no lint disable. A new raw-SQL read imports the executor and so needs a disable, which needs explicit human approval; it is the exception.
 
-```typescript
-// packages/shared/src/server/repositories/<feature>.ts
-import { getClickhouseKysely } from "../query-ast/dialect";
-import { queryClickhouseAst } from "../query-ast/exec";
-
-export const getObservationNames = async (props: {
-  projectId: string;
-  fromTimestamp?: Date;
-}) => {
-  const query = getClickhouseKysely()
-    .selectFrom("events as e")
-    .select("e.name as name")
-    .distinct()
-    .$if(props.fromTimestamp != null, (qb) =>
-      qb.where("e.start_time", ">=", props.fromTimestamp!),
-    );
-
-  // Compiles with `project_id = {projectId}` injected into every tenanted
-  // relation; rows are typed from the builder ({ name: string }).
-  return queryClickhouseAst(query, {
-    projectId: props.projectId,
-    tags: { route: "observations.getObservationNames" },
-    preferredClickhouseService: "EventsReadOnly",
-  });
-};
-```
+The worked example, its options (route tag, ClickHouse service), the row conversion and the test a new read needs are in "End to end: a new read" in [`packages/shared/src/server/query-ast/README.md`](../../../../packages/shared/src/server/query-ast/README.md#end-to-end-a-new-read), where CI type-checks every recipe. What to do when the AST can't express a query is in its "When the AST can't express a query".
 
 - Never write a `project_id` filter yourself; the compile step adds it.
 - A query reads one project. A multi-project read stays on raw SQL.
 - Read events through the logical `events` relation; the compiler routes it to `events_core` or `events_full`.
 - The AST compiles selects only. Inserts and commands keep `upsertClickhouse` and `commandClickhouse` below.
-- Template: `packages/shared/src/server/repositories/environments.ts`. Full rules: the "Using it" section of `packages/shared/src/server/query-ast/README.md`.
+- Real call sites: `getEnvironmentsForProject`, `getObservationIdentityByIdFromEventsTable`. Full rules: the "Using it" section of the README.
 
 ### Legacy raw SQL
 

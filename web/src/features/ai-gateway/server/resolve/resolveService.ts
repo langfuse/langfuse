@@ -192,6 +192,10 @@ export class GatewayResolveService {
             : null,
         spend_limits: spendLimits,
         ...resolvedGuardrails,
+        request_limits: {
+          allow_fast_mode: context.requestOptions.allowFastMode,
+          max_reasoning_level: context.requestOptions.maxReasoningLevel,
+        },
         pricing,
       };
     });

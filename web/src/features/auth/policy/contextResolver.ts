@@ -209,7 +209,7 @@ function publicBearerPolicies(
 }
 
 /** adminContext grants the admin principal OWNER permissions across all tenants. */
-function adminContext(): AuthorizationContext {
+export function adminContext(): AuthorizationContext {
   const principal: Principal = { kind: "admin", userId: null };
   const roleId = SystemRoleId("OWNER");
   const tenantId = OrganizationId("*");

@@ -11,11 +11,10 @@ import {
 import * as z from "zod";
 import { throwIfNoOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { TRPCError } from "@trpc/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
   getLastTraceTimestampsByProjects,
   isLangfuseAITracingConfigured,
-  redis,
+  invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
 import { isCloudBillingEnabled } from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
 import { resolveBillingService } from "@/src/ee/features/billing/server/resolveBillingService";
@@ -424,9 +423,7 @@ export const organizationsRouter = createTRPCRouter({
 
       // Evict before the delete: ApiKey.organization cascades, so keys are gone
       // by the time a post-delete eviction would run and it would find nothing.
-      await new ApiAuthService(ctx.prisma, redis).invalidateCachedOrgApiKeys(
-        input.orgId,
-      );
+      await invalidateCachedOrgApiKeys(input.orgId);
 
       const organization = await ctx.prisma.organization.delete({
         where: {

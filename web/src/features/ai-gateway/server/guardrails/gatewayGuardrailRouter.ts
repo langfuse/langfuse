@@ -14,6 +14,7 @@ import {
   requireGatewayAdmin,
   requireGatewayRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
 import {
@@ -33,10 +34,7 @@ import {
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
-import {
-  hasEntitlement,
-  throwIfNoEntitlement,
-} from "@/src/features/entitlements/server/hasEntitlement";
+import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   createTRPCRouter,
@@ -537,17 +535,3 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 });
-
-function requireGroupsEntitlementIfAssigned(params: {
-  sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];
-  orgId: string;
-  assignments: readonly { scope: string }[];
-}) {
-  if (params.assignments.some((assignment) => assignment.scope === "GROUP")) {
-    throwIfNoEntitlement({
-      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-      sessionUser: params.sessionUser,
-      orgId: params.orgId,
-    });
-  }
-}

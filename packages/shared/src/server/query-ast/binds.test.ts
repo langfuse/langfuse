@@ -91,6 +91,38 @@ describe("typedValue", () => {
     expect(bound).toEqual([{ k: "a" }, { k: "b" }]);
   });
 
+  it("binds different JS Map values of one type as separate placeholders, also inside arrays", () => {
+    const map = "Map(String, String)";
+    const mapValue = (value: unknown, type: string) =>
+      typedValue<Record<string, string>>(value, type);
+    const { sql } = compile(
+      getClickhouseKysely()
+        .selectFrom("scores")
+        .select("id")
+        .where((eb) =>
+          eb.or([
+            eb("metadata", "=", mapValue(new Map([["k", "a"]]), map)),
+            eb("metadata", "=", mapValue(new Map([["k", "b"]]), map)),
+            eb(
+              "metadata",
+              "in",
+              mapValue([new Map([["k", "a"]])], `Array(${map})`),
+            ),
+            eb(
+              "metadata",
+              "in",
+              mapValue([new Map([["k", "b"]])], `Array(${map})`),
+            ),
+          ]),
+        ),
+    );
+    const names = [
+      ...sql.matchAll(/\{(p\d+):(?:Array\()?Map\(String, String\)\)?\}/g),
+    ].map(([, name]) => name);
+    expect(names).toHaveLength(4);
+    expect(new Set(names).size).toBe(4);
+  });
+
   it("rejects a type that could close the placeholder and splice SQL", () => {
     expect(() => typedValue<string>("a", "String} or 1=1 --")).toThrow(
       QueryCompileError,
@@ -134,6 +166,24 @@ describe("typedValue", () => {
           ),
       ),
     ).toThrow(/typedValue\(\.\.\.\) inside an IN list or tuple/);
+  });
+
+  it("rejects a typed value inside a Map bind, which would send the wrapper as the entry", () => {
+    expect(() =>
+      compile(
+        getClickhouseKysely()
+          .selectFrom("scores")
+          .select("id")
+          .where(
+            "metadata",
+            "=",
+            typedValue<Record<string, string>>(
+              new Map([["k", typedValue<string>("a", "String")]]),
+              "Map(String, String)",
+            ),
+          ),
+      ),
+    ).toThrow(/typedValue\(\.\.\.\) inside/);
   });
 });
 

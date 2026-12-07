@@ -549,5 +549,21 @@ const OUTPUT_TEXT_PART: Node = text_part!("output_text");
 const REASONING_TEXT_PART: Node = text_part!("reasoning_text");
 const SUMMARY_TEXT_PART: Node = text_part!("reasoning_summary");
 
+/// Where Responses (and compatible Chat Completions) requests carry reasoning parameters.
+pub(super) const POLICY_LIMIT_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["reasoning"], &["effort"]],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[&["reasoning"], &["max_tokens"]],
+        crate::policy_limits::Check::Budget,
+    ),
+    (
+        &[&["reasoning"], &["enabled"]],
+        crate::policy_limits::Check::EnableBool,
+    ),
+];
+
 #[cfg(test)]
 mod tests;

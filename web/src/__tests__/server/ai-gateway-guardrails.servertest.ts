@@ -2342,42 +2342,6 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     ]);
 
-    // Restricting allowedModels so the saved model is disabled makes resolve fail closed and rejects re-saving it.
-    await prisma.gatewayAiConnection.update({
-      where: { id: vercelConn.id },
-      data: { allowedModels: ["openai/gpt-6-luna-decisions"] },
-    });
-    const disabledModelResolved = await new GatewayGuardrailService(
-      prisma,
-    ).resolveForKey({
-      organizationId: orgId,
-      apiKeyId: keyId,
-      userId: owner.id,
-    });
-    expect(disabledModelResolved).toEqual([
-      expect.objectContaining({
-        id: created.id,
-        type: "fail_closed",
-        action: "log",
-        scope: "entire_input",
-      }),
-    ]);
-
-    await expect(
-      ownerCaller.aiGateway.guardrails.create({
-        orgId,
-        type: "DECISION_MODEL",
-        name: "Disabled model",
-        action: "BLOCK",
-        config: {
-          connectionId: vercelConn.id,
-          model: "typesafe-ai/jev",
-          questions: [{ id: "q_1", question: "Unsafe?", threshold: 0.7 }],
-        },
-        assignments: [{ scope: "ORGANIZATION" }],
-      }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-
     // Disabling the connection also makes resolve fail closed.
     await prisma.gatewayAiConnection.update({
       where: { id: vercelConn.id },

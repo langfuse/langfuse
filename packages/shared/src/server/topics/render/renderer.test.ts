@@ -389,12 +389,16 @@ describe("Topics transcript renderer", () => {
         },
       ],
     };
-    expect(
-      renderTranscript(pending, [root, generation], topicsTranscriptConfig)
-        .text,
-    ).toContain(
-      "last action: assistant tool call, no result in this run\nresponse: none, waits on a tool call",
+    // The last action states the unanswered call; no response line guesses that the run waits.
+    const pendingRender = renderTranscript(
+      pending,
+      [root, generation],
+      topicsTranscriptConfig,
     );
+    expect(pendingRender.text).toContain(
+      "last action: assistant tool call, no result in this run\n</end_of_run>",
+    );
+    expect(pendingRender.response).toBe("pending_tool_call");
 
     // A blank text part next to a pending tool call is still a pending tool call, not a missing answer.
     const [request, call] = messages;
@@ -413,8 +417,9 @@ describe("Topics transcript renderer", () => {
       ],
     };
     expect(
-      renderTranscript(blank, [root, generation], topicsTranscriptConfig).text,
-    ).toContain("response: none, waits on a tool call");
+      renderTranscript(blank, [root, generation], topicsTranscriptConfig)
+        .response,
+    ).toBe("pending_tool_call");
 
     // "none" only when the final answer was parsed and stayed in reasoning; structured data is a response.
     const ending = (
@@ -455,7 +460,7 @@ describe("Topics transcript renderer", () => {
     // A trailing blank text part does not decide how the run ended.
     const blankText = { type: "text", text: "  " };
     expect(ending([...call.parts, blankText] as never)).toContain(
-      "last action: assistant tool call, no result in this run\nresponse: none, waits on a tool call",
+      "last action: assistant tool call, no result in this run\n</end_of_run>",
     );
     expect(
       ending([

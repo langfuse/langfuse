@@ -7,6 +7,7 @@ import {
   type BatchEvalSourceTable,
   BatchEvalSourceTable as SourceTable,
   extractVariables,
+  getEvalTargetObjectFromSourceTable,
   observationVariableMappingList,
 } from "@langfuse/shared";
 import { api, sendAsPostOption } from "@/src/utils/api";
@@ -48,6 +49,7 @@ import { coverEvaluatorPromptVariables } from "@/src/features/evals/v2/fns/varia
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 
 type RunEvaluationDialogProps = {
   projectId: string;
@@ -103,6 +105,11 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     ruleSetupStore,
     (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
   );
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "batch_run",
+    targetObject: getEvalTargetObjectFromSourceTable(sourceTable),
+  });
 
   const forceV3Query = api.v4Transition.forceV3Experience.useQuery(
     { projectId },
