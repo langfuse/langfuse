@@ -23,6 +23,7 @@ import {
   gatewayApiFormats,
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
 
@@ -59,6 +60,8 @@ export const CachedResolveContext = z.object({
       z.object({
         allowedModels: z.array(z.string()),
         onlyPricedModels: z.boolean(),
+        allowFastMode: z.boolean(),
+        maxReasoningLevel: GatewayReasoningLevelSchema.nullable(),
       }),
     )
     .nullable(),

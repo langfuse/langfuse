@@ -4,6 +4,7 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
   GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH,
+  GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import {
@@ -76,11 +77,21 @@ export type GatewayModelAccessPolicyAssignment =
       label: string | null;
     };
 
+export const GatewayReasoningLevelSchema = z.enum(GATEWAY_REASONING_LEVELS);
+export type GatewayReasoningLevel = z.infer<typeof GatewayReasoningLevelSchema>;
+
+export type GatewayPolicyRequestOptions = {
+  allowFastMode: boolean;
+  maxReasoningLevel: GatewayReasoningLevel | null;
+};
+
 export type GatewayModelAccessPolicyRow = {
   id: string;
   name: string;
   allowedModels: string[];
   onlyPricedModels: boolean;
+  allowFastMode: boolean;
+  maxReasoningLevel: GatewayReasoningLevel | null;
   updatedAt: Date;
   assignments: GatewayModelAccessPolicyAssignment[];
 };
@@ -88,4 +99,6 @@ export type GatewayModelAccessPolicyRow = {
 export type GatewayEffectiveModelAccessPolicy = {
   allowedModels: string[];
   onlyPricedModels: boolean;
+  allowFastMode: boolean;
+  maxReasoningLevel: GatewayReasoningLevel | null;
 };

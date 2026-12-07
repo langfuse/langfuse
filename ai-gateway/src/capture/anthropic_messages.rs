@@ -554,5 +554,17 @@ const BLOCK_DELTA: Node = Object::new(&[])
     )
     .node();
 
+/// Where Anthropic Messages requests carry reasoning parameters.
+pub(super) const POLICY_LIMIT_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["output_config"], &["effort"]],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[&["thinking"]],
+        crate::policy_limits::Check::AnthropicThinking,
+    ),
+];
+
 #[cfg(test)]
 mod tests;
