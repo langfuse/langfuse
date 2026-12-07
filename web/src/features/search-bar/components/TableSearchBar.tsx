@@ -68,8 +68,7 @@ export function TableSearchBar({
     <div className="flex min-w-0 items-center gap-2">
       <div className="min-w-0 flex-1">
         <EventsSearchBarRow
-          className={inset ? "p-0" : undefined}
-          spacing={spacing}
+          spacing={inset ? "flush" : spacing}
           projectId={projectId}
           tableName={tableName}
           registry={registry}

@@ -2153,7 +2153,7 @@ export default function ObservationsEventsTable({
                       aiScoreNames={aiScoreNames}
                       // Flush inside the sheet: the section container owns the
                       // padding, so the bar lines up with time range / presets.
-                      className="p-0"
+                      spacing="flush"
                     />
                   </div>
                 ) : (
