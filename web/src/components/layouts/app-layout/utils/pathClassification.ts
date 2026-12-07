@@ -8,6 +8,7 @@ export const PATH_CONSTANTS = {
     "/onboarding",
     "/auth/reset-password",
     "/auth/setup-password",
+    "/oauth/consent",
   ] as const,
   unauthenticated: [
     "/auth/sign-in",
