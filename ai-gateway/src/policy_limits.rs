@@ -59,7 +59,7 @@ pub(crate) fn check_request(
             }
             Ok(())
         }
-        Route::OpenAiResponses => {
+        Route::OpenAiResponses | Route::OpenAiResponsesCompact => {
             if !limits.allow_fast_mode {
                 check_openai_service_tier(body, &fields.service_tier)?;
                 check_anthropic_speed(body, &fields.speed)?;
@@ -80,10 +80,7 @@ pub(crate) fn check_request(
             }
             Ok(())
         }
-        Route::OpenAiDecisions
-        | Route::OpenAiEmbeddings
-        | Route::OpenAiResponsesCompact
-        | Route::AnthropicCountTokens => Ok(()),
+        Route::OpenAiDecisions | Route::OpenAiEmbeddings | Route::AnthropicCountTokens => Ok(()),
     }
 }
 
@@ -612,6 +609,14 @@ mod tests {
         assert_eq!(
             check(
                 Route::OpenAiResponses,
+                cap_medium,
+                r#"{"model":"gpt-5","reasoning":{"effort":"xhigh"}}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiResponsesCompact,
                 cap_medium,
                 r#"{"model":"gpt-5","reasoning":{"effort":"xhigh"}}"#,
             ),
