@@ -66,7 +66,7 @@ overrides:
   browserslist: 4.28.7
   postcss: 8.5.25
   esbuild: 0.28.1
-  undici@6: 6.29.1
+  undici@6: 6.29.2
   undici@7: 7.30.5
   zod: 4.6.6
   nanoid: 3.3.18
@@ -12061,8 +12061,8 @@ packages:
   undici-types@7.10.0:
     resolution: {integrity: sha512-t5Fy/nfn+14LuOc2KNYg75vZqClpAiqscVvMygNnlsHBFpSXdJaYtXMcdNLpl/Qvc3P2cB3s6lOV51nqsFq4ag==}
 
-  undici@6.29.1:
-    resolution: {integrity: sha512-EvRlUt/QqAEvXdQeRMYUfwOQsfzpDztykrG2owGEE/rBOBoYv9uF39ZzsNDh4lTFHhTr2XOZjKkYgueD12ZmGA==}
+  undici@6.29.2:
+    resolution: {integrity: sha512-C+UmjyhIX6k9Mtr3VtxoPU6FmxV44MSEX/y/TSJG67OkAAYdrCUyBf9V9WGGejinKm/x3vj9CYCTmF5NV0cq2w==}
     engines: {node: '>=18.17'}
 
   undici@7.30.5:
@@ -12817,7 +12817,7 @@ snapshots:
       '@ai-sdk/provider': 3.0.15
       '@standard-schema/spec': 1.1.0
       eventsource-parser: 3.1.0
-      undici: 6.29.1
+      undici: 6.29.2
       zod: 4.6.6
 
   '@ai-sdk/provider-utils@4.0.59(zod@4.6.6)':
@@ -12825,7 +12825,7 @@ snapshots:
       '@ai-sdk/provider': 3.0.18
       '@standard-schema/spec': 1.1.0
       eventsource-parser: 3.1.0
-      undici: 6.29.1
+      undici: 6.29.2
       zod: 4.6.6
 
   '@ai-sdk/provider-utils@5.0.3(zod@4.6.6)':
@@ -24353,7 +24353,7 @@ snapshots:
 
   undici-types@7.10.0: {}
 
-  undici@6.29.1: {}
+  undici@6.29.2: {}
 
   undici@7.30.5: {}
 
