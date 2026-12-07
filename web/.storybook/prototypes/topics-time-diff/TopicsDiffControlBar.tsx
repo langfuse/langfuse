@@ -223,14 +223,14 @@ export function TopicsDiffControlBar({
             onClick={() => setCompareOpen((prev) => !prev)}
             className="bg-background hover:bg-muted/60 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors"
           >
-            <Calendar size="sm" aria-hidden className="text-muted-foreground" />
+            <span className="text-muted-foreground flex items-center">
+              <Calendar size="sm" aria-hidden />
+            </span>
             <span className="text-muted-foreground">Compare to:</span>
             <span className="font-bold">{compareLabel}</span>
-            <ChevronDown
-              size="sm"
-              aria-hidden
-              className="text-muted-foreground"
-            />
+            <span className="text-muted-foreground flex items-center">
+              <ChevronDown size="sm" aria-hidden />
+            </span>
           </button>
 
           {compareOpen && (
