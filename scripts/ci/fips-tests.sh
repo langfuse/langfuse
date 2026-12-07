@@ -110,7 +110,7 @@ case "$SUITE" in
     NODE_COMPILE_CACHE=/tmp/node-compile-cache npx dotenv -e ../.env.test -e ../.env -- \
       vitest run --project server --project server-isolated \
       --project server-shared-source --project server-unit \
-      --project server-shared-source-unit \
+      --project server-unit-isolated --project server-shared-source-unit \
       --maxWorkers="${VITEST_MAX_WORKERS:-8}" --passWithNoTests "$@"
     ;;
 
