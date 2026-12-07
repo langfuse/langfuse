@@ -570,13 +570,31 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
     ]);
   });
 
-  it("leaves the items of IN and EXISTS subqueries as written: their keys reach no result", () => {
-    // `lower(__lf_s.id)`, the EXISTS subquery's bare column and the star
-    // below its FROM stay unaliased.
+  it("leaves the items of IN, EXISTS and one-item scalar subqueries as written: their keys reach no result", () => {
+    // In WHERE and in the select list: `lower(…)`, the EXISTS subqueries'
+    // bare column and stars stay unaliased.
     const query = () =>
       db
         .selectFrom("events as e")
-        .select(["e.name as e", "e.span_id as s"])
+        .select((eb) => [
+          eb.ref("e.name").as("e"),
+          eb.ref("e.span_id").as("s"),
+          eb(
+            eb.refTuple("e.span_id", "e.span_id"),
+            "in",
+            db
+              .selectFrom("scores as o")
+              .select(
+                (ob) => [ob.fn("lower", [ob.ref("o.id")]), "o.id"] as never,
+              ),
+          ).as("hit"),
+          eb.exists(db.selectFrom("traces as tr").selectAll()).as("has_trace"),
+          db
+            .selectFrom("scores as o")
+            .select((ob) => ob.fn("lower", [ob.ref("o.name")]) as never)
+            .limit(1)
+            .as("low"),
+        ])
         .where((eb) =>
           eb.and([
             eb(
@@ -605,7 +623,7 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
       `${RENAME_FIXTURE}\n${substituteNamedParams(compiled, params)} FORMAT JSONEachRow`,
     );
     expect(output.split("\n").map((row) => JSON.parse(row))).toEqual([
-      { e: "alpha", s: "t1" },
+      { e: "alpha", s: "t1", hit: 1, has_trace: 1, low: "n1" },
     ]);
   });
 
