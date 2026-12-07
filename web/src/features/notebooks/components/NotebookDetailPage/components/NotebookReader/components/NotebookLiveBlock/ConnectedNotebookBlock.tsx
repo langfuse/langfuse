@@ -2,11 +2,11 @@ import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type RouterInputs } from "@/src/utils/api";
 import { assertUnreachable } from "@/src/utils/types";
-import { type LiveNotebookBlock } from "../NotebookDetailPage/components/NotebookReader/components/NotebookDocument/components/NotebookBlock/NotebookBlock";
+import { type LiveNotebookBlock } from "../NotebookDocument/components/NotebookBlock/NotebookBlock";
 import { NotebookLiveBlock } from "./NotebookLiveBlock";
-import { useNotebookLiveTable } from "../../hooks/useNotebookLiveTable";
-import { useNotebookChart } from "../../hooks/useNotebookChart";
-import { useNotebookEmbed } from "../../hooks/useNotebookEmbed";
+import { useNotebookLiveTable } from "./hooks/useNotebookLiveTable";
+import { useNotebookChart } from "./hooks/useNotebookChart";
+import { useNotebookEmbed } from "./hooks/useNotebookEmbed";
 
 export type Snapshot = Pick<
   RouterInputs["notebooks"]["embed"],

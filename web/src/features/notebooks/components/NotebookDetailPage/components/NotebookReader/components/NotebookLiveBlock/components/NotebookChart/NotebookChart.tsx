@@ -5,7 +5,7 @@ import {
 } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { type NotebookBlock } from "@/src/features/notebooks/schema";
 import { assertUnreachable } from "@/src/utils/types";
-import { useNotebookMetricVisualization } from "../../../../useNotebookMetricVisualization";
+import { useNotebookMetricVisualization } from "./hooks/useNotebookMetricVisualization";
 
 type ChartState =
   | { type: "ready"; rows: Record<string, unknown>[] }

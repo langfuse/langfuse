@@ -39,10 +39,58 @@ export const inboxPropertyDisplay = z.strictObject({
     .optional(),
 });
 
+const propertyRule = z
+  .strictObject({
+    type: z.enum(["string", "boolean", "number", "enum"]),
+    required: z.boolean().optional(),
+    min: z.number().optional(),
+    max: z.number().optional(),
+    values: z
+      .array(
+        z
+          .string()
+          .max(120)
+          .refine((value) => !value.includes("\0")),
+      )
+      .min(1)
+      .max(32)
+      .refine(
+        (values) => new Set(values).size === values.length,
+        "Enum values must be unique.",
+      )
+      .optional(),
+  })
+  .refine(
+    (rule) => (rule.type === "enum") === (rule.values !== undefined),
+    "Enum rules must declare values; other rules cannot.",
+  )
+  .refine(
+    (rule) =>
+      rule.type === "number" ||
+      (rule.min === undefined && rule.max === undefined),
+    "Only number rules can declare min or max.",
+  )
+  .refine(
+    (rule) =>
+      rule.min === undefined || rule.max === undefined || rule.min <= rule.max,
+    "A numeric property's min must be less than or equal to its max.",
+  );
+
+export const notebookPropertySchema = z
+  .record(notebookDocumentLabel, propertyRule)
+  .refine(
+    (rules) => Object.keys(rules).length <= 32,
+    "Too many property rules.",
+  );
+
 export const notebookLayoutSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("default") }),
+  z.strictObject({
+    kind: z.literal("default"),
+    propertySchema: notebookPropertySchema.optional(),
+  }),
   z.strictObject({
     kind: z.literal("inbox"),
+    propertySchema: notebookPropertySchema.optional(),
     propertyDisplay: z
       .array(inboxPropertyDisplay)
       .max(16)

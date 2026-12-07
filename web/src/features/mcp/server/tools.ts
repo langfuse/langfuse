@@ -158,7 +158,7 @@ export function canCallTool(
   context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
-  const principal = context.auth?.principal ?? context.inAppAgentPrincipal;
+  const principal = context.auth?.principal;
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||

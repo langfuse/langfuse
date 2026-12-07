@@ -103,6 +103,7 @@ model User {
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
+  notebooks                 Notebook[]
 
   @@map("users")
 }
@@ -2634,13 +2635,16 @@ model Notebook {
   id              String                   @id @default(cuid())
   projectId       String                   @map("project_id")
   project         Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  ownerId         String                   @map("owner_id")
+  owner           User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   title           String
   createdAt       DateTime                 @default(now()) @map("created_at")
   updatedAt       DateTime                 @updatedAt @map("updated_at")
   revisions       NotebookRevision[]
 
   @@unique([id, projectId])
-  @@index([projectId, id])
+  @@index([projectId, ownerId])
+  @@index([ownerId])
   @@map("notebooks")
 }
 

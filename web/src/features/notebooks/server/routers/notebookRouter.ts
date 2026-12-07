@@ -9,28 +9,25 @@ import {
   createTRPCRouter,
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
-import { decodeNotebookBlockLine } from "../fns/decodeNotebookBlockLine";
+import { decodeNotebookBlockLine } from "../../fns/decodeNotebookBlockLine";
 import {
   notebookDocumentId,
-  notebookDocumentLabel,
-  notebookDraftSchema,
   notebookLayoutSchema,
   notebookVersion,
   storedNotebookBlockSchema,
   type NotebookBlock,
-} from "../schema";
+} from "../../schema";
 import {
   publishNotebook,
   readLatestDraft,
-  saveDraft,
   validateNotebook,
   visibleDocuments,
-} from "./notebookService";
+} from "../services/notebookService";
 import {
   queryNotebookChart,
   queryNotebookEmbed,
   queryNotebookTable,
-} from "./notebookBlockQueries";
+} from "../services/notebookBlockService";
 
 const projectInput = z.object({ projectId: z.string() });
 const ref = projectInput.extend({ notebookId: notebookDocumentId });
@@ -76,10 +73,14 @@ const readEvidence = read.use(async ({ next }) => {
 
 async function readNotebook(
   db: typeof prisma,
-  input: z.infer<typeof viewInput>,
+  input: z.infer<typeof viewInput> & { ownerId: string },
 ) {
   const notebook = await db.notebook.findFirst({
-    where: { id: input.notebookId, projectId: input.projectId },
+    where: {
+      id: input.notebookId,
+      projectId: input.projectId,
+      ownerId: input.ownerId,
+    },
     select: {
       title: true,
       revisions: {
@@ -123,7 +124,9 @@ async function readNotebook(
             revision: revision.number,
             documentId: selected.documentId,
           },
-          snapshot: { notebook: { projectId: input.projectId } },
+          snapshot: {
+            notebook: { projectId: input.projectId, ownerId: input.ownerId },
+          },
         },
       })
     : undefined;
@@ -141,6 +144,7 @@ async function readNotebook(
 async function readBlock(
   db: typeof prisma,
   input: z.infer<typeof viewInput> & {
+    ownerId: string;
     blockId: string;
     expectedRevision: number;
   },
@@ -182,14 +186,16 @@ const blockInput = viewInput.extend({
 export const notebookRouter = createTRPCRouter({
   list: read.query(({ ctx, input }) =>
     ctx.prisma.notebook.findMany({
-      where: { projectId: input.projectId },
+      where: { projectId: input.projectId, ownerId: ctx.session.user.id },
       select: { id: true, title: true, updatedAt: true },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     }),
   ),
   view: read
     .input(viewInput)
-    .query(({ ctx, input }) => readNotebook(ctx.prisma, input)),
+    .query(({ ctx, input }) =>
+      readNotebook(ctx.prisma, { ...input, ownerId: ctx.session.user.id }),
+    ),
   history: read.input(ref).query(async ({ ctx, input }) => {
     const revisions = await ctx.prisma.$queryRaw<
       Pick<NotebookRevision, "number" | "editedAt" | "publishedAt" | "layout">[]
@@ -197,7 +203,7 @@ export const notebookRouter = createTRPCRouter({
       SELECT r.number, r.edited_at AS "editedAt", r.published_at AS "publishedAt", r.layout
       FROM notebook_revisions r
       JOIN notebooks n ON n.id = r.notebook_id
-      WHERE n.id = ${input.notebookId} AND n.project_id = ${input.projectId}
+      WHERE n.id = ${input.notebookId} AND n.project_id = ${input.projectId} AND n.owner_id = ${ctx.session.user.id}
         AND (
           r.published_at IS NOT NULL OR r.number = (
             SELECT latest.number
@@ -214,28 +220,24 @@ export const notebookRouter = createTRPCRouter({
       documentIds: visibleDocuments(notebookLayoutSchema.parse(layout)),
     }));
   }),
-  draft: write.input(ref).query(({ input }) => readLatestDraft(input)),
-  save: write
-    .input(
-      projectInput.extend({
-        notebookId: notebookDocumentId.optional(),
-        title: notebookDocumentLabel.optional(),
-        baseRevision: notebookVersion.optional(),
-        draft: notebookDraftSchema,
-      }),
-    )
-    .mutation(({ ctx, input }) =>
-      saveDraft({
-        ...input,
-        authorId: ctx.session.user.id,
-        actor: { session: ctx.session },
-      }),
+  draft: read
+    .input(ref)
+    .query(({ ctx, input }) =>
+      readLatestDraft({ ...input, ownerId: ctx.session.user.id }),
     ),
-  validate: read.input(ref).mutation(({ input }) => validateNotebook(input)),
+  validate: read
+    .input(ref)
+    .mutation(({ ctx, input }) =>
+      validateNotebook({ ...input, ownerId: ctx.session.user.id }),
+    ),
   publish: write
     .input(ref.extend({ revision: notebookVersion }))
     .mutation(({ ctx, input }) =>
-      publishNotebook({ ...input, actor: { session: ctx.session } }),
+      publishNotebook({
+        ...input,
+        ownerId: ctx.session.user.id,
+        actor: { session: ctx.session },
+      }),
     ),
   chart: readEvidence.input(blockInput).query(async ({ ctx, input }) => {
     throwIfNoProjectAccess({
@@ -248,7 +250,10 @@ export const notebookRouter = createTRPCRouter({
       env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
     )
       throw new TRPCError({ code: "PRECONDITION_FAILED" });
-    const block = await readBlock(ctx.prisma, input);
+    const block = await readBlock(ctx.prisma, {
+      ...input,
+      ownerId: ctx.session.user.id,
+    });
     if (block.schema !== "chart@1") throw new TRPCError({ code: "NOT_FOUND" });
     const org = ctx.session.user.organizations.find(({ projects }) =>
       projects.some(({ id }) => id === input.projectId),
@@ -269,7 +274,10 @@ export const notebookRouter = createTRPCRouter({
         env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
       )
         throw new TRPCError({ code: "PRECONDITION_FAILED" });
-      const block = await readBlock(ctx.prisma, input);
+      const block = await readBlock(ctx.prisma, {
+        ...input,
+        ownerId: ctx.session.user.id,
+      });
       if (block.schema !== "table@1" || !("source" in block.props))
         throw new TRPCError({ code: "NOT_FOUND" });
       const { source, columns } = block.props;
@@ -294,7 +302,10 @@ export const notebookRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "traces:read",
       });
-      const block = await readBlock(ctx.prisma, input);
+      const block = await readBlock(ctx.prisma, {
+        ...input,
+        ownerId: ctx.session.user.id,
+      });
       if (block.schema !== "embed@1")
         throw new TRPCError({ code: "NOT_FOUND" });
       const { projectId } = input;

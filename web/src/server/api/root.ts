@@ -1,4 +1,4 @@
-import { notebookRouter } from "@/src/features/notebooks/server/notebookRouter";
+import { notebookRouter } from "@/src/features/notebooks/server/routers/notebookRouter";
 import { createTRPCRouter } from "@/src/server/api/trpc";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";

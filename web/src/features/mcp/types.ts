@@ -1,10 +1,7 @@
 import type { AuditRequestContext } from "@langfuse/shared";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
 
-import type {
-  AuthorizationContext,
-  Principal,
-} from "@/src/features/auth/policy/types";
+import type { AuthorizationContext } from "@/src/features/auth/policy/types";
 import type { McpToolName } from "./server/tools";
 
 /**
@@ -78,8 +75,6 @@ export interface ServerContext {
 
   /** Resolved policy-core context, present only once the new authz path resolves the connection (enforce). */
   auth?: AuthorizationContext;
-  /** Independently verified in-app principal when legacy auth supplies no context. */
-  inAppAgentPrincipal?: Principal;
 }
 
 /** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */

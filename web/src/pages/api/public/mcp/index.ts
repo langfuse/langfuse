@@ -39,7 +39,6 @@ import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
-import { authenticator } from "@/src/features/apiKey/authenticator";
 
 /**
  * MCP API Route Handler
@@ -85,14 +84,6 @@ export default async function handler(
     }
 
     const { scope, ctx } = authResult;
-    const verifiedAgent =
-      scope.isInAppAgentKey && !ctx
-        ? await authenticator.authenticate({
-            headers: req.headers,
-            allowInAppAgentKey: true,
-          })
-        : undefined;
-    if (verifiedAgent && !verifiedAgent.success) throw verifiedAgent.error;
 
     // MCP requires project-scoped access (no Bearer auth, no org-level keys)
     if (scope.accessLevel !== "project" || !scope.projectId) {
@@ -147,9 +138,6 @@ export default async function handler(
       ),
       inAppAgent: getInAppAgentContext(req, scope.isInAppAgentKey),
       auth: ctx,
-      inAppAgentPrincipal: verifiedAgent?.success
-        ? verifiedAgent.context.principal
-        : undefined,
     };
 
     logger.debug("MCP request authenticated", {

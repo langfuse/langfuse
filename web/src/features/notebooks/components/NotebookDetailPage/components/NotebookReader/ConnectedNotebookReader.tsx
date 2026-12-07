@@ -1,8 +1,8 @@
 import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { ConnectedNotebookBlock } from "../../../NotebookLiveBlock/ConnectedNotebookBlock";
-import { useNotebookReader } from "../../../../hooks/useNotebookReader";
-import { useNotebookPublishControls } from "../../../../hooks/useNotebookPublishControls";
+import { ConnectedNotebookBlock } from "./components/NotebookLiveBlock/ConnectedNotebookBlock";
+import { useNotebookReader } from "./hooks/useNotebookReader";
+import { useNotebookPublishControls } from "./hooks/useNotebookPublishControls";
 import { NotebookReader } from "./NotebookReader";
 
 export function ConnectedNotebookReader({

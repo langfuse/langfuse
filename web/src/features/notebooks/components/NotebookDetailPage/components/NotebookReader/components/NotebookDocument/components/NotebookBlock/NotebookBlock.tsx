@@ -1,7 +1,7 @@
 import { Fragment, createElement, type ReactNode } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { assertUnreachable } from "@/src/utils/types";
-import { EvidenceTable } from "../../../../../../../EvidenceTable/EvidenceTable";
+import { EvidenceTable } from "../../../EvidenceTable/EvidenceTable";
 import {
   storedNotebookBlockSchema,
   type NotebookBlock as NotebookBlockDefinition,

@@ -15,7 +15,7 @@ import {
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
-import { type NotebookBlock } from "../schema";
+import { type NotebookBlock } from "../../schema";
 
 type AccessPlan = Parameters<typeof clampToDataAccessDays>[0]["plan"];
 type TableProps = Extract<NotebookBlock, { schema: "table@1" }>["props"];

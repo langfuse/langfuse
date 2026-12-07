@@ -7,7 +7,7 @@ import {
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
 import { type z } from "zod";
-import { decodeNotebookBlockLine } from "../fns/decodeNotebookBlockLine";
+import { decodeNotebookBlockLine } from "../../fns/decodeNotebookBlockLine";
 import {
   MAIN_NOTEBOOK_DOCUMENT,
   MAX_NOTEBOOK_BLOCKS,
@@ -16,10 +16,11 @@ import {
   type notebookDraftSchema,
   notebookLayoutSchema,
   storedNotebookBlockSchema,
-} from "../schema";
+} from "../../schema";
 
 type Draft = z.output<typeof notebookDraftSchema>;
-type NotebookRef = { projectId: string; notebookId: string };
+type NotebookOwner = { projectId: string; ownerId: string };
+type NotebookRef = NotebookOwner & { notebookId: string };
 
 export function visibleDocuments(layout: Draft["layout"]) {
   return layout.kind === "default"
@@ -87,7 +88,7 @@ const documents = { orderBy: { documentId: "asc" } } as const;
 async function lockNotebook(tx: Prisma.TransactionClient, ref: NotebookRef) {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM notebooks WHERE id = ${ref.notebookId}
-    AND project_id = ${ref.projectId} FOR UPDATE
+    AND project_id = ${ref.projectId} AND owner_id = ${ref.ownerId} FOR UPDATE
   `;
   if (rows.length === 0) throw new TRPCError({ code: "NOT_FOUND" });
 }
@@ -96,7 +97,7 @@ function latestRevisionNumber(tx: Prisma.TransactionClient, ref: NotebookRef) {
   return tx.notebookRevision.findFirstOrThrow({
     where: {
       notebookId: ref.notebookId,
-      notebook: { projectId: ref.projectId },
+      notebook: { projectId: ref.projectId, ownerId: ref.ownerId },
     },
     orderBy: { number: "desc" },
     select: { number: true },
@@ -148,6 +149,48 @@ function validateDocumentProperties(
   }
 }
 
+function validatePropertyRules({ layout, documents }: Draft) {
+  const rules = layout.propertySchema;
+  if (!rules) return;
+
+  const issues: string[] = [];
+  for (const { documentId, properties } of documents) {
+    for (const key of Object.keys(properties)) {
+      if (!Object.hasOwn(rules, key)) {
+        issues.push(`${documentId}.${key}: undeclared property`);
+      }
+    }
+    for (const [key, rule] of Object.entries(rules)) {
+      const path = `${documentId}.${key}`;
+      if (!Object.hasOwn(properties, key)) {
+        if (rule.required) issues.push(`${path}: required`);
+        continue;
+      }
+
+      const value = properties[key];
+      if (rule.type === "enum") {
+        if (typeof value !== "string" || !rule.values?.includes(value)) {
+          issues.push(
+            `${path}: expected one of ${JSON.stringify(rule.values)}`,
+          );
+        }
+      } else if (typeof value !== rule.type) {
+        issues.push(`${path}: expected ${rule.type}`);
+      } else if (typeof value === "number") {
+        if (rule.min !== undefined && value < rule.min) {
+          issues.push(`${path}: must be at least ${rule.min}`);
+        }
+        if (rule.max !== undefined && value > rule.max) {
+          issues.push(`${path}: must be at most ${rule.max}`);
+        }
+      }
+    }
+  }
+  if (issues.length > 0) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: issues.join("; ") });
+  }
+}
+
 function validateDraft(draft: Draft, projectId: string) {
   const documentIds = new Set(
     draft.documents.map(({ documentId }) => documentId),
@@ -162,6 +205,7 @@ function validateDraft(draft: Draft, projectId: string) {
     validateDocument(jsonl, projectId);
     validateDocumentProperties(properties);
   }
+  validatePropertyRules(draft);
 }
 
 async function prepareExistingNotebookRevision(
@@ -178,7 +222,11 @@ async function prepareExistingNotebookRevision(
     });
   }
   await tx.notebook.update({
-    where: { id_projectId: { id: ref.notebookId, projectId: ref.projectId } },
+    where: {
+      id: ref.notebookId,
+      projectId: ref.projectId,
+      ownerId: ref.ownerId,
+    },
     data: { updatedAt: new Date() },
   });
   return { notebookId: ref.notebookId, number: latest.number + 1 };
@@ -186,7 +234,7 @@ async function prepareExistingNotebookRevision(
 
 async function prepareFirstNotebookRevision(
   tx: Prisma.TransactionClient,
-  projectId: string,
+  owner: NotebookOwner,
   title: string | undefined,
 ) {
   if (!title) {
@@ -195,19 +243,19 @@ async function prepareFirstNotebookRevision(
       message: "A notebook title is required.",
     });
   }
-  const notebook = await tx.notebook.create({ data: { projectId, title } });
+  const notebook = await tx.notebook.create({ data: { ...owner, title } });
   return { notebookId: notebook.id, number: 1 };
 }
 
-export async function saveDraft(input: {
-  projectId: string;
-  notebookId?: string;
-  title?: string;
-  baseRevision?: number;
-  authorId: string;
-  actor: AuditLogActor;
-  draft: Draft;
-}) {
+export async function saveDraft(
+  input: NotebookOwner & {
+    notebookId?: string;
+    title?: string;
+    baseRevision?: number;
+    actor: AuditLogActor;
+    draft: Draft;
+  },
+) {
   if (input.notebookId && input.title !== undefined) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -225,15 +273,22 @@ export async function saveDraft(input: {
     const { notebookId, number } = input.notebookId
       ? await prepareExistingNotebookRevision(
           tx,
-          { projectId: input.projectId, notebookId: input.notebookId },
+          {
+            projectId: input.projectId,
+            notebookId: input.notebookId,
+            ownerId: input.ownerId,
+          },
           input.baseRevision,
         )
-      : await prepareFirstNotebookRevision(tx, input.projectId, input.title);
+      : await prepareFirstNotebookRevision(
+          tx,
+          { projectId: input.projectId, ownerId: input.ownerId },
+          input.title,
+        );
     await tx.notebookRevision.create({
       data: {
         notebookId,
         number,
-        authorId: input.authorId,
         editedAt: new Date(),
         layout: input.draft.layout,
         documents: { create: input.draft.documents },
@@ -264,7 +319,7 @@ export async function readLatestDraft(ref: NotebookRef) {
   const revision = await prisma.notebookRevision.findFirst({
     where: {
       notebookId: ref.notebookId,
-      notebook: { projectId: ref.projectId },
+      notebook: { projectId: ref.projectId, ownerId: ref.ownerId },
     },
     orderBy: { number: "desc" },
     include: { documents },
@@ -285,7 +340,7 @@ export async function publishNotebook(
     const revision = await tx.notebookRevision.findUnique({
       where: {
         notebookId_number: { notebookId: ref.notebookId, number: ref.revision },
-        notebook: { projectId: ref.projectId },
+        notebook: { projectId: ref.projectId, ownerId: ref.ownerId },
       },
       include: { documents },
     });
@@ -309,7 +364,7 @@ export async function publishNotebook(
           notebookId: ref.notebookId,
           number: revision.number,
         },
-        notebook: { projectId: ref.projectId },
+        notebook: { projectId: ref.projectId, ownerId: ref.ownerId },
       },
       data: { publishedAt: new Date() },
     });
