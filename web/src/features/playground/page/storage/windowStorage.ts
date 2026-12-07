@@ -91,26 +91,14 @@ export const cloneWindowState = (
 
 export const removeWindowState = (windowId: string): void => {
   sessionStorage.removeItem(getCacheKey(windowId));
-  sessionStorage.removeItem(getModelNameKey(windowId));
-  sessionStorage.removeItem(getModelProviderKey(windowId));
+  // useModelParams persists the model in localStorage
+  localStorage.removeItem(getModelNameKey(windowId));
+  localStorage.removeItem(getModelProviderKey(windowId));
 };
 
 export const clearAllPlaygroundData = (): void => {
-  const sessionKeysToRemove: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (key?.startsWith("playground")) {
-      sessionKeysToRemove.push(key);
-    }
-  }
-  sessionKeysToRemove.forEach((key) => sessionStorage.removeItem(key));
-
-  const localKeysToRemove: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (key?.startsWith("llmModel")) {
-      localKeysToRemove.push(key);
-    }
-  }
-  localKeysToRemove.forEach((key) => sessionStorage.removeItem(key));
+  // Only this tab's windows: model keys live in localStorage, which other
+  // tabs and other features (e.g. eval model selection) share
+  (getWindowIds() ?? []).forEach(removeWindowState);
+  sessionStorage.removeItem(WINDOW_IDS_KEY);
 };
