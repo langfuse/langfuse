@@ -8,7 +8,6 @@ import {
   type AgUiEvent,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
 } from "@langfuse/shared/in-app-agent";
@@ -566,7 +565,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1291,7 +1290,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -1369,7 +1368,7 @@ describe("createAgUiStream", () => {
     });
     const agentTools = getAgentTools(agentConfig);
     expect(agentTools).not.toHaveProperty("langfuse_search");
-    expect(agentTools).not.toHaveProperty(IN_APP_AGENT_REDIRECT_TOOL_NAME);
+    expect(agentTools).not.toHaveProperty("langfuse_proposeRedirect");
     expect(agentTools?.langfuse_getHealth).not.toHaveProperty(
       "requireApproval",
     );
@@ -1667,7 +1666,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1735,7 +1734,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient: {
           prompt: { get: promptMocks.getPrompt },
         } as unknown as LangfuseClient,
@@ -1807,7 +1806,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -1879,7 +1878,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient,
         sandbox: sandboxState.sandbox,
         sandboxWorkspaceWasReset: sandboxState.workspaceWasReset,
@@ -1980,7 +1979,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2053,7 +2052,7 @@ describe("createAgUiStream", () => {
           toolPolicy: grantedPolicy,
           runOverride: "conversation-grant",
         },
-        redirectAction: { projectId: "project-1", isV4Enabled: false },
+        productUrl: { projectId: "project-1", isV4Enabled: false },
         langfuseClient,
         useLocalPrompt: false,
         skillSource: new InAppAgentSkillSource(),
@@ -2115,7 +2114,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2409,7 +2408,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2492,7 +2491,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2657,7 +2656,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2742,7 +2741,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -2875,7 +2874,7 @@ describe("createAgUiStream", () => {
     expect(onComplete).toHaveBeenCalledOnce();
   });
 
-  it("uses V4-compatible filters for traces redirect actions", async () => {
+  it("uses V4-compatible filters for traces product URLs", async () => {
     const { createAgUiStream } = await import("./agent");
     const input = {
       threadId: "conversation-1",
@@ -2909,7 +2908,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: true,
         },
@@ -2996,7 +2995,7 @@ describe("createAgUiStream", () => {
           secretKey: "sk",
           toolPolicy: defaultInAppAgentToolPolicy,
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: false,
         },
@@ -3066,7 +3065,7 @@ describe("createAgUiStream", () => {
           toolPolicy: defaultInAppAgentToolPolicy,
           runOverride: "run-override",
         },
-        redirectAction: {
+        productUrl: {
           projectId: "project-1",
           isV4Enabled: true,
         },
@@ -3081,7 +3080,7 @@ describe("createAgUiStream", () => {
     expect(instructions).toContain("call getValidProductUrl");
     expect(instructions).toContain("[label](url)");
     expect(instructions).not.toContain("{{productUrlToolName}}");
-    expect(instructions).not.toContain(IN_APP_AGENT_REDIRECT_TOOL_NAME);
+    expect(instructions).not.toContain("langfuse_proposeRedirect");
   });
 });
 

@@ -67,12 +67,6 @@ import {
 
 export type InAppAgentMessageRole = "assistant" | "user";
 
-type InAppAgentRedirectActionContent = {
-  type: "redirectAction";
-  label: string;
-  href: string;
-};
-
 export type InAppAgentMessageContent =
   | { type: "loading"; label?: string }
   | { type: "reasoning"; text: string; isStreaming: boolean }
@@ -81,10 +75,8 @@ export type InAppAgentMessageContent =
       text: string;
       feedback?: InAppAgentMessageFeedback;
       isStreaming?: boolean;
-      redirectAction?: InAppAgentRedirectActionContent;
       sources?: InAppAgentMessageSource[];
     }
-  | InAppAgentRedirectActionContent
   | {
       type: "toolGroup";
       tools: InAppAgentToolCallContent[];
@@ -278,10 +270,6 @@ export function InAppAgentMessage({
   timestamp,
   onSubmitFeedback,
 }: InAppAgentMessageProps) {
-  if (content.type === "redirectAction") {
-    return <RedirectActionButton content={content} isCompact={isCompact} />;
-  }
-
   if (content.type === "toolGroup") {
     return <ToolCallGroup tools={content.tools} isCompact={isCompact} />;
   }
@@ -318,7 +306,7 @@ const MessageCard = forwardRef<
     role: InAppAgentMessageRole;
     content: Exclude<
       InAppAgentMessageContent,
-      { type: "toolGroup" | "redirectAction" | "reasoning" }
+      { type: "toolGroup" | "reasoning" }
     >;
     isCompact: boolean;
   }
@@ -342,26 +330,16 @@ const MessageCard = forwardRef<
       {content.type === "loading" ? (
         <ThinkingIndicator label={content.label} isCompact={isCompact} />
       ) : (
-        <>
-          <MessageText
-            role={role}
-            // Hold back a half-streamed link line so its button appears once, complete.
-            text={
-              content.isStreaming
-                ? content.text.replace(PENDING_LINK_LINE, "")
-                : content.text
-            }
-            isCompact={isCompact}
-          />
-          {content.redirectAction ? (
-            <div className={cn(isCompact ? "mt-3 mb-1" : "mt-2.5 mb-0.5")}>
-              <RedirectActionButton
-                content={content.redirectAction}
-                isCompact={isCompact}
-              />
-            </div>
-          ) : null}
-        </>
+        <MessageText
+          role={role}
+          // Hold back a half-streamed link line so its button appears once, complete.
+          text={
+            content.isStreaming
+              ? content.text.replace(PENDING_LINK_LINE, "")
+              : content.text
+          }
+          isCompact={isCompact}
+        />
       )}
     </div>
   );
@@ -451,12 +429,7 @@ function TextMessageWithActions({
       <MessageCard
         ref={messageCardRef}
         role="assistant"
-        content={
-          // The turn's redirect belongs to the answer. Leaving it on the block
-          // that happened to carry it would offer the same action twice once
-          // the activity drawer is open.
-          isFinalAnswer ? content : { ...content, redirectAction: undefined }
-        }
+        content={content}
         isCompact={isCompact}
       />
       {hasActions ? (
@@ -850,31 +823,6 @@ function FeedbackButton({
     >
       {children}
     </button>
-  );
-}
-
-function RedirectActionButton({
-  content,
-  isCompact,
-}: {
-  content: InAppAgentRedirectActionContent;
-  isCompact: boolean;
-}) {
-  const router = useRouter();
-
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      className={cn("shrink-0", isCompact ? "h-6 px-2 text-xs" : "h-7")}
-      onClick={() => {
-        router.push(content.href).catch(() => undefined);
-      }}
-    >
-      {content.label}
-      <ArrowRight size="base" color="default" __rawClassName="ml-1" />
-    </Button>
   );
 }
 
