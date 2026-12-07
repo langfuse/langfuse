@@ -23,6 +23,7 @@
   call `flushMetricsToCloudWatch` from the server barrel after recording to
   submit them before the next gauge replaces the cached value.
 - Shadow-run metrics: inside `shadowRunContext(name)`, `recordIncrement`, `recordGauge`, `recordHistogram` and `recordDistribution` send a stat as `langfuse.shadow.<rest>` instead of `langfuse.<rest>`, in Datadog and CloudWatch, so production series exclude it. The marker is an OpenTelemetry context value: it follows async work, survives `startNewTrace`, and is not carried by request headers or queue jobs.
+- Postgres time metrics: with `LANGFUSE_POSTGRES_QUERY_METRICS_ENABLED=true`, `src/dbQueryTiming.ts` times every Prisma operation into two counters, `langfuse.db.route.time_ms` (`surface`, `route`) and `langfuse.db.query.time_ms` (`query`). ORM calls are named `orm.<model>.<operation>`, raw calls `raw.<verb>.<schema table>`. Wrap a hot raw query in `withPostgresQueryName("<table>.<purpose>", () => prisma.$queryRaw…)` from `src/db.ts` when its derived name would not tell it apart; the callback must start the query, since a Prisma promise runs only once awaited.
 - Server cache utilities: `src/server/cache/*`
 - Blob storage clients: `StorageServiceFactory.getInstance` in
   `src/server/services/StorageService.ts` takes one `credentials` value:
