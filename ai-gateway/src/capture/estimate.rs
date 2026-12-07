@@ -99,11 +99,13 @@ pub(super) fn complete_usage(
     }
 }
 
-/// Whether `usage` holds any non-zero count, rather than placeholder zeros.
+/// Whether `usage` holds any non-zero count, including nested details such as
+/// `cached_tokens`, rather than placeholder zeros.
 pub(super) fn reports_counts(usage: &Map<String, Value>) -> bool {
-    usage
-        .values()
-        .any(|value| value.as_u64().is_some_and(|n| n > 0))
+    usage.values().any(|value| match value {
+        Value::Object(details) => reports_counts(details),
+        value => value.as_u64().is_some_and(|n| n > 0),
+    })
 }
 
 struct Text<'e> {
@@ -237,6 +239,25 @@ impl<'de> Visitor<'de> for Text<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_nested_count_makes_reported_zeros_real() {
+        let mut usage = json!({"input_tokens": 0, "output_tokens": 0, "input_tokens_details": {"cached_tokens": 500}});
+        let mut text = TokenEstimate::default();
+        text.add("a long prompt the provider served from its cache");
+        let mut output = TokenEstimate::default();
+        output.add("abcd");
+        complete_usage(
+            usage.as_object_mut().unwrap(),
+            ("input_tokens", Some(&text)),
+            ("output_tokens", &output),
+            Some("total_tokens"),
+        );
+        assert_eq!(
+            usage,
+            json!({"input_tokens": 0, "output_tokens": 1, "total_tokens": 1, "input_tokens_details": {"cached_tokens": 500}})
+        );
+    }
 
     #[test]
     fn deeply_nested_payload_members_are_cut_off_without_overflowing_the_stack() {
