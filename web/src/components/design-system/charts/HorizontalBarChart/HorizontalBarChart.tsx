@@ -14,7 +14,7 @@ import type { BarChartDatum } from "@/src/components/design-system/charts/intern
 import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
 import { estimateChartLabelWidth } from "@/src/components/design-system/charts/internal/fns/estimateChartLabelWidth";
-import { useScrollGradients } from "@/src/hooks/useScrollGradients";
+import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
 
 const MIN_ROW_PX = 14;
 const CHARACTER_WIDTH = 7;
