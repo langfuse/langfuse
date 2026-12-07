@@ -2,7 +2,6 @@ import { validateQuery } from "@langfuse/shared/query";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { getObservationsV2FromEventsTableForPublicApi } from "@langfuse/shared/src/server";
 import { TRPCError } from "@trpc/server";
-import { env } from "@/src/env.mjs";
 import {
   type AccessAuditRecorder,
   observationRefs,

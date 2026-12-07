@@ -30,7 +30,7 @@ export function visibleDocuments(layout: Draft["layout"]) {
     : layout.documents;
 }
 
-export async function validateDocument(jsonl: string, projectId: string) {
+async function validateDocument(jsonl: string, projectId: string) {
   if (jsonl.includes("\0")) {
     throw new TRPCError({
       code: "BAD_REQUEST",

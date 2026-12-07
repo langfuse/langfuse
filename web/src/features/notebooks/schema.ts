@@ -4,7 +4,7 @@ import { MetricsQueryObjectV2 } from "@/src/features/public-api/types/metrics";
 
 export const MAIN_NOTEBOOK_DOCUMENT = "main";
 export const MAX_NOTEBOOK_DOCUMENT_BYTES = 512_000;
-export const MAX_NOTEBOOK_DOCUMENTS = 50;
+const MAX_NOTEBOOK_DOCUMENTS = 50;
 export const MAX_NOTEBOOK_BLOCKS = 500;
 export const MAX_NOTEBOOK_NESTING = 64;
 export const notebookDocumentId = z
@@ -162,7 +162,6 @@ const markSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.enum(["bold", "strong", "em", "code"]) }),
   z.strictObject({ type: z.literal("link"), attrs: linkAttrs }),
 ]);
-export type NotebookTextMark = z.infer<typeof markSchema>;
 
 const inlineNodeSchema = z.discriminatedUnion("type", [
   z.strictObject({
@@ -202,7 +201,7 @@ type ListItem = {
   type: "list_item";
   content: [z.infer<typeof paragraphSchema>, ...NotebookTextBlockNode[]];
 };
-export type NotebookTextBlockNode =
+type NotebookTextBlockNode =
   | z.infer<
       | typeof paragraphSchema
       | typeof headingSchema
