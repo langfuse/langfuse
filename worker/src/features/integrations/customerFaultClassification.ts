@@ -12,9 +12,11 @@
 // Coarse cause bucket for a disable, for logs/metrics. `ssrf_blocked_endpoint`
 // is the SSRF-guard rejection (endpoint resolves to a blocked host/IP) — the
 // "likely abuse" bucket to watch — while the rest are customer misconfiguration.
+// `endpoint_not_found` is a reachable host that is not the configured service.
 export type CustomerFaultReason =
   | "ssrf_blocked_endpoint"
   | "invalid_endpoint_url"
+  | "endpoint_not_found"
   | "credentials"
   | "bucket_or_container";
 
@@ -105,7 +107,7 @@ function extractHttpStatus(err: object): number | undefined {
 
   // posthog-node exposes the status only via a `status` getter. Gated on the
   // name so an arbitrary `.status` field elsewhere stays unclassified.
-  if ((err as { name?: unknown }).name === "PostHogFetchHttpError") {
+  if (isPostHogFetchHttpError(err)) {
     try {
       const status = (err as { status?: unknown }).status;
       if (typeof status === "number") return status;
@@ -115,6 +117,10 @@ function extractHttpStatus(err: object): number | undefined {
   }
 
   return undefined;
+}
+
+function isPostHogFetchHttpError(err: object): boolean {
+  return (err as { name?: unknown }).name === "PostHogFetchHttpError";
 }
 
 function extractErrorCodes(err: object): string[] {
@@ -169,8 +175,15 @@ function classifyCustomerFaultLink(
     return "bucket_or_container";
 
   // 401 = credentials rejected: unambiguous, so it trips without a code. A bare
-  // 403/404 does not (e.g. clock-skew RequestTimeTooSkewed is a 403).
-  if (extractHttpStatus(err) === 401) return "credentials";
+  // 403/404 does not (e.g. clock-skew RequestTimeTooSkewed is a 403), except a
+  // PostHog 404: its capture route only 404s when the configured host is not a
+  // PostHog instance or carries a stray path, and posthog-node itself treats a
+  // 404 as non-retryable.
+  const httpStatus = extractHttpStatus(err);
+  if (httpStatus === 401) return "credentials";
+  if (httpStatus === 404 && isPostHogFetchHttpError(err)) {
+    return "endpoint_not_found";
+  }
   if (extractGcsReasons(err).some((r) => CUSTOMER_FAULT_GCS_REASONS.has(r))) {
     return "credentials";
   }
