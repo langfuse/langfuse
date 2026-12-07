@@ -1,4 +1,4 @@
-/* eslint-disable boundaries/dependencies, react/no-unstable-nested-components */
+/* eslint-disable react/no-unstable-nested-components */
 import { clsx } from "clsx";
 // eslint-disable-next-line no-restricted-imports -- Preserve precedence when merging caller-supplied column classes.
 import { twMerge } from "tailwind-merge";
@@ -19,6 +19,7 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+// eslint-disable-next-line boundaries/dependencies -- Existing column help popup.
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
 
 const INTERACTIVE_ROW_CLICK_SELECTOR =

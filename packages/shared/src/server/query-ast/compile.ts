@@ -35,7 +35,6 @@ import {
   assertRelationFree,
   requireProjectId,
 } from "./tenancy";
-import { validateTypeCompatibility } from "./typecheck";
 
 export type CompiledClickhouseQuery = {
   sql: string;
@@ -111,7 +110,7 @@ export function compilerPasses(projectId: string): KyselyPlugin[] {
   ];
 }
 
-/** The tree of `query` after {@link compilerPasses} and the type check. */
+/** The tree of `query` after {@link compilerPasses}. */
 function applyCompilerPasses(
   query: ClickhouseCompilable,
   projectId: string,
@@ -122,11 +121,9 @@ function applyCompilerPasses(
       "Only select queries compile: the compiler passes scope the relations a select reads, not the rows a delete, update or insert writes.",
     );
   }
-  const node = compilerPasses(projectId)
+  return compilerPasses(projectId)
     .reduce((plugged, pass) => plugged.withPlugin(pass), query)
     .toOperationNode();
-  validateTypeCompatibility(node);
-  return node;
 }
 
 /** A WHERE condition's SQL text, its binds, and the events table it needs. */
@@ -148,9 +145,8 @@ export type CompiledCondition = CompiledClickhouseQuery & {
  * requiresEventsFull: false }`.
  *
  * Behavior:
- * - runs {@link compilerPasses} and the type check, as
- *   {@link compileClickhouseQuery} does, so the WHERE carries what tenancy
- *   injects;
+ * - runs {@link compilerPasses}, as {@link compileClickhouseQuery} does, so
+ *   the WHERE carries what tenancy injects;
  * - binds take the types of the FROM relation;
  * - `requiresEventsFull` is the routing verdict: the caller reads
  *   `events_full` when it is set. Over `events_truncated` it is set by the
