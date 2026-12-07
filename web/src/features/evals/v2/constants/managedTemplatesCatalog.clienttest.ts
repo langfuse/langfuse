@@ -16,13 +16,6 @@ import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/man
 import { validateCodeEvalSourceWithLanguage } from "@/src/features/evals/utils/code-eval-template-validation";
 
 describe("managed evaluator templates catalog", () => {
-  class NotImplementedError extends Error {
-    constructor(message = "Not implemented") {
-      super(message);
-      this.name = "NotImplementedError";
-    }
-  }
-
   it("contains valid, uniquely addressable templates", () => {
     const categoryKeys = new Set(
       MANAGED_TEMPLATES_CATALOG.categories.map(({ key }) => key),
@@ -117,11 +110,8 @@ describe("managed evaluator templates catalog", () => {
       .replace("(value: unknown): string =>", "(value) =>")
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
-      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (ctx: {
-      observation: { input: unknown };
-    }) => {
+    ) as () => (ctx: { observation: { input: unknown } }) => {
       scores: Array<{
         value: boolean;
         comment?: string;
@@ -129,7 +119,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator(NotImplementedError);
+    const evaluate = createEvaluator();
     const messages = [
       { role: "system", content: "Answer helpfully." },
       { role: "assistant", content: "How can I help?" },
@@ -161,10 +151,6 @@ describe("managed evaluator templates catalog", () => {
     });
     expect(tooShort.scores[0]?.value).toBe(false);
     expect(tooShort.scores[0]?.comment).toMatch(/too short/);
-
-    expect(() =>
-      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
-    ).toThrow(new NotImplementedError("Not implemented to target traces"));
   });
 
   it("exact-match grades only expected_result and ignores sibling keys", () => {
@@ -186,9 +172,8 @@ describe("managed evaluator templates catalog", () => {
       .replaceAll("(value: unknown)", "(value)")
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
-      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (ctx: {
+    ) as () => (ctx: {
       observation: { output: unknown };
       experiment?: { itemExpectedOutput?: unknown };
     }) => {
@@ -202,7 +187,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator(NotImplementedError);
+    const evaluate = createEvaluator();
 
     const match = evaluate({
       observation: { output: "defer_question" },
@@ -257,10 +242,6 @@ describe("managed evaluator templates catalog", () => {
     expect(wholeObjectMatch.scores[0]?.comment).toMatch(
       /no expected_result key/,
     );
-
-    expect(() =>
-      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
-    ).toThrow(new NotImplementedError("Not implemented to target traces"));
   });
 
   it("keyword-overlap scores the fraction of keyword_overlap hits", () => {
@@ -286,9 +267,8 @@ describe("managed evaluator templates catalog", () => {
       )
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
-      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (ctx: {
+    ) as () => (ctx: {
       observation: { output: unknown };
       experiment?: { itemExpectedOutput?: unknown };
     }) => {
@@ -301,7 +281,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator(NotImplementedError);
+    const evaluate = createEvaluator();
 
     const partial = evaluate({
       observation: {
@@ -341,10 +321,6 @@ describe("managed evaluator templates catalog", () => {
       },
     });
     expect(noKeywords.scores).toEqual([]);
-
-    expect(() =>
-      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
-    ).toThrow(new NotImplementedError("Not implemented to target traces"));
   });
 
   it("ships code evaluator templates that pass client validation in TypeScript and Python", async () => {
@@ -385,18 +361,15 @@ describe("managed evaluator templates catalog", () => {
         const source = template.evaluator.sourceByLanguage[sourceCodeLanguage];
         expect(source, `${template.key}:${sourceCodeLanguage}`).toBeTruthy();
 
-        for (const traceEvalsAvailable of [false, true]) {
-          const result = await validateCodeEvalSourceWithLanguage({
-            source,
-            sourceCodeLanguage,
-            traceEvalsAvailable,
-          });
+        const result = await validateCodeEvalSourceWithLanguage({
+          source,
+          sourceCodeLanguage,
+        });
 
-          expect(
-            result.diagnostics,
-            `${template.key}:${sourceCodeLanguage} (traceEvalsAvailable=${traceEvalsAvailable})`,
-          ).toEqual([]);
-        }
+        expect(
+          result.diagnostics,
+          `${template.key}:${sourceCodeLanguage}`,
+        ).toEqual([]);
 
         if (sourceCodeLanguage === "PYTHON") {
           expect(

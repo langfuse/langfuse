@@ -406,10 +406,6 @@ Last user message: {{last_user_message}}`,
    * >= 70% of them are uppercase. Counts ASCII letters only, so digits,
    * punctuation, and emoji don't affect the ratio.
    */
-  if (!ctx.observation) {
-    throw new NotImplementedError("Not implemented to target traces");
-  }
-
   const extractText = (value: unknown): string => {
     if (typeof value === "string") return value;
     if (Array.isArray(value)) {
@@ -488,8 +484,6 @@ Last user message: {{last_user_message}}`,
   >= 70% of them are uppercase. Counts ASCII letters only, so digits,
   punctuation, and emoji don't affect the ratio.
   """
-  if ctx.observation is None:
-    raise NotImplementedError("Not implemented to target traces")
 
   def extract_text(value: object) -> str:
     if isinstance(value, str):
@@ -738,10 +732,6 @@ Expected output: {{expected_output}}`,
    *   }
    * \`expected_result\` can be any JSON value — string, number, array, object.
    */
-  if (!ctx.observation) {
-    throw new NotImplementedError("Not implemented to target traces");
-  }
-
   const RESULT_KEY = "expected_result";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -828,9 +818,6 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
     }
   \`expected_result\` can be any JSON value — string, number, array, object.
   """
-  if ctx.observation is None:
-    raise NotImplementedError("Not implemented to target traces")
-
   result_key = "expected_result"
 
   # Unwrap the graded field when present, otherwise grade the whole value.
@@ -920,10 +907,6 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
    *     "expected_result": "defer_question"                                  // ignored
    *   }
    */
-  if (!ctx.observation) {
-    throw new NotImplementedError("Not implemented to target traces");
-  }
-
   const KEYWORDS_KEY = "keyword_overlap";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -1012,9 +995,6 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
       "expected_result": "defer_question"                                  # ignored
     }
   """
-  if ctx.observation is None:
-    raise NotImplementedError("Not implemented to target traces")
-
   keywords_key = "keyword_overlap"
 
   # Collapse the output into one searchable string, whatever shape it has.
