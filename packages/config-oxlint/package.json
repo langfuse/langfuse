@@ -15,7 +15,7 @@
     "@repo/eslint-plugin": "workspace:*",
     "eslint": "10.8.0",
     "eslint-plugin-react": "^7.37.0",
-    "eslint-plugin-turbo": "2.11.9"
+    "eslint-plugin-turbo": "2.11.13"
   },
   "peerDependencies": {
     "oxlint": "^1.90.0"

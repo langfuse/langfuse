@@ -68,7 +68,7 @@
     "oxlint-tsgolint": "^7.0.2005",
     "release-it": "^20.2.0",
     "ts7": "npm:typescript@^7.0.2",
-    "turbo": "2.11.9"
+    "turbo": "2.11.13"
   },
   "release-it": {
     "npm": false,
