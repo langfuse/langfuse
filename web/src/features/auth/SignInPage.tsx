@@ -33,6 +33,7 @@ import * as z from "zod";
 import { CloudPrivacyNotice } from "@/src/features/auth/components/CloudPrivacyNotice";
 import { CloudRegionSwitch } from "@/src/features/auth/components/CloudRegionSwitch";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import { Code, Key } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { reportError } from "@/src/utils/reportError";
@@ -962,12 +963,12 @@ export default function SignInPage({
               {credentialsFormError}
               <br />
               {isLangfuseCloud ? (
-                <a
-                  href="mailto:support@langfuse.com"
-                  className="text-link hover:text-link-hover underline"
-                >
-                  Contact support
-                </a>
+                <TextLink
+                  path="mailto:support@langfuse.com"
+                  value="Contact support"
+                  size="sm"
+                  underline
+                />
               ) : (
                 "Contact support"
               )}{" "}
@@ -1001,12 +1002,7 @@ export default function SignInPage({
       {isLangfuseCloud && (
         <p className="text-muted-foreground mt-6 text-center text-xs">
           Trouble signing into your account?{" "}
-          <a
-            href="mailto:support@langfuse.com"
-            className="text-link hover:text-link-hover font-bold"
-          >
-            Contact us
-          </a>
+          <TextLink path="mailto:support@langfuse.com" value="Contact us" />
         </p>
       )}
       {env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined && (
