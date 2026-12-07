@@ -11,20 +11,15 @@ import { useState } from "react";
 
 type ReactionPickerProps = {
   onEmojiSelect: (emoji: string) => void;
-  disabled?: boolean;
 };
 
-export function ReactionPicker({
-  onEmojiSelect,
-  disabled = false,
-}: ReactionPickerProps) {
+export function ReactionPicker({ onEmojiSelect }: ReactionPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
         <IconButton
-          disabled={disabled}
           icon={SmilePlusIcon}
           label="Add reaction"
           size="sm"

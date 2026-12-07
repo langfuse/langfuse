@@ -6,7 +6,12 @@ import { type TopicTraceQuery, type TopicTracesResult } from "./facet-topics";
 export type TopicMapScope = { ruleId?: string; analysisId?: string };
 
 export const FacetTraceSource = createContext<
-  ({ projectId: string; facetId: string } & TopicMapScope) | null
+  | ({
+      projectId: string;
+      facetId: string;
+      defaultToRootObservations?: boolean;
+    } & TopicMapScope)
+  | null
 >(null);
 
 /** Pages a facet's traces from the server; `null` matches nothing without a request. */

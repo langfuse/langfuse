@@ -108,6 +108,19 @@ const serviceWith = (
   const prisma = {
     apiKey: { findFirst },
     gatewayGuardrail: { findMany: () => Promise.resolve(guardrails) },
+    gatewayModelAccessPolicy: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            id: "default",
+            allowedModels: ["*"],
+            onlyPricedModels: false,
+            allowFastMode: true,
+            maxReasoningLevel: null,
+            assignments: [{ scope: "ORGANIZATION" }],
+          },
+        ]),
+    },
     gatewayAiConnection: {
       findMany: () => Promise.resolve(guardrailConnections),
     },
@@ -240,6 +253,10 @@ describe("GatewayResolveService", () => {
       spend_limits: [],
       guardrails: [],
       response_guardrails: [],
+      request_limits: {
+        allow_fast_mode: true,
+        max_reasoning_level: null,
+      },
       pricing: null,
     });
   });
@@ -837,6 +854,19 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "default",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
       groupMembership: { findMany: () => Promise.resolve([]) },
       roleAssignment: {
         findMany: () =>
@@ -954,6 +984,19 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        gatewayModelAccessPolicy: {
+          findMany: () =>
+            Promise.resolve([
+              {
+                id: "default",
+                allowedModels: ["*"],
+                onlyPricedModels: false,
+                allowFastMode: true,
+                maxReasoningLevel: null,
+                assignments: [{ scope: "ORGANIZATION" }],
+              },
+            ]),
+        },
         groupMembership: { findMany: () => Promise.resolve([]) },
         roleAssignment: {
           findMany: () =>
@@ -1192,5 +1235,116 @@ describe("GatewayResolveService", () => {
         patterns: [],
       },
     ]);
+  });
+
+  it("merges matching policy request_limits onto the resolve response", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-1",
+            orgId: "org-1",
+            userId: "user-1",
+            scope: "ORGANIZATION",
+            note: "dev-key",
+            createdAt: new Date(0),
+            expiresAt: null,
+            user: {
+              name: "Alice",
+              email: "alice@example.com",
+              createdAt: new Date(0),
+              gatewaySpendLimits: [],
+            },
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-1",
+                  name: "openai-prod",
+                  provider: "OPENAI",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+            },
+          }),
+      },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+            {
+              id: "pol-group-base",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: false,
+              maxReasoningLevel: "LOW",
+              assignments: [{ scope: "GROUP" }],
+            },
+            {
+              id: "pol-group-extra",
+              allowedModels: ["openai-prod:*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: "MEDIUM",
+              assignments: [{ scope: "GROUP" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const service = new GatewayResolveService();
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "openai-prod:gpt-5",
+    });
+    const resolved = await service.resolve({
+      context,
+      apiFormat: "openai.responses",
+      pricing: Promise.resolve(null),
+    });
+
+    expect(GatewayResolveResponseSchema.parse(resolved).request_limits).toEqual(
+      {
+        allow_fast_mode: true,
+        max_reasoning_level: "medium",
+      },
+    );
   });
 });

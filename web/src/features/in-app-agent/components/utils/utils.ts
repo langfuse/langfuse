@@ -58,6 +58,7 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   batchCreateScores: "Creating scores",
   batchUpsertDatasetItems: "Saving dataset items",
   configureExternalMediaStorage: "Configuring external media storage",
+  convertDashboardPlacement: "Converting widget to charts",
   createAnnotationQueueAssignment: "Assigning annotation queue",
   createAnnotationQueueItem: "Adding to annotation queue",
   createChatPrompt: "Creating chat prompt",

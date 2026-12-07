@@ -2,7 +2,10 @@ import { type CaptureResult, type CaptureOptions } from "posthog-js";
 import { usePostHog } from "posthog-js/react";
 import { useCallback } from "react";
 import type { AnnotationEventMap } from "@/src/features/scores/lib/annotationAnalytics";
-import type { EvalOnboardingEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type {
+  EvalOnboardingEventMap,
+  EvalTargetEventMap,
+} from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
 import type { AiGatewayEventMap } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
 import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
@@ -240,6 +243,9 @@ const events = {
     "alert_create_clicked",
     "setup_feedback_click",
     "setup_feedback_dismiss",
+    "test_target_changed",
+    "trace_sample_unavailable",
+    "trace_sample_docs_click",
   ],
   evaluation_rules: [
     "create",
@@ -249,6 +255,7 @@ const events = {
     "attach_evaluator",
     "detach_evaluator",
     "filter_reused",
+    "target_mismatch_shown",
   ],
   // Evaluator creation funnel (gallery -> setup page -> saved dialog). Props
   // are typed in EvalOnboardingEventMap: metadata only, never search text,
@@ -323,6 +330,8 @@ const events = {
     "date_range_changed",
     "new_widget_form_open",
     "new_dashboard_form_open",
+    // Fired from the New dashboard dialog; `source` is blank | template | halo.
+    "new_dashboard_started",
     "delete_widget_form_open",
     "delete_dashboard_form_open",
     "delete_dashboard_button_click",
@@ -413,6 +422,14 @@ const events = {
   user_settings: ["theme_changed", "feature_preview_toggled"],
   // Member invite funnel; submits are the two *_settings:send_membership_invitation.
   members: ["invite_dialog_open", "invite_upgrade_click"],
+  // Make Public on a trace or session: the confirmation's funnel, and reuse of the link.
+  public_share: [
+    "dialog_open",
+    "dialog_confirm",
+    "dialog_cancel",
+    "invite_instead_click",
+    "link_copied",
+  ],
   project_settings: [
     "project_delete",
     "rename_form_submit",
@@ -518,6 +535,29 @@ const events = {
   app_shell: ["sidebar_pin_toggled", "sidebar_expansion_toggled"],
   spend_alert: ["created", "updated", "deleted"],
   billing_coupon: ["submitted"],
+  // Who asks for help from the billing page. Props are the plan, the billing
+  // provider and which control was used.
+  billing_page: ["contact_support_clicked"],
+  // How many open the confirm of a plan change and back out. Props are plan
+  // enums and the direction only.
+  billing_plan_change: ["confirm_opened"],
+  // Which plans people look at in the plan picker before they change or
+  // leave. Fires on a person's pick of a plan other than their own, not on
+  // the plan the picker opens on.
+  // Props are plan enums and the direction only.
+  billing_plan_picker: ["plan_selected"],
+  // Cancel flow funnel: why paying organizations leave and whether a next
+  // step keeps them. Props are reason and step enums and booleans only; the
+  // written note never leaves the billing request.
+  billing_cancellation: [
+    "dialog_opened",
+    "reason_submitted",
+    "next_step_shown",
+    "next_step_accepted",
+    "next_step_declined",
+    "confirmed",
+    "reactivation_confirmed",
+  ],
   // Launch surfaces answer "which entry point and state lead people into
   // gateway setup or key creation?" Props are state enums and counts only.
   ai_gateway_launch: [
@@ -600,6 +640,7 @@ type EventName = {
 
 type TypedEventMap = AnnotationEventMap &
   EvalOnboardingEventMap &
+  EvalTargetEventMap &
   AiGatewayEventMap &
   TopicsEventMap &
   MembersEventMap &

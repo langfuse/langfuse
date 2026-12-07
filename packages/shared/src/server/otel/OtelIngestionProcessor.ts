@@ -408,7 +408,6 @@ export class OtelIngestionProcessor {
               validKey: true,
               scope: {
                 projectId: this.projectId,
-                accessLevel: "project" as const,
                 orgId: this.orgId,
               },
             },
@@ -528,9 +527,9 @@ export class OtelIngestionProcessor {
                 const serviceName = resourceAttributes?.["service.name"] as
                   | string
                   | undefined;
-                const serviceVersion = resourceAttributes?.[
-                  "service.version"
-                ] as string | undefined;
+                const serviceVersion = (this.coerceScalarAttributeToString(
+                  resourceAttributes?.["service.version"],
+                ) ?? undefined) as string | undefined;
                 const telemetrySdkLanguage = resourceAttributes?.[
                   "telemetry.sdk.language"
                 ] as string | undefined;
@@ -656,10 +655,10 @@ export class OtelIngestionProcessor {
                     spanAttributes,
                     resourceAttributes,
                   ),
-                  version:
-                    spanAttributes?.[LangfuseOtelSpanAttributes.VERSION] ??
-                    resourceAttributes?.["service.version"] ??
-                    null,
+                  version: this.extractVersion(
+                    spanAttributes,
+                    resourceAttributes,
+                  ),
 
                   startTimeISO,
                   endTimeISO,
@@ -1166,10 +1165,9 @@ export class OtelIngestionProcessor {
             attributes: scopeAttributes,
           },
         } as Record<string, string | Record<string, string | number>>,
-        version:
-          (attributes?.[LangfuseOtelSpanAttributes.VERSION] as string) ??
-          resourceAttributes?.["service.version"] ??
-          null,
+        version: this.extractVersion(attributes, resourceAttributes) as
+          | string
+          | null,
         release:
           (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
           resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
@@ -1214,10 +1212,9 @@ export class OtelIngestionProcessor {
             attributes: scopeAttributes,
           },
         } as Record<string, string | Record<string, string | number>>,
-        version:
-          (attributes?.[LangfuseOtelSpanAttributes.VERSION] as string) ??
-          resourceAttributes?.["service.version"] ??
-          null,
+        version: this.extractVersion(attributes, resourceAttributes) as
+          | string
+          | null,
         release:
           (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
           resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
@@ -1366,10 +1363,7 @@ export class OtelIngestionProcessor {
         attributes[LangfuseOtelSpanAttributes.OBSERVATION_STATUS_MESSAGE] ??
         span.status?.message ??
         null,
-      version:
-        attributes[LangfuseOtelSpanAttributes.VERSION] ??
-        resourceAttributes?.["service.version"] ??
-        null,
+      version: this.extractVersion(attributes, resourceAttributes),
       modelParameters: this.extractModelParameters(
         attributes,
         instrumentationScopeName,
@@ -1718,7 +1712,7 @@ export class OtelIngestionProcessor {
         return -1;
       }
       if (typeof intValue.high === "number") {
-        return intValue.high * Math.pow(2, 32) + intValue.low;
+        return intValue.high * 2 ** 32 + intValue.low;
       }
     }
     return undefined;
@@ -3605,12 +3599,13 @@ export class OtelIngestionProcessor {
     return {};
   }
 
-  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency. */
+  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency, and a `__proto__` key. */
   private toNumericEntries(
     details: Record<string, unknown>,
   ): Record<string, number> {
     const result: Record<string, number> = {};
     for (const [key, value] of Object.entries(details)) {
+      if (key === "__proto__") continue;
       const numeric = this.toFiniteNumber(value);
       if (Number.isFinite(numeric)) result[key] = numeric;
     }
@@ -4064,6 +4059,33 @@ export class OtelIngestionProcessor {
       "OTEL invalid experiment item version, dropping. Expected timestamp.",
     );
     return undefined;
+  }
+
+  /**
+   * Coerces non-null scalar OTLP attribute values to strings while leaving
+   * nullish values null and non-scalar values unchanged.
+   */
+  private coerceScalarAttributeToString(value: unknown): unknown {
+    if (value == null) return null;
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      typeof value === "bigint"
+    ) {
+      return String(value);
+    }
+    return value;
+  }
+
+  private extractVersion(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): unknown {
+    return this.coerceScalarAttributeToString(
+      attributes?.[LangfuseOtelSpanAttributes.VERSION] ??
+        resourceAttributes?.["service.version"],
+    );
   }
 
   /**

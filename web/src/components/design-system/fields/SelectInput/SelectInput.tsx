@@ -1,11 +1,11 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
 import { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
-import { cn } from "@/src/utils/tailwind";
 
 type ControlledProps<V extends string> = React.ComponentProps<
   typeof ControlledSelectInput<V>
@@ -44,7 +44,6 @@ type SelectInputProps<V extends string> = Pick<
     query: string;
   }) => SelectOption<V> | undefined;
   error?: boolean;
-  muted?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 };
 
@@ -60,7 +59,6 @@ export function SelectInput<V extends string>({
   align,
   dropdownWidth,
   error,
-  muted,
   prefix,
   clearAction,
   ref,
@@ -115,9 +113,9 @@ export function SelectInput<V extends string>({
             <button {...getTriggerProps()}>
               {SelectedIcon && <SelectedIcon size="base" aria-hidden />}
               <span
-                className={cn(
+                className={clsx(
                   "min-w-0 flex-1 truncate text-left",
-                  muted && "text-muted-foreground",
+                  label === undefined && "text-muted-foreground",
                 )}
                 title={label}
               >
@@ -188,7 +186,6 @@ export function SelectInput<V extends string>({
         onValueChange: setSearchValue,
       }}
       error={error}
-      muted={muted}
       prefix={prefix}
       clearAction={clear}
     />
