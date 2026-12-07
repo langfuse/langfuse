@@ -74,7 +74,7 @@ describe("Halo automation scheduler", () => {
     scheduler.start();
     await vi.advanceTimersByTimeAsync(15_000);
     scheduler.stop();
-    await scheduler.drain();
+    await scheduler.drain(5_000);
 
     expect(mocks.reconcile).toHaveBeenCalledOnce();
     expect(mocks.reconcile).toHaveBeenCalledWith(

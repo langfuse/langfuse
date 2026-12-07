@@ -56,7 +56,7 @@ it("enforces project and capability access against persisted automations and tra
         automationId: automation.id,
         conversationId,
         instruction: automation.instruction,
-        capabilities: ["datasets:read"],
+        capabilities: ["retired:read"],
         requestedDurationSeconds: 600,
         status: "SUCCEEDED",
       },
@@ -107,6 +107,7 @@ it("enforces project and capability access against persisted automations and tra
       input: object,
       actions: Policy["actions"],
       method: "GET" | "POST",
+      user = member,
     ) =>
       fetchRequestHandler({
         endpoint: "/api/trpc",
@@ -126,6 +127,7 @@ it("enforces project and capability access against persisted automations and tra
             headers: {},
             session: {
               ...baseSession,
+              user: { ...baseSession.user, id: user.id, email: user.email },
               policies: [
                 [
                   {
@@ -169,27 +171,28 @@ it("enforces project and capability access against persisted automations and tra
       id: automation.id,
       instruction: automation.instruction,
     });
-    const history = await request("history", input, scopes, "GET");
+    expect((await request("history", input, scopes, "GET")).status).toBe(404);
+    const history = await request(
+      "history",
+      input,
+      ["haloAutomations:read"],
+      "GET",
+      creator,
+    );
     expect(history.status).toBe(200);
     expect((await history.json()).result.data.json.runs).toEqual([
       expect.objectContaining({ id: runId, conversationId }),
     ]);
     const transcriptInput = { ...input, runId };
     expect(
-      (
-        await request(
-          "transcript",
-          transcriptInput,
-          ["haloAutomations:read"],
-          "GET",
-        )
-      ).status,
-    ).toBe(403);
+      (await request("transcript", transcriptInput, scopes, "GET")).status,
+    ).toBe(404);
     const transcript = await request(
       "transcript",
       transcriptInput,
-      scopes,
+      ["haloAutomations:read"],
       "GET",
+      creator,
     );
     expect(transcript.status).toBe(200);
     expect((await transcript.json()).result.data.json.messages).toEqual([

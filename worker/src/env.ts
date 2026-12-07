@@ -357,7 +357,7 @@ const EnvSchema = z.object({
   LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: z.enum(["true", "false"]).optional(),
   LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED: z
     .enum(["true", "false"])
-    .default("true"),
+    .default("false"),
   LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED: z
     .enum(["true", "false"])
     .default("true"),

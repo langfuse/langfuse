@@ -113,37 +113,6 @@ function generateUserProjectRolesQuery({
   `;
 }
 
-export async function getEffectiveProjectRole(
-  tx: Prisma.TransactionClient,
-  userId: string,
-  projectId: string,
-  orgId: string,
-): Promise<Role | undefined> {
-  const rows = await tx.$queryRaw<{ role: Role }[]>(
-    generateUserProjectRolesQuery({
-      select: Prisma.sql`all_eligible_users.role`,
-      projectId,
-      orgId,
-      filterCondition: [],
-      searchFilter: Prisma.sql`AND u.id = ${userId}`,
-      orderBy: Prisma.empty,
-      limit: 1,
-    }),
-  );
-  return rows[0]?.role;
-}
-
-export async function userHasEffectiveProjectRead(
-  tx: Prisma.TransactionClient,
-  userId: string,
-  projectId: string,
-  orgId: string,
-) {
-  return (
-    (await getEffectiveProjectRole(tx, userId, projectId, orgId)) !== undefined
-  );
-}
-
 export const getUserProjectRoles = async ({
   projectId,
   orgId,

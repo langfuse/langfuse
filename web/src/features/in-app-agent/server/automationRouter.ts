@@ -165,7 +165,9 @@ export const haloAutomationRouter = createTRPCRouter({
     }),
   history: readAutomationProcedure
     .input(automationInput.extend({ cursor: z.string().optional() }))
-    .query(({ ctx, input }) => getHaloAutomationHistory(ctx.prisma, input)),
+    .query(({ ctx, input }) =>
+      getHaloAutomationHistory(ctx.prisma, ctx.session, input),
+    ),
   create: writeAutomationProcedure
     .input(configInput)
     .mutation(async ({ ctx, input }) => {

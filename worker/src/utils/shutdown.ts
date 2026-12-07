@@ -147,7 +147,7 @@ const runDrainAndClose = async () => {
   await Promise.all([
     inAppAgentRetentionCleaner?.drain(5_000),
     inAppAgentIntegrityRunner?.drain(5_000),
-    haloAutomationScheduler?.drain(),
+    haloAutomationScheduler?.drain(5_000),
   ]);
 
   // Closes the shared client and every per-queue client in one pass. Each

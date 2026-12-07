@@ -394,9 +394,10 @@ async function startManualRun(
 
 export async function getHaloAutomationHistory(
   prisma: PrismaClient,
+  session: Session,
   input: { projectId: string; automationId: string; cursor?: string },
 ) {
-  const where = projectAutomation(input);
+  const where = { ...projectAutomation(input), creatorId: session.user.id };
   const automation = await prisma.haloAutomation.findFirst({ where });
   if (!automation) {
     throw notFound();
@@ -476,22 +477,17 @@ export async function getHaloAutomationTranscript(
   const run = await prisma.haloAutomationRun.findFirst({
     where: {
       id: input.runId,
-      automation: projectAutomation(input),
+      automation: { ...projectAutomation(input), creatorId: session.user.id },
     },
     select: {
       conversationId: true,
       status: true,
-      capabilities: true,
       agentRun: { select: { status: true, errorCode: true } },
     },
   });
   if (!run?.conversationId) {
     throw notFound();
   }
-  validateCapabilities(session, {
-    projectId: input.projectId,
-    capabilities: parseSavedCapabilities(run.capabilities),
-  });
   const conversation = await prisma.inAppAgentConversation.findFirst({
     where: {
       id: run.conversationId,

@@ -58,6 +58,7 @@ export async function assertInAppAgentRunCapacity(params: {
   const activeRunsByUser = await params.prisma.inAppAgentRun.groupBy({
     by: ["triggeredByUserId"],
     where: {
+      haloAutomationRunId: null,
       project: { orgId: params.orgId },
       finishedAt: null,
       OR: [

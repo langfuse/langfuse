@@ -42,7 +42,10 @@ export class HaloAutomationScheduler {
   private timer: ReturnType<typeof setInterval> | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private active: Promise<void> | undefined;
-  private executions = new Map<string, Promise<void>>();
+  private executions = new Map<
+    string,
+    { controller: AbortController; completion: Promise<void> }
+  >();
 
   start() {
     if (this.timer) return;
@@ -62,6 +65,9 @@ export class HaloAutomationScheduler {
     clearInterval(this.heartbeatTimer);
     this.timer = undefined;
     this.heartbeatTimer = undefined;
+    for (const { controller } of this.executions.values()) {
+      controller.abort("worker_shutdown");
+    }
   }
 
   private heartbeat() {
@@ -70,9 +76,25 @@ export class HaloAutomationScheduler {
     });
   }
 
-  async drain() {
+  async drain(timeoutMs: number) {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.waitForExecutions(),
+        new Promise<void>((resolve) => {
+          timeout = setTimeout(resolve, timeoutMs);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  private async waitForExecutions() {
     await this.active;
-    await Promise.all(this.executions.values());
+    await Promise.all(
+      [...this.executions.values()].map(({ completion }) => completion),
+    );
   }
 
   private tick() {
@@ -124,7 +146,9 @@ export class HaloAutomationScheduler {
           ),
         );
         if (!claimed) continue;
-        const execution = executeHaloAutomation(claimed)
+        const controller = new AbortController();
+        if (!this.timer) controller.abort("worker_shutdown");
+        const completion = executeHaloAutomation(claimed, controller)
           .catch((error) => {
             logger.error("Halo automation dispatch failed", {
               runId: id,
@@ -134,7 +158,7 @@ export class HaloAutomationScheduler {
           .finally(() => {
             this.executions.delete(id);
           });
-        this.executions.set(id, execution);
+        this.executions.set(id, { controller, completion });
       }
     }
   }

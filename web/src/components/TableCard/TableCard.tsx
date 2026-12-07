@@ -144,9 +144,7 @@ export function TableCard<TData extends object>({
     columns,
   );
   const [columnOrder, setColumnOrder] = useColumnOrder(
-    columnVisibilityKey
-      ? (columnOrderKey ?? `${tableProps.tableName}ColumnOrder`)
-      : undefined,
+    columnOrderKey ?? `${tableProps.tableName}ColumnOrder`,
     columns,
   );
   const [searchDraft, setSearchDraft] = useState(() => ({

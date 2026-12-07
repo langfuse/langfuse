@@ -227,11 +227,13 @@ async function cleanupRunKey(
   });
 }
 
-export async function executeHaloAutomation(claimed: ClaimedRun) {
+export async function executeHaloAutomation(
+  claimed: ClaimedRun,
+  controller: AbortController,
+) {
   const { run, automation, deadline } = claimed;
   const { projectId } = automation;
   const runId = run.id;
-  const controller = new AbortController();
   const timeout = setTimeout(
     () => controller.abort(),
     Math.max(0, deadline - Date.now()),
@@ -241,9 +243,12 @@ export async function executeHaloAutomation(claimed: ClaimedRun) {
   let apiKeyId: string | undefined;
   let failed = false;
   try {
+    if (controller.signal.aborted) return;
     const config = await resolveRunConfig(projectId);
+    if (controller.signal.aborted) return;
     const apiKey = await initializeRun(claimed, config.orgId);
     apiKeyId = apiKey.id;
+    if (controller.signal.aborted) return;
     await runAgent(claimed, config, apiKey, controller, () => {
       failed = true;
     });
