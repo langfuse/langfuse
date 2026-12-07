@@ -242,7 +242,8 @@ export class TypedParam {
 
 /**
  * ClickHouse tuple subcolumn `q.col.field`: one named element of every tuple
- * in the `Array(Tuple(…))` column `q.col`, as an array.
+ * in the `Array(Tuple(…))` column `q.col`, as an array. Also the `size0`
+ * subcolumn of an array column, its element count (`arraySize`).
  *
  * A {@link CustomNode}. Passes see `column` as an ordinary column reference,
  * so `q.col.field` counts as a read of `q.col`.
