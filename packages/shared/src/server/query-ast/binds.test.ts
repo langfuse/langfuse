@@ -641,10 +641,12 @@ describe("typed params from the column registry", () => {
         .where((eb) =>
           arrayExists(
             () => eb(sql_.ref("x.1"), "=", "a"),
-            eb.fn<[string, string][]>("arrayZip", [
-              "e.metadata_names",
-              "e.metadata_values",
-            ]),
+            [
+              eb.fn<[string, string][]>("arrayZip", [
+                "e.metadata_names",
+                "e.metadata_values",
+              ]),
+            ],
           ),
         ),
     );
@@ -664,10 +666,12 @@ describe("typed params from the column registry", () => {
             eb.fn<number>("if", [
               arrayExists(
                 () => eb(sql_.ref("x.1"), "=", "a"),
-                eb.fn<[string, string][]>("arrayZip", [
-                  "e.metadata_names",
-                  "e.metadata_values",
-                ]),
+                [
+                  eb.fn<[string, string][]>("arrayZip", [
+                    "e.metadata_names",
+                    "e.metadata_values",
+                  ]),
+                ],
               ),
               eb.lit(1),
               eb.lit(0),
