@@ -321,7 +321,7 @@ function RequestOptionsSection({
 
   return (
     <div className="flex flex-col gap-3">
-      <div>
+      <h3>
         <ExpandToggle
           expanded={isExpanded}
           onExpandedChange={setIsExpanded}
@@ -330,7 +330,7 @@ function RequestOptionsSection({
           variant="section"
           controls={panelId}
         />
-      </div>
+      </h3>
 
       {isExpanded ? (
         <div id={panelId} className="flex flex-col gap-3">
