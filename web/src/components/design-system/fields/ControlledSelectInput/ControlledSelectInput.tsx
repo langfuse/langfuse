@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import * as React from "react";
 import { Command } from "cmdk";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { type IconComponent } from "@langfuse/icons";
+import { ArrowUpRight } from "@langfuse/icons";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 import type { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
@@ -34,7 +34,6 @@ export function ControlledSelectInput<V extends string>({
   placeholder,
   loading,
   callToActionOption,
-  footerLink,
   virtualized = false,
   align = "start",
   dropdownWidth = "trigger",
@@ -77,16 +76,10 @@ export function ControlledSelectInput<V extends string>({
   callToActionOption?: {
     label: string;
     position: "first" | "last";
-    onSelect: () => void;
-  };
-  /** Pinned link below the option list, separated by a divider. */
-  footerLink?: {
-    label: string;
-    href: string;
-    external?: boolean;
-    icon?: IconComponent;
-    trailingIcon?: IconComponent;
-  };
+  } & (
+    | { onSelect: () => void; href?: never }
+    | { href: string; onSelect?: never }
+  );
   virtualized?: boolean;
   align?: "start" | "center" | "end";
   dropdownWidth?: "trigger" | "wide";
@@ -95,8 +88,8 @@ export function ControlledSelectInput<V extends string>({
 }) {
   const container = useLayerContainer("popover");
   const commandRef = React.useRef<HTMLDivElement>(null);
-  const searchInputRef = React.useRef<HTMLInputElement>(null);
-  const footerLinkRef = React.useRef<HTMLAnchorElement>(null);
+  const actionLinkRef = React.useRef<HTMLAnchorElement>(null);
+  const wasActionLinkClickedRef = React.useRef(false);
   const closeTimerRef = React.useRef<number | null>(null);
   const { open } = openState;
   const getSelectedActiveValue = () => {
@@ -121,7 +114,8 @@ export function ControlledSelectInput<V extends string>({
     }
     openState.onOpenChange(nextOpen);
   };
-  const handleFooterLinkClick = () => {
+  const handleActionLinkClick = () => {
+    wasActionLinkClickedRef.current = true;
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
     }
@@ -165,13 +159,6 @@ export function ControlledSelectInput<V extends string>({
   if (callToActionOption?.position === "last") {
     rows.push({ type: "action", id: actionId });
   }
-  const selectableRows = rows.flatMap((row, index) => {
-    if (row.type === "action") return [{ index, value: row.id }];
-    if (row.type === "option" && !row.option.disabled) {
-      return [{ index, value: row.option.value }];
-    }
-    return [];
-  });
   const activeIndex = rows.findIndex((row) =>
     row.type === "option"
       ? row.option.value === activeValue
@@ -219,69 +206,62 @@ export function ControlledSelectInput<V extends string>({
       </InputDropdown.Option>
     );
   };
-  const actionContent = callToActionOption && (
-    <InputDropdown.Option highlight="aria-selected">
-      <Command.Item
-        value={actionId}
-        onSelect={() => {
-          callToActionOption.onSelect();
-          handleOpenChange(false);
-        }}
-      >
-        <span className="truncate" title={callToActionOption.label}>
-          {callToActionOption.label}
-        </span>
-      </Command.Item>
-    </InputDropdown.Option>
-  );
-  const Icon = value?.icon;
-  const FooterIcon = footerLink?.icon;
-  const FooterTrailingIcon = footerLink?.trailingIcon;
-  const handleCommandKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (
-      footerLink &&
-      event.key === "ArrowDown" &&
-      (selectableRows.length === 0 ||
-        activeValue === selectableRows[selectableRows.length - 1]?.value)
-    ) {
-      event.preventDefault();
-      footerLinkRef.current?.focus();
-      return;
+  const actionContent = (() => {
+    if (!callToActionOption) return null;
+    if (callToActionOption.href !== undefined) {
+      const isExternal =
+        callToActionOption.href.startsWith("https://") ||
+        callToActionOption.href.startsWith("http://");
+      return (
+        <InputDropdown.Option highlight="aria-selected">
+          <Command.Item
+            value={actionId}
+            asChild
+            onSelect={() => {
+              if (wasActionLinkClickedRef.current) {
+                wasActionLinkClickedRef.current = false;
+                return;
+              }
+              // Keyboard Enter via cmdk-item-select activates the anchor natively.
+              actionLinkRef.current?.click();
+            }}
+          >
+            <a
+              ref={actionLinkRef}
+              href={callToActionOption.href}
+              target={isExternal ? "_blank" : undefined}
+              rel={isExternal ? "noopener noreferrer" : undefined}
+              onClick={handleActionLinkClick}
+            >
+              <span
+                className="min-w-0 flex-1 truncate"
+                title={callToActionOption.label}
+              >
+                {callToActionOption.label}
+              </span>
+              {isExternal ? <ArrowUpRight size="sm" aria-hidden /> : null}
+            </a>
+          </Command.Item>
+        </InputDropdown.Option>
+      );
     }
-    if (
-      !virtualized ||
-      !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
-    ) {
-      return;
-    }
-    event.preventDefault();
-    const current = selectableRows.findIndex(
-      (item) => item.value === activeValue,
+    return (
+      <InputDropdown.Option highlight="aria-selected">
+        <Command.Item
+          value={actionId}
+          onSelect={() => {
+            callToActionOption.onSelect();
+            handleOpenChange(false);
+          }}
+        >
+          <span className="truncate" title={callToActionOption.label}>
+            {callToActionOption.label}
+          </span>
+        </Command.Item>
+      </InputDropdown.Option>
     );
-    let next = current;
-    if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = selectableRows.length - 1;
-    else if (event.key === "ArrowDown")
-      next = Math.min(current + 1, selectableRows.length - 1);
-    else next = Math.max(current - 1, 0);
-    const item = selectableRows[next];
-    if (!item) return;
-    setActiveValue(item.value);
-    virtualizer.scrollToIndex(item.index, { align: "auto" });
-  };
-  const handleFooterLinkKeyDown = (
-    event: React.KeyboardEvent<HTMLAnchorElement>,
-  ) => {
-    if (event.key !== "ArrowUp" || selectableRows.length === 0) return;
-    event.preventDefault();
-    const last = selectableRows[selectableRows.length - 1];
-    if (!last) return;
-    setActiveValue(last.value);
-    if (virtualized) {
-      virtualizer.scrollToIndex(last.index, { align: "auto" });
-    }
-    (search !== false ? searchInputRef.current : commandRef.current)?.focus();
-  };
+  })();
+  const Icon = value?.icon;
 
   return (
     <PopoverPrimitive.Root
@@ -339,158 +319,153 @@ export function ControlledSelectInput<V extends string>({
             onTouchMove={stopScrollPropagation()}
           >
             <InputDropdown.Root>
-              <div>
-                <Command
-                  ref={commandRef}
-                  tabIndex={search === false ? -1 : undefined}
-                  shouldFilter={false}
-                  value={activeValue}
-                  onValueChange={setActiveValue}
-                  onKeyDown={handleCommandKeyDown}
-                  className="flex min-h-0 flex-1 flex-col overflow-hidden"
-                >
-                  {search !== false && (
-                    <InputDropdown.Search>
-                      <Command.Input
-                        ref={searchInputRef}
-                        placeholder={search.placeholder}
-                        value={search.value}
-                        onValueChange={(nextValue) => {
-                          if (scrollNode) scrollNode.scrollTop = 0;
-                          search.onValueChange(nextValue);
+              <Command
+                ref={commandRef}
+                tabIndex={search === false ? -1 : undefined}
+                shouldFilter={false}
+                value={activeValue}
+                onValueChange={setActiveValue}
+                onKeyDown={(event) => {
+                  if (
+                    !virtualized ||
+                    !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+                  )
+                    return;
+                  event.preventDefault();
+                  const selectable = rows.flatMap((row, index) => {
+                    if (row.type === "action")
+                      return [{ index, value: row.id }];
+                    if (row.type === "option" && !row.option.disabled)
+                      return [{ index, value: row.option.value }];
+                    return [];
+                  });
+                  const current = selectable.findIndex(
+                    (item) => item.value === activeValue,
+                  );
+                  let next = current;
+                  if (event.key === "Home") next = 0;
+                  else if (event.key === "End") next = selectable.length - 1;
+                  else if (event.key === "ArrowDown")
+                    next = Math.min(current + 1, selectable.length - 1);
+                  else next = Math.max(current - 1, 0);
+                  const item = selectable[next];
+                  if (!item) return;
+                  setActiveValue(item.value);
+                  virtualizer.scrollToIndex(item.index, { align: "auto" });
+                }}
+              >
+                {search !== false && (
+                  <InputDropdown.Search>
+                    <Command.Input
+                      placeholder={search.placeholder}
+                      value={search.value}
+                      onValueChange={(nextValue) => {
+                        if (scrollNode) scrollNode.scrollTop = 0;
+                        search.onValueChange(nextValue);
+                      }}
+                    />
+                  </InputDropdown.Search>
+                )}
+                {!loading && !callToActionOption && (
+                  <InputDropdown.Empty>
+                    <Command.Empty>{emptyMessage}</Command.Empty>
+                  </InputDropdown.Empty>
+                )}
+                <InputDropdown.List>
+                  <Command.List
+                    ref={setScrollNode}
+                    id={listId}
+                    aria-busy={Boolean(loading)}
+                  >
+                    {virtualized ? (
+                      <div
+                        style={{
+                          height: virtualizer.getTotalSize(),
+                          position: "relative",
                         }}
-                      />
-                    </InputDropdown.Search>
-                  )}
-                  {!loading && !callToActionOption && (
-                    <InputDropdown.Empty>
-                      <Command.Empty>{emptyMessage}</Command.Empty>
-                    </InputDropdown.Empty>
-                  )}
-                  <InputDropdown.List>
-                    <Command.List
-                      ref={setScrollNode}
-                      id={listId}
-                      aria-busy={Boolean(loading)}
-                    >
-                      {virtualized ? (
-                        <div
-                          style={{
-                            height: virtualizer.getTotalSize(),
-                            position: "relative",
-                          }}
-                        >
-                          {virtualizer.getVirtualItems().map((item) => {
-                            const row = rows[item.index];
-                            const content = (() => {
-                              if (row.type === "option")
-                                return renderOption(row.option);
-                              if (row.type === "action") return actionContent;
-                              if (row.type === "heading")
-                                return (
-                                  <div
-                                    className={clsx(
-                                      "text-muted-foreground px-1.5 pt-2 pb-1 text-[11px] font-bold",
-                                      item.index > 0 &&
-                                        "border-border/60 mt-1 border-t",
-                                    )}
-                                  >
-                                    {row.label}
-                                  </div>
-                                );
-                              return assertUnreachable(row);
-                            })();
-                            return (
-                              <div
-                                key={
-                                  row.type === "option"
-                                    ? row.option.value
-                                    : row.id
-                                }
-                                ref={virtualizer.measureElement}
-                                data-index={item.index}
-                                style={{
-                                  position: "absolute",
-                                  top: 0,
-                                  left: 0,
-                                  width: "100%",
-                                  transform: `translateY(${item.start}px)`,
-                                }}
-                              >
-                                {content}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <>
-                          {callToActionOption?.position === "first" &&
-                            actionContent}
-                          {options.map((node) => {
-                            const group =
-                              node.type === "group" ? node : undefined;
-                            const items =
-                              node.type === "group" ? node.options : [node];
-                            const content = items.map(renderOption);
-                            if (group)
-                              return (
-                                <InputDropdown.Group
-                                  key={group.id}
-                                  label={group.label}
-                                >
-                                  <Command.Group
-                                    heading={group.label}
-                                    className="[&_[cmdk-group-heading]]:text-muted-foreground [[cmdk-group]:not([hidden])~&]:border-border/60 [&_[cmdk-group-heading]]:px-1.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [[cmdk-group]:not([hidden])~&]:mt-1 [[cmdk-group]:not([hidden])~&]:border-t"
-                                  >
-                                    {content}
-                                  </Command.Group>
-                                </InputDropdown.Group>
-                              );
-                            return (
-                              <React.Fragment key={items[0].value}>
-                                {content}
-                              </React.Fragment>
-                            );
-                          })}
-                          {callToActionOption?.position === "last" &&
-                            actionContent}
-                        </>
-                      )}
-                      {loading && (
-                        <InputDropdown.Loading message={loading.message} />
-                      )}
-                    </Command.List>
-                  </InputDropdown.List>
-                </Command>
-                {footerLink ? (
-                  <div className="shrink-0 border-t p-1.5">
-                    <a
-                      ref={footerLinkRef}
-                      href={footerLink.href}
-                      target={footerLink.external ? "_blank" : undefined}
-                      rel={
-                        footerLink.external ? "noopener noreferrer" : undefined
-                      }
-                      onClick={handleFooterLinkClick}
-                      onKeyDown={handleFooterLinkKeyDown}
-                      className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground flex w-full items-center gap-2 rounded-sm px-1.5 py-1.5 text-sm outline-hidden transition-colors"
-                    >
-                      {FooterIcon ? (
-                        <FooterIcon size="base" aria-hidden />
-                      ) : null}
-                      <span
-                        className="min-w-0 flex-1 truncate"
-                        title={footerLink.label}
                       >
-                        {footerLink.label}
-                      </span>
-                      {FooterTrailingIcon ? (
-                        <FooterTrailingIcon size="sm" aria-hidden />
-                      ) : null}
-                    </a>
-                  </div>
-                ) : null}
-              </div>
+                        {virtualizer.getVirtualItems().map((item) => {
+                          const row = rows[item.index];
+                          const content = (() => {
+                            if (row.type === "option")
+                              return renderOption(row.option);
+                            if (row.type === "action") return actionContent;
+                            if (row.type === "heading")
+                              return (
+                                <div
+                                  className={clsx(
+                                    "text-muted-foreground px-1.5 pt-2 pb-1 text-[11px] font-bold",
+                                    item.index > 0 &&
+                                      "border-border/60 mt-1 border-t",
+                                  )}
+                                >
+                                  {row.label}
+                                </div>
+                              );
+                            return assertUnreachable(row);
+                          })();
+                          return (
+                            <div
+                              key={
+                                row.type === "option"
+                                  ? row.option.value
+                                  : row.id
+                              }
+                              ref={virtualizer.measureElement}
+                              data-index={item.index}
+                              style={{
+                                position: "absolute",
+                                top: 0,
+                                left: 0,
+                                width: "100%",
+                                transform: `translateY(${item.start}px)`,
+                              }}
+                            >
+                              {content}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <>
+                        {callToActionOption?.position === "first" &&
+                          actionContent}
+                        {options.map((node) => {
+                          const group =
+                            node.type === "group" ? node : undefined;
+                          const items =
+                            node.type === "group" ? node.options : [node];
+                          const content = items.map(renderOption);
+                          if (group)
+                            return (
+                              <InputDropdown.Group
+                                key={group.id}
+                                label={group.label}
+                              >
+                                <Command.Group
+                                  heading={group.label}
+                                  className="[&_[cmdk-group-heading]]:text-muted-foreground [[cmdk-group]:not([hidden])~&]:border-border/60 [&_[cmdk-group-heading]]:px-1.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [[cmdk-group]:not([hidden])~&]:mt-1 [[cmdk-group]:not([hidden])~&]:border-t"
+                                >
+                                  {content}
+                                </Command.Group>
+                              </InputDropdown.Group>
+                            );
+                          return (
+                            <React.Fragment key={items[0].value}>
+                              {content}
+                            </React.Fragment>
+                          );
+                        })}
+                        {callToActionOption?.position === "last" &&
+                          actionContent}
+                      </>
+                    )}
+                    {loading && (
+                      <InputDropdown.Loading message={loading.message} />
+                    )}
+                  </Command.List>
+                </InputDropdown.List>
+              </Command>
             </InputDropdown.Root>
           </PopoverPrimitive.Content>
         </InputDropdown.Content>

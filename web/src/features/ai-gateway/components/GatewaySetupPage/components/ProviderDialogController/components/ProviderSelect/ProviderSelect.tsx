@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { ArrowUpRight, Plus } from "@langfuse/icons";
 
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
@@ -8,12 +7,10 @@ import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabe
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
-const REQUEST_PROVIDER_FOOTER_LINK = {
+const REQUEST_PROVIDER_ACTION = {
   label: "Request a provider",
+  position: "last",
   href: buildGatewayFeatureRequestUrl("provider"),
-  external: true,
-  icon: Plus,
-  trailingIcon: ArrowUpRight,
 } as const;
 
 export type ProviderSelectProps = {
@@ -60,7 +57,7 @@ export function ProviderSelect({
         placeholder="Select a provider"
         search={false}
         openState={{ open, onOpenChange: setOpen }}
-        footerLink={REQUEST_PROVIDER_FOOTER_LINK}
+        callToActionOption={REQUEST_PROVIDER_ACTION}
       />
     </div>
   );

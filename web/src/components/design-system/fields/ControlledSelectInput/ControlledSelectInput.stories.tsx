@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight, Hash, Plus } from "@langfuse/icons";
+import { Hash } from "@langfuse/icons";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { ControlledSelectInput } from "./ControlledSelectInput";
@@ -23,7 +23,7 @@ const meta = preview.meta({ component: ExternalSelectStory });
 
 const onSelect = fn();
 
-export const WithFooterLink = meta.story({
+export const WithLinkCallToAction = meta.story({
   args: {
     "aria-label": "Provider",
     value: { value: "openai", label: "OpenAI" },
@@ -34,12 +34,10 @@ export const WithFooterLink = meta.story({
       { value: "openai", label: "OpenAI" },
       { value: "anthropic", label: "Anthropic" },
     ],
-    footerLink: {
+    callToActionOption: {
       label: "Request a provider",
+      position: "last",
       href: "https://github.com/langfuse/langfuse/issues/new",
-      external: true,
-      icon: Plus,
-      trailingIcon: ArrowUpRight,
     },
   },
 });
