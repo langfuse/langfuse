@@ -192,6 +192,7 @@ export const MCP_SCOPES: ApiScope[] = [
   ),
 ].filter(isApiScope);
 
+
 export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
 }
