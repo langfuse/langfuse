@@ -17,7 +17,7 @@ export const PriceUnitSelector = () => {
 
   return (
     <PopoverController
-      align="start"
+      align="center"
       contentClassName="w-[200px] p-0"
       disabled={false}
       modal={false}
