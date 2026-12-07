@@ -81,8 +81,11 @@ export type EnforceAuthResult =
       | ServiceUnavailableError
     >;
 
-/** TargetResponse is the org a request resolves to, narrowed to the project it names. */
-type TargetResponse = Success & { orgId: string; projectId?: string };
+/** ResolvedOrg is org target resolution's success outcome. */
+type ResolvedOrg = Success & { orgId: string };
+
+/** ResolvedProject is project target resolution's success outcome, without a project when the request names none. */
+type ResolvedProject = Success & { projectId: string | undefined };
 
 /** ProjectIdMatch is how a request source's project id compares to the resolved project. */
 type ProjectIdMatch = "match" | "mismatch" | "absent";
@@ -205,9 +208,7 @@ function getOrgId(
   context: AuthorizationContext,
   span: Span,
   projectId?: string,
-):
-  | (Success & Pick<TargetResponse, "orgId">)
-  | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
+): ResolvedOrg | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
   const orgId = getBoundOrgId(context);
   if (!orgId) return forbiddenError();
   if (projectId && !orgHasProject(context, orgId, projectId)) {
@@ -235,9 +236,7 @@ function getProjectId(
   context: AuthorizationContext,
   req: NextApiRequest,
   span: Span,
-):
-  | (Success & Pick<TargetResponse, "projectId">)
-  | ErrorResult<ForbiddenError | InvalidRequestError> {
+): ResolvedProject | ErrorResult<ForbiddenError | InvalidRequestError> {
   const boundProjectId = getBoundProjectId(context);
   const headerProjectIds = [getHeaderBasicAuthProjectId(req)];
   if (!boundProjectId) {
@@ -365,7 +364,7 @@ function unauthorizedProjectError(
 async function lookupProjectOrgId(
   projectId: string,
 ): Promise<
-  | (Success & Pick<TargetResponse, "orgId">)
+  | ResolvedOrg
   | ErrorResult<
       LangfuseNotFoundError | InternalServerError | ServiceUnavailableError
     >
