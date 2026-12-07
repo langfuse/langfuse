@@ -76,6 +76,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
   BetweenHorizonalStart,
@@ -368,6 +370,14 @@ export const InnerEvaluatorForm = (props: {
   const capture = usePostHogClientCapture();
   const router = useRouter();
   const [showTraceConfirmDialog, setShowTraceConfirmDialog] = useState(false);
+  const inheritedPopoverLayer = useLayerContainer("popover");
+  const [dialogFilterOptionLayer, setDialogFilterOptionLayer] =
+    useState<HTMLDivElement | null>(null);
+  const filterOptionLayer = resolveFilterOptionLayer(
+    props.useDialog,
+    dialogFilterOptionLayer,
+    inheritedPopoverLayer,
+  );
   const { isV4 } = useReadPath();
   const { enabled: isCodeEvalEnabled } = useIsCodeEvalEnabled();
   const isCodeEvalConfig =
@@ -1255,52 +1265,56 @@ export const InnerEvaluatorForm = (props: {
                                 evaluated
                               </p>
                             ) : (
-                              <FilterBuilderEditor
-                                key={target}
-                                columns={
-                                  isTraceTarget(target)
-                                    ? columns.map((column) => ({
-                                        ...column,
-                                        hiddenUnlessSelected:
-                                          RETIRED_TRACE_FILTER_COLUMNS.some(
-                                            (identifier) =>
-                                              identifier === column.id ||
-                                              identifier === column.name,
-                                          ),
-                                      }))
-                                    : columns
-                                }
-                                value={visibleFilters}
-                                onChange={(value) => {
-                                  const storedFilters = persistColumnId
-                                    ? value.map((filter) => ({
-                                        ...filter,
-                                        column:
-                                          columns.find(
-                                            ({ name }) =>
-                                              name === filter.column,
-                                          )?.id ?? filter.column,
-                                      }))
-                                    : value;
-                                  field.onChange([
-                                    ...storedFilters,
-                                    ...unsupportedFilters,
-                                  ]);
-                                  if (router.query.traceId) {
-                                    const { traceId, ...otherParams } =
-                                      router.query;
-                                    router.replace(
-                                      {
-                                        pathname: router.pathname,
-                                        query: otherParams,
-                                      },
-                                      undefined,
-                                      { shallow: true },
-                                    );
+                              <PopoverLayerProvider
+                                container={filterOptionLayer}
+                              >
+                                <FilterBuilderEditor
+                                  key={target}
+                                  columns={
+                                    isTraceTarget(target)
+                                      ? columns.map((column) => ({
+                                          ...column,
+                                          hiddenUnlessSelected:
+                                            RETIRED_TRACE_FILTER_COLUMNS.some(
+                                              (identifier) =>
+                                                identifier === column.id ||
+                                                identifier === column.name,
+                                            ),
+                                        }))
+                                      : columns
                                   }
-                                }}
-                                disabled={props.disabled}
-                              />
+                                  value={visibleFilters}
+                                  onChange={(value) => {
+                                    const storedFilters = persistColumnId
+                                      ? value.map((filter) => ({
+                                          ...filter,
+                                          column:
+                                            columns.find(
+                                              ({ name }) =>
+                                                name === filter.column,
+                                            )?.id ?? filter.column,
+                                        }))
+                                      : value;
+                                    field.onChange([
+                                      ...storedFilters,
+                                      ...unsupportedFilters,
+                                    ]);
+                                    if (router.query.traceId) {
+                                      const { traceId, ...otherParams } =
+                                        router.query;
+                                      router.replace(
+                                        {
+                                          pathname: router.pathname,
+                                          query: otherParams,
+                                        },
+                                        undefined,
+                                        { shallow: true },
+                                      );
+                                    }
+                                  }}
+                                  disabled={props.disabled}
+                                />
+                              </PopoverLayerProvider>
                             )}
                           </div>
                         </FormControl>
@@ -1491,6 +1505,10 @@ export const InnerEvaluatorForm = (props: {
             ))}
         </form>
       </Form>
+      {/* Filter option popovers stay inside the dialog but outside the form. */}
+      {props.useDialog && (
+        <div ref={setDialogFilterOptionLayer} className="contents" />
+      )}
 
       <Dialog
         open={showTraceConfirmDialog}
@@ -1538,3 +1556,13 @@ export const InnerEvaluatorForm = (props: {
     </>
   );
 };
+
+/** resolveFilterOptionLayer picks the dialog-scoped option layer in dialog mode and the inherited popover layer otherwise. */
+function resolveFilterOptionLayer(
+  useDialog: boolean,
+  dialogLayer: HTMLDivElement | null,
+  inheritedLayer: HTMLElement | null,
+) {
+  if (useDialog) return dialogLayer;
+  return inheritedLayer;
+}

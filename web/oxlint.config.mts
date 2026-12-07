@@ -842,8 +842,8 @@ export default defineConfig({
         "src/components/ui/popover.tsx",
         "src/components/ui/dropdown-menu.tsx",
         "src/components/ui/select.tsx",
-        "src/components/design-system/HoverCardController/HoverCardController.tsx",
-        "src/components/design-system/ControlledHoverCard/ControlledHoverCard.tsx",
+        "src/components/design-system/HoverCardController/HoverCardController.pure.tsx",
+        "src/components/design-system/ControlledHoverCard/ControlledHoverCard.pure.tsx",
       ],
       jsPlugins: ["@repo/eslint-plugin"],
       rules: {
@@ -907,6 +907,20 @@ export default defineConfig({
     {
       files: ["src/components/design-system/**/*.{ts,tsx}"],
       rules: {
+        "tailwindcss/no-contradicting-classname": "warn",
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                regex:
+                  "(^|/)utils/tailwind(\\.[cm]?[jt]s)?$|^tailwind-merge(/|$)",
+                message:
+                  "Use component variants for mutually exclusive styles and clsx to compose non-conflicting classes. Do not import cn or tailwind-merge in the design system.",
+              },
+            ],
+          },
+        ],
         "eslint-js/no-restricted-imports": [
           "warn",
           {

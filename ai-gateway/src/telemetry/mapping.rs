@@ -482,6 +482,11 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
             message.push_str(error);
         }
         ("ERROR", Some(message))
+    } else if facts.client_disconnected {
+        (
+            "WARNING",
+            Some("Client disconnected before the provider responded".into()),
+        )
     } else if facts.outcome == RelayOutcome::Cancelled
         && facts.inference.provider_status.as_deref() != Some("completed")
     {
@@ -584,6 +589,7 @@ mod tests {
             response_body_bytes: 256,
             metadata: json!({"ingestion_mode": "full", "key_id": "key", "key_metadata": {"team": "search"}}),
             outcome: RelayOutcome::Eof,
+            client_disconnected: false,
             charged_cost_details: None,
             rejection: None,
             inference: crate::capture::ProviderFacts::default(),

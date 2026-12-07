@@ -3375,6 +3375,15 @@ paths:
           schema:
             type: integer
             nullable: true
+        - name: scope
+          in: query
+          description: >-
+            Filter models by scope (`PROJECT`, `ORGANIZATION`, or `LANGFUSE`).
+            Returns all visible scopes when omitted.
+          required: false
+          schema:
+            $ref: '#/components/schemas/ModelScope'
+            nullable: true
       responses:
         '200':
           description: ''
@@ -6145,7 +6154,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScimUserSummary'
+                $ref: '#/components/schemas/ScimUser'
         '400':
           description: ''
           content:
@@ -6201,10 +6210,12 @@ paths:
     patch:
       description: >-
         Update a user's organization membership with a SCIM PatchOp (requires
-        organization-scoped API key). Only `replace` operations whose value sets
-        `active` are supported: `active: true` adds the user to the organization
-        with the `NONE` role if they are not a member yet, `active: false`
-        removes them.
+        organization-scoped API key). Acts on `active` and `roles` in `add` or
+        `replace` operations, set with a `path` or a pathless object value;
+        other attributes and `remove` operations are ignored. `active: true`
+        adds the user to the organization with the `NONE` role if they are not a
+        member yet, `roles` sets the organization role, and `active: false`
+        removes the user and returns 204 No Content.
       operationId: scim_patchUser
       tags:
         - Scim
@@ -15995,6 +16006,14 @@ components:
           type: string
         userName:
           type: string
+        displayName:
+          type: string
+          nullable: true
+        active:
+          type: boolean
+          description: >-
+            Always true for a returned organization member, false only in the
+            response to a request that deactivated the user
         name:
           $ref: '#/components/schemas/ScimName'
         emails:
@@ -16007,6 +16026,7 @@ components:
         - schemas
         - id
         - userName
+        - active
         - name
         - emails
         - meta
@@ -16045,26 +16065,6 @@ components:
         - primary
         - value
         - type
-    ScimUserSummary:
-      title: ScimUserSummary
-      type: object
-      description: User returned by a PUT request, without name and emails
-      properties:
-        schemas:
-          type: array
-          items:
-            type: string
-        id:
-          type: string
-        userName:
-          type: string
-        meta:
-          $ref: '#/components/schemas/UserMeta'
-      required:
-        - schemas
-        - id
-        - userName
-        - meta
     ScimPatchRequest:
       title: ScimPatchRequest
       type: object

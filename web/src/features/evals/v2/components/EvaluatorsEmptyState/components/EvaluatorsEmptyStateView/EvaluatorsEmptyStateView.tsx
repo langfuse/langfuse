@@ -24,7 +24,7 @@ export function EvaluatorsEmptyStateView({
           Turn traces into quality signals
         </h2>
         <p className="text-muted-foreground text-base">
-          Score production traces and dataset runs with an LLM-as-a-judge, a
+          Score live production traces and experiments with an LLM-as-a-judge, a
           decision model, or code.{" "}
           <a
             href={docsHref}

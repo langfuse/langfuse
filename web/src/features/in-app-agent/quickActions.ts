@@ -73,6 +73,7 @@ export type InAppAgentSubmitOptions = {
   entryPoint?:
     | "chat"
     | "add-widget-modal"
+    | "new-dashboard-modal"
     | "command_menu"
     | "evaluators-empty-state"
     | "skill-editor";
