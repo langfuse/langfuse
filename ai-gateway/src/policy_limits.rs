@@ -5,15 +5,13 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;
 
 use crate::{
+    capture,
     providers::Route,
     resolution::{ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, ResolutionError},
 };
 
-const FAST_TIERS: &[&str] = &["fast", "priority", "ultrafast"];
-const FAST_SPEED: &[&str] = &["fast"];
-
 #[derive(Clone, Copy)]
-enum Check {
+pub(crate) enum Check {
     FastMode(&'static [&'static str]),
     Effort,
     Budget,
@@ -36,62 +34,7 @@ impl Check {
 }
 
 /// `(path, check)` where each step lists equivalent JSON key spellings (`snake_case` / `camelCase`).
-type Rule = (&'static [&'static [&'static str]], Check);
-
-const FAST_MODE_RULES: &[Rule] = &[
-    (&[&["service_tier"]], Check::FastMode(FAST_TIERS)),
-    (&[&["speed"]], Check::FastMode(FAST_SPEED)),
-];
-
-const OPENAI_REASONING_RULES: &[Rule] = &[
-    (&[&["reasoning"], &["effort"]], Check::Effort),
-    (&[&["reasoning"], &["max_tokens"]], Check::Budget),
-    (&[&["reasoning"], &["enabled"]], Check::EnableBool),
-];
-
-const OPENAI_CHAT_EXTRA_RULES: &[Rule] = &[
-    (&[&["reasoning_effort", "reasoningEffort"]], Check::Effort),
-    (
-        &[
-            &["extra_body", "extraBody"],
-            &["google"],
-            &["thinking_config", "thinkingConfig"],
-            &["thinking_level", "thinkingLevel"],
-        ],
-        Check::Effort,
-    ),
-    (
-        &[
-            &["extra_body", "extraBody"],
-            &["google"],
-            &["thinking_config", "thinkingConfig"],
-            &["thinking_budget", "thinkingBudget"],
-        ],
-        Check::Budget,
-    ),
-    (&[&["enable_thinking"]], Check::EnableBool),
-    (&[&["thinking_budget", "thinkingBudget"]], Check::Budget),
-];
-
-const ANTHROPIC_REASONING_RULES: &[Rule] = &[
-    (&[&["output_config"], &["effort"]], Check::Effort),
-    (&[&["thinking"]], Check::AnthropicThinking),
-];
-
-fn rule_groups_for(route: Route) -> &'static [&'static [Rule]] {
-    match route {
-        Route::OpenAiChatCompletions => &[
-            FAST_MODE_RULES,
-            OPENAI_REASONING_RULES,
-            OPENAI_CHAT_EXTRA_RULES,
-        ],
-        Route::OpenAiResponses | Route::OpenAiResponsesCompact => {
-            &[FAST_MODE_RULES, OPENAI_REASONING_RULES]
-        }
-        Route::AnthropicMessages => &[FAST_MODE_RULES, ANTHROPIC_REASONING_RULES],
-        Route::OpenAiDecisions | Route::OpenAiEmbeddings | Route::AnthropicCountTokens => &[],
-    }
-}
+pub(crate) type Rule = (&'static [&'static [&'static str]], Check);
 
 /// Enforces `limits` against explicit request parameters only; omitted reasoning
 /// effort passes unchanged on every format.
@@ -103,7 +46,7 @@ pub(crate) fn check_request(
     if limits.allow_fast_mode && limits.max_reasoning_level.is_none() {
         return Ok(());
     }
-    let groups = rule_groups_for(route);
+    let groups = capture::policy_limit_rules(route);
     if groups.is_empty() {
         return Ok(());
     }

@@ -196,6 +196,38 @@ pub(crate) fn response_spec(
     }
 }
 
+const FAST_TIERS: &[&str] = &["fast", "priority", "ultrafast"];
+const FAST_SPEED: &[&str] = &["fast"];
+const FAST_MODE_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["service_tier"]],
+        crate::policy_limits::Check::FastMode(FAST_TIERS),
+    ),
+    (
+        &[&["speed"]],
+        crate::policy_limits::Check::FastMode(FAST_SPEED),
+    ),
+];
+
+/// Where requests on `route` carry reasoning and fast-mode parameters, for policy limits.
+pub(crate) fn policy_limit_rules(
+    route: crate::providers::Route,
+) -> &'static [&'static [crate::policy_limits::Rule]] {
+    use crate::providers::Route;
+    match route {
+        Route::OpenAiChatCompletions => &[
+            FAST_MODE_RULES,
+            openai_responses::POLICY_LIMIT_RULES,
+            openai_chat_completions::POLICY_LIMIT_RULES,
+        ],
+        Route::OpenAiResponses | Route::OpenAiResponsesCompact => {
+            &[FAST_MODE_RULES, openai_responses::POLICY_LIMIT_RULES]
+        }
+        Route::AnthropicMessages => &[FAST_MODE_RULES, anthropic_messages::POLICY_LIMIT_RULES],
+        Route::OpenAiDecisions | Route::OpenAiEmbeddings | Route::AnthropicCountTokens => &[],
+    }
+}
+
 /// Owned before dispatch and moved into the response body. Drop also covers a
 /// cancelled provider future before response headers have arrived.
 pub(crate) struct ExecutionCapture {
