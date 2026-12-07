@@ -1,12 +1,7 @@
-/* eslint-disable @repo/no-abstracted-overlay-trigger */
 import { ChevronDownIcon } from "@langfuse/icons";
 
 import { Button } from "@/src/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/src/components/ui/popover";
+import { PopoverController } from "@/src/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -21,13 +16,12 @@ export const PriceUnitSelector = () => {
   const { priceUnit, setPriceUnit } = usePriceUnitMultiplier();
 
   return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button size="icon" variant="ghost">
-          <ChevronDownIcon size="base" color="default" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[200px] p-0">
+    <PopoverController
+      align="start"
+      contentClassName="w-[200px] p-0"
+      disabled={false}
+      modal={false}
+      renderContent={() => (
         <Select
           value={priceUnit}
           onValueChange={(value: PriceUnit) => setPriceUnit(value)}
@@ -43,7 +37,15 @@ export const PriceUnitSelector = () => {
             ))}
           </SelectContent>
         </Select>
-      </PopoverContent>
-    </Popover>
+      )}
+    >
+      {({ Trigger }) => (
+        <Trigger asChild>
+          <Button size="icon" variant="ghost">
+            <ChevronDownIcon size="base" color="default" />
+          </Button>
+        </Trigger>
+      )}
+    </PopoverController>
   );
 };
