@@ -555,6 +555,142 @@ describe("stable evaluation rules public API", () => {
     expect(readBody.target).toBeUndefined();
   });
 
+  it("creates trace rules", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const evaluator = await makeZodVerifiedAPICall(
+      Evaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      {
+        name: "trace judge",
+        type: "llm_as_judge",
+        prompt: "Judge {{conversation}}",
+        variableMapping: [{ variable: "conversation", source: "input" }],
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+      201,
+    );
+    const datasetId = randomUUID();
+    const threadsMapping = [
+      {
+        variable: "conversation",
+        source: "threads",
+        jsonPath: "$[0].messages",
+      },
+    ];
+    const experimentFilters = [
+      {
+        type: "stringOptions",
+        column: "experimentId",
+        operator: "any of",
+        value: ["experiment-1"],
+      },
+      {
+        type: "string",
+        column: "experimentName",
+        operator: "starts with",
+        value: "nightly",
+      },
+      {
+        type: "stringOptions",
+        column: "datasetId",
+        operator: "any of",
+        value: [datasetId],
+      },
+      {
+        type: "boolean",
+        column: "isExperimentItemRootSpan",
+        operator: "=",
+        value: true,
+      },
+    ];
+    const body = {
+      name: "trace rule",
+      target: "trace",
+      enabled: true,
+      sampling: 0.5,
+      filter: experimentFilters,
+      evaluatorAssignments: [
+        { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
+      ],
+    };
+
+    const created = await makeZodVerifiedAPICall(
+      EvaluationRule,
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      body,
+      auth,
+      201,
+    );
+    expect(created.body).toMatchObject({
+      target: "trace",
+      enabled: true,
+      sampling: 0.5,
+      filter: experimentFilters,
+      evaluatorAssignments: [
+        { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
+      ],
+    });
+    await expect(
+      prisma.evaluationRule.findUnique({
+        where: { id: created.body.id },
+        select: { targetObject: true, delay: true },
+      }),
+    ).resolves.toEqual({ targetObject: TopicsTargetObject, delay: 0 });
+
+    const inheritedObservationMapping = await makeAPICall(
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      {
+        ...body,
+        evaluatorAssignments: [{ evaluatorId: evaluator.body.id }],
+      },
+      auth,
+    );
+    expect(inheritedObservationMapping.status).toBe(400);
+    expect(PublicApiError.parse(inheritedObservationMapping.body).message).toBe(
+      `Evaluator "trace judge" can't run on trace rules: map "conversation" to threads in this rule's variable mapping.`,
+    );
+
+    const observationOnlyFilter = await makeAPICall(
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      {
+        ...body,
+        filter: [
+          {
+            type: "number",
+            column: "toolCalls",
+            operator: ">",
+            value: 0,
+          },
+        ],
+      },
+      auth,
+    );
+    expect(observationOnlyFilter.status).toBe(400);
+    expect(PublicApiError.parse(observationOnlyFilter.body).message).toBe(
+      'Filter column "toolCalls" is not supported on trace rules.',
+    );
+
+    for (const target of ["trace_transcript", "legacy_trace", "experiment"]) {
+      const invalidTarget = await makeAPICall(
+        "POST",
+        "/api/public/v2/evaluation-rules",
+        { ...body, target },
+        auth,
+      );
+      expect(invalidTarget.status).toBe(400);
+      expect(
+        PublicApiError.parse(invalidTarget.body).details?.issues,
+      ).toContainEqual(
+        expect.objectContaining({ code: "invalid_value", path: ["target"] }),
+      );
+    }
+  });
+
   it("patches and deletes trace rules", async () => {
     const { auth, projectId } = await createOrgProjectAndApiKey();
     const evaluator = await makeZodVerifiedAPICall(

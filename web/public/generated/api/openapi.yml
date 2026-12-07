@@ -1299,8 +1299,8 @@ paths:
         Create an evaluation rule using stable evaluator identifiers.
 
 
-        An evaluation rule defines **which** incoming observations should be
-        evaluated and how prompt variables should be populated.
+        An evaluation rule defines **which** incoming observations or traces
+        should be evaluated and how prompt variables should be populated.
 
 
         Key behavior:
@@ -1311,12 +1311,26 @@ paths:
 
         - an enabled rule requires at least one evaluator assignment
 
-        - omit `sampling` to evaluate every matching observation
+        - omit `target` to create an observation rule; set `target=trace` to
+        evaluate the messages of whole traces. The target cannot be changed
+        later.
 
-        - omit `filter` to match every incoming observation
+        - omit `sampling` to evaluate every matching observation, or every
+        matching trace for trace rules
+
+        - omit `filter` to match every incoming observation, or every trace for
+        trace rules
 
         - `datasetId` is the public filter name for selecting experiment
         datasets
+
+
+        Trace rules accept only the trace filter columns and operators listed on
+        `EvaluationRuleFilter`, including the experiment filters. Every
+        `llm_as_judge` and `decision_model` assignment must read only `threads`,
+        from the evaluator's default mapping or a rule-specific
+        `variableMapping`; Langfuse does not fill one in. Observation rules
+        reject `threads` mappings. Both are rejected with `400`.
       operationId: evaluationRules_create
       tags:
         - EvaluationRules
@@ -13063,6 +13077,21 @@ components:
         - evaluatorAssignments
         - createdAt
         - updatedAt
+    EvaluationRuleTarget:
+      title: EvaluationRuleTarget
+      type: string
+      enum:
+        - observation
+        - trace
+      description: >-
+        What a new evaluation rule evaluates. Legacy rules cannot be created, so
+        this list is narrower than the `target` returned on `EvaluationRule`.
+
+        - `observation`: each matching observation, including experiment
+        observations.
+
+        - `trace`: the messages of each matching trace, read through the
+        `threads` mapping source.
     CreateEvaluationRuleRequest:
       title: CreateEvaluationRuleRequest
       type: object
@@ -13072,6 +13101,13 @@ components:
           description: >-
             Human-readable rule name. Names are not identifiers and do not need
             to be unique.
+        target:
+          $ref: '#/components/schemas/EvaluationRuleTarget'
+          nullable: true
+          description: >-
+            What the rule evaluates. Omit this field to use the default of
+            `observation`. `null` is not accepted. Cannot be changed after
+            creation.
         enabled:
           type: boolean
           description: >-
@@ -13082,17 +13118,18 @@ components:
           format: double
           nullable: true
           description: >-
-            Fraction of matching observations to evaluate. Omit this field to
-            use the default of `1`, which evaluates every match. `null` is not
-            accepted.
+            Fraction of matching observations, or traces for trace rules, to
+            evaluate. Omit this field to use the default of `1`, which evaluates
+            every match. `null` is not accepted.
         filter:
           type: array
           items:
             $ref: '#/components/schemas/EvaluationRuleFilter'
           nullable: true
           description: >-
-            Conditions used to select observations. Defaults to an empty list,
-            which matches every incoming observation.
+            Conditions used to select observations, or traces for trace rules.
+            Defaults to an empty list, which matches every incoming observation,
+            or every trace for trace rules.
         evaluatorAssignments:
           type: array
           items:

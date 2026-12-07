@@ -308,7 +308,7 @@ export class RuleService {
     return response;
   }
 
-  /** The only writer of trace transcript rules; reached only via the gated router. */
+  /** The only writer of trace transcript rules; reached via the gated router and the public REST API. */
   async createTraceTranscriptRule(
     input: CreateTraceTranscriptRuleInput,
     createdByUserId: string | null,

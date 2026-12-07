@@ -96,21 +96,27 @@ export async function createEvaluationRuleForPublicApi(params: {
   input: CreateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
-  return toPublicRule(
-    await ruleService(params.auditScope).create(
-      {
-        projectId: params.projectId,
-        name: params.input.name,
-        targetObject: EvalTargetObject.EVENT,
-        enabled: params.input.enabled,
-        sampling: params.input.sampling,
-        filter: toInternalFilters(params.input.filter),
-        evaluatorAssignments: toInternalAssignments(
-          params.input.evaluatorAssignments,
-        ),
-      },
-      null,
+  const service = ruleService(params.auditScope);
+  const rule = {
+    projectId: params.projectId,
+    name: params.input.name,
+    enabled: params.input.enabled,
+    sampling: params.input.sampling,
+    filter: toInternalFilters(params.input.filter),
+    evaluatorAssignments: toInternalAssignments(
+      params.input.evaluatorAssignments,
     ),
+  };
+  return toPublicRule(
+    params.input.target === "trace"
+      ? await service.createTraceTranscriptRule(
+          { ...rule, targetObject: TopicsTargetObject },
+          null,
+        )
+      : await service.create(
+          { ...rule, targetObject: EvalTargetObject.EVENT },
+          null,
+        ),
   );
 }
 
