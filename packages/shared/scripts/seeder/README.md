@@ -163,6 +163,8 @@ pnpm run seed -- topics-map
 
 `topics-map` skips the models: it writes summaries, two rules (an unfiltered one and a long-named rule whose tag filter matches its 48 traces, both named `Seed: …` so existing rules are never overwritten) and completed Intent and Issues maps with 2D coordinates, so the treemap, list and map views render right away. Topic sizes range from 34 traces down to 2, and the map includes long topic names, outliers and four traces awaiting a map.
 
+On a project without Topics settings, the fixture stores synthetic models with automatic processing off. A model check against them fails, so Settings cannot turn Topics on. Add `--processing-on` to turn it on without that check, for flows that need it, such as creating a live map after deleting every map. A run that calls a model then fails against the synthetic connection.
+
 The CLI prints links to two published snapshots with synthetic prices. **Seed: checkout snapshot** totals $0.50 ($0.42 for processing and $0.08 for naming). **Seed: partially priced snapshot** shows $0.28 with incomplete processing prices. On a fresh fixture, the map picker shows **$0.16** for **Seed: all traces** and **$0.06** for the enterprise map. Both share a $0.12 summary. The first map also owns a $0.10 topic name. Each snapshot owns its $0.08 renamed billing topic and reuses the other names. Replaying the same fixture replaces its five synthetic cost summaries and reuses its original topic versions. For the pre-run forecast, add discovery traces with `pnpm run seed -- topics` and select **New snapshot → Estimate cost**.
 
 ## The contract (additive-only)

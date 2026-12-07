@@ -1,11 +1,12 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Command as CommandPrimitive } from "cmdk";
 import { Tag, TagShell } from "@/src/components/design-system/Tag/Tag";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
@@ -47,6 +48,8 @@ type ControlledMultiSelectTagInputProps<V> = {
   };
   emptyMessage: string;
   selectAllLabel?: string;
+  /** Excludes selected tags and dropdown content from session replay. */
+  noCapture?: boolean;
   disabled?: boolean;
   error?: boolean;
   id?: string;
@@ -54,7 +57,9 @@ type ControlledMultiSelectTagInputProps<V> = {
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
   loading?: { message: string };
-  label?: string;
+  prefix?: React.ComponentProps<typeof SelectControl>["prefix"];
+  /** Compact tags truncate long labels and summarize larger selections. */
+  sizing?: "compact";
   openState: React.ComponentProps<typeof SelectDropdown>["openState"];
   /**
    * Prefer `"trigger"` (the default) to match the full input width, including
@@ -77,6 +82,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
   search,
   emptyMessage,
   selectAllLabel,
+  noCapture,
   disabled,
   error,
   id,
@@ -84,7 +90,8 @@ export function ControlledMultiSelectTagInput<V extends string>({
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
   loading,
-  label,
+  prefix,
+  sizing,
   openState,
   dropdownWidth = "trigger",
 }: ControlledMultiSelectTagInputProps<V>) {
@@ -109,6 +116,10 @@ export function ControlledMultiSelectTagInput<V extends string>({
       })),
     [selected],
   );
+  const displayedOptions =
+    sizing === "compact" && selectedOptions.length > 2
+      ? selectedOptions.slice(0, 1)
+      : selectedOptions;
   const knownOptions = new Map(
     [...options, ...selected].map((option) => [option.value, option]),
   );
@@ -197,7 +208,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
           inset="compact"
           error={error}
           disabled={disabled}
-          prefix={label ? { label } : undefined}
+          prefix={prefix}
           clear={
             value.length > 0
               ? {
@@ -215,7 +226,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
               id={id}
               className="cursor-pointer aria-disabled:cursor-not-allowed"
               role="combobox"
-              aria-label={ariaLabel ?? label}
+              aria-label={ariaLabel ?? prefix?.label}
               aria-controls={listId}
               aria-describedby={ariaDescribedBy}
               aria-expanded={open && !disabled}
@@ -255,20 +266,36 @@ export function ControlledMultiSelectTagInput<V extends string>({
                 data-tag-input-layout
                 className="flex h-full min-w-0 flex-1 items-center gap-1"
               >
-                <div data-tags-container className="min-w-0 flex-1">
+                <div
+                  data-tags-container
+                  className={clsx(
+                    "min-w-0 flex-1",
+                    noCapture && "ph-no-capture",
+                  )}
+                >
                   {selectedOptions.length === 0 ? (
-                    <span className="text-muted-foreground">{placeholder}</span>
+                    <span
+                      className="text-muted-foreground block truncate"
+                      title={placeholder}
+                    >
+                      {placeholder}
+                    </span>
                   ) : (
                     <OverflowList
-                      additionalOverflowCount={0}
+                      additionalOverflowCount={
+                        selectedOptions.length - displayedOptions.length
+                      }
                       spacing="tight"
                       minVisible={1}
-                      items={selectedOptions}
+                      items={displayedOptions}
                       getKey={(option) => option.value}
                       renderItem={(option, { getItemProps }) => (
                         <span
                           {...getItemProps({
-                            className: "max-w-full min-w-10 shrink",
+                            className: clsx(
+                              "min-w-10 shrink",
+                              sizing === "compact" ? "max-w-28" : "max-w-full",
+                            ),
                           })}
                           data-value={option.value}
                         >
@@ -307,6 +334,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
       <PopoverPrimitive.Portal container={container}>
         <InputDropdown.Content width={`popover-${dropdownWidth}`}>
           <PopoverPrimitive.Content
+            className={noCapture ? "ph-no-capture" : undefined}
             align="start"
             sideOffset={4}
             collisionPadding={dropdownWidth === "trigger" ? undefined : 8}

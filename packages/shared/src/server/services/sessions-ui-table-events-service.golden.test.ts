@@ -22,11 +22,11 @@ vi.mock("../repositories/clickhouse", async (importOriginal) => {
 // Enter through the server barrel: importing the service directly hits the
 // db -> server-barrel -> events import cycle before events.ts initializes.
 import {
-  ALL_SESSION_EVENTS_FIELDS,
   getSessionTracesFromEvents,
   getSessionsTableCountFromEvents,
   getSessionsTableFromEvents,
 } from "../index";
+import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/index";
 
 const describeWithClickhouse = clickhouseFormatAvailable()
   ? describe
@@ -93,6 +93,22 @@ describeWithClickhouse("golden: sessions simple aggregates family", () => {
       sessionId: "golden-session",
       filter: [],
       traceIds: ["golden-trace-a", "golden-trace-b"],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // Splices a second compile of the trace query, prefix `sti_`, into the
+  // legacy observation query alongside the traceIds and limit params.
+  it("getSessionTracesFromEvents filter=observation traceIds=[a,b] limit=5", async () => {
+    await getSessionTracesFromEvents({
+      projectId: "golden-project",
+      sessionId: "golden-session",
+      filter: [
+        { type: "string", column: "name", operator: "=", value: "golden-obs" },
+        { type: "string", column: "level", operator: "=", value: "ERROR" },
+      ],
+      traceIds: ["golden-trace-a", "golden-trace-b"],
+      limit: 5,
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });

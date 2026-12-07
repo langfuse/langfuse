@@ -267,7 +267,7 @@ it("gives every text size the bold weight for its size", () => {
   );
   expect(boldWeights).toEqual(
     Object.fromEntries(
-      [...sizes].map(([name, px]) => [name, px <= 14 ? 540 : 500]),
+      [...sizes].map(([name, px]) => [name, px <= 14 ? 500 : 480]),
     ),
   );
 });

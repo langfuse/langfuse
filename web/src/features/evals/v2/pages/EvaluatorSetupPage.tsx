@@ -34,7 +34,7 @@ import { SampleObservationSelectorContainer } from "@/src/features/evals/v2/comp
 import { EvaluatorTestPanelContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/EvaluatorTestPanelContainer/EvaluatorTestPanelContainer";
 import { TraceSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TraceSampleSelectorContainer/TraceSampleSelectorContainer";
 import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleScopeSwitcher/SampleScopeSwitcher";
-import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
+import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import {
@@ -47,7 +47,7 @@ import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallb
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
-import { api } from "@/src/utils/api";
+import { api, reportNonTrpcError } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
@@ -405,8 +405,12 @@ export function EvaluatorSetupPage(
     createdByUser: version.createdByUser,
   }));
 
-  const create = api.evalsV2.create.useMutation();
-  const update = api.evalsV2.update.useMutation();
+  const create = api.evalsV2.create.useMutation({
+    meta: { toastOperation: "evaluator.save" },
+  });
+  const update = api.evalsV2.update.useMutation({
+    meta: { toastOperation: "evaluator.save" },
+  });
   const reactivate = api.evalsV2.reactivate.useMutation({
     onSuccess: async () => {
       showSuccessToast({
@@ -800,7 +804,7 @@ export function EvaluatorSetupPage(
       ) {
         openVersionConflictDialog(() => save(openVersionConflictDialog));
       } else {
-        trpcErrorToast(error, "evaluator.save");
+        reportNonTrpcError(error, "evals");
       }
     } finally {
       saveInFlightRef.current = false;
@@ -930,8 +934,14 @@ export function EvaluatorSetupPage(
   };
 
   const changeSampleTarget = (targetObject: EvaluatorTargetObject) => {
-    if (evaluatorSetupStore.getState().targetObject === targetObject) return;
-    evaluatorSetupStore.getState().actions.setTargetObject(targetObject);
+    const state = evaluatorSetupStore.getState();
+    if (state.targetObject === targetObject) return;
+    state.actions.setTargetObject(targetObject);
+    capture("evaluators:test_target_changed", {
+      targetObject,
+      evaluatorType: state.type,
+      isEditing: Boolean(initialEvaluator),
+    });
     setObservationParam(undefined, "replaceIn");
     resetTestState();
   };

@@ -220,6 +220,63 @@ describe("Create and get comments", () => {
     });
   });
 
+  // While legacy tables are written, either table alone can hold an
+  // observation: events lag on the propagation path, and some rows only
+  // ever reach the events tables.
+  it.each([
+    {
+      table: "events",
+      seed: (id: string, start_time: Date) =>
+        createEventsCh([
+          createEvent({
+            id,
+            span_id: id,
+            project_id: seedProjectId,
+            start_time,
+            type: "GENERATION",
+          }),
+        ]),
+    },
+    {
+      table: "observations",
+      seed: (id: string, start_time: Date) =>
+        createObservationsCh([
+          createObservation({
+            id,
+            project_id: seedProjectId,
+            start_time,
+            type: "GENERATION",
+          }),
+        ]),
+    },
+  ])(
+    "should create an observation comment when only the $table table holds the observation",
+    async ({ seed }) => {
+      const observationId = randomUUID();
+      await seed(observationId, new Date("2024-05-15T12:00:00.000Z"));
+
+      const commentResponse = await makeZodVerifiedAPICall(
+        PostCommentsV1Response,
+        "POST",
+        "/api/public/comments",
+        {
+          content: "single-table observation comment",
+          objectId: observationId,
+          objectType: "OBSERVATION",
+          projectId: seedProjectId,
+        },
+      );
+
+      const comment = await prisma.comment.findUnique({
+        where: { id: commentResponse.body.id, projectId: seedProjectId },
+      });
+      expect(comment).toMatchObject({
+        objectId: observationId,
+        objectType: "OBSERVATION",
+      });
+    },
+  );
+
   it("should fail to create comment if reference object does not exist", async () => {
     expect.assertions(2); // Ensure that we confirm two things
     try {

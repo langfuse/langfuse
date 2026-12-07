@@ -60,20 +60,16 @@ const jsonPathLanguage = StreamLanguage.define({
 type JsonPathInputProps = {
   value: string;
   onChange: (value: string) => void;
-  onBlur?: () => void;
   sourceData: unknown;
   placeholder?: string;
-  error?: string;
   className?: string;
 };
 
 export function JsonPathInput({
   value,
   onChange,
-  onBlur,
   sourceData,
   placeholder = "$.path.to.field",
-  error,
   className,
 }: JsonPathInputProps) {
   const { resolvedTheme } = useTheme();
@@ -120,8 +116,7 @@ export function JsonPathInput({
     [onChange, parsedSourceData],
   );
 
-  const displayError = error || resolveError;
-  const showWarning = !displayError && noMatchWarning;
+  const showWarning = !resolveError && noMatchWarning;
 
   return (
     <div className="space-y-1">
@@ -154,17 +149,16 @@ export function JsonPathInput({
           EditorView.lineWrapping,
         ]}
         onChange={handleChange}
-        onBlur={onBlur}
         placeholder={placeholder}
         className={cn(
           "ph-no-capture overflow-hidden rounded-md border text-sm",
-          displayError && "border-destructive",
+          resolveError && "border-destructive",
           showWarning && "border-amber-500/50",
           className,
         )}
       />
-      {displayError && (
-        <p className="text-destructive text-xs">{displayError}</p>
+      {resolveError && (
+        <p className="text-destructive text-xs">{resolveError}</p>
       )}
       {showWarning && (
         <p className="text-xs text-amber-600 dark:text-amber-500">

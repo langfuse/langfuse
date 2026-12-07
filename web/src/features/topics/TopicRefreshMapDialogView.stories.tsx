@@ -14,6 +14,7 @@ const meta = preview.meta({
       name: "Halo only",
       enabled: true,
       lastRefitAt: new Date(now - 8 * 3_600_000).toISOString(),
+      dailyRefitAt: new Date(now - 8 * 3_600_000).toISOString(),
     },
     now,
     refreshing: false,

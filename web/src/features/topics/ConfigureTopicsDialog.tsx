@@ -85,7 +85,7 @@ type ConfigureTopicsDialogProps = {
   canWrite?: boolean;
   saving?: boolean;
   saveError?: string | null;
-  /** Shown once the project has at least one Topics rule. */
+  /** Shown once Topics is saved, also while the project has no map. */
   processingControl?: TopicsProcessingControl;
 } & (
   | { notice: "none" }
@@ -530,13 +530,21 @@ function PausedNotice({
   );
 }
 
-function processingStatusBadge(enabled: boolean, activeCount: number) {
+function processingStatusBadge(enabled: boolean, everyMapPaused: boolean) {
   if (!enabled) return <Badge text="OFF" size="sm" color="filled" />;
-  if (activeCount > 0) return <Badge text="ON" size="sm" color="success" />;
+  if (!everyMapPaused) return <Badge text="ON" size="sm" color="success" />;
   return <Badge text="ON · 0 ACTIVE" size="sm" color="warning" />;
 }
 
-function processingDescription(enabled: boolean, activeRuleCount: number) {
+function processingDescription(
+  enabled: boolean,
+  activeRuleCount: number,
+  ruleCount: number,
+) {
+  if (ruleCount === 0)
+    return enabled
+      ? "Automatic analysis is on for this project. A new live map starts analyzing traces as soon as you create it."
+      : "Automatic analysis is off for this project. Turn it on to create live maps.";
   const resume =
     activeRuleCount === 1 ? "1 map resumes" : `${activeRuleCount} maps resume`;
   if (!enabled)
@@ -598,6 +606,7 @@ function TopicsProcessingSection({
 }) {
   const masterId = useId();
   const activeRuleCount = rules.filter((rule) => rule.enabled).length;
+  const everyMapPaused = rules.length > 0 && activeRuleCount === 0;
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
@@ -609,10 +618,10 @@ function TopicsProcessingSection({
             >
               Topics processing
             </label>
-            {processingStatusBadge(enabled, enabled ? activeRuleCount : 0)}
+            {processingStatusBadge(enabled, everyMapPaused)}
           </span>
           <p className="text-muted-foreground text-sm">
-            {processingDescription(enabled, activeRuleCount)}
+            {processingDescription(enabled, activeRuleCount, rules.length)}
           </p>
         </div>
         <Switch
@@ -630,13 +639,13 @@ function TopicsProcessingSection({
         </p>
       ) : null}
 
-      {enabled && activeRuleCount === 0 ? (
+      {enabled && everyMapPaused ? (
         <Banner variant="warning" title="Every map is paused">
           <p>Turn on the maps below that you want to run.</p>
         </Banner>
       ) : null}
 
-      <div className="ph-no-capture divide-y rounded-md border">
+      <div className="ph-no-capture divide-y rounded-md border empty:hidden">
         {rules.map((rule) => (
           <div
             key={rule.id}

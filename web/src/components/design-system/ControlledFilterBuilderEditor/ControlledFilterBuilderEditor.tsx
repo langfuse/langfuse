@@ -3,7 +3,7 @@ import { parseOperatorSelectValue } from "@/src/utils/filterOperators/parseOpera
 import { textAndNumericOperatorOptions } from "@/src/utils/filterOperators/textAndNumericOperatorOptions";
 import { useState, type ReactNode } from "react";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { Plus, X } from "@langfuse/icons";
 import {
   filterOperators,

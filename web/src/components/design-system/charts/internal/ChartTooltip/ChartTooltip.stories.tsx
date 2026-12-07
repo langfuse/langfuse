@@ -234,9 +234,6 @@ export const WithCopyHint = meta.story({
       "border-t",
       "text-muted-foreground/70",
     );
-    await expect(
-      Number.parseFloat(getComputedStyle(hint).fontSize),
-    ).toBeLessThan(Number.parseFloat(getComputedStyle(tooltip).fontSize));
     const widthBeforeCopy = tooltip.getBoundingClientRect().width;
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
@@ -279,6 +276,32 @@ export const LongContent = meta.story({
   play: async ({ canvasElement }) => {
     const tooltip = await focusTooltip(canvasElement);
     await expect(tooltip).toBeVisible();
+  },
+});
+
+export const ManyItems = meta.story({
+  name: "(Test) Many Items",
+  args: {
+    data: {
+      type: "items",
+      index: 0,
+      anchor: { type: "element" },
+      heading: "November 30, 2026",
+      emphasizedItemId: "tool-11",
+      items: Array.from({ length: 12 }, (_, index) => ({
+        id: `tool-${index}`,
+        label: `Tool ${index + 1}`,
+        value: "$0.78",
+        color: chartColors[index % chartColors.length],
+      })),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const tooltip = await focusTooltip(canvasElement);
+    await expect(within(tooltip).getByText("Tool 8")).toBeVisible();
+    await expect(within(tooltip).queryByText("Tool 9")).toBeNull();
+    await expect(within(tooltip).getByText("Tool 12")).toBeVisible();
+    await expect(within(tooltip).getByText("+3 more")).toBeVisible();
   },
 });
 

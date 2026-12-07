@@ -1,5 +1,5 @@
 import { type z } from "zod";
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import {
   type QueryType,
   type ViewDeclarationType,
@@ -98,6 +98,7 @@ export class QueryBuilder {
         this.astContext(projectId, enableSingleLevelOptimization),
       );
     }
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     return buildSqlText(
       query,
       view,

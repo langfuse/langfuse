@@ -44,6 +44,7 @@ import { type useTopicTraceFilters } from "../useTopicTraceFilters";
 import { useTopicResultsTraceSuggestions } from "../useTopicTraceFilter";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useTopicsCapture } from "../useTopicsCapture";
+import { compareTopicMatches, type TopicMatch } from "./prepare-topic-map";
 import { ScatterMap } from "./ScatterMap";
 
 /** The scatter above one-line topic rows, with the selected topic's traces beside them. */
@@ -226,6 +227,37 @@ export function ScatterTopicsView({
     traceFieldFilters,
     otherFacetTopics,
   );
+  // A failed match is unknown, not zero, so rows and labels keep their plain counts.
+  const topicMatches = useMemo(
+    () =>
+      serverMatches && !serverMatchesError && mapData?.status === "ready"
+        ? countTopicMatches(mapData.points, serverMatches)
+        : null,
+    [serverMatches, serverMatchesError, mapData],
+  );
+  const labelMatchCounts = useMemo(
+    () =>
+      topicMatches &&
+      new Map(
+        [...topicMatches].map(([topicId, count]) => [topicId, count.matched]),
+      ),
+    [topicMatches],
+  );
+  const listMatch = (() => {
+    if (!topicMatches) return null;
+    if (selected)
+      return topicMatches.get(selected.id) ?? { matched: 0, mapped: 0 };
+    // A search or active-facet filter narrows the list beyond what the map counts.
+    if (hasActiveFacetFilter) return null;
+    let matched = 0;
+    let mapped = 0;
+    for (const [topicId, count] of topicMatches) {
+      if (!showUnassigned && topicId === UNASSIGNED_TOPIC_ID) continue;
+      matched += count.matched;
+      mapped += count.mapped;
+    }
+    return { matched, mapped };
+  })();
   // Active-facet filters and server-side filters (cross-facet + trace fields) both have to match.
   const highlightedTraceIds = useMemo(() => {
     if (!serverMatches || mapData?.status !== "ready") return topicHighlightIds;
@@ -265,16 +297,23 @@ export function ScatterTopicsView({
       aria-label="Topics"
       className="scroll-fade-y flex min-h-0 flex-1 flex-col gap-px overflow-y-auto p-2"
     >
-      {topics.map((topic) => (
-        <li key={topic.id}>
-          <TopicRow
-            topic={topic}
-            maxCount={maxCount}
-            selected={topic.id === selected?.id}
-            onSelect={() => selectTopic(topic.id, "row")}
-          />
-        </li>
-      ))}
+      {(topicMatches ? byMatchRatio(topics, topicMatches) : topics).map(
+        (topic) => (
+          <li key={topic.id}>
+            <TopicRow
+              topic={topic}
+              maxCount={maxCount}
+              match={
+                topicMatches
+                  ? (topicMatches.get(topic.id) ?? { matched: 0, mapped: 0 })
+                  : undefined
+              }
+              selected={topic.id === selected?.id}
+              onSelect={() => selectTopic(topic.id, "row")}
+            />
+          </li>
+        ),
+      )}
     </ul>
   );
   return (
@@ -309,6 +348,7 @@ export function ScatterTopicsView({
                         : selectedTopicId
                     }
                     matchingTraceIds={highlightedTraceIds}
+                    matchCounts={labelMatchCounts ?? undefined}
                     onSelectTopic={(topicId) =>
                       topicId === null
                         ? clearPickedTopic()
@@ -346,6 +386,7 @@ export function ScatterTopicsView({
           swatchColor={isSearching ? undefined : selected?.color}
           traces={traces}
           totalCount={listCount()}
+          matchCount={listMatch ?? undefined}
           tracingTopic={
             resolvedTracingFilters
               ? { facet, filters: resolvedTracingFilters }
@@ -434,22 +475,34 @@ function MapAndRowsSplit({ map, rows }: { map: ReactNode; rows: ReactNode }) {
 function TopicRow({
   topic,
   maxCount,
+  match,
   selected,
   onSelect,
 }: {
   topic: TopicDisplay;
   maxCount: number;
+  /** While filters are on, the share of the topic's map dots that match; the bar shows that share. */
+  match?: TopicMatch;
   selected: boolean;
   onSelect: () => void;
 }) {
+  const share = match
+    ? match.matched / Math.max(1, match.mapped)
+    : Math.min(1, topic.count / maxCount);
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
+      title={
+        match
+          ? `${match.matched.toLocaleString()} of ${match.mapped.toLocaleString()} traces on the map match (${Math.round(share * 100)}%)`
+          : undefined
+      }
       className={cn(
         "hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-4 rounded-md px-3 py-1.5 text-left focus-visible:ring-2 focus-visible:outline-hidden",
         selected && "bg-muted",
+        match?.matched === 0 && !selected && "opacity-50",
       )}
     >
       <span
@@ -466,16 +519,56 @@ function TopicRow({
         <span
           className="block h-full rounded-full"
           style={{
-            width: `${Math.min(1, topic.count / maxCount) * 100}%`,
+            width: `${share * 100}%`,
             backgroundColor: topic.color,
           }}
         />
       </span>
-      <span className="text-muted-foreground w-8 shrink-0 text-right font-mono text-xs">
-        {topic.count.toLocaleString()}
-      </span>
+      {match ? (
+        <span className="text-muted-foreground w-20 shrink-0 text-right font-mono text-xs">
+          <span className="text-foreground">
+            {match.matched.toLocaleString()}
+          </span>
+          /{match.mapped.toLocaleString()}
+        </span>
+      ) : (
+        <span className="text-muted-foreground w-8 shrink-0 text-right font-mono text-xs">
+          {topic.count.toLocaleString()}
+        </span>
+      )}
     </button>
   );
+}
+
+/** Per topic, the map's dots and how many of them meet the server-side filters. */
+function countTopicMatches(
+  points: { traceId: string; topicId: string | null }[],
+  matches: ReadonlySet<string>,
+) {
+  const counts = new Map<string, TopicMatch>();
+  for (const point of points) {
+    const topicId = point.topicId ?? UNASSIGNED_TOPIC_ID;
+    const count = counts.get(topicId) ?? { matched: 0, mapped: 0 };
+    count.mapped += 1;
+    if (matches.has(point.traceId)) count.matched += 1;
+    counts.set(topicId, count);
+  }
+  return counts;
+}
+
+/**
+ * Highest matching share first, then most matches; topics with too few map
+ * dots follow by matches, and Unassigned stays last.
+ */
+function byMatchRatio(
+  topics: TopicDisplay[],
+  matches: ReadonlyMap<string, TopicMatch>,
+) {
+  return topics.toSorted((a, b) => {
+    if (a.id === UNASSIGNED_TOPIC_ID) return 1;
+    if (b.id === UNASSIGNED_TOPIC_ID) return -1;
+    return compareTopicMatches(matches.get(a.id), matches.get(b.id));
+  });
 }
 
 /** Topics in the scatter colors, by rank; Unassigned stays grey. */

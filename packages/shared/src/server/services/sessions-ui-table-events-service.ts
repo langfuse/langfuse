@@ -5,18 +5,24 @@ import { OrderByState } from "../../interfaces/orderBy";
 import { FilterState } from "../../types";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   ALL_SESSION_EVENTS_FIELDS,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   CTEQueryBuilder,
-  normalizeSessionCounts,
   type SessionEventsFields,
 } from "../queries/clickhouse-sql/event-query-builder";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   filtersRequireEventsFull,
-  metadataFilterCanPruneEventsFull,
 } from "../queries/clickhouse-sql/clickhouse-filter";
+import { metadataFilterCanPruneEventsFull } from "../clickhouse/eventsFullPruning";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
 import {
   type SessionEventsField,
@@ -24,14 +30,21 @@ import {
   traceAggregationSelects,
 } from "../repositories/events-selects";
 
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
-import { compileClickhouseQuery } from "../query-ast/compile";
+import {
+  compileClickhouseQuery,
+  mergeClickhouseParams,
+} from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsSessionsAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsSessionScoresAggregation,
 } from "../queries/clickhouse-sql/query-fragments";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   parseClickhouseUTCDateTimeFormat,
 } from "../repositories/clickhouse";
@@ -47,6 +60,7 @@ import {
   sessionTraceFilterColumns,
 } from "../../features/filters/sessionTraceFilters";
 import { tracesTableUiColumnDefinitions } from "../tableMappings/mapTracesTable";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { buildEventsObservationRowSelection } from "../queries/clickhouse-sql/events-observation-row-selection";
 
 export type SessionTraceFromEvents = {
@@ -103,22 +117,22 @@ export const getSessionTracesFromEvents = async (props: {
   const observationFilters = filters.filter(
     (filter) => filter.column !== "traceName",
   );
-  const sessionTraceIdsQuery = compileClickhouseQuery(
-    builder.clearSelect().select("e.trace_id").clearGroupBy().clearOrderBy(),
-    projectId,
-  );
   let observationQuery: {
     query: string;
     params: Record<string, unknown>;
   } | null = null;
   if (observationFilters.length > 0) {
+    const sessionTraceIdsQuery = compileClickhouseQuery(
+      builder.clearSelect().select("e.trace_id").clearGroupBy().clearOrderBy(),
+      projectId,
+      "sti_",
+    );
     const { queryBuilder } = buildEventsObservationRowSelection({
       projectId,
       filter: observationFilters,
     });
     observationQuery = queryBuilder
       .selectRaw("e.trace_id")
-      .whereRaw("e.is_deleted = 0")
       .whereRaw(
         `e.trace_id IN (${sessionTraceIdsQuery.sql})`,
         sessionTraceIdsQuery.params,
@@ -139,13 +153,11 @@ export const getSessionTracesFromEvents = async (props: {
   const params =
     filters.length === 0
       ? tracesParams
-      : {
-          ...tracesParams,
-          ...traceFilters.params,
-          ...observationQuery?.params,
-          ...sessionTraceIdsQuery.params,
-          projectId,
-        };
+      : mergeClickhouseParams(
+          tracesParams,
+          traceFilters.params,
+          observationQuery?.params ?? {},
+        );
 
   const rows = await queryClickhouse<{
     id: string;
@@ -220,7 +232,7 @@ export const getSessionsTableFromEvents = async <
     clickhouseConfigs: props.clickhouseConfigs,
   });
 
-  return rows.map(normalizeSessionCounts);
+  return rows;
 };
 
 export type FetchSessionsTableFromEventsProps = {
@@ -327,6 +339,7 @@ const getSessionsTableFromEventsGeneric = async <T>(
     }
 
     // Compose query using CTEQueryBuilder
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     let queryBuilder = new CTEQueryBuilder()
       .withCTEFromBuilder(cteName, sessionsBuilder)
       .from(cteName, "s");
