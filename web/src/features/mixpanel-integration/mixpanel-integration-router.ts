@@ -7,6 +7,10 @@ import {
 } from "@/src/features/analytics-integrations/server/exportSource";
 import { isPrismaRecordNotFoundError } from "@langfuse/shared/src/server";
 import { getDisplayCredential } from "@/src/features/analytics-integrations/server/displayCredential";
+import {
+  MIXPANEL_INTEGRATION_AUDIT_SELECT,
+  toMixpanelIntegrationAuditSnapshot,
+} from "@/src/features/analytics-integrations/server/auditSnapshot";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   createTRPCRouter,
@@ -99,9 +103,8 @@ export const mixpanelIntegrationRouter = createTRPCRouter({
         await ctx.prisma.mixpanelIntegration.findUnique({
           where: { projectId: input.projectId },
           select: {
-            exportSource: true,
+            ...MIXPANEL_INTEGRATION_AUDIT_SELECT,
             createdAt: true,
-            enabled: true,
             encryptedMixpanelProjectToken: true,
           },
         });
@@ -125,12 +128,6 @@ export const mixpanelIntegrationRouter = createTRPCRouter({
         exporterCutoff: LEGACY_ANALYTICS_EXPORTER_CUTOFF,
       });
 
-      await auditLog({
-        session: ctx.session,
-        action: "update",
-        resourceType: "mixpanelIntegration",
-        resourceId: input.projectId,
-      });
       const { mixpanelProjectToken: _mixpanelProjectToken, ...config } = input;
 
       await ctx.prisma.$transaction(async (tx) => {
@@ -166,6 +163,23 @@ export const mixpanelIntegrationRouter = createTRPCRouter({
           result,
           exporterCutoff: LEGACY_ANALYTICS_EXPORTER_CUTOFF,
         });
+
+        await auditLog(
+          {
+            session: ctx.session,
+            action: "update",
+            resourceType: "mixpanelIntegration",
+            resourceId: input.projectId,
+            before: existingIntegration
+              ? toMixpanelIntegrationAuditSnapshot(existingIntegration)
+              : undefined,
+            after: {
+              ...toMixpanelIntegrationAuditSnapshot(result),
+              request: { projectTokenProvided: !!input.mixpanelProjectToken },
+            },
+          },
+          tx,
+        );
       });
     }),
   delete: protectedProjectProcedure
@@ -176,18 +190,23 @@ export const mixpanelIntegrationRouter = createTRPCRouter({
         projectId: input.projectId,
         scope: "integrations:CRUD",
       });
-      await auditLog({
-        session: ctx.session,
-        action: "delete",
-        resourceType: "mixpanelIntegration",
-        resourceId: input.projectId,
-      });
-
       try {
-        await ctx.prisma.mixpanelIntegration.delete({
-          where: {
-            projectId: input.projectId,
-          },
+        await ctx.prisma.$transaction(async (tx) => {
+          const deleted = await tx.mixpanelIntegration.delete({
+            where: {
+              projectId: input.projectId,
+            },
+          });
+          await auditLog(
+            {
+              session: ctx.session,
+              action: "delete",
+              resourceType: "mixpanelIntegration",
+              resourceId: input.projectId,
+              before: toMixpanelIntegrationAuditSnapshot(deleted),
+            },
+            tx,
+          );
         });
       } catch (error) {
         if (isPrismaRecordNotFoundError(error)) {

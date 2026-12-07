@@ -1,5 +1,13 @@
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
+  auditLog,
+  type AuditLogActor,
+} from "@/src/features/audit-logs/auditLog";
+import {
+  BLOB_STORAGE_INTEGRATION_AUDIT_SELECT,
+  toBlobStorageIntegrationAuditSnapshot,
+} from "@/src/features/analytics-integrations/server/auditSnapshot";
+import {
   BlobStorageExportMode,
   BlobStorageIntegrationType,
   ForbiddenError,
@@ -177,6 +185,9 @@ export async function upsertBlobStorageIntegration(params: {
   createExportSource: AnalyticsIntegrationExportSource;
   // Whether the organization's plan includes IAM role auth.
   canUseRoleAuth: boolean;
+  // Who saves. The audit log row is written in the save's transaction, so it
+  // exists only for a save that landed. userAgent is set for public API saves.
+  audit: { actor: AuditLogActor; userAgent?: string };
 }) {
   const { prisma, projectId, data } = params;
 
@@ -289,19 +300,11 @@ export async function upsertBlobStorageIntegration(params: {
       where: { projectId },
       // createdAt/exportSource feed the post-upsert backstop below; the
       // destination fields and secretAccessKey decide whether an update keeps
-      // a stored secret.
+      // a stored secret. The audit fields are the audit log row's `before`.
       select: {
-        enabled: true,
-        exportMode: true,
-        lastError: true,
+        ...BLOB_STORAGE_INTEGRATION_AUDIT_SELECT,
         runStartedAt: true,
         createdAt: true,
-        exportSource: true,
-        type: true,
-        bucketName: true,
-        endpoint: true,
-        accessKeyId: true,
-        secretAccessKey: true,
         externalId: true,
       },
     });
@@ -449,6 +452,29 @@ export async function upsertBlobStorageIntegration(params: {
       existingIntegration: existing,
       result,
     });
+
+    await auditLog(
+      {
+        ...params.audit.actor,
+        action: "update",
+        resourceType: "blobStorageIntegration",
+        resourceId: projectId,
+        before: existing
+          ? toBlobStorageIntegrationAuditSnapshot(existing)
+          : undefined,
+        after: {
+          ...toBlobStorageIntegrationAuditSnapshot(result),
+          request: {
+            // Differs from `enabled` when a new IAM role external ID keeps
+            // the integration disabled until the customer finishes setup.
+            requestedEnabled: data.enabled,
+            secretAccessKeyProvided: encryptedSecret !== null,
+            userAgent: params.audit.userAgent,
+          },
+        },
+      },
+      tx,
+    );
 
     return result;
   });
