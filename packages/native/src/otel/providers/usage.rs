@@ -28,8 +28,13 @@ type Usage = IndexMap<String, f64>;
 
 /// Iterate object fields in the order used by JavaScript's `Object.entries`:
 /// canonical array-index keys first, then all other keys in insertion order.
+/// A `__proto__` key is skipped: it never names a usage or cost entry, and the
+/// TypeScript path drops it wherever it copies these objects.
 fn javascript_entries(object: &JsonObject) -> Vec<(&JsString, &Value)> {
-    let mut entries = object.iter().collect::<Vec<_>>();
+    let mut entries = object
+        .iter()
+        .filter(|(key, _)| key.as_str() != "__proto__")
+        .collect::<Vec<_>>();
     entries.sort_by_key(|(key, _)| key.as_utf8().map_or((1, 0), javascript_array_index));
     entries
 }
@@ -130,6 +135,8 @@ pub fn extract_usage_details(
     usage.sort_by_cached_key(|key, _| javascript_array_index(key));
     usage
         .into_iter()
+        // Removing a provider prefix can also leave `__proto__`, which is never a usage name.
+        .filter(|(key, _)| key != "__proto__")
         .filter(|(_, value)| valid_usage_count(*value) && check_usage_upper_bound(*value).is_some())
         .map(|(key, value)| (key, number_value(value)))
         .collect()
@@ -416,8 +423,8 @@ pub fn extract_cost_details(
     match explicit {
         Some(Value::String(_)) => match parse_cache.parse(explicit) {
             Some(Value::Object(value)) => {
-                return value
-                    .iter()
+                return javascript_entries(value)
+                    .into_iter()
                     .filter_map(|(key, value)| {
                         numeric_cost_value(value).map(|value| (key.as_str().to_owned(), value))
                     })
@@ -736,6 +743,7 @@ mod tests {
             "gen_ai.usage.cache_read_input_tokens": 3,
             "gen_ai.usage.output_tokens": 8,
             "gen_ai.usage.reasoning.output_tokens": 2,
+            "gen_ai.usage.__proto__": 5,
         });
         let usage = extract_usage_details(
             attrs.as_object().unwrap(),
@@ -744,6 +752,7 @@ mod tests {
         );
         assert_eq!(usage.get("input"), Some(&json!(7)));
         assert_eq!(usage.get("output"), Some(&json!(6)));
+        assert_eq!(usage.get("__proto__"), None);
     }
 
     #[test]
@@ -1159,6 +1168,7 @@ mod tests {
             "integer": 3, "fractional": 3.5, "negative": -1,
             "string": " 12tokens", "decimal_string": "4.9",
             "bom": "\u{feff}12", "next_line": "\u{0085}12",
+            "__proto__": 1,
         }).to_string()});
         let sanitized = extract_usage_details(
             attributes.as_object().unwrap(),
@@ -1184,7 +1194,8 @@ mod tests {
                 "completion_tokens": 3,
                 "total_tokens": 5,
                 "cost": 7,
-                "prompt_tokens_details": {"cached_tokens": 1},
+                "__proto__": 9,
+                "prompt_tokens_details": {"cached_tokens": 1, "__proto__": "x"},
             }).to_string(),
         });
         let usage = extract_usage_details(
@@ -1215,6 +1226,7 @@ mod tests {
                 "blank": " ",
                 "null": null,
                 "object": {"value": 1},
+                "__proto__": 0,
             }).to_string(),
         });
         let costs = extract_cost_details(
