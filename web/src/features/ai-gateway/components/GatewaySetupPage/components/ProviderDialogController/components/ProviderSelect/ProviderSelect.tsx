@@ -36,7 +36,7 @@ export function ProviderSelect({
       />
       <PopoverController
         align="start"
-        contentClassName="w-(--radix-popover-trigger-width) overflow-hidden p-0"
+        contentClassName="flex w-(--radix-popover-trigger-width) flex-col overflow-hidden p-0"
         disabled={false}
         modal={false}
         renderContent={({ closePopover }) => {
@@ -137,12 +137,12 @@ function ProviderOptionsList({
   };
 
   return (
-    <div onKeyDown={handleKeyDown}>
+    <div onKeyDown={handleKeyDown} className="flex min-h-0 flex-1 flex-col">
       <div
         id={listId}
         role="listbox"
         aria-label="Provider"
-        className="max-h-80 overflow-y-auto p-1"
+        className="min-h-0 flex-1 overflow-y-auto p-1"
       >
         {providers.map((provider) => {
           const ProviderIcon = providerIcons[provider];
@@ -175,7 +175,7 @@ function ProviderOptionsList({
           );
         })}
       </div>
-      <div className="border-t p-1">
+      <div className="shrink-0 border-t p-1">
         <a
           href={REQUEST_PROVIDER_URL}
           target="_blank"
