@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
@@ -103,5 +105,3 @@ export function ConnectedHaloAutomationDetail({
     </ConnectedHaloAutomationDialog>
   );
 }
-import { useMemo } from "react";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";

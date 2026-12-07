@@ -264,7 +264,7 @@ type CreateAgUiStreamOptions = {
     toolPolicy: InAppAgentToolPolicy;
     runOverride?: string;
   };
-  redirectAction: {
+  redirectAction?: {
     projectId: string;
     isV4Enabled: boolean;
   };
@@ -1223,10 +1223,13 @@ async function createMastraAdapter(params: {
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
-            [IN_APP_AGENT_REDIRECT_TOOL_NAME]: createRedirectActionTool({
-              projectId: params.options.redirectAction.projectId,
-              isV4Enabled: params.options.redirectAction.isV4Enabled,
-            }),
+            ...(!params.options.automation && params.options.redirectAction
+              ? {
+                  [IN_APP_AGENT_REDIRECT_TOOL_NAME]: createRedirectActionTool(
+                    params.options.redirectAction,
+                  ),
+                }
+              : {}),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
             ...(params.options.sandbox
               ? createSandboxTools(params.options.sandbox)

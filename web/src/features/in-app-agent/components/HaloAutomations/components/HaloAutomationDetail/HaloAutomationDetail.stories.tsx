@@ -1,3 +1,4 @@
+import { type ComponentProps } from "react";
 import { expect, fn } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import { HaloAutomationDetail } from "./HaloAutomationDetail";
@@ -25,6 +26,7 @@ const meta = preview.meta({ component: HaloAutomationDetail });
 export default meta;
 
 export const OwnerWithWriteAccess = meta.story({
+  name: "(Test) Owner with write access",
   args: defaultArgs,
   play: async ({ canvas }) => {
     await expect(
@@ -38,6 +40,7 @@ export const OwnerWithWriteAccess = meta.story({
 });
 
 export const OwnerWithoutWriteAccess = meta.story({
+  name: "(Test) Owner without write access",
   args: { ...defaultArgs, canManage: false },
   play: async ({ canvas }) => {
     await expect(
@@ -53,6 +56,7 @@ export const OwnerWithoutWriteAccess = meta.story({
 });
 
 export const NonOwnerWithWriteAccess = meta.story({
+  name: "(Test) Non-owner with write access",
   args: { ...defaultArgs, automation: { ...automation, isOwner: false } },
   play: async ({ canvas }) => {
     await expect(
@@ -69,4 +73,3 @@ export const NonOwnerWithWriteAccess = meta.story({
     ).not.toBeInTheDocument();
   },
 });
-import { type ComponentProps } from "react";

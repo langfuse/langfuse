@@ -113,15 +113,8 @@ function createEventPersister(
 ) {
   let sequenceNumber = 0;
   const pendingEvents: AgUiEvent[] = [];
-  return async (event: Parameters<typeof toPersistableAgentEvent>[0]) => {
+  async function flush() {
     if (controller.signal.aborted) return;
-    pendingEvents.push(event);
-    if (
-      event.type !== EventType.RUN_STARTED &&
-      !shouldFlushPersistedEvent(event)
-    ) {
-      return;
-    }
 
     const pendingCount = pendingEvents.length;
     const compactedEvents = compactEvents(
@@ -155,7 +148,20 @@ function createEventPersister(
     });
     sequenceNumber += compactedEvents.length;
     pendingEvents.splice(0, pendingCount);
-  };
+  }
+
+  async function persist(event: AgUiEvent) {
+    if (controller.signal.aborted) return;
+    pendingEvents.push(event);
+    if (
+      event.type === EventType.RUN_STARTED ||
+      shouldFlushPersistedEvent(event)
+    ) {
+      await flush();
+    }
+  }
+
+  return { persist, flush };
 }
 
 async function runAgent(
@@ -168,7 +174,7 @@ async function runAgent(
   const { run, automation, toolPolicy } = claimed;
   const runId = run.id;
   const { projectId } = automation;
-  const persist = createEventPersister(projectId, runId, controller);
+  const { persist, flush } = createEventPersister(projectId, runId, controller);
   const assertActive = () =>
     assertHaloAutomationLease(prisma, projectId, runId);
   const input = {
@@ -182,29 +188,33 @@ async function runAgent(
   };
   await persist({ type: EventType.RUN_STARTED, threadId: runId, runId, input });
   await assertActive();
-  await executeAgentRun({
-    input,
-    signal: controller.signal,
-    options: {
-      automation: { assertActive },
-      model: config.model,
-      awsProfile: getLangfuseAIAwsProfile() ?? undefined,
-      langfuseMcp: {
-        url: config.mcpUrl,
-        publicKey: apiKey.publicKey,
-        secretKey: apiKey.secretKey,
-        toolPolicy,
+  try {
+    await executeAgentRun({
+      input,
+      signal: controller.signal,
+      options: {
+        automation: { assertActive },
+        model: config.model,
+        awsProfile: getLangfuseAIAwsProfile() ?? undefined,
+        langfuseMcp: {
+          url: config.mcpUrl,
+          publicKey: apiKey.publicKey,
+          secretKey: apiKey.secretKey,
+          toolPolicy,
+        },
+        ...getInAppAgentPromptAndSkills(controller.signal),
+        onEvent: async (event) => {
+          const persistable = toPersistableAgentEvent(event);
+          if (persistable && persistable.type !== EventType.RUN_STARTED) {
+            await persist(persistable);
+          }
+        },
+        onError,
       },
-      redirectAction: { projectId, isV4Enabled: false },
-      ...getInAppAgentPromptAndSkills(controller.signal),
-      onEvent: async (event) => {
-        const persistable = toPersistableAgentEvent(event);
-        if (persistable && persistable.type !== "RUN_STARTED")
-          await persist(persistable);
-      },
-      onError,
-    },
-  });
+    });
+  } finally {
+    await flush();
+  }
 }
 
 async function finishRun(

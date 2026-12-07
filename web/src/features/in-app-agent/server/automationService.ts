@@ -354,7 +354,9 @@ async function startManualRun(
     new Date(),
     { lock: false },
   );
-  if (reason === "PROJECT_UNAVAILABLE") throw notFound();
+  if (reason === "PROJECT_UNAVAILABLE") {
+    throw notFound();
+  }
   if (reason) {
     throw new TRPCError({
       code: "TOO_MANY_REQUESTS",
