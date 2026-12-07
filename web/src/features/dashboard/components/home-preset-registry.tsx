@@ -116,7 +116,7 @@ const HOME_PRESETS: Record<
     <ModelUsageCard
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       globalFilterState={ctx.mergedFilterState}
       fromTimestamp={ctx.fromTimestamp}
