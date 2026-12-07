@@ -3579,7 +3579,7 @@ async fn response_guardrail_deadline_and_busy_preserve_usage_without_storing_unr
 }
 
 #[tokio::test]
-async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_403() {
+async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_400() {
     let web = FakeServer::start(|_| async {
         let mut resolved: serde_json::Value = serde_json::from_slice(
             &to_bytes(resolution_response("provider-token").into_body(), 64 * 1024)
@@ -3623,13 +3623,14 @@ async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_403
         )
         .await
         .unwrap();
-    assert_eq!(reasoning_denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(reasoning_denied.status(), StatusCode::BAD_REQUEST);
     let body: serde_json::Value = serde_json::from_slice(
         &to_bytes(reasoning_denied.into_body(), 16 * 1024)
             .await
             .unwrap(),
     )
     .unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
     assert_eq!(body["error"]["code"], "reasoning_level_not_allowed");
     assert_eq!(provider.calls(), 0);
 
@@ -3646,10 +3647,11 @@ async fn policy_request_limits_reject_excessive_reasoning_and_fast_mode_with_403
         )
         .await
         .unwrap();
-    assert_eq!(fast_denied.status(), StatusCode::FORBIDDEN);
+    assert_eq!(fast_denied.status(), StatusCode::BAD_REQUEST);
     let body: serde_json::Value =
         serde_json::from_slice(&to_bytes(fast_denied.into_body(), 16 * 1024).await.unwrap())
             .unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
     assert_eq!(body["error"]["code"], "fast_mode_not_allowed");
     assert_eq!(provider.calls(), 0);
 
