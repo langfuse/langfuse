@@ -1,6 +1,16 @@
 import { env } from "@/src/env.mjs";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
+/** ACCESS_TOKEN_PREFIX starts every OAuth access token, so the public API can tell them from API keys without a lookup. */
+export const ACCESS_TOKEN_PREFIX = "lf_oat_";
+
+/** REFRESH_TOKEN_PREFIX starts every OAuth refresh token. */
+export const REFRESH_TOKEN_PREFIX = "lf_ort_";
+
+export function isOAuthAccessToken(token: string): boolean {
+  return token.startsWith(ACCESS_TOKEN_PREFIX);
+}
+
 /** OAUTH_MOUNT_PATH is where the authorization server's endpoints are served. */
 export const OAUTH_MOUNT_PATH = "/api/oauth";
 

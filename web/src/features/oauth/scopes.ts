@@ -117,11 +117,86 @@ const API_SCOPES = {
       "llmApiKeys:delete",
     ],
   },
+  "dashboards:read": {
+    description: "Read dashboards and their widgets",
+    actions: ["dashboards:read"],
+  },
+  "dashboards:write": {
+    description: "Create, update and delete dashboards",
+    actions: ["dashboards:read", "dashboards:CUD"],
+  },
+  "evaluators:read": {
+    description: "Read evaluators, evaluation rules and their runs",
+    actions: ["evaluator:read", "evaluationRule:read", "evalJobExecution:read"],
+    actions: [
+    ],
+  },
+  "evaluators:write": {
+    description: "Create, update and delete evaluators and evaluation rules",
+    actions: [
+      "evaluator:read",
+      "evaluationRule:read",
+      "evalJobExecution:read",
+      "evaluator:CUD",
+      "evaluationRule:CUD",
+    ],
+  },
+  "experiments:read": {
+    description: "Read experiments and their items",
+    actions: ["experiments:read"],
+  },
+  "skills:read": {
+    description: "Read skills and their files",
+    actions: ["skills:read"],
+  },
+  "skills:write": {
+    description: "Create, update and delete skills",
+    actions: ["skills:read", "skills:CUD"],
+  },
+  "topics:read": {
+    description: "Read topic maps and summaries",
+    actions: ["topics:read"],
+  },
 } as const satisfies Record<string, ApiScopeDefinition>;
 
 export type ApiScope = keyof typeof API_SCOPES;
 
 export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
+
+/** apiScopeActions lists the project actions a set of granted API scopes allows. */
+const MCP_TOOL_SCOPES = [
+  "project:read",
+  "traces:read",
+  "scores:write",
+  "prompts:write",
+  "datasets:write",
+  "comments:write",
+  "annotation_queues:write",
+  "models:write",
+  "media:read",
+  "metrics:read",
+  "dashboards:write",
+  "evaluators:write",
+  "experiments:read",
+  "skills:write",
+  "topics:read",
+  "alerts:write",
+  "llm_connections:read",
+] as const satisfies readonly ApiScope[];
+
+/**
+ * MCP_SCOPES are what the MCP tools need, with the read scope of each write
+ * scope so that a user can grant read-only access. MCP clients are told to ask
+ * for them, and a client identified by its metadata document gets no more.
+ */
+export const MCP_SCOPES: ApiScope[] = [
+  ...new Set(
+    MCP_TOOL_SCOPES.flatMap((scope) => [
+      scope.replace(/:write$/, ":read"),
+      scope,
+    ]),
+  ),
+].filter(isApiScope);
 
 export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
