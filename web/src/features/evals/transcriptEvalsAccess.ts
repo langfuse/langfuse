@@ -1,15 +1,13 @@
 import { type Session } from "next-auth";
 import { useSession } from "next-auth/react";
-import { env } from "@/src/env.mjs";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
-/** Visibility gate for every trace evals surface: Langfuse Cloud, and evaluator:read or evaluationRule:read. */
+/** Visibility gate for every trace evals surface: evaluator:read or evaluationRule:read. */
 export function canViewTraceTranscriptsEvals(
   session: Session | null,
   projectId: string | null | undefined,
 ) {
   return (
-    Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) &&
     !!projectId &&
     (hasProjectAccess({ session, projectId, scope: "evaluator:read" }) ||
       hasProjectAccess({ session, projectId, scope: "evaluationRule:read" }))

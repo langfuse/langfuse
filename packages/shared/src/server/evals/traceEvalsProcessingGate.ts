@@ -3,7 +3,6 @@ import { TRACE_TRANSCRIPT_EVAL_TYPES } from "../../features/evals/traceTranscrip
 import { TopicsTargetObject } from "../../features/evals/types";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
-import { isTraceEvalsEnabled } from "./traceEvalsConfig";
 
 // Rule saves delete the key; the TTL bounds a missed delete or a fill
 // that read Postgres before a concurrent save committed.
@@ -20,14 +19,13 @@ const cacheKey = (projectId: string) => `${CACHE_KEY_PREFIX}:${projectId}`;
 /**
  * The share of the project's new traces that enter trace-batch processing for
  * trace evals: the largest sampling rate of the active transcript rules that
- * run at least one judge or decision-model evaluator that is not blocked,
- * when trace evals are enabled; otherwise 0. The answer is cached in Redis.
+ * run at least one judge or decision-model evaluator that is not blocked;
+ * otherwise 0. The answer is cached in Redis.
  * A failed or timed-out lookup caches 0 briefly and propagates.
  */
 export async function getTraceEvalsProcessingSampling(
   projectId: string,
 ): Promise<number> {
-  if (!isTraceEvalsEnabled()) return 0;
   const cached = await readCache(projectId);
   if (cached !== null) return cached;
   let sampling: number;

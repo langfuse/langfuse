@@ -44,7 +44,6 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
     createTraceTranscriptStorage: () => inputStorage,
     TopicsTraceQueue: { getInstance: () => ({ add: topicsTraceAdd }) },
     LLMAsJudgeExecutionQueue: { getInstance: () => ({ add: judgeAdd }) },
-    isTraceEvalsEnabled: () => true,
   };
 });
 
