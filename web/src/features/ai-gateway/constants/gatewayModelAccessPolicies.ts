@@ -20,6 +20,11 @@ export const GATEWAY_REASONING_LEVELS = [
 
 export const GATEWAY_REASONING_LEVEL_DEFAULT_CAP = "medium" as const;
 
+export const GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS = {
+  allowFastMode: true,
+  maxReasoningLevel: null,
+} as const;
+
 export const GATEWAY_REASONING_LEVEL_LABELS: Record<
   (typeof GATEWAY_REASONING_LEVELS)[number],
   string

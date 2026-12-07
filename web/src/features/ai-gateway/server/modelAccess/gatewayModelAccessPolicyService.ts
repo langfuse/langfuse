@@ -12,6 +12,7 @@ import {
 import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
+  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
@@ -125,8 +126,7 @@ export class GatewayModelAccessPolicyService {
       name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
       allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
       onlyPricedModels: true,
-      allowFastMode: true,
-      maxReasoningLevel: null,
+      ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
       assignments: [{ scope: "ORGANIZATION" }],
       createdBy: params.userId,
     });

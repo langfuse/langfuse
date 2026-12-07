@@ -16,6 +16,7 @@ import {
   getOrganizationPlanServerSide,
 } from "@langfuse/shared/src/server";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
@@ -48,11 +49,6 @@ import {
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
 import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-
-const UNRESTRICTED_REQUEST_OPTIONS: GatewayPolicyRequestOptions = {
-  allowFastMode: true,
-  maxReasoningLevel: null,
-};
 
 export type GatewayApiKeyAuthContext = Omit<
   CachedResolveContext,
@@ -112,7 +108,8 @@ export class GatewayApiKeyAuthenticator {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
     let requiresModelPriceCheck = false;
-    let requestOptions = UNRESTRICTED_REQUEST_OPTIONS;
+    let requestOptions: GatewayPolicyRequestOptions =
+      GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS;
     let deferredPricedRequestOptions: GatewayPolicyRequestOptions | undefined;
     // Policies govern which models a caller may use, and a key's own patterns
     // narrow them further; a denial reads the same either way.
@@ -254,7 +251,7 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: null,
       connection: null,
-      requestOptions: UNRESTRICTED_REQUEST_OPTIONS,
+      requestOptions: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
     };
   }
 

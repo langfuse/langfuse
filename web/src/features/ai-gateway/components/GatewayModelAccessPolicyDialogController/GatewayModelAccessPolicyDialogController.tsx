@@ -8,7 +8,10 @@ import {
   GatewayModelAccessPolicyFormDialog,
   type GatewayModelAccessPolicyFormValues,
 } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/GatewayModelAccessPolicyFormDialog";
-import { GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import {
+  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+} from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
@@ -266,8 +269,7 @@ function PolicyDialogContent({
           name: "",
           allowedModels: [],
           onlyPricedModels: false,
-          allowFastMode: true,
-          maxReasoningLevel: null,
+          ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
           targets: [],
         }
       : {

@@ -489,8 +489,7 @@ fn default_true() -> bool {
 }
 
 /// Ordered reasoning effort levels enforced by model access policies.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ReasoningLevel {
     None,
     Minimal,
@@ -499,6 +498,28 @@ pub(crate) enum ReasoningLevel {
     High,
     Xhigh,
     Max,
+}
+
+impl ReasoningLevel {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("none") {
+            Some(Self::None)
+        } else if value.eq_ignore_ascii_case("minimal") {
+            Some(Self::Minimal)
+        } else if value.eq_ignore_ascii_case("low") {
+            Some(Self::Low)
+        } else if value.eq_ignore_ascii_case("medium") {
+            Some(Self::Medium)
+        } else if value.eq_ignore_ascii_case("high") {
+            Some(Self::High)
+        } else if value.eq_ignore_ascii_case("xhigh") {
+            Some(Self::Xhigh)
+        } else if value.eq_ignore_ascii_case("max") {
+            Some(Self::Max)
+        } else {
+            None
+        }
+    }
 }
 
 /// Cap deserialized from `/resolve`. Unknown future strings fail closed on
@@ -581,17 +602,10 @@ fn option_reasoning_level_cap<'de, D: Deserializer<'de>>(
     let Some(value) = Option::<String>::deserialize(deserializer)? else {
         return Ok(None);
     };
-    let cap = match value.as_str() {
-        "none" => ReasoningLevelCap::Known(ReasoningLevel::None),
-        "minimal" => ReasoningLevelCap::Known(ReasoningLevel::Minimal),
-        "low" => ReasoningLevelCap::Known(ReasoningLevel::Low),
-        "medium" => ReasoningLevelCap::Known(ReasoningLevel::Medium),
-        "high" => ReasoningLevelCap::Known(ReasoningLevel::High),
-        "xhigh" => ReasoningLevelCap::Known(ReasoningLevel::Xhigh),
-        "max" => ReasoningLevelCap::Known(ReasoningLevel::Max),
-        _ => ReasoningLevelCap::Unknown,
-    };
-    Ok(Some(cap))
+    Ok(Some(ReasoningLevel::parse(&value).map_or(
+        ReasoningLevelCap::Unknown,
+        ReasoningLevelCap::Known,
+    )))
 }
 
 impl ResolvedRequestContext {

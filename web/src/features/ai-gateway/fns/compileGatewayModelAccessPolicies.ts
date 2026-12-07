@@ -1,4 +1,7 @@
-import { GATEWAY_REASONING_LEVELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import {
+  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+  GATEWAY_REASONING_LEVELS,
+} from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 import type {
@@ -39,11 +42,6 @@ type CompiledPolicy = {
   maxReasoningLevel: GatewayReasoningLevel | null;
 };
 
-const UNRESTRICTED_REQUEST_OPTIONS: GatewayPolicyRequestOptions = {
-  allowFastMode: true,
-  maxReasoningLevel: null,
-};
-
 const REASONING_LEVEL_RANK = Object.fromEntries(
   GATEWAY_REASONING_LEVELS.map((level, index) => [level, index]),
 ) as Record<GatewayReasoningLevel, number>;
@@ -51,13 +49,15 @@ const REASONING_LEVEL_RANK = Object.fromEntries(
 const ALLOW_ALL_MATCHER: GatewayModelAccessPolicyMatcher = {
   matches: () => true,
   evaluate: () => "allowed",
-  resolveRequestOptions: () => UNRESTRICTED_REQUEST_OPTIONS,
+  resolveRequestOptions: () =>
+    GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
 };
 
 const DENY_ALL_MATCHER: GatewayModelAccessPolicyMatcher = {
   matches: () => false,
   evaluate: () => "denied",
-  resolveRequestOptions: () => UNRESTRICTED_REQUEST_OPTIONS,
+  resolveRequestOptions: () =>
+    GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
 };
 
 /**
@@ -143,7 +143,9 @@ export function compileGatewayModelAccessPolicies(
         (!policy.onlyPricedModels || allowPricedOnly) &&
         policyMatchesSlug(policy, slug),
     );
-    if (matching.length === 0) return UNRESTRICTED_REQUEST_OPTIONS;
+    if (matching.length === 0) {
+      return GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS;
+    }
 
     return {
       allowFastMode: matching.some((policy) => policy.allowFastMode),

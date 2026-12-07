@@ -38,13 +38,19 @@ impl Check {
 /// `(path, check)` where each step lists equivalent JSON key spellings (`snake_case` / `camelCase`).
 type Rule = (&'static [&'static [&'static str]], Check);
 
-const OPENAI_CHAT_RULES: &[Rule] = &[
+const FAST_MODE_RULES: &[Rule] = &[
     (&[&["service_tier"]], Check::FastMode(FAST_TIERS)),
     (&[&["speed"]], Check::FastMode(FAST_SPEED)),
-    (&[&["reasoning_effort", "reasoningEffort"]], Check::Effort),
+];
+
+const OPENAI_REASONING_RULES: &[Rule] = &[
     (&[&["reasoning"], &["effort"]], Check::Effort),
     (&[&["reasoning"], &["max_tokens"]], Check::Budget),
     (&[&["reasoning"], &["enabled"]], Check::EnableBool),
+];
+
+const OPENAI_CHAT_EXTRA_RULES: &[Rule] = &[
+    (&[&["reasoning_effort", "reasoningEffort"]], Check::Effort),
     (
         &[
             &["extra_body", "extraBody"],
@@ -67,26 +73,22 @@ const OPENAI_CHAT_RULES: &[Rule] = &[
     (&[&["thinking_budget", "thinkingBudget"]], Check::Budget),
 ];
 
-const OPENAI_RESPONSES_RULES: &[Rule] = &[
-    (&[&["service_tier"]], Check::FastMode(FAST_TIERS)),
-    (&[&["speed"]], Check::FastMode(FAST_SPEED)),
-    (&[&["reasoning"], &["effort"]], Check::Effort),
-    (&[&["reasoning"], &["max_tokens"]], Check::Budget),
-    (&[&["reasoning"], &["enabled"]], Check::EnableBool),
-];
-
-const ANTHROPIC_MESSAGES_RULES: &[Rule] = &[
-    (&[&["speed"]], Check::FastMode(FAST_SPEED)),
-    (&[&["service_tier"]], Check::FastMode(FAST_TIERS)),
+const ANTHROPIC_REASONING_RULES: &[Rule] = &[
     (&[&["output_config"], &["effort"]], Check::Effort),
     (&[&["thinking"]], Check::AnthropicThinking),
 ];
 
-fn rules_for(route: Route) -> &'static [Rule] {
+fn rule_groups_for(route: Route) -> &'static [&'static [Rule]] {
     match route {
-        Route::OpenAiChatCompletions => OPENAI_CHAT_RULES,
-        Route::OpenAiResponses | Route::OpenAiResponsesCompact => OPENAI_RESPONSES_RULES,
-        Route::AnthropicMessages => ANTHROPIC_MESSAGES_RULES,
+        Route::OpenAiChatCompletions => &[
+            FAST_MODE_RULES,
+            OPENAI_REASONING_RULES,
+            OPENAI_CHAT_EXTRA_RULES,
+        ],
+        Route::OpenAiResponses | Route::OpenAiResponsesCompact => {
+            &[FAST_MODE_RULES, OPENAI_REASONING_RULES]
+        }
+        Route::AnthropicMessages => &[FAST_MODE_RULES, ANTHROPIC_REASONING_RULES],
         Route::OpenAiDecisions | Route::OpenAiEmbeddings | Route::AnthropicCountTokens => &[],
     }
 }
@@ -101,14 +103,14 @@ pub(crate) fn check_request(
     if limits.allow_fast_mode && limits.max_reasoning_level.is_none() {
         return Ok(());
     }
-    let rules = rules_for(route);
-    if rules.is_empty() {
+    let groups = rule_groups_for(route);
+    if groups.is_empty() {
         return Ok(());
     }
 
     // Collect distinct root key groups so large bodies (e.g. `messages`) are scanned once.
     let mut root_keys: Vec<&'static [&'static str]> = Vec::new();
-    for &(path, check) in rules {
+    for &(path, check) in groups.iter().flat_map(|group| group.iter()) {
         if rule_active(check, limits)
             && let Some(&root) = path.first()
             && !root_keys.contains(&root)
@@ -123,7 +125,7 @@ pub(crate) fn check_request(
         return Ok(());
     };
 
-    for &(path, check) in rules {
+    for &(path, check) in groups.iter().flat_map(|group| group.iter()) {
         if !rule_active(check, limits) {
             continue;
         }
@@ -188,15 +190,11 @@ fn check_value(
         Check::Effort => {
             let level = serde_json::from_slice::<String>(slice)
                 .ok()
-                .and_then(|value| parse_reasoning_level(&value))
+                .and_then(|value| ReasoningLevel::parse(&value))
                 .ok_or(ResolutionError::ReasoningLevelNotAllowed)?;
             check_level(level, limits.max_reasoning_level)
         }
-        Check::Budget => {
-            let budget = serde_json::from_slice::<i64>(slice)
-                .map_err(|_| ResolutionError::ReasoningLevelNotAllowed)?;
-            check_level(budget_tokens_to_level(budget), limits.max_reasoning_level)
-        }
+        Check::Budget => check_budget(slice, limits.max_reasoning_level),
         Check::EnableBool => {
             if let Ok(true) = serde_json::from_slice::<bool>(slice)
                 && !allows_non_disabled(limits.max_reasoning_level)
@@ -207,6 +205,12 @@ fn check_value(
         }
         Check::AnthropicThinking => check_anthropic_thinking(slice, limits.max_reasoning_level),
     }
+}
+
+fn check_budget(slice: &[u8], cap: Option<ReasoningLevelCap>) -> Result<(), ResolutionError> {
+    let budget = serde_json::from_slice::<i64>(slice)
+        .map_err(|_| ResolutionError::ReasoningLevelNotAllowed)?;
+    check_level(budget_tokens_to_level(budget), cap)
 }
 
 fn check_anthropic_thinking(
@@ -245,11 +249,7 @@ fn check_anthropic_thinking(
         }
     }
     match budget_field {
-        Found::Present(raw) if raw.get() != "null" => {
-            let budget = serde_json::from_str::<i64>(raw.get())
-                .map_err(|_| ResolutionError::ReasoningLevelNotAllowed)?;
-            check_level(budget_tokens_to_level(budget), cap)
-        }
+        Found::Present(raw) if raw.get() != "null" => check_budget(raw.get().as_bytes(), cap),
         _ if kind.is_some()
             && !matches!(cap, Some(ReasoningLevelCap::Known(ReasoningLevel::Max))) =>
         {
@@ -277,19 +277,6 @@ fn allows_non_disabled(cap: Option<ReasoningLevelCap>) -> bool {
         None => true,
         Some(ReasoningLevelCap::Known(max_level)) => max_level > ReasoningLevel::None,
         Some(ReasoningLevelCap::Unknown) => false,
-    }
-}
-
-fn parse_reasoning_level(value: &str) -> Option<ReasoningLevel> {
-    match value.to_ascii_lowercase().as_str() {
-        "none" => Some(ReasoningLevel::None),
-        "minimal" => Some(ReasoningLevel::Minimal),
-        "low" => Some(ReasoningLevel::Low),
-        "medium" => Some(ReasoningLevel::Medium),
-        "high" => Some(ReasoningLevel::High),
-        "xhigh" => Some(ReasoningLevel::Xhigh),
-        "max" => Some(ReasoningLevel::Max),
-        _ => None,
     }
 }
 
