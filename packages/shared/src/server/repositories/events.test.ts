@@ -187,8 +187,8 @@ describe("getObservationsWithModelDataFromEventsTable tool fields", () => {
   });
 });
 
-// The golden snapshots record only the SQL; these pin the exec options the
-// observations list and the trace-delete cursor send with it.
+// The golden snapshots do not record the exec options; these pin the ones the
+// observations list and the trace-delete cursor send with the query.
 describe("events observation list exec options", () => {
   const clickhouseConfigs = { request_timeout: 1234 };
   const execOptions = () => {
