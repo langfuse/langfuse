@@ -19,6 +19,8 @@ const defaultUnrestrictedRow: GatewayModelAccessPolicyRow = {
   name: "Default",
   allowedModels: ["*"],
   onlyPricedModels: true,
+  allowFastMode: true,
+  maxReasoningLevel: null,
   updatedAt: STORY_UPDATED_AT,
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone (default)" },
@@ -30,6 +32,8 @@ const defaultRestrictedRow: GatewayModelAccessPolicyRow = {
   name: "Default",
   allowedModels: ["*", "-openai-prod:o3*", "-anthropic-prod:claude-opus-*"],
   onlyPricedModels: true,
+  allowFastMode: false,
+  maxReasoningLevel: "medium",
   updatedAt: STORY_UPDATED_AT,
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone (default)" },
@@ -41,6 +45,8 @@ const frontierRow: GatewayModelAccessPolicyRow = {
   name: "Frontier models",
   allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
   onlyPricedModels: false,
+  allowFastMode: true,
+  maxReasoningLevel: "high",
   updatedAt: STORY_UPDATED_AT,
   assignments: [
     { id: "a-1", scope: "GROUP", groupId: "grp-1", label: "Engineering" },
@@ -65,6 +71,8 @@ const unassignedRow: GatewayModelAccessPolicyRow = {
   name: "Legacy team models",
   allowedModels: ["openai-prod:gpt-4o-mini"],
   onlyPricedModels: false,
+  allowFastMode: true,
+  maxReasoningLevel: null,
   updatedAt: STORY_UPDATED_AT,
   assignments: [],
 };
