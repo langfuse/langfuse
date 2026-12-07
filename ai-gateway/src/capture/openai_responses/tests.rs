@@ -1363,7 +1363,11 @@ fn model_items_between_the_newest_calls_neither_hide_outputs_nor_get_scanned() {
 async fn cut_off_stream(request: &[u8]) -> InferenceFacts {
     let context = resolved_request_context_with_mode("provider-secret", "usage").await;
     let mut input = RequestInput::from_body(request);
-    input.text = TokenEstimate::from_request(request, input.members.as_ref().unwrap());
+    input.text = TokenEstimate::from_request(
+        ApiFormat::OpenAiResponses,
+        request,
+        input.members.as_ref().unwrap(),
+    );
     let mut observer = ExecutionCapture::for_request(
         ApiFormat::OpenAiResponses,
         &context,

@@ -315,7 +315,7 @@ impl ProviderTransport {
                 &self.cpu,
                 CpuClass::for_context(context),
                 capture_body,
-                streaming,
+                streaming.then(|| route.api_format()),
                 reservation,
             )
             .await

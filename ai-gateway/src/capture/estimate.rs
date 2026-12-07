@@ -6,6 +6,8 @@ use std::{borrow::Cow, collections::BTreeMap};
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json, value::RawValue};
 
+use crate::resolution::ApiFormat;
+
 /// Members that always hold base64, URL or encrypted payloads, which
 /// providers do not bill as text tokens.
 const OPAQUE_KEYS: [&str; 3] = ["file_data", "image_url", "encrypted_content"];
@@ -46,14 +48,16 @@ impl TokenEstimate {
     }
 
     /// The text a request sends the model: object keys and strings, without
-    /// opaque payloads. `None` when the request also bills stored context.
+    /// opaque payloads. `None` when a Responses request also bills stored context.
     pub(crate) fn from_request(
+        format: ApiFormat,
         body: &[u8],
         members: &BTreeMap<String, Box<RawValue>>,
     ) -> Option<Self> {
-        let stored_context = STORED_CONTEXT_KEYS
-            .iter()
-            .any(|key| members.get(*key).is_some_and(|value| value.get() != "null"));
+        let stored_context = format == ApiFormat::OpenAiResponses
+            && STORED_CONTEXT_KEYS
+                .iter()
+                .any(|key| members.get(*key).is_some_and(|value| value.get() != "null"));
         if stored_context {
             return None;
         }
@@ -243,7 +247,12 @@ mod tests {
             "}}".repeat(depth)
         );
         let members = serde_json::from_str(r#"{"model":"m"}"#).unwrap();
-        let estimate = TokenEstimate::from_request(body.as_bytes(), &members).unwrap();
+        let estimate = TokenEstimate::from_request(
+            ApiFormat::OpenAiChatCompletions,
+            body.as_bytes(),
+            &members,
+        )
+        .unwrap();
         assert!(estimate.tokens() > 0);
     }
 }

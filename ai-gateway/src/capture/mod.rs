@@ -689,18 +689,22 @@ impl RequestInput {
 
     /// Parses `body` on `cpu` while holding `reservation` inside the job so
     /// request cancellation cannot release memory budget before the blocking
-    /// worker drops the body and parsed members.
+    /// worker drops the body and parsed members. `estimate_for` names the API
+    /// format of a streamed body whose input tokens are estimated.
     pub(crate) async fn parse_on_cpu<R: Send + 'static>(
         cpu: &crate::cpu::CpuWork,
         class: crate::cpu::CpuClass,
         body: axum::body::Bytes,
-        streaming: bool,
+        estimate_for: Option<ApiFormat>,
         reservation: R,
     ) -> Option<(Self, R)> {
         // A streamed body within the capture limit is walked a second time, at
         // about three quarters of the parse's cost, to estimate its input tokens.
-        let count_text = streaming && body.len() <= MAX_INPUT_CAPTURE_BYTES;
-        let parse_bytes = match (body.len() <= MAX_INPUT_CAPTURE_BYTES, count_text) {
+        let estimate_for = estimate_for.filter(|_| body.len() <= MAX_INPUT_CAPTURE_BYTES);
+        let parse_bytes = match (
+            body.len() <= MAX_INPUT_CAPTURE_BYTES,
+            estimate_for.is_some(),
+        ) {
             (true, true) => body.len().saturating_mul(2),
             (true, false) => body.len(),
             (false, _) => 0,
@@ -711,8 +715,8 @@ impl RequestInput {
             parse_bytes,
             move || {
                 let mut input = Self::from_body(&body);
-                if count_text && let Some(members) = &input.members {
-                    input.text = TokenEstimate::from_request(&body, members);
+                if let (Some(format), Some(members)) = (estimate_for, &input.members) {
+                    input.text = TokenEstimate::from_request(format, &body, members);
                 }
                 (input, reservation)
             },
