@@ -14,15 +14,17 @@ import { isPlainAlias, selectLabel } from "./relations";
 
 /**
  * Rejects, in every select of the tree, two select-list items under one
- * plain alias whose expressions differ (`t.id as x, t.name as x`), with a
- * `QueryCompileError` naming the alias and the select. ClickHouse rejects
- * them at run time (`MULTIPLE_EXPRESSIONS_FOR_ALIAS`); this pass fails the
- * compile instead, also for the aliases `RelationRenamePlugin` adds, so it
- * runs after that pass.
+ * plain alias whose expressions differ as written (`t.id as x, t.name as x`),
+ * with a `QueryCompileError` naming the alias and the select. ClickHouse
+ * rejects two items under one alias that resolve to different expressions at
+ * run time (`MULTIPLE_EXPRESSIONS_FOR_ALIAS`); this pass fails the compile
+ * instead, also for the aliases `RelationRenamePlugin` adds, so it runs after
+ * that pass. It compares the expressions as written, so it also rejects one
+ * column spelled two ways (`t.id as x, id as x`), which ClickHouse accepts.
  *
  * Allowed:
- * - one expression under one alias twice (`t.id as x, t.id as x`), as
- *   ClickHouse allows it;
+ * - one expression written the same way twice under one alias
+ *   (`t.id as x, t.id as x`);
  * - an unaliased item: ClickHouse keys one that would collide apart
  *   (`s.id, t.id` returns `id` and `t.id`; `s.id, s.name as id` returns
  *   `s.id` and `id`).
@@ -42,7 +44,7 @@ export class DuplicateOutputNamePlugin implements KyselyPlugin {
   }
 }
 
-/** Throws on two items of `select` under one plain alias with different expressions. */
+/** Throws on two items of `select` under one plain alias with expressions written differently. */
 function assertOneExpressionPerAlias(select: SelectQueryNode): void {
   const selections = select.selections ?? [];
   const firstByName = new Map<string, { index: number; node: unknown }>();
@@ -56,7 +58,7 @@ function assertOneExpressionPerAlias(select: SelectQueryNode): void {
     }
     if (isDeepStrictEqual(first.node, selection.node)) continue;
     throw new QueryCompileError(
-      `Output name "${name}" names two different select-list items (${first.index + 1} and ${index + 1} of ${selections.length}) in ${selectLabel(select)}: ClickHouse accepts one alias for one expression only. Give one of them another alias.`,
+      `Output name "${name}" names two different select-list items (${first.index + 1} and ${index + 1} of ${selections.length}) in ${selectLabel(select)}: one alias may name only one expression, written the same way each time. Give one of them another alias.`,
     );
   }
 }
