@@ -2,6 +2,7 @@ import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { logger } from "@langfuse/shared/src/server";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import { enforceScimEntitlement } from "@/src/features/scim/server/scimEntitlement";
 import { type NextApiRequest, type NextApiResponse } from "next";
 
 export default async function handler(
@@ -30,6 +31,10 @@ export default async function handler(
     return writeScimError(res, authCheck.error);
   }
   // END CHECK AUTH
+
+  if (!enforceScimEntitlement(res, authCheck.scope.plan)) {
+    return;
+  }
 
   // Return the schemas
   return res.status(200).json({
