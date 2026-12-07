@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import {
@@ -25,7 +24,7 @@ import { useMemo } from "react";
 export const ModelUsageCard = ({
   actions,
   actionsForSelection,
-  className,
+  fillHeight = false,
   projectId,
   globalFilterState,
   agg,
@@ -40,7 +39,8 @@ export const ModelUsageCard = ({
 }: {
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
-  className?: string;
+  /** When true, the card fills the grid cell height (home preset `h-full` layout). */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   agg: DashboardDateRangeAggregationOption;
@@ -360,7 +360,7 @@ export const ModelUsageCard = ({
   );
 
   return (
-    <div className={className}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
         actions={

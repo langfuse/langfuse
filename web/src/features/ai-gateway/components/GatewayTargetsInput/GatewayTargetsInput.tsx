@@ -104,7 +104,6 @@ export function GatewayTargetsInput({
       loading={picker.isLoading ? { message: "Loading…" } : undefined}
       placeholder={value.length === 0 ? emptyPlaceholder : addPlaceholder}
       emptyMessage={emptyMessage}
-      clearLabel="Clear targets"
       error={error}
     />
   );

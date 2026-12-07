@@ -360,7 +360,27 @@ function rectangleGap(a: MapRectangle, b: MapRectangle) {
   );
 }
 
-/** Lower ranks claim label space first: the selected topic, then topics by size. */
+/** Fewer map dots than this make a share too noisy to rank by, e.g. 1 of 1. */
+const MIN_RANKED_MAPPED = 3;
+
+export type TopicMatch = { matched: number; mapped: number };
+
+/**
+ * Highest matching share first, then most matches; topics with too few map
+ * dots follow by matches.
+ */
+export function compareTopicMatches(
+  a: TopicMatch | undefined,
+  b: TopicMatch | undefined,
+) {
+  const share = (match: TopicMatch | undefined) =>
+    match && match.mapped >= MIN_RANKED_MAPPED
+      ? match.matched / match.mapped
+      : -1;
+  return share(b) - share(a) || (b?.matched ?? 0) - (a?.matched ?? 0);
+}
+
+/** Lower ranks claim label space first: the selected topic, then matching topics, then the rest by size. */
 function labelRank(label: MapTextLabel) {
   if (label.selected) return 0;
   return label.matchCount ? 1 : 2;
@@ -377,7 +397,7 @@ export function prepareMapTextLabels(
 ): MapTextLabel[] {
   const { camera, model, size, readingTopic, matchingTraceIds } = frame;
   const detailOpacity = smoothStep(3.5, 7, camera.zoom);
-  const labels: MapTextLabel[] = [];
+  const labels: { label: MapTextLabel; mapped: number }[] = [];
   const fontSize =
     13 +
     smoothStep(1, 2.5, camera.zoom) * 2 +
@@ -464,21 +484,24 @@ export function prepareMapTextLabels(
       !matchingTraceIds ||
       zone.points.some((point) => matchingTraceIds.has(point.traceId));
     labels.push({
-      id: zone.id,
-      kind: "zone",
-      title: zone.name,
-      color: zone.color,
-      description: zone.description,
-      rect,
-      fontSize,
-      // Placement starts from the overlap and edge gates, so a hidden name claims no space.
-      opacity: reveal * entering,
-      emphasis: selected
-        ? 1
-        : (readingTopic ? 0.4 : 1) * (matchesFilters ? 1 : 0.15),
-      detailOpacity,
-      selected,
-      matchCount,
+      label: {
+        id: zone.id,
+        kind: "zone",
+        title: zone.name,
+        color: zone.color,
+        description: zone.description,
+        rect,
+        fontSize,
+        // Placement starts from the overlap and edge gates, so a hidden name claims no space.
+        opacity: reveal * entering,
+        emphasis: selected
+          ? 1
+          : (readingTopic ? 0.4 : 1) * (matchesFilters ? 1 : 0.15),
+        detailOpacity,
+        selected,
+        matchCount,
+      },
+      mapped: zone.points.length,
     });
   }
 
@@ -491,18 +514,33 @@ export function prepareMapTextLabels(
  * its spot. A label claims fully before it becomes visible, so visible labels
  * never overlap, and every step is continuous in the camera, so names fade
  * rather than pop while zooming or panning. Filters rank names with matches
- * first, so a filtered map names the topics that hold matching dots.
+ * first by match share (then count), so a filtered map names the strongest
+ * matching topics.
  */
-function placeLabels(labels: MapTextLabel[]): MapTextLabel[] {
+function placeLabels(
+  candidates: { label: MapTextLabel; mapped: number }[],
+): MapTextLabel[] {
   const placed: { rect: MapRectangle; claim: number }[] = [];
   const opacityById = new Map<string, number>();
-  const byRank = labels
-    .map((label, order) => ({
+  const byRank = candidates
+    .map(({ label, mapped }, order) => ({
       label,
+      mapped,
       order,
       rank: labelRank(label),
     }))
-    .sort((a, b) => a.rank - b.rank || a.order - b.order);
+    .sort((a, b) => {
+      const rankDiff = a.rank - b.rank;
+      if (rankDiff !== 0) return rankDiff;
+      if (a.rank === 1) {
+        const matchDiff = compareTopicMatches(
+          { matched: a.label.matchCount ?? 0, mapped: a.mapped },
+          { matched: b.label.matchCount ?? 0, mapped: b.mapped },
+        );
+        if (matchDiff !== 0) return matchDiff;
+      }
+      return a.order - b.order;
+    });
   for (const { label } of byRank) {
     let placement = label.opacity;
     for (const other of placed)
@@ -521,7 +559,7 @@ function placeLabels(labels: MapTextLabel[]): MapTextLabel[] {
     const claim = smoothStep(0, 0.5, placement);
     if (claim > 0) placed.push({ rect: label.rect, claim });
   }
-  return labels.map((label) => ({
+  return candidates.map(({ label }) => ({
     ...label,
     opacity: opacityById.get(label.id) ?? 0,
   }));
