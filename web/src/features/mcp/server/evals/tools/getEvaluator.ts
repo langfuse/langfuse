@@ -12,7 +12,7 @@ const GetEvaluatorInput = z.object({
 export const [getEvaluatorTool, handleGetEvaluator] = defineTool({
   name: "getEvaluator",
   description:
-    "Fetch a single evaluator by id, including its LLM prompt, code, or decision-model questions and state mapping, plus how many evaluation rules reference it. The latest definition is the entry in `versions`; resend it with updateEvaluator to change the evaluator.",
+    'Fetch a single evaluator by id, including its LLM prompt, code, or decision-model questions and state mapping, plus how many evaluation rules reference it. Trace evaluation rules are not included in these references; find them with listEvaluationRules and `target: "trace"`. The latest definition is the entry in `versions`; resend it with updateEvaluator to change the evaluator.',
   action: "evaluator:read",
   baseSchema: GetEvaluatorInput,
   inputSchema: GetEvaluatorInput,

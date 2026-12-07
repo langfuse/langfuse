@@ -1,4 +1,4 @@
-import { EvalTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 import {
@@ -15,8 +15,10 @@ export const [createEvaluationRuleTool, handleCreateEvaluationRule] =
   defineTool({
     name: "createEvaluationRule",
     description: [
-      "Create an observation evaluation rule with one or more evaluator assignments.",
+      "Create an evaluation rule with one or more evaluator assignments.",
+      "Set `target` to `observation` (default) to score individual observations, or `trace` to score each matching trace once on its messages.",
       "Each assignment references a project evaluator by stable ID. LLM-as-a-judge and decision-model assignments may override their variable mapping; code evaluator assignments must omit it.",
+      "Trace rules support LLM-as-a-judge, decision-model, and code evaluators, and every mapped variable must read `threads`.",
     ].join(" "),
     action: "evaluationRule:CUD",
     baseSchema: CreateEvaluationRuleBaseSchema,
@@ -27,24 +29,33 @@ export const [createEvaluationRuleTool, handleCreateEvaluationRule] =
         context,
         attributes: {
           "mcp.evaluation_rule_name": input.name,
+          "mcp.evaluation_rule_target": input.target ?? "observation",
           "mcp.evaluation_rule_evaluator_count":
             input.evaluatorAssignments.length,
         },
         fn: async (span) => {
-          const evaluationRule = await createMcpRuleService(context).create(
-            {
-              projectId: context.projectId,
-              name: input.name,
-              targetObject: EvalTargetObject.EVENT,
-              enabled: input.enabled,
-              sampling: input.sampling,
-              filter: input.filter ?? [],
-              evaluatorAssignments: toStoredAssignments(
-                input.evaluatorAssignments,
-              ),
-            },
-            context.userId ?? null,
-          );
+          const service = createMcpRuleService(context);
+          const rule = {
+            projectId: context.projectId,
+            name: input.name,
+            enabled: input.enabled,
+            sampling: input.sampling,
+            filter: input.filter ?? [],
+            evaluatorAssignments: toStoredAssignments(
+              input.evaluatorAssignments,
+            ),
+          };
+          const createdByUserId = context.userId ?? null;
+          const evaluationRule =
+            input.target === "trace"
+              ? await service.createTraceTranscriptRule(
+                  { ...rule, targetObject: TopicsTargetObject },
+                  createdByUserId,
+                )
+              : await service.create(
+                  { ...rule, targetObject: EvalTargetObject.EVENT },
+                  createdByUserId,
+                );
           span.setAttribute("mcp.evaluation_rule_id", evaluationRule.id);
           return toMcpEvaluationRule(evaluationRule);
         },

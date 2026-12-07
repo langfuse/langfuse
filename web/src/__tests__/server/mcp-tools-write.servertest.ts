@@ -55,6 +55,7 @@ import {
   LLMAdapter,
   PROMPT_LABELS_MAX_COUNT,
   SkillVersionSchema,
+  TopicsTargetObject,
 } from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
 import { handleUpdateSkillTags } from "@/src/features/mcp/server/skills/tools/updateSkillTags";
@@ -101,6 +102,7 @@ import {
 } from "@/src/features/mcp/server/evals/tools/createEvaluationRule";
 import { handleUpdateEvaluationRule } from "@/src/features/mcp/server/evals/tools/updateEvaluationRule";
 import { handleDeleteEvaluationRule } from "@/src/features/mcp/server/evals/tools/deleteEvaluationRule";
+import { handleListEvaluationRules } from "@/src/features/mcp/server/evals/tools/listEvaluationRules";
 import { handleDeleteEvaluator } from "@/src/features/mcp/server/evals/tools/deleteEvaluator";
 import {
   handleTestEvaluator,
@@ -1057,6 +1059,93 @@ describe("MCP Write Tools", () => {
       ).rejects.toThrow(
         "Code evaluator mappings are managed by Langfuse and cannot be provided.",
       );
+    });
+
+    it("creates, lists, and updates trace rules whose mappings read threads", async () => {
+      const setup = await createMcpTestSetup();
+      const { evaluator, rule: observationRule } =
+        await createLlmEvaluationRuleForMcpWriteTest(setup);
+      const threadsMapping = [
+        {
+          variable: "input",
+          source: "threads" as const,
+          jsonPath: "$[0].messages",
+        },
+        {
+          variable: "output",
+          source: "threads" as const,
+          jsonPath: "$[-1:].messages",
+        },
+      ];
+
+      const traceRule = (await handleCreateEvaluationRule(
+        {
+          name: `mcp-trace-rule-${nanoid()}`,
+          target: "trace",
+          evaluatorAssignments: [
+            { evaluatorId: evaluator.id, variableMapping: threadsMapping },
+          ],
+          enabled: true,
+          sampling: 1,
+          filter: [
+            {
+              column: "environment",
+              operator: "=",
+              value: "production",
+              type: "string",
+            },
+          ],
+        },
+        setup.context,
+      )) as { id: string };
+
+      expect(traceRule).toMatchObject({
+        target: "trace",
+        evaluators: [
+          { evaluatorId: evaluator.id, variableMapping: threadsMapping },
+        ],
+      });
+      await expect(
+        prisma.evaluationRule.findUniqueOrThrow({
+          where: { id: traceRule.id },
+          select: { targetObject: true },
+        }),
+      ).resolves.toEqual({ targetObject: TopicsTargetObject });
+
+      const listedIds = async (target: "observation" | "trace") =>
+        (
+          (await handleListEvaluationRules(
+            { page: 1, limit: 50, target },
+            setup.context,
+          )) as { data: Array<{ id: string }> }
+        ).data.map(({ id }) => id);
+      await expect(listedIds("trace")).resolves.toEqual([traceRule.id]);
+      await expect(listedIds("observation")).resolves.toEqual([
+        observationRule.id,
+      ]);
+
+      await expect(
+        handleUpdateEvaluationRule(
+          {
+            evaluationRuleId: traceRule.id,
+            sampling: 0.5,
+            evaluatorAssignments: [
+              {
+                evaluatorId: evaluator.id,
+                variableMapping: [
+                  { variable: "input", source: "threads" },
+                  { variable: "output", source: "threads" },
+                ],
+              },
+            ],
+          },
+          setup.context,
+        ),
+      ).resolves.toMatchObject({
+        id: traceRule.id,
+        target: "trace",
+        sampling: 0.5,
+      });
     });
   });
 

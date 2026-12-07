@@ -163,13 +163,13 @@ const ExperimentPromptVariableMappingSource = z.enum([
 
 const TracePromptVariableMappingSource = z.enum(["threads"]);
 
-const PromptVariableMappingReadSource = z.enum([
+export const PromptVariableMappingSource = z.enum([
   ...ExperimentPromptVariableMappingSource.options,
   ...TracePromptVariableMappingSource.options,
 ]);
 
 function createMappingSchema<
-  TSource extends z.ZodType<z.infer<typeof PromptVariableMappingReadSource>>,
+  TSource extends z.ZodType<z.infer<typeof PromptVariableMappingSource>>,
 >(sourceSchema: TSource) {
   return z.object({
     variable: z.string().min(1),
@@ -315,7 +315,7 @@ export const PublicDecisionModelQuestionsInput = z
 // Mapping inputs remain strict and require a concrete source.
 export const PromptVariableMappingRead = z.object({
   variable: z.string().min(1),
-  source: PromptVariableMappingReadSource.nullable(),
+  source: PromptVariableMappingSource.nullable(),
   jsonPath: z.string().min(1).optional(),
 });
 

@@ -11,13 +11,23 @@ import {
 import {
   ObservationPromptVariableMappingInput,
   PromptVariableMappingRead,
+  PromptVariableMappingSource,
+  PublicEvaluationRuleTarget,
   PublicEvaluatorType,
 } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import { McpAdvancedFilterBaseSchema } from "../../core/filter-schema";
 
 const RuleFilterBaseSchema = McpAdvancedFilterBaseSchema.describe(
-  'Observation filter condition, e.g. {"column":"version","operator":"=","value":"1.0.0","type":"string"}. Use `key` for object columns such as `metadata`.',
+  'Filter condition, e.g. {"column":"version","operator":"=","value":"1.0.0","type":"string"}. Use `key` for object columns such as `metadata`.',
 );
+
+const RuleFilterListDescription =
+  "Conditions selecting what the rule runs on. An observation rule scores each matching observation; a trace rule scores a trace once when one of its observations matches every condition.";
+
+const EvaluationRuleTargetSchema = PublicEvaluationRuleTarget.extract([
+  "observation",
+  "trace",
+]);
 
 const EvaluationRuleEvaluatorInputBase = {
   evaluationRuleId: RuleIdSchema.shape.ruleId.describe(
@@ -30,10 +40,16 @@ const EvaluationRuleEvaluatorInputBase = {
 
 // The tool boundary speaks the public mapping contract (`variable`/`source`),
 // not the stored column ids. Handlers translate via `toStoredMappingList`.
+// Discovery schemas cannot contain unions, so every public source shares one
+// mapping shape; the service rejects sources the rule's target cannot read.
 const VariableMappingSchema = z
-  .array(ObservationPromptVariableMappingInput)
+  .array(
+    ObservationPromptVariableMappingInput.extend({
+      source: PromptVariableMappingSource,
+    }),
+  )
   .describe(
-    "Optional rule-specific variable mapping for LLM-as-a-judge and decision-model evaluators. Omit for code evaluators, whose mapping is managed by Langfuse.",
+    "Optional rule-specific variable mapping for LLM-as-a-judge and decision-model evaluators. Observation rules read `input`, `output`, `metadata`, or `tool_calls` (experiment rules also `expected_output` and `experiment_item_metadata`); trace rules read `threads`, the trace messages. Omit for code evaluators, whose mapping is managed by Langfuse.",
   );
 
 export const AttachEvaluatorToEvaluationRuleBaseSchema = z.object({
@@ -60,12 +76,18 @@ export type EvaluationRuleAssignmentInput = z.infer<
   typeof EvaluationRuleAssignmentInputSchema
 >;
 
+const CreateEvaluationRuleTargetSchema =
+  EvaluationRuleTargetSchema.optional().describe(
+    "What the rule scores: `observation` (default) runs evaluators on individual observations, `trace` runs them once per trace on its messages. Cannot be changed after creation.",
+  );
+
 export const CreateEvaluationRuleBaseSchema = CreateRuleSchema.omit({
   projectId: true,
   targetObject: true,
   filter: true,
   evaluatorAssignments: true,
 }).extend({
+  target: CreateEvaluationRuleTargetSchema,
   evaluatorAssignments: z
     .array(EvaluationRuleAssignmentInputSchema)
     .min(1)
@@ -73,13 +95,14 @@ export const CreateEvaluationRuleBaseSchema = CreateRuleSchema.omit({
   filter: z
     .array(RuleFilterBaseSchema)
     .optional()
-    .describe("Conditions selecting which observations the rule runs on."),
+    .describe(RuleFilterListDescription),
 });
 
 export const CreateEvaluationRuleInputSchema = CreateRuleSchema.omit({
   projectId: true,
   targetObject: true,
 }).extend({
+  target: CreateEvaluationRuleTargetSchema,
   evaluatorAssignments: z
     .array(EvaluationRuleAssignmentInputSchema)
     .min(1)
@@ -87,10 +110,17 @@ export const CreateEvaluationRuleInputSchema = CreateRuleSchema.omit({
   filter: RuleMetadataSchema.shape.filter.optional(),
 });
 
+const ListEvaluationRulesTargetSchema =
+  EvaluationRuleTargetSchema.optional().describe(
+    "Only return rules with this target.",
+  );
+
 export const ListEvaluationRulesBaseSchema = ListRulesSchema.omit({
   projectId: true,
+  targetObjects: true,
   filter: true,
 }).extend({
+  target: ListEvaluationRulesTargetSchema,
   filter: z
     .array(RuleFilterBaseSchema)
     .optional()
@@ -99,6 +129,9 @@ export const ListEvaluationRulesBaseSchema = ListRulesSchema.omit({
 
 export const ListEvaluationRulesInputSchema = ListRulesSchema.omit({
   projectId: true,
+  targetObjects: true,
+}).extend({
+  target: ListEvaluationRulesTargetSchema,
 });
 
 export const EvaluationRuleIdInputSchema = z.object({
@@ -115,7 +148,10 @@ export const UpdateEvaluationRuleBaseSchema = UpdateRuleSchema.omit({
   evaluatorMappings: true,
 }).extend({
   evaluationRuleId: RuleIdSchema.shape.ruleId,
-  filter: z.array(RuleFilterBaseSchema).optional(),
+  filter: z
+    .array(RuleFilterBaseSchema)
+    .optional()
+    .describe(RuleFilterListDescription),
   evaluatorAssignments: z
     .array(EvaluationRuleAssignmentInputSchema)
     .max(100)
@@ -151,6 +187,7 @@ export const EvaluationRuleResponseSchema = z
   .object({
     id: z.string(),
     name: z.string(),
+    target: PublicEvaluationRuleTarget.optional(),
     enabled: z.boolean(),
     sampling: z.number(),
     filter: RuleMetadataSchema.shape.filter,

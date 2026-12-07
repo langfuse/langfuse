@@ -48,6 +48,7 @@ export const [updateEvaluatorTool, handleUpdateEvaluator] = defineTool({
             projectId: context.projectId,
           },
           context.userId ?? null,
+          { ruleVisibility: { includeTraceTranscriptRules: true } },
         );
         return {
           ...evaluator,
