@@ -10,7 +10,7 @@ import {
 import {
   parseScimPatch,
   type ScimPatchChange,
-} from "@/src/features/scim/server/patch";
+} from "@/src/ee/features/scim/server/scimPatch";
 import {
   addGroupMembers,
   deleteGroup,

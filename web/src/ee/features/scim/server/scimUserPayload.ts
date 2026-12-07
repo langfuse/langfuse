@@ -1,6 +1,6 @@
 import { InvalidRequestError, type Role } from "@langfuse/shared";
 import { z } from "zod";
-import { parseScimPatch } from "@/src/features/scim/server/patch";
+import { parseScimPatch } from "@/src/ee/features/scim/server/scimPatch";
 
 export const SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
 
