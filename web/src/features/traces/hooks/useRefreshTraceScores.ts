@@ -1,4 +1,5 @@
 import { useCallback } from "react";
+import { isCancelledError } from "@tanstack/react-query";
 import {
   filterAndValidateDbScoreList,
   ScoreDataTypeArray,
@@ -6,6 +7,13 @@ import {
 import { api } from "@/src/utils/api";
 import { toDomainArrayWithStringifiedMetadata } from "@/src/utils/clientSideDomainTypes";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+
+function isQueryCancelledError(error: unknown): boolean {
+  return (
+    isCancelledError(error) ||
+    (error instanceof Error && error.message === "CancelledError")
+  );
+}
 
 export function useRefreshTraceScores({
   projectId,
@@ -28,32 +36,46 @@ export function useRefreshTraceScores({
         sessionId,
       })
     ) {
-      await utils.events.scoresForTrace.invalidate({ projectId, traceId });
-      const refreshed = await utils.events.scoresForTrace.fetch(
-        { projectId, traceId },
-        { staleTime: 0 },
-      );
-      const validated = filterAndValidateDbScoreList({
-        scores: refreshed,
-        dataTypes: ScoreDataTypeArray,
-      });
-      utils.sessions.observationsForSessionFromEvents.setData(
-        { projectId, sessionId },
-        (data) =>
-          data && {
-            ...data,
-            scores: [
-              ...data.scores.filter((score) => score.traceId !== traceId),
-              ...toDomainArrayWithStringifiedMetadata(
-                validated.filter((score) => score.dataType !== "CORRECTION"),
-              ),
-            ],
-            corrections: [
-              ...data.corrections.filter((score) => score.traceId !== traceId),
-              ...validated.filter((score) => score.dataType === "CORRECTION"),
-            ],
-          },
-      );
+      try {
+        // Mark stale without refetching. A refetching invalidate cancels any
+        // in-flight scoresForTrace observer and rejects with CancelledError.
+        await utils.events.scoresForTrace.invalidate(
+          { projectId, traceId },
+          { refetchType: "none" },
+        );
+        const refreshed = await utils.events.scoresForTrace.fetch(
+          { projectId, traceId },
+          { staleTime: 0 },
+        );
+        const validated = filterAndValidateDbScoreList({
+          scores: refreshed,
+          dataTypes: ScoreDataTypeArray,
+        });
+        utils.sessions.observationsForSessionFromEvents.setData(
+          { projectId, sessionId },
+          (data) =>
+            data && {
+              ...data,
+              scores: [
+                ...data.scores.filter((score) => score.traceId !== traceId),
+                ...toDomainArrayWithStringifiedMetadata(
+                  validated.filter((score) => score.dataType !== "CORRECTION"),
+                ),
+              ],
+              corrections: [
+                ...data.corrections.filter(
+                  (score) => score.traceId !== traceId,
+                ),
+                ...validated.filter((score) => score.dataType === "CORRECTION"),
+              ],
+            },
+        );
+      } catch (error) {
+        if (isQueryCancelledError(error)) {
+          return;
+        }
+        throw error;
+      }
       return;
     }
     utils.traces.byIdWithObservationsAndScores.invalidate({
