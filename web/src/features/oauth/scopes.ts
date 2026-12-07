@@ -205,3 +205,14 @@ export function apiScopeActions(scopes: Iterable<string>): ProjectScope[] {
 export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
 }
+
+function isOidcScope(scope: string): scope is OidcScope {
+  return Object.hasOwn(OIDC_SCOPES, scope);
+}
+
+/** describeScope is the consent screen's wording for a scope. */
+export function describeScope(scope: string): string {
+  if (isApiScope(scope)) return API_SCOPES[scope].description;
+  if (isOidcScope(scope)) return OIDC_SCOPES[scope];
+  return scope;
+}

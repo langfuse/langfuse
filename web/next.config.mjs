@@ -240,6 +240,8 @@ const nextConfig = {
         destination: "/api/well-known/mcp.json",
       },
       {
+        source: "/.well-known/openid-configuration",
+        destination: "/api/oauth/.well-known/openid-configuration",
         // The authorization server metadata, at the RFC 8414 path and at the
         // OpenID Connect one, where some clients look (e.g. Claude's gateway
         // sign-in).
@@ -248,6 +250,9 @@ const nextConfig = {
         destination: "/api/oauth/.well-known/:document",
       },
       {
+        // RFC 8414 clients read the same document as OpenID Connect discovery.
+        source: "/.well-known/oauth-authorization-server",
+        destination: "/api/oauth/.well-known/openid-configuration",
         // RFC 9728 puts the resource path after the well-known segment.
         source: "/.well-known/oauth-protected-resource/:path*",
         destination: "/api/well-known/oauth-protected-resource",
