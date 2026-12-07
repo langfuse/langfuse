@@ -19,7 +19,15 @@ const columnNames = (query: string) =>
 describe("buildEventsBatchExportFormattedQuery", () => {
   it("places score columns like the JS path and quotes their names", () => {
     const { query, params } = build(
-      ["quality", "release", "we`ird\\name", "comments", "quality", ""],
+      [
+        "quality",
+        "release",
+        "we`ird\\name",
+        "comments",
+        "quality",
+        "",
+        "__lf_r",
+      ],
       BatchExportFileFormat.CSV,
     );
 
@@ -27,7 +35,7 @@ describe("buildEventsBatchExportFormattedQuery", () => {
     // A score named like a fixed column takes that column's slot.
     expect(names.indexOf("`release`")).toBe(29);
     expect(query).toContain(
-      "r.__scores[{exportScoreName1: String}] AS `release`",
+      "__lf_r.__scores[{exportScoreName1: String}] AS `release`",
     );
     // `comments` takes the JS path's comments slot, before other scores.
     expect(names.slice(-3)).toEqual([
@@ -35,7 +43,7 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       "`quality`",
       "`we\\`ird\\\\name`",
     ]);
-    // Duplicates and empty names get no column.
+    // Duplicates, empty names and `__lf_` names get no column.
     expect(names.filter((name) => name === "`quality`")).toHaveLength(1);
     expect(names).toHaveLength(34);
     expect(params).toEqual({
@@ -53,19 +61,19 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       fileFormat: BatchExportFileFormat.CSV,
       format: "CSVWithNames",
       jsonArray: undefined,
-      tagsSql: "toJSONString(r.tags) AS `tags`",
+      tagsSql: "toJSONString(__lf_r.tags) AS `tags`",
     },
     {
       fileFormat: BatchExportFileFormat.JSON,
       format: "JSONEachRow",
       jsonArray: 1,
-      tagsSql: "r.tags AS `tags`",
+      tagsSql: "__lf_r.tags AS `tags`",
     },
     {
       fileFormat: BatchExportFileFormat.JSONL,
       format: "JSONEachRow",
       jsonArray: 0,
-      tagsSql: "r.tags AS `tags`",
+      tagsSql: "__lf_r.tags AS `tags`",
     },
   ])(
     "writes $fileFormat as $format",
