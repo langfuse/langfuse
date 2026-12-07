@@ -34,7 +34,7 @@ export type Equal<A, B> =
  * - unknown column name: TS types
  * - view exposing only declared columns: TS types
  * - sum() over a String column: NOT caught by TS (Kysely's sum() argument
- *   is any ReferenceExpression) — caught by the runtime validation pass
+ *   is any ReferenceExpression) — caught by the query compiler (`assertNumericArguments`)
  * - column-name auto-complete: yes, from ClickHouseDatabase schema keys
  */
 export function schemaTypeAssertions(): void {
@@ -52,7 +52,7 @@ export function schemaTypeAssertions(): void {
   db.selectFrom("events").select((eb) => eb.fn.sum("total_cost").as("s"));
 
   // Intentionally valid at the TS layer — Kysely does not constrain sum()
-  // to numeric columns. The runtime pass in typecheck.ts rejects this.
+  // to numeric columns. compileClickhouseQuery rejects this.
   db.selectFrom("events").select((eb) => eb.fn.sum("environment").as("s"));
 
   db.selectFrom("events")
