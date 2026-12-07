@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { OtelProcessingContext } from "@langfuse/native";
 import { context as otelContext, SpanStatusCode } from "@opentelemetry/api";
-import { stableJsonStringify } from "@langfuse/shared";
+import { MediaAssociationOrigin, stableJsonStringify } from "@langfuse/shared";
 import {
   getMediaId,
   instrumentAsync,
@@ -31,6 +31,7 @@ import {
   storedStartTime,
 } from "./verifyRows";
 import { threadCpuMsSince } from "./threadCpu";
+import { overflowId, rememberOverflowBody } from "./overflow";
 
 const SHADOW_RUN = "otel-rust-shadow";
 const METRIC_PREFIX = "langfuse.ingestion.otel.shadow.";
@@ -196,6 +197,21 @@ function recordTypeScriptWrites(direct: DirectStep): {
       writeEventRecord: async (...args) => {
         try {
           const row = await direct.ingestionService.writeEventRecord(...args);
+          for (const field of ["input", "output"] as const) {
+            if (row[field] !== args[0][field]) {
+              rememberOverflowBody(
+                {
+                  fileKey: direct.fileKey,
+                  traceId: row.trace_id,
+                  spanId: row.span_id,
+                  column: field,
+                },
+                "ts",
+                overflowId(row[field]),
+                args[0][field],
+              );
+            }
+          }
           recorded.rows.push({
             traceId: row.trace_id,
             spanId: row.span_id,
@@ -310,7 +326,10 @@ async function runRust(sample: Sample): Promise<RustRun> {
         async (span): Promise<RustRun> => {
           span.setAttribute("fileKey", sample.context.fileKey);
           span.setAttribute("input_bytes", sample.input.byteLength);
-          const { writes, recorded } = shadowRustWrites(writer);
+          const { writes, recorded } = shadowRustWrites(
+            writer,
+            sample.context.fileKey,
+          );
           const startedAt = performance.now();
           let failedAt: RustRun["failedAt"] = "prepare";
           let prepareMs: number | undefined;
@@ -370,18 +389,36 @@ const dryEvalWrites: EvalWrites = {
  */
 function shadowRustWrites(
   writer: ReturnType<typeof ClickhouseWriter.getNativeTestInstance>,
+  fileKey: string,
 ): { writes: RustOtelWrites; recorded: Recorded } {
   const recorded = newRecorded();
   const writes: RustOtelWrites = {
-    uploadMedia: async ({ contentBytes, sha256Hash }) => {
+    uploadMedia: async ({
+      contentBytes,
+      sha256Hash,
+      origin,
+      field,
+      observationId,
+      traceId,
+    }) => {
       recorded.mediaUploads++;
-      return {
-        mediaId: getMediaId(
-          sha256Hash ??
-            createHash("sha256").update(contentBytes).digest("base64"),
-        ),
-        outcome: "uploaded",
-      };
+      const mediaId = getMediaId(
+        sha256Hash ??
+          createHash("sha256").update(contentBytes).digest("base64"),
+      );
+      if (
+        origin === MediaAssociationOrigin.INGESTION_FIELD_OVERFLOW &&
+        field !== "metadata" &&
+        observationId !== undefined
+      ) {
+        rememberOverflowBody(
+          { fileKey, traceId, spanId: observationId, column: field },
+          "rust",
+          mediaId,
+          contentBytes,
+        );
+      }
+      return { mediaId, outcome: "uploaded" };
     },
     linkMedia: async () => {},
     evalWrites: () => recordEvalWrites(recorded, dryEvalWrites),

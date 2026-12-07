@@ -11,11 +11,12 @@ import {
   type Ref,
 } from "react";
 import { Command as CommandPrimitive } from "cmdk";
-import { LoaderCircle, X, type IconComponent } from "@langfuse/icons";
+import { LoaderCircle, type IconComponent } from "@langfuse/icons";
 
 import { AsyncAutocompleteChip } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteChip/AsyncAutocompleteChip";
 import { AsyncAutocompleteOptionItem } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteOptionItem/AsyncAutocompleteOptionItem";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/types/asyncAutocompleteOption";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Command, CommandList } from "@/src/components/ui/command";
 import {
@@ -52,7 +53,6 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
   name?: string;
   "aria-label"?: string;
   "aria-describedby"?: string;
-  "aria-invalid"?: boolean;
   loading?: { message: string };
   /** Fallback chip rendered when `value` is empty (e.g. "All enabled models"). */
   emptyTag?: {
@@ -62,7 +62,6 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
   };
   /** Enables clicking or pressing Enter on a chip to edit it inline. */
   onEditItem?: (item: AsyncAutocompleteOption<V>) => void;
-  clearLabel?: string;
   onBlur?: (query: string) => void;
   inputRef?: Ref<HTMLInputElement>;
 };
@@ -85,11 +84,9 @@ export function AsyncAutocompleteInput<V extends string = string>({
   name,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
-  "aria-invalid": ariaInvalid,
   loading,
   emptyTag,
   onEditItem,
-  clearLabel = "Clear selection",
   onBlur,
   inputRef,
 }: AsyncAutocompleteInputProps<V>) {
@@ -237,10 +234,14 @@ export function AsyncAutocompleteInput<V extends string = string>({
     onBlur?.(currentQuery);
   };
 
-  const handleClear = () => {
+  const handleToggleOpen = () => {
     if (disabled) return;
-    onValueChange(selected.filter((item) => Boolean(item.disabled)));
-    search.onValueChange("");
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    focusInput();
   };
 
   const handleContainerMouseDown = (event: MouseEvent<HTMLDivElement>) => {
@@ -273,10 +274,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
     setOpen(nextOpen);
   };
 
-  const allSelectedDisabled =
-    selected.length > 0 && selected.every((item) => Boolean(item.disabled));
-  const showClearButton =
-    !disabled && (selected.length > 0 || emptyTag !== undefined);
   const showEmpty = !loading && options.length === 0;
 
   return (
@@ -293,9 +290,9 @@ export function AsyncAutocompleteInput<V extends string = string>({
             data-async-autocomplete-input
             onMouseDown={handleContainerMouseDown}
             className={cn(
-              "ph-no-capture bg-background ring-offset-background border-input focus-within:ring-ring flex min-h-8 w-full items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:ring-2 focus-within:ring-offset-2",
+              "ph-no-capture bg-background border-input flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
               error &&
-                "border-destructive focus-within:ring-destructive/40 focus-within:ring-offset-0",
+                "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
               disabled && "cursor-not-allowed opacity-50",
             )}
           >
@@ -331,8 +328,8 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 aria-controls={listId}
                 aria-expanded={!disabled && open}
                 aria-describedby={ariaDescribedBy}
-                aria-invalid={ariaInvalid ?? (error || undefined)}
-                className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:ring-0 disabled:cursor-not-allowed"
+                aria-invalid={error || undefined}
+                className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 cursor-pointer border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:cursor-text focus:ring-0 disabled:cursor-not-allowed"
                 placeholder={placeholder}
                 value={search.value}
                 onValueChange={handleQueryChange}
@@ -341,20 +338,17 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 onBlur={handleBlur}
               />
             </div>
-            {showClearButton ? (
-              <button
-                type="button"
-                disabled={allSelectedDisabled}
-                data-clear-selection
-                aria-label={clearLabel}
-                tabIndex={-1}
-                className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center self-start rounded-sm disabled:cursor-not-allowed disabled:opacity-50"
-                onMouseDown={handleKeepInputFocused}
-                onClick={handleClear}
-              >
-                <X size="base" aria-hidden />
-              </button>
-            ) : null}
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={open ? "Close options" : "Open options"}
+              tabIndex={-1}
+              className="enabled:hover:bg-accent flex size-6 shrink-0 cursor-pointer items-center justify-center self-start rounded-sm disabled:cursor-not-allowed"
+              onMouseDown={handleKeepInputFocused}
+              onClick={handleToggleOpen}
+            >
+              <DropdownIndicator color={error ? "destructive" : "tertiary"} />
+            </button>
           </div>
         </PopoverAnchor>
         <PopoverContent

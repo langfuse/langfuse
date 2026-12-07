@@ -3,6 +3,7 @@ import { env } from "../../../env";
 import { logger } from "../../../server/logger";
 import type { FilterCondition, FilterState } from "../../../types";
 import { encodeFiltersGeneric } from "../../filters/filterQueryEncoding";
+import { isNumericMetadataFilter } from "../../query/dataModel";
 import type { MonitorAlert, MonitorView } from "../types";
 
 /** observationsTableColumnByViewField maps monitor view fields to differing observations table column ids */
@@ -26,13 +27,16 @@ const booleanStringOptionOperator = {
   "<>": "none of",
 } as const;
 
-/** buildDataWindowPermalink links an alert to the data table scoped to its evaluation window, or undefined when NEXTAUTH_URL is unset or the view has no data table */
+/** buildDataWindowPermalink links an alert to the data table scoped to its evaluation window, or undefined when NEXTAUTH_URL is unset or no table can show the alert's filters */
 export function buildDataWindowPermalink(
   params: DataWindowLinkParams,
 ): string | undefined {
   if (params.view === "observations") return linkToObservationsTable(params);
   // Billable units come from the billing ledger, which no table lists.
   if (params.view === "billable-units") return undefined;
+  // The scores table cannot filter metadata as numbers; a link without that
+  // filter would list more scores than the alert counted.
+  if (params.filters.some(isNumericMetadataFilter)) return undefined;
   return linkToScoresTable({ ...params, view: params.view });
 }
 

@@ -468,9 +468,6 @@ export const env = createEnv({
       .enum(["true", "false"])
       .default("false"),
 
-    API_AUTH_MIGRATION: z
-      .enum(["legacy", "shadow", "enforce"])
-      .default("enforce"),
     API_KEY_PROJECT_ROLES_ENABLE: z.enum(["true", "false"]).default("true"),
     API_KEY_ORG_ROLES_ENABLE: z.enum(["true", "false"]).default("false"),
 
@@ -1358,7 +1355,6 @@ export const env = createEnv({
       process.env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS,
     LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED:
       process.env.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED,
-    API_AUTH_MIGRATION: process.env.API_AUTH_MIGRATION,
     API_KEY_PROJECT_ROLES_ENABLE: process.env.API_KEY_PROJECT_ROLES_ENABLE,
     API_KEY_ORG_ROLES_ENABLE: process.env.API_KEY_ORG_ROLES_ENABLE,
     LANGFUSE_EXTERNAL_MEDIA_STORAGE_ORGANIZATION_ID_ALLOWLIST:

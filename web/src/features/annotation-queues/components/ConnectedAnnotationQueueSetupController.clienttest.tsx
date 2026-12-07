@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { SidePanel } from "@/src/components/ui/side-panel";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { ConnectedAnnotationQueueSetupController } from "./ConnectedAnnotationQueueSetupController";
@@ -24,6 +23,17 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+// The invite controller needs the router; this test is about its host.
+vi.mock(
+  "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController",
+  () => ({
+    ConnectedCreateProjectMemberDialogController: ({
+      children,
+    }: {
+      children: (control: { hasAccess: boolean }) => unknown;
+    }) => children({ hasAccess: false }),
+  }),
+);
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => true,
 }));
@@ -287,22 +297,20 @@ function MobileSetupPanel() {
   const [open, onOpenChange] = useState(false);
   return (
     <LayerProvider>
-      <TooltipProvider>
-        <ConnectedAnnotationQueueSetupController
-          projectId="project"
-          queueId="queue"
-          renderLayout={(content) => (
-            <SidePanel
-              id="mobile-queue-setup"
-              mobileTitle="Queue setup"
-              variant="sidebar"
-              mobileOpenState={{ open, onOpenChange }}
-            >
-              {content}
-            </SidePanel>
-          )}
-        />
-      </TooltipProvider>
+      <ConnectedAnnotationQueueSetupController
+        projectId="project"
+        queueId="queue"
+        renderLayout={(content) => (
+          <SidePanel
+            id="mobile-queue-setup"
+            mobileTitle="Queue setup"
+            variant="sidebar"
+            mobileOpenState={{ open, onOpenChange }}
+          >
+            {content}
+          </SidePanel>
+        )}
+      />
     </LayerProvider>
   );
 }
@@ -311,16 +319,14 @@ function SetupPanel() {
   const [visible, setVisible] = useState(true);
   return (
     <LayerProvider>
-      <TooltipProvider>
-        <button onClick={() => setVisible(!visible)}>
-          {visible ? "Hide setup" : "Show setup"}
-        </button>
-        <ConnectedAnnotationQueueSetupController
-          projectId="project"
-          queueId="queue"
-          renderLayout={(content) => (visible ? content : null)}
-        />
-      </TooltipProvider>
+      <button onClick={() => setVisible(!visible)}>
+        {visible ? "Hide setup" : "Show setup"}
+      </button>
+      <ConnectedAnnotationQueueSetupController
+        projectId="project"
+        queueId="queue"
+        renderLayout={(content) => (visible ? content : null)}
+      />
     </LayerProvider>
   );
 }

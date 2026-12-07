@@ -1,5 +1,5 @@
+import { clsx } from "clsx";
 import React from "react";
-import { cn } from "@/src/utils/tailwind";
 import { KeyRound, Lock, User } from "@langfuse/icons";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -69,7 +69,7 @@ function ResizableSlidingTabs() {
 
 const overflowTabs = [
   { value: "preview", label: "Preview" },
-  { value: "messages", label: "Messages", internal: true },
+  { value: "messages", label: "Messages", releaseStatus: "internal" as const },
   { value: "attributes", label: "Attributes" },
   { value: "scores", label: "Scores" },
   {
@@ -84,7 +84,7 @@ const overflowTriggers = overflowTabs.map((tab) => (
     key={tab.value}
     value={tab.value}
     label={tab.label}
-    internal={tab.internal}
+    releaseStatus={tab.releaseStatus}
     tooltip={tab.tooltip}
   />
 ));
@@ -146,7 +146,7 @@ function OverflowTabsWithTrailing() {
             {overflowTriggers}
           </Tabs.List>
           <span
-            className={cn(
+            className={clsx(
               "text-muted-foreground w-64 shrink-0 px-2 text-xs",
               value === "scores" && "invisible",
             )}

@@ -578,5 +578,39 @@ const TOOL_CALL_DELTA: Node = Object::new(&[
 .indexed(&["index"])
 .node();
 
+/// Where Chat Completions requests carry additional provider reasoning parameters.
+pub(super) const POLICY_LIMIT_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["reasoning_effort", "reasoningEffort"]],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[
+            &["extra_body", "extraBody"],
+            &["google"],
+            &["thinking_config", "thinkingConfig"],
+            &["thinking_level", "thinkingLevel"],
+        ],
+        crate::policy_limits::Check::Effort,
+    ),
+    (
+        &[
+            &["extra_body", "extraBody"],
+            &["google"],
+            &["thinking_config", "thinkingConfig"],
+            &["thinking_budget", "thinkingBudget"],
+        ],
+        crate::policy_limits::Check::Budget,
+    ),
+    (
+        &[&["enable_thinking"]],
+        crate::policy_limits::Check::EnableBool,
+    ),
+    (
+        &[&["thinking_budget", "thinkingBudget"]],
+        crate::policy_limits::Check::Budget,
+    ),
+];
+
 #[cfg(test)]
 mod tests;

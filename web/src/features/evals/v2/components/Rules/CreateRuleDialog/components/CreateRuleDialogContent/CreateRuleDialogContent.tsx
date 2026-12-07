@@ -25,7 +25,8 @@ import type {
   RuleEvaluatorOption,
   RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
@@ -69,7 +70,7 @@ export function CreateRuleDialogContent({
   onCreated?: () => void;
   onEvaluatorSearchChange: (search: string) => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const { organization } = useProject(projectId);
@@ -118,10 +119,16 @@ export function CreateRuleDialogContent({
       },
     );
   });
-  const isTraceTranscript = useStore(
+  const currentTargetObject = useStore(
     ruleSetupStore,
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject,
   );
+  const isTraceTranscript = currentTargetObject === TopicsTargetObject;
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "create_rule",
+    targetObject: currentTargetObject,
+  });
   const hasRequestedName = useRef(false);
   const suggestName = api.evalsV2.rules.suggestName.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule_name.generate"),
@@ -184,6 +191,10 @@ export function CreateRuleDialogContent({
       ...getFilterAnalyticsProperties(draft.filter),
       samplingPercent: Math.round(draft.sampling * 100),
       isEnabled: true,
+      targetObject: draft.targetObject,
+      evaluatorTypes: [
+        ...new Set(draft.assignments.map(({ evaluatorType }) => evaluatorType)),
+      ],
     });
     onCreated?.();
     if (successNotification === "toast") {

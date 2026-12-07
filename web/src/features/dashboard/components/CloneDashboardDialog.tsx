@@ -5,6 +5,7 @@ export function CloneDashboardDialog({
   dashboardName,
   setAsHome,
   hasPendingChange,
+  continuesCardEdit = false,
   existingCloneName,
   isPending,
   onConfirm,
@@ -13,6 +14,7 @@ export function CloneDashboardDialog({
   dashboardName: string;
   setAsHome: boolean;
   hasPendingChange: boolean;
+  continuesCardEdit?: boolean;
   existingCloneName?: string;
   isPending: boolean;
   onConfirm: () => void;
@@ -40,10 +42,11 @@ export function CloneDashboardDialog({
           {hasPendingChange && " Your change will be applied to the clone."}
           {setAsHome && " The clone will become your Home dashboard."}
         </p>
-        <p className="text-muted-foreground">
-          You can rearrange or remove Langfuse-maintained tiles. Editing their
-          content isn&rsquo;t available yet.
-        </p>
+        {continuesCardEdit && (
+          <p className="text-muted-foreground">
+            The selected card will open in the widget editor in your copy.
+          </p>
+        )}
         {existingCloneName && (
           <Banner
             actions={[

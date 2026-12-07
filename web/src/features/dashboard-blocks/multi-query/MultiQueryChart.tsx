@@ -1,0 +1,242 @@
+import Link from "next/link";
+import { DownloadIcon, TableIcon, ListIcon } from "@langfuse/icons";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { downloadChartDataCsv } from "@/src/features/widgets/chart-library/downloadChartDataCsv";
+import {
+  buildTableFilterHref,
+  buildScoreRecordsHref,
+} from "@/src/features/dashboard/lib/buildTableFilterHref";
+import {
+  type MultiQueryConfig,
+  singleChart,
+  getWidgetQueryView,
+} from "@langfuse/shared/dashboards";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import {
+  useMultiQueryWidget,
+  type MultiQueryWidgetContext,
+} from "./useMultiQueryWidget";
+import { MultiQueryResultView } from "./MultiQueryResultView";
+
+type ChartProps = MultiQueryWidgetContext & {
+  config: MultiQueryConfig;
+  actions?: DataCardActions;
+};
+type MenuItem = NonNullable<DataCardActions["menu"]>[number];
+const isDownload = (item: MenuItem) => item.id.startsWith("download");
+const isDestructive = (item: MenuItem) =>
+  item.type === "item" && item.variant === "destructive";
+
+export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+  const callerMenu = actions?.menu ?? [];
+  const active = singleChart(config);
+  const runtime = useMultiQueryWidget(active, context, true);
+  const capture = usePostHogClientCapture();
+  // Filters that do not reach every query, e.g. a query's own environment filter winning over the dashboard's.
+  const scopeNotes = runtime.plan?.warnings ?? [];
+  const plot = (
+    <MultiQueryResultView
+      key={active.id}
+      config={runtime.config}
+      runtime={runtime}
+    />
+  );
+  return (
+    <DialogController<"data" | "sources">
+      renderDialog={({ state }) =>
+        state === "data" ? (
+          <Dialog title={config.title} size="xxl" noCapture>
+            <Dialog.Body>
+              <div className="flex h-[65vh] min-h-0 flex-col">
+                <MultiQueryResultView
+                  config={runtime.config}
+                  runtime={runtime}
+                  asTable
+                />
+              </div>
+            </Dialog.Body>
+          </Dialog>
+        ) : (
+          <Dialog title="Explore source records" noCapture>
+            <Dialog.Body>
+              <p className="text-muted-foreground mb-4 text-sm">
+                Choose a query from {active.label}. Formulas are calculated from
+                these sources and do not have their own records.
+              </p>
+              <div className="space-y-4">
+                {active.queries.map((source) => {
+                  if (source.view === "billable-units")
+                    return (
+                      <p
+                        key={source.id}
+                        className="text-muted-foreground text-sm"
+                      >
+                        {source.label} · Billing records do not have a record
+                        table to explore.
+                      </p>
+                    );
+                  const query = runtime.plan?.queries.find(
+                    (item) => item.source.id === source.id,
+                  )?.query;
+                  if (!query)
+                    return (
+                      <p key={source.id}>
+                        {source.label} · Fix this query configuration to explore
+                        its records.
+                      </p>
+                    );
+                  const target = source.view.startsWith("scores")
+                    ? buildScoreRecordsHref(
+                        context.projectId,
+                        getWidgetQueryView(source.view),
+                        query.filters,
+                        runtime.dateRange,
+                        {
+                          allScoreTypes: source.view === "scores",
+                          dimensions: source.dimensions.map(
+                            (dimension) => dimension.field,
+                          ),
+                        },
+                      )
+                    : buildTableFilterHref(
+                        context.projectId,
+                        getWidgetQueryView(source.view),
+                        query.filters,
+                        runtime.dateRange,
+                        context.readPath,
+                      );
+                  const missing = [...target.notApplicable.values()];
+                  return (
+                    <div key={source.id}>
+                      <Link className="font-bold underline" href={target.href}>
+                        {source.label}
+                      </Link>
+                      {missing.length > 0 && (
+                        <p className="text-muted-foreground text-sm">
+                          Record-table scope differs: {missing.join("; ")}.
+                        </p>
+                      )}
+                      {target.droppedForLength > 0 && (
+                        <p className="text-muted-foreground text-sm">
+                          {target.droppedForLength} filters cannot fit in the
+                          record-table link.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Dialog.Body>
+          </Dialog>
+        )
+      }
+    >
+      {({ openDialog }) => (
+        <section
+          className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col rounded-lg border"
+          aria-label={config.title}
+        >
+          <div className="flex shrink-0 flex-col gap-0.5 p-4">
+            <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h3
+                  className="min-w-0 truncate text-base leading-5 font-bold tracking-tight"
+                  title={config.title}
+                >
+                  {config.title}
+                </h3>
+                {scopeNotes.length > 0 ? (
+                  <InfoHint
+                    label="Filter scope"
+                    content={scopeNotes.join(" ")}
+                  />
+                ) : null}
+              </div>
+              <DataCardActionBar
+                noCapture
+                actions={{
+                  ...actions,
+                  // The card's own items first, downloads together, destructive items last.
+                  menu: [
+                    ...callerMenu.filter(
+                      (item) => !isDownload(item) && !isDestructive(item),
+                    ),
+                    {
+                      id: "result-data",
+                      type: "item",
+                      title: "View result data",
+                      icon: TableIcon,
+                      onClick: () => {
+                        openDialog("data");
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "view_result_data",
+                          isV4: runtime.isV4,
+                        });
+                      },
+                    },
+                    {
+                      id: "source-records",
+                      type: "item",
+                      title: "Explore source records",
+                      icon: ListIcon,
+                      onClick: () => {
+                        openDialog("sources");
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "explore_source_records",
+                          isV4: runtime.isV4,
+                        });
+                      },
+                    },
+                    ...callerMenu.filter(isDownload),
+                    {
+                      id: "download-csv",
+                      type: "item",
+                      title: "Download as CSV",
+                      icon: DownloadIcon,
+                      disabled: runtime.result.pending
+                        ? { reason: "Chart data is still loading" }
+                        : undefined,
+                      onClick: () => {
+                        downloadChartDataCsv(
+                          runtime.result.values.map((row) => ({
+                            Time: row.time ?? "",
+                            Series: row.queryLabel,
+                            Metric: row.metricLabel,
+                            Breakdown: JSON.stringify(row.dimensions),
+                            Bin: row.bin ?? "",
+                            Value: row.value,
+                            Unit: row.unit ?? "",
+                            Evaluations: row.evaluationCount ?? "",
+                          })),
+                          config.title,
+                        );
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "download_csv",
+                          isV4: runtime.isV4,
+                        });
+                      },
+                    },
+                    ...callerMenu.filter(isDestructive),
+                  ],
+                }}
+              />
+            </div>
+            {config.description ? (
+              <p className="text-muted-foreground line-clamp-2 text-sm">
+                {config.description}
+              </p>
+            ) : null}
+          </div>
+          {plot}
+        </section>
+      )}
+    </DialogController>
+  );
+}

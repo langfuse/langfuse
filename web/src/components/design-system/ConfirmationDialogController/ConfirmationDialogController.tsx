@@ -1,4 +1,3 @@
-/* eslint-disable boundaries/dependencies */
 "use client";
 
 import * as React from "react";
@@ -6,7 +5,9 @@ import * as React from "react";
 import { Banner } from "../Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+// eslint-disable-next-line boundaries/dependencies -- Existing confirmation input.
 import { Input } from "@/src/components/ui/input";
+// eslint-disable-next-line boundaries/dependencies -- Existing confirmation input label.
 import { Label } from "@/src/components/ui/label";
 
 type ConfirmationDialogValueCallback<TValue, TResult> = [TValue] extends [
@@ -42,6 +43,7 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled?: boolean;
   error?: string;
   loading?: boolean;
+  /** Blocks the dialog from session replay, for titles or text with customer data. */
   noCapture?: boolean;
   onAfterDismiss?: () => void;
   onConfirm: ConfirmationDialogValueCallback<TValue, void | Promise<void>>;
@@ -83,8 +85,8 @@ function ConfirmationDialogController<TValue = undefined>({
       }}
       renderDialog={({ closeDialog }) => (
         <Dialog
-          title={resolvedTitle}
           noCapture={noCapture}
+          title={resolvedTitle}
           actions={[
             {
               disabled:
