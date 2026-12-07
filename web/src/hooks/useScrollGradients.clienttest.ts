@@ -1,5 +1,4 @@
 import { act, renderHook } from "@testing-library/react";
-import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useScrollGradients } from "./useScrollGradients";
@@ -14,6 +13,7 @@ function viewportElement() {
   Object.defineProperties(viewport, {
     clientHeight: { configurable: true, value: 100 },
     scrollHeight: { configurable: true, value: 200 },
+    scrollTop: { configurable: true, writable: true, value: 0 },
   });
   return viewport;
 }
@@ -39,14 +39,9 @@ describe("useScrollGradients", () => {
     expect(result.current.bottom).toBe(true);
   });
 
-  it("does not tear down observers when React detaches and reattaches the same node", async () => {
-    const disconnect = vi.fn();
-    class TrackingObserver {
-      observe() {}
-      disconnect = disconnect;
-    }
-    vi.stubGlobal("ResizeObserver", TrackingObserver);
-    vi.stubGlobal("MutationObserver", TrackingObserver);
+  it("keeps measuring through a transient callback-ref detach", () => {
+    vi.stubGlobal("ResizeObserver", Observer);
+    vi.stubGlobal("MutationObserver", Observer);
 
     const { result } = renderHook(() =>
       useScrollGradients<HTMLDivElement>(true),
@@ -56,16 +51,19 @@ describe("useScrollGradients", () => {
     act(() => {
       result.current.register(viewport);
     });
-    disconnect.mockClear();
+    expect(result.current.bottom).toBe(true);
+    expect(result.current.top).toBe(false);
 
-    await act(async () => {
-      flushSync(() => {
-        result.current.register(null);
-      });
-      result.current.register(viewport);
+    act(() => {
+      result.current.register(null);
     });
 
-    expect(disconnect).not.toHaveBeenCalled();
+    viewport.scrollTop = 50;
+    act(() => {
+      result.current.recompute();
+    });
+
+    expect(result.current.top).toBe(true);
     expect(result.current.bottom).toBe(true);
   });
 });
