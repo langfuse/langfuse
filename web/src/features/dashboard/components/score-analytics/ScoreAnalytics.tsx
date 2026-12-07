@@ -18,7 +18,7 @@ import {
   isCategoricalDataType,
   isNumericDataType,
 } from "@/src/features/scores/lib/helpers";
-import React, { useMemo } from "react";
+import React, { type Ref, useMemo } from "react";
 import { Separator } from "@/src/components/ui/separator";
 import { NumericScoreTimeSeriesCard } from "@/src/features/dashboard/components/score-analytics/NumericScoreTimeSeriesCard";
 import { CategoricalScoreCard } from "@/src/features/dashboard/components/score-analytics/CategoricalScoreCard";
@@ -30,6 +30,7 @@ export function ScoreAnalytics(props: {
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
   className?: string;
+  contentRef?: Ref<HTMLDivElement>;
   agg: DashboardDateRangeAggregationOption;
   globalFilterState: FilterState;
   fromTimestamp: Date;
@@ -118,15 +119,18 @@ export function ScoreAnalytics(props: {
     }) ?? props.actions;
   return (
     <div className={props.className}>
-      <Card>
-        <div className="flex flex-col gap-4 p-4">
+      <Card layout="fill">
+        <div
+          ref={props.contentRef}
+          className="flex shrink-0 flex-col gap-4 p-4"
+        >
           <div className="flex flex-col">
             <div className="flex min-h-5 min-w-0 items-center justify-between gap-3">
               <h3
                 className="truncate text-base leading-5 font-bold tracking-tight"
-                title="Scores Analytics"
+                title="Scores analytics"
               >
-                Scores Analytics
+                Scores analytics
               </h3>
               {actions && (
                 <DataCardActionBar

@@ -58,7 +58,7 @@ export const HoverActions = meta.story({
     return (
       <Card>
         <div className="flex w-80 items-center justify-between gap-3 p-4">
-          <h3 className="text-base font-bold">Scores Analytics</h3>
+          <h3 className="text-base font-bold">Scores analytics</h3>
           <DataCardActionBar
             actions={{
               draggable: true,
@@ -72,7 +72,7 @@ export const HoverActions = meta.story({
     );
   },
   play: async ({ canvas }) => {
-    const heading = canvas.getByRole("heading", { name: "Scores Analytics" });
+    const heading = canvas.getByRole("heading", { name: "Scores analytics" });
     const card = heading.closest(".group");
     if (!card) throw new Error("Card container not found");
     await expect(getComputedStyle(card).paddingTop).toBe("0px");

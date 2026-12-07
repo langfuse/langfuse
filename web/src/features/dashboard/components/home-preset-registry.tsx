@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { type ReactNode, type Ref } from "react";
 import type { HomeWidgetRecipeContext } from "@/src/features/dashboard-blocks/homeWidgetRecipes";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
@@ -47,6 +47,8 @@ export interface PresetWidgetContext {
     onActiveKeyChange: (key: string | undefined) => void;
   };
   className: string;
+  /** Intrinsic content wrapper measured in content-sized grid mode so the outer card can still fill its cell. */
+  contentRef?: Ref<HTMLDivElement>;
 }
 
 /**
@@ -224,6 +226,7 @@ const HOME_PRESETS: Record<
       actions={ctx.actions}
       actionsForSelection={ctx.actionsForSelection}
       className={ctx.className}
+      contentRef={ctx.contentRef}
       agg={ctx.agg}
       projectId={ctx.projectId}
       globalFilterState={ctx.globalFilterState}
