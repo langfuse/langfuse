@@ -174,10 +174,15 @@ jobs:
         run: |
           # Any HTTP answer, 401 included, means Registry1 is up and the
           # credentials are the problem, which must still fail the deploy.
-          if curl -sS -o /dev/null --max-time 20 https://registry1.dso.mil/v2/; then
-            echo "::error::Iron Bank is reachable but login failed; check IRONBANK_USER and IRONBANK_PASS."
-            exit 1
-          fi
+          # Probing several times keeps a brief network blip from shipping
+          # public UBI9 images; only a sustained outage falls back.
+          for attempt in 1 2 3; do
+            if curl -sS -o /dev/null --max-time 20 https://registry1.dso.mil/v2/; then
+              echo "::error::Iron Bank is reachable but login failed; check IRONBANK_USER and IRONBANK_PASS, or re-run if it was a transient error."
+              exit 1
+            fi
+            if [ "$attempt" -lt 3 ]; then sleep 15; fi
+          done
           echo "::warning::Iron Bank login failed, building this cloud image on Red Hat's public UBI9 ($PUBLIC_UBI9_BASE, $PUBLIC_UBI9_MICRO) instead of the Iron Bank bases."
           echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
           echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
