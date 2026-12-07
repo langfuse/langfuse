@@ -76,19 +76,17 @@ beforeAll(async () => {
     if (interaction) {
       let raw = "";
       for await (const chunk of req) raw += chunk;
-      const nextReq = Object.assign(req, {
-        query: { uid: interaction[1] },
-        body: raw ? JSON.parse(raw) : undefined,
-      }) as unknown as NextApiRequest;
+      const nextReq = req as unknown as NextApiRequest;
+      nextReq.query = { uid: interaction[1] };
+      nextReq.body = raw ? JSON.parse(raw) : undefined;
       await INTERACTION_STEPS[interaction[2]](nextReq, nextRes);
       return;
     }
-    const nextReq = Object.assign(req, {
-      query: {
-        ...Object.fromEntries(url.searchParams),
-        oidc: url.pathname.replace(/^\/api\/oauth\//, "").split("/"),
-      },
-    }) as unknown as NextApiRequest;
+    const nextReq = req as unknown as NextApiRequest;
+    nextReq.query = {
+      ...Object.fromEntries(url.searchParams),
+      oidc: url.pathname.replace(/^\/api\/oauth\//, "").split("/"),
+    };
     await oidcRoute(nextReq, nextRes);
   });
   await new Promise<void>((resolve) => server.listen(0, resolve));
