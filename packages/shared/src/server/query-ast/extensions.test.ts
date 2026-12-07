@@ -550,9 +550,11 @@ describe("lambda helpers", () => {
     ];
 
   it.each(helpers)("%s names the parameters as `params` says", (fn, call) => {
-    expect(renderClickhouseExpression(call(["k", "u"]))).toMatch(
-      new RegExp(`^${fn}\\(\\(k, u\\) -> `),
-    );
+    expect(
+      renderClickhouseExpression(call(["k", "u"])).startsWith(
+        `${fn}((k, u) -> `,
+      ),
+    ).toBe(true);
   });
 
   // Nested parameters get the depth as suffix (`x`, then `x1`), so a custom
