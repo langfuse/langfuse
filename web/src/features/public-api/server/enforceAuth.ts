@@ -102,10 +102,14 @@ export async function enforceAuth({
     if (!auth.success) return auth;
 
     const { context } = auth;
-    if (context.principal.kind === "admin") {
-      return enforceAdmin(context, req, action, span);
+    switch (context.principal.kind) {
+      case "admin":
+        return enforceAdmin(context, req, action, span);
+      case "apiKey":
+        return enforceApiKey(context, req, action, span);
+      default:
+        return infrastructureError(`Unexpected principal on the public api`);
     }
-    return enforceApiKey(context, req, action, span);
   });
 }
 
