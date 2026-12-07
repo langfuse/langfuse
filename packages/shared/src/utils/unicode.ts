@@ -103,7 +103,12 @@ export function decodeUnicodeEscapesOnly(
             // In greedy mode, the low surrogate may be preceded by extra backslashes
             let k = j + 5;
             while (k < n && input.charCodeAt(k) === BACKSLASH) k++;
-            if (k < n && input.charCodeAt(k) === U_CHAR && k + 5 <= n) {
+            if (
+              k > j + 5 &&
+              k < n &&
+              input.charCodeAt(k) === U_CHAR &&
+              k + 5 <= n
+            ) {
               const low = parseHex4(input, k + 1);
               if (low >= LOW_SURROGATE_START && low <= LOW_SURROGATE_END) {
                 const cp =

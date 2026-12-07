@@ -94,5 +94,21 @@ describe("decodeUnicodeEscapesOnly", () => {
         "\\uD83DA",
       );
     });
+
+    it("should preserve lone high surrogate when following low-surrogate hex lacks a backslash in greedy mode", () => {
+      expect(decodeUnicodeEscapesOnly("\\uD83DuDE00", true)).toBe(
+        "\\uD83DuDE00",
+      );
+      expect(decodeUnicodeEscapesOnly("\\\\uD83DuDE00", true)).toBe(
+        "\\uD83DuDE00",
+      );
+    });
+
+    it("should decode surrogate pairs with extra backslashes before low surrogate in greedy mode", () => {
+      expect(decodeUnicodeEscapesOnly("\\uD83D\\\\uDE00", true)).toBe("😀");
+      expect(decodeUnicodeEscapesOnly("\\\\uD83D\\\\\\\\uDE00", true)).toBe(
+        "😀",
+      );
+    });
   });
 });
