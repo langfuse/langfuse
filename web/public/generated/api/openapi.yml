@@ -12404,8 +12404,7 @@ components:
       title: PromptVariableMappingInput
       type: object
       description: >-
-        Connects one prompt variable to data from an observation, experiment, or
-        trace.
+        Connects one prompt variable to data from an observation or trace.
 
 
         Manual mappings are used for `llm_as_judge` evaluators. `code`
