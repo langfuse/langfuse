@@ -50,6 +50,11 @@ vi.mock("@/src/features/notifications/showErrorToast", () => ({
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({ invalidate: vi.fn() }),
+    oauth: {
+      serverInfo: {
+        useQuery: () => ({ data: { enabled: false } }),
+      },
+    },
     userAccount: {
       updateDisplayName: {
         useMutation: () => ({
