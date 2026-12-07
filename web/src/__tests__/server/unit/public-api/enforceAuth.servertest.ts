@@ -391,7 +391,11 @@ describe("enforceAuth without a named project", () => {
         action: __dangerouslySkipAuthz,
         isAdminApiKeyAuthAllowed: true,
       }),
-    ).toMatchObject(forbidden("Missing 'langfuse-project-id' header"));
+    ).toMatchObject(
+      forbidden(
+        "Multi-project API keys require the 'langfuse-project-id' header to select a project",
+      ),
+    );
   });
 
   it("scopes a skipped-authorization request to the key's organization", async () => {

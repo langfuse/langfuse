@@ -123,9 +123,7 @@ async function enforceAdminAuthz(
 ): Promise<EnforceAuthResult> {
   const project = getProjectId(context, req, span);
   if (!project.success) return project;
-  if (!project.projectId) {
-    return forbiddenError(`Missing '${projectIdHeader}' header`);
-  }
+  if (!project.projectId) return missingProjectError();
 
   const org = await lookupProjectOrgId(project.projectId);
   if (!org.success) return org;
