@@ -11,8 +11,8 @@ import { type Credential } from "@/src/features/apiKey/helpers/parseAuthorizatio
 import { ApiKeyRepository } from "@/src/features/apiKey/apiKeyRepository";
 import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
 import { matchesAdminApiKey } from "@/src/features/apiKey/helpers/matchesAdminApiKey";
+import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import {
-  internalServerError,
   unauthorizedError,
   type ErrorResult,
   type Success,
@@ -102,7 +102,7 @@ export class Verifier {
     try {
       valid = await verifySecretKey(secretKey, found.apiKey.hashedSecretKey);
     } catch (error) {
-      return internalServerError(`slow verify failed: ${String(error)}`);
+      return infrastructureError("slow verify failed", error);
     }
     if (!valid) return null;
 

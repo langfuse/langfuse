@@ -9,6 +9,7 @@ import {
   toChartFilters,
 } from "./chartFilterCompatibility";
 import { type FilterState } from "@langfuse/shared";
+import type { CompareOp } from "@/src/features/search-bar/lib/ast";
 
 describe("chartFilterExclusionReason", () => {
   it("returns null for forwardable columns", () => {
@@ -269,13 +270,18 @@ describe("chartSearchFieldReason", () => {
     expect(chartSearchFieldReason("has")).toMatch(/is set/i);
   });
 
-  it("deactivates a numeric metadata comparison but not a metadata text match", () => {
-    expect(chartSearchFieldReason("metadata.attempt", undefined, ">")).toMatch(
-      /this field/i,
-    );
-    expect(
-      chartSearchFieldReason("metadata.attempt", undefined, "="),
-    ).toBeNull();
+  it("deactivates a numeric metadata filter but not a metadata text match", () => {
+    const reason = (op: CompareOp, values: string[], quoted?: boolean) =>
+      chartSearchFieldReason("metadata.attempt", undefined, {
+        op,
+        values,
+        quoted,
+      });
+    expect(reason(">", ["2"])).toMatch(/this field/i);
+    expect(reason("exact", ["2"])).toMatch(/this field/i);
+    expect(reason("exact", ["2"], true)).toBeNull();
+    expect(reason("exact", ["007"])).toBeNull();
+    expect(reason("=", ["2"])).toBeNull();
   });
 });
 

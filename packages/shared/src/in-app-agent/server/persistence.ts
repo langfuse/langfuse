@@ -39,6 +39,8 @@ import {
   getInAppAgentSilentMcpOutputFilePath,
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
+  toModelVisibleMcpToolResult,
+  toModelVisibleMcpToolResultContent,
 } from "./toolResults";
 import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
@@ -302,8 +304,13 @@ export function createSandboxToolCallFileAccumulator(
       request: string;
     }
   >();
-  const files: Array<{ path: string; content: string }> = [];
+  const files: Array<{ path: string; content: string; mtimeMs: number }> = [];
   const completedToolCallIds = new Set<string>();
+
+  // Files arrive in completion order, but persisted results flushed together
+  // share one `createdAt`. Strictly increasing mtimes keep `ls -t` in order.
+  const nextMtimeMs = (completedAt: Date) =>
+    Math.max(completedAt.getTime(), (files.at(-1)?.mtimeMs ?? -Infinity) + 1);
 
   const processToolCall = (toolCall: CompletedInAppAgentMcpToolCall) => {
     if (completedToolCallIds.has(toolCall.toolCallId)) {
@@ -331,12 +338,14 @@ export function createSandboxToolCallFileAccumulator(
           request: draft
             ? parseSandboxToolCallValue(draft.request)
             : toolCall.request,
-          response: toolCall.response,
+          // The model reads these files, so they hold only what it may see.
+          response: toModelVisibleMcpToolResult(toolCall.response),
           error: toolCall.error,
         },
         null,
         2,
       ),
+      mtimeMs: nextMtimeMs(new Date()),
     });
   };
 
@@ -387,9 +396,11 @@ export function createSandboxToolCallFileAccumulator(
     const error = getString(event, "error") ?? null;
     // Unwrap once and classify the result we would archive, rather than parsing
     // the raw content here and again on the way into the file.
-    const response = parseSandboxToolCallValue(
-      getString(event, "content"),
-      getSandboxInAppAgentMcpToolResultContent,
+    const response = toModelVisibleMcpToolResult(
+      parseSandboxToolCallValue(
+        getString(event, "content"),
+        getSandboxInAppAgentMcpToolResultContent,
+      ),
     );
 
     drafts.delete(toolCallId);
@@ -410,6 +421,7 @@ export function createSandboxToolCallFileAccumulator(
         null,
         2,
       ),
+      mtimeMs: nextMtimeMs(createdAt),
     });
   };
 
@@ -617,8 +629,24 @@ function sanitizeConversationMessagesForReplay(
     messagesWithoutRedirectActions,
   );
   return stripAssistantRunIds(
-    dropEmptyAssistantMessages(messagesWithoutOrphanToolCalls),
+    dropEmptyAssistantMessages(
+      stripToolResultMeta(messagesWithoutOrphanToolCalls),
+    ),
   );
+}
+
+/** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */
+function stripToolResultMeta(
+  messages: readonly AgUiMessage[],
+): readonly AgUiMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "tool") {
+      return message;
+    }
+
+    const content = toModelVisibleMcpToolResultContent(message.content);
+    return content === message.content ? message : { ...message, content };
+  });
 }
 
 export function redactSilentToolMessages(messages: readonly AgUiMessage[]) {

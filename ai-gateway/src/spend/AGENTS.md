@@ -4,4 +4,4 @@
 After changing the TypeScript cost calculation, regenerate `ai-gateway/tests/fixtures/cost-cases.json`:
 `pnpm --filter @langfuse/shared run test gatewayCostFixture -u`.
 
-Counter keys start with `gateway-spend:`; nothing else may write under that prefix. Total counters never expire, so the Redis must not evict (see README "Budgets").
+Counter keys start with `gateway-spend:`; nothing else may write under that prefix. Total counters expire 30 days after they were last read or added to and are restored from Web's recorded spend (`restore.rs`); the Redis must still not evict, since a counter younger than that is never restored (see README "Budgets").

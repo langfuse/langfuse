@@ -118,7 +118,6 @@ const EXAMPLES = [
 ] as const;
 
 const TRACE_EXAMPLES = [
-  EXAMPLES.find((example) => example.label === "Experiments")!,
   {
     label: "Errors",
     icon: CircleAlert,
@@ -305,9 +304,15 @@ export function SampleObservationSelectorBase(
     activeRegistry,
     datasetOptions,
     mapObservedOptions,
+    targetObject,
   });
-  const { searchRegistry, observed, builderColumns, queryOnlyColumnIds } =
-    options;
+  const {
+    searchRegistry,
+    observed,
+    builderColumns,
+    builderOperators,
+    queryOnlyColumnIds,
+  } = options;
   const reusableRuleFilters = useReusableRuleFilterPresets(
     projectId,
     searchRegistry,
@@ -650,6 +655,7 @@ export function SampleObservationSelectorBase(
             tableName={tableName}
             store={search.store}
             commit={search.commit}
+            hiddenFilters={search.hiddenFilters}
             observed={observed}
             erroredColumns={options.erroredColumns}
             registry={searchRegistry}
@@ -659,7 +665,7 @@ export function SampleObservationSelectorBase(
             onQueryPresetPick={onQueryPresetPick}
             aiDataContext={aiDataContext}
             aiScoreNames={aiScoreNames}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
           <ObservationFilterBuilder
@@ -667,6 +673,7 @@ export function SampleObservationSelectorBase(
             filterState={filterState}
             onChange={setFilters}
             queryOnlyColumnIds={queryOnlyColumnIds}
+            operators={builderOperators}
           />
         )}
         {showTraceDetail && (

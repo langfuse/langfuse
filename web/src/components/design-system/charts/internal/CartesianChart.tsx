@@ -1,10 +1,12 @@
 "use client";
 
+import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
 import type { ReactNode, ComponentProps } from "react";
 import { truncateWithSuffix } from "@langfuse/shared";
 
-import type { CartesianPlot } from "@/src/components/design-system/charts/internal/CartesianLayout";
-import { CartesianLayout } from "./CartesianLayout";
+import type { CartesianPlot } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import { CartesianLayout, Y_AXIS_LABEL_GAP } from "./CartesianLayout.pure";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
 import { ChartContainer } from "./ChartContainer";
 import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants";
 import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth";
@@ -299,7 +301,7 @@ function ChartYAxis({
     return (
       <text
         key={tick}
-        x={left - 8}
+        x={left - Y_AXIS_LABEL_GAP}
         y={y(tick)}
         textAnchor="end"
         dominantBaseline={dominantBaseline}
@@ -325,6 +327,7 @@ function CartesianChartContent({
   zeroY,
   xAxis,
   activeX,
+  activeLine = "behind",
   children,
 }: {
   width: number;
@@ -349,6 +352,8 @@ function CartesianChartContent({
     alignment?: "endpoints" | "center";
   };
   activeX?: { key: string; x: number; label: string };
+  /** "children" leaves the dashed line at the active x to the children, who place it with ChartActiveLine. */
+  activeLine?: "behind" | "children";
   children: ReactNode;
 }) {
   // D3's tick count is a hint, not a limit. Reserve the endpoint labels first;
@@ -424,18 +429,8 @@ function CartesianChartContent({
         left={plot.left}
         valueFormatter={valueFormatter}
       />
-      {activeX ? (
-        <line
-          data-active-reference-line=""
-          x1={activeX.x}
-          x2={activeX.x}
-          y1={plot.top}
-          y2={plot.top + plot.height}
-          stroke="hsl(var(--foreground))"
-          strokeDasharray="3 3"
-          opacity={0.35}
-          pointerEvents="none"
-        />
+      {activeX && activeLine === "behind" ? (
+        <ChartActiveLine x={activeX.x} plot={plot} />
       ) : null}
       {children}
       {xAxis ? (
@@ -463,6 +458,7 @@ export function CartesianChart(
       <ChartContainer>
         {({ width, height }) => (
           <CartesianLayout
+            measureYTickLabel={measureYTickLabelWidth}
             width={width}
             height={height}
             showXAxisLabels={!props.hideXAxisLabels}

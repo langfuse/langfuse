@@ -54,6 +54,7 @@ function WidgetFormFixture({ invalidQuery }: { invalidQuery: boolean }) {
         setDateRangeAndOption={() => {}}
         selectedOption="last7Days"
         filterData={{
+          observedFilterOptions: undefined,
           columns: [],
           columnsWithCustomSelect: [],
           stringObjectValueOptions: undefined,

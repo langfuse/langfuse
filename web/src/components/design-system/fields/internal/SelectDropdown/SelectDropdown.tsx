@@ -3,7 +3,7 @@
 import * as React from "react";
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { ChevronDown, ChevronUp, type IconComponent } from "@langfuse/icons";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { InputDropdown } from "../InputDropdown/InputDropdown";
 import { type Badge } from "../../../Badge/Badge";
@@ -13,6 +13,7 @@ type SelectOption<V> = {
   value: V;
   label: string;
   secondaryLabel?: string;
+  count?: number;
   icon?: IconComponent;
   explanation?: {
     title: string;
@@ -158,6 +159,7 @@ export function SelectDropdown<V extends string>({
             }
             title={node.disabled ? node.disabledReason : node.label}
             badges={node.badges}
+            count={node.count}
           />
         </SelectPrimitive.Item>
       </InputDropdown.Option>

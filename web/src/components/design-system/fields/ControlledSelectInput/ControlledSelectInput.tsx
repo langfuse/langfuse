@@ -1,5 +1,6 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import { Command } from "cmdk";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
@@ -8,9 +9,8 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import type { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
 import type { InputControl } from "../internal/InputControl/InputControl";
 import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
-import { cn } from "@/src/utils/tailwind";
 import { assertUnreachable } from "@/src/utils/types";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 
@@ -38,7 +38,6 @@ export function ControlledSelectInput<V extends string>({
   dropdownWidth = "trigger",
   emptyMessage = "No options available.",
   error,
-  muted,
   prefix,
   clearAction,
   ref,
@@ -82,7 +81,6 @@ export function ControlledSelectInput<V extends string>({
   align?: "start" | "center" | "end";
   dropdownWidth?: "trigger" | "wide";
   error?: boolean;
-  muted?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const container = useLayerContainer("popover");
@@ -159,6 +157,7 @@ export function ControlledSelectInput<V extends string>({
             checked={value?.value === option.value}
             label={option.label}
             secondaryLabel={option.secondaryLabel}
+            count={option.count}
             title={option.disabled ? option.disabledReason : option.label}
             badges={option.badges}
           />
@@ -211,9 +210,9 @@ export function ControlledSelectInput<V extends string>({
             {Icon && <Icon size="base" aria-hidden />}
             <span
               title={value?.label}
-              className={cn(
+              className={clsx(
                 "min-w-0 flex-1 truncate text-left",
-                (muted || !value) && "text-muted-foreground",
+                !value && "text-muted-foreground",
               )}
             >
               {value?.label ?? placeholder}
@@ -313,7 +312,7 @@ export function ControlledSelectInput<V extends string>({
                             if (row.type === "heading")
                               return (
                                 <div
-                                  className={cn(
+                                  className={clsx(
                                     "text-muted-foreground px-1.5 pt-2 pb-1 text-[11px] font-bold",
                                     item.index > 0 &&
                                       "border-border/60 mt-1 border-t",

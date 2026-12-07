@@ -11,9 +11,7 @@ export const appsFeature = {
   description: "Render Langfuse charts inline in the chat (MCP Apps)",
   tools: [{ definition: renderWidgetTool, handler: handleRenderWidget }],
   // renderWidget queries the v2 views, so it is offered where queryMetrics
-  // is. The in-app agent renders no apps, but its 2025-era client declares
-  // no capabilities per request (see clientMayRenderApps).
-  isEnabled: async (context) =>
-    env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" &&
-    !context.inAppAgent,
+  // is. The in-app agent renders it natively from `_meta.widget`.
+  isEnabled: async () =>
+    env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true",
 } as const satisfies McpFeatureModule;

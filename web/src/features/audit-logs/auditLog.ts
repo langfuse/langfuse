@@ -74,6 +74,7 @@ type AuditableResource =
   | "gatewayAiConnection"
   | "gatewaySpendLimit"
   | "gatewayGuardrail"
+  | "gatewayModelAccessPolicy"
   | "topicConfig"
   | "group"
   | "supportAccess"
