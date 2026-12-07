@@ -1,0 +1,8 @@
+export const GATEWAY_VIRTUAL_MODEL_PREFIX = "router/";
+export const GATEWAY_VIRTUAL_MODEL_MAX_SLUG_LENGTH = 64;
+export const GATEWAY_VIRTUAL_MODEL_MAX_STEPS = 5;
+export const GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS = 5;
+export const GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION = 200;
+export const GATEWAY_VIRTUAL_MODEL_SLUG_PATTERN =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+export const GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES = ["weighted"] as const;

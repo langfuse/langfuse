@@ -22,7 +22,12 @@ import {
   getVertexAccessToken,
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
+import {
+  GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
+  GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
+} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import { GatewayVirtualModelStepStrategySchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 export { gatewayApiFormats };
 
@@ -309,31 +314,110 @@ export type GatewayResolveGuardrails = z.infer<
   typeof GatewayResolveGuardrailsSchema
 >;
 
+const GatewayResolveConnectionSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    provider: z.enum(gatewayProviderIds),
+    provider_model: z.string(),
+    api_format: GatewayApiFormatSchema,
+    base_url: z.url(),
+    extra_headers: z.record(z.string(), z.string()),
+    auth: z.union([
+      z.object({ type: z.literal("Bearer"), token: z.string() }).strict(),
+      z
+        .object({
+          type: z.literal("x-api-key"),
+          header: z.literal("x-api-key"),
+          value: z.string(),
+        })
+        .strict(),
+      GatewayResolveAwsSigV4AuthSchema,
+    ]),
+  })
+  .strict();
+export type GatewayResolveConnection = z.infer<
+  typeof GatewayResolveConnectionSchema
+>;
+
+const GatewayResolvePricingSchema = z
+  .object({
+    model_id: z.string(),
+    tiers: z.array(
+      z
+        .object({
+          id: z.string(),
+          name: z.string(),
+          is_default: z.boolean(),
+          priority: z.number().int(),
+          conditions: z.array(
+            z.union([
+              z
+                .object({
+                  usage_detail_pattern: z.string(),
+                  operator: PricingTierUsageConditionSchema.shape.operator,
+                  value: z.number(),
+                  case_sensitive: z.boolean(),
+                })
+                .strict(),
+              z
+                .object({
+                  source: PricingTierAttributeConditionSchema.shape.source,
+                  key: z.string(),
+                  values: z.array(z.string()),
+                })
+                .strict(),
+            ]),
+          ),
+          prices: z.record(z.string(), z.number()),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .nullable();
+export type GatewayResolvePricing = z.infer<typeof GatewayResolvePricingSchema>;
+
+const GatewayResolveRoutingPlanSchema = z
+  .object({
+    virtual_model: z
+      .object({
+        id: z.string(),
+        slug: z.string(),
+      })
+      .strict(),
+    steps: z
+      .array(
+        z
+          .object({
+            strategy: GatewayVirtualModelStepStrategySchema,
+            targets: z
+              .array(
+                z
+                  .object({
+                    connection: GatewayResolveConnectionSchema,
+                    pricing: GatewayResolvePricingSchema,
+                    weight: z.number().int().min(1),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS),
+  })
+  .strict();
+export type GatewayResolveRoutingPlan = z.infer<
+  typeof GatewayResolveRoutingPlanSchema
+>;
+
 export const GatewayResolveResponseSchema = z
   .object({
     version: z.literal(1),
-    connection: z
-      .object({
-        id: z.string(),
-        name: z.string(),
-        provider: z.enum(gatewayProviderIds),
-        provider_model: z.string(),
-        api_format: GatewayApiFormatSchema,
-        base_url: z.url(),
-        extra_headers: z.record(z.string(), z.string()),
-        auth: z.union([
-          z.object({ type: z.literal("Bearer"), token: z.string() }).strict(),
-          z
-            .object({
-              type: z.literal("x-api-key"),
-              header: z.literal("x-api-key"),
-              value: z.string(),
-            })
-            .strict(),
-          GatewayResolveAwsSigV4AuthSchema,
-        ]),
-      })
-      .strict(),
+    connection: GatewayResolveConnectionSchema,
     attribution: z
       .object({
         organization_id: z.string(),
@@ -379,42 +463,10 @@ export const GatewayResolveResponseSchema = z
       .strict(),
     // Prices of the model the request is priced with; null without spend
     // limits or when no model in the ingestion project matches.
-    pricing: z
-      .object({
-        model_id: z.string(),
-        tiers: z.array(
-          z
-            .object({
-              id: z.string(),
-              name: z.string(),
-              is_default: z.boolean(),
-              priority: z.number().int(),
-              conditions: z.array(
-                z.union([
-                  z
-                    .object({
-                      usage_detail_pattern: z.string(),
-                      operator: PricingTierUsageConditionSchema.shape.operator,
-                      value: z.number(),
-                      case_sensitive: z.boolean(),
-                    })
-                    .strict(),
-                  z
-                    .object({
-                      source: PricingTierAttributeConditionSchema.shape.source,
-                      key: z.string(),
-                      values: z.array(z.string()),
-                    })
-                    .strict(),
-                ]),
-              ),
-              prices: z.record(z.string(), z.number()),
-            })
-            .strict(),
-        ),
-      })
-      .strict()
-      .nullable(),
+    pricing: GatewayResolvePricingSchema,
+    // Ordered routing steps for virtual model (`router/<slug>`) requests.
+    // Omitted for direct connection/model requests.
+    routing_plan: GatewayResolveRoutingPlanSchema.optional(),
   })
   .strict();
 export type GatewayResolveResponse = z.infer<

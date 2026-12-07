@@ -23,8 +23,11 @@ import {
   type GatewayApiFormat,
   type GatewayCachedGuardrails,
   type GatewayProviderId,
+  type GatewayResolveConnection,
   type GatewayResolveGuardrails,
+  type GatewayResolvePricing,
   type GatewayResolveResponse,
+  type GatewayResolveRoutingPlan,
   getGatewayUpstream,
   getGatewayUpstreamSecret,
 } from "@/src/features/ai-gateway/server/provider/registry";
@@ -130,6 +133,55 @@ export class GatewayResolveService {
           404,
         );
       }
+      const spendLimits = getEnforcedSpendLimits(context);
+      if (context.virtualModelRoute) {
+        const [
+          { routingPlan, primaryConnection, primaryPricing },
+          resolvedGuardrails,
+        ] = await Promise.all([
+          this.resolveVirtualModelRoutingPlan({
+            context,
+            route: context.virtualModelRoute,
+            apiFormat: params.apiFormat,
+            spendLimits,
+            primaryPricingPromise: params.pricing,
+          }),
+          resolveGuardrails(context.guardrails, context.organizationId),
+        ]);
+        return {
+          version: 1 as const,
+          connection: primaryConnection,
+          attribution: {
+            organization_id: context.organizationId,
+            project_id: ingestionProjectId,
+            key_id: context.apiKeyId,
+            user_id: context.userId,
+            key_name: context.apiKeyName,
+            user_name: context.userName,
+            user_email: context.userEmail,
+            key_metadata: context.keyMetadata,
+            provider_connection_id: primaryConnection.id,
+          },
+          ingestion_mode:
+            ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
+          ingestion:
+            deliversToLangfuse && ingestionProjectId
+              ? this.createIngestionResponse({
+                  mode: ingestionMode,
+                  organizationId: context.organizationId,
+                  projectId: ingestionProjectId,
+                })
+              : null,
+          spend_limits: spendLimits,
+          ...resolvedGuardrails,
+          request_limits: {
+            allow_fast_mode: context.requestOptions.allowFastMode,
+            max_reasoning_level: context.requestOptions.maxReasoningLevel,
+          },
+          pricing: primaryPricing,
+          routing_plan: routingPlan,
+        };
+      }
       const decryptedCredential = decrypt(
         context.connection.encryptedCredential,
       );
@@ -140,7 +192,6 @@ export class GatewayResolveService {
         baseURL: context.connection.baseURL,
         credential: decryptedCredential,
       });
-      const spendLimits = getEnforcedSpendLimits(context);
       const [pricing, connectionAuth, resolvedGuardrails] = await Promise.all([
         params.pricing,
         this.resolveConnectionAuth({
@@ -199,6 +250,124 @@ export class GatewayResolveService {
         pricing,
       };
     });
+  }
+
+  private async resolveVirtualModelRoutingPlan(params: {
+    context: GatewayApiKeyAuthContext;
+    route: NonNullable<GatewayApiKeyAuthContext["virtualModelRoute"]>;
+    apiFormat: GatewayApiFormat;
+    spendLimits: GatewayResolveResponse["spend_limits"];
+    primaryPricingPromise: ReturnType<GatewayResolveService["findPricing"]>;
+  }): Promise<{
+    routingPlan: GatewayResolveRoutingPlan;
+    primaryConnection: GatewayResolveConnection;
+    primaryPricing: GatewayResolvePricing;
+  }> {
+    const { context, route, apiFormat, spendLimits } = params;
+    const uniqueConnections = new Map<
+      string,
+      NonNullable<GatewayApiKeyAuthContext["connection"]>
+    >();
+    const uniqueModels = new Set<string>();
+    for (const step of route.steps) {
+      for (const target of step.targets) {
+        uniqueConnections.set(target.connection.id, target.connection);
+        uniqueModels.add(target.providerModel);
+      }
+    }
+
+    const resolvedConnectionsPromise = Promise.all(
+      [...uniqueConnections.values()].map(async (connection) => {
+        const decryptedCredential = decrypt(connection.encryptedCredential);
+        const upstream = getGatewayUpstream({
+          provider: connection.provider,
+          apiFormat,
+          config: connection.config,
+          baseURL: connection.baseURL,
+          credential: decryptedCredential,
+        });
+        const auth = await this.resolveConnectionAuth({
+          organizationId: context.organizationId,
+          connectionId: connection.id,
+          provider: connection.provider,
+          config: connection.config,
+          baseURL: connection.baseURL,
+          credential: decryptedCredential,
+          externalId: connection.externalId,
+          authType: upstream.authType,
+        });
+        return [
+          connection.id,
+          {
+            id: connection.id,
+            name: connection.name,
+            provider: connection.provider.toLowerCase() as GatewayProviderId,
+            api_format: apiFormat,
+            base_url: upstream.baseUrl,
+            extra_headers:
+              decryptAndParseExtraHeaders(connection.extraHeaders) ?? {},
+            auth,
+          },
+        ] as const;
+      }),
+    );
+
+    const primaryModel = route.steps[0]!.targets[0]!.providerModel;
+    const needsPricing =
+      spendLimits.length > 0 && Boolean(context.ingestionProjectId);
+    const pricingByModelPromise = needsPricing
+      ? Promise.all(
+          [...uniqueModels].map(async (providerModel) => {
+            const pricing =
+              providerModel === primaryModel
+                ? await params.primaryPricingPromise
+                : await findGatewayModelPricing({
+                    projectId: context.ingestionProjectId!,
+                    providerModel,
+                  });
+            return [providerModel, pricing] as const;
+          }),
+        )
+      : params.primaryPricingPromise.then(() => [] as const);
+
+    const [resolvedConnectionEntries, pricingEntries] = await Promise.all([
+      resolvedConnectionsPromise,
+      pricingByModelPromise,
+    ]);
+    const connectionById = new Map(resolvedConnectionEntries);
+    const pricingByModel = new Map<string, GatewayResolvePricing>(
+      pricingEntries,
+    );
+
+    const steps: GatewayResolveRoutingPlan["steps"] = route.steps.map(
+      (step) => ({
+        strategy: step.strategy,
+        targets: step.targets.map((target) => {
+          const baseConnection = connectionById.get(target.connection.id)!;
+          return {
+            connection: {
+              ...baseConnection,
+              provider_model: target.providerModel,
+            },
+            pricing: pricingByModel.get(target.providerModel) ?? null,
+            weight: target.weight,
+          };
+        }),
+      }),
+    );
+
+    const firstTarget = steps[0]!.targets[0]!;
+    return {
+      routingPlan: {
+        virtual_model: {
+          id: route.id,
+          slug: route.slug,
+        },
+        steps,
+      },
+      primaryConnection: firstTarget.connection,
+      primaryPricing: firstTarget.pricing,
+    };
   }
 
   // Vertex AI, Bedrock IAM role, and Azure Entra ID connections exchange

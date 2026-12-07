@@ -11,8 +11,8 @@ pub use contracts::{
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
 pub(crate) use contracts::{
-    ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, SpendLimit, string_enum,
-    valid_extra_header,
+    ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan, RoutingStep,
+    RoutingStrategy, RoutingTarget, SpendLimit, string_enum, valid_extra_header,
 };
 use reqwest::{
     Client, Method, Url,

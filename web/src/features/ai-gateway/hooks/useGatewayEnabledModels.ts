@@ -17,6 +17,10 @@ export function useGatewayEnabledModels(
     { orgId: organizationId },
     { enabled },
   );
+  const virtualModels = api.aiGateway.virtualModels.listSummary.useQuery(
+    { orgId: organizationId },
+    { enabled },
+  );
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: enabled && connections.isSuccess,
   });
@@ -28,7 +32,13 @@ export function useGatewayEnabledModels(
 
   const enabledModels =
     connections.data && catalog.results
-      ? listGatewayEnabledModels(connections.data, catalog.results)
+      ? {
+          ...listGatewayEnabledModels(connections.data, catalog.results),
+          virtualModels: (virtualModels.data ?? []).map((vm) => ({
+            slug: vm.slug,
+            fullSlug: vm.fullSlug,
+          })),
+        }
       : undefined;
 
   const needsPricing = Boolean(
@@ -72,5 +82,8 @@ export function useGatewayEnabledModels(
         needsPricing ? { isPriced } : undefined,
       );
     }),
+    virtualModels: (enabledModels.virtualModels ?? []).filter((vm) =>
+      policyMatcher.matches(vm.fullSlug),
+    ),
   };
 }

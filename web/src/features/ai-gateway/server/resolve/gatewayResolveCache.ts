@@ -24,6 +24,7 @@ import {
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import { GatewayVirtualModelStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
 
@@ -92,6 +93,15 @@ export const CachedResolveContext = z.object({
       extraHeaders: z.string().nullable().default(null),
     }),
   ),
+  virtualModels: z
+    .array(
+      z.object({
+        id: z.string(),
+        slug: z.string(),
+        steps: GatewayVirtualModelStepsSchema,
+      }),
+    )
+    .optional(),
 });
 export type CachedResolveContext = z.infer<typeof CachedResolveContext>;
 

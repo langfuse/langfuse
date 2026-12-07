@@ -32,7 +32,7 @@ use crate::{
 pub(crate) use batch::DEFAULT_BATCH_LINGER_MS;
 use batch::{BatchPolicy, Batches, Pending};
 use context::GenerationContext;
-pub(crate) use context::agent_client_metadata;
+pub(crate) use context::{agent_client_metadata, session_id_from_headers};
 use otlp::Uploader;
 use retry::RetryPolicy;
 use secrecy::{ExposeSecret, SecretString};

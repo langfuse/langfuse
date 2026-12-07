@@ -9,9 +9,11 @@ import type { Cluster, Redis } from "ioredis";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayVirtualModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
+import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSteps";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -20,6 +22,7 @@ import {
   gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import { GatewayVirtualModelRepository } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelRepository";
 import {
   type GatewayModelCatalogEntry,
   GatewayModelCatalogService,
@@ -29,6 +32,7 @@ import { GatewayModelsRepository } from "./gatewayModelsRepository";
 export class GatewayModelsService {
   private readonly prisma: PrismaClient;
   private readonly repository: GatewayModelsRepository;
+  private readonly virtualModelRepository: GatewayVirtualModelRepository;
   private readonly modelCatalogService: GatewayModelCatalogService;
 
   constructor(
@@ -37,6 +41,7 @@ export class GatewayModelsService {
   ) {
     this.prisma = prisma;
     this.repository = new GatewayModelsRepository(prisma);
+    this.virtualModelRepository = new GatewayVirtualModelRepository(prisma);
     this.modelCatalogService = new GatewayModelCatalogService(prisma, redis);
   }
 
@@ -44,12 +49,17 @@ export class GatewayModelsService {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
   }) {
-    const connections = await this.repository.getConnections({
-      organizationId: params.context.organizationId,
-      providers: gatewayProviders.filter((provider) =>
-        providerListsModelsFor(provider, params.apiFormat),
-      ) as GatewayProvider[],
-    });
+    const [connections, virtualModels] = await Promise.all([
+      this.repository.getConnections({
+        organizationId: params.context.organizationId,
+        providers: gatewayProviders.filter((provider) =>
+          providerListsModelsFor(provider, params.apiFormat),
+        ) as GatewayProvider[],
+      }),
+      this.virtualModelRepository.findAllForOrganization(
+        params.context.organizationId,
+      ),
+    ]);
     const results = await Promise.all(
       connections.map(async (connection) => ({
         connection,
@@ -105,6 +115,39 @@ export class GatewayModelsService {
       return { connection, models };
     });
 
+    const connectionById = new Map(
+      connections.map((connection) => [connection.id, connection]),
+    );
+    const candidateVirtualModels = virtualModels.flatMap((vm) => {
+      const fullSlug = formatGatewayVirtualModelSlug(vm.slug);
+      if (
+        !matchesGatewayModelPatterns(params.context.keyAllowedModels, fullSlug)
+      ) {
+        return [];
+      }
+      const verdict = policy.evaluate(fullSlug);
+      if (verdict === "denied") return [];
+      const steps = parseGatewayVirtualModelSteps(vm.steps);
+      const compatibleTargets = steps.flatMap((step) =>
+        step.targets.flatMap((target) => {
+          const connection = connectionById.get(target.connectionId);
+          return connection
+            ? [{ model: target.model, provider: connection.provider }]
+            : [];
+        }),
+      );
+      if (compatibleTargets.length === 0) return [];
+      const needsPrice = verdict === "needs_price";
+      if (needsPrice) {
+        for (const target of compatibleTargets) {
+          if (!providerReportsBilledCost(target.provider)) {
+            modelsNeedingPriceCheck.add(target.model);
+          }
+        }
+      }
+      return [{ vm, fullSlug, compatibleTargets, needsPrice }];
+    });
+
     const orgPrices =
       modelsNeedingPriceCheck.size > 0
         ? await findOrganizationModelPrices({
@@ -114,9 +157,28 @@ export class GatewayModelsService {
           })
         : null;
 
+    const catalogFamily =
+      params.apiFormat === "anthropic.messages" ? "ANTHROPIC" : "OPENAI";
+    const virtualModelEntries = candidateVirtualModels
+      .filter(({ compatibleTargets, needsPrice }) => {
+        if (!needsPrice) return true;
+        return compatibleTargets.some(
+          (target) =>
+            providerReportsBilledCost(target.provider) ||
+            (orgPrices !== null && Object.hasOwn(orgPrices, target.model)),
+        );
+      })
+      .map(({ vm, fullSlug }) => ({
+        id: fullSlug,
+        provider: catalogFamily as GatewayModelCatalogEntry["provider"],
+        canonicalSlug: fullSlug,
+        displayName: fullSlug,
+        createdAt: vm.createdAt.toISOString(),
+      }));
+
     return {
-      data: evaluated
-        .flatMap(({ connection, models }) =>
+      data: [
+        ...evaluated.flatMap(({ connection, models }) =>
           models
             .filter(
               ({ model, needsPrice }) =>
@@ -128,8 +190,9 @@ export class GatewayModelsService {
               id: formatGatewayModelSlug(connection.name, model.id),
               provider: toCatalogFamily(model.provider, params.apiFormat),
             })),
-        )
-        .sort(compareModels),
+        ),
+        ...virtualModelEntries,
+      ].sort(compareModels),
     };
   }
 }

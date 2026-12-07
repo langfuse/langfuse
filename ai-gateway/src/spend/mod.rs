@@ -29,7 +29,8 @@ use crate::{
     config::SpendCountersConfig,
     providers::usage::{UsageDetails, provider_usage, reports_billed_cost},
     resolution::{
-        ControlPlaneClient, ResolutionError, ResolvedRequestContext, SpendLimit, SpendLimitExceeded,
+        ControlPlaneClient, ModelPricing, Provider, ResolutionError, ResolvedRequestContext,
+        SpendLimit, SpendLimitExceeded,
     },
 };
 use alert::{AlertThreshold, CountedLimit, SpendAlerts, TriggeredAlert, highest_reached_threshold};
@@ -133,14 +134,19 @@ impl SpendLimits {
         if limits.is_empty() {
             return Ok(None);
         }
-        let model = match priced_model(context) {
-            Some(model) => model,
-            None if reports_billed_cost(context.connection().provider()) => ModelWithPrices {
-                model: None,
-                pricing_tiers: Vec::new(),
-            },
-            None => return Err(ResolutionError::SpendLimitUnpricedModel),
-        };
+        if let Some(plan) = context.routing_plan() {
+            let all_targets_priceable = plan.steps.iter().all(|step| {
+                step.targets.iter().all(|target| {
+                    priced_model_from_pricing(target.pricing.as_ref()).is_some()
+                        || reports_billed_cost(target.connection.provider())
+                })
+            });
+            if !all_targets_priceable {
+                return Err(ResolutionError::SpendLimitUnpricedModel);
+            }
+        }
+        let model = model_with_prices(context.connection().provider(), context.pricing())
+            .ok_or(ResolutionError::SpendLimitUnpricedModel)?;
         let Some(store) = &self.counters else {
             tracing::warn!("key has spend limits but LANGFUSE_AI_GATEWAY_REDIS_URL is not set");
             return Err(ResolutionError::SpendLimitUnavailable);
@@ -281,8 +287,8 @@ fn normalized_thresholds(thresholds: &[u8]) -> Vec<u8> {
 }
 
 /// The model with its pricing tiers, when Langfuse has a price for the model.
-fn priced_model(context: &ResolvedRequestContext) -> Option<ModelWithPrices> {
-    let pricing = context.pricing()?;
+fn priced_model_from_pricing(pricing: Option<&ModelPricing>) -> Option<ModelWithPrices> {
+    let pricing = pricing?;
     pricing
         .tiers
         .iter()
@@ -293,6 +299,20 @@ fn priced_model(context: &ResolvedRequestContext) -> Option<ModelWithPrices> {
             }),
             pricing_tiers: pricing.tiers.clone(),
         })
+}
+
+fn model_with_prices(
+    provider: Provider,
+    pricing: Option<&ModelPricing>,
+) -> Option<ModelWithPrices> {
+    match priced_model_from_pricing(pricing) {
+        Some(model) => Some(model),
+        None if reports_billed_cost(provider) => Some(ModelWithPrices {
+            model: None,
+            pricing_tiers: Vec::new(),
+        }),
+        None => None,
+    }
 }
 
 /// What a limit's scope has spent in the limit's current window.
@@ -394,6 +414,13 @@ pub(crate) struct SpendRecording {
 impl SpendRecording {
     pub(crate) fn group_limit_ids(&self) -> &[String] {
         &self.group_limit_ids
+    }
+    /// Updates the charged provider and pricing to the target that served a virtual model request.
+    pub(crate) fn set_served_target(&mut self, provider: Provider, pricing: Option<&ModelPricing>) {
+        self.provider = provider.as_str();
+        if let Some(model) = model_with_prices(provider, pricing) {
+            self.model = model;
+        }
     }
     /// Price the finished generation and add it to the counters in the background.
     /// `metadata` is the generation's metadata as ingestion stores it, so metadata

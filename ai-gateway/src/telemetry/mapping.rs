@@ -249,6 +249,7 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         ("provider_connection_id", "connection.id"),
         ("connection_name", "connection.name"),
         ("provider", "connection.provider"),
+        ("virtual_model", "virtual_model"),
     ] {
         if let Some(value) = facts.metadata.get(source).filter(|value| !value.is_null()) {
             metadata.insert(format!("langfuse.gateway.{target}"), value.clone());

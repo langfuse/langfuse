@@ -482,6 +482,45 @@ struct ResolutionResponse {
     /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
     #[serde(default)]
     request_limits: RequestPolicyLimits,
+    /// Ordered routing steps for virtual model (`router/<slug>`) requests.
+    #[serde(default)]
+    routing_plan: Option<Box<RoutingPlan>>,
+}
+
+const MAX_ROUTING_STEPS: usize = 5;
+const MAX_ROUTING_STEP_TARGETS: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RoutingStrategy {
+    Weighted,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct VirtualModelInfo {
+    pub id: String,
+    pub slug: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RoutingTarget {
+    pub connection: ProviderConnection,
+    #[serde(default)]
+    pub pricing: Option<ModelPricing>,
+    pub weight: u32,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RoutingStep {
+    #[serde(deserialize_with = "string_enum")]
+    pub strategy: RoutingStrategy,
+    pub targets: Vec<RoutingTarget>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct RoutingPlan {
+    pub virtual_model: VirtualModelInfo,
+    pub steps: Vec<RoutingStep>,
 }
 
 fn default_true() -> bool {
@@ -636,6 +675,22 @@ impl ResolvedRequestContext {
     pub(crate) fn request_limits(&self) -> RequestPolicyLimits {
         self.0.request_limits
     }
+    pub(crate) fn routing_plan(&self) -> Option<&RoutingPlan> {
+        self.0.routing_plan.as_deref()
+    }
+    pub(crate) fn routing_target(
+        &self,
+        step_index: usize,
+        target_index: usize,
+    ) -> Option<&RoutingTarget> {
+        self.0
+            .routing_plan
+            .as_ref()?
+            .steps
+            .get(step_index)?
+            .targets
+            .get(target_index)
+    }
     pub(crate) fn has_active_guardrails(&self) -> bool {
         self.0
             .guardrails
@@ -716,6 +771,35 @@ fn valid_connection_credential(connection: &ProviderConnection) -> bool {
     }
 }
 
+fn valid_provider_connection(connection: &ProviderConnection, expected_format: ApiFormat) -> bool {
+    let provider = connection.provider;
+    connection.api_format == expected_format
+        && provider.supports(connection.api_format)
+        && provider.allows_base_url(connection.api_format, &connection.base_url)
+        && provider.accepts(connection.api_format, connection.credential())
+        && valid_connection_credential(connection)
+        && connection
+            .extra_headers()
+            .all(|(name, value)| valid_extra_header(name, value))
+        && !connection.id.trim().is_empty()
+        && !connection.provider_model.trim().is_empty()
+}
+
+fn valid_routing_plan(plan: &RoutingPlan, expected_format: ApiFormat) -> bool {
+    !plan.virtual_model.id.trim().is_empty()
+        && !plan.virtual_model.slug.trim().is_empty()
+        && !plan.steps.is_empty()
+        && plan.steps.len() <= MAX_ROUTING_STEPS
+        && plan.steps.iter().all(|step| {
+            !step.targets.is_empty()
+                && step.targets.len() <= MAX_ROUTING_STEP_TARGETS
+                && step.targets.iter().all(|target| {
+                    target.weight > 0
+                        && valid_provider_connection(&target.connection, expected_format)
+                })
+        })
+}
+
 pub(super) fn decode(
     bytes: &[u8],
     expected_format: ApiFormat,
@@ -725,16 +809,12 @@ pub(super) fn decode(
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
     let connection = &response.connection;
     let attribution = &response.attribution;
-    let provider = connection.provider;
     if response.version != 1
-        || connection.api_format != expected_format
-        || !provider.supports(connection.api_format)
-        || !provider.allows_base_url(connection.api_format, &connection.base_url)
-        || !provider.accepts(connection.api_format, connection.credential())
-        || !valid_connection_credential(connection)
-        || !connection
-            .extra_headers()
-            .all(|(name, value)| valid_extra_header(name, value))
+        || !valid_provider_connection(connection, expected_format)
+        || !response
+            .routing_plan
+            .as_ref()
+            .is_none_or(|plan| valid_routing_plan(plan, expected_format))
         || !valid_ingestion(&response, now)
         || !response
             .guardrails
@@ -742,7 +822,6 @@ pub(super) fn decode(
             .chain(&response.response_guardrails)
             .all(crate::guardrails::Guardrail::is_valid_from_resolve)
         || [
-            connection.id.as_str(),
             attribution.organization_id.as_str(),
             attribution.key_id.as_str(),
             attribution.provider_connection_id.as_str(),
@@ -751,7 +830,6 @@ pub(super) fn decode(
         .chain(attribution.project_id.as_ref().map(ProjectId::as_str))
         .chain(attribution.user_id.as_deref())
         .any(|value| value.trim().is_empty())
-        || connection.provider_model.trim().is_empty()
     {
         return Err(ResolutionError::InvalidResponse);
     }

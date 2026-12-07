@@ -2,6 +2,7 @@ mod chat_completions;
 pub(crate) use chat_completions::StreamOptions;
 pub(crate) mod model_list;
 mod outbound;
+mod routing;
 pub(crate) mod usage;
 
 use std::{ops::Range, sync::Arc, time::Duration};
@@ -335,7 +336,7 @@ impl ProviderTransport {
         correlation: &mut RequestCorrelation,
     ) -> Result<Response<Body>, ForwardError> {
         let ForwardRequest {
-            mut permit,
+            permit,
             context,
             headers,
             request,
@@ -350,11 +351,67 @@ impl ProviderTransport {
             reservation,
             parse_growth,
         } = request;
+        if let Some(plan) = context.routing_plan() {
+            let candidate_indices =
+                routing::plan_candidate_indices(plan, headers, correlation.id());
+            return Box::pin(self.forward_routed(
+                permit,
+                context,
+                candidate_indices,
+                headers,
+                body,
+                model_range,
+                stream_options,
+                streaming,
+                reservation,
+                parse_growth,
+                route,
+                guardrails,
+                correlation,
+            ))
+            .await;
+        }
+        Box::pin(self.forward_direct(
+            permit,
+            context,
+            headers,
+            body,
+            model_range,
+            stream_options,
+            streaming,
+            reservation,
+            parse_growth,
+            route,
+            guardrails,
+            correlation,
+        ))
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "forwards single-connection request state from forward_route"
+    )]
+    async fn forward_direct(
+        &self,
+        mut permit: RequestPermit,
+        context: ResolvedRequestContext,
+        headers: &HeaderMap,
+        body: Bytes,
+        model_range: Range<usize>,
+        stream_options: StreamOptions,
+        streaming: bool,
+        reservation: Option<BodyReservation>,
+        parse_growth: Option<crate::capture::ResponseParseGrowth>,
+        route: Route,
+        guardrails: Option<&Guardrails>,
+        correlation: &mut RequestCorrelation,
+    ) -> Result<Response<Body>, ForwardError> {
         let api_format = route.api_format();
         let provider_model = context.connection().provider_model();
         // A rejected destination returns before any generation is recorded.
         let (client, url) = self.resolve_destination(route, context.connection())?;
-        let extra_headers = extra_connection_headers(&context)?;
+        let extra_headers = extra_connection_headers(context.connection())?;
         let redactions = std::mem::take(&mut permit.redactions);
         let (mut capture, reservation) = self
             .start_capture(
@@ -378,8 +435,14 @@ impl ProviderTransport {
             provider_model,
             redactions,
         )?;
-        let upstream_headers =
-            build_upstream_headers(headers, api_format, extra_headers, &url, &body, &context)?;
+        let upstream_headers = build_upstream_headers(
+            headers,
+            api_format,
+            extra_headers,
+            &url,
+            &body,
+            context.connection(),
+        )?;
         capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
         capture.record_guardrails(&permit.guardrails);
         capture.set_provider_model(provider_model);
@@ -394,16 +457,7 @@ impl ProviderTransport {
             .body(body);
         let started = Instant::now();
         let observation = correlation.observation();
-        // A stream, or a call that does not generate, that goes quiet before its
-        // headers is stalled. A non-streamed generation sends nothing until the whole
-        // response is generated.
-        let headers_deadline = if streaming || !route.captures_generation() {
-            permit
-                .deadline
-                .min(Instant::now() + self.limits.execution.stall_timeout)
-        } else {
-            permit.deadline
-        };
+        let headers_deadline = self.headers_deadline(&permit, streaming, route);
         let execution = InFlight {
             permit,
             context,
@@ -411,6 +465,7 @@ impl ProviderTransport {
             capture,
             api_format,
             stall_timeout: self.limits.execution.stall_timeout,
+            served_target: None,
         };
         let (response, execution) = if streaming
             || !route.captures_generation()
@@ -424,18 +479,211 @@ impl ProviderTransport {
                 .send_detached(upstream, headers_deadline, observation.clone(), started)
                 .await?
         };
-        if let Some(request_id) = transport::provider_request_id(response.headers(), api_format) {
-            tracing::Span::current().record("provider_request_id", request_id);
+        finish_forward_response(
+            response,
+            execution,
+            api_format,
+            route,
+            guardrails,
+            observation,
+        )
+        .await
+    }
+
+    fn headers_deadline(&self, permit: &RequestPermit, streaming: bool, route: Route) -> Instant {
+        // A stream, or a call that does not generate, that goes quiet before its
+        // headers is stalled. A non-streamed generation sends nothing until the whole
+        // response is generated.
+        if streaming || !route.captures_generation() {
+            permit
+                .deadline
+                .min(Instant::now() + self.limits.execution.stall_timeout)
+        } else {
+            permit.deadline
         }
-        record_provider_status(observation, response.status());
-        let run = execution.into_run(&response);
-        if let Some(guardrails) = guardrails
-            .filter(|_| has_active_response_guardrails(run.status, route, &run.execution.context))
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "forwards virtual model request state from forward_route into the attempt loop"
+    )]
+    async fn forward_routed(
+        &self,
+        mut permit: RequestPermit,
+        context: ResolvedRequestContext,
+        candidate_indices: Vec<(usize, usize)>,
+        headers: &HeaderMap,
+        body: Bytes,
+        model_range: Range<usize>,
+        stream_options: StreamOptions,
+        streaming: bool,
+        reservation: Option<BodyReservation>,
+        parse_growth: Option<crate::capture::ResponseParseGrowth>,
+        route: Route,
+        guardrails: Option<&Guardrails>,
+        correlation: &mut RequestCorrelation,
+    ) -> Result<Response<Body>, ForwardError> {
+        let api_format = route.api_format();
+        let redactions = std::mem::take(&mut permit.redactions);
+        let prepared_attempts = self.prepare_routed_attempts(
+            route,
+            api_format,
+            &context,
+            candidate_indices,
+            headers,
+            &body,
+            &model_range,
+            streaming,
+            &stream_options,
+            &redactions,
+        )?;
+        let (mut capture, reservation) = self
+            .start_capture(
+                route,
+                &context,
+                headers,
+                &body,
+                &redactions,
+                reservation,
+                permit.charges_spend(),
+                correlation,
+            )
+            .await?;
+        capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
+        capture.record_guardrails(&permit.guardrails);
+
+        let started = Instant::now();
+        let observation = correlation.observation().clone();
+        let headers_deadline = self.headers_deadline(&permit, streaming, route);
+        let execution = InFlight {
+            permit,
+            context,
+            reservation,
+            capture,
+            api_format,
+            stall_timeout: self.limits.execution.stall_timeout,
+            served_target: None,
+        };
+        let (response, execution) = if streaming
+            || !route.captures_generation()
+            || !execution.capture.records_on_finish()
         {
-            observation.record_guardrails_evaluated();
-            return Box::pin(run.execute(response, guardrails)).await;
+            execution
+                .send_attempts(prepared_attempts, headers_deadline, &observation, started)
+                .await?
+        } else {
+            execution
+                .send_attempts_detached(
+                    prepared_attempts,
+                    headers_deadline,
+                    observation.clone(),
+                    started,
+                )
+                .await?
+        };
+        if let Some((step_index, target_index)) = execution.served_target
+            && let Some(target) = execution.context.routing_target(step_index, target_index)
+        {
+            correlation.record_upstream(UpstreamTarget::for_connection(
+                &target.connection,
+                Some(target.connection.provider_model().to_owned()),
+            ));
         }
-        Ok(run.relay_passthrough(response))
+        finish_forward_response(
+            response,
+            execution,
+            api_format,
+            route,
+            guardrails,
+            &observation,
+        )
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "assembles ordered upstream attempts for a virtual model routing plan"
+    )]
+    fn prepare_routed_attempts(
+        &self,
+        route: Route,
+        api_format: ApiFormat,
+        context: &ResolvedRequestContext,
+        candidate_indices: Vec<(usize, usize)>,
+        headers: &HeaderMap,
+        body: &Bytes,
+        model_range: &Range<usize>,
+        streaming: bool,
+        stream_options: &StreamOptions,
+        redactions: &[crate::guardrails::redact::BodyEdit],
+    ) -> Result<Vec<PreparedAttempt>, ProviderError> {
+        let mut prepared = Vec::with_capacity(candidate_indices.len());
+        let mut last_error: Option<ProviderError> = None;
+        for (step_index, target_index) in candidate_indices {
+            let Some(target) = context.routing_target(step_index, target_index) else {
+                continue;
+            };
+            match self.prepare_upstream_request(
+                route,
+                api_format,
+                headers,
+                body.clone(),
+                model_range.clone(),
+                streaming,
+                stream_options,
+                redactions,
+                &target.connection,
+            ) {
+                Ok(upstream) => prepared.push(((step_index, target_index), upstream)),
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if prepared.is_empty() {
+            return Err(last_error.unwrap_or(ProviderError::Configuration));
+        }
+        Ok(prepared)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "assembles one upstream request attempt from the caller request parts"
+    )]
+    fn prepare_upstream_request(
+        &self,
+        route: Route,
+        api_format: ApiFormat,
+        headers: &HeaderMap,
+        body: Bytes,
+        model_range: Range<usize>,
+        streaming: bool,
+        stream_options: &StreamOptions,
+        redactions: &[crate::guardrails::redact::BodyEdit],
+        connection: &ProviderConnection,
+    ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
+        let (client, url) = self.resolve_destination(route, connection)?;
+        let extra_headers = extra_connection_headers(connection)?;
+        let rewritten_body = upstream_body(
+            route,
+            body,
+            model_range,
+            streaming,
+            stream_options,
+            connection.provider_model(),
+            redactions.to_vec(),
+        )?;
+        let upstream_headers = build_upstream_headers(
+            headers,
+            api_format,
+            extra_headers,
+            &url,
+            &rewritten_body,
+            connection,
+        )?;
+        Ok(client
+            .post(url)
+            .with_extension(DisableOtelPropagation)
+            .headers(upstream_headers)
+            .body(rewritten_body))
     }
 
     /// Relay a gateway-built response body under the execution deadlines, holding
@@ -515,6 +763,28 @@ impl ProviderTransport {
     }
 }
 
+async fn finish_forward_response(
+    response: reqwest::Response,
+    execution: InFlight,
+    api_format: ApiFormat,
+    route: Route,
+    guardrails: Option<&Guardrails>,
+    observation: &RequestObservation,
+) -> Result<Response<Body>, ForwardError> {
+    if let Some(request_id) = transport::provider_request_id(response.headers(), api_format) {
+        tracing::Span::current().record("provider_request_id", request_id);
+    }
+    record_provider_status(observation, response.status());
+    let run = execution.into_run(&response);
+    if let Some(guardrails) = guardrails
+        .filter(|_| has_active_response_guardrails(run.status, route, &run.execution.context))
+    {
+        observation.record_guardrails_evaluated();
+        return Box::pin(run.execute(response, guardrails)).await;
+    }
+    Ok(run.relay_passthrough(response))
+}
+
 async fn send_upstream(
     upstream: reqwest_middleware::RequestBuilder,
     headers_deadline: Instant,
@@ -586,6 +856,8 @@ fn reject_busy_response(mut capture: ExecutionCapture, chunks: &[Bytes]) -> Forw
 }
 
 /// An execution forwarded to the provider and waiting for its response headers.
+type PreparedAttempt = ((usize, usize), reqwest_middleware::RequestBuilder);
+
 struct InFlight {
     permit: RequestPermit,
     context: ResolvedRequestContext,
@@ -593,6 +865,7 @@ struct InFlight {
     capture: ExecutionCapture,
     api_format: ApiFormat,
     stall_timeout: Duration,
+    served_target: Option<(usize, usize)>,
 }
 
 impl InFlight {
@@ -612,6 +885,85 @@ impl InFlight {
         )
         .await?;
         Ok((response, self))
+    }
+
+    async fn send_attempts(
+        mut self,
+        attempts: Vec<PreparedAttempt>,
+        headers_deadline: Instant,
+        observation: &RequestObservation,
+        started: Instant,
+    ) -> Result<(reqwest::Response, Self), ProviderError> {
+        let total = attempts.len();
+        for (index, ((step_index, target_index), upstream)) in attempts.into_iter().enumerate() {
+            let is_last = index + 1 == total;
+            if let Some(target) = self.context.routing_target(step_index, target_index) {
+                self.capture.set_served_connection(&target.connection);
+                self.capture
+                    .update_spend_target(target.connection.provider(), target.pricing.as_ref());
+                self.served_target = Some((step_index, target_index));
+            }
+            let result = tokio::time::timeout_at(headers_deadline, upstream.send())
+                .await
+                .map_err(|_| ProviderError::Timeout)
+                .and_then(|res| {
+                    res.map_err(|error| {
+                        if error.is_timeout() {
+                            ProviderError::Timeout
+                        } else {
+                            ProviderError::Transport
+                        }
+                    })
+                });
+            match result {
+                Ok(response) => {
+                    if !is_last && routing::should_fallback_status(response.status()) {
+                        continue;
+                    }
+                    observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+                    return Ok((response, self));
+                }
+                Err(error) => {
+                    if !is_last && Instant::now() < headers_deadline {
+                        continue;
+                    }
+                    observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+                    self.capture
+                        .finish(if matches!(error, ProviderError::Timeout) {
+                            RelayOutcome::Timeout
+                        } else {
+                            RelayOutcome::TransportError
+                        });
+                    return Err(error);
+                }
+            }
+        }
+        Err(ProviderError::Configuration)
+    }
+
+    async fn send_attempts_detached(
+        self,
+        attempts: Vec<PreparedAttempt>,
+        headers_deadline: Instant,
+        observation: RequestObservation,
+        started: Instant,
+    ) -> Result<(reqwest::Response, Self), ProviderError> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        tokio::spawn(
+            async move {
+                let sent = self
+                    .send_attempts(attempts, headers_deadline, &observation, started)
+                    .await;
+                if let Err(Ok((response, execution))) = sender.send(sent) {
+                    execution.finish_without_caller(response).await;
+                }
+            }
+            .instrument(tracing::Span::current()),
+        );
+        let mut handoff = Handoff(receiver);
+        (&mut handoff.0)
+            .await
+            .map_err(|_| ProviderError::Transport)?
     }
 
     /// The provider generates and bills a non-streamed response even when the
@@ -1209,10 +1561,9 @@ fn tcp_keepalive_retries(timeout: Duration) -> u32 {
 /// The connection's extra headers. Resolution already rejected malformed and
 /// reserved extra headers, so none can replace the credential.
 fn extra_connection_headers(
-    context: &ResolvedRequestContext,
+    connection: &ProviderConnection,
 ) -> Result<Vec<(HeaderName, HeaderValue)>, ProviderError> {
-    context
-        .connection()
+    connection
         .extra_headers()
         .map(|(name, value)| {
             let name = HeaderName::from_bytes(name.as_bytes())
@@ -1233,7 +1584,7 @@ fn build_upstream_headers(
     extra_headers: Vec<(HeaderName, HeaderValue)>,
     url: &reqwest::Url,
     body: &[u8],
-    context: &ResolvedRequestContext,
+    connection: &ProviderConnection,
 ) -> Result<HeaderMap, ProviderError> {
     let mut headers = transport::request_headers(caller_headers, api_format);
     headers.insert(
@@ -1243,7 +1594,7 @@ fn build_upstream_headers(
     for (name, value) in extra_headers {
         headers.insert(name, value);
     }
-    match context.connection().credential() {
+    match connection.credential() {
         ProviderCredential::Bearer(token) => {
             let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
                 .map_err(|_| ProviderError::Configuration)?;

@@ -1,0 +1,231 @@
+import { useId } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Plus } from "@langfuse/icons";
+import { Controller, useForm } from "react-hook-form";
+import { z } from "zod/v4";
+
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { Form } from "@/src/components/design-system/Form/Form";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import {
+  GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
+  GATEWAY_VIRTUAL_MODEL_PREFIX,
+} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
+  GatewayVirtualModelSlugSchema,
+  GatewayVirtualModelStepsSchema,
+  type GatewayVirtualModelStep,
+} from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import {
+  VirtualModelStepCard,
+  type VirtualModelSelectableOption,
+} from "./components/VirtualModelStepCard/VirtualModelStepCard";
+
+const formSchema = z.object({
+  slug: GatewayVirtualModelSlugSchema,
+  steps: GatewayVirtualModelStepsSchema,
+});
+
+export type GatewayVirtualModelFormValues = z.infer<typeof formSchema>;
+
+export type GatewayVirtualModelFormDialogProps = {
+  mode: "create" | "edit";
+  initialValues: GatewayVirtualModelFormValues;
+  modelOptions: readonly VirtualModelSelectableOption[];
+  isSubmitting: boolean;
+  errorMessage: string | null;
+  onSubmit: (values: GatewayVirtualModelFormValues) => void;
+};
+
+export function GatewayVirtualModelFormDialog({
+  mode,
+  initialValues,
+  modelOptions,
+  isSubmitting,
+  errorMessage,
+  onSubmit,
+}: GatewayVirtualModelFormDialogProps) {
+  const formId = useId();
+  const form = useForm<GatewayVirtualModelFormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: initialValues,
+    mode: "onChange",
+  });
+
+  const slugValue = form.watch("slug").trim().toLowerCase();
+  const displaySlug = slugValue || "coding-v2";
+
+  return (
+    <Dialog
+      title={mode === "create" ? "Add virtual model" : "Edit virtual model"}
+      size="md"
+      noCapture
+      actions={[
+        {
+          label: mode === "create" ? "Create virtual model" : "Save changes",
+          type: "submit",
+          form: formId,
+          loading: isSubmitting,
+          disabled: !form.formState.isValid,
+        },
+      ]}
+    >
+      <Dialog.Body>
+        <Form
+          id={formId}
+          density="compact"
+          actions={[]}
+          onSubmit={form.handleSubmit(onSubmit)}
+        >
+          <div className="flex flex-col gap-1.5">
+            <FormField control={form.control} name="slug" label="Slug">
+              {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
+                <Input
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  prefix={{
+                    label: GATEWAY_VIRTUAL_MODEL_PREFIX,
+                    appearance: "segmented",
+                  }}
+                  placeholder="coding-v2"
+                  value={value}
+                  onChange={(event) =>
+                    onChange(event.target.value.toLowerCase())
+                  }
+                  onBlur={onBlur}
+                  error={Boolean(error)}
+                />
+              )}
+            </FormField>
+            <p className="text-muted-foreground text-xs">
+              Callers pass{" "}
+              <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
+                {GATEWAY_VIRTUAL_MODEL_PREFIX}
+                {displaySlug}
+              </code>{" "}
+              as the model.
+            </p>
+          </div>
+
+          <Controller
+            control={form.control}
+            name="steps"
+            render={({ field }) => {
+              const steps = field.value;
+              const canAddStep = steps.length < GATEWAY_VIRTUAL_MODEL_MAX_STEPS;
+
+              const updateStep = (
+                index: number,
+                nextStep: GatewayVirtualModelStep,
+              ) => {
+                field.onChange(
+                  steps.map((step, i) => (i === index ? nextStep : step)),
+                );
+              };
+
+              const moveStep = (fromIndex: number, toIndex: number) => {
+                if (toIndex < 0 || toIndex >= steps.length) return;
+                const next = [...steps];
+                const [moved] = next.splice(fromIndex, 1);
+                if (!moved) return;
+                next.splice(toIndex, 0, moved);
+                field.onChange(next);
+              };
+
+              const removeStep = (index: number) => {
+                if (steps.length <= 1) return;
+                field.onChange(steps.filter((_, i) => i !== index));
+              };
+
+              const addFallbackStep = () => {
+                if (!canAddStep) return;
+                field.onChange([
+                  ...steps,
+                  {
+                    strategy: "weighted",
+                    targets: [{ connectionId: "", model: "", weight: 100 }],
+                  },
+                ]);
+              };
+
+              return (
+                <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-foreground text-sm font-bold">
+                      Routing
+                    </span>
+                    <p className="text-muted-foreground text-xs">
+                      Steps are tried in order. Models within a step share
+                      traffic by weight.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col">
+                    {steps.map((step, stepIndex) => {
+                      const stepErrors = form.formState.errors.steps;
+                      const stepError = Array.isArray(stepErrors)
+                        ? (stepErrors[stepIndex]?.targets?.message ??
+                          stepErrors[stepIndex]?.targets?.root?.message)
+                        : undefined;
+
+                      return (
+                        <div key={stepIndex} className="flex flex-col">
+                          {stepIndex > 0 ? (
+                            <div className="border-border ml-4 border-l py-2 pl-3">
+                              <span className="text-muted-foreground text-xs">
+                                {`If step ${stepIndex} can't serve the request`}
+                              </span>
+                            </div>
+                          ) : null}
+                          <VirtualModelStepCard
+                            stepIndex={stepIndex}
+                            totalSteps={steps.length}
+                            step={step}
+                            modelOptions={modelOptions}
+                            errorMessage={
+                              typeof stepError === "string"
+                                ? stepError
+                                : undefined
+                            }
+                            onChange={(nextStep) =>
+                              updateStep(stepIndex, nextStep)
+                            }
+                            onMoveUp={() => moveStep(stepIndex, stepIndex - 1)}
+                            onMoveDown={() =>
+                              moveStep(stepIndex, stepIndex + 1)
+                            }
+                            onRemoveStep={() => removeStep(stepIndex)}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {canAddStep ? (
+                    <div className="pt-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        icon={Plus}
+                        text="Add fallback step"
+                        onClick={addFallbackStep}
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              );
+            }}
+          />
+
+          {errorMessage ? (
+            <Banner variant="error">{errorMessage}</Banner>
+          ) : null}
+        </Form>
+      </Dialog.Body>
+    </Dialog>
+  );
+}

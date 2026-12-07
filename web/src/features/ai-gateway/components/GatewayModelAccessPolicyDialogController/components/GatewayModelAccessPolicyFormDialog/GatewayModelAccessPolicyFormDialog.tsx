@@ -146,8 +146,8 @@ export function GatewayModelAccessPolicyFormDialog({
   ]);
   const allowedModelSlugs =
     enabledModels && !pricingPending
-      ? new Set(
-          enabledModels.models
+      ? new Set([
+          ...enabledModels.models
             .filter((model) => {
               const isPriced =
                 providerReportsBilledCost(model.provider) ||
@@ -158,7 +158,10 @@ export function GatewayModelAccessPolicyFormDialog({
               );
             })
             .map((model) => model.slug),
-        )
+          ...(enabledModels.virtualModels ?? [])
+            .filter((virtualModel) => matcher.matches(virtualModel.fullSlug))
+            .map((virtualModel) => virtualModel.fullSlug),
+        ])
       : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
@@ -237,6 +240,7 @@ export function GatewayModelAccessPolicyFormDialog({
             allowedModelSlugs !== undefined ? (
               <AllowedModelsPreview
                 models={enabledModels.models}
+                virtualModels={enabledModels.virtualModels}
                 allowedSlugs={allowedModelSlugs}
                 unknownCatalogConnectionNames={unknownCatalogConnectionNames}
                 subjectLabel="Assigned callers"

@@ -114,6 +114,14 @@ export class GatewayResolveRepository {
                 extraHeaders: true,
               },
             },
+            gatewayVirtualModels: {
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: {
+                id: true,
+                slug: true,
+                steps: true,
+              },
+            },
           },
         },
       },

@@ -18,7 +18,9 @@ use tokio::time::Instant;
 
 use crate::{
     correlation::RequestCorrelation,
-    resolution::{ApiFormat, IngestionMode, MetadataValue, ResolvedRequestContext},
+    resolution::{
+        ApiFormat, IngestionMode, MetadataValue, ProviderConnection, ResolvedRequestContext,
+    },
     telemetry, transport,
 };
 use anthropic_messages::AnthropicMessagesCapture;
@@ -342,6 +344,9 @@ impl ExecutionCapture {
                 "provider_connection_id": attribution.provider_connection_id(),
                 "connection_name": context.connection().name().and_then(bounded_string),
                 "provider": context.connection().provider().as_str(),
+                "virtual_model": context
+                    .routing_plan()
+                    .map(|plan| format!("router/{}", plan.virtual_model.slug)),
                 "key_metadata": key_metadata,
                 "ingestion_mode": context.ingestion_mode().as_str(),
             }),
@@ -405,6 +410,37 @@ impl ExecutionCapture {
 
     pub(crate) fn set_provider_model(&mut self, model: &str) {
         self.provider_model = bounded_string(model);
+    }
+
+    pub(crate) fn set_served_connection(&mut self, connection: &ProviderConnection) {
+        self.provider_model = bounded_string(connection.provider_model());
+        if let Some(metadata) = self.metadata.as_object_mut() {
+            metadata.insert(
+                "provider_connection_id".into(),
+                Value::String(connection.id().to_owned()),
+            );
+            metadata.insert(
+                "connection_name".into(),
+                connection
+                    .name()
+                    .and_then(bounded_string)
+                    .map_or(Value::Null, Value::String),
+            );
+            metadata.insert(
+                "provider".into(),
+                Value::String(connection.provider().as_str().to_owned()),
+            );
+        }
+    }
+
+    pub(crate) fn update_spend_target(
+        &mut self,
+        provider: crate::resolution::Provider,
+        pricing: Option<&crate::resolution::ModelPricing>,
+    ) {
+        if let Some(spend_limits) = &mut self.spend_limits {
+            spend_limits.set_served_target(provider, pricing);
+        }
     }
 
     /// Appends matched guardrails to the generation's metadata, by id, action
