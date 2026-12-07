@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { isEqual } from "lodash";
 import { DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   DashboardService,
@@ -113,15 +114,26 @@ type PublicDashboardWidgetInput = Omit<
 export function normalizePublicDashboardWidgetInput(
   input: PublicDashboardWidgetInput,
 ): NormalizedWidgetInput {
+  const filters = normalizePublicWidgetFilters(input.view, input.filters);
+  return {
+    ...input,
+    filters,
+    chartConfig: normalizePublicWidgetChartConfig(input),
+  };
+}
+
+/** Maps filters onto the widget's view and rejects columns it cannot filter on. */
+function normalizePublicWidgetFilters(
+  view: PublicDashboardWidgetInput["view"],
+  filters: PublicDashboardWidgetInput["filters"],
+): NormalizedWidgetInput["filters"] {
   const { mappedFilters, unsupportedFilters } =
-    partitionStoredUiTableFiltersToView(input.view, input.filters);
-  const { allowedColumns, columnAliases } = getWidgetImportFilterConfig(
-    input.view,
-  );
+    partitionStoredUiTableFiltersToView(view, filters);
+  const { allowedColumns, columnAliases } = getWidgetImportFilterConfig(view);
 
   if (unsupportedFilters.length > 0) {
     throwInvalidWidget({
-      message: `Unsupported filter column for view "${input.view}": ${unsupportedFilters.map((filter) => filter.column).join(", ")}`,
+      message: `Unsupported filter column for view "${view}": ${unsupportedFilters.map((filter) => filter.column).join(", ")}`,
       field: "filters",
     });
   }
@@ -133,11 +145,20 @@ export function normalizePublicDashboardWidgetInput(
 
   if (invalidFilterColumns.length > 0) {
     throwInvalidWidget({
-      message: `Unsupported filter column for view "${input.view}": ${invalidFilterColumns.join(", ")}`,
+      message: `Unsupported filter column for view "${view}": ${invalidFilterColumns.join(", ")}`,
       field: "filters",
     });
   }
 
+  return mappedFilters.map((filter) => ({
+    ...filter,
+    column: columnAliases[filter.column] ?? filter.column,
+  }));
+}
+
+function normalizePublicWidgetChartConfig(
+  input: Pick<PublicDashboardWidgetInput, "chartType" | "chartConfig">,
+): NormalizedWidgetInput["chartConfig"] {
   // chartConfig.type defaults to chartType; when given explicitly it must
   // match. Per-type option validation happens after the type is resolved.
   const chartConfigType = input.chartConfig?.type ?? input.chartType;
@@ -159,16 +180,7 @@ export function normalizePublicDashboardWidgetInput(
       field: "chartConfig",
     });
   }
-
-  const normalizedFilters = mappedFilters.map((filter) => ({
-    ...filter,
-    column: columnAliases[filter.column] ?? filter.column,
-  }));
-  return {
-    ...input,
-    filters: normalizedFilters,
-    chartConfig: chartConfig.data,
-  };
+  return chartConfig.data;
 }
 
 export function validatePublicDashboardWidgetInput(
@@ -328,6 +340,21 @@ export function toPublicWidgetInput(widget: WidgetDomain) {
   return input;
 }
 
+/**
+ * Stored filters are re-checked only when a patch changes them or moves the
+ * widget to another view, so a stored filter that has since become invalid
+ * does not block unrelated edits such as a rename.
+ */
+function patchKeepsStoredFilters(
+  current: ReturnType<typeof toPublicWidgetInput>,
+  patch: Partial<PostUnstableDashboardWidgetBodyType>,
+): boolean {
+  const sameView = patch.view === undefined || patch.view === current.view;
+  const sameFilters =
+    patch.filters === undefined || isEqual(patch.filters, current.filters);
+  return sameView && sameFilters;
+}
+
 async function getProjectWidgetOrThrow(projectId: string, widgetId: string) {
   const widget = await DashboardService.getWidget(widgetId, projectId);
   if (!widget || widget.projectId !== projectId) {
@@ -380,19 +407,9 @@ export async function updatePublicDashboardWidget(params: {
   const chartTypeChanged =
     params.input.chartType !== undefined &&
     params.input.chartType !== currentPublic.chartType;
-  // Stored filters are only re-checked when the patch sends filters or moves
-  // the widget to another view, so a filter that has since become invalid
-  // does not block unrelated edits such as a rename.
-  const keepStoredFilters =
-    params.input.filters === undefined &&
-    (params.input.view === undefined ||
-      params.input.view === currentPublic.view);
-  const normalized = normalizePublicDashboardWidgetInput({
+  const merged = {
     ...currentPublic,
     ...params.input,
-    filters: keepStoredFilters
-      ? []
-      : (params.input.filters ?? currentPublic.filters),
     // A chartType change without an explicit chartConfig resets the config
     // to the new type; carrying the stale config type over would always
     // fail validation.
@@ -401,10 +418,14 @@ export async function updatePublicDashboardWidget(params: {
       (chartTypeChanged
         ? { type: params.input.chartType }
         : currentPublic.chartConfig),
-  });
-  const input = keepStoredFilters
-    ? { ...normalized, filters: currentPublic.filters }
-    : normalized;
+  };
+  const input: NormalizedWidgetInput = {
+    ...merged,
+    filters: patchKeepsStoredFilters(currentPublic, params.input)
+      ? currentPublic.filters
+      : normalizePublicWidgetFilters(merged.view, merged.filters),
+    chartConfig: normalizePublicWidgetChartConfig(merged),
+  };
   const persistedMinVersion =
     current.view === queryViewToDashboardWidgetView[input.view]
       ? current.minVersion
