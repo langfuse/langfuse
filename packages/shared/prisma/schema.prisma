@@ -50,58 +50,60 @@ model Session {
 }
 
 model User {
-  id                          String                       @id @default(cuid())
-  name                        String?
-  email                       String?                      @unique
-  emailVerified               DateTime?                    @map("email_verified")
-  password                    String?
-  sessionsExpiredAt           DateTime?                    @map("sessions_expired_at")
-  image                       String?
-  admin                       Boolean                      @default(false)
-  v4BetaEnabled               Boolean                      @default(false) @map("v4_beta_enabled")
-  supportAccess               Json?                        @map("support_access")
-  accounts                    Account[]
-  sessions                    Session[]
-  organizationMemberships     OrganizationMembership[]
-  projectMemberships          ProjectMembership[]
-  invitations                 MembershipInvitation[]
-  createdAt                   DateTime                     @default(now()) @map("created_at")
-  updatedAt                   DateTime                     @default(now()) @updatedAt @map("updated_at")
-  featureFlags                String[]                     @default([]) @map("feature_flags")
-  annotatedLockedItem         AnnotationQueueItem[]        @relation("LockedByUser")
-  annotatedCompletedItem      AnnotationQueueItem[]        @relation("AnnotatorUser")
-  dashboardWidgetsCreated     DashboardWidget[]            @relation("CreatedByUser")
-  dashboardWidgetsUpdated     DashboardWidget[]            @relation("UpdatedByUser")
-  dashboardCreated            Dashboard[]                  @relation("CreatedByUser")
-  dashboardUpdated            Dashboard[]                  @relation("UpdatedByUser")
-  tableViewPresetCreated      TableViewPreset[]            @relation("CreatedByUser")
-  tableViewPresetUpdated      TableViewPreset[]            @relation("UpdatedByUser")
-  sessionViewsCreated         SessionView[]
-  sessionViewPinOverrides     SessionViewPinOverride[]
-  monitorsCreated             Monitor[]                    @relation("CreatedByUser")
-  monitorsUpdated             Monitor[]                    @relation("UpdatedByUser")
-  topicConfigsCreated         TopicConfig[]                @relation("CreatedByUser")
-  topicConfigsUpdated         TopicConfig[]                @relation("UpdatedByUser")
-  tracingReadinessCreated     TracingReadinessSettings[]   @relation("CreatedByUser")
-  tracingReadinessUpdated     TracingReadinessSettings[]   @relation("UpdatedByUser")
-  gatewayGuardrailsCreated    GatewayGuardrail[]           @relation("CreatedByUser")
-  annotationQueueAssignment   AnnotationQueueAssignment[]
-  surveys                     Survey[]
-  commentReactions            CommentReaction[]
-  notificationPreferences     NotificationPreference[]
-  defaultViews                DefaultView[]                @relation("DefaultViewUser")
-  inAppAgentConversations     InAppAgentConversation[]     @relation("InAppAgentConversationCreatedByUser")
-  inAppAgentRuns              InAppAgentRun[]              @relation("InAppAgentRunTriggeredByUser")
-  haloAutomations             HaloAutomation[]
-  apiKeysCreated              ApiKey[]                     @relation("ApiKeyCreatedByUser")
-  apiKeys                     ApiKey[]                     @relation("ApiKeyUser")
-  roleAssignments             RoleAssignment[]
-  evaluatorsCreated           Evaluator[]                  @relation("EvaluatorCreatedByUser")
-  evaluatorVersionsCreated    EvaluatorVersion[]           @relation("EvaluatorVersionCreatedByUser")
-  evaluationRulesCreated      EvaluationRule[]             @relation("EvaluationRuleCreatedByUser")
-  gatewaySpendLimitsOwned     GatewaySpendLimit[]          @relation("GatewaySpendLimitOwner")
-  gatewaySpendLimits          GatewaySpendLimit[]          @relation("GatewaySpendLimitUser")
+  id                        String                      @id @default(cuid())
+  name                      String?
+  email                     String?                     @unique
+  emailVerified             DateTime?                   @map("email_verified")
+  password                  String?
+  sessionsExpiredAt         DateTime?                   @map("sessions_expired_at")
+  image                     String?
+  admin                     Boolean                     @default(false)
+  v4BetaEnabled             Boolean                     @default(false) @map("v4_beta_enabled")
+  supportAccess             Json?                       @map("support_access")
+  accounts                  Account[]
+  sessions                  Session[]
+  organizationMemberships   OrganizationMembership[]
+  projectMemberships        ProjectMembership[]
+  invitations               MembershipInvitation[]
+  createdAt                 DateTime                    @default(now()) @map("created_at")
+  updatedAt                 DateTime                    @default(now()) @updatedAt @map("updated_at")
+  featureFlags              String[]                    @default([]) @map("feature_flags")
+  annotatedLockedItem       AnnotationQueueItem[]       @relation("LockedByUser")
+  annotatedCompletedItem    AnnotationQueueItem[]       @relation("AnnotatorUser")
+  dashboardWidgetsCreated   DashboardWidget[]           @relation("CreatedByUser")
+  dashboardWidgetsUpdated   DashboardWidget[]           @relation("UpdatedByUser")
+  dashboardCreated          Dashboard[]                 @relation("CreatedByUser")
+  dashboardUpdated          Dashboard[]                 @relation("UpdatedByUser")
+  tableViewPresetCreated    TableViewPreset[]           @relation("CreatedByUser")
+  tableViewPresetUpdated    TableViewPreset[]           @relation("UpdatedByUser")
+  sessionViewsCreated       SessionView[]
+  sessionViewPinOverrides   SessionViewPinOverride[]
+  monitorsCreated           Monitor[]                   @relation("CreatedByUser")
+  monitorsUpdated           Monitor[]                   @relation("UpdatedByUser")
+  topicConfigsCreated       TopicConfig[]               @relation("CreatedByUser")
+  topicConfigsUpdated       TopicConfig[]               @relation("UpdatedByUser")
+  tracingReadinessCreated   TracingReadinessSettings[]  @relation("CreatedByUser")
+  tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
+  gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
+  gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  annotationQueueAssignment AnnotationQueueAssignment[]
+  surveys                   Survey[]
+  commentReactions          CommentReaction[]
+  notificationPreferences   NotificationPreference[]
+  defaultViews              DefaultView[]               @relation("DefaultViewUser")
+  inAppAgentConversations   InAppAgentConversation[]    @relation("InAppAgentConversationCreatedByUser")
+  inAppAgentRuns            InAppAgentRun[]             @relation("InAppAgentRunTriggeredByUser")
+  apiKeysCreated            ApiKey[]                    @relation("ApiKeyCreatedByUser")
+  apiKeys                   ApiKey[]                    @relation("ApiKeyUser")
+  roleAssignments           RoleAssignment[]
+  evaluatorsCreated         Evaluator[]                 @relation("EvaluatorCreatedByUser")
+  evaluatorVersionsCreated  EvaluatorVersion[]          @relation("EvaluatorVersionCreatedByUser")
+  evaluationRulesCreated    EvaluationRule[]            @relation("EvaluationRuleCreatedByUser")
+  gatewaySpendLimitsOwned   GatewaySpendLimit[]         @relation("GatewaySpendLimitOwner")
+  gatewaySpendLimits        GatewaySpendLimit[]         @relation("GatewaySpendLimitUser")
+  haloAutomations HaloAutomation[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
 
@@ -155,7 +157,9 @@ model Organization {
   gatewaySpendLimits               GatewaySpendLimit[]
   gatewayGuardrails                GatewayGuardrail[]
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
-  organizationLlmApiKeys           LlmApiKeys[]                 @relation("OrganizationLlmApiKeys")
+  gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
   models                           Model[]
   roleAssignments                  RoleAssignment[]             @relation("RoleAssignmentTenant")
   groups                           Group[]
@@ -282,7 +286,8 @@ model ApiKey {
   gatewayAssociation          GatewayApiKeyAssociation?
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
-  roleAssignments             RoleAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  roleAssignments     RoleAssignment[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentApiKey") @ignore
 
@@ -609,6 +614,59 @@ model GatewayGuardrailAssignment {
   @@map("gateway_guardrail_assignments")
 }
 
+enum GatewayModelAccessAssignmentScope {
+  ORGANIZATION
+  GROUP
+  USER
+  API_KEY
+}
+
+// A named set of allowed model patterns (glob `*` and `-` excludes) that grants
+// callers access to models. Policies assigned to a group, user, or API key
+// replace any ORGANIZATION ("Everyone") policy for that caller.
+model GatewayModelAccessPolicy {
+  id               String                               @id @default(cuid())
+  organizationId   String                               @map("organization_id")
+  organization     Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name             String
+  // Model patterns granted by this policy; `[]` grants no models.
+  allowedModels    Json                                 @default("[]") @map("allowed_models") @db.JsonB
+  // When true, models without an organization or Langfuse price are denied
+  // (unless the connection's provider reports billed cost directly).
+  onlyPricedModels Boolean                              @default(false) @map("only_priced_models")
+  createdBy        String?                              @map("created_by")
+  createdByUser  User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime                             @default(now()) @map("created_at")
+  updatedAt      DateTime                             @default(now()) @updatedAt @map("updated_at")
+  assignments    GatewayModelAccessPolicyAssignment[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("gateway_model_access_policies")
+}
+
+// Applies a model access policy to Everyone (ORGANIZATION), a Group, a User, or
+// one gateway API key. Each scope sets exactly its subject column (checked in
+// the database); each policy has at most one assignment per subject.
+model GatewayModelAccessPolicyAssignment {
+  id             String                            @id @default(cuid())
+  policyId       String                            @map("policy_id")
+  policy         GatewayModelAccessPolicy          @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  organizationId String                            @map("organization_id")
+  organization   Organization                      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scope          GatewayModelAccessAssignmentScope
+  apiKeyId       String?                           @map("api_key_id")
+  apiKey         ApiKey?                           @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+  userId         String?                           @map("user_id")
+  user           User?                             @relation("GatewayModelAccessPolicyAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                           @map("group_id")
+  group          Group?                            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime                          @default(now()) @map("created_at")
+
+  @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
+  @@map("gateway_model_access_policy_assignments")
+}
+
 enum InAppAgentConversationVisibilityScope {
   PERSONAL
   PROJECT
@@ -871,6 +929,7 @@ model Group {
   roleAssignments             RoleAssignment[]
   gatewaySpendLimits          GatewaySpendLimit[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
+  gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
 
   @@index([orgId, displayName])
   @@map("groups")
@@ -2653,8 +2712,9 @@ model Survey {
 }
 
 enum SurveyName {
-  ORG_ONBOARDING  @map("org_onboarding")
-  USER_ONBOARDING @map("user_onboarding")
+  ORG_ONBOARDING   @map("org_onboarding")
+  USER_ONBOARDING  @map("user_onboarding")
+  ORG_CANCELLATION @map("org_cancellation")
 
   @@map("SurveyName")
 }

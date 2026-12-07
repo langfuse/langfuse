@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { type LayerName } from "@/src/context/LayerContext/layers";
 
 /** Portals bespoke overlay content into the requested app layer. */

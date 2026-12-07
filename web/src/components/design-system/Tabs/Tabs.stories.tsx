@@ -1,5 +1,5 @@
+import { clsx } from "clsx";
 import React from "react";
-import { cn } from "@/src/utils/tailwind";
 import { KeyRound, Lock, User } from "@langfuse/icons";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
@@ -146,7 +146,7 @@ function OverflowTabsWithTrailing() {
             {overflowTriggers}
           </Tabs.List>
           <span
-            className={cn(
+            className={clsx(
               "text-muted-foreground w-64 shrink-0 px-2 text-xs",
               value === "scores" && "invisible",
             )}

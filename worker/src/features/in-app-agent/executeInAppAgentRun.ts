@@ -5,10 +5,9 @@ import {
   getLangfuseAITraceSinkParams,
   logger,
   recordIncrement,
-  redis,
   traceException,
 } from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
 import {
   InAppAgentRunErrorCode,
@@ -40,7 +39,6 @@ import {
   clearRunMcpApiKeyPointer,
   finishClaimedRun,
   heartbeatClaimedRun,
-  isMissingInAppAgentMcpApiKeyError,
   reconcileConversationRuns,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
@@ -84,24 +82,16 @@ export function abortActiveInAppAgentRuns(): void {
 /** Thrown for claim-time revalidation failures; maps to FAILED (init_failed). */
 class InAppAgentRunInitError extends Error {}
 
+/** deleteInAppAgentMcpApiKey deletes a run's in-app agent key and invalidates its cache entries */
 async function deleteInAppAgentMcpApiKey(params: {
   projectId: string;
   apiKeyId: string;
 }): Promise<void> {
-  try {
-    await deleteInAppAgentMcpApiKeyFromDb({
-      prisma,
-      id: params.apiKeyId,
-      projectId: params.projectId,
-      redis,
-    });
-  } catch (error) {
-    // Concurrent cleanup or a prior delete already removed the row. Treat
-    // that as success so the mcpApiKeyId pointer can still be cleared.
-    if (!isMissingInAppAgentMcpApiKeyError(error)) {
-      throw error;
-    }
-  }
+  await deleteApiKeys(prisma, {
+    id: params.apiKeyId,
+    projectId: params.projectId,
+    isInAppAgentKey: true,
+  });
 }
 
 export async function executeInAppAgentRun(params: {

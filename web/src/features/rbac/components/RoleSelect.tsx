@@ -36,8 +36,6 @@ export function RoleSelect({
   canManageOwnership,
   disabled = false,
   triggerId,
-  "aria-invalid": ariaInvalid,
-  "aria-describedby": ariaDescribedBy,
   size,
   onAfterPick,
 }: {
@@ -48,8 +46,6 @@ export function RoleSelect({
   canManageOwnership: boolean;
   disabled?: boolean;
   triggerId?: string;
-  "aria-invalid"?: boolean;
-  "aria-describedby"?: string;
   /** Called once the list closed on a pick, in place of focusing the trigger again. */
   onAfterPick?: () => void;
 } & VariantProps<typeof triggerVariants>) {
@@ -87,8 +83,6 @@ export function RoleSelect({
         <SelectTrigger
           ref={triggerRef}
           id={triggerId}
-          aria-invalid={ariaInvalid}
-          aria-describedby={ariaDescribedBy}
           className={triggerVariants({ size })}
           disableValueLineClamp
         >

@@ -479,71 +479,23 @@ export type ProjectAuthedContext = {
 
 ### Public API Authentication
 
-Public APIs use **Basic Auth** with API keys:
+Public API routes authenticate and authorize in one call. `enforceAuth` resolves the credential (Basic or Bearer API key, or a self-hosted admin key on routes that opt in) to an `AuthorizationContext` and checks the route's action against its policies:
 
 ```typescript
-async function verifyBasicAuth(authHeader: string | undefined) {
-  const regularAuth = await new ApiAuthService(
-    prisma,
-    redis,
-  ).verifyAuthHeaderAndReturnScope(authHeader);
-
-  if (!regularAuth.validKey) {
-    throw { status: 401, message: regularAuth.error };
-  }
-
-  if (regularAuth.scope.accessLevel !== "project") {
-    throw {
-      status: 401,
-      message: "Access denied - need basic auth with secret key",
-    };
-  }
-
-  return regularAuth;
+const auth = await enforceAuth({ req, action: "project:read" });
+if (!auth.success) {
+  return res.status(auth.error.httpCode).json({ message: auth.error.message });
 }
+const { scope, ctx } = auth;
 ```
 
-**Admin API Key Authentication** (self-hosted only):
+Most project routes get this from `createAuthedProjectAPIRoute`, which takes the route's `action` in its config. Check per-item actions inside a handler with the `checkAccess` helpers from `web/src/features/rbac/utils/checkAccess.ts`, which derive the tenant from the principal. `assertAccess` throws the 401 or 403, `hasAccess` returns a boolean, and `checkAccess` returns the decision:
 
 ```typescript
-async function verifyAdminApiKeyAuth(req: NextApiRequest) {
-  // Requires:
-  // 1. Authorization: Bearer <ADMIN_API_KEY>
-  // 2. x-langfuse-admin-api-key: <ADMIN_API_KEY>
-  // 3. x-langfuse-project-id: <project-id>
-
-  if (env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) {
-    throw {
-      status: 403,
-      message: "Admin API key auth not available on Langfuse Cloud",
-    };
-  }
-
-  const adminApiKey = env.ADMIN_API_KEY;
-  const bearerToken = req.headers.authorization?.replace("Bearer ", "");
-  const adminApiKeyHeader = req.headers["x-langfuse-admin-api-key"];
-
-  // Timing-safe comparison
-  const isValid =
-    crypto.timingSafeEqual(
-      Buffer.from(bearerToken),
-      Buffer.from(adminApiKey),
-    ) &&
-    crypto.timingSafeEqual(
-      Buffer.from(adminApiKeyHeader),
-      Buffer.from(adminApiKey),
-    );
-
-  if (!isValid) throw { status: 401, message: "Invalid admin API key" };
-
-  const projectId = req.headers["x-langfuse-project-id"];
-  const project = await prisma.project.findUnique({ where: { id: projectId } });
-
-  if (!project) throw { status: 404, message: "Project not found" };
-
-  return { validKey: true, scope: { projectId, accessLevel: "project" } };
-}
+assertAccess({ ctx, action: "promptProtectedLabels:CUD", projectId });
 ```
+
+**Admin API key authentication** (self-hosted only) is handled by the same pipeline when a route passes `isAdminApiKeyAuthAllowed: true`. The request sends `Authorization: Bearer <ADMIN_API_KEY>` and selects the project with the `x-langfuse-project-id` header; it is never available on Langfuse Cloud.
 
 ---
 

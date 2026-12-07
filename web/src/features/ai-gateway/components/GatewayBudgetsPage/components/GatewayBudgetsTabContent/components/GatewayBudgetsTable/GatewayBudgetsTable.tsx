@@ -456,6 +456,7 @@ export function GatewayBudgetsTable({
   return (
     <TableCard
       tableName={GATEWAY_SPEND_TABS[tab].tableName}
+      height="fill"
       columns={[selectColumn, ...columnsByTab[tab]]}
       data={data}
       onRowClick={onRowClick}
@@ -472,7 +473,6 @@ export function GatewayBudgetsTable({
           options: statusOptions,
           value: status.value,
           onChange: (value) => status.onChange(toGatewayBudgetStatus(value)),
-          muted: status.value === "all",
           minWidth: STATUS_FILTER_MIN_WIDTH_PX,
         },
         ...(userFilter

@@ -6,17 +6,16 @@ import {
   createApiKey,
   createBasicAuthHeader,
   createOrgProjectAndApiKey,
-  redis,
 } from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
-import * as auth from "@/src/features/public-api/server/shadowAuth";
+import * as auth from "@/src/features/public-api/server/enforceAuth";
 import mcpHandler from "@/src/pages/api/public/mcp";
 
 it("rejects a revoked automation credential even when authentication is stale", async () => {
   const { orgId, projectId } = await createOrgProjectAndApiKey();
-  const authSpy = vi.spyOn(auth, "shadowAuth");
+  const authSpy = vi.spyOn(auth, "enforceAuth");
   try {
     await prisma.organization.update({
       where: { id: orgId },
@@ -100,11 +99,10 @@ it("rejects a revoked automation credential even when authentication is stale", 
     const authenticated = await authSpy.mock.results[0].value;
     expect(authenticated.success).toBe(true);
 
-    await deleteInAppAgentMcpApiKeyFromDb({
-      prisma,
+    await deleteApiKeys(prisma, {
       projectId,
       id: key.id,
-      redis,
+      isInAppAgentKey: true,
     });
     await prisma.inAppAgentRun.update({
       where: { id_projectId: { id: runId, projectId } },

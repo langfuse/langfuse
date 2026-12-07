@@ -2,7 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "@langfuse/icons";
 import { useRef, useState, type ReactNode } from "react";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { cn } from "@/src/utils/tailwind";
 import motionStyles from "@/src/components/design-system/Dialog/Dialog.module.css";
@@ -13,12 +13,16 @@ export function ChartEditorDialog({
   title,
   name,
   onNameChange,
+  description,
+  onDescriptionChange,
   isSaving,
   children,
 }: {
   title: string;
   name: string;
   onNameChange: (name: string) => void;
+  description: string;
+  onDescriptionChange: (description: string) => void;
   isSaving: boolean;
   children: ReactNode;
 }) {
@@ -40,7 +44,7 @@ export function ChartEditorDialog({
         aria-describedby={undefined}
         className={cn(
           motionStyles.content,
-          "ph-no-capture fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg sm:top-1/2 sm:left-1/2 sm:h-[90vh] sm:max-h-[85vh] sm:max-w-[95vw] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg",
+          "ph-no-capture fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg [--surface-context:hsl(var(--modal))] sm:top-1/2 sm:left-1/2 sm:h-[80vh] sm:max-h-232 sm:max-w-[80vw] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg",
         )}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -59,20 +63,30 @@ export function ChartEditorDialog({
       >
         <div className="isolate flex min-h-0 flex-1 flex-col overflow-hidden">
           <header className="flex shrink-0 items-center gap-3 p-4">
-            <DialogPrimitive.Title
-              ref={headingRef}
-              tabIndex={-1}
-              aria-label={title}
-              className="min-w-0 flex-1 outline-none"
-            >
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <DialogPrimitive.Title
+                ref={headingRef}
+                tabIndex={-1}
+                aria-label={title}
+                className="min-w-0 outline-none"
+              >
+                <InlineNameField
+                  size="lg"
+                  label="Widget name"
+                  placeholder="Widget name (optional)"
+                  value={name}
+                  onChange={onNameChange}
+                />
+              </DialogPrimitive.Title>
               <InlineNameField
-                size="lg"
-                label="Widget name"
-                placeholder="Widget name (optional)"
-                value={name}
-                onChange={onNameChange}
+                secondary
+                label="Widget description"
+                placeholder="Description (optional)"
+                maxLength={10000}
+                value={description}
+                onChange={onDescriptionChange}
               />
-            </DialogPrimitive.Title>
+            </div>
             {!isSaving && (
               <DialogPrimitive.Close asChild>
                 <IconButton icon={X} label="Close" size="md" tabIndex={-1} />

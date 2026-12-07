@@ -512,6 +512,23 @@ describe("background group labels", () => {
     );
     expect(picked).toMatchObject({ opacity: 1, emphasis: 1, selected: true });
     expect(shown(frameFor(model, 1, size, "retrieval"))).toContain("retrieval");
+    // A filter names the topics holding matches, at fit zoom too, and dims the rest.
+    const filtered = prepareMapTextLabels(
+      {
+        ...frameFor(model, 1),
+        matchingTraceIds: new Set(["retrieval-0", "retrieval-1"]),
+      },
+      null,
+      new Map([["retrieval", 2]]),
+    );
+    expect(filtered.find((label) => label.id === "retrieval")).toMatchObject({
+      opacity: 1,
+      matchCount: 2,
+    });
+    expect(filtered.find((label) => label.id === "billing")).toMatchObject({
+      matchCount: 0,
+      emphasis: 0.15,
+    });
   });
 
   it("names topics at fit zoom and never overlaps visible labels while zooming or panning", () => {

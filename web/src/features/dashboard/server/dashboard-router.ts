@@ -28,7 +28,8 @@ import {
   query as customQuery,
   validateQuery,
   viewVersions,
-  type QueryType,
+  type SharedQueryParts,
+  type TypedQuery,
 } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import {
@@ -213,9 +214,12 @@ export async function getScoreAggregateV2({
     fromTimestamp: fromIso,
     toTimestamp: toIso,
     orderBy: [{ field: "sum_count", direction: "desc" as const }],
-  };
+  } satisfies SharedQueryParts<
+    TypedQuery<"scores-numeric", "v2">,
+    TypedQuery<"scores-categorical", "v2">
+  >;
 
-  const numericQuery: QueryType = {
+  const numericQuery: TypedQuery<"scores-numeric", "v2"> = {
     ...baseQuery,
     view: "scores-numeric",
     metrics: [
@@ -235,7 +239,7 @@ export async function getScoreAggregateV2({
     valueFilter && "value" in valueFilter && valueFilter.value !== 0;
   const categoricalFilters = nonTimeFilters.filter((f) => f.column !== "value");
 
-  const categoricalQuery: QueryType = {
+  const categoricalQuery: TypedQuery<"scores-categorical", "v2"> = {
     ...baseQuery,
     view: "scores-categorical",
     metrics: [{ measure: "count", aggregation: "sum" }],
@@ -304,7 +308,7 @@ async function getObservationsByTypeV2(params: {
     nonDatetimeFilters,
   );
 
-  const q: QueryType = {
+  const q: TypedQuery<"observations", "v2"> = {
     view: "observations",
     dimensions: [{ field: dimensionField }],
     metrics: [{ measure: metricMeasure, aggregation: "sum" }],
@@ -422,7 +426,7 @@ export const dashboardRouter = createTRPCRouter({
         const { fromIso, toIso, mappedFilters } = prepareScoresNumericV2Params(
           input.filter ?? [],
         );
-        const histogramQuery: QueryType = {
+        const histogramQuery: TypedQuery<"scores-numeric", "v2"> = {
           view: "scores-numeric",
           dimensions: [],
           metrics: [{ measure: "value", aggregation: "histogram" }],

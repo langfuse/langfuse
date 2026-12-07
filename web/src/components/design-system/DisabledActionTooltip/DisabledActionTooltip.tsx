@@ -1,10 +1,10 @@
 "use client";
 
+import { clsx } from "clsx";
 import { cva } from "class-variance-authority";
 import { type ReactElement } from "react";
 
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 const disabledActionTooltipVariants = cva("relative inline-flex", {
   variants: {
@@ -38,10 +38,10 @@ export function DisabledActionTooltip({
           <span
             {...triggerProps}
             tabIndex={0}
-            className={cn(
+            className={clsx(
               typeof triggerProps.className === "string"
                 ? triggerProps.className
-                : undefined,
+                : false,
               disabledActionTooltipVariants({
                 width: getWidth(shouldFill, isFullWidth),
               }),

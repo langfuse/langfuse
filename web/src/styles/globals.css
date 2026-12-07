@@ -982,21 +982,28 @@
   /* Custom styles for react-grid-layout resize handle */
   .react-resizable-handle {
     position: absolute;
-    bottom: 5px !important;
-    right: 5px !important;
+    bottom: 8px !important;
+    right: 8px !important;
     background-image: none !important;
     display: flex;
     align-items: center;
     justify-content: center;
-    color: hsl(var(--muted-foreground));
+    color: hsl(var(--foreground-tertiary));
   }
 
+  /* Three dots in the corner: one dot, the other two are its shadows. */
   .react-resizable-handle::after {
     content: "";
-    width: 10px !important;
-    height: 10px !important;
-    border-right: 2px solid currentColor !important;
-    border-bottom: 2px solid currentColor !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 3px !important;
+    height: 3px !important;
+    border: 0 !important;
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow:
+      -6px 0 0 currentColor,
+      0 -6px 0 currentColor;
   }
 }
 

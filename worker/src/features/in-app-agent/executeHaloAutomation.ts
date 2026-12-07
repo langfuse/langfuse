@@ -1,11 +1,7 @@
 import { prisma } from "@langfuse/shared/src/db";
 import { EventType } from "@ag-ui/core";
-import {
-  getLangfuseAIAwsProfile,
-  logger,
-  redis,
-} from "@langfuse/shared/src/server";
-import { deleteInAppAgentMcpApiKeyFromDb } from "@langfuse/shared/src/server/auth/apiKeys";
+import { getLangfuseAIAwsProfile, logger } from "@langfuse/shared/src/server";
+import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
 import {
   assertHaloAutomationLease,
@@ -226,7 +222,7 @@ async function cleanupRunKey(
     runId,
     apiKeyId,
     deleteApiKey: async (id) => {
-      await deleteInAppAgentMcpApiKeyFromDb({ prisma, projectId, id, redis });
+      await deleteApiKeys(prisma, { projectId, id, isInAppAgentKey: true });
     },
   });
 }

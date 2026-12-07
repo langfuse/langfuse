@@ -276,6 +276,7 @@ export function GatewayApiKeysTable({
   return (
     <TableCard
       tableName="gatewayApiKeys"
+      height="fill"
       columns={columns}
       data={data}
       orderBy={orderBy}

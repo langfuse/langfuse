@@ -39,6 +39,8 @@ import {
   getInAppAgentSilentMcpOutputFilePath,
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
+  toModelVisibleMcpToolResult,
+  toModelVisibleMcpToolResultContent,
 } from "./toolResults";
 import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
@@ -336,7 +338,8 @@ export function createSandboxToolCallFileAccumulator(
           request: draft
             ? parseSandboxToolCallValue(draft.request)
             : toolCall.request,
-          response: toolCall.response,
+          // The model reads these files, so they hold only what it may see.
+          response: toModelVisibleMcpToolResult(toolCall.response),
           error: toolCall.error,
         },
         null,
@@ -393,9 +396,11 @@ export function createSandboxToolCallFileAccumulator(
     const error = getString(event, "error") ?? null;
     // Unwrap once and classify the result we would archive, rather than parsing
     // the raw content here and again on the way into the file.
-    const response = parseSandboxToolCallValue(
-      getString(event, "content"),
-      getSandboxInAppAgentMcpToolResultContent,
+    const response = toModelVisibleMcpToolResult(
+      parseSandboxToolCallValue(
+        getString(event, "content"),
+        getSandboxInAppAgentMcpToolResultContent,
+      ),
     );
 
     drafts.delete(toolCallId);
@@ -624,8 +629,24 @@ function sanitizeConversationMessagesForReplay(
     messagesWithoutRedirectActions,
   );
   return stripAssistantRunIds(
-    dropEmptyAssistantMessages(messagesWithoutOrphanToolCalls),
+    dropEmptyAssistantMessages(
+      stripToolResultMeta(messagesWithoutOrphanToolCalls),
+    ),
   );
+}
+
+/** UI-only `_meta` of MCP tool results (e.g. widget rows) never reaches the model. */
+function stripToolResultMeta(
+  messages: readonly AgUiMessage[],
+): readonly AgUiMessage[] {
+  return messages.map((message) => {
+    if (message.role !== "tool") {
+      return message;
+    }
+
+    const content = toModelVisibleMcpToolResultContent(message.content);
+    return content === message.content ? message : { ...message, content };
+  });
 }
 
 export function redactSilentToolMessages(messages: readonly AgUiMessage[]) {

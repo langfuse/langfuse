@@ -1,3 +1,4 @@
+import { InAppAgentWidgetCard } from "./InAppAgentWidgetCard/InAppAgentWidgetCard";
 import { useState } from "react";
 import { ChevronRight } from "@langfuse/icons";
 import textShimmerStyles from "@/src/components/ui/text-shimmer.module.css";
@@ -239,6 +240,14 @@ export function InAppAgentConversationMessages({
                     : "worked"
                 }
               />
+            </li>
+          );
+        }
+
+        if (item.type === "widget") {
+          return (
+            <li key={item.key} className="w-full">
+              <InAppAgentWidgetCard payload={item.payload} />
             </li>
           );
         }

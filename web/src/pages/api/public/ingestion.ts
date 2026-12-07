@@ -10,7 +10,6 @@ import {
   markProjectIngestFailure,
   createIngestionAttribution,
   processEventBatch,
-  type ApiAccessLevel,
   redactLangfuseSecretKeys,
 } from "@langfuse/shared/src/server";
 import { telemetry } from "@/src/features/telemetry";
@@ -46,15 +45,12 @@ import {
   extractSdkAttributes,
 } from "@langfuse/shared/instrumentation/bootstrap";
 import {
-  shadowAuth,
-  shadowAuthorize,
-} from "@/src/features/public-api/server/shadowAuth";
-import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+  __dangerouslySkipAuthz,
+  enforceAuth,
+} from "@/src/features/public-api/server/enforceAuth";
+import { hasAccess } from "@/src/features/rbac/utils/checkAccess";
 import { type ProjectAction } from "@langfuse/shared/rbac";
-import {
-  unauthorizedError,
-  type AuthorizationContext,
-} from "@/src/features/auth/policy/types";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
   isLegacyIngestionScoreOnlyOrg,
   recordLegacyIngestionScoreOnlyRejection,
@@ -128,14 +124,13 @@ export default async function handler(
     if (req.method !== "POST") throw new MethodNotAllowedError();
 
     // CHECK AUTH FOR ALL EVENTS; each event authorizes its own action below.
-    const authResult = await shadowAuth({
+    const authResult = await enforceAuth({
       req,
       action: __dangerouslySkipAuthz,
-      allowedAccessLevels: ["project", "scores"],
     });
     if (!authResult.success) throw authResult.error;
     const { scope, ctx: authCtx } = authResult;
-    // shadowAuth's project/scores gating guarantees a projectId; narrow the invariant.
+    // Ingestion keys are project-bound, so an authorized scope carries a projectId; narrow the invariant.
     if (!scope.projectId) {
       throw new InternalServerError("Missing projectId on an authorized scope");
     }
@@ -262,7 +257,6 @@ export default async function handler(
         const authorized = authorizeIngestionBatch(
           batchForProcessing,
           authCtx,
-          scope.accessLevel,
           projectId,
         );
 
@@ -420,23 +414,20 @@ export function filterBatchForEventsOnly(
   return { batchForProcessing, rejectedErrors };
 }
 
-/** authorizeIngestionBatch filters out unauthorized events from the batch */
+/** authorizeIngestionBatch filters out the events whose write the context does not allow on the project. */
 function authorizeIngestionBatch(
   batch: unknown[],
-  ctx: AuthorizationContext | undefined,
-  accessLevel: ApiAccessLevel,
+  ctx: AuthorizationContext,
   projectId: string,
 ): IngestionBatchFilter {
   const batchForProcessing: unknown[] = [];
   const rejectedErrors: IngestionEventRejection[] = [];
   for (const event of batch) {
-    const decision = shadowAuthorize({
-      ctx,
-      action: ingestionActionForEventType(eventTypeOf(event)),
-      resource: { projectId },
-      legacyDecision: ingestionLegacyDecision(eventTypeOf(event), accessLevel),
-    });
-    if (!decision.success) {
+    const type = eventTypeOf(event);
+    const success =
+      shouldSkipAuthz(type) ||
+      hasAccess({ ctx, action: ingestionActionForEventType(type), projectId });
+    if (!success) {
       rejectedErrors.push({
         id: idOf(event),
         status: 401,
@@ -450,25 +441,13 @@ function authorizeIngestionBatch(
   return { batchForProcessing, rejectedErrors };
 }
 
-function ingestionLegacyDecision(
-  eventType: string | null,
-  accessLevel: ApiAccessLevel,
-) {
-  if (
-    eventType === eventTypes.SDK_LOG ||
-    accessLevel === "project" ||
-    (eventType === eventTypes.SCORE_CREATE && accessLevel === "scores")
-  ) {
-    return { success: true as const, scope: { accessLevel } };
-  }
-  return unauthorizedError("Access Scope Denied");
+/** shouldSkipAuthz reports whether an event type writes nothing that needs authorizing. */
+function shouldSkipAuthz(type: string | null): boolean {
+  return type === eventTypes.SDK_LOG;
 }
 
-/** ingestionActionForEventType maps an event type to the project action its write asserts; SDK logs skip authz. */
-function ingestionActionForEventType(
-  type: string | null,
-): ProjectAction | typeof __dangerouslySkipAuthz {
-  if (type === eventTypes.SDK_LOG) return __dangerouslySkipAuthz;
+/** ingestionActionForEventType maps an event type to the project action its write asserts. */
+function ingestionActionForEventType(type: string | null): ProjectAction {
   if (type === eventTypes.SCORE_CREATE) return "scores:save";
   return "traces:create";
 }

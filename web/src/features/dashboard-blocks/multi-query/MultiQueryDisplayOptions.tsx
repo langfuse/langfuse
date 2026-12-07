@@ -3,7 +3,7 @@ import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { EditorFieldRow } from "./EditorFieldRow";
 
-/** Chart settings that depend on the chart type: row limit, bins, missing values. */
+/** Chart settings that depend on the chart type: histogram bins, missing table values. */
 export function MultiQueryDisplayOptions({
   tab,
   onChange,
@@ -16,19 +16,7 @@ export function MultiQueryDisplayOptions({
   const display = (next: Partial<MultiQueryTab["display"]>) =>
     onChange({ ...tab, display: { ...tab.display, ...next } });
   return (
-    <div className="flex flex-col gap-3">
-      <EditorFieldRow label="Row limit">
-        <div className="w-16 shrink-0">
-          <Input
-            aria-label="Row limit"
-            type="number"
-            min={1}
-            max={1000}
-            value={tab.display.rowLimit ?? 100}
-            onChange={(e) => display({ rowLimit: Number(e.target.value) })}
-          />
-        </div>
-      </EditorFieldRow>
+    <div className="flex flex-col gap-2">
       {tab.display.chartType === "HISTOGRAM" && (
         <EditorFieldRow label="Bins">
           <Input

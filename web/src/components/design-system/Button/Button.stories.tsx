@@ -141,6 +141,23 @@ export const KeepsItsWidthWhileLoading = meta.story({
   },
 });
 
+const onAnalyticsEvent = fn();
+
+export const TestLinkAnalytics = meta.story({
+  name: "(Test) Link Analytics",
+  args: {
+    href: "/docs",
+    text: "View docs",
+    onAnalyticsEvent,
+  },
+  play: async ({ canvasElement }) => {
+    onAnalyticsEvent.mockClear();
+    await userEvent.click(within(canvasElement).getByRole("link"));
+    await expect(onAnalyticsEvent).toHaveBeenCalledOnce();
+    await expect(onAnalyticsEvent).toHaveBeenCalledWith("click");
+  },
+});
+
 const onClick = fn();
 
 export const TestClick = meta.story({

@@ -1,7 +1,7 @@
 import { type FilterState, HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { type ViewVersion } from "@langfuse/shared/query";
-import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
+import { traceCountSpec } from "@/src/features/dashboard/lib/dashboard-utils";
 import {
   type HomeWidgetRecipeContext,
   type HomeWidgetRecipe,
@@ -27,7 +27,7 @@ function traces(
   groupedByName: boolean,
   dimensions: string[] = [],
 ): RecipeSource {
-  const spec = traceViewQuery({
+  const spec = traceCountSpec({
     metricsVersion: version,
     globalFilterState: [],
     groupedByName,
