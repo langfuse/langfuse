@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ArrowUpRight, Plus } from "@langfuse/icons";
 
 import {
@@ -14,6 +13,7 @@ import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabe
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
+const REQUEST_PROVIDER_VALUE = "__request_provider__";
 const REQUEST_PROVIDER_URL = buildGatewayFeatureRequestUrl("provider");
 
 export type ProviderSelectProps = {
@@ -27,15 +27,13 @@ export function ProviderSelect({
   value,
   onChange,
 }: ProviderSelectProps) {
-  const [open, setOpen] = useState(false);
-
   const handleValueChange = (next: string) => {
+    if (next === REQUEST_PROVIDER_VALUE) {
+      window.open(REQUEST_PROVIDER_URL, "_blank", "noopener,noreferrer");
+      return;
+    }
     const provider = providers.find((candidate) => candidate === next);
     if (provider) onChange(provider);
-  };
-
-  const handleRequestClick = () => {
-    setOpen(false);
   };
 
   return (
@@ -45,12 +43,7 @@ export function ProviderSelect({
         label="Provider"
         description="Where gateway requests for this connection are sent."
       />
-      <Select
-        open={open}
-        onOpenChange={setOpen}
-        value={value}
-        onValueChange={handleValueChange}
-      >
+      <Select value={value} onValueChange={handleValueChange}>
         <SelectTrigger id="gateway-provider">
           <SelectValue />
         </SelectTrigger>
@@ -69,19 +62,18 @@ export function ProviderSelect({
             );
           })}
           <div className="bg-popover sticky -bottom-1 -mx-1 mt-1 border-t p-1">
-            <a
-              href={REQUEST_PROVIDER_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleRequestClick}
-              className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden transition-colors"
+            <SelectItem
+              value={REQUEST_PROVIDER_VALUE}
+              className="text-muted-foreground focus:text-foreground [&>span:last-child]:w-full"
             >
-              <span className="flex size-6 shrink-0 items-center justify-center">
-                <Plus size="sm" aria-hidden />
+              <span className="flex w-full items-center gap-2">
+                <span className="flex size-6 shrink-0 items-center justify-center">
+                  <Plus size="sm" aria-hidden />
+                </span>
+                <span className="flex-1">Request a provider</span>
+                <ArrowUpRight size="sm" aria-hidden />
               </span>
-              <span className="flex-1">Request a provider</span>
-              <ArrowUpRight size="sm" aria-hidden />
-            </a>
+            </SelectItem>
           </div>
         </SelectContent>
       </Select>
