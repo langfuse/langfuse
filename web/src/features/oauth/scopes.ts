@@ -1,0 +1,137 @@
+import { type ProjectScope } from "@langfuse/shared";
+
+/** OIDC_SCOPES identify the user to the application; they never reach project data. */
+export const OIDC_SCOPES = {
+  openid: "Sign you in with your Langfuse account",
+  profile: "Read your name and avatar",
+  email: "Read your email address",
+  offline_access: "Stay connected when you are not using it",
+} as const;
+
+type OidcScope = keyof typeof OIDC_SCOPES;
+
+type ApiScopeDefinition = {
+  description: string;
+  /** actions are the project RBAC actions a token with this scope may perform, still capped by the user's own role. */
+  actions: readonly ProjectScope[];
+};
+
+/**
+ * API_SCOPES grant access to the Langfuse API in the one project the user
+ * picks at consent. A `:write` scope includes its `:read` scope's actions.
+ */
+const API_SCOPES = {
+  "project:read": {
+    description: "Read the project's name and settings",
+    actions: ["project:read"],
+  },
+  "traces:read": {
+    description: "Read traces, observations and sessions",
+    actions: ["traces:read", "sessions:read"],
+  },
+  "traces:write": {
+    description: "Send and delete traces and observations",
+    actions: ["traces:read", "sessions:read", "traces:create", "traces:delete"],
+  },
+  "scores:read": {
+    description: "Read scores and score configs",
+    actions: ["scores:read", "scoreConfigs:read"],
+  },
+  "scores:write": {
+    description: "Create and delete scores and score configs",
+    actions: [
+      "scores:read",
+      "scoreConfigs:read",
+      "scores:save",
+      "scores:delete",
+      "scoreConfigs:CUD",
+    ],
+  },
+  "prompts:read": {
+    description: "Read prompts",
+    actions: ["prompts:read"],
+  },
+  "prompts:write": {
+    description: "Create and update prompts",
+    actions: ["prompts:read", "prompts:CUD"],
+  },
+  "datasets:read": {
+    description: "Read datasets, dataset items and runs",
+    actions: ["datasets:read"],
+  },
+  "datasets:write": {
+    description: "Create and update datasets, dataset items and runs",
+    actions: ["datasets:read", "datasets:CUD"],
+  },
+  "comments:read": {
+    description: "Read comments",
+    actions: ["comments:read"],
+  },
+  "comments:write": {
+    description: "Create comments",
+    actions: ["comments:read", "comments:CUD"],
+  },
+  "annotation_queues:read": {
+    description: "Read annotation queues and their items",
+    actions: ["annotationQueues:read", "annotationQueueAssignments:read"],
+  },
+  "annotation_queues:write": {
+    description: "Manage annotation queues, items and assignments",
+    actions: [
+      "annotationQueues:read",
+      "annotationQueueAssignments:read",
+      "annotationQueues:CUD",
+      "annotationQueueAssignments:CUD",
+    ],
+  },
+  "models:read": {
+    description: "Read model definitions and prices",
+    actions: ["models:read"],
+  },
+  "models:write": {
+    description: "Create and delete model definitions",
+    actions: ["models:read", "models:CUD"],
+  },
+  "media:read": {
+    description: "Read media attached to traces",
+    actions: ["media:read"],
+  },
+  "media:write": {
+    description: "Upload media",
+    actions: ["media:read", "media:create"],
+  },
+  "metrics:read": {
+    description: "Query usage, cost and score metrics",
+    actions: ["metrics:read"],
+  },
+  "llm_connections:read": {
+    description: "Read LLM connections, without their secret keys",
+    actions: ["llmApiKeys:read"],
+  },
+  "llm_connections:write": {
+    description: "Create, update and delete LLM connections",
+    actions: [
+      "llmApiKeys:read",
+      "llmApiKeys:create",
+      "llmApiKeys:update",
+      "llmApiKeys:delete",
+    ],
+  },
+} as const satisfies Record<string, ApiScopeDefinition>;
+
+export type ApiScope = keyof typeof API_SCOPES;
+
+export function isApiScope(scope: string): scope is ApiScope {
+  return Object.hasOwn(API_SCOPES, scope);
+}
+
+function isOidcScope(scope: string): scope is OidcScope {
+  return Object.hasOwn(OIDC_SCOPES, scope);
+}
+
+/** describeScope is the consent screen's wording for a scope. */
+export function describeScope(scope: string): string {
+  if (isApiScope(scope)) return API_SCOPES[scope].description;
+  if (isOidcScope(scope)) return OIDC_SCOPES[scope];
+  return scope;
+}
