@@ -11,7 +11,7 @@ import {
   type Ref,
 } from "react";
 import { Command as CommandPrimitive } from "cmdk";
-import { LoaderCircle, X, type IconComponent } from "@langfuse/icons";
+import { LoaderCircle, type IconComponent } from "@langfuse/icons";
 
 import { AsyncAutocompleteChip } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteChip/AsyncAutocompleteChip";
 import { AsyncAutocompleteOptionItem } from "@/src/components/AsyncAutocompleteInput/components/AsyncAutocompleteOptionItem/AsyncAutocompleteOptionItem";
@@ -62,7 +62,6 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
   };
   /** Enables clicking or pressing Enter on a chip to edit it inline. */
   onEditItem?: (item: AsyncAutocompleteOption<V>) => void;
-  clearLabel?: string;
   onBlur?: (query: string) => void;
   inputRef?: Ref<HTMLInputElement>;
 };
@@ -88,7 +87,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   loading,
   emptyTag,
   onEditItem,
-  clearLabel = "Clear selection",
   onBlur,
   inputRef,
 }: AsyncAutocompleteInputProps<V>) {
@@ -236,12 +234,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
     onBlur?.(currentQuery);
   };
 
-  const handleClear = () => {
-    if (disabled) return;
-    onValueChange(selected.filter((item) => Boolean(item.disabled)));
-    search.onValueChange("");
-  };
-
   const handleToggleOpen = () => {
     if (disabled) return;
     if (open) {
@@ -282,10 +274,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
     setOpen(nextOpen);
   };
 
-  const allSelectedDisabled =
-    selected.length > 0 && selected.every((item) => Boolean(item.disabled));
-  const showClearButton =
-    !disabled && (selected.length > 0 || emptyTag !== undefined);
   const showEmpty = !loading && options.length === 0;
 
   return (
@@ -350,33 +338,17 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 onBlur={handleBlur}
               />
             </div>
-            <div className="flex shrink-0 items-center self-start">
-              {showClearButton ? (
-                <button
-                  type="button"
-                  disabled={allSelectedDisabled}
-                  data-clear-selection
-                  aria-label={clearLabel}
-                  tabIndex={-1}
-                  className="text-muted-foreground hover:text-foreground flex size-6 shrink-0 items-center justify-center rounded-sm disabled:cursor-not-allowed disabled:opacity-50"
-                  onMouseDown={handleKeepInputFocused}
-                  onClick={handleClear}
-                >
-                  <X size="base" aria-hidden />
-                </button>
-              ) : null}
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={open ? "Close options" : "Open options"}
-                tabIndex={-1}
-                className="enabled:hover:bg-accent flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm disabled:cursor-not-allowed"
-                onMouseDown={handleKeepInputFocused}
-                onClick={handleToggleOpen}
-              >
-                <DropdownIndicator color={error ? "destructive" : "tertiary"} />
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label={open ? "Close options" : "Open options"}
+              tabIndex={-1}
+              className="enabled:hover:bg-accent flex size-6 shrink-0 cursor-pointer items-center justify-center self-start rounded-sm disabled:cursor-not-allowed"
+              onMouseDown={handleKeepInputFocused}
+              onClick={handleToggleOpen}
+            >
+              <DropdownIndicator color={error ? "destructive" : "tertiary"} />
+            </button>
           </div>
         </PopoverAnchor>
         <PopoverContent
