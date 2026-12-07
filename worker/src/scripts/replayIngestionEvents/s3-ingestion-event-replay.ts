@@ -1,4 +1,5 @@
 #!/usr/bin/env tsx
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 
 /**
  * This script is used to filter a CSV file of events and convert it to a JSON file.

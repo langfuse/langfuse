@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { registeredProviders } from "../../conventions";
 import type { MessageSource } from "../../conventions/io-convention";
 import {

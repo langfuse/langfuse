@@ -1,4 +1,4 @@
-/* oxlint-disable eqeqeq -- subscription item arity checks mirror Stripe webhook edge cases */
+/* oxlint-disable eqeqeq, no-useless-return -- subscription item arity checks mirror Stripe webhook edge cases; baseline before rule enablement */
 /* eslint-disable no-nested-ternary */
 import {
   getOrgIdFromStripeClientReference,

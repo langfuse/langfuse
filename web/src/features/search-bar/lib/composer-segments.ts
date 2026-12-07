@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 // Segment projection — pure mapping from draft text to renderable composer
 // segments.
 //

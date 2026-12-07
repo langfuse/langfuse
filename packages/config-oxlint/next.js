@@ -196,6 +196,7 @@ export default {
         "prefer-object-has-own": "warn",
         "no-self-compare": "warn",
         "no-param-reassign": "warn",
+        "no-useless-return": "warn",
         "no-use-before-define": [
           "warn",
           {

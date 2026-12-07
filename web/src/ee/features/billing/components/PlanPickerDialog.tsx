@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { X } from "@langfuse/icons";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { type ComponentProps, useRef, useState } from "react";

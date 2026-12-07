@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { Job } from "bullmq";
 import { prisma } from "@langfuse/shared/src/db";
 import {

@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 "use client";
 
 import { useSession } from "next-auth/react";
