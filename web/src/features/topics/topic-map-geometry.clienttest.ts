@@ -531,6 +531,90 @@ describe("background group labels", () => {
     });
   });
 
+  it("ranks overlapping filtered labels by match share, then count, with <3-dot topics after", () => {
+    const cluster = (topicId: string, count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        point(`${topicId}-${i}`, 0, 0, { topicId }),
+      );
+    const model = prepareTopicMap(
+      data([
+        ...cluster("billing", 20),
+        ...cluster("retrieval", 4),
+        ...cluster("tiny-a", 2),
+        ...cluster("tiny-b", 2),
+      ]),
+      [
+        ...topics,
+        { id: "tiny-a", name: "Tiny A", description: "Small cluster A." },
+        { id: "tiny-b", name: "Tiny B", description: "Small cluster B." },
+      ],
+    );
+    const winner = (
+      counts: [string, number][],
+      picked: string | null = null,
+    ) => {
+      const matchCounts = new Map(counts);
+      const matchingTraceIds = new Set(
+        counts.flatMap(([topicId, count]) =>
+          Array.from({ length: count }, (_, i) => `${topicId}-${i}`),
+        ),
+      );
+      return prepareMapTextLabels(
+        { ...frameFor(model, 1), matchingTraceIds },
+        picked,
+        matchCounts,
+      )
+        .filter((label) => label.opacity > 0)
+        .map((label) => label.id);
+    };
+
+    // Higher match share beats a larger topic with fewer matches / lower share.
+    expect(
+      winner([
+        ["billing", 2],
+        ["retrieval", 3],
+      ]),
+    ).toEqual(["retrieval"]);
+    // Match share takes precedence over raw match count when both have >= 3 dots.
+    expect(
+      winner([
+        ["billing", 4],
+        ["retrieval", 3],
+      ]),
+    ).toEqual(["retrieval"]);
+    // Equal match share breaks ties by match count.
+    expect(
+      winner([
+        ["billing", 10],
+        ["retrieval", 2],
+      ]),
+    ).toEqual(["billing"]);
+    // Topics with fewer than 3 dots rank behind >= 3-dot matching topics, by count among themselves, and ahead of 0-match topics.
+    expect(
+      winner([
+        ["billing", 1],
+        ["tiny-a", 2],
+      ]),
+    ).toEqual(["billing"]);
+    expect(
+      winner([
+        ["tiny-a", 1],
+        ["tiny-b", 2],
+      ]),
+    ).toEqual(["tiny-b"]);
+    expect(winner([["tiny-a", 1]])).toEqual(["tiny-a"]);
+    // The selected topic still wins over higher-share matches.
+    expect(
+      winner(
+        [
+          ["billing", 2],
+          ["retrieval", 3],
+        ],
+        "billing",
+      ),
+    ).toEqual(["billing"]);
+  });
+
   it("names topics at fit zoom and never overlaps visible labels while zooming or panning", () => {
     const manyTopics = Array.from({ length: 24 }, (_, i) => ({
       id: `topic-${i}`,
