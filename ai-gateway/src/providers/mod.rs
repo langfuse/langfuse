@@ -637,8 +637,11 @@ impl InFlight {
             }
             .instrument(tracing::Span::current()),
         );
+        let mut handoff = Handoff(receiver);
         // The task only ends without answering if it panicked.
-        receiver.await.map_err(|_| ProviderError::Transport)?
+        (&mut handoff.0)
+            .await
+            .map_err(|_| ProviderError::Transport)?
     }
 
     fn into_run(mut self, response: &reqwest::Response) -> ResponseGuardrailRun {
@@ -668,6 +671,27 @@ impl InFlight {
         let body = self.into_run(&response).relay_passthrough(response);
         let mut body = body.into_body().into_data_stream();
         while futures_util::StreamExt::next(&mut body).await.is_some() {}
+    }
+}
+
+type Sent = Result<(reqwest::Response, InFlight), ProviderError>;
+
+/// The caller's end of a detached execution. A response sent just before the
+/// caller hung up is still in the channel, so dropping it finishes that response.
+struct Handoff(tokio::sync::oneshot::Receiver<Sent>);
+
+impl Drop for Handoff {
+    fn drop(&mut self) {
+        self.0.close();
+        if let Ok(Ok((response, execution))) = self.0.try_recv()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(
+                execution
+                    .finish_without_caller(response)
+                    .instrument(tracing::Span::current()),
+            );
+        }
     }
 }
 
