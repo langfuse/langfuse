@@ -1,6 +1,6 @@
 const GITHUB_NEW_ISSUE_URL = "https://github.com/langfuse/langfuse/issues/new";
 
-const GATEWAY_FEATURE_REQUEST_LABELS = ["feature"] as const;
+const GATEWAY_FEATURE_REQUEST_LABELS = ["feature", "feat-ai-gateway"] as const;
 
 export type GatewayFeatureRequestKind = "provider" | "guardrail";
 
