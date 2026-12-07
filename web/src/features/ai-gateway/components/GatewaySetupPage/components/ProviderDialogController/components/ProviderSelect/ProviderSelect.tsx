@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useId } from "react";
+import { type KeyboardEvent, type RefObject, useId, useRef } from "react";
 import { ArrowUpRight, Check, Plus } from "@langfuse/icons";
 
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
@@ -25,7 +25,14 @@ export function ProviderSelect({
   onChange,
 }: ProviderSelectProps) {
   const listId = useId();
+  const selectedOptionRef = useRef<HTMLButtonElement | null>(null);
   const SelectedIcon = providerIcons[value];
+
+  const handleOpenAutoFocus = (event: Event) => {
+    if (!selectedOptionRef.current) return;
+    event.preventDefault();
+    selectedOptionRef.current.focus();
+  };
 
   return (
     <div>
@@ -39,9 +46,10 @@ export function ProviderSelect({
         contentClassName="flex w-(--radix-popover-trigger-width) flex-col overflow-hidden p-0"
         disabled={false}
         modal={false}
+        onOpenAutoFocus={handleOpenAutoFocus}
         renderContent={({ closePopover }) => {
           const handleSelect = (provider: GatewayProvider) => {
-            onChange(provider);
+            if (provider !== value) onChange(provider);
             closePopover();
           };
           const handleRequestClick = () => {
@@ -53,6 +61,7 @@ export function ProviderSelect({
               listId={listId}
               providers={providers}
               value={value}
+              selectedOptionRef={selectedOptionRef}
               onSelect={handleSelect}
               onRequestClick={handleRequestClick}
             />
@@ -91,6 +100,7 @@ type ProviderOptionsListProps = {
   listId: string;
   providers: GatewayProvider[];
   value: GatewayProvider;
+  selectedOptionRef: RefObject<HTMLButtonElement | null>;
   onSelect: (provider: GatewayProvider) => void;
   onRequestClick: () => void;
 };
@@ -99,6 +109,7 @@ function ProviderOptionsList({
   listId,
   providers,
   value,
+  selectedOptionRef,
   onSelect,
   onRequestClick,
 }: ProviderOptionsListProps) {
@@ -152,6 +163,7 @@ function ProviderOptionsList({
           return (
             <button
               key={provider}
+              ref={isSelected ? selectedOptionRef : undefined}
               type="button"
               role="option"
               aria-selected={isSelected}
