@@ -261,7 +261,7 @@ export function HeatmapCard() {
     if (dataType === "NUMERIC") {
       return 10;
     }
-    if ("rows" in heatmap) {
+    if (heatmap && "rows" in heatmap) {
       return heatmap.rows;
     }
     return 0;
@@ -271,7 +271,7 @@ export function HeatmapCard() {
     if (dataType === "NUMERIC") {
       return 10;
     }
-    if ("cols" in heatmap) {
+    if (heatmap && "cols" in heatmap) {
       return heatmap.cols;
     }
     return 0;
