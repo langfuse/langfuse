@@ -25,6 +25,7 @@
 //! overflow becomes `null`. `into_serde_lossy` instead produces ordinary Serde
 //! values, replacing lone surrogates with U+FFFD.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::hash::{Hash, Hasher};
 #[cfg(test)]
@@ -665,8 +666,13 @@ pub fn parse(text: &str) -> Result<Value, serde_json::Error> {
 }
 
 pub fn parse_js_string(source: &JsString) -> Result<Value, serde_json::Error> {
+    parse(&json_source_text(source)?)
+}
+
+/// Expose JSON text to UTF-8 parsers while retaining any lone surrogate as an escape.
+pub(super) fn json_source_text(source: &JsString) -> Result<Cow<'_, str>, serde_json::Error> {
     if let Some(text) = source.as_utf8() {
-        return parse(text);
+        return Ok(Cow::Borrowed(text));
     }
     // IgnoredAny checks grammar without requiring string code units to be UTF-8.
     // Validate before escaping: a backslash followed by a raw surrogate is invalid JSON.
@@ -685,7 +691,9 @@ pub fn parse_js_string(source: &JsString) -> Result<Value, serde_json::Error> {
             offset += 1;
         }
     }
-    parse(std::str::from_utf8(&escaped).expect("surrogates were escaped"))
+    Ok(Cow::Owned(
+        String::from_utf8(escaped).expect("surrogates were escaped"),
+    ))
 }
 
 fn parse_raw_value(text: &str) -> Result<Value, serde_json::Error> {

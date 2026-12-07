@@ -5,12 +5,16 @@
 
 use std::collections::HashSet;
 
+use serde::de::{SeqAccess, Visitor};
+use serde::Deserializer;
+use serde_json::value::RawValue;
+
 use super::super::attributes::{
     is_js_truthy, javascript_json_stringify, javascript_number_to_string, javascript_string,
-    JsonParseCache,
+    JsonParseCache, ParsedJson,
 };
 use super::super::types::JsonObject;
-use super::super::value::{JsString, Value};
+use super::super::value::{json_source_text, JsString, Value};
 use super::{
     definition_data, definition_name_js, javascript_to_string_throws, NormalizedTools,
     PropertyKeyTypeError,
@@ -145,7 +149,20 @@ impl<'a> ToolColumns<'a> {
 
     pub(super) fn output(&mut self, value: &Value) -> Result<(), PropertyKeyTypeError> {
         let parsed = self.cache.shared_or_self(value);
-        if let Some(values) = parsed.as_array() {
+        if let ParsedJson::DepthLimited(Value::String(text)) = &parsed {
+            // A deeply nested tool result can make the whole message list opaque. Validate
+            // the list before indexing any calls, then give each message its own bounded parse.
+            let Ok(source) = json_source_text(text) else {
+                return Ok(());
+            };
+            if source.trim_start().starts_with('[')
+                && serde_json::from_str::<&RawValue>(&source).is_ok()
+            {
+                serde_json::Deserializer::from_str(&source)
+                    .deserialize_seq(OutputMessages(self))
+                    .map_err(|_| PropertyKeyTypeError)?;
+            }
+        } else if let Some(values) = parsed.as_array() {
             for value in values {
                 self.output_item(value, false)?;
             }
@@ -309,6 +326,30 @@ impl<'a> ToolColumns<'a> {
         self.result
             .tool_calls
             .push(javascript_json_stringify(&call));
+        Ok(())
+    }
+}
+
+struct OutputMessages<'a, 'cache>(&'a mut ToolColumns<'cache>);
+
+impl<'de> Visitor<'de> for OutputMessages<'_, '_> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("an array of output messages")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut messages: A) -> Result<(), A::Error> {
+        while let Some(raw) = messages.next_element::<&RawValue>()? {
+            if !raw.get().starts_with('{') {
+                continue;
+            }
+            if let Ok(message) = Value::parse(raw.get()) {
+                self.0
+                    .output_item(&message, false)
+                    .map_err(|_| serde::de::Error::custom("invalid tool property key"))?;
+            }
+        }
         Ok(())
     }
 }

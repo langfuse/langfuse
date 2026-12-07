@@ -523,6 +523,26 @@ mod tests {
     }
 
     #[test]
+    fn keeps_tool_calls_on_both_sides_of_a_deep_tool_result() {
+        let nested = format!("{}0{}", "[".repeat(150), "]".repeat(150));
+        let output = format!(
+            r#"[{{"role":"assistant","content":[{{"type":"tool_use","id":"1","name":"example","input":{{}}}}]}},
+                {{"role":"tool","content":[{{"type":"tool_result","example":{nested}}}]}},
+                {{"role":"assistant","content":[{{"type":"tool_use","id":"2","name":"example","input":{{}}}}]}}]"#
+        );
+        let normalized = normalize(None, Some(output.as_str().into()), json!({}));
+        assert_eq!(normalized.tools.tool_call_names, ["example", "example"]);
+        let ids: Vec<_> = normalized
+            .tools
+            .tool_calls
+            .iter()
+            .map(|call| Value::parse(call).unwrap()["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("1"), json!("2")]);
+        assert_eq!(normalized.output.unwrap().as_str(), Some(output.as_str()));
+    }
+
+    #[test]
     fn falls_back_to_the_first_parseable_call_array() {
         for (primary, expected) in [
             (Value::Null, vec!["fallback"]),
