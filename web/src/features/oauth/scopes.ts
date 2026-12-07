@@ -121,6 +121,8 @@ const API_SCOPES = {
 
 export type ApiScope = keyof typeof API_SCOPES;
 
+export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
+
 export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);
 }
