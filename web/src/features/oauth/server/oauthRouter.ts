@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   authenticatedProcedure,
   createTRPCRouter,
+  protectedProjectProcedure,
 } from "@/src/server/api/trpc";
 
 import {
@@ -14,7 +15,18 @@ import {
 } from "./authorizationRequest";
 import { OAuthError, UnsafeAuthorizationRequestError } from "./errors";
 import { approveAuthorization, denyAuthorization } from "./grants";
-import { isOAuthServerEnabled } from "./config";
+import {
+  disconnectApp,
+  listProjectConnectedApps,
+  listUserConnectedApps,
+} from "./grantManagement";
+import { describeRedirectTarget } from "./redirectUris";
+import {
+  getAuthorizationServerMetadata,
+  getIssuer,
+  getMcpResourceUrl,
+  isOAuthServerEnabled,
+} from "./config";
 
 const DecisionSchema = z.discriminatedUnion("approve", [
   z.object({
@@ -59,6 +71,46 @@ async function settle(
 }
 
 export const oauthRouter = createTRPCRouter({
+  /** serverInfo tells the settings UI whether OAuth sign-in is on and which URLs clients connect to. */
+  serverInfo: authenticatedProcedure.query(() => {
+    if (!isOAuthServerEnabled()) return { enabled: false as const };
+    const metadata = getAuthorizationServerMetadata();
+    return {
+      enabled: true as const,
+      issuer: getIssuer(),
+      mcpUrl: getMcpResourceUrl(),
+      metadataUrl: `${getIssuer()}/.well-known/oauth-authorization-server`,
+      endpoints: {
+        authorize: metadata.authorization_endpoint,
+        token: metadata.token_endpoint,
+        register: metadata.registration_endpoint,
+        revoke: metadata.revocation_endpoint,
+      },
+    };
+  }),
+
+  /** myConnectedApps lists the apps the signed-in user has authorized, across projects. */
+  myConnectedApps: authenticatedProcedure.query(({ ctx }) => {
+    assertEnabled();
+    return listUserConnectedApps(ctx.session.user.id);
+  }),
+
+  /** projectConnectedApps lists the apps authorized for a project; member managers see everyone's. */
+  projectConnectedApps: protectedProjectProcedure
+    .input(z.object({ projectId: z.string() }))
+    .query(({ ctx, input }) => {
+      assertEnabled();
+      return listProjectConnectedApps(ctx.session, input.projectId);
+    }),
+
+  /** disconnectApp revokes a grant and every token issued under it. */
+  disconnectApp: authenticatedProcedure
+    .input(z.object({ grantId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      assertEnabled();
+      await disconnectApp(ctx.session, input.grantId);
+    }),
+
   /** getAuthorizationRequest describes a pending authorize request for the consent screen. */
   getAuthorizationRequest: authenticatedProcedure
     .input(AuthorizationRequestSchema)
@@ -69,7 +121,7 @@ export const oauthRouter = createTRPCRouter({
         return {
           kind: "valid" as const,
           clientName: validated.client.clientName,
-          redirectTarget: describeRedirect(validated.redirectUri),
+          redirectTarget: describeRedirectTarget(validated.redirectUri),
           resource: validated.resource,
         };
       } catch (error) {
@@ -113,10 +165,3 @@ export const oauthRouter = createTRPCRouter({
       );
     }),
 });
-
-/** describeRedirect names where the code will be sent: a web host, a loopback port, or an app scheme. */
-function describeRedirect(redirectUri: string): string {
-  const url = new URL(redirectUri);
-  if (url.protocol === "http:" || url.protocol === "https:") return url.host;
-  return `${url.protocol}//${url.host}`;
-}

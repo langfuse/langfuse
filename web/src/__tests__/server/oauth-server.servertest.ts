@@ -164,6 +164,39 @@ describe("OAuth authorization server", () => {
     expect(afterReplay.success).toBe(false);
   });
 
+  it("lets only members who manage the project disconnect another member's app", async () => {
+    const { accessToken } = await connect();
+    const grant = await prisma.oAuthGrant.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+      select: { id: true },
+    });
+    const callerWithRole = (role: Role) =>
+      appRouter.createCaller({
+        ...createInnerTRPCContext({
+          session: createSession({
+            user: { id: randomUUID() },
+            organizations: [{ id: orgId, role, projects: [{ id: projectId }] }],
+          }),
+          headers: {},
+        }),
+        prisma,
+      });
+
+    await expect(
+      callerWithRole(Role.MEMBER).oauth.disconnectApp({ grantId: grant.id }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect((await authenticate(accessToken, getMcpResourceUrl())).success).toBe(
+      true,
+    );
+
+    await callerWithRole(Role.OWNER).oauth.disconnectApp({
+      grantId: grant.id,
+    });
+    expect((await authenticate(accessToken, getMcpResourceUrl())).success).toBe(
+      false,
+    );
+  });
+
   it("stops accepting a token as soon as the user leaves the organization", async () => {
     const { accessToken } = await connect();
 

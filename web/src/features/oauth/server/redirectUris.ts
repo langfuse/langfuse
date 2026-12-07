@@ -57,6 +57,14 @@ export function isRegistrableRedirectUri(uri: string): boolean {
   return SCHEME_PATTERN.test(url.protocol);
 }
 
+/** describeRedirectTarget names where codes are sent: a web host, a loopback port, or an app scheme. */
+export function describeRedirectTarget(uri: string): string {
+  const url = parse(uri);
+  if (!url) return uri;
+  if (url.protocol === "http:" || url.protocol === "https:") return url.host;
+  return `${url.protocol}//${url.host}`;
+}
+
 /**
  * matchesRegisteredRedirectUri compares a requested redirect URI with a
  * registered one exactly, except that loopback callbacks may use any port, as

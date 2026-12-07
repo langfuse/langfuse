@@ -77,6 +77,7 @@ type AuditableResource =
   | "topicConfig"
   | "group"
   | "supportAccess"
+  | "oauthGrant"
   // legacy resources
   | "membership";
 

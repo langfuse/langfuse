@@ -7,6 +7,7 @@ import {
   systemRoleAccessRights,
 } from "@langfuse/shared/rbac";
 
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy } from "@/src/features/rbac/types";
@@ -107,19 +108,21 @@ export async function approveAuthorization(params: {
   }
 
   const code = generateSecret(AUTHORIZATION_CODE_PREFIX);
-  await prisma.$transaction(async (tx) => {
+  const role = ROLE_FOR_ACCESS[params.access];
+  const grant = await prisma.$transaction(async (tx) => {
     await revokeActiveGrants(tx, {
       userId: params.userId,
       oauthClientId: validated.client.id,
       reason: "replaced",
     });
-    await tx.oAuthGrant.create({
+    return tx.oAuthGrant.create({
+      select: { id: true },
       data: {
         userId: params.userId,
         oauthClientId: validated.client.id,
         orgId: project.orgId,
         projectId: project.id,
-        role: ROLE_FOR_ACCESS[params.access],
+        role,
         scope: validated.scope,
         resource: validated.resource,
         authorizationCodes: {
@@ -134,6 +137,15 @@ export async function approveAuthorization(params: {
         },
       },
     });
+  });
+  await auditLog({
+    userId: params.userId,
+    orgId: project.orgId,
+    projectId: project.id,
+    resourceType: "oauthGrant",
+    resourceId: grant.id,
+    action: "create",
+    after: { clientName: validated.client.clientName, role },
   });
 
   return {
