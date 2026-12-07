@@ -45,27 +45,33 @@ describe("withProjectLlmSlot", () => {
   });
 
   it("wakes all waiters that fit after a weighted call releases several permits", async () => {
-    let inFlight = 0;
-    let maxInFlight = 0;
-    const task = (weight: number) =>
+    let waiterInFlight = 0;
+    let maxWaiterInFlight = 0;
+    const batch = withProjectLlmSlot(
+      "p4",
+      3,
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      },
+      3, // holds all 3 permits
+    );
+    await tick(); // let the batch acquire first
+    const waiter = () =>
       withProjectLlmSlot(
         "p4",
         3,
         async () => {
-          inFlight += weight;
-          maxInFlight = Math.max(maxInFlight, inFlight);
-          await new Promise((resolve) => setTimeout(resolve, 10));
-          inFlight -= weight;
+          waiterInFlight++;
+          maxWaiterInFlight = Math.max(maxWaiterInFlight, waiterInFlight);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          waiterInFlight--;
         },
-        weight,
+        1,
       );
-    const batch = task(3); // holds all 3 permits
-    await tick(); // let the batch acquire first
-    const waiters = [task(1), task(1), task(1)];
-    await Promise.all([batch, ...waiters]);
-    // All three waiters must have run at once after the batch released its
-    // permits; waking a single waiter would cap them at 1.
-    expect(maxInFlight).toBe(3);
+    await Promise.all([batch, waiter(), waiter(), waiter()]);
+    // Peak measured on the waiters only: all three must run at once after the
+    // batch released its permits. Waking a single waiter caps the peak at 1.
+    expect(maxWaiterInFlight).toBe(3);
   });
 
   it("reserves `weight` permits so batched calls count per HTTP request", async () => {
