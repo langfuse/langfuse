@@ -326,7 +326,9 @@ const markdownComponents: NonNullable<Options["components"]> = {
     return <span className="text-muted-foreground underline">{children}</span>;
   },
   ul({ children }) {
-    if (isChecklist(children)) return <ul className="list-none">{children}</ul>;
+    // Same indent as the other lists: the checkbox sits in the marker gutter.
+    if (isChecklist(children))
+      return <ul className="list-none pl-6">{children}</ul>;
 
     // Nested items contain a block list after the label. list-outside
     // plus left padding keeps the marker in the gutter beside that line.
@@ -339,8 +341,24 @@ const markdownComponents: NonNullable<Options["components"]> = {
       </ol>
     );
   },
-  li({ children }) {
-    return <li className="mt-1">{transformListItemChildren(children)}</li>;
+  li({ children, className }) {
+    return (
+      <li className={cn("mt-1", className === "task-list-item" && "relative")}>
+        {transformListItemChildren(children)}
+      </li>
+    );
+  },
+  // Only task list items render an input. It hangs in the gutter, centred on
+  // the first line, 6px before the label.
+  input({ type, checked, disabled }) {
+    return (
+      <input
+        type={type}
+        checked={checked}
+        disabled={disabled}
+        className="absolute top-0.5 -left-5.5"
+      />
+    );
   },
   pre({ children }) {
     return <pre className="py-2">{children}</pre>;
