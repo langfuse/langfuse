@@ -842,19 +842,6 @@ export default function SignInPage({
         </h2>
       </div>
 
-      {isLangfuseCloud && (
-        <div className="bg-card mt-4 -mb-4 rounded-lg p-3 text-center text-sm shadow-sm sm:mx-auto sm:w-full sm:max-w-[480px] sm:px-6">
-          If you are experiencing issues signing in, please force refresh this
-          page (CMD + SHIFT + R) or clear your browser cache.{" "}
-          <a
-            href="mailto:support@langfuse.com"
-            className="text-link hover:text-link-hover cursor-pointer text-xs font-bold whitespace-nowrap"
-          >
-            (contact us)
-          </a>
-        </div>
-      )}
-
       {isLangfuseCloud && <CloudRegionSwitch />}
 
       <div className="bg-card mt-14 rounded-lg px-6 py-10 shadow-sm sm:mx-auto sm:w-full sm:max-w-[480px] sm:px-10">
@@ -974,7 +961,17 @@ export default function SignInPage({
             <div className="text-destructive text-center text-sm font-bold">
               {credentialsFormError}
               <br />
-              Contact support if this error is unexpected.{" "}
+              {isLangfuseCloud ? (
+                <a
+                  href="mailto:support@langfuse.com"
+                  className="text-link hover:text-link-hover underline"
+                >
+                  Contact support
+                </a>
+              ) : (
+                "Contact support"
+              )}{" "}
+              if this error is unexpected.{" "}
               {isLangfuseCloud &&
                 "Make sure you are using the correct cloud data region."}
             </div>
@@ -1001,6 +998,17 @@ export default function SignInPage({
           </p>
         ) : null}
       </div>
+      {isLangfuseCloud && (
+        <p className="text-muted-foreground mt-6 text-center text-xs">
+          Trouble signing into your account?{" "}
+          <a
+            href="mailto:support@langfuse.com"
+            className="text-link hover:text-link-hover font-bold"
+          >
+            Contact us
+          </a>
+        </p>
+      )}
       {env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION !== undefined && (
         <CloudPrivacyNotice action="signing in" />
       )}
