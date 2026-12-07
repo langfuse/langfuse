@@ -6994,6 +6994,8 @@ packages:
   '@types/koa-compose@3.2.9':
     resolution: {integrity: sha512-BroAZ9FTvPiCy0Pi8tjD1OfJ7bgU1gQf0eR6e1Vm+JJATy9eKOG3hQMFtMciMawiSOVnLMdmUOC46s7HBhSTsA==}
 
+  '@types/koa@3.0.3':
+    resolution: {integrity: sha512-TdtNEJ7sYSrFQcVuS2ySsVqnq5EyE3oJbnfFJvkC9UtGP4Kpem5KE7r+ivHIbIAQAofSqnlB5D3vkfYO69TQpg==}
   '@types/koa@3.0.4':
     resolution: {integrity: sha512-QaVU2sMLnt82PvkXq4jy6UP4aHEPHAhEMSUqNFdABVkYk6QOpKSsHNt6HeCeITt3mLS2t3SO5FKrvXRl+QM62w==}
 
@@ -9794,6 +9796,9 @@ packages:
 
   jose@4.15.9:
     resolution: {integrity: sha512-1vUQX+IdDMVPj4k8kOxgUqlcK518yluMuGZwqlr44FS1ppZB/5GWh4rZG89erpOBOJjU/OBsnCVFfapsRz6nEA==}
+
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   jose@6.2.3:
     resolution: {integrity: sha512-YYVDInQKFJfR/xa3ojUTl8c2KoTwiL1R5Wg9YCydwH0x0B9grbzlg5HC7mMjCtUJjbQ/YnGEZIhI5tCgfTb4Hw==}
@@ -18132,6 +18137,7 @@ snapshots:
 
   '@types/accepts@1.3.7':
     dependencies:
+      '@types/node': 24.3.0
       '@types/node': 26.6.11
 
   '@types/aria-query@5.0.4': {}
@@ -18184,6 +18190,7 @@ snapshots:
       '@types/connect': 3.4.38
       '@types/express': 5.0.6
       '@types/keygrip': 1.0.6
+      '@types/node': 24.3.0
       '@types/node': 26.6.11
 
   '@types/cors@2.8.19':
@@ -18296,8 +18303,10 @@ snapshots:
 
   '@types/koa-compose@3.2.9':
     dependencies:
+      '@types/koa': 3.0.3
       '@types/koa': 3.0.4
 
+  '@types/koa@3.0.3':
   '@types/koa@3.0.4':
     dependencies:
       '@types/accepts': 1.3.7
@@ -18307,6 +18316,7 @@ snapshots:
       '@types/http-errors': 2.0.5
       '@types/keygrip': 1.0.6
       '@types/koa-compose': 3.2.9
+      '@types/node': 24.3.0
       '@types/node': 26.6.11
 
   '@types/lodash@4.17.27': {}
@@ -18338,6 +18348,8 @@ snapshots:
   '@types/oidc-provider@9.15.0':
     dependencies:
       '@types/keygrip': 1.0.6
+      '@types/koa': 3.0.3
+      '@types/node': 24.3.0
       '@types/koa': 3.0.4
       '@types/node': 26.6.11
 
@@ -21608,6 +21620,8 @@ snapshots:
 
   jose@4.15.9: {}
 
+  jose@6.2.19: {}
+
   jose@6.2.3: {}
 
   jose@6.3.0: {}
@@ -22753,6 +22767,7 @@ snapshots:
   oidc-provider@9.16.0(supports-color@8.1.1):
     dependencies:
       debug: 4.4.3(supports-color@8.1.1)
+      jose: 6.2.19
       jose: 6.3.0
       koa: 3.3.0
     transitivePeerDependencies:
