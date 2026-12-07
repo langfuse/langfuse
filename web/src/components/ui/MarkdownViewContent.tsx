@@ -11,6 +11,9 @@ import {
   isValidElement,
   Children,
   createElement,
+  createContext,
+  useContext,
+  type ComponentProps,
 } from "react";
 import ReactMarkdown, {
   type Options,
@@ -76,6 +79,47 @@ const isChecklist = (children: ReactNode) =>
       isValidElement(child) &&
       (child.props as any)?.className === "task-list-item",
   );
+
+// True inside a bullet checklist: its checkboxes hang in the marker gutter.
+// A numbered checklist keeps its numbers there, so its checkboxes stay inline.
+const HangingCheckboxContext = createContext(false);
+
+function TaskCheckbox({
+  type,
+  checked,
+  disabled,
+}: Pick<ComponentProps<"input">, "type" | "checked" | "disabled">) {
+  const hanging = useContext(HangingCheckboxContext);
+  return (
+    <input
+      type={type}
+      checked={checked}
+      disabled={disabled}
+      // Centred on the first line, 6px before the label.
+      className={hanging ? "absolute top-0.5 -left-5.5" : undefined}
+    />
+  );
+}
+
+// A loose task item keeps the space after its checkbox inside the paragraph,
+// where a hanging checkbox would leave it in front of the label.
+const dropCheckboxSpace = (children: ReactNode): ReactNode => {
+  const items = Children.toArray(children);
+  const [checkbox, label] = items;
+  if (
+    !isValidElement(checkbox) ||
+    (checkbox.props as { type?: string }).type !== "checkbox" ||
+    typeof label !== "string" ||
+    !label.startsWith(" ")
+  )
+    return children;
+  return [checkbox, label.slice(1), ...items.slice(2)];
+};
+
+function ParagraphContent({ children }: { children?: ReactNode }) {
+  const hanging = useContext(HangingCheckboxContext);
+  return hanging ? dropCheckboxSpace(children) : children;
+}
 
 const transformListItemChildren = (children: ReactNode) =>
   Children.map(children, (child) =>
@@ -276,7 +320,11 @@ const markdownComponents: NonNullable<Options["components"]> = {
     if (isImageNode(node)) {
       return children;
     }
-    return <p className="mb-2 whitespace-pre-wrap last:mb-0">{children}</p>;
+    return (
+      <p className="mb-2 whitespace-pre-wrap last:mb-0">
+        <ParagraphContent>{children}</ParagraphContent>
+      </p>
+    );
   },
   a({ children, href }) {
     const promptReference = parsePromptReferenceMarkdownHref(href);
@@ -328,7 +376,11 @@ const markdownComponents: NonNullable<Options["components"]> = {
   ul({ children }) {
     // Same indent as the other lists: the checkbox sits in the marker gutter.
     if (isChecklist(children))
-      return <ul className="list-none pl-6">{children}</ul>;
+      return (
+        <HangingCheckboxContext.Provider value>
+          <ul className="list-none pl-6">{children}</ul>
+        </HangingCheckboxContext.Provider>
+      );
 
     // Nested items contain a block list after the label. list-outside
     // plus left padding keeps the marker in the gutter beside that line.
@@ -336,9 +388,11 @@ const markdownComponents: NonNullable<Options["components"]> = {
   },
   ol({ children, start }) {
     return (
-      <ol start={start} className="list-outside list-decimal pl-6">
-        {children}
-      </ol>
+      <HangingCheckboxContext.Provider value={false}>
+        <ol start={start} className="list-outside list-decimal pl-6">
+          {children}
+        </ol>
+      </HangingCheckboxContext.Provider>
     );
   },
   li({ children, className }) {
@@ -348,18 +402,8 @@ const markdownComponents: NonNullable<Options["components"]> = {
       </li>
     );
   },
-  // Only task list items render an input. It hangs in the gutter, centred on
-  // the first line, 6px before the label.
-  input({ type, checked, disabled }) {
-    return (
-      <input
-        type={type}
-        checked={checked}
-        disabled={disabled}
-        className="absolute top-0.5 -left-5.5"
-      />
-    );
-  },
+  // Only task list items render an input.
+  input: TaskCheckbox,
   pre({ children }) {
     return <pre className="py-2">{children}</pre>;
   },
