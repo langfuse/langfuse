@@ -1,0 +1,237 @@
+import { createHmac } from "crypto";
+
+import { prisma } from "@langfuse/shared/src/db";
+import { logger } from "@langfuse/shared/src/server";
+import { exportJWK, generateKeyPair, type JWK } from "jose";
+import Provider, {
+  type ClientMetadata,
+  type Configuration,
+  errors,
+  type KoaContextWithOIDC,
+} from "oidc-provider";
+
+import { env } from "@/src/env.mjs";
+
+import { isApiScope, OIDC_SCOPES } from "../scopes";
+import { API_SCOPES_METADATA, clientSecretMatches } from "./applications";
+import { getApiResource, getIssuer, interactionPath } from "./config";
+import { PrismaOidcAdapter } from "./prismaAdapter";
+
+const HOUR = 60 * 60;
+const DAY = 24 * HOUR;
+
+/** signingKeys reads LANGFUSE_OAUTH_JWKS, or outside production generates a key that lasts until the process restarts. */
+async function signingKeys(): Promise<JWK[]> {
+  if (env.LANGFUSE_OAUTH_JWKS) {
+    const { keys } = JSON.parse(env.LANGFUSE_OAUTH_JWKS) as { keys?: JWK[] };
+    if (!Array.isArray(keys) || keys.length === 0 || !keys.every((k) => k.d)) {
+      throw new Error(
+        "LANGFUSE_OAUTH_JWKS must be a JSON Web Key Set of private keys",
+      );
+    }
+    return keys;
+  }
+  if (env.NODE_ENV === "production") {
+    throw new Error(
+      "LANGFUSE_OAUTH_JWKS is required when LANGFUSE_OAUTH_SERVER_ENABLED is true",
+    );
+  }
+  logger.warn(
+    "LANGFUSE_OAUTH_JWKS is not set; ID tokens are signed with a temporary key",
+  );
+  const { privateKey } = await generateKeyPair("ES256", { extractable: true });
+  return [
+    { ...(await exportJWK(privateKey)), kid: "dev", alg: "ES256", use: "sig" },
+  ];
+}
+
+type SigningAlgorithm = NonNullable<
+  ClientMetadata["id_token_signed_response_alg"]
+>;
+
+function signingAlgorithm(key: JWK): SigningAlgorithm {
+  if (key.alg) return key.alg as SigningAlgorithm;
+  return key.kty === "RSA" ? "RS256" : "ES256";
+}
+
+/** requestsApiScope reports whether an authorization request asks for any Langfuse API scope. */
+function requestsApiScope(ctx: KoaContextWithOIDC): boolean {
+  const scope = ctx.oidc.params?.scope;
+  return typeof scope === "string" && scope.split(" ").some(isApiScope);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ]!,
+  );
+}
+
+async function createProvider(): Promise<Provider> {
+  const keys = await signingKeys();
+  const configuration: Configuration = {
+    adapter: PrismaOidcAdapter,
+    jwks: { keys },
+    cookies: {
+      keys: [
+        createHmac("sha256", env.NEXTAUTH_SECRET ?? "")
+          .update("langfuse-oauth-cookies")
+          .digest("base64url"),
+      ],
+    },
+    scopes: Object.keys(OIDC_SCOPES),
+    claims: {
+      openid: ["sub"],
+      profile: ["name", "picture"],
+      email: ["email", "email_verified"],
+    },
+    responseTypes: ["code"],
+    pkce: { required: () => true },
+    allowOmittingSingleRegisteredRedirectUri: false,
+    clientDefaults: {
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      id_token_signed_response_alg: signingAlgorithm(keys[0]),
+    },
+    extraClientMetadata: {
+      properties: [API_SCOPES_METADATA],
+      validator(_ctx, key, value) {
+        if (
+          key === API_SCOPES_METADATA &&
+          (!Array.isArray(value) ||
+            !value.every((s) => typeof s === "string" && isApiScope(s)))
+        ) {
+          throw new errors.InvalidClientMetadata(
+            `${API_SCOPES_METADATA} must list Langfuse API scopes`,
+          );
+        }
+      },
+    },
+    routes: {
+      authorization: "/authorize",
+      token: "/token",
+      userinfo: "/userinfo",
+      jwks: "/jwks",
+      revocation: "/revoke",
+      introspection: "/introspect",
+    },
+    features: {
+      devInteractions: { enabled: false },
+      introspection: { enabled: true },
+      revocation: { enabled: true },
+      rpInitiatedLogout: { enabled: false },
+      resourceIndicators: {
+        enabled: true,
+        defaultResource: (ctx, _client, oneOf) =>
+          oneOf ?? (requestsApiScope(ctx) ? getApiResource() : undefined),
+        useGrantedResource: () => true,
+        getResourceServerInfo: (_ctx, resourceIndicator, client) => {
+          if (resourceIndicator !== getApiResource()) {
+            throw new errors.InvalidTarget();
+          }
+          const allowed = (client[API_SCOPES_METADATA] as string[]) ?? [];
+          return {
+            scope: allowed.filter(isApiScope).join(" "),
+            audience: resourceIndicator,
+            accessTokenFormat: "opaque",
+            accessTokenTTL: HOUR,
+          };
+        },
+      },
+    },
+    ttl: {
+      AccessToken: HOUR,
+      AuthorizationCode: 60,
+      IdToken: HOUR,
+      Interaction: HOUR,
+      Session: 14 * DAY,
+      Grant: 365 * DAY,
+      RefreshToken: 30 * DAY,
+    },
+    rotateRefreshToken: true,
+    // Clients that may refresh get refresh tokens without asking for offline_access, as OAuth (not only OIDC) clients expect.
+    issueRefreshToken: async (_ctx, client) =>
+      client.grantTypeAllowed("refresh_token"),
+    // Every authorization asks for consent, so the user picks the project each time.
+    loadExistingGrant: async (ctx) => {
+      const grantId = ctx.oidc.result?.consent?.grantId;
+      return grantId ? ctx.oidc.provider.Grant.find(grantId) : undefined;
+    },
+    extraTokenClaims: async (_ctx, token) => {
+      if (!("grantId" in token) || !token.grantId) return undefined;
+      const binding = await prisma.oAuthGrantProject.findUnique({
+        where: { grantId: token.grantId },
+        select: { projectId: true, orgId: true },
+      });
+      return binding
+        ? {
+            langfuse_project_id: binding.projectId,
+            langfuse_org_id: binding.orgId,
+          }
+        : undefined;
+    },
+    findAccount: async (_ctx, sub) => {
+      const user = await prisma.user.findUnique({
+        where: { id: sub },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          emailVerified: true,
+          image: true,
+        },
+      });
+      if (!user) return undefined;
+      return {
+        accountId: user.id,
+        claims: async () => ({
+          sub: user.id,
+          name: user.name ?? undefined,
+          picture: user.image ?? undefined,
+          email: user.email ?? undefined,
+          email_verified: user.emailVerified !== null,
+        }),
+      };
+    },
+    interactions: {
+      url: (_ctx, interaction) => interactionPath(interaction.uid),
+    },
+    renderError: async (ctx, out) => {
+      ctx.type = "html";
+      ctx.body = `<!doctype html><html><head><meta charset="utf-8"><title>Authorization error</title></head><body style="font-family:sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><h1>Authorization error</h1><p>${escapeHtml(
+        String(out.error_description ?? out.error),
+      )}</p><p>Return to the application and try connecting again.</p></body></html>`;
+    },
+  };
+
+  const provider = new Provider(getIssuer(), configuration);
+  provider.proxy = true;
+  provider.Client.prototype.compareClientSecret = function (
+    this: { clientSecret?: string },
+    actual: string,
+  ) {
+    return this.clientSecret
+      ? clientSecretMatches(actual, this.clientSecret)
+      : false;
+  };
+  provider.on("server_error", (_ctx, error) => {
+    logger.error("OAuth authorization server error", error);
+  });
+  return provider;
+}
+
+let providerPromise: Promise<Provider> | undefined;
+
+/** getOAuthProvider returns the process's authorization server, creating it on first use. */
+export function getOAuthProvider(): Promise<Provider> {
+  if (providerPromise === undefined) {
+    providerPromise = createProvider().catch((error) => {
+      providerPromise = undefined;
+      throw error;
+    });
+  }
+  return providerPromise;
+}
