@@ -831,8 +831,9 @@ jobs:
       # block every PR and the merge queue, so pull_request and merge_group test
       # builds tolerate a failed login and fall back to public UBI9. Trade-off:
       # a green test build may have been tested on public UBI9 rather than the
-      # Iron Bank image; content and FIPS OpenSSL are the same. Pushes to main,
-      # tags and release builds still fail here.
+      # Iron Bank image; content and FIPS OpenSSL are the same. Main pushes the
+      # queue tested are skipped by pre-job, so shipped images rely on the
+      # release and deploy builds, which stay strict on Iron Bank.
       - name: Login to Iron Bank
         id: ironbank-login
         if: steps.bases.outputs.ironbank == 'true'
