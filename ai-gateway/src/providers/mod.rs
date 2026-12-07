@@ -547,6 +547,14 @@ impl ProviderTransport {
         if candidate_indices.is_empty() {
             return Err(ProviderError::Configuration.into());
         }
+        let (body_prefix, body_suffix) = split_upstream_body(
+            route,
+            body,
+            model_range,
+            streaming,
+            &stream_options,
+            redactions,
+        )?;
         capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
         capture.record_guardrails(&permit.guardrails);
 
@@ -556,13 +564,10 @@ impl ProviderTransport {
             policy: Arc::clone(&self.policy),
             origin_override: self.origin_override.clone(),
             route,
-            api_format,
-            caller_headers: headers.clone(),
-            body,
-            model_range,
-            stream_options,
+            base_headers: transport::request_headers(headers, api_format),
+            body_prefix,
+            body_suffix,
             streaming,
-            redactions,
             candidate_indices,
         };
         let started = Instant::now();
@@ -779,22 +784,19 @@ fn reject_busy_response(mut capture: ExecutionCapture, chunks: &[Bytes]) -> Forw
     ForwardError::Busy
 }
 
-/// Holds the request inputs needed to build, sign, and send each virtual model
-/// attempt lazily so at most one rewritten body exists in memory at a time and
-/// `SigV4` signatures are dated right before each upstream send.
+/// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
+/// JSON member so every virtual model attempt streams `[prefix, model, suffix]`
+/// without copying the body and signs `SigV4` payloads right before each send.
 struct RoutedAttempts {
     client: ClientWithMiddleware,
     custom_base_url_client: ClientWithMiddleware,
     policy: Arc<OutboundPolicy>,
     origin_override: Option<String>,
     route: Route,
-    api_format: ApiFormat,
-    caller_headers: HeaderMap,
-    body: Bytes,
-    model_range: Range<usize>,
-    stream_options: StreamOptions,
+    base_headers: HeaderMap,
+    body_prefix: Bytes,
+    body_suffix: Bytes,
     streaming: bool,
-    redactions: Vec<crate::guardrails::redact::BodyEdit>,
     candidate_indices: Vec<(usize, usize)>,
 }
 
@@ -833,29 +835,132 @@ impl RoutedAttempts {
     ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
         let (client, url) = self.resolve_destination(connection)?;
         let extra_headers = extra_connection_headers(connection)?;
-        let rewritten_body = upstream_body(
-            self.route,
-            self.body.clone(),
-            self.model_range.clone(),
-            self.streaming,
-            &self.stream_options,
-            connection.provider_model(),
-            self.redactions.clone(),
-        )?;
-        let upstream_headers = build_upstream_headers(
-            &self.caller_headers,
-            self.api_format,
-            extra_headers,
+        let model_bytes = Bytes::from(
+            serde_json::to_vec(connection.provider_model())
+                .map_err(|_| ProviderError::Configuration)?,
+        );
+        let content_length = self
+            .body_prefix
+            .len()
+            .checked_add(model_bytes.len())
+            .and_then(|len| len.checked_add(self.body_suffix.len()))
+            .ok_or(ProviderError::Configuration)?;
+
+        let mut upstream_headers = self.base_headers.clone();
+        upstream_headers.insert(
+            header::ACCEPT_ENCODING,
+            HeaderValue::from_static("identity"),
+        );
+        upstream_headers.insert(header::CONTENT_LENGTH, HeaderValue::from(content_length));
+        for (name, value) in extra_headers {
+            upstream_headers.insert(name, value);
+        }
+        apply_connection_auth(
+            &mut upstream_headers,
             &url,
-            &rewritten_body,
+            &[
+                self.body_prefix.as_ref(),
+                model_bytes.as_ref(),
+                self.body_suffix.as_ref(),
+            ],
             connection,
         )?;
+        let stream = futures_util::stream::iter([
+            Ok::<Bytes, std::io::Error>(self.body_prefix.clone()),
+            Ok(model_bytes),
+            Ok(self.body_suffix.clone()),
+        ]);
         Ok(client
             .post(url)
             .with_extension(DisableOtelPropagation)
             .headers(upstream_headers)
-            .body(rewritten_body))
+            .body(reqwest::Body::wrap_stream(stream)))
     }
+}
+
+/// Applies `stream_options` and guardrail `redactions` once and returns zero-copy
+/// `(prefix, suffix)` slices bracketing the `model` JSON member. When no edits
+/// apply, slices directly into `body` with zero allocation.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "ownership releases the caller body when edits produce a single spliced buffer"
+)]
+fn split_upstream_body(
+    route: Route,
+    body: Bytes,
+    model_range: Range<usize>,
+    streaming: bool,
+    stream_options: &StreamOptions,
+    redactions: Vec<crate::guardrails::redact::BodyEdit>,
+) -> Result<(Bytes, Bytes), ProviderError> {
+    if model_range.start > model_range.end || model_range.end > body.len() {
+        return Err(ProviderError::Configuration);
+    }
+    let extra = (matches!(route, Route::OpenAiChatCompletions) && streaming)
+        .then(|| chat_completions::stream_usage_edit(&body, stream_options))
+        .flatten();
+    if extra.is_none() && redactions.is_empty() {
+        let prefix = body.slice(..model_range.start);
+        let suffix = body.slice(model_range.end..);
+        return Ok((prefix, suffix));
+    }
+
+    let mut edits: Vec<(Range<usize>, &[u8])> =
+        Vec::with_capacity(1 + usize::from(extra.is_some()) + redactions.len());
+    edits.push((model_range.clone(), &[]));
+    if let Some((range, replacement)) = &extra {
+        edits.push((range.clone(), replacement.as_slice()));
+    }
+    edits.extend(
+        redactions
+            .iter()
+            .map(|edit| (edit.range.clone(), edit.replacement.as_slice())),
+    );
+
+    let mut split_offset = model_range.start;
+    for (range, replacement) in &edits {
+        if range.end <= model_range.start && *range != model_range {
+            split_offset = split_offset
+                .checked_add(replacement.len())
+                .and_then(|value| value.checked_sub(range.len()))
+                .ok_or(ProviderError::Configuration)?;
+        }
+    }
+
+    let spliced = Bytes::from(
+        crate::guardrails::redact::splice_bytes(&body, &mut edits)
+            .ok_or(ProviderError::Configuration)?,
+    );
+    if split_offset > spliced.len() {
+        return Err(ProviderError::Configuration);
+    }
+    Ok((spliced.slice(..split_offset), spliced.slice(split_offset..)))
+}
+
+fn apply_connection_auth(
+    headers: &mut HeaderMap,
+    url: &reqwest::Url,
+    body_parts: &[&[u8]],
+    connection: &ProviderConnection,
+) -> Result<(), ProviderError> {
+    match connection.credential() {
+        ProviderCredential::Bearer(token) => {
+            let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|_| ProviderError::Configuration)?;
+            value.set_sensitive(true);
+            headers.insert(header::AUTHORIZATION, value);
+        }
+        ProviderCredential::XApiKey(key) => {
+            let mut value = HeaderValue::from_str(key).map_err(|_| ProviderError::Configuration)?;
+            value.set_sensitive(true);
+            headers.insert(HeaderName::from_static("x-api-key"), value);
+        }
+        ProviderCredential::AwsSigV4(credentials) => {
+            crate::aws_sigv4::sign_post_parts(url, headers, body_parts, credentials)
+                .map_err(|_| ProviderError::Configuration)?;
+        }
+    }
+    Ok(())
 }
 
 struct InFlight {
