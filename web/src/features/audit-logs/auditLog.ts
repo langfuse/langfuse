@@ -61,6 +61,7 @@ type AuditableResource =
   | "skill"
   | "session"
   | "apiKey"
+  | "oauthGrant"
   | "evalTemplate"
   | "job"
   | "blobStorageIntegration"

@@ -1,0 +1,266 @@
+/** @vitest-environment node */
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createServer, type Server as HttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { NextApiRequest, NextApiResponse } from "next";
+
+import { Role } from "@langfuse/shared";
+import { createOrgMembership } from "@langfuse/shared/memberships";
+import { prisma } from "@langfuse/shared/src/db";
+import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import type { env } from "@/src/env.mjs";
+import {
+  generateOAuthApplicationCredentials,
+  hashClientSecret,
+} from "@/src/features/oauth/server/applications";
+import { getApiResource } from "@/src/features/oauth/server/config";
+import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
+import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
+import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
+import interactionRoute from "@/src/pages/api/oauth/interaction/[uid]/index";
+
+const { mockGetServerAuthSession } = vi.hoisted(() => ({
+  mockGetServerAuthSession: vi.fn(),
+}));
+
+vi.mock("@/src/server/auth", () => ({
+  getServerAuthSession: (...args: unknown[]) =>
+    mockGetServerAuthSession(...args),
+}));
+
+vi.mock("@/src/env.mjs", async (importOriginal) => {
+  const actual = await importOriginal<{ env: typeof env }>();
+  return {
+    ...actual,
+    env: { ...actual.env, LANGFUSE_OAUTH_SERVER_ENABLED: "true" },
+  };
+});
+
+type Route = (req: NextApiRequest, res: NextApiResponse) => unknown;
+
+const INTERACTION_STEPS: Record<string, Route> = {
+  "": interactionRoute,
+  "/details": detailsRoute,
+  "/decision": decisionRoute,
+};
+
+// Serves the routes as Next.js would: /api/oauth/interaction/<uid>[/<step>]
+// with a parsed form body, everything else under /api/oauth unparsed.
+let server: HttpServer;
+let baseUrl: string;
+
+beforeAll(async () => {
+  server = createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const nextRes = Object.assign(res, {
+      status: (code: number) => {
+        res.statusCode = code;
+        return nextRes;
+      },
+      json: (body: unknown) => {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(body));
+        return nextRes;
+      },
+      redirect: (status: number, location: string) => {
+        res.writeHead(status, { Location: location }).end();
+        return nextRes;
+      },
+    }) as unknown as NextApiResponse;
+
+    const interaction = url.pathname.match(
+      /^\/api\/oauth\/interaction\/([^/]+)(|\/details|\/decision)$/,
+    );
+    if (interaction) {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const nextReq = Object.assign(req, {
+        query: { uid: interaction[1] },
+        body: Object.fromEntries(new URLSearchParams(raw)),
+      }) as unknown as NextApiRequest;
+      await INTERACTION_STEPS[interaction[2]](nextReq, nextRes);
+      return;
+    }
+    const nextReq = Object.assign(req, {
+      query: {
+        ...Object.fromEntries(url.searchParams),
+        oidc: url.pathname.replace(/^\/api\/oauth\//, "").split("/"),
+      },
+    }) as unknown as NextApiRequest;
+    await oidcRoute(nextReq, nextRes);
+  });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+/** browser follows the authorization flow like a browser: it keeps cookies and returns redirects instead of following them. */
+function browser() {
+  const cookies = new Map<string, string>();
+  return async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(new URL(path, baseUrl), {
+      ...init,
+      redirect: "manual",
+      headers: {
+        ...init.headers,
+        cookie: [...cookies].map(([k, v]) => `${k}=${v}`).join("; "),
+      },
+    });
+    for (const header of response.headers.getSetCookie()) {
+      const [pair] = header.split(";");
+      const [name, value] = pair.split("=");
+      if (header.toLowerCase().includes("expires=thu, 01 jan 1970")) {
+        cookies.delete(name);
+      } else {
+        cookies.set(name, value);
+      }
+    }
+    return response;
+  };
+}
+
+const postForm = (body: Record<string, string>): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams(body),
+});
+
+describe("OAuth authorization server", () => {
+  it("issues project-bound tokens limited to the application's scopes through the authorization code flow", async () => {
+    const { orgId, projectId } = await createOrgProjectAndApiKey();
+    const user = await prisma.user.create({
+      data: { email: `oauth-${randomUUID()}@example.com`, name: "OAuth User" },
+    });
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: user.id,
+      role: Role.MEMBER,
+    });
+    mockGetServerAuthSession.mockResolvedValue(
+      createSession({ user: { id: user.id } }),
+    );
+
+    const { clientId, clientSecret } =
+      generateOAuthApplicationCredentials(true);
+    const redirectUri = "https://app.example.com/callback";
+    await prisma.oAuthApplication.create({
+      data: {
+        clientId,
+        clientSecretHash: hashClientSecret(clientSecret!),
+        name: "Example app",
+        redirectUris: [redirectUri],
+        scopes: ["traces:read", "prompts:read"],
+      },
+    });
+    const basicAuth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
+    const tokenRequest = (params: Record<string, string>) =>
+      fetch(`${baseUrl}/api/oauth/token`, {
+        method: "POST",
+        headers: {
+          authorization: basicAuth,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams(params),
+      });
+
+    const verifier = randomBytes(32).toString("base64url");
+    const go = browser();
+    let response = await go(
+      `/api/oauth/authorize?${new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "openid email traces:read traces:write",
+        state: "state-1",
+        code_challenge: createHash("sha256")
+          .update(verifier)
+          .digest("base64url"),
+        code_challenge_method: "S256",
+      })}`,
+    );
+
+    // The provider hands the request over; signing in resumes it and it
+    // comes back for consent, which the consent page shows.
+    let location = response.headers.get("location")!;
+    expect(location).toMatch(/^\/api\/oauth\/interaction\//);
+    response = await go(location);
+    response = await go(response.headers.get("location")!);
+    location = response.headers.get("location")!;
+    const uid = location.split("/").pop()!;
+    response = await go(location);
+    expect(response.headers.get("location")).toBe(`/oauth/consent/${uid}`);
+
+    const view = await (
+      await go(`/api/oauth/interaction/${uid}/details`)
+    ).json();
+    expect(view).toMatchObject({
+      kind: "consent",
+      clientName: "Example app",
+      oidcScopes: ["openid", "email"],
+      apiScopes: ["traces:read"],
+    });
+
+    response = await go(
+      `/api/oauth/interaction/${uid}/decision`,
+      postForm({ approve: "true", projectId }),
+    );
+    response = await go(response.headers.get("location")!);
+
+    const callback = new URL(response.headers.get("location")!);
+    expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
+    expect(callback.searchParams.get("state")).toBe("state-1");
+
+    const tokens = await (
+      await tokenRequest({
+        grant_type: "authorization_code",
+        code: callback.searchParams.get("code")!,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      })
+    ).json();
+    expect(tokens).toMatchObject({
+      token_type: "Bearer",
+      scope: "traces:read",
+    });
+    expect(tokens.id_token).toEqual(expect.any(String));
+
+    const introspection = await (
+      await fetch(`${baseUrl}/api/oauth/introspect`, {
+        method: "POST",
+        headers: {
+          authorization: basicAuth,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ token: tokens.access_token }),
+      })
+    ).json();
+    expect(introspection).toMatchObject({
+      active: true,
+      client_id: clientId,
+      sub: user.id,
+      aud: getApiResource(),
+      scope: "traces:read",
+      langfuse_project_id: projectId,
+      langfuse_org_id: orgId,
+    });
+
+    const refreshed = await (
+      await tokenRequest({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+      })
+    ).json();
+    expect(refreshed.access_token).toEqual(expect.any(String));
+    expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
+    const replay = await tokenRequest({
+      grant_type: "refresh_token",
+      refresh_token: tokens.refresh_token,
+    });
+    expect((await replay.json()).error).toBe("invalid_grant");
+  });
+});
