@@ -31,10 +31,6 @@ import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardC
 export type WidgetDuplicateSurface = "grid_menu" | "grid_toolbar";
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
 
-// Bottom corners only: a top corner moves the card's row, which vertical
-// compaction undoes on release.
-const RESIZE_HANDLES: NonNullable<Layout["resizeHandles"]> = ["se", "sw"];
-
 // Hook to detect screen size
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(false);
@@ -353,7 +349,6 @@ export function DashboardGrid({
           margin={[GRID_GAP, GRID_GAP]}
           containerPadding={[0, 0]}
           rowHeight={rowHeight}
-          resizeHandles={RESIZE_HANDLES}
           isDraggable={canEdit}
           isResizable={canEdit}
           compactType={dashboardGridCompactType}

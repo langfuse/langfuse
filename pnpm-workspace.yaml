@@ -225,11 +225,6 @@ patchedDependencies:
   # Fixed upstream in 2.3.7; remove this patch when we bump.
   "@radix-ui/react-select@2.2.6": patches/@radix-ui__react-select@2.2.6.patch
   next-auth@4.24.15: patches/next-auth@4.24.15.patch
-  # Resizing from a west handle checks the right-edge limit against the old
-  # left position, so a card that touches the right edge slides left instead
-  # of growing. Keep the right edge fixed, as 2.x does. Still unfixed in 1.5.4,
-  # the last 1.x release; remove this patch when we move to 2.x.
-  react-grid-layout@1.5.3: patches/react-grid-layout@1.5.3.patch
   # Document pointer handlers throw while a group is mid-drag or mid-hover:
   # setPointerCapture on a detached separator (InvalidStateError), pointerup
   # looking up a group that is already gone, and stacking-order comparison
