@@ -1,6 +1,5 @@
 import { type Session } from "next-auth";
 import { useSession } from "next-auth/react";
-import { useRouter } from "next/router";
 import { env } from "@/src/env.mjs";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
@@ -17,12 +16,6 @@ export function canViewTraceTranscriptsEvals(
   );
 }
 
-export function useCanViewTraceTranscriptsEvals(projectId?: string) {
-  const router = useRouter();
-  const resolvedProjectId =
-    projectId ??
-    (typeof router?.query?.projectId === "string"
-      ? router.query.projectId
-      : undefined);
-  return canViewTraceTranscriptsEvals(useSession().data, resolvedProjectId);
+export function useCanViewTraceTranscriptsEvals(projectId: string) {
+  return canViewTraceTranscriptsEvals(useSession().data, projectId);
 }

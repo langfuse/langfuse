@@ -1,6 +1,5 @@
 import { CircleDot, ListTree } from "@langfuse/icons";
 
-import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { EvaluatorGalleryMethodBadge } from "@/src/features/evals/v2/components/EvaluatorGalleryMethodBadge/EvaluatorGalleryMethodBadge";
 import { getGalleryTemplatePresentation } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
@@ -12,13 +11,14 @@ import styles from "./EvaluatorRecommendedCard.module.css";
 type EvaluatorRecommendedCardProps = {
   template: Extract<GalleryTemplate, { source: "managed" }>;
   onSelect: (template: GalleryTemplate) => void;
+  showTarget?: boolean;
 };
 
 export function EvaluatorRecommendedCard({
   template,
   onSelect,
+  showTarget = false,
 }: EvaluatorRecommendedCardProps) {
-  const traceEvalsAvailable = useCanViewTraceTranscriptsEvals();
   const { description, type } = getGalleryTemplatePresentation(template);
   const isTraceTarget = template.target === "trace";
   const TargetIcon = isTraceTarget ? ListTree : CircleDot;
@@ -62,7 +62,7 @@ export function EvaluatorRecommendedCard({
         </div>
         <div className="flex min-w-0 items-center justify-between gap-2 px-3 pb-3">
           <EvaluatorGalleryMethodBadge type={type} />
-          {traceEvalsAvailable ? (
+          {showTarget ? (
             <span
               className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs whitespace-nowrap opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-visible/card:opacity-100"
               title={targetTooltip}

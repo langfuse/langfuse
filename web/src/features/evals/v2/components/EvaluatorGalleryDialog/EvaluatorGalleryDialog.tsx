@@ -226,6 +226,7 @@ export function EvaluatorGalleryDialog({
           hasMoreProjectTemplates={projectEvaluators.hasNextPage}
           isLoadingMoreProjectTemplates={projectEvaluators.isFetchingNextPage}
           onLoadMoreProjectTemplates={projectEvaluators.fetchNextPage}
+          showTarget={traceEvalsAvailable}
           errorMessage={
             projectEvaluators.isError
               ? projectEvaluators.error.message
