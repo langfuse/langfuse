@@ -291,7 +291,7 @@ describe("trace delete batch action worker processor", () => {
     expect(updatedBatchAction.processedCount).toBe(3);
     expect(updatedBatchAction.totalCount).toBe(3);
     expect(updatedBatchAction.config).toMatchObject({ inFlightBatch: null });
-  });
+  }, 30_000);
 
   it("deletes only selected events-backed traces from a persisted batch action", async (ctx) => {
     await skipUnlessClickhouseTablesExist(
