@@ -134,17 +134,6 @@ impl SpendLimits {
         if limits.is_empty() {
             return Ok(None);
         }
-        if let Some(plan) = context.routing_plan() {
-            let all_targets_priceable = plan.steps.iter().all(|step| {
-                step.targets.iter().all(|target| {
-                    priced_model_from_pricing(target.pricing.as_ref()).is_some()
-                        || reports_billed_cost(target.connection.provider())
-                })
-            });
-            if !all_targets_priceable {
-                return Err(ResolutionError::SpendLimitUnpricedModel);
-            }
-        }
         let model = model_with_prices(context.connection().provider(), context.pricing())
             .ok_or(ResolutionError::SpendLimitUnpricedModel)?;
         let Some(store) = &self.counters else {

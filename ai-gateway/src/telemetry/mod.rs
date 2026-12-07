@@ -48,6 +48,7 @@ const _: () = assert!(MAX_RECORD_BYTES < otlp::MAX_PAYLOAD_BYTES);
 pub(crate) const DEFAULT_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 const MAX_QUEUED_RECORDS: usize = 1024;
 
+#[derive(Clone)]
 struct Grant {
     project_id: ProjectId,
     access_token: SecretString,
@@ -63,6 +64,7 @@ impl Grant {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct DeliveryContext {
     grant: Grant,
     generation: GenerationContext,
@@ -84,6 +86,15 @@ impl DeliveryContext {
             },
             generation: GenerationContext::from_request(headers, client_metadata),
         })
+    }
+
+    /// Creates a sibling generation context sharing the same trace ID and parent
+    /// span ID, with a fresh observation ID for the next routing attempt.
+    pub(crate) fn for_next_attempt(&self) -> Self {
+        Self {
+            grant: self.grant.clone(),
+            generation: self.generation.with_new_observation_id(),
+        }
     }
 
     pub(crate) fn observation_metadata(&self, facts: &InferenceFacts) -> Map<String, Value> {

@@ -83,7 +83,7 @@ pub(crate) struct InferenceFacts {
 }
 
 /// Provider adapters fill this common envelope without translating native payloads.
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub(crate) struct ProviderFacts {
     pub model: Option<String>,
     pub requested_model: Option<String>,

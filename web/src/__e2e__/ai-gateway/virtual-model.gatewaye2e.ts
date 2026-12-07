@@ -19,7 +19,11 @@ import {
   prisma,
   Role,
 } from "@langfuse/shared/src/db";
-import { getObservationByIdFromEventsTable } from "@langfuse/shared/src/server";
+import {
+  getObservationByIdFromEventsTable,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- matches gatewayE2eHarness observation assertion
+  queryClickhouse,
+} from "@langfuse/shared/src/server";
 import Redis from "ioredis";
 import type { Session } from "next-auth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -688,6 +692,29 @@ describe("AI Gateway Virtual Models E2E", () => {
             });
             expect(obs).toBeDefined();
             expect(obs?.model).toBe("mock-fallback");
+
+            // All 3 attempts (2 failed Step 1 targets + 1 winning Step 2 fallback)
+            // are recorded as separate generations under the same trace_id.
+            const traceObservations = await queryClickhouse<{
+              span_id: string;
+              level: string;
+              provided_model_name: string | null;
+            }>({
+              query: `SELECT DISTINCT span_id, level, provided_model_name
+                FROM events_core
+                WHERE project_id = {projectId: String} AND trace_id = {traceId: String}`,
+              params: { projectId, traceId: traceId! },
+            });
+            expect(traceObservations).toHaveLength(3);
+            const errorObs = traceObservations.filter(
+              (row) => row.level === "ERROR",
+            );
+            const successObs = traceObservations.filter(
+              (row) => row.level === "DEFAULT",
+            );
+            expect(errorObs).toHaveLength(2);
+            expect(successObs).toHaveLength(1);
+            expect(successObs[0]?.span_id).toBe(observationId);
           },
           30_000,
           POLL_INTERVAL_MS,

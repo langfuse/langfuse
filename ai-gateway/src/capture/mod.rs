@@ -96,6 +96,16 @@ impl ProtocolCapture {
         }
     }
 
+    fn facts(&self) -> &ProviderFacts {
+        match self {
+            Self::OpenAiResponses(capture) => &capture.facts,
+            Self::OpenAiChatCompletions(capture) => &capture.facts,
+            Self::OpenAiDecisions(capture) => &capture.facts,
+            Self::OpenAiEmbeddings(capture) => &capture.facts,
+            Self::AnthropicMessages(capture) => &capture.facts,
+        }
+    }
+
     fn facts_mut(&mut self) -> &mut ProviderFacts {
         match self {
             Self::OpenAiResponses(capture) => &mut capture.facts,
@@ -431,6 +441,75 @@ impl ExecutionCapture {
                 Value::String(connection.provider().as_str().to_owned()),
             );
         }
+    }
+
+    /// Starts a routing attempt with its own start timestamp and, on retries,
+    /// a fresh observation ID under the same trace ID.
+    pub(crate) fn begin_attempt(&mut self, connection: &ProviderConnection, attempt_number: usize) {
+        self.started = Instant::now();
+        self.start_time_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        self.set_served_connection(connection);
+        if let Some(metadata) = self.metadata.as_object_mut() {
+            metadata.insert("routing_attempt".into(), json!(attempt_number));
+        }
+        if attempt_number > 1
+            && let Some((_, delivery)) = &mut self.delivery
+        {
+            *delivery = delivery.for_next_attempt();
+        }
+    }
+
+    pub(crate) fn generation_ids(&self) -> Option<crate::correlation::GenerationIds> {
+        self.delivery
+            .as_ref()
+            .map(|(_, delivery)| delivery.generation_ids())
+    }
+
+    /// Emits a generation for a failed intermediate fallback attempt under the
+    /// same trace ID before advancing to the next candidate.
+    pub(crate) fn emit_failed_attempt(
+        &self,
+        outcome: RelayOutcome,
+        http_status: Option<u16>,
+        headers: Option<&HeaderMap>,
+    ) {
+        let Some((telemetry, delivery)) = &self.delivery else {
+            return;
+        };
+        let Some(protocol) = &self.protocol else {
+            return;
+        };
+        let api_format = protocol.api_format();
+        let mut inference = protocol.facts().clone();
+        if let Some(headers) = headers {
+            inference.provider_request_id =
+                transport::provider_request_id(headers, api_format).map(str::to_owned);
+        }
+        let facts = InferenceFacts {
+            api_format,
+            start_time_unix_ms: self.start_time_unix_ms,
+            duration_ms: self.started.elapsed().as_millis(),
+            first_byte_ms: None,
+            completion_start_ms: None,
+            http_status,
+            retry_after_ms: headers.and_then(retry_after_ms),
+            upstream_model: self.provider_model.clone(),
+            request_body_bytes: self.request_body_bytes,
+            response_body_bytes: 0,
+            metadata: self.metadata.clone(),
+            outcome,
+            client_disconnected: false,
+            charged_cost_details: None,
+            rejection: None,
+            inference,
+        };
+        let span = self.span.clone();
+        let _entered = span.enter();
+        telemetry::debug_record(&facts);
+        telemetry.record(delivery.clone(), facts);
     }
 
     pub(crate) fn update_spend_target(

@@ -13,6 +13,7 @@ import {
 } from "@/src/server/utils/jwt";
 
 import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { resolveGatewayJwtKeys } from "@/src/features/ai-gateway/server/auth/gatewayJwtKeys";
 import { GATEWAY_INGESTION_TOKEN_TTL_SECONDS } from "@/src/features/ai-gateway/server/auth/ingestionTokenVerifier";
@@ -179,7 +180,7 @@ export class GatewayResolveService {
             max_reasoning_level: context.requestOptions.maxReasoningLevel,
           },
           pricing: primaryPricing,
-          routing_plan: routingPlan,
+          ...(routingPlan ? { routing_plan: routingPlan } : {}),
         };
       }
       const decryptedCredential = decrypt(
@@ -259,7 +260,7 @@ export class GatewayResolveService {
     spendLimits: GatewayResolveResponse["spend_limits"];
     primaryPricingPromise: ReturnType<GatewayResolveService["findPricing"]>;
   }): Promise<{
-    routingPlan: GatewayResolveRoutingPlan;
+    routingPlan: GatewayResolveRoutingPlan | undefined;
     primaryConnection: GatewayResolveConnection;
     primaryPricing: GatewayResolvePricing;
   }> {
@@ -339,7 +340,7 @@ export class GatewayResolveService {
       pricingEntries,
     );
 
-    const steps: GatewayResolveRoutingPlan["steps"] = route.steps.map(
+    const allSteps: GatewayResolveRoutingPlan["steps"] = route.steps.map(
       (step) => ({
         strategy: step.strategy,
         targets: step.targets.map((target) => {
@@ -355,6 +356,35 @@ export class GatewayResolveService {
         }),
       }),
     );
+
+    const steps = needsPricing
+      ? allSteps
+          .map((step) => ({
+            ...step,
+            targets: step.targets.filter((target) => {
+              const connection = uniqueConnections.get(target.connection.id);
+              const reportsBilled = connection
+                ? providerReportsBilledCost(connection.provider)
+                : false;
+              const hasPricing = Boolean(
+                target.pricing?.tiers.some(
+                  (tier) => Object.keys(tier.prices).length > 0,
+                ),
+              );
+              return reportsBilled || hasPricing;
+            }),
+          }))
+          .filter((step) => step.targets.length > 0)
+      : allSteps;
+
+    if (steps.length === 0) {
+      const unpricedTarget = allSteps[0]!.targets[0]!;
+      return {
+        routingPlan: undefined,
+        primaryConnection: unpricedTarget.connection,
+        primaryPricing: null,
+      };
+    }
 
     const firstTarget = steps[0]!.targets[0]!;
     return {

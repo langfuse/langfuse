@@ -119,7 +119,7 @@ pub(crate) fn session_id_from_headers(headers: &HeaderMap) -> Option<String> {
         .map(str::to_owned)
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct GenerationContext {
     pub trace_id: String,
     pub observation_id: String,
@@ -131,6 +131,12 @@ pub(super) struct GenerationContext {
 }
 
 impl GenerationContext {
+    pub(super) fn with_new_observation_id(&self) -> Self {
+        let ids = RandomIdGenerator::default();
+        let mut next = self.clone();
+        next.observation_id = ids.new_span_id().to_string();
+        next
+    }
     #[cfg(test)]
     pub(super) fn from_headers(headers: &HeaderMap) -> Self {
         Self::from_request(headers, None)

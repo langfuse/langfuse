@@ -589,6 +589,9 @@ impl ProviderTransport {
                 Some(target.connection.provider_model().to_owned()),
             ));
         }
+        if let Some(ids) = execution.capture.generation_ids() {
+            correlation.record_generation(ids);
+        }
         finish_forward_response(
             response,
             execution,
@@ -898,7 +901,7 @@ impl InFlight {
         for (index, ((step_index, target_index), upstream)) in attempts.into_iter().enumerate() {
             let is_last = index + 1 == total;
             if let Some(target) = self.context.routing_target(step_index, target_index) {
-                self.capture.set_served_connection(&target.connection);
+                self.capture.begin_attempt(&target.connection, index + 1);
                 self.capture
                     .update_spend_target(target.connection.provider(), target.pricing.as_ref());
                 self.served_target = Some((step_index, target_index));
@@ -918,22 +921,28 @@ impl InFlight {
             match result {
                 Ok(response) => {
                     if !is_last && routing::should_fallback_status(response.status()) {
+                        self.capture.emit_failed_attempt(
+                            RelayOutcome::Eof,
+                            Some(response.status().as_u16()),
+                            Some(response.headers()),
+                        );
                         continue;
                     }
                     observation.record_wait(Wait::ProviderHeaders, started.elapsed());
                     return Ok((response, self));
                 }
                 Err(error) => {
+                    let outcome = if matches!(error, ProviderError::Timeout) {
+                        RelayOutcome::Timeout
+                    } else {
+                        RelayOutcome::TransportError
+                    };
                     if !is_last && Instant::now() < headers_deadline {
+                        self.capture.emit_failed_attempt(outcome, None, None);
                         continue;
                     }
                     observation.record_wait(Wait::ProviderHeaders, started.elapsed());
-                    self.capture
-                        .finish(if matches!(error, ProviderError::Timeout) {
-                            RelayOutcome::Timeout
-                        } else {
-                            RelayOutcome::TransportError
-                        });
+                    self.capture.finish(outcome);
                     return Err(error);
                 }
             }
