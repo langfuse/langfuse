@@ -2168,6 +2168,65 @@ describe("InAppAgentInstrumentation", () => {
       }),
     );
   });
+
+  it("records reasoning on invoke-model outputs and final response state metadata on agent-turn", () => {
+    const instrumentation = createInstrumentation();
+
+    instrumentation.recordModelCallStart({
+      model: "eu.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      prompt: [{ role: "user", content: "where are my traces?" }],
+    });
+    instrumentation.recordModelStreamPart({
+      type: "reasoning-delta",
+      delta: "Checking traces route.",
+    });
+    instrumentation.recordModelStreamPart({
+      type: "finish",
+      usage: {
+        inputTokens: { total: 100, noCache: 100, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 20, text: 0, reasoning: 20 },
+      },
+      finishReason: { unified: "stop", raw: "end_turn" },
+    });
+
+    instrumentation.recordFinalResponseState({
+      hasFinalText: true,
+      emptyFinalTextRescued: true,
+    });
+    instrumentation.recordEvents([
+      {
+        type: EventType.TEXT_MESSAGE_CONTENT,
+        delta: "Open [Traces](/project/project-1/traces).",
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+    ]);
+
+    const generation = mocks.recordObservation.mock.calls.find(
+      ([type]) => type === "GENERATION",
+    )?.[1];
+    expect(generation).toEqual(
+      expect.objectContaining({
+        output: { reasoning: "Checking traces route." },
+      }),
+    );
+
+    const agentTurn = mocks.recordObservation.mock.calls
+      .filter(([type]) => type === "AGENT")
+      .at(-1)?.[1];
+    expect(agentTurn).toEqual(
+      expect.objectContaining({
+        id: agentRunObservationId,
+        metadata: expect.objectContaining({
+          has_final_text: true,
+          empty_final_text_rescued: true,
+        }),
+      }),
+    );
+  });
 });
 
 function createInstrumentation(

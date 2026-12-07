@@ -77,6 +77,7 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   getObservationFieldSchema: "Checking observation fields",
   getObservationFilterSchema: "Checking observation filters",
   getObservationFilterValues: "Looking up observation filters",
+  getPageUrl: "Building page link",
   getPromptUnresolved: "Inspecting prompt",
   getRequestContext: "Checking request context",
   getSkill: "Inspecting skill",

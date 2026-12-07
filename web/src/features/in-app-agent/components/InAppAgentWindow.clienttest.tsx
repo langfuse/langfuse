@@ -1073,4 +1073,51 @@ describe("InAppAgentWindow message actions", () => {
       expect(writeText).toHaveBeenCalledWith(`${analysis}\n\n${closer}`);
     });
   });
+
+  it("renders relative project markdown links via SmartLink without opening a new tab", () => {
+    render(
+      windowElement({
+        messages: [
+          {
+            id: "user-1",
+            role: "user" as const,
+            content: { type: "text" as const, text: "Where are my traces?" },
+          },
+          {
+            id: "assistant-page-url-tool",
+            role: "assistant" as const,
+            content: {
+              type: "toolGroup" as const,
+              tools: [
+                {
+                  type: "tool" as const,
+                  name: "langfuse_getPageUrl",
+                  status: "succeeded" as const,
+                  args: '{"label":"Open traces","destination":"traces","params":{}}',
+                  result:
+                    '{"label":"Open traces","url":"/project/project-1/traces"}',
+                },
+              ],
+            },
+          },
+          {
+            id: "assistant-answer",
+            role: "assistant" as const,
+            content: {
+              type: "text" as const,
+              text: "View [Open traces](/project/project-1/traces) or read the [docs](https://langfuse.com/docs).",
+            },
+          },
+        ],
+      }),
+    );
+
+    const internalLink = screen.getByRole("link", { name: "Open traces" });
+    expect(internalLink).toHaveAttribute("href", "/project/project-1/traces");
+    expect(internalLink).not.toHaveAttribute("target", "_blank");
+
+    const externalLink = screen.getByRole("link", { name: "docs" });
+    expect(externalLink).toHaveAttribute("href", "https://langfuse.com/docs");
+    expect(externalLink).toHaveAttribute("target", "_blank");
+  });
 });

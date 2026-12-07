@@ -38,7 +38,7 @@ import {
   InAppAgentSandboxEditArgsSchema,
   InAppAgentSandboxReadArgsSchema,
   InAppAgentSandboxWriteArgsSchema,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
   IN_APP_AGENT_SILENT_MCP_OUTPUT_TYPE,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_QUESTIONS,
@@ -507,25 +507,29 @@ const InAppAgentRedirectParamsSchema = z.object({
 
 // Mastra's OpenAI compat layer duplicates each optional level; at three nested
 // optionals OpenAI silently rejects the tool set. Keep `params` required.
-const InAppAgentRedirectToolInputSchema = InAppAgentRedirectBaseSchema.extend({
+const InAppAgentPageUrlToolInputSchema = InAppAgentRedirectBaseSchema.extend({
   destination: InAppAgentRedirectDestinationSchema,
   params: InAppAgentRedirectParamsSchema,
 }).superRefine((value, ctx) => {
   const result = InAppAgentRedirectToolInputStrictSchema.safeParse(value);
 
   if (!result.success) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Invalid redirect destination parameters.",
-    });
+    for (const issue of result.error.issues) {
+      const pathLabel = issue.path.length > 0 ? issue.path.join(".") : "params";
+      ctx.addIssue({
+        code: "custom",
+        path: issue.path,
+        message: `Invalid parameter for destination "${value.destination}" (${pathLabel}): ${issue.message}`,
+      });
+    }
   }
 }) as z.ZodType<z.infer<typeof InAppAgentRedirectToolInputStrictSchema>>;
 
-type InAppAgentRedirectToolInput = z.infer<
+type InAppAgentPageUrlToolInput = z.infer<
   typeof InAppAgentRedirectToolInputStrictSchema
 >;
 
-export function createRedirectActionTool({
+export function createPageUrlTool({
   projectId,
   isV4Enabled,
 }: {
@@ -533,12 +537,12 @@ export function createRedirectActionTool({
   isV4Enabled: boolean;
 }) {
   return createTool({
-    id: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+    id: IN_APP_AGENT_PAGE_URL_TOOL_NAME,
     description:
-      "Propose a user-confirmed navigation action to a known Langfuse page. This does not navigate automatically. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
-    inputSchema: InAppAgentRedirectToolInputSchema,
+      "Build a verified relative Langfuse in-app URL for a known page so you can include it in your visible response as a standard markdown link [label](url). This does not navigate automatically and is not shown to the user unless you include the returned url in your text answer. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
+    inputSchema: InAppAgentPageUrlToolInputSchema,
     execute: async (input) => {
-      return getRedirectActionToolResult({
+      return getPageUrlToolResult({
         input,
         projectId,
         isV4Enabled,
@@ -596,7 +600,7 @@ function getQuestionnaireResumeAnswers(resumeData: unknown) {
   return parsed.success ? parsed.data?.answers : undefined;
 }
 
-function getRedirectActionToolResult({
+function getPageUrlToolResult({
   input,
   projectId,
   isV4Enabled,
@@ -605,18 +609,17 @@ function getRedirectActionToolResult({
   projectId: string;
   isV4Enabled: boolean;
 }) {
-  const parsedInput = InAppAgentRedirectToolInputSchema.parse(input);
-  const href = getRedirectHref(parsedInput, projectId, isV4Enabled);
+  const parsedInput = InAppAgentPageUrlToolInputSchema.parse(input);
+  const url = getPageUrlHref(parsedInput, projectId, isV4Enabled);
 
   return {
-    type: "redirectAction" as const,
+    url,
     label: parsedInput.label,
-    href,
   };
 }
 
-function getRedirectHref(
-  input: InAppAgentRedirectToolInput,
+function getPageUrlHref(
+  input: InAppAgentPageUrlToolInput,
   projectId: string,
   isV4Enabled: boolean,
 ): string {

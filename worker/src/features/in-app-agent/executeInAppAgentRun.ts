@@ -18,6 +18,8 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import {
+  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   InAppAgentRunErrorCode,
   InAppAgentRunRequestSchema,
   InAppAgentRunStatus,
@@ -49,6 +51,10 @@ import {
   heartbeatClaimedRun,
   reconcileConversationRuns,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
+import {
+  recordRunEmptyFinalTextRetry,
+  recordRunNoFinalText,
+} from "@langfuse/shared/in-app-agent/server/runMetrics";
 import {
   buildInAppAgentToolApprovalSidecar,
   createInAppAgentMcpRunOverride,
@@ -538,6 +544,19 @@ export async function executeInAppAgentRun(params: {
           if (outcome?.truncatedByOutputLimit) {
             recordIncrement("langfuse.in_app_agent.output_limit_reached", 1);
           }
+          if (!interruptRequest && outcome) {
+            const lastTool = classifyLastToolMetricTag(outcome.lastToolName);
+            if (outcome.emptyFinalTextRetried) {
+              recordRunEmptyFinalTextRetry({ lastTool });
+            }
+            if (!outcome.hasFinalText || outcome.emptyFinalTextRescued) {
+              recordRunNoFinalText({
+                lastTool,
+                finishReason: outcome.lastFinishReason ?? "unknown",
+                rescued: outcome.emptyFinalTextRescued,
+              });
+            }
+          }
 
           await flushPersistedRunEvents(
             interruptRequest
@@ -741,6 +760,24 @@ function resolveCompletedRunFinish(outcome?: {
     };
   }
   return { status: InAppAgentRunStatus.SUCCEEDED };
+}
+
+function classifyLastToolMetricTag(
+  toolName: string | undefined,
+): "page_url" | "redirect" | "other" | "none" {
+  if (!toolName) {
+    return "none";
+  }
+
+  if (toolName === IN_APP_AGENT_PAGE_URL_TOOL_NAME) {
+    return "page_url";
+  }
+
+  if (toolName === IN_APP_AGENT_REDIRECT_TOOL_NAME) {
+    return "redirect";
+  }
+
+  return "other";
 }
 
 function findPersistedApprovalRequest(

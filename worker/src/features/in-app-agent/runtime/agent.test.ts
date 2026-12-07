@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgUiEvent,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
   IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
 } from "@langfuse/shared/in-app-agent";
@@ -173,6 +173,7 @@ const instrumentationMocks = vi.hoisted(() => {
     recordToolExecutionEnd: vi.fn(),
     recordModelCallStart: vi.fn(),
     recordModelStreamPart: vi.fn(),
+    recordFinalResponseState: vi.fn(),
     end: vi.fn(),
     endWithError: vi.fn(),
     flush: vi.fn(),
@@ -501,6 +502,23 @@ describe("patchMastraToolErrors", () => {
 
     expect(onError).not.toHaveBeenCalled();
     expect(forwardedChunks).toEqual([streamingChunk]);
+  });
+
+  it("drops internal empty-final-text retry tripwire chunks", () => {
+    const { forwardedChunks, onError, processor } =
+      createPatchedChunkProcessor();
+
+    processor.handleChunk({
+      type: "tripwire",
+      payload: {
+        retry: true,
+        processorId: "require-visible-final-answer",
+        reason: "Internal retry prompt",
+      },
+    });
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(forwardedChunks).toEqual([]);
   });
 });
 
@@ -1149,6 +1167,11 @@ describe("createAgUiStream", () => {
         reachedStepLimit: false,
         truncatedByStepLimit: byStepLimit,
         truncatedByOutputLimit: byOutputLimit,
+        hasFinalText: false,
+        emptyFinalTextRetried: false,
+        emptyFinalTextRescued: false,
+        lastToolName: undefined,
+        lastFinishReason: finishReason,
       });
       expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith(
         byStepLimit || byOutputLimit
@@ -1348,8 +1371,8 @@ describe("createAgUiStream", () => {
           bash: expect.objectContaining({
             id: "bash",
           }),
-          langfuse_proposeRedirect: expect.objectContaining({
-            id: "langfuse_proposeRedirect",
+          langfuse_getPageUrl: expect.objectContaining({
+            id: "langfuse_getPageUrl",
           }),
         }),
       }),
@@ -1357,6 +1380,7 @@ describe("createAgUiStream", () => {
     const agentConfig = vi.mocked(Agent).mock.calls[0]?.[0];
     expect(agentConfig?.defaultOptions).toMatchObject({
       maxSteps: IN_APP_AGENT_MAX_STEPS,
+      maxProcessorRetries: 1,
       providerOptions: {
         bedrock: {
           additionalModelRequestFields: {
@@ -1382,7 +1406,7 @@ describe("createAgUiStream", () => {
     expect(agentTools?.edit?.requireApproval).not.toBe(true);
     expect(agentTools?.bash?.requireApproval).not.toBe(true);
     expect(
-      agentTools?.[IN_APP_AGENT_REDIRECT_TOOL_NAME]?.requireApproval,
+      agentTools?.[IN_APP_AGENT_PAGE_URL_TOOL_NAME]?.requireApproval,
     ).not.toBe(true);
     const docsSearchTool = agentTools?.langfuseDocs_search;
     await expect(docsSearchTool?.execute?.({}, {})).resolves.toMatchObject({
@@ -1391,36 +1415,34 @@ describe("createAgUiStream", () => {
       }),
     });
 
-    const redirectTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_REDIRECT_TOOL_NAME
+    const pageUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PAGE_URL_TOOL_NAME
     ];
 
     await expect(
-      redirectTool?.execute?.({
+      pageUrlTool?.execute?.({
         label: "Open trace",
         destination: "trace",
         params: { traceId: "trace-1" },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open trace",
-      href: "/project/project-1/traces/trace-1",
+      url: "/project/project-1/traces/trace-1",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      pageUrlTool?.execute?.({
         label: "Open widget",
         destination: "dashboardWidget",
         params: { widgetId: "widget-1" },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open widget",
-      href: "/project/project-1/widgets/widget-1",
+      url: "/project/project-1/widgets/widget-1",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      pageUrlTool?.execute?.({
         label: "Open the analyzed dashboard",
         destination: "dashboard",
         params: {
@@ -1432,9 +1454,8 @@ describe("createAgUiStream", () => {
         },
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open the analyzed dashboard",
-      href: "/project/project-1/dashboards/dashboard%2Fwith%3Freserved%23characters?dateRange=1793491200000-1795996800000",
+      url: "/project/project-1/dashboards/dashboard%2Fwith%3Freserved%23characters?dateRange=1793491200000-1795996800000",
     });
 
     for (const params of [
@@ -1458,34 +1479,43 @@ describe("createAgUiStream", () => {
       { dashboardId: "dashboard-1", timeRange: { preset: "last14Days" } },
     ]) {
       await expect(
-        redirectTool?.execute?.({
+        pageUrlTool?.execute?.({
           label: "Open dashboard",
           destination: "dashboard",
           params,
         }),
-      ).resolves.toMatchObject({ error: true });
+      ).resolves.toMatchObject({
+        error: true,
+        message: expect.stringContaining(
+          'Invalid parameter for destination "dashboard"',
+        ),
+      });
     }
 
     // Destinations without params receive {}; required params still reject it.
     await expect(
-      redirectTool?.execute?.({
+      pageUrlTool?.execute?.({
         label: "Open alerts",
         destination: "alerts",
         params: {},
       }),
     ).resolves.toEqual({
-      type: "redirectAction",
       label: "Open alerts",
-      href: "/project/project-1/alerts",
+      url: "/project/project-1/alerts",
     });
 
     await expect(
-      redirectTool?.execute?.({
+      pageUrlTool?.execute?.({
         label: "Open session",
         destination: "session",
         params: {},
       }),
-    ).resolves.toMatchObject({ error: true });
+    ).resolves.toMatchObject({
+      error: true,
+      message: expect.stringContaining(
+        'Invalid parameter for destination "session" (params.sessionId)',
+      ),
+    });
 
     expect(promptMocks.getPrompt).toHaveBeenCalledWith(
       "in-app-agent-system-prompt",
@@ -1494,7 +1524,8 @@ describe("createAgUiStream", () => {
     expect(promptMocks.compile).toHaveBeenCalledWith(
       expect.objectContaining({
         currentDate: "",
-        redirectToolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+        pageUrlToolName: IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+        redirectToolName: IN_APP_AGENT_PAGE_URL_TOOL_NAME,
         sandboxFilesystem: expect.stringContaining("<sandbox_filesystem>"),
         screenContext: "",
         userContext: "",
@@ -2889,11 +2920,11 @@ describe("createAgUiStream", () => {
     });
     await readStream(stream);
 
-    const redirectTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_REDIRECT_TOOL_NAME
+    const pageUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PAGE_URL_TOOL_NAME
     ];
 
-    const result = await redirectTool?.execute?.({
+    const result = await pageUrlTool?.execute?.({
       label: "Open traces tagged checkout",
       destination: "traces",
       params: {
@@ -2906,11 +2937,10 @@ describe("createAgUiStream", () => {
     });
 
     expect(result).toMatchObject({
-      type: "redirectAction",
       label: "Open traces tagged checkout",
     });
-    const href = (result as { href: string }).href;
-    const filter = new URL(`https://langfuse.local${href}`).searchParams.get(
+    const url = (result as { url: string }).url;
+    const filter = new URL(`https://langfuse.local${url}`).searchParams.get(
       "filter",
     );
 
