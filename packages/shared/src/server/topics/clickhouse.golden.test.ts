@@ -1,0 +1,106 @@
+// Golden SQL for the Topics lookups in topics/clickhouse.ts.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  capturedQueries,
+  clickhouseFormatAvailable,
+  normalizeCapturedQueries,
+  resetCaptures,
+} from "../repositories/__tests__/goldenHarness";
+
+// Record the exec seam instead of hitting ClickHouse. The factory is hoisted
+// above imports, so it pulls the harness in via dynamic import.
+vi.mock("../repositories/clickhouse", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../repositories/clickhouse")>();
+  const { buildClickhouseMock } =
+    await import("../repositories/__tests__/goldenHarness.js");
+  return buildClickhouseMock(actual);
+});
+
+// No Redis: the summary readiness cache always misses.
+vi.mock("../redis/redis", () => ({ redis: null }));
+
+import {
+  getTopicDefinitions,
+  getTopicNames,
+  getTopicTraceUnitTimeRange,
+  hasStoredTopicSummaries,
+  hasTopicEmbeddings,
+} from "./clickhouse";
+
+const FIXED_PROJECT_ID = "golden-project";
+const FIXED_RANGE = {
+  from: new Date("2026-01-01T00:00:00.000Z"),
+  to: new Date("2026-01-02T00:00:00.000Z"),
+};
+
+const describeWithClickhouse = clickhouseFormatAvailable()
+  ? describe
+  : describe.skip;
+
+if (!clickhouseFormatAvailable()) {
+  console.warn(
+    "[golden-harness] `clickhouse format` unavailable — skipping golden SQL tests. Install clickhouse-local to run them.",
+  );
+}
+
+describeWithClickhouse("golden: topics lookups", () => {
+  beforeEach(resetCaptures);
+
+  // The window binds UTC wall-clock strings under a timezone-less
+  // `DateTime64(3)`, so the server timezone parses them; the same rows only
+  // on a UTC server.
+  it("getTopicDefinitions ids=one", async () => {
+    await getTopicDefinitions(
+      FIXED_PROJECT_ID,
+      ["golden-topic-version"],
+      FIXED_RANGE,
+    );
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getTopicDefinitions ids=empty", async () => {
+    await getTopicDefinitions(FIXED_PROJECT_ID, [], FIXED_RANGE);
+    expect(capturedQueries).toHaveLength(0);
+  });
+
+  it("getTopicNames ids=one", async () => {
+    await getTopicNames(
+      FIXED_PROJECT_ID,
+      ["golden-topic-version"],
+      FIXED_RANGE,
+    );
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getTopicNames ids=empty", async () => {
+    await getTopicNames(FIXED_PROJECT_ID, [], FIXED_RANGE);
+    expect(capturedQueries).toHaveLength(0);
+  });
+
+  it("hasTopicEmbeddings", async () => {
+    await hasTopicEmbeddings(FIXED_PROJECT_ID, {
+      embeddingModel: "golden-model",
+      embeddingDimensions: 256,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The excluded internal environments are code constants sent as binds, so
+  // only `params` (not the SQL) shows which environments are skipped.
+  it("hasStoredTopicSummaries cache=miss", async () => {
+    await hasStoredTopicSummaries(FIXED_PROJECT_ID);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getTopicTraceUnitTimeRange", async () => {
+    await getTopicTraceUnitTimeRange(
+      FIXED_PROJECT_ID,
+      ["golden-trace"],
+      FIXED_RANGE,
+    );
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+});
