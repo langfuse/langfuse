@@ -702,6 +702,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     if (!NUMERIC_AGGREGATES.has(node.func)) return;
     for (const argument of node.aggregated) {
       const ref = columnReference(argument);
+      // Not a column (an expression, function call, literal, raw SQL or `t.*`): ClickHouse checks it.
       if (!ref) continue;
       const bindType = this.columnBindType(ref.column, ref.qualifier);
       if (typeof bindType !== "string" || NUMERIC_BIND_TYPES.has(bindType)) {
