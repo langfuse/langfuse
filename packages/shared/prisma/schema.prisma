@@ -103,6 +103,7 @@ model User {
   gatewaySpendLimits        GatewaySpendLimit[]         @relation("GatewaySpendLimitUser")
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
+  oauthGrants               OAuthGrant[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
 
@@ -162,6 +163,7 @@ model Organization {
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
   groups                           Group[]
+  oauthGrants                      OAuthGrant[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentOrganization") @ignore
 
@@ -243,11 +245,100 @@ model Project {
   InAppAgentPendingToolApproval     InAppAgentPendingToolApproval[]
   topicClusteringRuns               TopicClusteringRun[]
   gatewayConfigs                    GatewayConfig[]                     @relation("GatewayDefaultIngestionProject")
+  oauthGrants                       OAuthGrant[]
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentProject") @ignore
 
   @@index([orgId])
   @@map("projects")
+}
+
+// An OAuth client known to the Langfuse authorization server. Dynamically
+// registered clients (RFC 7591) are public clients that authenticate with PKCE.
+model OAuthClient {
+  id           String       @id @default(cuid())
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @default(now()) @updatedAt @map("updated_at")
+  clientId     String       @unique @map("client_id")
+  clientName   String       @map("client_name")
+  redirectUris String[]     @map("redirect_uris")
+  lastUsedAt   DateTime?    @map("last_used_at")
+  grants       OAuthGrant[]
+
+  @@map("oauth_clients")
+}
+
+// A user's consent for one client, bound to one project and one resource.
+// `role` is the ceiling: requests are allowed only when both the user's live
+// roles and this role allow them. Revoking the grant ends all of its tokens.
+model OAuthGrant {
+  id                 String                   @id @default(cuid())
+  createdAt          DateTime                 @default(now()) @map("created_at")
+  updatedAt          DateTime                 @default(now()) @updatedAt @map("updated_at")
+  userId             String                   @map("user_id")
+  user               User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oauthClientId      String                   @map("oauth_client_id")
+  client             OAuthClient              @relation(fields: [oauthClientId], references: [id], onDelete: Cascade)
+  orgId              String                   @map("org_id")
+  organization       Organization             @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  projectId          String                   @map("project_id")
+  project            Project                  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  role               Role
+  scope              String
+  resource           String
+  lastUsedAt         DateTime?                @map("last_used_at")
+  revokedAt          DateTime?                @map("revoked_at")
+  revokedReason      String?                  @map("revoked_reason")
+  authorizationCodes OAuthAuthorizationCode[]
+  accessTokens       OAuthAccessToken[]
+  refreshTokens      OAuthRefreshToken[]
+
+  @@index([userId, oauthClientId])
+  @@index([orgId])
+  @@index([projectId])
+  @@map("oauth_grants")
+}
+
+model OAuthAuthorizationCode {
+  id            String     @id @default(cuid())
+  createdAt     DateTime   @default(now()) @map("created_at")
+  codeHash      String     @unique @map("code_hash")
+  grantId       String     @map("grant_id")
+  grant         OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  redirectUri   String     @map("redirect_uri")
+  codeChallenge String     @map("code_challenge")
+  expiresAt     DateTime   @map("expires_at")
+  consumedAt    DateTime?  @map("consumed_at")
+
+  @@index([grantId])
+  @@map("oauth_authorization_codes")
+}
+
+model OAuthAccessToken {
+  id        String     @id @default(cuid())
+  createdAt DateTime   @default(now()) @map("created_at")
+  tokenHash String     @unique @map("token_hash")
+  grantId   String     @map("grant_id")
+  grant     OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  expiresAt DateTime   @map("expires_at")
+
+  @@index([grantId])
+  @@map("oauth_access_tokens")
+}
+
+// Refresh tokens rotate on every use. Used rows are kept until the grant ends
+// so that a replayed token can be detected and the grant revoked.
+model OAuthRefreshToken {
+  id        String     @id @default(cuid())
+  createdAt DateTime   @default(now()) @map("created_at")
+  tokenHash String     @unique @map("token_hash")
+  grantId   String     @map("grant_id")
+  grant     OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+  expiresAt DateTime   @map("expires_at")
+  usedAt    DateTime?  @map("used_at")
+
+  @@index([grantId])
+  @@map("oauth_refresh_tokens")
 }
 
 enum ApiKeyScope {

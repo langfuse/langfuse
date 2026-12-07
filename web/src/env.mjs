@@ -72,6 +72,9 @@ export const env = createEnv({
               .filter(Boolean)
           : [],
       ),
+    // Enables the OAuth 2.1 authorization server (discovery, dynamic client
+    // registration, authorize, token, revoke) and Bearer tokens on MCP.
+    LANGFUSE_OAUTH_SERVER_ENABLED: z.enum(["true", "false"]).default("false"),
     NEXTAUTH_COOKIE_DOMAIN: z.string().optional(),
     // Optional suffix appended to the auth cookie NAMES (e.g. ".pr-1234" ->
     // "__Secure-next-auth.session-token.pr-1234"). Lets multiple Langfuse
@@ -996,6 +999,7 @@ export const env = createEnv({
     NEXTAUTH_COOKIE_NAME_SUFFIX: process.env.NEXTAUTH_COOKIE_NAME_SUFFIX,
     NEXTAUTH_URL: process.env.NEXTAUTH_URL,
     LANGFUSE_MCP_ALLOWED_HOSTS: process.env.LANGFUSE_MCP_ALLOWED_HOSTS,
+    LANGFUSE_OAUTH_SERVER_ENABLED: process.env.LANGFUSE_OAUTH_SERVER_ENABLED,
     NEXT_PUBLIC_LANGFUSE_CLOUD_REGION:
       process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
     NEXT_PUBLIC_LANGFUSE_BLOB_EXPORT_CUTOFF:
