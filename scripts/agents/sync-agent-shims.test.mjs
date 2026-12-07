@@ -14,8 +14,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
-const createFixture = (t) => {
-  const root = mkdtempSync(join(tmpdir(), "agent-sync-"));
+const createFixture = (t, prefix = "agent-sync-") => {
+  const root = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const write = (path, contents) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -63,6 +63,12 @@ test("sync keeps root and nested instructions in AGENTS.md without translation",
   );
   const mcp = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf8"));
   assert.ok(mcp.mcpServers["langfuse-docs"]);
+});
+
+test("sync resolves the repo root under a non-ASCII checkout path", (t) => {
+  const { run } = createFixture(t, "agent-sync-开源贡献-");
+  assertSuccess(run());
+  assertSuccess(run("--check"));
 });
 
 test("nested guidance paths are validated only when requested", (t) => {
