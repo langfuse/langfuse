@@ -406,10 +406,6 @@ Last user message: {{last_user_message}}`,
    * >= 70% of them are uppercase. Counts ASCII letters only, so digits,
    * punctuation, and emoji don't affect the ratio.
    */
-  if (!ctx.observation) {
-    throw new NotImplementedError("Not implemented to target traces");
-  }
-
   const extractText = (value: unknown): string => {
     if (typeof value === "string") return value;
     if (Array.isArray(value)) {
@@ -488,8 +484,6 @@ Last user message: {{last_user_message}}`,
   >= 70% of them are uppercase. Counts ASCII letters only, so digits,
   punctuation, and emoji don't affect the ratio.
   """
-  if ctx.observation is None:
-    raise NotImplementedError("Not implemented to target traces")
 
   def extract_text(value: object) -> str:
     if isinstance(value, str):
@@ -738,10 +732,6 @@ Expected output: {{expected_output}}`,
    *   }
    * \`expected_result\` can be any JSON value — string, number, array, object.
    */
-  if (!ctx.observation) {
-    throw new NotImplementedError("Not implemented to target traces");
-  }
-
   const RESULT_KEY = "expected_result";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -828,9 +818,6 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
     }
   \`expected_result\` can be any JSON value — string, number, array, object.
   """
-  if ctx.observation is None:
-    raise NotImplementedError("Not implemented to target traces")
-
   result_key = "expected_result"
 
   # Unwrap the graded field when present, otherwise grade the whole value.
@@ -920,10 +907,6 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
    *     "expected_result": "defer_question"                                  // ignored
    *   }
    */
-  if (!ctx.observation) {
-    throw new NotImplementedError("Not implemented to target traces");
-  }
-
   const KEYWORDS_KEY = "keyword_overlap";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -1012,9 +995,6 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
       "expected_result": "defer_question"                                  # ignored
     }
   """
-  if ctx.observation is None:
-    raise NotImplementedError("Not implemented to target traces")
-
   keywords_key = "keyword_overlap"
 
   # Collapse the output into one searchable string, whatever shape it has.
@@ -2028,17 +2008,16 @@ Task text: {{task_text}}`,
 const REQUIRED_TOOLS = ["search_docs", "get_account"];
 
 function evaluate(
-  ctx: EvaluationContext<"trace" | "observation">,
+  ctx: EvaluationContext<"observation" | "trace">,
 ): EvaluationResult {
-  if (ctx.targetType === "observation") {
-    throw new NotImplementedError("Not implemented to target observations");
-  }
-
-  const calledTools = ctx.trace.threads
-    .flatMap((t) => t.messages)
-    .flatMap((m) => m.parts)
-    .filter((p) => p.type === "tool-call")
-    .map((p) => p.toolName);
+  const calledTools =
+    ctx.targetType === "trace"
+      ? ctx.trace.threads
+          .flatMap((t) => t.messages)
+          .flatMap((m) => m.parts)
+          .filter((p) => p.type === "tool-call")
+          .map((p) => p.toolName)
+      : ctx.observation.toolCalls.map((call) => call.name);
 
   const calledSet = new Set(calledTools);
   const missingTools = REQUIRED_TOOLS.filter((tool) => !calledSet.has(tool));
@@ -2067,16 +2046,18 @@ REQUIRED_TOOLS = ["search_docs", "get_account"]
 
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  if ctx.target_type == "observation" or ctx.trace is None:
-    raise NotImplementedError("Not implemented to target observations")
-
-  called_tools = [
-    part["toolName"]
-    for thread in ctx.trace.threads
-    for message in thread["messages"]
-    for part in message["parts"]
-    if part["type"] == "tool-call"
-  ]
+  if ctx.target_type == "trace" and ctx.trace is not None:
+    called_tools = [
+      part["toolName"]
+      for thread in ctx.trace.threads
+      for message in thread["messages"]
+      for part in message["parts"]
+      if part["type"] == "tool-call"
+    ]
+  elif ctx.observation is not None:
+    called_tools = [call.name for call in ctx.observation.tool_calls]
+  else:
+    called_tools = []
 
   called_set = set(called_tools)
   missing_tools = [tool for tool in REQUIRED_TOOLS if tool not in called_set]
@@ -2126,17 +2107,16 @@ const EXPECTED_TOOL_ORDER = [
 ];
 
 function evaluate(
-  ctx: EvaluationContext<"trace" | "observation">,
+  ctx: EvaluationContext<"observation" | "trace">,
 ): EvaluationResult {
-  if (ctx.targetType === "observation") {
-    throw new NotImplementedError("Not implemented to target observations");
-  }
-
-  const calledTools = ctx.trace.threads
-    .flatMap((t) => t.messages)
-    .flatMap((m) => m.parts)
-    .filter((p) => p.type === "tool-call")
-    .map((p) => p.toolName);
+  const calledTools =
+    ctx.targetType === "trace"
+      ? ctx.trace.threads
+          .flatMap((t) => t.messages)
+          .flatMap((m) => m.parts)
+          .filter((p) => p.type === "tool-call")
+          .map((p) => p.toolName)
+      : ctx.observation.toolCalls.map((call) => call.name);
 
   // Collapse consecutive retries of the same tool.
   const collapsedCalls = calledTools.filter(
@@ -2173,16 +2153,18 @@ EXPECTED_TOOL_ORDER = ["lookup_user", "verify_identity", "issue_refund"]
 
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  if ctx.target_type == "observation" or ctx.trace is None:
-    raise NotImplementedError("Not implemented to target observations")
-
-  called_tools = [
-    part["toolName"]
-    for thread in ctx.trace.threads
-    for message in thread["messages"]
-    for part in message["parts"]
-    if part["type"] == "tool-call"
-  ]
+  if ctx.target_type == "trace" and ctx.trace is not None:
+    called_tools = [
+      part["toolName"]
+      for thread in ctx.trace.threads
+      for message in thread["messages"]
+      for part in message["parts"]
+      if part["type"] == "tool-call"
+    ]
+  elif ctx.observation is not None:
+    called_tools = [call.name for call in ctx.observation.tool_calls]
+  else:
+    called_tools = []
 
   # Collapse consecutive retries of the same tool.
   collapsed_calls = [

@@ -180,61 +180,6 @@ describe("LocalCodeEvalDispatcher", () => {
     } satisfies Partial<CodeEvalDispatcherError>);
   });
 
-  it("exposes NotImplementedError as an Error subclass in the evaluator runtime", async () => {
-    const dispatcher = new LocalCodeEvalDispatcher();
-
-    const caughtResult = await dispatcher.dispatch({
-      ...baseInput,
-      runtime: { language: "TYPESCRIPT" },
-      code: {
-        source: `
-          function evaluate() {
-            const err = new NotImplementedError();
-            return {
-              scores: [
-                {
-                  name: "is_not_implemented_error",
-                  value: err instanceof NotImplementedError && err instanceof Error,
-                  dataType: "BOOLEAN",
-                },
-                {
-                  name: "default_details",
-                  value: \`\${err.name}: \${err.message}\`,
-                  dataType: "TEXT",
-                },
-              ],
-            };
-          }
-        `,
-      },
-    });
-
-    expect(caughtResult).toEqual({
-      scores: [
-        { name: "is_not_implemented_error", value: 1, dataType: "BOOLEAN" },
-        {
-          name: "default_details",
-          value: "NotImplementedError: Not implemented",
-          dataType: "TEXT",
-        },
-      ],
-    });
-
-    await expect(
-      dispatcher.dispatch({
-        ...baseInput,
-        runtime: { language: "TYPESCRIPT" },
-        code: {
-          source: `function evaluate() { throw new NotImplementedError("Not implemented to target observations"); }`,
-        },
-      }),
-    ).rejects.toMatchObject({
-      code: "USER_CODE_ERROR",
-      retryable: false,
-      message: "NotImplementedError: Not implemented to target observations",
-    } satisfies Partial<CodeEvalDispatcherError>);
-  });
-
   it("times out runaway evaluators", async () => {
     const dispatcher = new LocalCodeEvalDispatcher({ timeoutMs: 50 });
 
