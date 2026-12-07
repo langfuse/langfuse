@@ -30,72 +30,6 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
     (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
   });
 
-  it.each([{ emailDomain: "example.com" }, { emailDomain: "langfuse.com" }])(
-    "rejects a trace evals toggle in external view without a grant ($emailDomain)",
-    async (options) => {
-      const { caller, userId } = await createCaller({
-        ...options,
-        featureFlags: [
-          "templateFlag",
-          getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-        ],
-      });
-      await expect(
-        caller.userAccount.setFeaturePreviewEnabled({
-          flag: "traceTranscriptEvals",
-          enabled: true,
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      const user = await prisma.user.findUniqueOrThrow({
-        where: { id: userId },
-      });
-      expect(user.featureFlags).toEqual([
-        "templateFlag",
-        getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-      ]);
-    },
-  );
-
-  it("lets internal staff manage trace evals locally without changing other flags", async () => {
-    const { caller, userId } = await createCaller({
-      emailDomain: "clickhouse.com",
-    });
-    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "traceTranscriptEvals",
-      enabled: true,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual(["templateFlag", "traceTranscriptEvals"]);
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "traceTranscriptEvals",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).not.toContain("traceTranscriptEvals");
-  });
-
-  it("lets an external user turn off an existing trace evals grant", async () => {
-    const { caller, userId } = await createCaller({
-      featureFlags: ["templateFlag", "traceTranscriptEvals"],
-    });
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "traceTranscriptEvals",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual([
-      "templateFlag",
-      getFeaturePreviewOptOutFlag("traceTranscriptEvals"),
-    ]);
-  });
-
   it.each([
     { emailDomain: "example.com", cloudRegion: undefined },
     { emailDomain: "clickhouse.com", cloudRegion: "DEV" },
@@ -452,7 +386,6 @@ async function createCaller({
         internalFeatures: !featureFlags.includes(
           getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
         ),
-        traceTranscriptEvals: featureFlags.includes("traceTranscriptEvals"),
         sessionViewV2: featureFlags.includes("sessionViewV2"),
         sessionViewV2Timeline: featureFlags.includes("sessionViewV2Timeline"),
         templateFlag: featureFlags.includes("templateFlag"),

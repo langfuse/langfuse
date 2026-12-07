@@ -287,7 +287,7 @@ function intAttribute(key: string, value: number) {
 function buildResourceSpans(
   options: { separateTraces?: boolean } = {},
 ): ResourceSpan[] {
-  const imageDataUri = `data:image/png;base64,${Buffer.from("small-image").toString("base64")}`;
+  const imageDataUri = `data:image/png;base64,${Buffer.from("small-image-data").toString("base64")}`;
   const commonAttributes = [
     stringAttribute("langfuse.observation.type", "generation"),
     stringAttribute("langfuse.observation.model.name", "gpt-4o-mini"),
@@ -1372,13 +1372,25 @@ describe(
     });
 
     it.each([
-      "langfuse.trace.name",
-      "langfuse.version",
-      "langfuse.release",
-      "langfuse.observation.status_message",
+      {
+        key: "langfuse.trace.name",
+        expectedEvaluatedIndices: [3, 4, 5, 6, 7],
+      },
+      {
+        key: "langfuse.version",
+        expectedEvaluatedIndices: [0, 1, 3, 4, 5, 6, 7],
+      },
+      {
+        key: "langfuse.release",
+        expectedEvaluatedIndices: [3, 4, 5, 6, 7],
+      },
+      {
+        key: "langfuse.observation.status_message",
+        expectedEvaluatedIndices: [3, 4, 5, 6, 7],
+      },
     ])(
-      "matches evaluation eligibility before %s is stringified",
-      async (key) => {
+      "matches evaluation eligibility before $key is stringified",
+      async ({ key, expectedEvaluatedIndices }) => {
         const resource = buildFocusedResourceSpans({})[0]!;
         const scope = resource.scopeSpans![0]!;
         const template = scope.spans![0]!;
@@ -1407,7 +1419,7 @@ describe(
         expect(comparison.originalTs.storedRows).toHaveLength(values.length);
         expect(
           comparison.originalTs.evaluatedSpans.map(([, id]) => id),
-        ).toEqual(ids.slice(3));
+        ).toEqual(expectedEvaluatedIndices.map((index) => ids[index]));
         expectRawNativeParity(comparison);
       },
     );
@@ -3254,7 +3266,7 @@ describe(
               observationId: FIRST_SPAN_ID,
               field: "input",
               contentType: "image/png",
-              contentBase64: Buffer.from("small-image").toString("base64"),
+              contentBase64: Buffer.from("small-image-data").toString("base64"),
               origin: MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
             }),
             expect.objectContaining({
@@ -3263,7 +3275,7 @@ describe(
               observationId: undefined,
               field: "input",
               contentType: "image/png",
-              contentBase64: Buffer.from("small-image").toString("base64"),
+              contentBase64: Buffer.from("small-image-data").toString("base64"),
               origin: MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
             }),
             expect.objectContaining({

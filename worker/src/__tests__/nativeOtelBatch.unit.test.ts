@@ -25,7 +25,7 @@ const spanId = (index: number) => (index + 1).toString(16).padStart(16, "0");
 
 describe("Native OTEL batch NAPI boundary", () => {
   it("keeps inline media through completion when extraction is disabled", async () => {
-    const input = "data:image/png;base64,aGk=";
+    const input = `data:image/png;base64,${Buffer.alloc(16, "a").toString("base64")}`;
     const span = {
       traceId: "a".repeat(32),
       spanId: spanId(0),

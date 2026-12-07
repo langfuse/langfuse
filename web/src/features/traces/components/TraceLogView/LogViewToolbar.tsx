@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable no-nested-ternary */
 /**
  * LogViewToolbar - Controls for log view search and actions.
  *
@@ -19,11 +19,7 @@ import {
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { Command, CommandInput } from "@/src/components/ui/command";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { cn } from "@/src/utils/tailwind";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
@@ -96,6 +92,17 @@ export const LogViewToolbar = memo(function LogViewToolbar({
     onCopyJson?.();
     setTimeout(() => setIsCopied(false), 1000);
   };
+
+  const expandLabel = (() => {
+    if (isVirtualized) return "Disabled for large traces";
+    if (allRowsExpanded) return "Collapse all";
+    return "Expand all";
+  })();
+  const copyLabel = (() => {
+    if (isCopyOrDownloadLoading) return "Loading data...";
+    if (isCopyOrDownloadCacheOnly) return "Copy as JSON (cache only)";
+    return "Copy as JSON";
+  })();
 
   return (
     <div className="bg-background flex h-9 shrink-0 items-center gap-1.5 border-b px-2">
@@ -214,12 +221,20 @@ export const LogViewToolbar = memo(function LogViewToolbar({
 
         {/* Expand/Collapse All - show disabled with tooltip when virtualized */}
         {currentView !== "json" && onToggleExpandAll && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span>
+          <Tooltip label={expandLabel}>
+            {({ getTriggerProps }) => (
+              <span
+                {...getTriggerProps()}
+                tabIndex={isVirtualized ? 0 : undefined}
+                role={isVirtualized ? "button" : undefined}
+                aria-disabled={isVirtualized ? true : undefined}
+                aria-label={isVirtualized ? expandLabel : undefined}
+              >
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={expandLabel}
+                  aria-hidden={isVirtualized ? true : undefined}
                   className={cn(
                     "h-7 w-7",
                     isVirtualized && "cursor-not-allowed opacity-50",
@@ -234,14 +249,7 @@ export const LogViewToolbar = memo(function LogViewToolbar({
                   )}
                 </Button>
               </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {isVirtualized
-                ? "Disabled for large traces"
-                : allRowsExpanded
-                  ? "Collapse all"
-                  : "Expand all"}
-            </TooltipContent>
+            )}
           </Tooltip>
         )}
 
@@ -270,18 +278,21 @@ export const LogViewToolbar = memo(function LogViewToolbar({
               </div>
             }
           >
-            {({ getTriggerProps }) => (
-              <Tooltip>
-                <TooltipTrigger asChild>
+            {({ getTriggerProps: getHoverCardTriggerProps }) => (
+              <Tooltip label={copyLabel}>
+                {({ getTriggerProps }) => (
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={copyLabel}
                     className="h-7 w-7"
-                    {...getTriggerProps({
-                      onClick: isCopyOrDownloadLoading
-                        ? undefined
-                        : handleCopyClick,
-                    })}
+                    {...getTriggerProps(
+                      getHoverCardTriggerProps({
+                        onClick: isCopyOrDownloadLoading
+                          ? undefined
+                          : handleCopyClick,
+                      }),
+                    )}
                     disabled={isCopyOrDownloadLoading}
                   >
                     {isCopyOrDownloadLoading ? (
@@ -292,14 +303,7 @@ export const LogViewToolbar = memo(function LogViewToolbar({
                       <Copy size="base" color="default" />
                     )}
                   </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {isCopyOrDownloadLoading
-                    ? "Loading data..."
-                    : isCopyOrDownloadCacheOnly
-                      ? "Copy as JSON (cache only)"
-                      : "Copy as JSON"}
-                </TooltipContent>
+                )}
               </Tooltip>
             )}
           </HoverCard>

@@ -118,7 +118,6 @@ const EXAMPLES = [
 ] as const;
 
 const TRACE_EXAMPLES = [
-  EXAMPLES.find((example) => example.label === "Experiments")!,
   {
     label: "Errors",
     icon: CircleAlert,
@@ -666,7 +665,7 @@ export function SampleObservationSelectorBase(
             onQueryPresetPick={onQueryPresetPick}
             aiDataContext={aiDataContext}
             aiScoreNames={aiScoreNames}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
           <ObservationFilterBuilder

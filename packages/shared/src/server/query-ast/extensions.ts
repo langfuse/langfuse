@@ -59,6 +59,7 @@ import {
   TupleSubcolumnNode,
   WithFillNode,
   asOperationNode,
+  assertValueType,
   finalTable,
   type ArrayJoinVariant,
   type ClickHouseSelectQueryNode,
@@ -300,21 +301,24 @@ export function count(): ChExpression<number> {
   return aggregate("count", []);
 }
 
-/** ClickHouse `medianExact(expression)`. */
+/**
+ * ClickHouse `medianExact(expression)`. NULL when every value is NULL; over
+ * no rows a float median is NaN, which JSON sends as `null`.
+ */
 export function medianExact(
-  expression: Expression<unknown>,
-): ChExpression<number> {
+  expression: Expression<number | null>,
+): ChExpression<number | null> {
   return aggregate("medianExact", [expression]);
 }
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
 
-/** ClickHouse `dateDiff(unit, start, end)`. */
-export function dateDiff(
+/** ClickHouse `dateDiff(unit, start, end)`, NULL when either date is NULL. */
+export function dateDiff<S, E>(
   unit: DateDiffUnit,
-  start: Expression<unknown>,
-  end: Expression<unknown>,
-): ChExpression<number> {
+  start: Expression<S>,
+  end: Expression<E>,
+): ChExpression<number | Extract<S | E, null>> {
   // ClickHouse requires the unit to be a constant, so it is inlined rather
   // than bound. `DateDiffUnit` keeps it to known keywords.
   return functionCall("dateDiff", [literal(unit), start, end]);
@@ -473,9 +477,10 @@ export function literal<T extends string | number | boolean | null>(
 }
 
 /**
- * A reference to an alias that is not a schema column, such as a subquery's
- * output (`per_span.name` read as `name`), as an aliasable column reference
- * node. The name is not type-checked.
+ * The bare name `alias` (`aliasRef("name")` → `name`): a reference to an
+ * alias that is not a schema column, such as a subquery's output
+ * (`per_span.name` read as `name`), as an aliasable column reference node.
+ * The name is not type-checked.
  */
 export function aliasRef<T = unknown>(alias: string): ChExpression<T> {
   return new ExpressionWrapper(
@@ -577,6 +582,13 @@ export function arrayLength(
   return functionCall("length", [array]);
 }
 
+/** ClickHouse `length(map)`: the number of entries in a map. */
+export function mapLength(
+  map: Expression<Record<string, unknown>>,
+): ChExpression<number> {
+  return functionCall("length", [map]);
+}
+
 /** ClickHouse `arrayConcat(a, b, …)`: the elements of each array in turn. */
 export function arrayConcat<T>(
   ...arrays: Expression<T[]>[]
@@ -601,26 +613,36 @@ export function empty(array: Expression<unknown[]>): ChExpression<SqlBool> {
   return functionCall("empty", [array]);
 }
 
-/** ClickHouse `has(array, element)`. */
+/**
+ * ClickHouse `has(array, element)`. `T` comes from `array` alone, so an
+ * element of a wider type (a plain `string` against a branded entry array)
+ * does not type-check; a nullable element does, as ClickHouse accepts it.
+ */
 export function has<T>(
   array: Expression<T[]>,
-  element: Expression<T>,
+  element: Expression<NoInfer<T> | null>,
 ): ChExpression<SqlBool> {
   return functionCall("has", [array, element]);
 }
 
-/** ClickHouse `hasAny(a, b)`: the arrays share an element. */
+/**
+ * ClickHouse `hasAny(a, b)`: the arrays share an element. `T` comes from `a`
+ * alone, as in {@link has}, so a branded array is checked only as `a`.
+ */
 export function hasAny<T>(
   a: Expression<T[]>,
-  b: Expression<T[]>,
+  b: Expression<(NoInfer<T> | null)[]>,
 ): ChExpression<SqlBool> {
   return functionCall("hasAny", [a, b]);
 }
 
-/** ClickHouse `hasAll(set, subset)`: every element of `subset` is in `set`. */
+/**
+ * ClickHouse `hasAll(set, subset)`: every element of `subset` is in `set`.
+ * `T` comes from `set` alone, as in {@link has}.
+ */
 export function hasAll<T>(
   set: Expression<T[]>,
-  subset: Expression<T[]>,
+  subset: Expression<(NoInfer<T> | null)[]>,
 ): ChExpression<SqlBool> {
   return functionCall("hasAll", [set, subset]);
 }
@@ -694,6 +716,19 @@ function arrayStringConcat(array: Expression<string[]>): ChExpression<string> {
 /** ClickHouse `arrayDistinct(array)`. */
 export function arrayDistinct<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arrayDistinct", [array]);
+}
+
+/**
+ * ClickHouse `arrayEnumerateUniq(array)`: per element, how often it has
+ * occurred so far, so `1` marks each value's first occurrence
+ * (`['a','b','a']` → `[1,1,2]`).
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function arrayEnumerateUniq(
+  array: Expression<unknown[]>,
+): ChExpression<number[]> {
+  return functionCall("arrayEnumerateUniq", [array]);
 }
 
 /** ClickHouse `arraySlice(array, offset, length)`, `offset` 1-based. */
@@ -779,26 +814,45 @@ export function tupleElement<T>(
 }
 
 /**
- * ClickHouse `arrayExists(x -> predicate, array)`. `predicate` receives the
- * lambda parameter: `x` at the top level, `x1`, `x2`, … inside nested lambdas.
+ * ClickHouse `arrayExists(x -> predicate, array)` for `arrayExists(p, [a])`,
+ * or `arrayExists((x, y) -> predicate, a, b)` for `arrayExists(p, [a, b])`.
+ * `predicate` receives one lambda parameter per array, the elements at the
+ * same position, named as {@link LambdaOptions} says. ClickHouse throws when
+ * the arrays differ in length.
  */
-export function arrayExists<T>(
-  predicate: (element: Expression<T>) => Expression<SqlBool>,
-  array: Expression<T[]>,
+export function arrayExists<A extends LambdaArrays>(
+  predicate: (...elements: LambdaParams<A>) => Expression<SqlBool>,
+  arrays: LambdaArrayArgs<A>,
+  options?: LambdaOptions<A>,
+): ChExpression<SqlBool>;
+export function arrayExists(
+  predicate: LambdaBody<SqlBool>,
+  arrays: readonly Expression<unknown[]>[],
+  options: { params?: readonly string[] } = {},
 ): ChExpression<SqlBool> {
-  return functionCall("arrayExists", [lambda(["x"], predicate), array]);
+  return lambdaCall("arrayExists", predicate, arrays, options.params, "x");
 }
 
 /**
- * ClickHouse `arrayFilter(x -> predicate, array)`: the elements `predicate`
- * keeps. `predicate` receives the lambda parameter named like
- * {@link arrayExists} names its own.
+ * ClickHouse `arrayFilter(x -> predicate, array)` for `arrayFilter(p, [a])`,
+ * or `arrayFilter((x, y) -> predicate, a, b)` for `arrayFilter(p, [a, b])`:
+ * the elements of the first array where `predicate` holds. `predicate`
+ * receives its parameters as in {@link arrayExists}. Keeps the first
+ * occurrence of each value of `a`:
+ *
+ *     arrayFilter((x, y) -> y = 1, a, arrayEnumerateUniq(a))
  */
-export function arrayFilter<T>(
-  predicate: (element: Expression<T>) => Expression<SqlBool>,
-  array: Expression<T[]>,
-): ChExpression<T[]> {
-  return functionCall("arrayFilter", [lambda(["x"], predicate), array]);
+export function arrayFilter<A extends LambdaArrays>(
+  predicate: (...elements: LambdaParams<A>) => Expression<SqlBool>,
+  arrays: LambdaArrayArgs<A>,
+  options?: LambdaOptions<A>,
+): ChExpression<A[0][]>;
+export function arrayFilter(
+  predicate: LambdaBody<SqlBool>,
+  arrays: readonly Expression<unknown[]>[],
+  options: { params?: readonly string[] } = {},
+): ChExpression<unknown[]> {
+  return lambdaCall("arrayFilter", predicate, arrays, options.params, "x");
 }
 
 /** ClickHouse `any(value)`: some value of the group. */
@@ -847,11 +901,14 @@ export function uniqCombinedIf(
   return aggregate("uniqCombinedIf", [value, condition]);
 }
 
-/** ClickHouse `avgIf(value, condition)`. */
+/**
+ * ClickHouse `avgIf(value, condition)`: NULL when no row matches (NaN, which
+ * the JSON output sends as `null`) or every matching value is NULL.
+ */
 export function avgIf(
-  value: Expression<number>,
+  value: Expression<number | null>,
   condition: Expression<SqlBool>,
-): ChExpression<number> {
+): ChExpression<number | null> {
   return aggregate("avgIf", [value, condition]);
 }
 
@@ -936,6 +993,16 @@ export function groupUniqArrayArrayIf<T>(
   return aggregate("groupUniqArrayArrayIf", [array, condition]);
 }
 
+/**
+ * ClickHouse `sum(value)`, NULL for a `Nullable` `value` when every value is
+ * NULL. Kysely's `eb.fn.sum` types the result `string | number | bigint`.
+ */
+export function sum<T extends number | null>(
+  value: Expression<T>,
+): ChExpression<T> {
+  return aggregate("sum", [value]);
+}
+
 /** ClickHouse `sumMap(map)`: per-key sums over the group. */
 export function sumMap<V>(
   map: Expression<Record<string, V>>,
@@ -975,14 +1042,51 @@ export function toNullable<T>(value: Expression<T>): ChExpression<T | null> {
 }
 
 /**
+ * ClickHouse `assumeNotNull(value)`: drops `Nullable` from the type. The
+ * result for a NULL input is unspecified, so use it only where the value
+ * can't be NULL.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function assumeNotNull<T>(value: Expression<T | null>): ChExpression<T> {
+  return functionCall("assumeNotNull", [value]);
+}
+
+/**
+ * ClickHouse `CAST(value, 'type')`, the same expression as
+ * `CAST(value AS type)`: `cast<number[] | string[]>(scores,
+ * "Variant(Array(Float64), Array(String))")`. Not Kysely's `eb.cast`, which
+ * takes only SQL-standard type names.
+ *
+ * - `type`: a code constant, never user input, inlined as a quoted literal.
+ *   The check at the call is by character only: a name, then parentheses
+ *   holding names, integers, commas, spaces and quoted words
+ *   (`DateTime64(3, 'UTC')`). It throws on `String} or 1=1`, but also on
+ *   valid types with `=` arguments (`Enum8('a' = 1)`,
+ *   `JSON(max_dynamic_paths=10)`) and any type containing `identifier`. It
+ *   does not balance parentheses or know type names: ClickHouse rejects
+ *   `Array(()` or `Flaot64` when it runs the query.
+ * - `T`: the caller's claim about the result, not checked against `type`;
+ *   without it the result is `unknown`.
+ * - A bound value compared against the result has no registry type to
+ *   borrow: pass it as `typedValue(…)`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function cast<T = unknown>(
+  value: Expression<unknown>,
+  type: string,
+): ChExpression<T> {
+  assertValueType(type);
+  return functionCall("CAST", [value, ValueNode.createImmediate(type)]);
+}
+
+/**
  * A typed NULL: `CAST(NULL, 'Nullable(Int64)')`, the same expression as
  * `CAST(NULL AS Nullable(Int64))`.
  */
 export function typedNull(type: "Nullable(Int64)"): ChExpression<null> {
-  return functionCall("CAST", [
-    ValueNode.createImmediate(null),
-    ValueNode.createImmediate(type),
-  ]);
+  return cast<null>(literal(null), type);
 }
 
 /**
@@ -1239,12 +1343,13 @@ function parametricAggregate<T>(
 
 /**
  * ClickHouse `quantile(level)(value)`, an approximate quantile. `level` is
- * inlined and must be in [0, 1].
+ * inlined and must be in [0, 1]. Over no rows it is NaN, which JSON sends
+ * as `null`.
  */
 export function quantile(
   level: number,
   value: Expression<unknown>,
-): ChExpression<number> {
+): ChExpression<number | null> {
   if (!(level >= 0 && level <= 1)) {
     throw new QueryCompileError(
       `quantile level must be in [0, 1], got ${level}.`,
@@ -1277,8 +1382,13 @@ export function tuple<T extends unknown[]>(
   return functionCall("tuple", values);
 }
 
-/** ClickHouse `arrayReverse(array)`. */
-function arrayReverse<T>(array: Expression<T[]>): ChExpression<T[]> {
+/**
+ * ClickHouse `arrayReverse(array)`: the array in reverse order, e.g.
+ * `arrayReverse(e.tags)`.
+ *
+ * @knipignore Part of the query compiler's helper surface for repository reads.
+ */
+export function arrayReverse<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arrayReverse", [array]);
 }
 
@@ -1322,14 +1432,22 @@ let lambdaDepth = 0;
 export const PARAM_NAME = /^[A-Za-z_]([A-Za-z0-9_]*[A-Za-z_])?$/;
 
 /**
+ * A lambda body as {@link lambda} calls it. Its `Expression<never>`
+ * parameters fit a callback typed for its own parameter types
+ * (`(key: Expression<string>, value: Expression<number>) => …`); a helper
+ * whose public signature types the parameters generically
+ * ({@link LambdaParams}) takes this type in its implementation signature.
+ */
+type LambdaBody<U> = (...params: Expression<never>[]) => Expression<U>;
+
+/**
  * `p -> body(p)` for one base, `(a, b) -> body(a, b)` for several; each
  * parameter is named its base plus the nesting depth past zero: `(k, v)` at
- * the top level, `(k1, v1)` one level down. `body` takes `Expression<never>`
- * parameters so a callback typed for its own parameter types fits.
+ * the top level, `(k1, v1)` one level down.
  */
 function lambda<U>(
-  bases: readonly [string, ...string[]],
-  body: (...params: Expression<never>[]) => Expression<U>,
+  bases: readonly string[],
+  body: LambdaBody<U>,
 ): OperationNode {
   const suffix = lambdaDepth === 0 ? "" : `${lambdaDepth}`;
   const params = bases.map((base) => ColumnNode.create(`${base}${suffix}`));
@@ -1355,23 +1473,105 @@ function lambda<U>(
 }
 
 /**
- * ClickHouse `arrayMap(v -> body, array)`. `body` receives the lambda
- * parameter: `v` (or `param`) at the top level, `v1`, `v2`, … inside nested
- * calls. The lambda is built as a `->` binary operation; Kysely has no lambda
- * node. Throws on a `param` ending in a digit: `v1` at the top level would be
- * shadowed by the default `v` one level down (`v` + `1`).
+ * Element types of the one to three arrays a lambda helper walks in step:
+ * `[string]` for `arrayFilter(p, [e.tags])`, `[string, number]` for
+ * `arrayFilter(p, [e.tags, arrayEnumerateUniq(e.tags)])`. Four arrays are
+ * rejected: no caller needs them, and the default names stop at `z`.
  */
-export function arrayMap<T, U>(
-  body: (element: Expression<T>) => Expression<U>,
-  array: Expression<T[]>,
-  param = "v",
-): ChExpression<U[]> {
-  if (!PARAM_NAME.test(param)) {
-    throw new QueryCompileError(
-      `Lambda parameter "${param}" must be a plain identifier that does not end in a digit.`,
-    );
+type LambdaArrays =
+  | [unknown]
+  | [unknown, unknown]
+  | [unknown, unknown, unknown];
+
+/**
+ * `[string, number]` → `[Expression<string>, Expression<number>]`. `NoInfer`:
+ * `A` comes from the arrays alone, and a callback with more parameters than
+ * arrays, or fewer but at least one, fails to compile.
+ */
+type LambdaParams<A extends LambdaArrays> = NoInfer<{
+  [I in keyof A]: Expression<A[I]>;
+}>;
+
+/** `[string, number]` → `[Expression<string[]>, Expression<number[]>]`. */
+type LambdaArrayArgs<A extends LambdaArrays> = {
+  [I in keyof A]: Expression<A[I][]>;
+};
+
+/**
+ * The lambda parameter names of {@link arrayFilter}, {@link arrayExists} and
+ * {@link arrayMap}, one per array: by default `x`, `y`, `z` (`v` for
+ * `arrayMap` over one array), or the names in `params`; inside nested lambdas
+ * each gets the depth as suffix (`x1`, `v1`, `skill1`).
+ *
+ * The helper throws on a name in `params` that ends in a digit (`x1` at the
+ * top level would be shadowed by the default `x` one level down) or that
+ * appears twice.
+ */
+type LambdaOptions<A extends LambdaArrays> = {
+  params?: NoInfer<{ [I in keyof A]: string }>;
+};
+
+/**
+ * `fn(params -> body, ...arrays)`, the call every lambda helper emits, with
+ * the names {@link LambdaOptions} describes:
+ * `lambdaCall("arrayExists", p, [a, b], undefined, "x")` →
+ * `arrayExists((x, y) -> p(x, y), a, b)`.
+ */
+function lambdaCall<T>(
+  fn: string,
+  body: LambdaBody<unknown>,
+  arrays: readonly Expression<unknown[]>[],
+  params: readonly string[] | undefined,
+  oneArrayName: string,
+): ChExpression<T> {
+  if (params) {
+    assertLambdaParamNames(params);
   }
-  return functionCall("arrayMap", [lambda([param], body), array]);
+  const names =
+    params ??
+    (arrays.length === 1
+      ? [oneArrayName]
+      : ["x", "y", "z"].slice(0, arrays.length));
+  return functionCall(fn, [lambda(names, body), ...arrays]);
+}
+
+/**
+ * ClickHouse `arrayMap(v -> body, array)` for `arrayMap(b, [a])`, or
+ * `arrayMap((x, y) -> body, a, b)` for `arrayMap(b, [a, b])`. `body`
+ * receives one lambda parameter per array, named as {@link LambdaOptions}
+ * says. The lambda is built as a `->` binary operation; Kysely has no lambda
+ * node.
+ */
+export function arrayMap<A extends LambdaArrays, U>(
+  body: (...elements: LambdaParams<A>) => Expression<U>,
+  arrays: LambdaArrayArgs<A>,
+  options?: LambdaOptions<A>,
+): ChExpression<U[]>;
+export function arrayMap<U>(
+  body: LambdaBody<U>,
+  arrays: readonly Expression<unknown[]>[],
+  options: { params?: readonly string[] } = {},
+): ChExpression<U[]> {
+  return lambdaCall("arrayMap", body, arrays, options.params, "v");
+}
+
+/**
+ * Throws `QueryCompileError` on a caller-chosen lambda parameter name that
+ * ends in a digit or repeats; see {@link LambdaOptions}.
+ */
+function assertLambdaParamNames(params: readonly string[]): void {
+  for (const [index, param] of params.entries()) {
+    if (!PARAM_NAME.test(param)) {
+      throw new QueryCompileError(
+        `Lambda parameter "${param}" must be a plain identifier that does not end in a digit.`,
+      );
+    }
+    if (params.indexOf(param) !== index) {
+      throw new QueryCompileError(
+        `Lambda parameter "${param}" is named twice; give each array its own name.`,
+      );
+    }
+  }
 }
 
 /**
@@ -1413,7 +1613,11 @@ export function latestNonEmpty(
 /**
  * Lower `metadata[key]` to a subscript of {@link metadataMap} over the events
  * `metadata_names` / `metadata_values` columns, so the last entry of a
- * duplicated key wins. Keys follow {@link mapValue}: a string is bound, a
+ * duplicated key wins:
+ *
+ *     mapFromArrays(arrayReverse(names), arrayReverse(values))[key]
+ *
+ * Keys follow {@link mapValue}: a string is bound, a
  * `literal(...)` is inlined. `names` / `values` must be one relation's
  * `metadata_names` / `metadata_values` refs; anything else throws.
  */
@@ -1610,7 +1814,8 @@ export function arrayJoin<
 
 /**
  * LIMIT BY clause as a `$call` step:
- * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`.
+ * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`
+ * → `limit 1 by e.span_id`, after ORDER BY and before LIMIT.
  * `columns` receives the builder's expression builder, so its references are
  * checked against the query's tables.
  */

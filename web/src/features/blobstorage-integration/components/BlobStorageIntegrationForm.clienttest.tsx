@@ -12,7 +12,7 @@ import {
   type BlobStorageIntegration,
   type ExportSourceContext,
 } from "@langfuse/shared";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { BlobStorageIntegrationForm } from "./BlobStorageIntegrationForm";
 import {
   buildBlobStorageFormValues,
@@ -48,7 +48,7 @@ const ui = (
   ) => void = () => {},
   roleAuthRequiresUpgrade = false,
 ) => (
-  <TooltipProvider>
+  <LayerProvider>
     <BlobStorageIntegrationForm
       key={key}
       initialValues={initialValues}
@@ -69,7 +69,7 @@ const ui = (
         <span data-testid="dirty-state">{isDirty ? "dirty" : "clean"}</span>
       )}
     </BlobStorageIntegrationForm>
-  </TooltipProvider>
+  </LayerProvider>
 );
 
 const dirtyState = () => screen.getByTestId("dirty-state").textContent;

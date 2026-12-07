@@ -32,11 +32,11 @@ import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { AddWidgetDialog } from "@/src/features/dashboard-blocks/AddWidgetDialog";
+import { chartOptions } from "@/src/features/dashboard-blocks/multi-query/ChartTypePicker";
 
-const MARKDOWN_TEMPLATE = {
+const MARKDOWN_OPTION = {
   id: "markdown",
   name: "Markdown",
-  description: "Text with headings, lists and links",
   illustration: "MARKDOWN",
 };
 
@@ -208,27 +208,48 @@ export function SelectWidgetDialog({
       <AddWidgetDialog
         open={open}
         onOpenChange={onOpenChange}
-        onNewChart={() => {
+        halo={isAvailable ? { openAssistant, submit } : undefined}
+        chartTypes={[
+          ...chartOptions
+            // The editor offers bars over time as a switch on the bar chart.
+            .filter((option) => option.value !== "BAR_TIME_SERIES")
+            .map((option) => ({
+              id: option.value,
+              name: option.label,
+              illustration: option.value,
+            })),
+          ...(authoring.capabilities.markdown ? [MARKDOWN_OPTION] : []),
+        ]}
+        onSelectChartType={(id) => {
+          if (id === MARKDOWN_OPTION.id) {
+            capture("dashboard:new_widget_form_open", {
+              source: "add_widget_dialog",
+              widgetKind: "markdown",
+              dashboard_id: dashboardId,
+            });
+            onOpenChange(false);
+            authoring.openEditor({ kind: "markdown" });
+            return;
+          }
+          const chartType = chartOptions.find(
+            (option) => option.value === id,
+          )?.value;
+          if (!chartType) return;
           capture("dashboard:new_widget_form_open", {
             source: "add_widget_dialog",
             widgetKind: "chart",
+            chartType,
             dashboard_id: dashboardId,
           });
           onOpenChange(false);
-          authoring.openEditor({ kind: "multiQuery" });
+          authoring.openEditor({ kind: "multiQuery", chartType });
         }}
         templates={
           ready
-            ? [
-                ...(authoring.capabilities.markdown ? [MARKDOWN_TEMPLATE] : []),
-                ...HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
-                  const meta = getHomePresetMetadata(
-                    presetId,
-                    suggestedVersion,
-                  );
-                  return { id: presetId, ...meta };
-                }),
-              ]
+            ? HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
+                const meta = getHomePresetMetadata(presetId, suggestedVersion);
+                return { id: presetId, ...meta };
+              })
             : undefined
         }
         widgets={
@@ -247,16 +268,6 @@ export function SelectWidgetDialog({
         }
         error={widgets.error?.message}
         onSelectTemplate={(id) => {
-          if (id === MARKDOWN_TEMPLATE.id) {
-            capture("dashboard:new_widget_form_open", {
-              source: "add_widget_dialog",
-              widgetKind: "markdown",
-              dashboard_id: dashboardId,
-            });
-            onOpenChange(false);
-            authoring.openEditor({ kind: "markdown" });
-            return;
-          }
           const presetId = HOME_DASHBOARD_PRESET_IDS.find(
             (preset) => preset === id,
           );
@@ -280,7 +291,7 @@ export function SelectWidgetDialog({
           const widget = projectWidgets.find((item) => item.id === id);
           if (widget) selectWidget(widget as WidgetItem);
         }}
-        onTabChange={(tab) =>
+        onOpenList={(tab) =>
           capture("dashboard:add_widget_tab_switch", { tab })
         }
       />

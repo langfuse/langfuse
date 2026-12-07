@@ -38,12 +38,18 @@ export { createPublicApiTracesColumnMapping } from "./public-api-filter-builder"
 export { deriveFilters } from "./public-api-filter-builder";
 export { type ApiColumnMapping } from "./public-api-filter-builder";
 export { ALL_SESSION_EVENTS_FIELDS } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { CTEQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsAggQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsSessionAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsQueryBuilder } from "./event-query-builder";
 export { ExperimentsAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { buildEventsFullTableSplitQuery } from "./event-query-builder";
 export { type CTESchema } from "./event-query-builder";
 export { type CTEWithSchema } from "./event-query-builder";
@@ -72,6 +78,7 @@ export { buildEventsBlobExportStreamQuery } from "./events-stream-query";
 export { buildEventsStreamQuery } from "./events-stream-query";
 export { type EventsStreamQuery } from "./events-stream-query";
 export { type EventsStreamQueryInput } from "./events-stream-query";
+export { buildEventsBatchExportFormattedQuery } from "./events-batch-export-format";
 export { buildEventsObservationRowSelection } from "./events-observation-row-selection";
 export { eventSearchCondition } from "./events-observation-row-selection";
 export { groupEventsObservationFilters } from "./events-observation-row-selection";
