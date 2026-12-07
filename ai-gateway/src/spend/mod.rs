@@ -25,7 +25,7 @@ pub(crate) use window::SpendLimitInterval;
 use window::Window;
 
 use crate::{
-    capture::InferenceFacts,
+    capture::{InferenceFacts, RelayOutcome},
     config::SpendCountersConfig,
     providers::usage::{UsageDetails, provider_usage, reports_billed_cost},
     resolution::{
@@ -439,16 +439,21 @@ impl SpendRecording {
 
     /// A successful response that adds nothing usually means its usage is missing or
     /// named differently from the model's prices; a provider-reported zero is real.
+    /// A cancelled execution without usage is reported whatever its status: the
+    /// provider may still bill a request the caller hung up on.
     fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
-        if !facts
-            .http_status
-            .is_some_and(|status| (200..300).contains(&status))
+        let cancelled = facts.outcome == RelayOutcome::Cancelled;
+        if !cancelled
+            && !facts
+                .http_status
+                .is_some_and(|status| (200..300).contains(&status))
         {
             return;
         }
         let reason = match cost {
             Some(cost) if cost.provided => return,
             Some(cost) if cost.has_usage => "zero_cost",
+            _ if cancelled => "cancelled",
             _ => "no_usage",
         };
         crate::observability::spend_uncharged(reason, self.provider);

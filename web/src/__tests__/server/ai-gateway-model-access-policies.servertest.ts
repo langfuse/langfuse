@@ -7,6 +7,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { GatewayResolveCache } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -122,6 +123,15 @@ const createCaller = (params: {
   return appRouter.createCaller(
     createInnerTRPCContext({ session, headers: {} }),
   );
+};
+
+const expectAllRejected = async (
+  requests: Array<() => Promise<unknown>>,
+  error: { code: string; message?: string },
+) => {
+  for (const request of requests) {
+    await expect(request()).rejects.toMatchObject(error);
+  }
 };
 
 describe("AI Gateway model access policies", () => {
@@ -485,7 +495,11 @@ describe("AI Gateway model access policies", () => {
   });
 
   it("blocks GROUP policy assignments without the groups entitlement", async () => {
-    Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU" });
+    Object.assign(env, {
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU",
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
     const orgId = await createOrganization();
     const admin = await createUser("Admin");
     await createOrgMembership(prisma, {
@@ -503,15 +517,362 @@ describe("AI Gateway model access policies", () => {
       role: Role.OWNER,
       plan: "cloud:pro",
     });
+    const existingPolicy = await proCaller.aiGateway.modelAccessPolicies.create(
+      {
+        orgId,
+        name: "Pro user policy",
+        allowedModels: ["openai:gpt-4o"],
+        assignments: [{ scope: "USER", userId: admin.id }],
+      },
+    );
+
+    const groupAssignments = [{ scope: "GROUP" as const, groupId: group.id }];
+    await expectAllRejected(
+      [
+        () =>
+          proCaller.aiGateway.modelAccessPolicies.create({
+            orgId,
+            name: "Pro group policy",
+            allowedModels: ["openai:gpt-4o"],
+            assignments: groupAssignments,
+          }),
+        () =>
+          proCaller.aiGateway.modelAccessPolicies.update({
+            orgId,
+            id: existingPolicy.id,
+            name: existingPolicy.name,
+            allowedModels: ["openai:gpt-4o"],
+            assignments: groupAssignments,
+          }),
+        () =>
+          proCaller.aiGateway.modelAccessPolicies.setAssignments({
+            orgId,
+            target: { type: "ids", ids: [existingPolicy.id] },
+            assignments: groupAssignments,
+          }),
+      ],
+      {
+        code: "FORBIDDEN",
+        message: `Unauthorized, user does not have access to entitlement: ${GATEWAY_GROUPS_ENTITLEMENT}`,
+      },
+    );
+  });
+
+  it("rejects cross-organization access, missing gateway scopes, and foreign policy or assignment IDs", async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
+
+    const orgA = await createOrganization();
+    const orgB = await createOrganization();
+    const orgAOwner = await createUser("Org A Owner");
+    const orgAMember = await createUser("Org A Member");
+    const orgAViewer = await createUser("Org A Viewer");
+    const orgANone = await createUser("Org A None");
+    const orgBOwner = await createUser("Org B Owner");
+    const orgBMember = await createUser("Org B Member");
+
+    await Promise.all([
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAOwner.id,
+        role: Role.OWNER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAMember.id,
+        role: Role.MEMBER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgAViewer.id,
+        role: Role.VIEWER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgA,
+        userId: orgANone.id,
+        role: Role.NONE,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgB,
+        userId: orgBOwner.id,
+        role: Role.OWNER,
+      }),
+      createOrgMembership(prisma, {
+        orgId: orgB,
+        userId: orgBMember.id,
+        role: Role.MEMBER,
+      }),
+    ]);
+
+    const [orgAGroup, orgAKey, orgBKey] = await Promise.all([
+      prisma.group.create({
+        data: {
+          orgId: orgA,
+          displayName: "Org A Engineering",
+          source: "MANUAL",
+        },
+      }),
+      createGatewayKey(orgA, orgAMember.id, { name: "org-a-key" }),
+      createGatewayKey(orgB, orgBMember.id, { name: "org-b-key" }),
+    ]);
+
+    const orgAOwnerCaller = createCaller({
+      orgId: orgA,
+      userId: orgAOwner.id,
+      role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
+    const orgAMemberCaller = createCaller({
+      orgId: orgA,
+      userId: orgAMember.id,
+      role: Role.MEMBER,
+      plan: "cloud:enterprise",
+    });
+    const orgAViewerCaller = createCaller({
+      orgId: orgA,
+      userId: orgAViewer.id,
+      role: Role.VIEWER,
+      plan: "cloud:enterprise",
+    });
+    const orgANoneCaller = createCaller({
+      orgId: orgA,
+      userId: orgANone.id,
+      role: Role.NONE,
+      plan: "cloud:enterprise",
+    });
+    const orgBOwnerCaller = createCaller({
+      orgId: orgB,
+      userId: orgBOwner.id,
+      role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
+
+    const orgAPolicy =
+      await orgAOwnerCaller.aiGateway.modelAccessPolicies.create({
+        orgId: orgA,
+        name: "Org A restricted",
+        allowedModels: ["openai-a:gpt-4o-mini"],
+        assignments: [{ scope: "USER", userId: orgAMember.id }],
+      });
+    const orgBPolicy =
+      await orgBOwnerCaller.aiGateway.modelAccessPolicies.create({
+        orgId: orgB,
+        name: "Org B restricted",
+        allowedModels: ["openai-b:gpt-4o-mini"],
+        assignments: [{ scope: "USER", userId: orgBMember.id }],
+      });
+
+    const policyIds = [orgAPolicy.id, orgBPolicy.id];
+    const readPolicies = () =>
+      prisma.gatewayModelAccessPolicy.findMany({
+        where: { id: { in: policyIds } },
+        orderBy: { id: "asc" },
+        select: {
+          id: true,
+          organizationId: true,
+          name: true,
+          allowedModels: true,
+          onlyPricedModels: true,
+          assignments: {
+            select: {
+              scope: true,
+              groupId: true,
+              userId: true,
+              apiKeyId: true,
+            },
+            orderBy: { scope: "asc" },
+          },
+        },
+      });
+    const policiesBefore = await readPolicies();
+    const auditCountBefore = await prisma.auditLog.count({
+      where: { resourceId: { in: policyIds } },
+    });
+
+    type Caller = typeof orgAOwnerCaller;
+    const readRequests = (caller: Caller, orgId: string) => [
+      () => caller.aiGateway.modelAccessPolicies.list({ orgId }),
+      () => caller.aiGateway.modelAccessPolicies.listMatching({ orgId }),
+      () =>
+        caller.aiGateway.modelAccessPolicies.getEffectiveForViewer({ orgId }),
+      () =>
+        caller.aiGateway.modelAccessPolicies.getPricedModels({
+          orgId,
+          models: ["gpt-4o-mini"],
+        }),
+    ];
+    const adminRequests = (caller: Caller, orgId: string, policyId: string) => [
+      () => caller.aiGateway.modelAccessPolicies.getOrgEffective({ orgId }),
+      () =>
+        caller.aiGateway.modelAccessPolicies.create({
+          orgId,
+          name: "Unauthorized policy",
+          allowedModels: ["*"],
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.modelAccessPolicies.update({
+          orgId,
+          id: policyId,
+          name: "Unauthorized edit",
+          allowedModels: ["*"],
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.modelAccessPolicies.setAssignments({
+          orgId,
+          target: { type: "ids", ids: [policyId] },
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      () =>
+        caller.aiGateway.modelAccessPolicies.delete({
+          orgId,
+          target: { type: "ids", ids: [policyId] },
+        }),
+    ];
+
+    // Organization B owner targeting Organization A's orgId is rejected across every read and mutation.
+    await expectAllRejected(
+      [
+        ...readRequests(orgBOwnerCaller, orgA),
+        ...adminRequests(orgBOwnerCaller, orgA, orgAPolicy.id),
+      ],
+      {
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      },
+    );
+
+    const missingScope = {
+      code: "FORBIDDEN",
+      message:
+        "Forbidden, user does not have access to this resource or action",
+    };
+
+    // Caller without gateway:read is rejected from all read procedures.
+    await expectAllRejected(
+      [
+        ...readRequests(orgANoneCaller, orgA),
+        () =>
+          orgANoneCaller.aiGateway.modelAccessPolicies.getOrgEffective({
+            orgId: orgA,
+          }),
+      ],
+      missingScope,
+    );
+
+    // Callers without gateway:manage are rejected from org-effective reads and all mutations.
+    for (const caller of [orgAMemberCaller, orgAViewerCaller]) {
+      await expectAllRejected(
+        adminRequests(caller, orgA, orgAPolicy.id),
+        missingScope,
+      );
+    }
+
+    // Foreign policy IDs and search terms under Organization B cannot read or mutate Organization A's policy.
+    expect(
+      await orgBOwnerCaller.aiGateway.modelAccessPolicies.listMatching({
+        orgId: orgB,
+        searchQuery: orgAPolicy.name,
+      }),
+    ).toEqual([]);
 
     await expect(
-      proCaller.aiGateway.modelAccessPolicies.create({
-        orgId,
-        name: "Pro group policy",
-        allowedModels: ["openai:gpt-4o"],
-        assignments: [{ scope: "GROUP", groupId: group.id }],
+      orgBOwnerCaller.aiGateway.modelAccessPolicies.update({
+        orgId: orgB,
+        id: orgAPolicy.id,
+        name: "Cross-org edit",
+        allowedModels: ["*"],
+        assignments: [{ scope: "API_KEY", apiKeyId: orgBKey.id }],
       }),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "Model access policy not found",
+    });
+
+    expect(
+      await orgBOwnerCaller.aiGateway.modelAccessPolicies.setAssignments({
+        orgId: orgB,
+        target: { type: "ids", ids: [orgAPolicy.id] },
+        assignments: [{ scope: "API_KEY", apiKeyId: orgBKey.id }],
+      }),
+    ).toEqual({ updatedCount: 0 });
+
+    expect(
+      await orgBOwnerCaller.aiGateway.modelAccessPolicies.setAssignments({
+        orgId: orgB,
+        target: { type: "matching", searchQuery: orgAPolicy.name },
+        assignments: [{ scope: "API_KEY", apiKeyId: orgBKey.id }],
+      }),
+    ).toEqual({ updatedCount: 0 });
+
+    expect(
+      await orgBOwnerCaller.aiGateway.modelAccessPolicies.delete({
+        orgId: orgB,
+        target: { type: "ids", ids: [orgAPolicy.id] },
+      }),
+    ).toEqual({ deletedCount: 0 });
+
+    expect(
+      await orgBOwnerCaller.aiGateway.modelAccessPolicies.delete({
+        orgId: orgB,
+        target: { type: "matching", searchQuery: orgAPolicy.name },
+      }),
+    ).toEqual({ deletedCount: 0 });
+
+    // Foreign group, user, and API-key assignment targets are rejected under Organization B.
+    const foreignAssignments = [
+      {
+        assignment: { scope: "GROUP" as const, groupId: orgAGroup.id },
+        message: "Selected group not found",
+      },
+      {
+        assignment: { scope: "USER" as const, userId: orgAMember.id },
+        message: "Selected organization member not found",
+      },
+      {
+        assignment: { scope: "API_KEY" as const, apiKeyId: orgAKey.id },
+        message: "Selected gateway key not found",
+      },
+    ];
+
+    for (const { assignment, message } of foreignAssignments) {
+      await expectAllRejected(
+        [
+          () =>
+            orgBOwnerCaller.aiGateway.modelAccessPolicies.create({
+              orgId: orgB,
+              name: `Foreign ${assignment.scope}`,
+              allowedModels: ["*"],
+              assignments: [assignment],
+            }),
+          () =>
+            orgBOwnerCaller.aiGateway.modelAccessPolicies.update({
+              orgId: orgB,
+              id: orgBPolicy.id,
+              name: orgBPolicy.name,
+              allowedModels: ["*"],
+              assignments: [assignment],
+            }),
+          () =>
+            orgBOwnerCaller.aiGateway.modelAccessPolicies.setAssignments({
+              orgId: orgB,
+              target: { type: "ids", ids: [orgBPolicy.id] },
+              assignments: [assignment],
+            }),
+        ],
+        { code: "NOT_FOUND", message },
+      );
+    }
+
+    expect(await readPolicies()).toEqual(policiesBefore);
+    expect(
+      await prisma.auditLog.count({
+        where: { resourceId: { in: policyIds } },
+      }),
+    ).toBe(auditCountBefore);
   });
 
   it("enforces onlyPricedModels on Default while allowing unpriced models on custom policies with onlyPricedModels=false, and does not mutate existing policies when new connections are added", async () => {
@@ -685,5 +1046,108 @@ describe("AI Gateway model access policies", () => {
         model: `${connC.name}:o3-pro`,
       }),
     ).rejects.toThrow("Model is not allowed for this provider connection");
+  });
+
+  it("persists allowFastMode and maxReasoningLevel and merges them across overlapping policies", async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const admin = await createUser("Admin");
+    const alice = await createUser("Alice");
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+    });
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: alice.id,
+      role: Role.MEMBER,
+    });
+    await createOpenAiConnection(orgId, admin.id, "openai-a");
+    const aliceKey = await createGatewayKey(orgId, alice.id);
+    const adminCaller = createCaller({
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
+
+    const defaultPolicy = (
+      await adminCaller.aiGateway.modelAccessPolicies.list({ orgId })
+    ).policies[0]!;
+    expect(defaultPolicy.allowFastMode).toBe(true);
+    expect(defaultPolicy.maxReasoningLevel).toBeNull();
+
+    const updatedDefault =
+      await adminCaller.aiGateway.modelAccessPolicies.update({
+        orgId,
+        id: defaultPolicy.id,
+        name: defaultPolicy.name,
+        allowedModels: ["*"],
+        onlyPricedModels: false,
+        allowFastMode: false,
+        maxReasoningLevel: "low",
+        assignments: [{ scope: "ORGANIZATION" }],
+      });
+    expect(updatedDefault.allowFastMode).toBe(false);
+    expect(updatedDefault.maxReasoningLevel).toBe("low");
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const defaultAuth = await authenticator.authenticateRequest({
+      fastHashedSecretKey: aliceKey.fastHashedSecretKey,
+      apiFormat: "openai.responses",
+      model: "openai-a:gpt-5",
+    });
+    expect(defaultAuth.requestOptions).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "low",
+    });
+
+    // Two overlapping specific policies replace Everyone: max reasoning level and fast mode win.
+    await adminCaller.aiGateway.modelAccessPolicies.create({
+      orgId,
+      name: "Alice capped",
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "medium",
+      assignments: [{ scope: "USER", userId: alice.id }],
+    });
+    await adminCaller.aiGateway.modelAccessPolicies.create({
+      orgId,
+      name: "Alice fast",
+      allowedModels: ["openai-a:*"],
+      onlyPricedModels: false,
+      allowFastMode: true,
+      maxReasoningLevel: "high",
+      assignments: [{ scope: "USER", userId: alice.id }],
+    });
+
+    const mergedAuth = await authenticator.authenticateRequest({
+      fastHashedSecretKey: aliceKey.fastHashedSecretKey,
+      apiFormat: "openai.responses",
+      model: "openai-a:gpt-5",
+    });
+    expect(mergedAuth.requestOptions).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: "high",
+    });
+
+    // Updating a policy without sending request-option fields (e.g. a stale pre-deploy tab) preserves them.
+    const renamedDefault =
+      await adminCaller.aiGateway.modelAccessPolicies.update({
+        orgId,
+        id: defaultPolicy.id,
+        name: "Default renamed",
+        allowedModels: ["*"],
+        onlyPricedModels: false,
+        assignments: [{ scope: "ORGANIZATION" }],
+      });
+    expect(renamedDefault.allowFastMode).toBe(false);
+    expect(renamedDefault.maxReasoningLevel).toBe("low");
   });
 });
