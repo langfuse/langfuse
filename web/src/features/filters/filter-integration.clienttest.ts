@@ -691,6 +691,7 @@ describe("Numeric metadata filters on legacy tables", () => {
     ["observations", observationFilterConfig],
     ["scores", getScoreFilterConfig()],
     ["users (v4)", usersEventsFilterConfig],
+    ["sessions (v4)", sessionEventsFilterConfig],
   ] as const)(
     "opens a shared link on the %s table without its numeric metadata comparison",
     (_label, config) => {
