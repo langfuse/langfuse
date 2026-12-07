@@ -2460,6 +2460,11 @@ describeGolden("golden: events filtered streams family", () => {
       ],
       {},
     ],
+    [
+      "obsScore is null",
+      [{ column: "scores_avg", type: "null", operator: "is null", value: "" }],
+      {},
+    ],
     ["startTime>=", START_TIME_FROM_FILTER, {}],
     ["search", [], { searchQuery: "golden", searchType: ["id", "content"] }],
   ])(
