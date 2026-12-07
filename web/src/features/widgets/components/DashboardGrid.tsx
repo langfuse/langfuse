@@ -48,16 +48,22 @@ function useMediaQuery(query: string) {
 
 const SNAP_GRID_FADE_RADIUS = 360;
 
+const SNAP_GRID_DASH = 3;
+
 /** One dashed line through the middle of each gap between grid cells. */
 function snapGridLines(col: number, row: number, gap: number): CSSProperties {
   const stepX = col + gap;
   const stepY = row + gap;
   const x = col + gap / 2;
   const y = row + gap / 2;
+  // Whole dashes per tile keep the repeat seamless; the count nearest the
+  // dash length keeps both directions looking the same.
+  const dashes = (length: number) =>
+    Math.max(1, Math.round(length / (SNAP_GRID_DASH * 2)));
   return {
     backgroundColor: "var(--color-border-contrast)",
     maskImage: `url("data:image/svg+xml,${encodeURIComponent(
-      `<svg xmlns='http://www.w3.org/2000/svg' width='${stepX}' height='${stepY}'><g stroke='black' stroke-dasharray='0.5 0.5'><line x1='${x}' y1='0' x2='${x}' y2='${stepY}' pathLength='10'/><line x1='0' y1='${y}' x2='${stepX}' y2='${y}' pathLength='16'/></g></svg>`,
+      `<svg xmlns='http://www.w3.org/2000/svg' width='${stepX}' height='${stepY}'><g stroke='black' stroke-dasharray='0.5 0.5'><line x1='${x}' y1='0' x2='${x}' y2='${stepY}' pathLength='${dashes(stepY)}'/><line x1='0' y1='${y}' x2='${stepX}' y2='${y}' pathLength='${dashes(stepX)}'/></g></svg>`,
     )}")`,
     maskSize: `${stepX}px ${stepY}px`,
   };
