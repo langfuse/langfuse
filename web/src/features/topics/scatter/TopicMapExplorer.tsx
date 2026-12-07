@@ -97,7 +97,6 @@ export function TopicMapExplorer({
     size,
   );
   const fullscreen = useStore(store, (s) => s.isFullscreen);
-  const fullscreenError = useStore(store, (s) => s.fullscreenError);
   const getCamera = () => {
     const state = store.getState();
     return state.scope === selectedTopic && state.camera
@@ -204,11 +203,11 @@ export function TopicMapExplorer({
         reducedMotion: motion.matches,
       });
     };
+    // Leaving browser fullscreen (Escape, system gesture) also leaves the overlay.
     const updateFullscreen = () => {
+      if (document.fullscreenElement) return;
       clearTopicMapHover(store);
-      store.setState({
-        isFullscreen: document.fullscreenElement === sectionRef.current,
-      });
+      store.setState({ isFullscreen: false });
     };
     updateMotion();
     motion.addEventListener("change", updateMotion);
@@ -220,17 +219,20 @@ export function TopicMapExplorer({
       cancelAnimationFrame(animationRef.current);
     };
   }, [store]);
-  const toggleFullscreen = async () => {
+  // The fixed overlay alone covers the viewport; iPhone Safari has no element
+  // fullscreen, so the browser API only additionally hides browser chrome.
+  const toggleFullscreen = () => {
     cancelFlight();
     clearTopicMapHover(store);
-    store.setState({ fullscreenError: false });
-    try {
+    if (store.getState().isFullscreen) {
+      store.setState({ isFullscreen: false });
       if (document.fullscreenElement === sectionRef.current)
-        await document.exitFullscreen();
-      else await sectionRef.current?.requestFullscreen();
-    } catch {
-      store.setState({ fullscreenError: true });
+        document.exitFullscreen().catch(() => undefined);
+      return;
     }
+    store.setState({ isFullscreen: true });
+    if (document.fullscreenEnabled)
+      sectionRef.current?.requestFullscreen().catch(() => undefined);
   };
   const selectTrace = (id: string | null) => {
     if (id !== null && matchingTraceIds && !matchingTraceIds.has(id)) return;
@@ -350,7 +352,7 @@ export function TopicMapExplorer({
     chooseZone(null);
   };
   const handleEscape = () => {
-    if (document.fullscreenElement === sectionRef.current) {
+    if (store.getState().isFullscreen) {
       toggleFullscreen();
       return;
     }
@@ -383,15 +385,10 @@ export function TopicMapExplorer({
         // Filling a panel, the panel draws the edges; a standalone map keeps its card.
         !fillContainer && !fullscreen && "rounded-lg border",
         fillContainer && "h-full min-h-0",
-        fullscreen && "h-dvh",
+        fullscreen &&
+          "fixed inset-0 z-50 h-auto overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
       )}
     >
-      {fullscreenError && (
-        <p role="status" className="text-muted-foreground px-4 py-2 text-xs">
-          Fullscreen is unavailable in this browser. You can still pan and zoom
-          here.
-        </p>
-      )}
       <div
         ref={stageRef}
         tabIndex={0}
