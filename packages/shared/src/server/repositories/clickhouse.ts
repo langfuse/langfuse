@@ -267,22 +267,7 @@ export async function upsertClickhouse<
       span.setAttribute("ch.queryId", res.query_id);
 
       // add summary headers to the span. Helps to tune performance
-      const summaryHeader = res.response_headers["x-clickhouse-summary"];
-      if (summaryHeader) {
-        try {
-          const summary = Array.isArray(summaryHeader)
-            ? JSON.parse(summaryHeader[0])
-            : JSON.parse(summaryHeader);
-          for (const key in summary) {
-            span.setAttribute(`ch.${key}`, summary[key]);
-          }
-        } catch (error) {
-          logger.debug(
-            `Failed to parse clickhouse summary header ${summaryHeader}`,
-            error,
-          );
-        }
-      }
+      recordSummaryOnSpan(span, res.response_headers);
     },
   );
 }
@@ -650,14 +635,14 @@ function parseClickHouseSummary(
   }
 }
 
-function recordSummaryOnSpan(
+export function recordSummaryOnSpan(
   span: Span,
   responseHeaders: Record<string, string | string[] | undefined>,
 ): void {
   const summary = parseClickHouseSummary(responseHeaders);
   if (!summary) return;
-  for (const key in summary) {
-    span.setAttribute(`ch.${key}`, summary[key]);
+  for (const [key, value] of Object.entries(summary)) {
+    span.setAttribute(`ch.${key}`, value);
   }
 }
 
@@ -1236,22 +1221,7 @@ export async function commandClickhouse(opts: {
       }
 
       // add summary headers to the span. Helps to tune performance
-      const summaryHeader = res.response_headers["x-clickhouse-summary"];
-      if (summaryHeader) {
-        try {
-          const summary = Array.isArray(summaryHeader)
-            ? JSON.parse(summaryHeader[0])
-            : JSON.parse(summaryHeader);
-          for (const key in summary) {
-            span.setAttribute(`ch.${key}`, summary[key]);
-          }
-        } catch (error) {
-          logger.debug(
-            `Failed to parse clickhouse summary header ${summaryHeader}`,
-            error,
-          );
-        }
-      }
+      recordSummaryOnSpan(span, res.response_headers);
     },
   );
 }

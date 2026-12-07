@@ -103,6 +103,33 @@ export function toStoredMappingList(
   );
 }
 
+function toPublicMappingSource(selectedColumnId: string) {
+  return Object.hasOwn(
+    INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE,
+    selectedColumnId,
+  )
+    ? INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[selectedColumnId]
+    : undefined;
+}
+
+// The mapping a client would store by sending back what GET returns; null when
+// an entry has no public source.
+export function toRoundTrippedStoredMappingList(mappings: unknown) {
+  const parsed = observationVariableMappingList.safeParse(mappings);
+  if (!parsed.success) return null;
+  const publicMappings: PromptVariableMappingInputType[] = [];
+  for (const mapping of parsed.data) {
+    const source = toPublicMappingSource(mapping.selectedColumnId);
+    if (!source) return null;
+    publicMappings.push({
+      variable: mapping.templateVariable,
+      source,
+      ...(mapping.jsonSelector ? { jsonPath: mapping.jsonSelector } : {}),
+    });
+  }
+  return toStoredMappingList(publicMappings);
+}
+
 export function toApiReadMappings(
   mappings: unknown,
 ): PromptVariableMappingReadType[] {
@@ -115,12 +142,7 @@ export function toApiReadMappings(
   }
 
   return parsed.data.map((mapping) => {
-    const source = Object.hasOwn(
-      INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE,
-      mapping.selectedColumnId,
-    )
-      ? INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE[mapping.selectedColumnId]
-      : undefined;
+    const source = toPublicMappingSource(mapping.selectedColumnId);
     // One unknown column must not fail a whole page of evaluators or rules.
     if (!source && mapping.selectedColumnId.trim()) {
       logger.warn("Unknown column in public evaluation mapping", {

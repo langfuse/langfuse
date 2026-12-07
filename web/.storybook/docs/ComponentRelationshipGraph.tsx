@@ -48,6 +48,7 @@ type Layout = {
     label: string;
     kind: GraphData["nodes"][number]["kind"];
     group: string | null;
+    paths: string[];
     x: number;
     y: number;
   }[];
@@ -623,7 +624,7 @@ export function ComponentRelationshipGraph() {
                     />
                     <text
                       x={NODE_WIDTH / 2}
-                      y={NODE_HEIGHT / 2}
+                      y={NODE_HEIGHT / 2 - 7}
                       dominantBaseline="middle"
                       textAnchor="middle"
                       className={
@@ -633,6 +634,24 @@ export function ComponentRelationshipGraph() {
                       }
                     >
                       {node.label}
+                    </text>
+                    <text
+                      x={NODE_WIDTH / 2}
+                      y={NODE_HEIGHT / 2 + 8}
+                      dominantBaseline="middle"
+                      textAnchor="middle"
+                      className="fill-muted-foreground text-[10px]"
+                    >
+                      {node.paths.some((path) => {
+                        const name = node.id.split(" / ").at(-1);
+                        const file = path.split("/").at(-1);
+                        return (
+                          file === `${name}.pure.tsx` ||
+                          file === `${name}.pure.ts`
+                        );
+                      })
+                        ? "Pure"
+                        : "Not marked pure"}
                     </text>
                   </g>
                 ))}

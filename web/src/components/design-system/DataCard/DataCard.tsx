@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { type ComponentProps } from "react";
 import { Info } from "@langfuse/icons";
 import { Card } from "../Card/Card";
@@ -145,7 +146,13 @@ export function DataCard({
   );
 
   const header = (
-    <div className="flex shrink-0 flex-col p-4">
+    <div
+      data-card-drag-handle={actions?.draggable ? "" : undefined}
+      className={clsx(
+        "flex shrink-0 flex-col px-4 pt-3 pb-4",
+        actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
+      )}
+    >
       <div
         className={
           actions?.inline
