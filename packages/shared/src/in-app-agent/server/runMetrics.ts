@@ -3,9 +3,6 @@ import { recordIncrement } from "../../server";
 import type { SettledInAppAgentRunStatus } from "../../features/inAppAgent/types";
 
 const RUN_COMPLETED_METRIC = "langfuse.in_app_agent.run.completed";
-const RUN_NO_FINAL_TEXT_METRIC = "langfuse.in_app_agent.run.no_final_text";
-const RUN_EMPTY_FINAL_TEXT_RETRY_METRIC =
-  "langfuse.in_app_agent.run.empty_final_text_retry";
 
 /**
  * Record a run reaching a settled state. Call this only after the terminal CAS
@@ -26,25 +23,5 @@ export function recordRunTerminalOutcome(params: {
   recordIncrement(RUN_COMPLETED_METRIC, 1, {
     status: params.status,
     error_code: params.errorCode ?? "none",
-  });
-}
-
-export function recordRunEmptyFinalTextRetry(params: {
-  lastTool: string;
-}): void {
-  recordIncrement(RUN_EMPTY_FINAL_TEXT_RETRY_METRIC, 1, {
-    last_tool: params.lastTool,
-  });
-}
-
-export function recordRunNoFinalText(params: {
-  lastTool: string;
-  finishReason: string;
-  rescued: boolean;
-}): void {
-  recordIncrement(RUN_NO_FINAL_TEXT_METRIC, 1, {
-    last_tool: params.lastTool,
-    finish_reason: params.finishReason,
-    rescued: String(params.rescued),
   });
 }

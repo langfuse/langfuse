@@ -1,5 +1,5 @@
 import {
-  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_REDIRECT_TOOL_NAME,
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
@@ -34,7 +34,7 @@ const KNOWN_IN_APP_AGENT_PROGRESS_TOOLS = [
     (toolName) => `langfuse_${toolName}`,
   ),
   ...IN_APP_AGENT_SANDBOX_TOOL_NAMES,
-  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_REDIRECT_TOOL_NAME,
   "langfuseDocs_search",
   "langfuseDocs_fetch",

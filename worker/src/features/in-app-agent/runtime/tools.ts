@@ -38,7 +38,7 @@ import {
   InAppAgentSandboxEditArgsSchema,
   InAppAgentSandboxReadArgsSchema,
   InAppAgentSandboxWriteArgsSchema,
-  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_SILENT_MCP_OUTPUT_TYPE,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_QUESTIONS,
@@ -507,10 +507,12 @@ const InAppAgentRedirectParamsSchema = z.object({
 
 // Mastra's OpenAI compat layer duplicates each optional level; at three nested
 // optionals OpenAI silently rejects the tool set. Keep `params` required.
-const InAppAgentPageUrlToolInputSchema = InAppAgentRedirectBaseSchema.extend({
-  destination: InAppAgentRedirectDestinationSchema,
-  params: InAppAgentRedirectParamsSchema,
-}).superRefine((value, ctx) => {
+const InAppAgentProductUrlToolInputSchema = InAppAgentRedirectBaseSchema.extend(
+  {
+    destination: InAppAgentRedirectDestinationSchema,
+    params: InAppAgentRedirectParamsSchema,
+  },
+).superRefine((value, ctx) => {
   const result = InAppAgentRedirectToolInputStrictSchema.safeParse(value);
 
   if (!result.success) {
@@ -525,11 +527,11 @@ const InAppAgentPageUrlToolInputSchema = InAppAgentRedirectBaseSchema.extend({
   }
 }) as z.ZodType<z.infer<typeof InAppAgentRedirectToolInputStrictSchema>>;
 
-type InAppAgentPageUrlToolInput = z.infer<
+type InAppAgentProductUrlToolInput = z.infer<
   typeof InAppAgentRedirectToolInputStrictSchema
 >;
 
-export function createPageUrlTool({
+export function createProductUrlTool({
   projectId,
   isV4Enabled,
 }: {
@@ -537,12 +539,12 @@ export function createPageUrlTool({
   isV4Enabled: boolean;
 }) {
   return createTool({
-    id: IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+    id: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
     description:
       "Build a verified relative Langfuse in-app URL for a known page so you can include it in your visible response as a standard markdown link [label](url). This does not navigate automatically and is not shown to the user unless you include the returned url in your text answer. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
-    inputSchema: InAppAgentPageUrlToolInputSchema,
+    inputSchema: InAppAgentProductUrlToolInputSchema,
     execute: async (input) => {
-      return getPageUrlToolResult({
+      return getProductUrlToolResult({
         input,
         projectId,
         isV4Enabled,
@@ -600,7 +602,7 @@ function getQuestionnaireResumeAnswers(resumeData: unknown) {
   return parsed.success ? parsed.data?.answers : undefined;
 }
 
-function getPageUrlToolResult({
+function getProductUrlToolResult({
   input,
   projectId,
   isV4Enabled,
@@ -609,8 +611,8 @@ function getPageUrlToolResult({
   projectId: string;
   isV4Enabled: boolean;
 }) {
-  const parsedInput = InAppAgentPageUrlToolInputSchema.parse(input);
-  const url = getPageUrlHref(parsedInput, projectId, isV4Enabled);
+  const parsedInput = InAppAgentProductUrlToolInputSchema.parse(input);
+  const url = getProductUrlHref(parsedInput, projectId, isV4Enabled);
 
   return {
     url,
@@ -618,8 +620,8 @@ function getPageUrlToolResult({
   };
 }
 
-function getPageUrlHref(
-  input: InAppAgentPageUrlToolInput,
+function getProductUrlHref(
+  input: InAppAgentProductUrlToolInput,
   projectId: string,
   isV4Enabled: boolean,
 ): string {

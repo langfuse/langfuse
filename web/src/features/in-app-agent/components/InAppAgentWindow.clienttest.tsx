@@ -1091,7 +1091,7 @@ describe("InAppAgentWindow message actions", () => {
               tools: [
                 {
                   type: "tool" as const,
-                  name: "langfuse_getPageUrl",
+                  name: "getValidProductUrl",
                   status: "succeeded" as const,
                   args: '{"label":"Open traces","destination":"traces","params":{}}',
                   result:

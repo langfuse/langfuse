@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgUiEvent,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
-  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
 } from "@langfuse/shared/in-app-agent";
@@ -173,7 +174,6 @@ const instrumentationMocks = vi.hoisted(() => {
     recordToolExecutionEnd: vi.fn(),
     recordModelCallStart: vi.fn(),
     recordModelStreamPart: vi.fn(),
-    recordFinalResponseState: vi.fn(),
     end: vi.fn(),
     endWithError: vi.fn(),
     flush: vi.fn(),
@@ -502,23 +502,6 @@ describe("patchMastraToolErrors", () => {
 
     expect(onError).not.toHaveBeenCalled();
     expect(forwardedChunks).toEqual([streamingChunk]);
-  });
-
-  it("drops internal empty-final-text retry tripwire chunks", () => {
-    const { forwardedChunks, onError, processor } =
-      createPatchedChunkProcessor();
-
-    processor.handleChunk({
-      type: "tripwire",
-      payload: {
-        retry: true,
-        processorId: "require-visible-final-answer",
-        reason: "Internal retry prompt",
-      },
-    });
-
-    expect(onError).not.toHaveBeenCalled();
-    expect(forwardedChunks).toEqual([]);
   });
 });
 
@@ -1167,11 +1150,6 @@ describe("createAgUiStream", () => {
         reachedStepLimit: false,
         truncatedByStepLimit: byStepLimit,
         truncatedByOutputLimit: byOutputLimit,
-        hasFinalText: false,
-        emptyFinalTextRetried: false,
-        emptyFinalTextRescued: false,
-        lastToolName: undefined,
-        lastFinishReason: finishReason,
       });
       expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith(
         byStepLimit || byOutputLimit
@@ -1371,8 +1349,8 @@ describe("createAgUiStream", () => {
           bash: expect.objectContaining({
             id: "bash",
           }),
-          langfuse_getPageUrl: expect.objectContaining({
-            id: "langfuse_getPageUrl",
+          getValidProductUrl: expect.objectContaining({
+            id: "getValidProductUrl",
           }),
         }),
       }),
@@ -1380,7 +1358,6 @@ describe("createAgUiStream", () => {
     const agentConfig = vi.mocked(Agent).mock.calls[0]?.[0];
     expect(agentConfig?.defaultOptions).toMatchObject({
       maxSteps: IN_APP_AGENT_MAX_STEPS,
-      maxProcessorRetries: 1,
       providerOptions: {
         bedrock: {
           additionalModelRequestFields: {
@@ -1392,6 +1369,7 @@ describe("createAgUiStream", () => {
     });
     const agentTools = getAgentTools(agentConfig);
     expect(agentTools).not.toHaveProperty("langfuse_search");
+    expect(agentTools).not.toHaveProperty(IN_APP_AGENT_REDIRECT_TOOL_NAME);
     expect(agentTools?.langfuse_getHealth).not.toHaveProperty(
       "requireApproval",
     );
@@ -1406,7 +1384,7 @@ describe("createAgUiStream", () => {
     expect(agentTools?.edit?.requireApproval).not.toBe(true);
     expect(agentTools?.bash?.requireApproval).not.toBe(true);
     expect(
-      agentTools?.[IN_APP_AGENT_PAGE_URL_TOOL_NAME]?.requireApproval,
+      agentTools?.[IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]?.requireApproval,
     ).not.toBe(true);
     const docsSearchTool = agentTools?.langfuseDocs_search;
     await expect(docsSearchTool?.execute?.({}, {})).resolves.toMatchObject({
@@ -1415,12 +1393,12 @@ describe("createAgUiStream", () => {
       }),
     });
 
-    const pageUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_PAGE_URL_TOOL_NAME
+    const productUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PRODUCT_URL_TOOL_NAME
     ];
 
     await expect(
-      pageUrlTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open trace",
         destination: "trace",
         params: { traceId: "trace-1" },
@@ -1431,7 +1409,7 @@ describe("createAgUiStream", () => {
     });
 
     await expect(
-      pageUrlTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open widget",
         destination: "dashboardWidget",
         params: { widgetId: "widget-1" },
@@ -1442,7 +1420,7 @@ describe("createAgUiStream", () => {
     });
 
     await expect(
-      pageUrlTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open the analyzed dashboard",
         destination: "dashboard",
         params: {
@@ -1479,7 +1457,7 @@ describe("createAgUiStream", () => {
       { dashboardId: "dashboard-1", timeRange: { preset: "last14Days" } },
     ]) {
       await expect(
-        pageUrlTool?.execute?.({
+        productUrlTool?.execute?.({
           label: "Open dashboard",
           destination: "dashboard",
           params,
@@ -1494,7 +1472,7 @@ describe("createAgUiStream", () => {
 
     // Destinations without params receive {}; required params still reject it.
     await expect(
-      pageUrlTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open alerts",
         destination: "alerts",
         params: {},
@@ -1505,7 +1483,7 @@ describe("createAgUiStream", () => {
     });
 
     await expect(
-      pageUrlTool?.execute?.({
+      productUrlTool?.execute?.({
         label: "Open session",
         destination: "session",
         params: {},
@@ -1524,8 +1502,8 @@ describe("createAgUiStream", () => {
     expect(promptMocks.compile).toHaveBeenCalledWith(
       expect.objectContaining({
         currentDate: "",
-        pageUrlToolName: IN_APP_AGENT_PAGE_URL_TOOL_NAME,
-        redirectToolName: IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+        productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+        redirectToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
         sandboxFilesystem: expect.stringContaining("<sandbox_filesystem>"),
         screenContext: "",
         userContext: "",
@@ -2920,11 +2898,11 @@ describe("createAgUiStream", () => {
     });
     await readStream(stream);
 
-    const pageUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
-      IN_APP_AGENT_PAGE_URL_TOOL_NAME
+    const productUrlTool = getAgentTools(vi.mocked(Agent).mock.calls[0]?.[0])?.[
+      IN_APP_AGENT_PRODUCT_URL_TOOL_NAME
     ];
 
-    const result = await pageUrlTool?.execute?.({
+    const result = await productUrlTool?.execute?.({
       label: "Open traces tagged checkout",
       destination: "traces",
       params: {
@@ -3021,6 +2999,67 @@ describe("createAgUiStream", () => {
         sandboxFilesystem: "",
       }),
     );
+  });
+
+  it("compiles local system prompt with getValidProductUrl navigation guidance", async () => {
+    const { createAgUiStream } = await import("./agent");
+    const input = {
+      threadId: "conversation-1",
+      runId: "run-local-prompt",
+      messages: [
+        {
+          id: "user-message-1",
+          role: "user" as const,
+          content: "where are my traces?",
+        },
+      ],
+      tools: [],
+      context: [],
+      state: null,
+      forwardedProps: {},
+    };
+
+    adapterEvents.items = [
+      {
+        type: EventType.RUN_STARTED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+      {
+        type: EventType.RUN_FINISHED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+    ];
+
+    const stream = await createAgUiStream({
+      input,
+      signal: new AbortController().signal,
+      options: {
+        model: testBedrockModel("test-model"),
+        langfuseMcp: {
+          url: "https://example.com/api/public/mcp",
+          publicKey: "pk",
+          secretKey: "sk",
+          toolPolicy: defaultInAppAgentToolPolicy,
+          runOverride: "run-override",
+        },
+        redirectAction: {
+          projectId: "project-1",
+          isV4Enabled: true,
+        },
+        useLocalPrompt: true,
+        skillSource: new InAppAgentSkillSource(),
+      },
+    });
+
+    await readStream(stream);
+
+    const instructions = readAgentInstructions(getLastAgentConfig());
+    expect(instructions).toContain("call getValidProductUrl");
+    expect(instructions).toContain("[label](url)");
+    expect(instructions).not.toContain("{{productUrlToolName}}");
+    expect(instructions).not.toContain(IN_APP_AGENT_REDIRECT_TOOL_NAME);
   });
 });
 

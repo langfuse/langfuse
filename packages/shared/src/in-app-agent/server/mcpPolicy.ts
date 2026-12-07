@@ -5,7 +5,7 @@ import type { ProjectScope } from "../../features/rbac/projectAccessRights";
 import { hasProjectAccessByRole } from "../../features/rbac/projectAccessRights";
 import { Role } from "../../db";
 import {
-  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "../constants";
 import {
@@ -534,7 +534,7 @@ export async function createInAppAgentMcpRunOverride(params: {
 }
 
 export const IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES = new Set([
-  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_REDIRECT_TOOL_NAME,
 ]);
 

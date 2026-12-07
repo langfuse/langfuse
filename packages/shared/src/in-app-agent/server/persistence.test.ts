@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { PrismaClient } from "../../db";
 import type { AgUiEvent } from "../schema";
 import {
-  IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "../constants";
 import { IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES } from "./mcpPolicy";
@@ -193,26 +193,26 @@ describe("partitionPendingRunEvents", () => {
     });
   });
 
-  it("appends page URL helper tool events immediately and keeps it auto-approved", () => {
+  it("appends product URL helper tool events immediately and keeps it auto-approved", () => {
     expect(
       IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES.has(
-        IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+        IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       ),
     ).toBe(true);
 
     const start = {
       type: EventType.TOOL_CALL_START,
-      toolCallId: "page-url-1",
-      toolCallName: IN_APP_AGENT_PAGE_URL_TOOL_NAME,
+      toolCallId: "product-url-1",
+      toolCallName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
     };
     const args = {
       type: EventType.TOOL_CALL_ARGS,
-      toolCallId: "page-url-1",
+      toolCallId: "product-url-1",
       delta: '{"label":"Open traces","destination":"traces","params":{}}',
     };
     const end = {
       type: EventType.TOOL_CALL_END,
-      toolCallId: "page-url-1",
+      toolCallId: "product-url-1",
     };
 
     expect(partitionPendingRunEvents([start, args, end])).toEqual({
