@@ -231,6 +231,30 @@ describe("createSandboxToolCallFileAccumulator", () => {
       JSON.parse(accumulator.getFiles()[0]?.content ?? "").response,
     ).toEqual(datasetItem);
   });
+
+  it("drops UI-only _meta from unwrapped live tool results", () => {
+    const accumulator = createSandboxToolCallFileAccumulator([]);
+
+    accumulator.processToolCall({
+      toolCallId: "tool-call-1",
+      toolName: "langfuse_renderWidget",
+      request: {},
+      response: {
+        content: [{ type: "text", text: '{"rendered":true}' }],
+        isError: false,
+        _meta: { rows: [{ value: 1 }] },
+      },
+      error: null,
+      createdAt: new Date("2026-08-05T00:00:00.000Z"),
+    });
+
+    const file = JSON.parse(accumulator.getFiles()[0]?.content ?? "");
+    expect(file).toMatchObject({
+      response: { rendered: true },
+      isError: false,
+    });
+    expect(file).not.toHaveProperty("_meta");
+  });
 });
 
 describe("partitionPendingRunEvents", () => {

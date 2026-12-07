@@ -341,8 +341,7 @@ export function createSandboxToolCallFileAccumulator(
         request: draft
           ? parseSandboxToolCallValue(draft.request)
           : toolCall.request,
-        // The model reads these files, so they hold only what it may see.
-        response: toModelVisibleMcpToolResult(toolCall.response),
+        response: toolCall.response,
       }),
     );
   };
