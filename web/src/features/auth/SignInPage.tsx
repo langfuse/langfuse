@@ -962,15 +962,7 @@ export default function SignInPage({
             <div className="text-destructive text-center text-sm font-bold">
               {credentialsFormError}
               <br />
-              {isLangfuseCloud ? (
-                <TextLink
-                  path="mailto:support@langfuse.com"
-                  value="Contact support"
-                />
-              ) : (
-                "Contact support"
-              )}{" "}
-              if this error is unexpected.{" "}
+              Contact support if this error is unexpected.{" "}
               {isLangfuseCloud &&
                 "Make sure you are using the correct cloud data region."}
             </div>
