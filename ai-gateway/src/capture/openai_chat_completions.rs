@@ -339,19 +339,21 @@ impl OpenAiChatCompletionsCapture {
     }
 
     pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
+        let reported = self
+            .facts
+            .usage_details
+            .as_ref()
+            .and_then(Value::as_object)
+            .is_some_and(estimate::reports_counts);
         let Some(output) = self
             .unreported_output
             .as_ref()
-            .filter(|_| self.facts.provider_status.as_deref() != Some("failed"))
+            .filter(|_| !reported && self.facts.provider_status.as_deref() != Some("failed"))
         else {
             return false;
         };
-        // Usage before the final chunk, such as a running count or placeholder
-        // zeros, is not the final count; its non-zero counts are kept.
-        let mut usage = match self.facts.usage_details.take() {
-            Some(Value::Object(usage)) => usage,
-            _ => Map::new(),
-        };
+        // Usage of only zeros is a placeholder, not the final count.
+        let mut usage = Map::new();
         estimate::complete_usage(
             &mut usage,
             ("prompt_tokens", input),
@@ -462,17 +464,7 @@ impl OpenAiChatCompletionsCapture {
             self.response_valid = false;
             return false;
         };
-        let completion_started = self.handle_chunk(&chunk);
-        // Usage before a finish reason may be a running count; usage after it is final.
-        if self.facts.provider_status.is_some() && chunk.get("usage").is_some_and(Value::is_object)
-        {
-            self.unreported_output = None;
-        }
-        completion_started
-    }
-
-    fn handle_chunk(&mut self, chunk: &Map<String, Value>) -> bool {
-        self.capture_chunk_facts(chunk);
+        self.capture_chunk_facts(&chunk);
         let Some(choices) = chunk.get("choices") else {
             return false;
         };

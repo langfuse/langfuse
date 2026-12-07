@@ -473,35 +473,3 @@ async fn cut_off_stream_is_charged_its_estimated_usage() {
         Some(json!({"prompt_tokens": 46, "completion_tokens": 8, "total_tokens": 54}))
     );
 }
-
-#[tokio::test]
-async fn cut_off_stream_with_running_usage_keeps_its_input_and_estimates_output() {
-    let request = br#"{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
-    let context =
-        resolved_request_context_for(ApiFormat::OpenAiChatCompletions, "provider-secret", "usage")
-            .await;
-    let mut input = RequestInput::from_body(request);
-    input.text = TokenEstimate::from_request(
-        ApiFormat::OpenAiChatCompletions,
-        request,
-        input.members.as_ref().unwrap(),
-    );
-    let mut observer = ExecutionCapture::for_request(
-        ApiFormat::OpenAiChatCompletions,
-        &context,
-        &HeaderMap::new(),
-        input,
-    );
-    record_response(&mut observer, 200, "text/event-stream");
-    // Some servers send a running count on every chunk before the final one.
-    let running = json!({"id": "chatcmpl-1", "choices": [], "usage": {"prompt_tokens": 40, "completion_tokens": 0, "total_tokens": 40}});
-    observer.push_bytes(format!("data: {running}\n\n").as_bytes());
-    observer.push_bytes(delta(0, json!({"content":"The page is about "}), Value::Null).as_bytes());
-
-    let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();
-    assert!(facts.usage_estimated);
-    assert_eq!(
-        facts.inference.usage_details,
-        Some(json!({"prompt_tokens": 40, "completion_tokens": 5, "total_tokens": 45}))
-    );
-}
