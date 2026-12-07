@@ -21,7 +21,7 @@ changing how it emits SQL.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the bind types the compiler types values and checks `sum()` / `avg()` arguments with (`TABLE_BIND_TYPES`, `NUMERIC_BIND_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect. The compiler rejects `sum()` / `avg()` over a non-numeric column it can type: one read through its qualifier, `sql.ref`, an output alias, or a CTE or subquery column passed through unchanged. Computed outputs, untyped subcolumns (`metadata.a`), ARRAY JOIN aliases and unresolved names pass to ClickHouse unchecked.
-- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `arrayExists`, `arrayMap`, `arrayEnumerateUniq`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
+- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `toUnixTimestamp64Milli`, `interval`, `minusInterval`, `arrayFilter`, `arrayExists`, `arrayMap`, `arrayEnumerateUniq`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
   - The typed helpers live in the `extensions/` topic modules (`values`, `conditionals`, `strings`, `arrays`, `lambdas`, `tuples`, `maps`, `aggregates`, `grouping`, `dates`, `metadata`) and are re-exported from `extensions.ts`. Import them from `extensions.ts`. Shared builders are in `builders.ts`, which isn't re-exported.
   - The lambda helpers `arrayFilter`, `arrayExists` and `arrayMap` share one call shape, `(callback, [arrays], { params }?)`: they walk one to three arrays in step and pass the callback one parameter per array, the elements at the same position. Passing the arrays without the tuple brackets fails to compile, with the error on the callback.
   - The parameters are named `x`, `y`, `z` by default (`v` for `arrayMap` over one array). To keep the first occurrence of each metadata key: `arrayFilter((_key, n) => eb(n, "=", literal(1)), [eb.ref("e.metadata_names"), arrayEnumerateUniq(eb.ref("e.metadata_names"))])` emits `arrayFilter((x, y) -> y = 1, e.metadata_names, arrayEnumerateUniq(e.metadata_names))`.
@@ -308,10 +308,7 @@ db.selectFrom("traces as t")
     count().as("n"),
   ])
   .groupBy((eb) => [
-    groupingSets([
-      [eb.ref("t.id"), eb.ref("t.environment")],
-      [eb.ref("t.id")],
-    ]),
+    groupingSets([[eb.ref("t.id"), eb.ref("t.environment")], [eb.ref("t.id")]]),
   ]);
 // … group by grouping sets ((t.id, t.environment), (t.id))
 ```
@@ -395,9 +392,7 @@ const { predicate, search } = fromFilterState({
 const query = getClickhouseKysely()
   .selectFrom("events as e")
   .select((eb) =>
-    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(
-      eb,
-    ),
+    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(eb),
   )
   .where((eb) => lowerEventsPredicate(eb, predicate))
   .$if(search !== undefined, (qb) =>

@@ -49,9 +49,6 @@ if (!clickhouseFormatAvailable()) {
 describeWithClickhouse("golden: topics lookups", () => {
   beforeEach(resetCaptures);
 
-  // The window binds UTC wall-clock strings under a timezone-less
-  // `DateTime64(3)`, so the server timezone parses them; the same rows only
-  // on a UTC server.
   it("getTopicDefinitions ids=one", async () => {
     await getTopicDefinitions(
       FIXED_PROJECT_ID,

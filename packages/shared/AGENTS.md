@@ -106,6 +106,7 @@
   - Model saves preserve automatic-processing state. Use `setTopicsAutomaticProcessing` to toggle it or change rule sampling.
   - Keep the embedding model and dimensions fixed once embeddings exist.
   - Invalidate `processing-gate.ts` after committed config, rule or facet changes; `invalidateProjectEvalConfigCaches` includes this invalidation.
+  - New Topics ClickHouse reads are built on the query AST; read [`src/server/topics/AGENTS.md`](src/server/topics/AGENTS.md) first.
 
 - `src/server/transcript`: order minimal `TranscriptObservation` inputs with
   `orderObservations`, then pass the enriched result and optional
