@@ -144,7 +144,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
           <div
             data-card-drag-handle={actions?.draggable ? "" : undefined}
             className={cn(
-              "flex shrink-0 flex-col gap-0.5 p-4",
+              "flex shrink-0 flex-col gap-0.5 px-4 pt-3 pb-4",
               actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
             )}
           >

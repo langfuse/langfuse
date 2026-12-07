@@ -17,13 +17,13 @@ export function DashboardMarkdown({
   return (
     <section
       className={cn(
-        "ph-no-capture bg-background text-card-foreground group relative rounded-lg border p-4",
+        "ph-no-capture bg-background text-card-foreground group relative rounded-lg border px-4 pt-3 pb-4",
         fillContainer && "flex h-full min-h-0 flex-col overflow-hidden",
       )}
       aria-label={title || "Markdown"}
     >
       {actions && (
-        <div className="absolute top-4 right-4 z-1">
+        <div className="absolute top-3 right-4 z-1">
           <DataCardActionBar noCapture actions={actions} />
         </div>
       )}

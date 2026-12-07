@@ -149,7 +149,7 @@ export function DataCard({
     <div
       data-card-drag-handle={actions?.draggable ? "" : undefined}
       className={clsx(
-        "flex shrink-0 flex-col p-4",
+        "flex shrink-0 flex-col px-4 pt-3 pb-4",
         actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
       )}
     >
