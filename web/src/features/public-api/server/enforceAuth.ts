@@ -109,9 +109,9 @@ export async function enforceAuth({
     const { context } = auth;
     switch (context.principal.kind) {
       case "admin":
-        return enforceAdminAuthz(context, req, action, span);
+        return enforceAdminAuthz(context, req, span, action);
       case "apiKey":
-        return enforceApiKeyAuthz(context, req, action, span);
+        return enforceApiKeyAuthz(context, req, span, action);
       default:
         return infrastructureError(`Unexpected principal on the public api`);
     }
@@ -122,8 +122,8 @@ export async function enforceAuth({
 async function enforceAdminAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
-  action: ApiAction,
   span: Span,
+  action: ApiAction,
 ): Promise<EnforceAuthResult> {
   const project = getProjectId(context, req, span);
   if (!project.success) return project;
@@ -144,8 +144,8 @@ async function enforceAdminAuthz(
 function enforceApiKeyAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
-  action: ApiAction,
   span: Span,
+  action: ApiAction,
 ): EnforceAuthResult {
   if (context.principal.kind !== "apiKey") {
     return infrastructureError(`Unexpected principal on the public api`);
@@ -154,16 +154,16 @@ function enforceApiKeyAuthz(
   addUserToSpan({ apiKeyId, publicKey }, span);
 
   if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
-    return enforceOrgAuthz(context, action, span);
+    return enforceOrgAuthz(context, span, action);
   }
-  return enforceProjectAuthz(context, req, action, span);
+  return enforceProjectAuthz(context, req, span, action);
 }
 
 /** enforceOrgAuthz authorizes an org action against the api key's bound org. */
 function enforceOrgAuthz(
   context: AuthorizationContext,
-  action: OrganizationAction,
   span: Span,
+  action: OrganizationAction,
 ): EnforceAuthResult {
   const org = getOrgId(context, span);
   if (!org.success) return org;
@@ -177,8 +177,8 @@ function enforceOrgAuthz(
 function enforceProjectAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
-  action: ProjectAction | typeof __dangerouslySkipAuthz,
   span: Span,
+  action: ProjectAction | typeof __dangerouslySkipAuthz,
 ): EnforceAuthResult {
   const project = getProjectId(context, req, span);
   if (!project.success) return project;
@@ -260,7 +260,7 @@ function getProjectId(
     boundProjectId ?? first(inputProjectIds) ?? getUrlQueryProjectId(req);
   if (projectId) {
     addUserToSpan({ projectId }, span);
-    recordProjectIds(context, req, projectId, span);
+    recordProjectIds(context, req, span, projectId);
   }
   return { success: true, projectId };
 }
@@ -269,8 +269,8 @@ function getProjectId(
 function recordProjectIds(
   context: AuthorizationContext,
   req: NextApiRequest,
-  projectId: string,
   span: Span,
+  projectId: string,
 ): void {
   const sources = {
     api_key: getBoundProjectId(context),
