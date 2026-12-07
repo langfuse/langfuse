@@ -151,6 +151,10 @@ describe("managed evaluator templates catalog", () => {
     });
     expect(tooShort.scores[0]?.value).toBe(false);
     expect(tooShort.scores[0]?.comment).toMatch(/too short/);
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("exact-match grades only expected_result and ignores sibling keys", () => {
@@ -242,6 +246,10 @@ describe("managed evaluator templates catalog", () => {
     expect(wholeObjectMatch.scores[0]?.comment).toMatch(
       /no expected_result key/,
     );
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("keyword-overlap scores the fraction of keyword_overlap hits", () => {
@@ -321,6 +329,10 @@ describe("managed evaluator templates catalog", () => {
       },
     });
     expect(noKeywords.scores).toEqual([]);
+
+    expect(() =>
+      evaluate({ targetType: "trace", trace: { threads: [] } } as never),
+    ).toThrow("Please use observation level targets");
   });
 
   it("ships code evaluator templates that pass client validation in TypeScript and Python", async () => {
@@ -361,15 +373,18 @@ describe("managed evaluator templates catalog", () => {
         const source = template.evaluator.sourceByLanguage[sourceCodeLanguage];
         expect(source, `${template.key}:${sourceCodeLanguage}`).toBeTruthy();
 
-        const result = await validateCodeEvalSourceWithLanguage({
-          source,
-          sourceCodeLanguage,
-        });
+        for (const traceEvalsAvailable of [false, true]) {
+          const result = await validateCodeEvalSourceWithLanguage({
+            source,
+            sourceCodeLanguage,
+            traceEvalsAvailable,
+          });
 
-        expect(
-          result.diagnostics,
-          `${template.key}:${sourceCodeLanguage}`,
-        ).toEqual([]);
+          expect(
+            result.diagnostics,
+            `${template.key}:${sourceCodeLanguage} (traceEvalsAvailable=${traceEvalsAvailable})`,
+          ).toEqual([]);
+        }
 
         if (sourceCodeLanguage === "PYTHON") {
           expect(
