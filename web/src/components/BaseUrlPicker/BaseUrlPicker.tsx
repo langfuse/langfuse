@@ -2,7 +2,7 @@ import { useState, type ChangeEvent, type Ref } from "react";
 
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import { findBaseUrlPreset } from "@/src/components/BaseUrlPicker/fns/findBaseUrlPreset";
+import { findBaseUrlPreset } from "@/src/fns/findBaseUrlPreset";
 import type { BaseUrlPreset } from "@/src/types/baseUrlPreset";
 
 const CUSTOM_OPTION = "custom";
