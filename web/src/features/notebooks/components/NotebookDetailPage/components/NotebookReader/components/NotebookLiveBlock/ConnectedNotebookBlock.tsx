@@ -6,10 +6,10 @@ import { type LiveNotebookBlock } from "../NotebookDocument/components/NotebookB
 import { NotebookLiveBlock } from "./NotebookLiveBlock";
 import { useNotebookLiveTable } from "./hooks/useNotebookLiveTable";
 import { useNotebookChart } from "./hooks/useNotebookChart";
-import { useNotebookEmbed } from "./hooks/useNotebookEmbed";
+import { EvidenceEmbed } from "./components/EvidenceEmbed/EvidenceEmbed";
 
 export type Snapshot = Pick<
-  RouterInputs["notebooks"]["embed"],
+  RouterInputs["notebooks"]["liveTable"],
   "projectId" | "notebookId" | "documentId" | "revision" | "expectedRevision"
 > & {
   readPath: ResolvedReadPath;
@@ -70,33 +70,6 @@ function ConnectedLiveChart({
   return <NotebookLiveBlock kind="chart" block={block} state={state} />;
 }
 
-function ConnectedEvidenceEmbed({
-  snapshot,
-  block,
-}: {
-  snapshot: Snapshot;
-  block: Extract<LiveNotebookBlock, { schema: "embed@1" }>;
-}) {
-  const { target } = block.props;
-  const result = useNotebookEmbed(snapshot, block.id);
-  const state = ((): Extract<
-    ComponentProps<typeof NotebookLiveBlock>,
-    { kind: "embed" }
-  >["state"] => {
-    if (result.isPending) return { type: "loading" };
-    if (result.isError) return { type: "unavailable" };
-    return { type: "ready", entries: result.data };
-  })();
-  return (
-    <NotebookLiveBlock
-      kind="embed"
-      projectId={snapshot.projectId}
-      target={target}
-      state={state}
-    />
-  );
-}
-
 export function ConnectedNotebookBlock({
   block,
   snapshot,
@@ -109,6 +82,11 @@ export function ConnectedNotebookBlock({
   if (block.schema === "table@1")
     return <ConnectedLiveTable snapshot={snapshot} block={block} />;
   if (block.schema === "embed@1")
-    return <ConnectedEvidenceEmbed snapshot={snapshot} block={block} />;
+    return (
+      <EvidenceEmbed
+        projectId={snapshot.projectId}
+        target={block.props.target}
+      />
+    );
   return assertUnreachable(block);
 }

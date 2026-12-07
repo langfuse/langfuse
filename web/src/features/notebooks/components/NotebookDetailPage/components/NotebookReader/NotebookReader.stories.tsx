@@ -1,7 +1,7 @@
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
-import { NotebookLiveBlock } from "../../../NotebookLiveBlock/NotebookLiveBlock";
-import { type NotebookBlock } from "../../../../schema";
+import { NotebookLiveBlock } from "./components/NotebookLiveBlock/NotebookLiveBlock";
+import { type NotebookBlock } from "@/src/features/notebooks/schema";
 import { NotebookReader } from "./NotebookReader";
 
 const meta = preview.meta({
@@ -9,8 +9,307 @@ const meta = preview.meta({
   parameters: { layout: "fullscreen" },
 });
 
+const issueRows = [
+  ["SUP-184 · Slow answers after policy lookup rollout", "Mitigated", "P1"],
+  ["SUP-191 · Duplicate refund confirmations", "In progress", "P2"],
+  ["SUP-197 · Outdated EEA returns window", "In review", "P2"],
+  ["SUP-203 · Escalation loses the previous order", "Open", "P3"],
+] as const;
+
 export const IssueTracker = meta.story({
-  render: () => <IssueTrackerDemo />,
+  render: () => {
+    const chart = {
+      schema: "chart@1",
+      id: "incident-latency",
+      props: {
+        title: "Production answer latency · hourly p95 (ms)",
+        query: {
+          schema: "metrics@2",
+          view: "observations",
+          dimensions: [],
+          filters: [],
+          orderBy: null,
+          metrics: [{ measure: "latency", aggregation: "p95" }],
+          timeDimension: { granularity: "hour" },
+          fromTimestamp: "2026-11-18T09:00:00Z",
+          toTimestamp: "2026-11-18T16:00:00Z",
+        },
+        display: { kind: "line" },
+      },
+    } satisfies NotebookBlock;
+    const paragraph = (text: string) => ({
+      type: "paragraph" as const,
+      content: [{ type: "text" as const, text }],
+    });
+    const findings = (
+      id: string,
+      title: string,
+      items: string[],
+    ): Extract<NotebookBlock, { schema: "text@1" }> => ({
+      id,
+      schema: "text@1" as const,
+      props: {},
+      content: [
+        {
+          type: "heading" as const,
+          attrs: { level: 3 as const },
+          content: paragraph(title).content,
+        },
+        {
+          type: "bullet_list" as const,
+          content: items.map((item) => ({
+            type: "list_item" as const,
+            content: [paragraph(item)],
+          })),
+        },
+      ],
+    });
+    const issueBlocks = [
+      {
+        id: "slow-answer-report",
+        schema: "text@1",
+        props: {},
+        content: [
+          paragraph(
+            "Customers waited several seconds for their first answer or saw the chat time out. During the 18 Nov rollout, 118 of 326 production requests exceeded 2.5 s, including 19 timeouts. The impact was concentrated in refund and returns questions that call the policy service.",
+          ),
+        ],
+      },
+      chart,
+      {
+        id: "slow-answer-findings",
+        schema: "row@1",
+        props: {
+          children: [
+            findings("evidence", "Evidence", [
+              "The 09:00 UTC bucket reached 4.8 s p95; the preceding hour was 1.22 s.",
+              "Retries spiked on policy lookups after release 2.17.3. Model response time stayed flat.",
+              "Rolling back the lookup client restored latency without changing the model or prompt.",
+            ]),
+            findings("acceptance", "Before we close", [
+              "Cap the combined policy lookup and retry budget at 850 ms.",
+              "Exercise a deliberately slow policy backend in the canary.",
+              "Hold p95 below 2.5 s and see no retry burst during a 30-minute production canary.",
+            ]),
+          ],
+        },
+      },
+    ] satisfies NotebookBlock[];
+    const documents = issueRows.map(([title, Status, Priority], index) => ({
+      documentId: index === 0 ? "main" : `issue-${index}`,
+      title,
+      properties: { Status, Priority },
+    }));
+    return (
+      <NotebookReader
+        notebookPath="/project/project-1/notebooks/support-issues"
+        state={{
+          type: "ready",
+          history: [
+            {
+              number: 2,
+              editedAt: new Date("2026-12-02T12:00:00Z"),
+              publishedAt: null,
+              documentIds: documents.map(({ documentId }) => documentId),
+            },
+            {
+              number: 1,
+              editedAt: new Date("2026-12-01T11:00:00Z"),
+              publishedAt: new Date("2026-12-01T12:00:00Z"),
+              documentIds: ["main"],
+            },
+          ],
+          notebook: {
+            title: "Support issue tracker",
+            number: 2,
+            publishedAt: null,
+            layout: {
+              kind: "inbox",
+              documents: documents.map(({ documentId }) => documentId),
+              propertyDisplay: [
+                {
+                  key: "Status",
+                  label: "Status",
+                  options: [
+                    { value: "Mitigated", tone: "success" },
+                    { value: "In progress", tone: "info" },
+                    { value: "In review", tone: "warning" },
+                    { value: "Open", tone: "neutral" },
+                  ],
+                },
+                {
+                  key: "Priority",
+                  label: "Priority",
+                  inboxAlign: "end",
+                  options: [
+                    { value: "P1", tone: "danger" },
+                    { value: "P2", tone: "warning" },
+                    { value: "P3", tone: "neutral" },
+                  ],
+                },
+              ],
+            },
+            documents,
+          },
+          document: {
+            id: "main",
+            title: issueRows[0][0],
+            jsonl: issueBlocks.map((block) => JSON.stringify(block)).join("\n"),
+          },
+        }}
+        renderLiveBlock={(block) =>
+          block.schema === "chart@1" && (
+            <NotebookLiveBlock
+              kind="chart"
+              block={block}
+              state={{
+                type: "ready",
+                rows: [1220, 4800, 1460, 1280, 1210, 1150, 1190].map(
+                  (value, index) => ({
+                    time_dimension: `2026-11-18T${String(9 + index).padStart(2, "0")}:00:00Z`,
+                    p95_latency: value,
+                  }),
+                ),
+              }}
+            />
+          )
+        }
+      />
+    );
+  },
+});
+
+const toolLoopReport = [
+  {
+    id: "investigation",
+    schema: "text@1",
+    props: {},
+    content: [
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "The order assistant hit its turn limit without answering customers whose order IDs could not be found. In the affected traces, the assistant repeatedly called lookup_order with the same ID.",
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 3 },
+        content: [{ type: "text", text: "Evidence" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "Each call completed and returned not_found. The next assistant turn used the same order ID. A replay with a valid order ID completed after one call, and a replay with an actual timeout stopped after the configured retry.",
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 3 },
+        content: [{ type: "text", text: "Root cause" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "The tool adapter mapped not_found to the same retryable result as a timeout. The agent treated a completed lookup as a transient failure and retried an input that could not succeed.",
+          },
+        ],
+      },
+      {
+        type: "heading",
+        attrs: { level: 3 },
+        content: [{ type: "text", text: "Fix and verify" }],
+      },
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "The adapter now returns not_found as a terminal result, and the assistant asks the customer to confirm the order ID. We replayed three cases before and after the change: missing order (07:00 UTC), valid order (08:00 UTC), and timeout (09:00 UTC). The missing-order case dropped from eight calls to one, the valid order still resolved in one call, and the timeout still retried once.",
+          },
+        ],
+      },
+    ],
+  },
+  ...[
+    { id: "before-fix", title: "Before fix · lookup calls per replay" },
+    { id: "after-fix", title: "After fix · lookup calls per replay" },
+  ].map(({ id, title }): NotebookBlock => ({
+    id,
+    schema: "chart@1",
+    props: {
+      title,
+      query: {
+        schema: "metrics@2",
+        view: "observations",
+        dimensions: [],
+        filters: [],
+        orderBy: null,
+        metrics: [{ measure: "count", aggregation: "count" }],
+        timeDimension: { granularity: "hour" },
+        fromTimestamp: "2026-12-01T07:00:00Z",
+        toTimestamp: "2026-12-01T10:00:00Z",
+      },
+      display: { kind: "bar" },
+    },
+  })),
+] satisfies NotebookBlock[];
+
+export const ToolLoopRootCause = meta.story({
+  render: () => (
+    <NotebookReader
+      notebookPath="/project/project-1/notebooks/tool-loop-root-cause"
+      state={{
+        type: "ready",
+        history: [
+          {
+            number: 1,
+            editedAt: new Date("2026-12-01T10:00:00Z"),
+            publishedAt: null,
+            documentIds: ["main"],
+          },
+        ],
+        notebook: {
+          title: "Tool loop investigation",
+          number: 1,
+          publishedAt: null,
+          layout: { kind: "default" },
+          documents: [],
+        },
+        document: {
+          id: "main",
+          title: "Why the order assistant kept calling lookup_order",
+          jsonl: toolLoopReport
+            .map((block) => JSON.stringify(block))
+            .join("\n"),
+        },
+      }}
+      renderLiveBlock={(block) =>
+        block.schema === "chart@1" && (
+          <NotebookLiveBlock
+            kind="chart"
+            block={block}
+            state={{
+              type: "ready",
+              rows: (block.id === "before-fix" ? [8, 1, 2] : [1, 1, 2]).map(
+                (count, index) => ({
+                  time_dimension: `2026-12-01T0${7 + index}:00:00Z`,
+                  count_count: count,
+                }),
+              ),
+            }}
+          />
+        )
+      }
+    />
+  ),
 });
 
 export const SortReplayPrivacy = meta.story({
@@ -148,304 +447,3 @@ export const RevisionDocumentLinks = meta.story({
     ).toHaveAttribute("href", "/notebook?revision=1");
   },
 });
-
-const toolLoopReport = [
-  {
-    id: "investigation",
-    schema: "text@1",
-    props: {},
-    content: [
-      {
-        type: "paragraph",
-        content: [
-          {
-            type: "text",
-            text: "The order assistant hit its turn limit without answering customers whose order IDs could not be found. In the affected traces, the assistant repeatedly called lookup_order with the same ID.",
-          },
-        ],
-      },
-      {
-        type: "heading",
-        attrs: { level: 3 },
-        content: [{ type: "text", text: "Evidence" }],
-      },
-      {
-        type: "paragraph",
-        content: [
-          {
-            type: "text",
-            text: "Each call completed and returned not_found. The next assistant turn used the same order ID. A replay with a valid order ID completed after one call, and a replay with an actual timeout stopped after the configured retry.",
-          },
-        ],
-      },
-      {
-        type: "heading",
-        attrs: { level: 3 },
-        content: [{ type: "text", text: "Root cause" }],
-      },
-      {
-        type: "paragraph",
-        content: [
-          {
-            type: "text",
-            text: "The tool adapter mapped not_found to the same retryable result as a timeout. The agent treated a completed lookup as a transient failure and retried an input that could not succeed.",
-          },
-        ],
-      },
-      {
-        type: "heading",
-        attrs: { level: 3 },
-        content: [{ type: "text", text: "Fix and verify" }],
-      },
-      {
-        type: "paragraph",
-        content: [
-          {
-            type: "text",
-            text: "The adapter now returns not_found as a terminal result, and the assistant asks the customer to confirm the order ID. We replayed three cases before and after the change: missing order (07:00 UTC), valid order (08:00 UTC), and timeout (09:00 UTC). The missing-order case dropped from eight calls to one, the valid order still resolved in one call, and the timeout still retried once.",
-          },
-        ],
-      },
-    ],
-  },
-  ...[
-    { id: "before-fix", title: "Before fix · lookup calls per replay" },
-    { id: "after-fix", title: "After fix · lookup calls per replay" },
-  ].map(({ id, title }): NotebookBlock => ({
-    id,
-    schema: "chart@1",
-    props: {
-      title,
-      query: {
-        schema: "metrics@2",
-        view: "observations",
-        dimensions: [],
-        filters: [],
-        orderBy: null,
-        metrics: [{ measure: "count", aggregation: "count" }],
-        timeDimension: { granularity: "hour" },
-        fromTimestamp: "2026-12-01T07:00:00Z",
-        toTimestamp: "2026-12-01T10:00:00Z",
-      },
-      display: { kind: "bar" },
-    },
-  })),
-] satisfies NotebookBlock[];
-
-export const ToolLoopRootCause = meta.story({
-  render: () => (
-    <NotebookReader
-      notebookPath="/project/project-1/notebooks/tool-loop-root-cause"
-      state={{
-        type: "ready",
-        history: [
-          {
-            number: 1,
-            editedAt: new Date("2026-12-01T10:00:00Z"),
-            publishedAt: null,
-            documentIds: ["main"],
-          },
-        ],
-        notebook: {
-          title: "Tool loop investigation",
-          number: 1,
-          publishedAt: null,
-          layout: { kind: "default" },
-          documents: [],
-        },
-        document: {
-          id: "main",
-          title: "Why the order assistant kept calling lookup_order",
-          jsonl: toolLoopReport
-            .map((block) => JSON.stringify(block))
-            .join("\n"),
-        },
-      }}
-      renderLiveBlock={(block) =>
-        block.schema === "chart@1" && (
-          <NotebookLiveBlock
-            kind="chart"
-            block={block}
-            state={{
-              type: "ready",
-              rows: (block.id === "before-fix" ? [8, 1, 2] : [1, 1, 2]).map(
-                (count, index) => ({
-                  time_dimension: `2026-12-01T0${7 + index}:00:00Z`,
-                  count_count: count,
-                }),
-              ),
-            }}
-          />
-        )
-      }
-    />
-  ),
-});
-
-const issueRows = [
-  ["SUP-184 · Slow answers after policy lookup rollout", "Mitigated", "P1"],
-  ["SUP-191 · Duplicate refund confirmations", "In progress", "P2"],
-  ["SUP-197 · Outdated EEA returns window", "In review", "P2"],
-  ["SUP-203 · Escalation loses the previous order", "Open", "P3"],
-] as const;
-
-function IssueTrackerDemo() {
-  const chart = {
-    schema: "chart@1",
-    id: "incident-latency",
-    props: {
-      title: "Production answer latency · hourly p95 (ms)",
-      query: {
-        schema: "metrics@2",
-        view: "observations",
-        dimensions: [],
-        filters: [],
-        orderBy: null,
-        metrics: [{ measure: "latency", aggregation: "p95" }],
-        timeDimension: { granularity: "hour" },
-        fromTimestamp: "2026-11-18T09:00:00Z",
-        toTimestamp: "2026-11-18T16:00:00Z",
-      },
-      display: { kind: "line" },
-    },
-  } satisfies NotebookBlock;
-  const paragraph = (text: string) => ({
-    type: "paragraph" as const,
-    content: [{ type: "text" as const, text }],
-  });
-  const findings = (
-    id: string,
-    title: string,
-    items: string[],
-  ): Extract<NotebookBlock, { schema: "text@1" }> => ({
-    id,
-    schema: "text@1" as const,
-    props: {},
-    content: [
-      {
-        type: "heading" as const,
-        attrs: { level: 3 as const },
-        content: paragraph(title).content,
-      },
-      {
-        type: "bullet_list" as const,
-        content: items.map((item) => ({
-          type: "list_item" as const,
-          content: [paragraph(item)],
-        })),
-      },
-    ],
-  });
-  const issueBlocks = [
-    {
-      id: "slow-answer-report",
-      schema: "text@1",
-      props: {},
-      content: [
-        paragraph(
-          "Customers waited several seconds for their first answer or saw the chat time out. During the 18 Nov rollout, 118 of 326 production requests exceeded 2.5 s, including 19 timeouts. The impact was concentrated in refund and returns questions that call the policy service.",
-        ),
-      ],
-    },
-    chart,
-    {
-      id: "slow-answer-findings",
-      schema: "row@1",
-      props: {
-        children: [
-          findings("evidence", "Evidence", [
-            "The 09:00 UTC bucket reached 4.8 s p95; the preceding hour was 1.22 s.",
-            "Retries spiked on policy lookups after release 2.17.3. Model response time stayed flat.",
-            "Rolling back the lookup client restored latency without changing the model or prompt.",
-          ]),
-          findings("acceptance", "Before we close", [
-            "Cap the combined policy lookup and retry budget at 850 ms.",
-            "Exercise a deliberately slow policy backend in the canary.",
-            "Hold p95 below 2.5 s and see no retry burst during a 30-minute production canary.",
-          ]),
-        ],
-      },
-    },
-  ] satisfies NotebookBlock[];
-  const documents = issueRows.map(([title, Status, Priority], index) => ({
-    documentId: index === 0 ? "main" : `issue-${index}`,
-    title,
-    properties: { Status, Priority },
-  }));
-  return (
-    <NotebookReader
-      notebookPath="/project/project-1/notebooks/support-issues"
-      state={{
-        type: "ready",
-        history: [
-          {
-            number: 2,
-            editedAt: new Date("2026-12-02T12:00:00Z"),
-            publishedAt: null,
-            documentIds: documents.map(({ documentId }) => documentId),
-          },
-          {
-            number: 1,
-            editedAt: new Date("2026-12-01T11:00:00Z"),
-            publishedAt: new Date("2026-12-01T12:00:00Z"),
-            documentIds: ["main"],
-          },
-        ],
-        notebook: {
-          title: "Support issue tracker",
-          number: 2,
-          publishedAt: null,
-          layout: {
-            kind: "inbox",
-            documents: documents.map(({ documentId }) => documentId),
-            propertyDisplay: [
-              {
-                key: "Status",
-                label: "Status",
-                options: [
-                  { value: "Mitigated", tone: "success" },
-                  { value: "In progress", tone: "info" },
-                  { value: "In review", tone: "warning" },
-                  { value: "Open", tone: "neutral" },
-                ],
-              },
-              {
-                key: "Priority",
-                label: "Priority",
-                inboxAlign: "end",
-                options: [
-                  { value: "P1", tone: "danger" },
-                  { value: "P2", tone: "warning" },
-                  { value: "P3", tone: "neutral" },
-                ],
-              },
-            ],
-          },
-          documents,
-        },
-        document: {
-          id: "main",
-          title: issueRows[0][0],
-          jsonl: issueBlocks.map((block) => JSON.stringify(block)).join("\n"),
-        },
-      }}
-      renderLiveBlock={(block) =>
-        block.schema === "chart@1" && (
-          <NotebookLiveBlock
-            kind="chart"
-            block={block}
-            state={{
-              type: "ready",
-              rows: [1220, 4800, 1460, 1280, 1210, 1150, 1190].map(
-                (value, index) => ({
-                  time_dimension: `2026-11-18T${String(9 + index).padStart(2, "0")}:00:00Z`,
-                  p95_latency: value,
-                }),
-              ),
-            }}
-          />
-        )
-      }
-    />
-  );
-}

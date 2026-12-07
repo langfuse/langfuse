@@ -64,7 +64,13 @@ async function prepare() {
   return {
     caller: caller.notebooks,
     save: (input: Omit<Parameters<typeof saveDraft>[0], "actor" | "ownerId">) =>
-      saveDraft({ ...input, ownerId: user.id, actor: { session } }),
+      saveDraft({
+        ...input,
+        ownerId: user.id,
+        actor: {
+          session: { ...session, orgId: org.id, projectId: project.id },
+        },
+      }),
     session,
     user,
     projectId: project.id,
@@ -151,6 +157,46 @@ it("keeps notebooks private from other users with the same project permissions",
   });
 });
 
+it.each([
+  ["view", "notebooks:read"],
+  ["liveTable", "traces:read"],
+  ["chart", "metrics:read"],
+] as const)("denies %s without %s", async (procedure, scope) => {
+  const { projectId, save, session } = await prepare();
+  const { notebookId, revision } = await save({
+    projectId,
+    title: "Restricted notebook",
+    draft,
+  });
+  const restricted = appRouter.createCaller({
+    ...createInnerTRPCContext({
+      session: {
+        ...session,
+        user: { ...session.user, v4BetaEnabled: true },
+        policies: session.policies.map((policies) =>
+          policies.map((policy) => ({
+            ...policy,
+            actions: policy.actions.filter((action) => action !== scope),
+          })),
+        ),
+      },
+      headers: {},
+    }),
+    prisma,
+  }).notebooks;
+
+  const error = await restricted[procedure]({
+    projectId,
+    notebookId,
+    expectedRevision: revision,
+    blockId: "evidence",
+  }).catch((error: unknown) => error);
+
+  if (!(error instanceof TRPCError)) throw new Error("Expected a tRPC error");
+  expect(error.code).toBe("FORBIDDEN");
+  expect(getHTTPStatusCodeFromError(error)).toBe(403);
+});
+
 it("rejects unsupported live table filters when validating an existing draft", async () => {
   const { caller, projectId, save } = await prepare();
   const { notebookId } = await save({
@@ -193,6 +239,41 @@ it("rejects unsupported live table filters when validating an existing draft", a
   ).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
+});
+
+it("rejects an existing draft chart with an unknown metrics dimension", async () => {
+  const { caller, projectId, save } = await prepare();
+  const { notebookId, revision } = await save({
+    projectId,
+    title: "Report",
+    draft,
+  });
+  await prisma.notebookRevisionDocument.updateMany({
+    where: { notebookId, revision },
+    data: {
+      jsonl: JSON.stringify({
+        id: "chart",
+        schema: "chart@1",
+        props: {
+          display: { kind: "bar" },
+          query: {
+            schema: "metrics@2",
+            view: "observations",
+            dimensions: [{ field: "unknownDimension" }],
+            metrics: [{ measure: "count", aggregation: "count" }],
+            fromTimestamp: "2026-12-01T00:00:00Z",
+            toTimestamp: "2026-12-02T00:00:00Z",
+          },
+        },
+      }),
+    },
+  });
+  const error = await caller
+    .validate({ projectId, notebookId })
+    .catch((cause: unknown) => cause);
+  if (!(error instanceof TRPCError)) throw new Error("Expected a tRPC error");
+  expect(getHTTPStatusCodeFromError(error)).toBe(400);
+  expect(error.message).toContain("Invalid dimension unknownDimension");
 });
 
 it("rejects immutable title edits and base revisions on new notebooks", async () => {
@@ -310,7 +391,9 @@ it("round trips complete MCP drafts without losing hidden documents or inbox dis
 
 it("classifies deeply nested document properties as invalid input", async () => {
   const { projectId, save } = await prepare();
-  let properties: Record<string, unknown> = {};
+  let properties: NonNullable<
+    Parameters<typeof saveDraft>[0]["draft"]["documents"][number]["properties"]
+  > = {};
   for (let depth = 0; depth < MAX_NOTEBOOK_NESTING * 100; depth += 1) {
     properties = { nested: properties };
   }
@@ -346,6 +429,9 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
   });
   const approved = await caller.validate(ref);
   const publication = await caller.publish({ ...ref, ...approved });
+  await expect(caller.publish({ ...ref, ...approved })).resolves.toEqual(
+    publication,
+  );
   expect((await caller.history(ref)).map(({ number }) => number)).toEqual([
     approved.revision,
   ]);
@@ -361,9 +447,9 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
     latest.revision,
     approved.revision,
   ]);
-  await expect(caller.publish({ ...ref, ...approved })).resolves.toEqual(
-    publication,
-  );
+  await expect(caller.publish({ ...ref, ...approved })).rejects.toMatchObject({
+    code: "CONFLICT",
+  });
   await expect(
     caller.view({ ...ref, revision: approved.revision }),
   ).resolves.toMatchObject({

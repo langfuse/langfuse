@@ -10,8 +10,14 @@ export function useNotebookPublishControls(
   notebookPath: string,
 ) {
   const router = useRouter();
-  const [approval, setApproval] =
-    useState<RouterOutputs["notebooks"]["validate"]>();
+  const [validated, setValidated] = useState<
+    NotebookRef & RouterOutputs["notebooks"]["validate"]
+  >();
+  const approval =
+    validated?.projectId === ref.projectId &&
+    validated.notebookId === ref.notebookId
+      ? validated
+      : undefined;
   const validate = api.notebooks.validate.useMutation();
   const publish = api.notebooks.publish.useMutation();
   const utils = api.useUtils();
@@ -24,16 +30,21 @@ export function useNotebookPublishControls(
   return {
     notebookPath,
     revision: revision ?? 0,
-    publication: publish.data,
+    publication:
+      publish.variables?.projectId === ref.projectId &&
+      publish.variables.notebookId === ref.notebookId &&
+      publish.variables.revision === revision
+        ? publish.data
+        : undefined,
     approval: approvalState,
     isPending: validate.isPending || publish.isPending,
     error: (validate.error ?? publish.error)?.message,
     onValidate: () => {
-      setApproval(undefined);
+      setValidated(undefined);
       publish.reset();
       validate.mutate(ref, {
         onSuccess: (result) => {
-          setApproval(result);
+          setValidated({ ...ref, ...result });
           if (result.revision !== revision)
             utils.notebooks.view.invalidate(ref);
         },

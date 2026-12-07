@@ -29,6 +29,7 @@ export function useNotebookMetricVisualization({
 }): Visualization {
   const { data, config } = useMemo(() => {
     const config: NonNullable<ChartProps["config"]> = {};
+    const seriesIds = new Map<string, string>();
     const data = rows.flatMap<DataPoint>((row) => {
       const rawValue = row[field];
       const value =
@@ -57,20 +58,25 @@ export function useNotebookMetricVisualization({
       const category = dimensions
         .map(({ field }, index) => `${field}: ${String(values[index] ?? "—")}`)
         .join(" · ");
-      // Series IDs must not collide with object keys used by the chart preparer.
-      const series = `series:${category}`;
-      config[series] = { label: time && category ? category : label };
+      let dimension = category || "Total";
+      if (time) {
+        const key = JSON.stringify(values);
+        const series = seriesIds.get(key) ?? `series:${seriesIds.size}`;
+        seriesIds.set(key, series);
+        config[series] = { label: category || label };
+        dimension = series;
+      }
 
       return [
         {
           time_dimension: time?.toISOString() ?? (category || "Total"),
-          dimension: time || kind === "line" ? series : category || "Total",
+          dimension,
           metric,
         },
       ];
     });
     return { data, config };
-  }, [dimensions, field, hasTimeDimension, kind, label, rows]);
+  }, [dimensions, field, hasTimeDimension, label, rows]);
 
   const chartType = (() => {
     if (kind === "line") return "LINE_TIME_SERIES";

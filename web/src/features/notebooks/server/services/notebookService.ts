@@ -1,6 +1,8 @@
 import { TRPCError } from "@trpc/server";
+import { InvalidRequestError } from "@langfuse/shared";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { validateQuery } from "@langfuse/shared/query";
+import { prepareExecuteQuery } from "@langfuse/shared/query/server";
 import { compilePublicApiObservationsFilter } from "@langfuse/shared/src/server";
 import {
   auditLog,
@@ -28,7 +30,7 @@ export function visibleDocuments(layout: Draft["layout"]) {
     : layout.documents;
 }
 
-export function validateDocument(jsonl: string, projectId: string) {
+export async function validateDocument(jsonl: string, projectId: string) {
   if (jsonl.includes("\0")) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -42,20 +44,24 @@ export function validateDocument(jsonl: string, projectId: string) {
     });
   }
   const ids = new Set<string>();
+  const liveBlocks: { blockId: string; definition: string }[] = [];
   function visit(value: unknown, depth: number): void {
     if (depth > MAX_NOTEBOOK_NESTING)
       throw new Error("Document is nested too deeply.");
     if (typeof value !== "object" || value === null) return;
     for (const child of Object.values(value)) visit(child, depth + 1);
   }
+  const chartQueries: Parameters<typeof prepareExecuteQuery>[0]["query"][] = [];
   function checkIds(block: z.output<typeof storedNotebookBlockSchema>): void {
     if (ids.has(block.id)) throw new Error(`Duplicate block ID: ${block.id}`);
     ids.add(block.id);
     if (ids.size > MAX_NOTEBOOK_BLOCKS) throw new Error("Too many blocks.");
     if (block.schema === "row@1") block.props.children.forEach(checkIds);
     if (block.schema === "chart@1") {
-      const result = validateQuery(block.props.query, "v2");
+      const { schema: _schema, ...query } = block.props.query;
+      const result = validateQuery(query, "v2");
       if (!result.valid) throw new Error(result.reason);
+      chartQueries.push(query);
     }
     if (block.schema === "table@1" && "source" in block.props) {
       const { name, filters } = block.props.source.query;
@@ -64,6 +70,12 @@ export function validateDocument(jsonl: string, projectId: string) {
         params: { name },
         advancedFilters: filters,
       });
+    }
+    if (
+      block.schema === "chart@1" ||
+      (block.schema === "table@1" && "source" in block.props)
+    ) {
+      liveBlocks.push({ blockId: block.id, definition: JSON.stringify(block) });
     }
   }
   for (const [index, line] of jsonl.split("\n").entries()) {
@@ -81,9 +93,37 @@ export function validateDocument(jsonl: string, projectId: string) {
       });
     }
   }
+  for (const query of chartQueries) {
+    try {
+      await prepareExecuteQuery({
+        projectId,
+        query,
+        version: "v2",
+        enableSingleLevelOptimization: true,
+      });
+    } catch (cause) {
+      if (!(cause instanceof InvalidRequestError)) throw cause;
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: cause.message,
+        cause,
+      });
+    }
+  }
+  return liveBlocks;
 }
 
-const documents = { orderBy: { documentId: "asc" } } as const;
+const documents = {
+  orderBy: { documentId: "asc" },
+  select: {
+    notebookId: true,
+    revision: true,
+    documentId: true,
+    title: true,
+    properties: true,
+    jsonl: true,
+  },
+} as const;
 
 async function lockNotebook(tx: Prisma.TransactionClient, ref: NotebookRef) {
   const rows = await tx.$queryRaw<{ id: string }[]>`
@@ -104,7 +144,7 @@ function latestRevisionNumber(tx: Prisma.TransactionClient, ref: NotebookRef) {
   });
 }
 
-function validatePublication(
+async function validatePublication(
   revision: Awaited<ReturnType<typeof readLatestDraft>>,
   projectId: string,
 ) {
@@ -119,7 +159,9 @@ function validatePublication(
       message: "All documents must be reachable before publication.",
     });
   }
-  revision.documents.forEach(({ jsonl }) => validateDocument(jsonl, projectId));
+  for (const { jsonl } of revision.documents) {
+    await validateDocument(jsonl, projectId);
+  }
 }
 
 function validateDocumentProperties(
@@ -191,7 +233,7 @@ function validatePropertyRules({ layout, documents }: Draft) {
   }
 }
 
-function validateDraft(draft: Draft, projectId: string) {
+async function validateDraft(draft: Draft, projectId: string) {
   const documentIds = new Set(
     draft.documents.map(({ documentId }) => documentId),
   );
@@ -201,11 +243,18 @@ function validateDraft(draft: Draft, projectId: string) {
       message: "Layout references a missing document.",
     });
   }
-  for (const { jsonl, properties } of draft.documents) {
-    validateDocument(jsonl, projectId);
-    validateDocumentProperties(properties);
+  const documents = [];
+  for (const document of draft.documents) {
+    const liveBlocks = await validateDocument(document.jsonl, projectId);
+    validateDocumentProperties(document.properties);
+    documents.push({
+      ...document,
+      liveBlocksIndexed: true,
+      liveBlocks: { createMany: { data: liveBlocks } },
+    });
   }
   validatePropertyRules(draft);
+  return documents;
 }
 
 async function prepareExistingNotebookRevision(
@@ -268,7 +317,7 @@ export async function saveDraft(
       message: "A base revision requires an existing notebook.",
     });
   }
-  validateDraft(input.draft, input.projectId);
+  const documents = await validateDraft(input.draft, input.projectId);
   return prisma.$transaction(async (tx) => {
     const { notebookId, number } = input.notebookId
       ? await prepareExistingNotebookRevision(
@@ -291,7 +340,7 @@ export async function saveDraft(
         number,
         editedAt: new Date(),
         layout: input.draft.layout,
-        documents: { create: input.draft.documents },
+        documents: { create: documents },
       },
     });
     await auditLog(
@@ -311,7 +360,7 @@ export async function saveDraft(
 
 export async function validateNotebook(ref: NotebookRef) {
   const revision = await readLatestDraft(ref);
-  validatePublication(revision, ref.projectId);
+  await validatePublication(revision, ref.projectId);
   return { revision: revision.number };
 }
 
@@ -349,7 +398,6 @@ export async function publishNotebook(
       revision: revision.number,
       url: `/project/${encodeURIComponent(ref.projectId)}/notebooks/${encodeURIComponent(ref.notebookId)}?revision=${revision.number}`,
     };
-    if (revision.publishedAt) return result;
     const latest = await latestRevisionNumber(tx, ref);
     if (revision.number !== latest.number) {
       throw new TRPCError({
@@ -357,7 +405,8 @@ export async function publishNotebook(
         message: "The draft has changed. Validate it before publishing again.",
       });
     }
-    validatePublication(revision, ref.projectId);
+    if (revision.publishedAt) return result;
+    await validatePublication(revision, ref.projectId);
     await tx.notebookRevision.update({
       where: {
         notebookId_number: {

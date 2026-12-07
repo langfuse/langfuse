@@ -1,65 +1,94 @@
-import Link from "next/link";
-import { type RouterOutputs } from "@/src/utils/api";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { type NotebookBlock } from "@/src/features/notebooks/schema";
+import {
+  SessionEventsWorkspace,
+  SessionPage,
+} from "@/src/features/sessions/SessionPages";
+import { Trace } from "@/src/features/traces/components/Trace";
+import { TraceDetailBody } from "@/src/features/traces/components/TraceDetailBody";
+import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailData";
+
+function TraceEmbed({
+  projectId,
+  traceId,
+}: {
+  projectId: string;
+  traceId: string;
+}) {
+  const trace = useTraceDetailData({ projectId, traceId });
+  if (!trace.isLoading && (!trace.data || trace.isError)) {
+    return <p>Trace unavailable.</p>;
+  }
+  return (
+    <TraceDetailBody
+      trace={trace.data}
+      context="peek"
+      truncatedAtObservations={trace.truncatedAtObservations}
+      isPlaceholderData={trace.isPlaceholderData}
+      header={{
+        variant: "page",
+        headerProps: { title: trace.data?.name ?? traceId, itemType: "TRACE" },
+      }}
+    />
+  );
+}
+
+function SessionEmbed({
+  projectId,
+  sessionId,
+}: {
+  projectId: string;
+  sessionId: string;
+}) {
+  const { readPath } = useReadPath();
+  const unified = useIsFeatureEnabled("unifiedTraceSessionView", { projectId });
+  if (readPath === "unknown") return <p>Loading session…</p>;
+  if (readPath === "v3")
+    return (
+      <SessionPage
+        projectId={projectId}
+        sessionId={sessionId}
+        pageLayout={EmbeddedSessionLayout}
+      />
+    );
+  if (!unified)
+    return (
+      <SessionEventsWorkspace projectId={projectId} sessionId={sessionId} />
+    );
+  return (
+    <Trace.Session
+      projectId={projectId}
+      sessionId={sessionId}
+      context="peek"
+      header={{
+        variant: "page",
+        headerProps: { title: sessionId, itemType: "SESSION" },
+      }}
+    />
+  );
+}
+
+function EmbeddedSessionLayout({ children }: { children?: ReactNode }) {
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>;
+}
 
 export function EvidenceEmbed({
   projectId,
   target,
-  entries,
 }: {
   projectId: string;
   target: Extract<NotebookBlock, { schema: "embed@1" }>["props"]["target"];
-  entries: RouterOutputs["notebooks"]["embed"];
 }) {
-  const projectPath = `/project/${encodeURIComponent(projectId)}`;
-  const path = `${projectPath}/${target.kind === "trace" ? "traces" : "sessions"}/${encodeURIComponent(target.id)}`;
+  const key = JSON.stringify([projectId, target.id]);
   return (
-    <div className="ph-no-capture bg-background flex min-w-0 flex-col overflow-hidden rounded-lg border text-sm">
-      <header className="bg-muted/40 flex items-center justify-between gap-2 border-b px-4 py-2">
-        <span className="font-bold capitalize">{target.kind}</span>
-        <Link className="text-muted-foreground underline" href={path}>
-          Open {target.kind}
-        </Link>
-      </header>
-      <div className="max-h-[32rem] divide-y overflow-auto">
-        {entries.map(
-          ({ id, traceId, name, timestamp, input, output }, index) => (
-            <details className="px-4 py-2" key={`${traceId}:${id}:${index}`}>
-              <summary className="cursor-pointer wrap-break-word">
-                {name ?? id}{" "}
-                <time className="text-muted-foreground text-xs">
-                  {new Date(timestamp).toISOString()}
-                </time>
-              </summary>
-              {target.kind === "session" && traceId && (
-                <Link
-                  href={`${projectPath}/traces/${encodeURIComponent(traceId)}`}
-                >
-                  Open trace
-                </Link>
-              )}
-              {(
-                [
-                  ["Input", input],
-                  ["Output", output],
-                ] as const
-              ).map(
-                ([label, value]) =>
-                  value != null && (
-                    <div key={label}>
-                      <h3>{label}</h3>
-                      <pre className="overflow-auto whitespace-pre-wrap">
-                        {typeof value === "string"
-                          ? value
-                          : JSON.stringify(value, null, 2)}
-                      </pre>
-                    </div>
-                  ),
-              )}
-            </details>
-          ),
-        )}
-      </div>
+    <div className="ph-no-capture flex h-[36rem] min-w-0 overflow-hidden rounded-lg border">
+      {target.kind === "trace" ? (
+        <TraceEmbed key={key} projectId={projectId} traceId={target.id} />
+      ) : (
+        <SessionEmbed key={key} projectId={projectId} sessionId={target.id} />
+      )}
     </div>
   );
 }
+import { type ReactNode } from "react";
