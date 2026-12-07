@@ -394,7 +394,7 @@ async function startManualRun(
 
 export async function getHaloAutomationHistory(
   prisma: PrismaClient,
-  session: Session,
+  session: AutomationSession,
   input: { projectId: string; automationId: string; cursor?: string },
 ) {
   const where = { ...projectAutomation(input), creatorId: session.user.id };
@@ -471,7 +471,7 @@ export async function getHaloAutomationHistory(
 
 export async function getHaloAutomationTranscript(
   prisma: PrismaClient,
-  session: Session,
+  session: AutomationSession,
   input: { projectId: string; automationId: string; runId: string },
 ) {
   const run = await prisma.haloAutomationRun.findFirst({
