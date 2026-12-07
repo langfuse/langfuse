@@ -1,7 +1,8 @@
 /* eslint-disable no-nested-ternary */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { X } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { formatBucketRange } from "@/src/features/events/components/outlier-strip/lib/binning";
 import { SCORE_OUTLIER_STRIP_METRICS } from "@/src/features/scores-chart-view/constants/scoreOutlierStripMetrics";
@@ -545,37 +546,39 @@ export function ScoreOutlierBarStrip({
                   {/* Same omission as the hover tooltip above — see its comment. */}
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Dismiss preview"
-                className="text-muted-foreground -mt-0.5 -mr-0.5 p-0.5"
-                onClick={() => {
-                  setTouchPreview(null);
-                  setHoverIndex(null);
-                  onSelectionChange?.(null);
-                }}
-              >
-                <X size="sm" />
-              </button>
+              <div className="-mt-0.5 -mr-0.5 shrink-0">
+                <IconButton
+                  icon={X}
+                  label="Dismiss preview"
+                  variant="plain"
+                  size="xs"
+                  onClick={() => {
+                    setTouchPreview(null);
+                    setHoverIndex(null);
+                    onSelectionChange?.(null);
+                  }}
+                />
+              </div>
             </div>
-            {previewHasData && (
-              <Button
-                size="sm"
-                className="mt-1.5 h-6 w-full text-[10px]"
-                onClick={() => {
-                  const range = {
-                    fromMs: activePreview.fromMs,
-                    toMs: activePreview.toMs,
-                  };
-                  setTouchPreview(null);
-                  setHoverIndex(null);
-                  onSelectionChange?.(null);
-                  onSelectBucket?.(range, { trigger: "touch_explore" });
-                }}
-              >
-                Explore this window
-              </Button>
-            )}
+            {previewHasData ? (
+              <div className="mt-1.5">
+                <Button
+                  text="Explore this window"
+                  size="sm"
+                  shouldFill
+                  onClick={() => {
+                    const range = {
+                      fromMs: activePreview.fromMs,
+                      toMs: activePreview.toMs,
+                    };
+                    setTouchPreview(null);
+                    setHoverIndex(null);
+                    onSelectionChange?.(null);
+                    onSelectBucket?.(range, { trigger: "touch_explore" });
+                  }}
+                />
+              </div>
+            ) : null}
           </div>
         </Layer>
       )}
