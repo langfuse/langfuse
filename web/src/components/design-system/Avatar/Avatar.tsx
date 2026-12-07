@@ -1,11 +1,11 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import * as AvatarPrimitive from "@radix-ui/react-avatar";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 const avatarVariants = cva("relative flex shrink-0 overflow-hidden", {
   variants: {
@@ -105,7 +105,7 @@ const Avatar = React.forwardRef<
               />
             ) : null}
             <AvatarPrimitive.Fallback
-              className={cn(
+              className={clsx(
                 "flex h-full w-full items-center justify-center rounded-[inherit] font-mono leading-none",
                 tone === "tinted"
                   ? tintedFallbackClass(normalizedDisplayName)

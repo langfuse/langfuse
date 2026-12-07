@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import {
   GripVerticalIcon,
   MoreVerticalIcon,
@@ -9,7 +10,6 @@ import {
 } from "../DropdownMenu/DropdownMenu";
 import { IconButton } from "../IconButton/IconButton";
 import { Tooltip } from "../Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 /** Actions for a containing `group` card, revealed by hover or keyboard focus. */
 export function DataCardActionBar({
@@ -31,7 +31,7 @@ export function DataCardActionBar({
 }) {
   return (
     <div
-      className={cn(
+      className={clsx(
         "text-muted-foreground flex shrink-0 items-center gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100",
         noCapture && "ph-no-capture",
       )}

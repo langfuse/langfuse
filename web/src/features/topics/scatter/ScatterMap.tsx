@@ -13,6 +13,7 @@ export function ScatterMap({
   onSelectTrace,
   selectedTraceId,
   matchingTraceIds,
+  matchCounts,
   fillContainer = false,
   previewOnSelect = false,
   pinSelection = false,
@@ -40,6 +41,7 @@ export function ScatterMap({
       onSelectTrace={onSelectTrace}
       selectedTraceId={selectedTraceId}
       matchingTraceIds={matchingTraceIds}
+      matchCounts={matchCounts}
       fillContainer={fillContainer}
       previewOnSelect={previewOnSelect}
       pinSelection={pinSelection}
@@ -59,6 +61,7 @@ type ScatterMapProps = {
   onSelectTrace: (traceId: string | null) => void;
   selectedTraceId: string | null;
   matchingTraceIds?: ReadonlySet<string>;
+  matchCounts?: ReadonlyMap<string, number>;
   fillContainer?: boolean;
   previewOnSelect?: boolean;
   /** Keeps the selected trace's summary card open, e.g. while its peek shows. */

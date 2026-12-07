@@ -59,6 +59,7 @@ import {
   TupleSubcolumnNode,
   WithFillNode,
   asOperationNode,
+  assertValueType,
   finalTable,
   type ArrayJoinVariant,
   type ClickHouseSelectQueryNode,
@@ -580,6 +581,13 @@ export function arrayLength(
   return functionCall("length", [array]);
 }
 
+/** ClickHouse `length(map)`: the number of entries in a map. */
+export function mapLength(
+  map: Expression<Record<string, unknown>>,
+): ChExpression<number> {
+  return functionCall("length", [map]);
+}
+
 /** ClickHouse `arrayConcat(a, b, …)`: the elements of each array in turn. */
 export function arrayConcat<T>(
   ...arrays: Expression<T[]>[]
@@ -1025,14 +1033,40 @@ export function assumeNotNull<T>(value: Expression<T | null>): ChExpression<T> {
 }
 
 /**
+ * ClickHouse `CAST(value, 'type')`, the same expression as
+ * `CAST(value AS type)`: `cast<number[] | string[]>(scores,
+ * "Variant(Array(Float64), Array(String))")`. Not Kysely's `eb.cast`, which
+ * takes only SQL-standard type names.
+ *
+ * - `type`: a code constant, never user input, inlined as a quoted literal.
+ *   The check at the call is by character only: a name, then parentheses
+ *   holding names, integers, commas, spaces and quoted words
+ *   (`DateTime64(3, 'UTC')`). It throws on `String} or 1=1`, but also on
+ *   valid types with `=` arguments (`Enum8('a' = 1)`,
+ *   `JSON(max_dynamic_paths=10)`) and any type containing `identifier`. It
+ *   does not balance parentheses or know type names: ClickHouse rejects
+ *   `Array(()` or `Flaot64` when it runs the query.
+ * - `T`: the caller's claim about the result, not checked against `type`;
+ *   without it the result is `unknown`.
+ * - A bound value compared against the result has no registry type to
+ *   borrow: pass it as `typedValue(…)`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function cast<T = unknown>(
+  value: Expression<unknown>,
+  type: string,
+): ChExpression<T> {
+  assertValueType(type);
+  return functionCall("CAST", [value, ValueNode.createImmediate(type)]);
+}
+
+/**
  * A typed NULL: `CAST(NULL, 'Nullable(Int64)')`, the same expression as
  * `CAST(NULL AS Nullable(Int64))`.
  */
 export function typedNull(type: "Nullable(Int64)"): ChExpression<null> {
-  return functionCall("CAST", [
-    ValueNode.createImmediate(null),
-    ValueNode.createImmediate(type),
-  ]);
+  return cast<null>(literal(null), type);
 }
 
 /**

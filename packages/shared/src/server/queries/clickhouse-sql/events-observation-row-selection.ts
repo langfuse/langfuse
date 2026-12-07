@@ -1,27 +1,12 @@
 import { eventsTableCols } from "../../../eventsTable";
-import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import type { OrderByState } from "../../../interfaces/orderBy";
-import {
-  hasValidTracingSearchTypes,
-  TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
-  type TracingSearchType,
-} from "../../../interfaces/search";
+import { type TracingSearchType } from "../../../interfaces/search";
 import {
   fromFilterState,
   type FilterStateCondition,
 } from "../../../query-ast/filterStateCodec";
-import type {
-  PredicateAnd,
-  PredicateCondition,
-} from "../../../query-ast/predicate";
-import {
-  eventsPredicateSource,
-  resolvePredicateSourceField,
-} from "../../../query-ast/sources";
 import { findUiColumnMapping } from "../../../tableDefinitions/types";
 import type { FilterCondition } from "../../../types";
-import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
-import { QueryCompileError } from "../../query-ast/errors";
 import {
   compileEventsPredicate,
   compileEventsSearch,
@@ -39,10 +24,7 @@ import {
   NumberObjectFilter,
 } from "./clickhouse-filter";
 import { EventsQueryBuilder } from "./event-query-builder";
-import {
-  createFilterFromFilterState,
-  resolveLegacyScoreFilterColumn,
-} from "./factory";
+import { createFilterFromFilterState } from "./factory";
 import {
   eventsScoresAggregation,
   eventsTracesScoresAggregationFromObservationStart,
@@ -52,6 +34,21 @@ import {
   resolveScoreDataRequirement,
 } from "./score-filter-pushdown";
 import { clickhouseSearchCondition } from "./search";
+import {
+  assertEventsRowSelectionLowerable,
+  type EventsObservationFilterGroups,
+  groupEventsObservationFilters,
+  type StartTimeBounds,
+  startTimeBoundsOf,
+  startTimeFromOf,
+} from "../../repositories/events-row-selection";
+
+export {
+  type EventsObservationFilterGroups,
+  groupEventsObservationFilters,
+  type StartTimeBounds,
+  withoutPositionInTrace,
+} from "../../repositories/events-row-selection";
 
 const EVENT_SEARCH_COLUMNS = [
   "span_id",
@@ -73,17 +70,6 @@ export const eventSearchCondition = (opts: {
     searchColumns: EVENT_SEARCH_COLUMNS,
     useEventsTablePath: true,
   });
-
-type EventFilterGroup =
-  | "events"
-  | "observationScores"
-  | "traceScores"
-  | "comments";
-
-export type EventsObservationFilterGroups = Record<
-  EventFilterGroup,
-  FilterCondition[]
->;
 
 export type EventsObservationRowSelectionInput = {
   projectId: string;
@@ -188,73 +174,6 @@ export const toLevelAgnosticScoreFilter = (filter: Filter): Filter => {
   return filter;
 };
 
-const classifyFilter = (filter: FilterCondition): EventFilterGroup => {
-  const filterColumn = resolveLegacyScoreFilterColumn(
-    filter,
-    eventsTableUiColumnDefinitions,
-  );
-  const columnDefinition = findUiColumnMapping(
-    eventsTableUiColumnDefinitions,
-    filterColumn,
-  );
-
-  if (columnDefinition?.clickhouseTableName === "comments") {
-    return "comments";
-  }
-
-  if (
-    columnDefinition?.clickhouseSelect.startsWith(`${TRACE_SCORES_JOIN_ALIAS}.`)
-  ) {
-    return "traceScores";
-  }
-
-  if (columnDefinition?.clickhouseSelect.startsWith("s.")) {
-    return "observationScores";
-  }
-
-  return "events";
-};
-
-/**
- * Every events row selection runs it before compiling the filter groups.
- * Throws:
- * - `QueryCompileError` for a comment filter: callers resolve those to event
- *   IDs first (`applyCommentFilters`), so one left over is a caller bug, and
- *   the user sees an internal error, not this message;
- * - `InvalidRequestError` for a search without a search type.
- */
-export const assertEventsRowSelectionLowerable = (
-  filterGroups: EventsObservationFilterGroups,
-  searchQuery: string | undefined,
-  searchType: TracingSearchType[] | undefined,
-): void => {
-  if (filterGroups.comments.length > 0) {
-    throw new QueryCompileError(
-      "Event comment filters must be resolved before building the ClickHouse row selection.",
-    );
-  }
-  if (!hasValidTracingSearchTypes({ searchQuery, searchType })) {
-    throw new InvalidRequestError(TRACING_SEARCH_TYPE_REQUIRED_MESSAGE);
-  }
-};
-
-export const groupEventsObservationFilters = (
-  filter: FilterCondition[] | null,
-): EventsObservationFilterGroups => {
-  const filterGroups: EventsObservationFilterGroups = {
-    events: [],
-    observationScores: [],
-    traceScores: [],
-    comments: [],
-  };
-
-  for (const filterItem of filter ?? []) {
-    filterGroups[classifyFilter(filterItem)].push(filterItem);
-  }
-
-  return filterGroups;
-};
-
 /**
  * The row conditions of the events (non-score) filters and the free-text
  * search, each compiled through the events predicate (`undefined` without
@@ -268,48 +187,6 @@ export type EventsRowConditions = {
   startTime: StartTimeBounds;
 };
 
-/** `startTime` bounds in epoch ms; a missing side is unbounded. */
-export type StartTimeBounds = { from?: number; to?: number };
-
-/** The conditions of `predicate`, a conjunction `fromFilterState` built. */
-const predicateConditions = (predicate: PredicateAnd): PredicateCondition[] =>
-  predicate.children.filter(
-    (child): child is PredicateCondition => child.kind === "condition",
-  );
-
-/**
- * The tightest `startTime` bounds among the top-level conditions of
- * `predicate`: the latest `>` / `>=` value and the earliest `<` / `<=`
- * value. Every row matches all of them, so they are sound bounds for the score
- * CTEs and the scan windows.
- */
-export const startTimeBoundsOf = (predicate: PredicateAnd): StartTimeBounds => {
-  let from: number | undefined;
-  let to: number | undefined;
-  for (const condition of predicateConditions(predicate)) {
-    if (condition.type !== "datetime") continue;
-    if (
-      resolvePredicateSourceField(eventsPredicateSource, condition.field.id)
-        ?.id !== "startTime"
-    ) {
-      continue;
-    }
-    const value = new Date(condition.value).getTime();
-    if (condition.op === ">" || condition.op === ">=") {
-      from = Math.max(from ?? value, value);
-    } else {
-      to = Math.min(to ?? value, value);
-    }
-  }
-  return { from, to };
-};
-
-/** The lower bound of `bounds` as ClickHouse text, if any. */
-export const startTimeFromOf = (bounds: StartTimeBounds): string | null =>
-  bounds.from === undefined
-    ? null
-    : convertDateToClickhouseDateTime(new Date(bounds.from));
-
 /** `condition` as a WHERE clause of the raw-SQL builders; none without one. */
 export const rowConditionClause = (
   condition: CompiledEventsCondition | undefined,
@@ -317,16 +194,6 @@ export const rowConditionClause = (
   query: condition?.sql ?? "",
   params: condition?.params,
 });
-
-/**
- * `filter` without its `positionInTrace` leaves. They select events by their
- * place in the trace, not by a row condition, so callers of the row-selection
- * planner strip them first and handle them on their own, or drop them.
- */
-export const withoutPositionInTrace = (
-  filter: FilterCondition[] | null,
-): FilterCondition[] =>
-  (filter ?? []).filter((leaf) => leaf.type !== "positionInTrace");
 
 /**
  * {@link EventsRowConditions} for the events filters and the search. Both read

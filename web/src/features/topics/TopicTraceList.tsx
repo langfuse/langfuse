@@ -83,6 +83,7 @@ export function TopicTraceList({
   traces,
   rowHeightKey = "topicTraces",
   totalCount,
+  matchCount,
   tracingTopic,
   peekView,
   tracePanelRef,
@@ -264,10 +265,20 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
-            {totalCount !== null && (
-              <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                · {traceCountLabel(totalCount)}
+            {matchCount ? (
+              <span
+                className="text-muted-foreground shrink-0 font-mono text-xs"
+                title="Counted on the map's traces"
+              >
+                · {matchCount.matched.toLocaleString()} of{" "}
+                {traceCountLabel(matchCount.mapped)} match
               </span>
+            ) : (
+              totalCount !== null && (
+                <span className="text-muted-foreground shrink-0 font-mono text-xs">
+                  · {traceCountLabel(totalCount)}
+                </span>
+              )
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -342,6 +353,8 @@ type TopicTraceListProps = {
   rowHeightKey?: string;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
+  /** While filters are on, how many of the map's traces in this list match. */
+  matchCount?: { matched: number; mapped: number };
   /** Topic filters for the listed traces; Open in Tracing is hidden without them. */
   tracingTopic?: TopicTracingTarget;
   peekView: DataTablePeekViewProps;
