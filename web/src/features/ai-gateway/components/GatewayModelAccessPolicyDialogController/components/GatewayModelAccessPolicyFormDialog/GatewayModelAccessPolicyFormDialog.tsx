@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
@@ -8,9 +8,9 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
+import { PolicyToggleRow } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/components/PolicyToggleRow/PolicyToggleRow";
 import {
   GatewayTargetsInput,
   type GatewayEveryoneOptionOverride,
@@ -210,34 +210,23 @@ export function GatewayModelAccessPolicyFormDialog({
             ) : null}
           </div>
 
-          <FormField
+          <Controller
             control={form.control}
             name="onlyPricedModels"
-            label="Only allow models with a price"
-          >
-            {({
-              id,
-              inputDescribedById,
-              error,
-              name,
-              value,
-              onChange,
-              onBlur,
-              ref,
-            }) => (
-              <SwitchInput
-                id={id}
-                description="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
-                name={name}
-                checked={value}
-                onBlur={onBlur}
-                onCheckedChange={onChange}
-                ref={ref}
-                aria-describedby={inputDescribedById}
-                aria-invalid={Boolean(error)}
+            render={({ field, fieldState }) => (
+              <PolicyToggleRow
+                label="Only allow models with a price"
+                description="Require configured pricing to call a model."
+                tooltip="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
+                name={field.name}
+                checked={field.value}
+                onBlur={field.onBlur}
+                onCheckedChange={field.onChange}
+                ref={field.ref}
+                aria-invalid={Boolean(fieldState.error)}
               />
             )}
-          </FormField>
+          />
 
           <FormField control={form.control} name="targets" label="Applies to">
             {({ id, inputDescribedById, error, value, onChange }) => (
