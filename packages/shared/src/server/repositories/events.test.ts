@@ -49,6 +49,7 @@ import {
   getTraceDeleteCursorPageFromEvents,
 } from "./events";
 import { ClickHouseQueryAbortedError } from "./clickhouse";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { type EventsTableFilterState } from "../../types";
 
 const inputContainsFilter: EventsTableFilterState = [
@@ -236,6 +237,30 @@ describe("events observation list exec options", () => {
       clickhouseSettings: { read_in_order_use_buffering: 0 },
     });
   });
+});
+
+describe("events observation list sort", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockQueryClickhouse.mockResolvedValue([]);
+  });
+
+  // Their mappings name no sortable value, so ClickHouse would reject the SQL.
+  it.each(["Metadata", "Comment Count"])(
+    "rejects a sort by %s before the read",
+    async (column) => {
+      await expect(
+        getObservationsWithModelDataFromEventsTable({
+          projectId: "proj-1",
+          filter: [],
+          orderBy: { column, order: "DESC" },
+          limit: 1,
+          offset: 0,
+        }),
+      ).rejects.toThrow(InvalidRequestError);
+      expect(mockQueryClickhouse).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("getObservationsV2FromEventsTableForPublicApi query shape", () => {
