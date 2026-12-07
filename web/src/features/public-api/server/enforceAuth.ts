@@ -152,13 +152,13 @@ function enforceApiKey(
   addUserToSpan({ apiKeyId, publicKey }, span);
 
   if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
-    return enforceOrgApiKey(context, action, span);
+    return enforceOrgAuthz(context, action, span);
   }
-  return enforceProjectApiKey(context, req, action, span);
+  return enforceProjectAuthz(context, req, action, span);
 }
 
-/** enforceOrgApiKey authorizes an org action against the api key's bound org. */
-function enforceOrgApiKey(
+/** enforceOrgAuthz authorizes an org action against the api key's bound org. */
+function enforceOrgAuthz(
   context: AuthorizationContext,
   action: OrganizationAction,
   span: Span,
@@ -171,8 +171,8 @@ function enforceOrgApiKey(
   return access(context, org);
 }
 
-/** enforceProjectApiKey authorizes a project action, or skips authz, on the project the request names within the api key's bound org. */
-function enforceProjectApiKey(
+/** enforceProjectAuthz authorizes a project action, or skips authz, on the project the request names within the api key's bound org. */
+function enforceProjectAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
   action: ProjectAction | typeof __dangerouslySkipAuthz,
