@@ -133,7 +133,7 @@ async function enforceAdmin(
   addUserToSpan({ orgId: org.orgId }, span);
 
   const target = { ...project, ...org };
-  const decision = checkAccess(context, action, target);
+  const decision = checkAccess(context, action, org.orgId, project.projectId);
   if (!decision.success) return decision;
   return access(context, target);
 }
@@ -166,7 +166,7 @@ function enforceOrgAuthz(
   const org = getOrgId(context, undefined, span);
   if (!org.success) return org;
 
-  const decision = checkAccess(context, action, org);
+  const decision = checkAccess(context, action, org.orgId);
   if (!decision.success) return decision;
   return access(context, org);
 }
@@ -185,7 +185,7 @@ function enforceProjectAuthz(
   if (!org.success) return org;
 
   const target = { ...project, ...org };
-  const decision = checkAccess(context, action, target);
+  const decision = checkAccess(context, action, org.orgId, project.projectId);
   if (!decision.success) return decision;
   return access(context, target);
 }
@@ -194,7 +194,8 @@ function enforceProjectAuthz(
 function checkAccess(
   context: AuthorizationContext,
   action: ApiAction,
-  { orgId, projectId }: TargetResponse,
+  orgId: string,
+  projectId?: string,
 ): Decision {
   if (action === __dangerouslySkipAuthz) return { success: true };
   const tenant = OrganizationId(orgId);
