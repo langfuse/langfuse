@@ -805,11 +805,11 @@ async fn cut_off_stream_estimates_input_only_when_all_reported_counts_are_zero()
     let context =
         resolved_request_context_for(ApiFormat::AnthropicMessages, "provider-secret", "usage")
             .await;
-    let request =
-        br#"{"model":"claude","stream":true,"messages":[{"role":"user","content":"Hi"}]}"#;
+    // A plain-text document's `data` is billed text; a base64 image's is not.
+    let request = br#"{"model":"claude","stream":true,"messages":[{"role":"user","content":[{"type":"document","source":{"type":"text","media_type":"text/plain","data":"Quarterly report"}},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}},{"type":"text","text":"Hi"}]}]}"#;
     // Vercel's placeholder zeros, then a prompt served entirely from cache.
     for (reported, expected) in [
-        (json!({"input_tokens": 0, "output_tokens": 0}), 11),
+        (json!({"input_tokens": 0, "output_tokens": 0}), 42),
         (
             json!({"input_tokens": 0, "output_tokens": 1, "cache_read_input_tokens": 500}),
             0,

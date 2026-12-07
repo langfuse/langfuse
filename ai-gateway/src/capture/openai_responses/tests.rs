@@ -1398,7 +1398,7 @@ async fn cut_off_stream_estimates_usage_despite_preliminary_zeros() {
     assert!(facts.usage_estimated);
     assert_eq!(
         facts.inference.usage_details,
-        Some(json!({"input_tokens": 18, "output_tokens": 3, "total_tokens": 21}))
+        Some(json!({"input_tokens": 20, "output_tokens": 3, "total_tokens": 23}))
     );
 }
 

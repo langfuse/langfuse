@@ -6,16 +6,18 @@ use std::{borrow::Cow, collections::BTreeMap};
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json, value::RawValue};
 
-/// Members holding base64, URL or encrypted payloads, which providers do not
-/// bill as text tokens: media, a replayed generated image (`result`), and
-/// encrypted reasoning or its signature.
-const OPAQUE_KEYS: [&str; 6] = [
-    "data",
-    "file_data",
-    "image_url",
-    "result",
-    "encrypted_content",
-    "signature",
+/// Members that always hold base64, URL or encrypted payloads, which
+/// providers do not bill as text tokens.
+const OPAQUE_KEYS: [&str; 3] = ["file_data", "image_url", "encrypted_content"];
+/// Members that hold such a payload only inside an object of an
+/// [`OPAQUE_TYPES`] type or under `input_audio`; elsewhere they are text.
+const PAYLOAD_KEYS: [&str; 3] = ["data", "result", "signature"];
+/// A base64 source, a replayed generated image, and signed or redacted thinking.
+const OPAQUE_TYPES: [&str; 4] = [
+    "base64",
+    "image_generation_call",
+    "thinking",
+    "redacted_thinking",
 ];
 /// Top-level Responses members that bill context stored at the provider, which
 /// the request body does not carry.
@@ -51,7 +53,8 @@ impl TokenEstimate {
         }
         let mut estimate = Self::default();
         // A body the walk cannot read keeps the text counted before the error.
-        let _ = Text(&mut estimate).deserialize(&mut serde_json::Deserializer::from_slice(body));
+        let _ =
+            Text::new(&mut estimate).deserialize(&mut serde_json::Deserializer::from_slice(body));
         Some(estimate)
     }
 }
@@ -87,7 +90,27 @@ pub(super) fn complete_usage(
     }
 }
 
-struct Text<'e>(&'e mut TokenEstimate);
+struct Text<'e> {
+    estimate: &'e mut TokenEstimate,
+    /// The value sits under `input_audio`, whose `data` is always audio.
+    audio: bool,
+}
+
+impl<'e> Text<'e> {
+    fn new(estimate: &'e mut TokenEstimate) -> Self {
+        Self {
+            estimate,
+            audio: false,
+        }
+    }
+
+    fn child(&mut self, audio: bool) -> Text<'_> {
+        Text {
+            estimate: &mut *self.estimate,
+            audio,
+        }
+    }
+}
 
 impl<'de> DeserializeSeed<'de> for Text<'_> {
     type Value = ();
@@ -105,7 +128,7 @@ impl<'de> Visitor<'de> for Text<'_> {
     }
 
     fn visit_str<E>(self, text: &str) -> Result<(), E> {
-        self.0.add(text);
+        self.estimate.add(text);
         Ok(())
     }
 
@@ -129,18 +152,38 @@ impl<'de> Visitor<'de> for Text<'_> {
         Ok(())
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<(), A::Error> {
-        while items.next_element_seed(Text(&mut *self.0))?.is_some() {}
+    fn visit_seq<A: SeqAccess<'de>>(mut self, mut items: A) -> Result<(), A::Error> {
+        while items.next_element_seed(self.child(false))?.is_some() {}
         Ok(())
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, mut members: A) -> Result<(), A::Error> {
+    fn visit_map<A: MapAccess<'de>>(mut self, mut members: A) -> Result<(), A::Error> {
+        // A payload member is counted once the object's `type` is known.
+        let mut payloads = Vec::new();
+        let mut opaque_type = false;
         while let Some(key) = members.next_key::<Cow<'de, str>>()? {
             if OPAQUE_KEYS.contains(&key.as_ref()) {
                 members.next_value::<IgnoredAny>()?;
+                continue;
+            }
+            self.estimate.add(&key);
+            if PAYLOAD_KEYS.contains(&key.as_ref()) {
+                payloads.push(members.next_value::<Box<RawValue>>()?);
+            } else if key == "type" {
+                let kind = members.next_value::<Value>()?;
+                if let Some(kind) = kind.as_str() {
+                    opaque_type |= OPAQUE_TYPES.contains(&kind);
+                    self.estimate.add(kind);
+                }
             } else {
-                self.0.add(&key);
-                members.next_value_seed(Text(&mut *self.0))?;
+                members.next_value_seed(self.child(key == "input_audio"))?;
+            }
+        }
+        if !(self.audio || opaque_type) {
+            for payload in payloads {
+                let mut payload = serde_json::Deserializer::from_str(payload.get());
+                // A payload member is valid JSON the body parse already read.
+                let _ = self.child(false).deserialize(&mut payload);
             }
         }
         Ok(())

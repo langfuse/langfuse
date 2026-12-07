@@ -257,41 +257,49 @@ fn reserve(used: &mut usize, bytes: usize) -> Result<(), Gap> {
 }
 
 /// Counts the generated text, refusal, reasoning, tool input or function
-/// arguments and audio transcript in `delta`. Returns whether it carries any generated content,
-/// audio data included.
+/// arguments and audio transcript in `delta`. Returns whether it starts the
+/// completion: generated text, refusal, function arguments or audio, but not
+/// reasoning or custom tool input.
 fn count_generated(delta: &Map<String, Value>, mut generated: Option<&mut TokenEstimate>) -> bool {
     fn nonempty(value: Option<&Value>) -> Option<&str> {
         value.and_then(Value::as_str).filter(|v| !v.is_empty())
     }
     let calls = delta.get("tool_calls").and_then(Value::as_array);
     let audio = delta.get("audio");
-    let texts = [
+    let completion = [
         delta.get("content"),
         delta.get("refusal"),
-        // Some servers send the same reasoning under both names.
-        delta
-            .get("reasoning_content")
-            .filter(|value| nonempty(Some(value)).is_some())
-            .or_else(|| delta.get("reasoning")),
         delta
             .get("function_call")
             .and_then(|call| call.get("arguments")),
         audio.and_then(|audio| audio.get("transcript")),
     ]
     .into_iter()
-    .chain(calls.into_iter().flatten().flat_map(|call| {
-        [
-            call.pointer("/function/arguments"),
-            call.pointer("/custom/input"),
-        ]
-    }))
+    .chain(
+        calls
+            .into_iter()
+            .flatten()
+            .map(|call| call.pointer("/function/arguments")),
+    )
     .filter_map(nonempty);
     let mut started = nonempty(audio.and_then(|audio| audio.get("data"))).is_some();
-    for text in texts {
+    for text in completion {
         if let Some(generated) = generated.as_deref_mut() {
             generated.add(text);
         }
         started = true;
+    }
+    if let Some(generated) = generated {
+        // Some servers send the same reasoning under both names.
+        let reasoning =
+            nonempty(delta.get("reasoning_content")).or_else(|| nonempty(delta.get("reasoning")));
+        let custom_inputs = calls
+            .into_iter()
+            .flatten()
+            .filter_map(|call| nonempty(call.pointer("/custom/input")));
+        for text in reasoning.into_iter().chain(custom_inputs) {
+            generated.add(text);
+        }
     }
     started
 }
