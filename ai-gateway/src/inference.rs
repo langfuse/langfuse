@@ -511,12 +511,9 @@ impl InferenceService {
         reservation: &mut Option<MemoryReservation>,
         correlation: &mut RequestCorrelation,
     ) -> Result<(), ResolutionError> {
-        if let Err(error) = crate::policy_limits::check_request(
-            route,
-            context.request_limits(),
-            request.body(),
-            &request.policy_fields,
-        ) {
+        if let Err(error) =
+            crate::policy_limits::check_request(route, context.request_limits(), request.body())
+        {
             self.refuse(
                 context,
                 route,

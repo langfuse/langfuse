@@ -23,7 +23,6 @@ use crate::{
         resolution_origin,
     },
     observability::{ErrorOrigin, Wait},
-    policy_limits::{PolicyRequestFields, RawField},
     providers::{ForwardError, ProviderError, RequestBody, Route, StreamOptions},
     resolution::{ApiFormat, ResolutionError, SpendLimitExceeded},
     server::GatewayLifecycleState,
@@ -313,8 +312,6 @@ pub(crate) struct ParsedRequest {
     streaming: bool,
     /// Where the conversation members guardrails scan sit.
     pub(crate) scanned: ScannedMembers,
-    /// Where reasoning and fast-mode members sit, for policy limit checks.
-    pub(crate) policy_fields: PolicyRequestFields,
 }
 
 impl ParsedRequest {
@@ -329,15 +326,6 @@ struct Members<'a> {
     /// Kept raw so a non-boolean value is left for the provider to reject.
     stream: Seen<'a>,
     stream_options: Seen<'a>,
-    reasoning_effort: Seen<'a>,
-    reasoning: Seen<'a>,
-    service_tier: Seen<'a>,
-    output_config: Seen<'a>,
-    thinking: Seen<'a>,
-    speed: Seen<'a>,
-    extra_body: Seen<'a>,
-    enable_thinking: Seen<'a>,
-    thinking_budget: Seen<'a>,
     /// The members guardrails scan, in the order of `MembersSeed::scanned`.
     scanned: Vec<Seen<'a>>,
 }
@@ -400,15 +388,6 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
             model: Seen::Absent,
             stream: Seen::Absent,
             stream_options: Seen::Absent,
-            reasoning_effort: Seen::Absent,
-            reasoning: Seen::Absent,
-            service_tier: Seen::Absent,
-            output_config: Seen::Absent,
-            thinking: Seen::Absent,
-            speed: Seen::Absent,
-            extra_body: Seen::Absent,
-            enable_thinking: Seen::Absent,
-            thinking_budget: Seen::Absent,
             scanned: vec![Seen::Absent; self.scanned.len()],
         };
         while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
@@ -417,15 +396,6 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
                 "model" => members.model.record(value),
                 "stream" => members.stream.record(value),
                 "stream_options" => members.stream_options.record(value),
-                "reasoning_effort" | "reasoningEffort" => members.reasoning_effort.record(value),
-                "reasoning" => members.reasoning.record(value),
-                "service_tier" => members.service_tier.record(value),
-                "output_config" => members.output_config.record(value),
-                "thinking" => members.thinking.record(value),
-                "speed" => members.speed.record(value),
-                "extra_body" | "extraBody" => members.extra_body.record(value),
-                "enable_thinking" => members.enable_thinking.record(value),
-                "thinking_budget" | "thinkingBudget" => members.thinking_budget.record(value),
                 _ => {}
             }
             if let Some(seen) = self
@@ -489,17 +459,6 @@ fn parse_request_body(
             Seen::Duplicated => scanned.mark_duplicated(),
         }
     }
-    let policy_fields = PolicyRequestFields {
-        reasoning_effort: to_raw_field(&bytes, members.reasoning_effort)?,
-        reasoning: to_raw_field(&bytes, members.reasoning)?,
-        service_tier: to_raw_field(&bytes, members.service_tier)?,
-        output_config: to_raw_field(&bytes, members.output_config)?,
-        thinking: to_raw_field(&bytes, members.thinking)?,
-        speed: to_raw_field(&bytes, members.speed)?,
-        extra_body: to_raw_field(&bytes, members.extra_body)?,
-        enable_thinking: to_raw_field(&bytes, members.enable_thinking)?,
-        thinking_budget: to_raw_field(&bytes, members.thinking_budget)?,
-    };
     Ok(ParsedRequest {
         bytes,
         model,
@@ -507,18 +466,7 @@ fn parse_request_body(
         stream_options,
         streaming,
         scanned,
-        policy_fields,
     })
-}
-
-fn to_raw_field(body: &[u8], seen: Seen<'_>) -> Result<RawField, InferenceHttpError> {
-    match seen {
-        Seen::Absent => Ok(RawField::Absent),
-        Seen::Once(raw) => Ok(RawField::Present(
-            value_range(body, raw).ok_or(InferenceHttpError::InvalidBody)?,
-        )),
-        Seen::Duplicated => Ok(RawField::Duplicated),
-    }
 }
 
 /// The byte range of a value borrowed from `body`.
