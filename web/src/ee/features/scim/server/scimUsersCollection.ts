@@ -1,16 +1,15 @@
-import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { isBaseError, hasEntitlementBasedOnPlan } from "@langfuse/shared";
+import { isBaseError } from "@langfuse/shared";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/ownershipChange";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import { type ScimUsersActor } from "@/src/features/scim/server/scimUsers";
 import {
   readScimUser,
   requireCreateRole,
@@ -19,52 +18,10 @@ import {
 export async function handleScimUsersCollection(
   req: NextApiRequest,
   res: NextApiResponse,
+  actor: ScimUsersActor,
 ) {
-  await runMiddleware(req, res, cors);
-
-  if (req.method !== "GET" && req.method !== "POST") {
-    logger.error(
-      `[SCIM] Method not allowed for ${req.method} on /api/public/scim/Users`,
-    );
-    return res.status(405).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: "Method not allowed",
-      status: 405,
-    });
-  }
-
-  // CHECK AUTH
-  const authCheck = await enforceAuth({
-    req,
-    action:
-      req.method === "GET"
-        ? "organizationMembers:read"
-        : "organizationMembers:CUD",
-  });
-  if (!authCheck.success) {
-    return writeScimError(res, authCheck.error);
-  }
-  // END CHECK AUTH
-
-  // Gate SCIM provisioning behind the `admin-api` entitlement, matching the
-  // sibling organization admin endpoints (memberships, projects, apiKeys).
-  // Without this, any org-scoped key could create users and assign roles on
-  // plans that do not include the feature.
-  if (
-    !hasEntitlementBasedOnPlan({
-      plan: authCheck.scope.plan,
-      entitlement: "admin-api",
-    })
-  ) {
-    return res.status(403).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: "This feature is not available on your current plan.",
-      status: 403,
-    });
-  }
-
   logger.info(
-    `[SCIM] Received request for /api/public/scim/Users with method ${req.method} for orgId ${authCheck.scope.orgId}`,
+    `[SCIM] Received request for /api/public/scim/Users with method ${req.method} for orgId ${actor.orgId}`,
   );
 
   if (req.method === "GET") {
@@ -91,7 +48,7 @@ export async function handleScimUsersCollection(
       const totalCount = await prisma.organizationMembership.count({
         where: {
           user: whereClause,
-          orgId: authCheck.scope.orgId,
+          orgId: actor.orgId,
         },
       });
 
@@ -99,7 +56,7 @@ export async function handleScimUsersCollection(
       const userMapping = await prisma.organizationMembership.findMany({
         where: {
           user: whereClause,
-          orgId: authCheck.scope.orgId,
+          orgId: actor.orgId,
         },
         skip: parsedStartIndex - 1, // SCIM uses 1-based indexing
         take: parsedCount,
@@ -171,12 +128,12 @@ export async function handleScimUsersCollection(
 
       await assertValidOrgOwnershipChange({
         tx: prisma,
-        context: authCheck.ctx,
-        orgId: authCheck.scope.orgId,
+        context: actor.ctx,
+        orgId: actor.orgId,
         from: undefined,
         to: role,
       });
-      requireGatewayEnabledForRole(authCheck.scope.orgId, role);
+      requireGatewayEnabledForRole(actor.orgId, role);
 
       // Check if user already exists. Normalize the email to lowercase to
       // stay consistent with the upsert below; otherwise a case-variant
@@ -188,13 +145,13 @@ export async function handleScimUsersCollection(
           user: {
             email: normalizedEmail,
           },
-          orgId: authCheck.scope.orgId,
+          orgId: actor.orgId,
         },
       });
 
       if (existingUser.length > 0) {
         logger.warn(
-          `[SCIM] User ${existingUser[0].userId} already exists in organization ${authCheck.scope.orgId}`,
+          `[SCIM] User ${existingUser[0].userId} already exists in organization ${actor.orgId}`,
         );
         return res.status(409).json({
           schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
@@ -220,7 +177,7 @@ export async function handleScimUsersCollection(
       });
       const orgMembership = await createOrgMembership(prisma, {
         userId: user.id,
-        orgId: authCheck.scope.orgId,
+        orgId: actor.orgId,
         role,
       });
       await auditLog({
@@ -228,11 +185,11 @@ export async function handleScimUsersCollection(
         resourceId: orgMembership.id,
         action: "create",
         after: orgMembership,
-        apiKeyId: authCheck.scope.apiKeyId,
-        orgId: authCheck.scope.orgId,
+        apiKeyId: actor.apiKeyId,
+        orgId: actor.orgId,
       });
       logger.info(
-        `[SCIM] Assigned user ${user.id} to org ${authCheck.scope.orgId} with role ${role}`,
+        `[SCIM] Assigned user ${user.id} to org ${actor.orgId} with role ${role}`,
       );
 
       await getSfdcService()?.upsertUser({
@@ -244,7 +201,7 @@ export async function handleScimUsersCollection(
         leadSource: "Langfuse Cloud Invite",
       });
       await getSfdcService()?.setUserRole({
-        orgId: authCheck.scope.orgId,
+        orgId: actor.orgId,
         userId: user.id,
         email: user.email,
         role,

@@ -1,4 +1,3 @@
-import { cors, runMiddleware } from "@/src/features/public-api/server/cors";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { deleteSessionViewsWithoutProjectAccess } from "@/src/features/sessions/server/fns/deleteSessionViewsWithoutProjectAccess";
 import {
@@ -17,15 +16,14 @@ import {
   InvalidRequestError,
   isBaseError,
   LangfuseConflictError,
-  hasEntitlementBasedOnPlan,
 } from "@langfuse/shared";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/ownershipChange";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import { type ScimUsersActor } from "@/src/features/scim/server/scimUsers";
 import {
   readRole,
   readScimUser,
@@ -339,52 +337,10 @@ async function deprovisionOrReject(
 export async function handleScimUserResource(
   req: NextApiRequest,
   res: NextApiResponse,
+  actor: ScimUsersActor,
 ) {
-  await runMiddleware(req, res, cors);
-
-  if (!["GET", "DELETE", "PATCH", "PUT"].includes(req.method || "")) {
-    logger.error(
-      `[SCIM] Method not allowed for ${req.method} on /api/public/scim/Users/[id]`,
-    );
-    return res.status(405).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: "Method not allowed",
-      status: 405,
-    });
-  }
-
-  // CHECK AUTH
-  const authCheck = await enforceAuth({
-    req,
-    action:
-      req.method === "GET"
-        ? "organizationMembers:read"
-        : "organizationMembers:CUD",
-  });
-  if (!authCheck.success) {
-    return writeScimError(res, authCheck.error);
-  }
-  // END CHECK AUTH
-
-  // Gate SCIM provisioning behind the `admin-api` entitlement, matching the
-  // sibling organization admin endpoints (memberships, projects, apiKeys).
-  // Without this, any org-scoped key could mutate memberships and roles on
-  // plans that do not include the feature.
-  if (
-    !hasEntitlementBasedOnPlan({
-      plan: authCheck.scope.plan,
-      entitlement: "admin-api",
-    })
-  ) {
-    return res.status(403).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: "This feature is not available on your current plan.",
-      status: 403,
-    });
-  }
-
   logger.info(
-    `[SCIM] Received request for /api/public/scim/Users/[id] with method ${req.method} for orgId ${authCheck.scope.orgId} and userId ${req.query.id}`,
+    `[SCIM] Received request for /api/public/scim/Users/[id] with method ${req.method} for orgId ${actor.orgId} and userId ${req.query.id}`,
   );
 
   try {
@@ -393,7 +349,7 @@ export async function handleScimUserResource(
       where: { id: req.query.id as string },
       include: {
         organizationMemberships: {
-          where: { orgId: authCheck.scope.orgId },
+          where: { orgId: actor.orgId },
           select: { id: true },
         },
       },
@@ -418,9 +374,9 @@ export async function handleScimUserResource(
     }
     const target: ScimTarget = {
       user,
-      orgId: authCheck.scope.orgId,
-      apiKeyId: authCheck.scope.apiKeyId,
-      ctx: authCheck.ctx,
+      orgId: actor.orgId,
+      apiKeyId: actor.apiKeyId,
+      ctx: actor.ctx,
     };
 
     switch (req.method) {
