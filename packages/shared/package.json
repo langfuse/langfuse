@@ -219,6 +219,10 @@
       "import": "./dist/src/in-app-agent/server/runLifecycle.js",
       "require": "./dist/src/in-app-agent/server/runLifecycle.js"
     },
+    "./in-app-agent/server/runMetrics": {
+      "import": "./dist/src/in-app-agent/server/runMetrics.js",
+      "require": "./dist/src/in-app-agent/server/runMetrics.js"
+    },
     "./in-app-agent/server/tunables": {
       "import": "./dist/src/in-app-agent/server/tunables.js",
       "require": "./dist/src/in-app-agent/server/tunables.js"

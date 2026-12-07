@@ -2168,6 +2168,38 @@ describe("InAppAgentInstrumentation", () => {
       }),
     );
   });
+
+  it("includes reasoning text on invoke-model generation output when streamed", () => {
+    const instrumentation = createInstrumentation();
+
+    instrumentation.recordModelCallStart({
+      prompt: [{ role: "user", content: "hello" }],
+    });
+    instrumentation.recordModelStreamPart({
+      type: "reasoning-delta",
+      delta: "Let me check ",
+    });
+    instrumentation.recordModelStreamPart({
+      type: "reasoning-delta",
+      delta: "the traces.",
+    });
+    instrumentation.recordModelStreamPart({
+      type: "text-delta",
+      delta: "Done",
+    });
+    instrumentation.recordModelStreamPart({
+      type: "finish",
+      finishReason: "stop",
+    });
+
+    const generation = mocks.recordObservation.mock.calls.find(
+      ([type]) => type === "GENERATION",
+    )?.[1];
+    expect(generation?.output).toEqual({
+      text: "Done",
+      reasoning: "Let me check the traces.",
+    });
+  });
 });
 
 function createInstrumentation(

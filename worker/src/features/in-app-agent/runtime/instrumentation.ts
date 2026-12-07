@@ -111,6 +111,7 @@ type OpenModelCall = {
   input: unknown;
   completionStartTime?: Date;
   textDeltas: string[];
+  reasoningDeltas: string[];
   toolCalls: ModelToolCall[];
   modelId?: string;
   streamErrorMessage?: string;
@@ -354,6 +355,7 @@ export class InAppAgentInstrumentation {
       startTime: this.openModelCall?.startTime ?? now,
       input: getModelCallInput(options),
       textDeltas: [],
+      reasoningDeltas: [],
       toolCalls: [],
     };
   }
@@ -376,6 +378,9 @@ export class InAppAgentInstrumentation {
       }
       if (type === "text-delta" && typeof part.delta === "string") {
         this.openModelCall.textDeltas.push(part.delta);
+      }
+      if (type === "reasoning-delta" && typeof part.delta === "string") {
+        this.openModelCall.reasoningDeltas.push(part.delta);
       }
       return;
     }
@@ -783,10 +788,12 @@ export class InAppAgentInstrumentation {
       this.toolCallToModelObservationId.set(toolCall.toolCallId, id);
     }
     const text = call.textDeltas.join("");
+    const reasoning = call.reasoningDeltas.join("");
     const output =
-      text || call.toolCalls.length > 0
+      text || reasoning || call.toolCalls.length > 0
         ? {
             ...(text ? { text } : {}),
+            ...(reasoning ? { reasoning } : {}),
             ...(call.toolCalls.length > 0
               ? { tool_calls: call.toolCalls }
               : {}),

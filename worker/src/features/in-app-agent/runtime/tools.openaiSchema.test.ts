@@ -122,4 +122,40 @@ describe("in-app agent local tool schemas on OpenAI", () => {
       expect(JSON.stringify(schema).length).toBeLessThan(16_000);
     },
   );
+
+  it("returns field-level strict-schema validation errors on invalid redirect params", async () => {
+    const tool = createRedirectActionTool({
+      projectId: "project-id",
+      isV4Enabled: true,
+    });
+
+    const missingDashboardId = tool.inputSchema.safeParse({
+      label: "Open dashboard",
+      destination: "dashboard",
+      params: {},
+    });
+    expect(missingDashboardId.success).toBe(false);
+    if (!missingDashboardId.success) {
+      expect(missingDashboardId.error.issues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            path: expect.arrayContaining(["params", "dashboardId"]),
+          }),
+        ]),
+      );
+    }
+
+    const executeResult = await tool.execute(
+      {
+        label: "Open dashboard",
+        destination: "dashboard",
+        params: {},
+      },
+      {} as never,
+    );
+    expect(executeResult).toMatchObject({
+      error: true,
+      message: expect.stringContaining("dashboardId"),
+    });
+  });
 });

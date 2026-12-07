@@ -50,6 +50,10 @@ import {
   reconcileConversationRuns,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import {
+  recordEmptyFinalTextRetry,
+  recordRunNoFinalText,
+} from "@langfuse/shared/in-app-agent/server/runMetrics";
+import {
   buildInAppAgentToolApprovalSidecar,
   createInAppAgentMcpRunOverride,
   createInAppAgentToolPolicy,
@@ -537,6 +541,23 @@ export async function executeInAppAgentRun(params: {
           }
           if (outcome?.truncatedByOutputLimit) {
             recordIncrement("langfuse.in_app_agent.output_limit_reached", 1);
+          }
+          if (!interruptRequest) {
+            if (outcome?.emptyFinalTextRetryTrigger) {
+              recordEmptyFinalTextRetry({
+                trigger: outcome.emptyFinalTextRetryTrigger,
+              });
+            }
+            if (
+              outcome?.hasFinalText === false ||
+              outcome?.emptyFinalTextRescued
+            ) {
+              recordRunNoFinalText({
+                lastTool: outcome.lastTool ?? "none",
+                finishReason: outcome.lastFinishReason,
+                rescued: Boolean(outcome.emptyFinalTextRescued),
+              });
+            }
           }
 
           await flushPersistedRunEvents(

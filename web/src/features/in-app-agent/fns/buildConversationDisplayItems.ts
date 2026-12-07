@@ -122,8 +122,25 @@ export function buildConversationDisplayItems(
       getQuestionnaireBoundaryTool(visibleMessages[index]),
     );
     const isInProgress = isRunUnsettled && index === visibleMessages.length;
+    const lastTextIndex = turnMessages.findLastIndex(
+      (turnMessage) =>
+        turnMessage.content.type === "text" &&
+        Boolean(turnMessage.content.text.trim()),
+    );
+    const hasToolAfterLastText =
+      lastTextIndex !== -1 &&
+      turnMessages
+        .slice(lastTextIndex + 1)
+        .some((turnMessage) => turnMessage.content.type === "toolGroup");
+    // Ignore trailing reasoning that produced no follow-up tool calls or text
+    // (e.g. a post-redirect reasoning step), so it does not fold the actual
+    // answer back into the activity drawer.
     const lastReasoningIndex = turnMessages.findLastIndex(
-      (turnMessage) => turnMessage.content.type === "reasoning",
+      (turnMessage, turnIndex) =>
+        turnMessage.content.type === "reasoning" &&
+        (lastTextIndex === -1 ||
+          hasToolAfterLastText ||
+          turnIndex < lastTextIndex),
     );
     // Trailing text is the answer; text before the turn's last thought is still
     // work. A proposed redirect is always actionable, so it never stays behind
@@ -196,6 +213,19 @@ export function buildConversationDisplayItems(
             ...(turnRedirectAction
               ? { redirectAction: turnRedirectAction }
               : {}),
+          },
+        };
+      } else if (turnRedirectAction && joinedAnswer) {
+        joinedAnswer = {
+          ...joinedAnswer,
+          id: `${joinedAnswer.id}-no-text-notice`,
+          content: {
+            type: "text",
+            text:
+              activityMessages.length > 0
+                ? "No written response was generated. Open the activity details for more information, or use the link below."
+                : "No written response was generated. Use the link below to continue.",
+            redirectAction: turnRedirectAction,
           },
         };
       }

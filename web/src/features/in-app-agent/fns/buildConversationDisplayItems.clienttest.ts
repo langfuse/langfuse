@@ -118,7 +118,18 @@ describe("buildConversationDisplayItems", () => {
     );
     expect(
       buildConversationDisplayItems([userMessage, redirect], false).at(-1),
-    ).toMatchObject({ message: redirect });
+    ).toMatchObject({
+      type: "assistant",
+      isFinalAnswer: true,
+      message: {
+        id: "open-widget-no-text-notice",
+        content: {
+          type: "text",
+          text: "No written response was generated. Use the link below to continue.",
+          redirectAction: redirect.content,
+        },
+      },
+    });
     expect(
       buildConversationDisplayItems([...transcript, answerMessage], false).at(
         -1,
@@ -164,7 +175,18 @@ describe("buildConversationDisplayItems", () => {
         [userMessage, ...activity, redirect],
         false,
       );
-      expect(items.at(-1)).toMatchObject({ message: redirect });
+      expect(items.at(-1)).toMatchObject({
+        type: "assistant",
+        isFinalAnswer: true,
+        message: {
+          id: "open-widget-no-text-notice",
+          content: {
+            type: "text",
+            text: "No written response was generated. Open the activity details for more information, or use the link below.",
+            redirectAction: redirect.content,
+          },
+        },
+      });
       expect(items.find((item) => item.type === "activity")).toMatchObject({
         messages: activity,
       });
@@ -282,5 +304,73 @@ describe("buildConversationDisplayItems", () => {
       followsUser: true,
       isInProgress: true,
     });
+  });
+
+  it("keeps pre-redirect answer visible when trailing empty-text reasoning follows", () => {
+    const redirect: InAppAgentWindowMessage = {
+      id: "open-traces",
+      role: "assistant",
+      content: {
+        type: "redirectAction",
+        label: "Open traces",
+        href: "/project/project-1/traces",
+      },
+    };
+    const trailingReasoning: InAppAgentWindowMessage = {
+      id: "reasoning-after-redirect",
+      role: "assistant",
+      content: {
+        type: "reasoning",
+        text: "The redirect button has been shown and my answer is complete.",
+        isStreaming: false,
+      },
+    };
+    const searchGroup = toolGroupMessage("search-1", [searchTool]);
+
+    const items = buildConversationDisplayItems(
+      [userMessage, searchGroup, answerMessage, redirect, trailingReasoning],
+      false,
+    );
+
+    expect(outline(items)).toEqual([
+      "user user-1",
+      "activity activity-user-1 [search-1, reasoning-after-redirect]",
+      "answer assistant-answer",
+    ]);
+    expect(items.at(-1)).toMatchObject({
+      type: "assistant",
+      isFinalAnswer: true,
+      message: {
+        id: "assistant-answer",
+        content: {
+          type: "text",
+          text: "The evaluator runs on staging.",
+          redirectAction: redirect.content,
+        },
+      },
+    });
+  });
+
+  it("still folds pre-tool text into activity when reasoning and a tool group follow it", () => {
+    const trailingReasoning: InAppAgentWindowMessage = {
+      id: "reasoning-before-tool",
+      role: "assistant",
+      content: {
+        type: "reasoning",
+        text: "Let me look up more details.",
+        isStreaming: false,
+      },
+    };
+    const trailingTool = toolGroupMessage("search-after-text", [searchTool]);
+
+    const items = buildConversationDisplayItems(
+      [userMessage, introMessage, trailingReasoning, trailingTool],
+      false,
+    );
+
+    expect(outline(items)).toEqual([
+      "user user-1",
+      "activity activity-user-1 [assistant-intro, reasoning-before-tool, search-after-text]",
+    ]);
   });
 });

@@ -14,7 +14,14 @@ import {
 
 import { createInAppAgentToolPolicy } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
-import { patchMastraToolErrors, type createAgUiStream } from "./agent";
+import {
+  EnsureFinalResponseProcessor,
+  patchMastraToolErrors,
+  shouldStopAfterCleanRedirect,
+  type createAgUiStream,
+  type FinalResponseState,
+} from "./agent";
+import { createRedirectActionTool } from "./tools";
 import { InAppAgentSkillSource } from "./skill-source";
 import {
   createSkillTools,
@@ -80,6 +87,7 @@ type MockedAgentConfig = {
     id: string;
     processInputStep?: (args: {
       stepNumber: number;
+      steps?: unknown[];
       tools?: Record<string, unknown>;
       sendSignal?: (signal: unknown) => Promise<unknown>;
     }) => Promise<unknown>;
@@ -88,7 +96,19 @@ type MockedAgentConfig = {
       stepNumber?: number;
     }) => { prompt?: unknown } | undefined;
   }>;
+  outputProcessors?: Array<{
+    id: string;
+    processOutputStep?: (args: {
+      finishReason?: string;
+      toolCalls?: Array<{ toolName?: string }>;
+      text?: string;
+      abort: (reason?: string, options?: { retry?: boolean }) => never;
+      retryCount?: number;
+    }) => unknown;
+  }>;
   defaultOptions?: {
+    maxProcessorRetries?: number;
+    stopWhen?: (args: { steps: unknown[] }) => boolean;
     onIterationComplete?: (context: {
       iteration: number;
       maxIterations?: number;
@@ -1149,18 +1169,25 @@ describe("createAgUiStream", () => {
         reachedStepLimit: false,
         truncatedByStepLimit: byStepLimit,
         truncatedByOutputLimit: byOutputLimit,
+        hasFinalText: false,
+        lastTool: "none",
+        lastFinishReason: finishReason,
+        emptyFinalTextRescued: false,
+        emptyFinalTextRetryTrigger: undefined,
       });
-      expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith(
-        byStepLimit || byOutputLimit
-          ? {
-              result: {
+      expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith({
+        result: {
+          has_final_text: false,
+          empty_final_text_rescued: false,
+          ...(byStepLimit || byOutputLimit
+            ? {
                 truncatedByStepLimit: byStepLimit,
                 truncatedByOutputLimit: byOutputLimit,
                 finishReason,
-              },
-            }
-          : {},
-      );
+              }
+            : {}),
+        },
+      });
     },
   );
 
@@ -1600,7 +1627,12 @@ describe("createAgUiStream", () => {
       EventType.TOOL_CALL_RESULT,
       EventType.RUN_FINISHED,
     ]);
-    expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith({});
+    expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith({
+      result: {
+        has_final_text: true,
+        empty_final_text_rescued: false,
+      },
+    });
     expect(instrumentationMocks.instrumentation.flush).toHaveBeenCalled();
   });
 
@@ -2991,6 +3023,471 @@ describe("createAgUiStream", () => {
         sandboxFilesystem: "",
       }),
     );
+  });
+
+  it("wires maxProcessorRetries, stopWhen, and outputProcessors on Agent", async () => {
+    await initializeBasicTracedAgent("run-final-response-wiring");
+    const agentConfig = getLastAgentConfig();
+
+    expect(agentConfig?.defaultOptions?.maxProcessorRetries).toBe(1);
+    expect(agentConfig?.defaultOptions?.stopWhen).toEqual(expect.any(Function));
+    expect(
+      agentConfig?.outputProcessors?.find(
+        (processor) => processor.id === "ensure-final-response",
+      ),
+    ).toBeDefined();
+  });
+});
+
+describe("EnsureFinalResponseProcessor and redirect loop control", () => {
+  const createState = (): FinalResponseState => ({
+    hasVisibleText: false,
+    lastTool: "none",
+    redirectAnswerSignalSent: false,
+    stoppedOnRedirect: false,
+  });
+
+  const cleanRedirectStep = (text = "") => ({
+    text,
+    toolCalls: [
+      {
+        toolCallId: "redirect-1",
+        toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+      },
+    ],
+    toolResults: [
+      {
+        toolCallId: "redirect-1",
+        toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+        result: {
+          type: "redirectAction",
+          label: "Open traces",
+          href: "/project/project-1/traces",
+        },
+      },
+    ],
+  });
+
+  it("stops on Case A when visible text exists and redirect succeeds alone", () => {
+    const state = createState();
+    expect(
+      shouldStopAfterCleanRedirect(
+        [cleanRedirectStep("Here are your failing traces.")],
+        state,
+      ),
+    ).toBe(true);
+    expect(state.stoppedOnRedirect).toBe(true);
+    expect(state.hasVisibleText).toBe(true);
+    expect(state.lastTool).toBe("redirect");
+  });
+
+  it("does not stop when redirect has no visible text, fails, or runs with sibling tools", () => {
+    expect(
+      shouldStopAfterCleanRedirect([cleanRedirectStep("   ")], createState()),
+    ).toBe(false);
+
+    expect(
+      shouldStopAfterCleanRedirect(
+        [
+          {
+            text: "Opening traces.",
+            toolCalls: [
+              {
+                toolCallId: "redirect-1",
+                toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+              },
+            ],
+            toolResults: [
+              {
+                toolCallId: "redirect-1",
+                toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+                result: { error: true, message: "dashboardId is required" },
+              },
+            ],
+          },
+        ],
+        createState(),
+      ),
+    ).toBe(false);
+
+    expect(
+      shouldStopAfterCleanRedirect(
+        [
+          {
+            text: "Opening traces.",
+            toolCalls: [
+              {
+                toolCallId: "redirect-1",
+                toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+              },
+              { toolCallId: "other-1", toolName: "langfuse_getHealth" },
+            ],
+            toolResults: cleanRedirectStep().toolResults,
+          },
+        ],
+        createState(),
+      ),
+    ).toBe(false);
+  });
+
+  it("injects redirect_answer_required once on Case B without dropping tools", async () => {
+    const state = createState();
+    const processor = new EnsureFinalResponseProcessor(
+      IN_APP_AGENT_MAX_STEPS,
+      state,
+    );
+    const sendSignal = vi.fn();
+
+    const firstResult = await processor.processInputStep({
+      stepNumber: 1,
+      steps: [cleanRedirectStep("")],
+      sendSignal,
+    } as never);
+
+    expect(firstResult).toBeUndefined();
+    expect(sendSignal).toHaveBeenCalledTimes(1);
+    expect(sendSignal).toHaveBeenCalledWith({
+      type: "reactive",
+      tagName: "redirect_answer_required",
+      contents: expect.stringContaining("not written any visible answer yet"),
+      attributes: {
+        reason: "redirect-without-visible-text",
+        step: 2,
+      },
+    });
+    expect(state.emptyFinalTextRetryTrigger).toBe("redirect_without_text");
+
+    await processor.processInputStep({
+      stepNumber: 2,
+      steps: [cleanRedirectStep(""), cleanRedirectStep("")],
+      sendSignal,
+    } as never);
+    expect(sendSignal).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries once on empty stop and skips content-filter, length, aborted, or retried steps", () => {
+    const abort = vi.fn() as unknown as (
+      reason?: string,
+      options?: { retry?: boolean },
+    ) => never;
+
+    const retryState = createState();
+    const processor = new EnsureFinalResponseProcessor(
+      IN_APP_AGENT_MAX_STEPS,
+      retryState,
+    );
+    processor.processOutputStep({
+      finishReason: "stop",
+      toolCalls: [],
+      text: "   ",
+      abort,
+      retryCount: 0,
+    } as never);
+    expect(abort).toHaveBeenCalledWith(
+      expect.stringContaining("without writing any visible response"),
+      { retry: true },
+    );
+    expect(retryState.emptyFinalTextRetryTrigger).toBe("empty_stop");
+
+    vi.mocked(abort).mockClear();
+    for (const args of [
+      { finishReason: "content-filter", text: "", retryCount: 0 },
+      { finishReason: "length", text: "", retryCount: 0 },
+      { finishReason: "stop", text: "", retryCount: 1 },
+      { finishReason: "stop", text: "Visible answer", retryCount: 0 },
+    ]) {
+      const s = createState();
+      new EnsureFinalResponseProcessor(
+        IN_APP_AGENT_MAX_STEPS,
+        s,
+      ).processOutputStep({
+        ...args,
+        toolCalls: [],
+        abort,
+      } as never);
+    }
+
+    new EnsureFinalResponseProcessor(IN_APP_AGENT_MAX_STEPS, createState(), {
+      isAborted: () => true,
+    }).processOutputStep({
+      finishReason: "stop",
+      toolCalls: [],
+      text: "",
+      abort,
+      retryCount: 0,
+    } as never);
+
+    expect(abort).not.toHaveBeenCalled();
+  });
+
+  it("streams Case A, Case B, and bounded empty-stop retries cleanly through Mastra + @ag-ui/mastra", async () => {
+    const { Agent: RealAgent } =
+      await vi.importActual<typeof import("@mastra/core/agent")>(
+        "@mastra/core/agent",
+      );
+    const { MastraAgent: RealMastraAgent } =
+      await vi.importActual<typeof import("@ag-ui/mastra")>("@ag-ui/mastra");
+
+    type StreamPart = Record<string, unknown>;
+    const usage = {
+      inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 5, text: 5, reasoning: 0 },
+    };
+
+    const runScenario = async (stepStreams: StreamPart[][]) => {
+      const modelCalls: Array<{
+        prompt?: Array<{ role: string; content: unknown }>;
+        tools?: unknown[];
+      }> = [];
+      let callIndex = 0;
+      const model = {
+        specificationVersion: "v3" as const,
+        provider: "test-provider",
+        modelId: "test-model",
+        supportedUrls: {},
+        doGenerate: vi.fn(),
+        doStream: async (options: unknown) => {
+          modelCalls.push(
+            options as {
+              prompt?: Array<{ role: string; content: unknown }>;
+              tools?: unknown[];
+            },
+          );
+          const parts = stepStreams[callIndex++] ?? [
+            { type: "stream-start", warnings: [] },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: "stop" },
+              usage,
+            },
+          ];
+          return {
+            stream: new ReadableStream({
+              start(controller) {
+                for (const part of parts) {
+                  controller.enqueue(part);
+                }
+                controller.close();
+              },
+            }),
+          };
+        },
+      };
+
+      const state = createState();
+      const processor = new EnsureFinalResponseProcessor(
+        IN_APP_AGENT_MAX_STEPS,
+        state,
+      );
+      const agent = new RealAgent({
+        id: "redirect-loop-test",
+        name: "redirect-loop-test",
+        instructions: "Test assistant",
+        model: model as never,
+        tools: {
+          [IN_APP_AGENT_REDIRECT_TOOL_NAME]: createRedirectActionTool({
+            projectId: "project-1",
+            isV4Enabled: false,
+          }),
+        },
+        inputProcessors: [processor],
+        outputProcessors: [processor],
+        defaultOptions: {
+          maxSteps: IN_APP_AGENT_MAX_STEPS,
+          maxProcessorRetries: 1,
+          stopWhen: ({ steps }) =>
+            shouldStopAfterCleanRedirect(steps as never, state),
+        },
+      });
+
+      const agUiAgent = new RealMastraAgent({
+        agentId: "redirect-loop-test",
+        agent,
+      });
+      const events: AgUiEvent[] = [];
+      await new Promise<void>((resolve, reject) => {
+        agUiAgent
+          .run({
+            threadId: "thread-1",
+            runId: "run-1",
+            messages: [{ id: "u-1", role: "user", content: "Open traces" }],
+            tools: [],
+            context: [],
+            state: null,
+            forwardedProps: {},
+          })
+          .subscribe({
+            next: (event) => events.push(event as AgUiEvent),
+            error: reject,
+            complete: resolve,
+          });
+      });
+
+      const visibleText = events
+        .filter(
+          (
+            event,
+          ): event is Extract<
+            AgUiEvent,
+            {
+              type:
+                | typeof EventType.TEXT_MESSAGE_CONTENT
+                | typeof EventType.TEXT_MESSAGE_CHUNK;
+            }
+          > =>
+            event.type === EventType.TEXT_MESSAGE_CONTENT ||
+            event.type === EventType.TEXT_MESSAGE_CHUNK,
+        )
+        .map((event) => event.delta ?? "")
+        .join("");
+
+      return { events, modelCalls, visibleText, state };
+    };
+
+    // Case A: visible text + clean redirect stops after step 1 (no extra model call).
+    const caseA = await runScenario([
+      [
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "t-1" },
+        { type: "text-delta", id: "t-1", delta: "Found 3 failing traces." },
+        { type: "text-end", id: "t-1" },
+        {
+          type: "tool-call",
+          toolCallId: "tc-1",
+          toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+          input: JSON.stringify({
+            label: "Open traces",
+            destination: "traces",
+            params: {},
+          }),
+        },
+        {
+          type: "finish",
+          finishReason: { unified: "tool-calls", raw: "tool_use" },
+          usage,
+        },
+      ],
+    ]);
+    expect(caseA.modelCalls).toHaveLength(1);
+    expect(caseA.state.stoppedOnRedirect).toBe(true);
+    expect(caseA.visibleText).toBe("Found 3 failing traces.");
+    expect(
+      caseA.events.some((event) => event.type === EventType.RUN_ERROR),
+    ).toBe(false);
+
+    // Case B: bare redirect without text continues with user-role reactive signal and intact tools.
+    const caseB = await runScenario([
+      [
+        { type: "stream-start", warnings: [] },
+        {
+          type: "tool-call",
+          toolCallId: "tc-2",
+          toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+          input: JSON.stringify({
+            label: "Open traces",
+            destination: "traces",
+            params: {},
+          }),
+        },
+        {
+          type: "finish",
+          finishReason: { unified: "tool-calls", raw: "tool_use" },
+          usage,
+        },
+      ],
+      [
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "t-2" },
+        { type: "text-delta", id: "t-2", delta: "Here is your trace summary." },
+        { type: "text-end", id: "t-2" },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "end_turn" },
+          usage,
+        },
+      ],
+    ]);
+    expect(caseB.modelCalls).toHaveLength(2);
+    expect(caseB.modelCalls[1]?.tools?.length).toBeGreaterThan(0);
+    expect(caseB.modelCalls[1]?.prompt?.at(-1)?.role).toBe("user");
+    expect(JSON.stringify(caseB.modelCalls[1]?.prompt?.at(-1))).toContain(
+      "redirect_answer_required",
+    );
+    expect(caseB.visibleText).toBe("Here is your trace summary.");
+    expect(caseB.visibleText).not.toContain("redirect_answer_required");
+    expect(
+      caseB.events.some((event) => event.type === EventType.RUN_ERROR),
+    ).toBe(false);
+
+    // Catch-all empty stop: retries once via user-role signal, no RUN_ERROR, no leaked signal text.
+    const rescued = await runScenario([
+      [
+        { type: "stream-start", warnings: [] },
+        { type: "reasoning-start", id: "r-1" },
+        { type: "reasoning-delta", id: "r-1", delta: "Thinking only." },
+        { type: "reasoning-end", id: "r-1" },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "end_turn" },
+          usage,
+        },
+      ],
+      [
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "t-3" },
+        { type: "text-delta", id: "t-3", delta: "Rescued answer." },
+        { type: "text-end", id: "t-3" },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "end_turn" },
+          usage,
+        },
+      ],
+    ]);
+    expect(rescued.modelCalls).toHaveLength(2);
+    expect(rescued.modelCalls[1]?.prompt?.at(-1)?.role).toBe("user");
+    expect(rescued.visibleText).toBe("Rescued answer.");
+    expect(rescued.visibleText).not.toContain("system-reminder");
+    expect(rescued.visibleText).not.toContain("without writing any visible");
+    expect(
+      rescued.events.some((event) => event.type === EventType.RUN_ERROR),
+    ).toBe(false);
+
+    // Bounded retries: if retry also returns empty stop, stops after 2 calls with no RUN_ERROR.
+    const exhausted = await runScenario([
+      [
+        { type: "stream-start", warnings: [] },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "end_turn" },
+          usage,
+        },
+      ],
+      [
+        { type: "stream-start", warnings: [] },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "end_turn" },
+          usage,
+        },
+      ],
+      [
+        { type: "stream-start", warnings: [] },
+        { type: "text-start", id: "t-unreachable" },
+        { type: "text-delta", id: "t-unreachable", delta: "Should not run" },
+        { type: "text-end", id: "t-unreachable" },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "end_turn" },
+          usage,
+        },
+      ],
+    ]);
+    expect(exhausted.modelCalls).toHaveLength(2);
+    expect(exhausted.visibleText).toBe("");
+    expect(
+      exhausted.events.some((event) => event.type === EventType.RUN_ERROR),
+    ).toBe(false);
   });
 });
 
