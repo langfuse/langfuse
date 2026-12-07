@@ -17,6 +17,8 @@ import {
 } from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
 
+import { openAiBaseUrlPresets } from "@/src/constants/openAiBaseUrlPresets";
+import { findBaseUrlPreset } from "@/src/fns/findBaseUrlPreset";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
@@ -87,7 +89,7 @@ const MODEL_CACHE_TTL_SECONDS = 5 * 60;
 const MODEL_CACHE_REFRESH_WINDOW_SECONDS = 30;
 /**
  * Codex sends its auto-review requests as `codex-auto-review`, which OpenAI serves but does not list in `/v1/models`.
- * Listing it here keeps it allowed by default on every OpenAI connection while admins can still disable it.
+ * Listing it here keeps it allowed by default on official OpenAI connections while admins can still disable it.
  */
 const CUSTOM_MODELS: Partial<Record<GatewayProviderName, string[]>> = {
   OPENAI: ["codex-auto-review"],
@@ -424,6 +426,7 @@ export class GatewayModelCatalogService {
     }
     const catalog = addCustomModels(
       provider,
+      connection.baseURL,
       models.models,
       connection.customModels.map(({ id }) => id),
     );
@@ -529,12 +532,18 @@ export class GatewayModelCatalogService {
 
 function addCustomModels(
   provider: GatewayProviderName,
+  baseURL: string | null,
   models: GatewayModelCatalogEntry[],
   connectionCustomModels: readonly string[],
 ): GatewayModelCatalogEntry[] {
   const discoveredIds = new Set(models.map(({ id }) => id));
+  const providerCustomModels =
+    provider === "OPENAI" &&
+    !findBaseUrlPreset(openAiBaseUrlPresets, baseURL ?? "")
+      ? []
+      : (CUSTOM_MODELS[provider] ?? []);
   const customIds = new Set([
-    ...(CUSTOM_MODELS[provider] ?? []),
+    ...providerCustomModels,
     ...connectionCustomModels,
   ]);
   const customModels = [...customIds]
