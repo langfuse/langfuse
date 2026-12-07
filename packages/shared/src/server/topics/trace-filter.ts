@@ -9,11 +9,7 @@ import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { limitBy, literal, typedValue } from "../query-ast/extensions";
 import { scopedToEvents } from "../repositories/events-selects";
-import {
-  currentTopicTraceIdsCondition,
-  TRACE_START_SLACK_MS,
-  timeRangeParams,
-} from "./clickhouse";
+import { TRACE_START_SLACK_MS, timeRangeParams } from "./clickhouse";
 import { getPublishedTopicMaps, listTopicFacets } from "./postgres";
 
 // Topic filters follow the table window like score filters; longer or open windows are rejected.
@@ -125,25 +121,6 @@ export async function resolveTopicFilters(
       },
     ];
   });
-}
-
-/**
- * Topic filters as raw ClickHouse conditions on the events query, for the
- * string-built reads.
- */
-export async function topicFilterConditions(
-  projectId: string,
-  filter: FilterState,
-) {
-  const resolved = await resolveTopicFilters(projectId, filter);
-  return resolved.map((topic, index) =>
-    topic.kind === "matchNothing"
-      ? { query: "0 = 1", params: {} as Record<string, unknown> }
-      : currentTopicTraceIdsCondition(`topicFilter${index}`, {
-          projectId,
-          ...topic,
-        }),
-  );
 }
 
 /**

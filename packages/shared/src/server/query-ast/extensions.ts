@@ -98,7 +98,6 @@ export { hasAll } from "./extensions/arrays";
 export { arrayDistinct } from "./extensions/arrays";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { arrayEnumerateUniq } from "./extensions/arrays";
-export { arrayEnumerate } from "./extensions/arrays";
 export { arrayElementAt } from "./extensions/arrays";
 export { arraySlice } from "./extensions/arrays";
 export { arraySum } from "./extensions/arrays";

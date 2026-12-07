@@ -16,6 +16,7 @@ import {
   TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
   type TracingSearchType,
 } from "../../interfaces/search";
+import { conditionFromFilter } from "../../query-ast/filterStateCodec";
 import type {
   PredicateAnd,
   PredicateCondition,
@@ -205,3 +206,22 @@ export const withoutPositionInTrace = (
   filter: FilterCondition[] | null,
 ): FilterCondition[] =>
   (filter ?? []).filter((leaf) => leaf.type !== "positionInTrace");
+
+/**
+ * The score filters as predicate conditions, observation scores before trace
+ * scores; the legacy `scores` column resolves to the typed score field of
+ * its filter type.
+ */
+export const scoreConditionsOf = (
+  filterGroups: EventsObservationFilterGroups,
+): PredicateCondition[] =>
+  [...filterGroups.observationScores, ...filterGroups.traceScores].map(
+    (scoreFilter) =>
+      conditionFromFilter({
+        ...scoreFilter,
+        column: resolveLegacyScoreFilterColumn(
+          scoreFilter,
+          eventsTableUiColumnDefinitions,
+        ),
+      }),
+  );
