@@ -1,0 +1,46 @@
+{
+  "name": "@repo/mcp-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Benchmark agents answering questions about seeded Langfuse data through the Langfuse MCP server.",
+  "license": "MIT",
+  "engines": {
+    "node": "24"
+  },
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "up": "tsx src/cli.ts up",
+    "down": "tsx src/cli.ts down",
+    "reset": "tsx src/cli.ts reset",
+    "status": "tsx src/cli.ts status",
+    "doctor": "tsx src/cli.ts doctor",
+    "seed": "tsx src/cli.ts seed --tier tiny",
+    "run:claude": "tsx src/cli.ts run --agent claude-code",
+    "run:codex": "tsx src/cli.ts run --agent codex",
+    "run:smoke": "tsx src/cli.ts run --question count-max-steps --repeats 1",
+    "report": "tsx src/cli.ts report",
+    "compare": "tsx src/cli.ts compare",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@langfuse/client": "6.1.0",
+    "@langfuse/otel": "6.1.0",
+    "@langfuse/tracing": "6.1.0",
+    "@opentelemetry/api": "~1.9.1",
+    "@opentelemetry/core": "^2.11.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.222.0",
+    "@opentelemetry/otlp-exporter-base": "^0.222.0",
+    "@opentelemetry/sdk-trace-base": "^2.11.0",
+    "@opentelemetry/sdk-trace-node": "^2.11.0",
+    "tsx": "^4.20.5",
+    "zod": "^4.6.6"
+  },
+  "devDependencies": {
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^24.3.0",
+    "typescript": "^5.7.2",
+    "vitest": "^4.1.12"
+  }
+}

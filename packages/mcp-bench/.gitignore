@@ -1,0 +1,4 @@
+.mcp-bench/
+node_modules/
+# The repository ignores .env*; this template holds placeholders only.
+!.env.example

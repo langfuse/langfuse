@@ -1,0 +1,141 @@
+import { z } from "zod";
+import { basicAuth, type ProjectKeys } from "../config/targets.ts";
+import { fetchWithRetry } from "../http.ts";
+import type { ScoreSpec } from "./otlp.ts";
+
+/** Thin client for the public REST endpoints the benchmark needs. */
+export class PublicApi {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly keys: ProjectKeys,
+  ) {}
+
+  private async request<T>(
+    method: string,
+    path: string,
+    schema: z.ZodType<T>,
+    body?: unknown,
+  ): Promise<T> {
+    const res = await fetchWithRetry(`${this.baseUrl}${path}`, {
+      method,
+      headers: {
+        Authorization: basicAuth(this.keys),
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(
+        `${method} ${path} -> ${res.status}: ${text.slice(0, 500)}`,
+      );
+    }
+    return schema.parse(text ? JSON.parse(text) : {});
+  }
+
+  async project(): Promise<{ id: string; name: string }> {
+    const res = await this.request(
+      "GET",
+      "/api/public/projects",
+      z.object({
+        data: z.array(z.object({ id: z.string(), name: z.string() })),
+      }),
+    );
+    const project = res.data[0];
+    if (!project) throw new Error("API key resolves to no project");
+    return project;
+  }
+
+  /** Projects of the organization (needs an organization API key). */
+  async orgProjects(): Promise<{ id: string; name: string }[]> {
+    const res = await this.request(
+      "GET",
+      "/api/public/organizations/projects",
+      z.object({
+        projects: z.array(z.object({ id: z.string(), name: z.string() })),
+      }),
+    );
+    return res.projects;
+  }
+
+  /** Create a project in the organization (needs an organization API key). */
+  async createProject(name: string): Promise<{ id: string; name: string }> {
+    return this.request(
+      "POST",
+      "/api/public/projects",
+      z.object({ id: z.string(), name: z.string() }),
+      { name },
+    );
+  }
+
+  /** Register the given key pair on a project (needs an organization API key). */
+  async createProjectApiKey(
+    projectId: string,
+    keys: { publicKey: string; secretKey: string },
+  ): Promise<void> {
+    await this.request(
+      "POST",
+      `/api/public/projects/${encodeURIComponent(projectId)}/apiKeys`,
+      z.unknown(),
+      { note: "mcp-bench", ...keys },
+    );
+  }
+
+  async health(): Promise<{ status: string; version?: string }> {
+    return this.request(
+      "GET",
+      "/api/public/health",
+      z.object({ status: z.string(), version: z.string().optional() }),
+    );
+  }
+
+  async createScores(scores: ScoreSpec[]): Promise<void> {
+    const body = scores.map((s) => ({
+      id: s.id,
+      traceId: s.traceId,
+      ...(s.observationId ? { observationId: s.observationId } : {}),
+      name: s.name,
+      value: s.value,
+      dataType: "NUMERIC",
+      ...(s.comment ? { comment: s.comment } : {}),
+      timestamp: new Date(s.timestampMs).toISOString(),
+    }));
+    await this.request("POST", "/api/public/scores", z.unknown(), body);
+  }
+
+  /** GET /api/public/v2/metrics (events-table backed). Returns raw rows. */
+  async metrics(query: {
+    view: "observations" | "scores-numeric";
+    dimensions?: { field: string }[];
+    metrics: { measure: string; aggregation: string }[];
+    filters?: unknown[];
+    fromTimestamp: string;
+    toTimestamp: string;
+  }): Promise<Record<string, unknown>[]> {
+    const q = encodeURIComponent(
+      JSON.stringify({ dimensions: [], filters: [], ...query }),
+    );
+    const res = await this.request(
+      "GET",
+      `/api/public/v2/metrics?query=${q}`,
+      z.object({ data: z.array(z.record(z.string(), z.unknown())) }),
+    );
+    return res.data;
+  }
+}
+
+/** Reads the numeric value of a metric column regardless of its alias format. */
+export function metricValue(
+  row: Record<string, unknown>,
+  measure: string,
+): number {
+  const key =
+    Object.keys(row).find((k) => k === measure) ??
+    Object.keys(row).find((k) => k.endsWith(`_${measure}`)) ??
+    Object.keys(row).find((k) =>
+      k.toLowerCase().includes(measure.toLowerCase()),
+    );
+  const raw = key === undefined ? undefined : row[key];
+  const n = typeof raw === "string" ? Number(raw) : (raw as number);
+  return Number.isFinite(n) ? n : 0;
+}

@@ -1,0 +1,724 @@
+{
+  "description": "Hand-written tau2-bench results export in the upstream file format, small enough to check every expected answer by hand.",
+  "files": [
+    {
+      "name": "model-a_airline.json",
+      "info": {
+        "agent_info": {
+          "llm": "model-a"
+        },
+        "user_info": {
+          "llm": "user-x"
+        },
+        "environment_info": {
+          "domain_name": "airline"
+        }
+      },
+      "simulations": [
+        {
+          "id": "a1",
+          "task_id": "1",
+          "trial": 0,
+          "timestamp": "2025-06-05T10:00:10.000",
+          "start_time": "2025-06-05T10:00:01.000",
+          "end_time": "2025-06-05T10:00:10.000",
+          "duration": 1,
+          "termination_reason": "user_stop",
+          "agent_cost": 0.1,
+          "user_cost": 0.01,
+          "reward_info": {
+            "reward": 1,
+            "db_check": {
+              "db_match": true,
+              "db_reward": 1
+            },
+            "action_checks": [
+              {
+                "action": {
+                  "action_id": "0",
+                  "name": "x"
+                },
+                "action_match": true,
+                "action_reward": 1
+              },
+              {
+                "action": {
+                  "action_id": "1",
+                  "name": "x"
+                },
+                "action_match": false,
+                "action_reward": 0
+              }
+            ]
+          },
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Hi! How can I help you today?",
+              "tool_calls": null,
+              "usage": null,
+              "cost": 0,
+              "timestamp": "2025-06-05T10:00:01.000",
+              "turn_idx": 0
+            },
+            {
+              "role": "user",
+              "content": "Hi, I need to change the flight on my booking from yesterday please thanks",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:02.000",
+              "turn_idx": 1
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c1",
+                  "name": "get_reservation_details",
+                  "arguments": {
+                    "reservation_id": "R1"
+                  },
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 10
+              },
+              "cost": 0.01,
+              "timestamp": "2025-06-05T10:00:03.000",
+              "turn_idx": 2
+            },
+            {
+              "id": "c1",
+              "role": "tool",
+              "content": "reservation ok",
+              "requestor": "assistant",
+              "error": false,
+              "timestamp": "2025-06-05T10:00:04.000",
+              "turn_idx": 3
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c2",
+                  "name": "update_reservation_flights",
+                  "arguments": {},
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 200,
+                "completion_tokens": 20
+              },
+              "cost": 0.02,
+              "timestamp": "2025-06-05T10:00:05.000",
+              "turn_idx": 4
+            },
+            {
+              "id": "c2",
+              "role": "tool",
+              "content": "Error: payment required",
+              "requestor": "assistant",
+              "error": true,
+              "timestamp": "2025-06-05T10:00:06.000",
+              "turn_idx": 5
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c3",
+                  "name": "get_user_details",
+                  "arguments": {},
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 300,
+                "completion_tokens": 30
+              },
+              "cost": 0.03,
+              "timestamp": "2025-06-05T10:00:07.000",
+              "turn_idx": 6
+            },
+            {
+              "id": "c3",
+              "role": "tool",
+              "content": "user ok",
+              "requestor": "assistant",
+              "error": false,
+              "timestamp": "2025-06-05T10:00:08.000",
+              "turn_idx": 7
+            },
+            {
+              "role": "assistant",
+              "content": "Done",
+              "tool_calls": null,
+              "usage": {
+                "prompt_tokens": 400,
+                "completion_tokens": 40
+              },
+              "cost": 0.04,
+              "timestamp": "2025-06-05T10:00:09.000",
+              "turn_idx": 8
+            },
+            {
+              "role": "user",
+              "content": "###STOP###",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:10.000",
+              "turn_idx": 9
+            }
+          ],
+          "seed": 1
+        },
+        {
+          "id": "a2",
+          "task_id": "1",
+          "trial": 1,
+          "timestamp": "2025-06-05T10:00:16.000",
+          "start_time": "2025-06-05T10:00:11.000",
+          "end_time": "2025-06-05T10:00:16.000",
+          "duration": 1,
+          "termination_reason": "user_stop",
+          "agent_cost": 0.75,
+          "user_cost": 0.01,
+          "reward_info": {
+            "reward": 0,
+            "db_check": {
+              "db_match": false,
+              "db_reward": 0
+            },
+            "action_checks": null
+          },
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Hi! How can I help you today?",
+              "tool_calls": null,
+              "usage": null,
+              "cost": 0,
+              "timestamp": "2025-06-05T10:00:11.000",
+              "turn_idx": 0
+            },
+            {
+              "role": "user",
+              "content": "I want to cancel my reservation for the trip to Boston next week now",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:12.000",
+              "turn_idx": 1
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c4",
+                  "name": "cancel_reservation",
+                  "arguments": {},
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 50,
+                "completion_tokens": 5
+              },
+              "cost": 0.5,
+              "timestamp": "2025-06-05T10:00:13.000",
+              "turn_idx": 2
+            },
+            {
+              "id": "c4",
+              "role": "tool",
+              "content": "Error: not allowed",
+              "requestor": "assistant",
+              "error": true,
+              "timestamp": "2025-06-05T10:00:14.000",
+              "turn_idx": 3
+            },
+            {
+              "role": "assistant",
+              "content": "Sorry, I cannot cancel it.",
+              "tool_calls": null,
+              "usage": {
+                "prompt_tokens": 60,
+                "completion_tokens": 6
+              },
+              "cost": 0.25,
+              "timestamp": "2025-06-05T10:00:15.000",
+              "turn_idx": 4
+            },
+            {
+              "role": "user",
+              "content": "###STOP###",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:16.000",
+              "turn_idx": 5
+            }
+          ],
+          "seed": 1
+        }
+      ]
+    },
+    {
+      "name": "model-b_telecom.json",
+      "info": {
+        "agent_info": {
+          "llm": "model-b"
+        },
+        "user_info": {
+          "llm": "user-x"
+        },
+        "environment_info": {
+          "domain_name": "telecom"
+        }
+      },
+      "simulations": [
+        {
+          "id": "b1",
+          "task_id": "7",
+          "trial": 0,
+          "timestamp": "2025-06-05T10:00:26.000",
+          "start_time": "2025-06-05T10:00:17.000",
+          "end_time": "2025-06-05T10:00:26.000",
+          "duration": 1,
+          "termination_reason": "max_steps",
+          "agent_cost": 0.6,
+          "user_cost": 0.01,
+          "reward_info": {
+            "reward": 0,
+            "db_check": {
+              "db_match": false,
+              "db_reward": 0
+            },
+            "action_checks": null
+          },
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Hi! How can I help you today?",
+              "tool_calls": null,
+              "usage": null,
+              "cost": 0,
+              "timestamp": "2025-06-05T10:00:17.000",
+              "turn_idx": 0
+            },
+            {
+              "role": "user",
+              "content": "My phone has no mobile data since this morning at home today",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:18.000",
+              "turn_idx": 1
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c5",
+                  "name": "get_details_by_id",
+                  "arguments": {},
+                  "requestor": "assistant"
+                },
+                {
+                  "id": "c6",
+                  "name": "send_payment_request",
+                  "arguments": {},
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 100
+              },
+              "cost": 0.2,
+              "timestamp": "2025-06-05T10:00:19.000",
+              "turn_idx": 2
+            },
+            {
+              "id": "c5",
+              "role": "tool",
+              "content": "details",
+              "requestor": "assistant",
+              "error": false,
+              "timestamp": "2025-06-05T10:00:20.000",
+              "turn_idx": 3
+            },
+            {
+              "id": "c6",
+              "role": "tool",
+              "content": "Error: declined",
+              "requestor": "assistant",
+              "error": true,
+              "timestamp": "2025-06-05T10:00:21.000",
+              "turn_idx": 4
+            },
+            {
+              "role": "user",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c7",
+                  "name": "toggle_airplane_mode",
+                  "arguments": {},
+                  "requestor": "user"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 1,
+                "completion_tokens": 1
+              },
+              "cost": 0.001,
+              "timestamp": "2025-06-05T10:00:22.000",
+              "turn_idx": 5
+            },
+            {
+              "id": "c7",
+              "role": "tool",
+              "content": "Error: no such device",
+              "requestor": "user",
+              "error": true,
+              "timestamp": "2025-06-05T10:00:23.000",
+              "turn_idx": 6
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c8",
+                  "name": "send_payment_request",
+                  "arguments": {},
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 100
+              },
+              "cost": 0.3,
+              "timestamp": "2025-06-05T10:00:24.000",
+              "turn_idx": 7
+            },
+            {
+              "id": "c8",
+              "role": "tool",
+              "content": "Error: declined again",
+              "requestor": "assistant",
+              "error": true,
+              "timestamp": "2025-06-05T10:00:25.000",
+              "turn_idx": 8
+            },
+            {
+              "role": "assistant",
+              "content": "Still working on it.",
+              "tool_calls": null,
+              "usage": {
+                "prompt_tokens": 5,
+                "completion_tokens": 50
+              },
+              "cost": 0.1,
+              "timestamp": "2025-06-05T10:00:26.000",
+              "turn_idx": 9
+            }
+          ],
+          "seed": 1
+        },
+        {
+          "id": "b2",
+          "task_id": "7",
+          "trial": 1,
+          "timestamp": "2025-06-05T10:00:32.000",
+          "start_time": "2025-06-05T10:00:27.000",
+          "end_time": "2025-06-05T10:00:32.000",
+          "duration": 1,
+          "termination_reason": "user_stop",
+          "agent_cost": 0.1,
+          "user_cost": 0.01,
+          "reward_info": {
+            "reward": 1,
+            "db_check": {
+              "db_match": true,
+              "db_reward": 1
+            },
+            "action_checks": null
+          },
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Hi! How can I help you today?",
+              "tool_calls": null,
+              "usage": null,
+              "cost": 0,
+              "timestamp": "2025-06-05T10:00:27.000",
+              "turn_idx": 0
+            },
+            {
+              "role": "user",
+              "content": "Hello there, my roaming does not work while travelling in France",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:28.000",
+              "turn_idx": 1
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c9",
+                  "name": "get_details_by_id",
+                  "arguments": {},
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 20,
+                "completion_tokens": 20
+              },
+              "cost": 0.05,
+              "timestamp": "2025-06-05T10:00:29.000",
+              "turn_idx": 2
+            },
+            {
+              "id": "c9",
+              "role": "tool",
+              "content": "Error: unknown id",
+              "requestor": "assistant",
+              "error": true,
+              "timestamp": "2025-06-05T10:00:30.000",
+              "turn_idx": 3
+            },
+            {
+              "role": "assistant",
+              "content": "Roaming is enabled now.",
+              "tool_calls": null,
+              "usage": {
+                "prompt_tokens": 20,
+                "completion_tokens": 20
+              },
+              "cost": 0.05,
+              "timestamp": "2025-06-05T10:00:31.000",
+              "turn_idx": 4
+            },
+            {
+              "role": "user",
+              "content": "###STOP###",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:32.000",
+              "turn_idx": 5
+            }
+          ],
+          "seed": 1
+        }
+      ]
+    },
+    {
+      "name": "model-a_retail.json",
+      "info": {
+        "agent_info": {
+          "llm": "model-a"
+        },
+        "user_info": {
+          "llm": "user-x"
+        },
+        "environment_info": {
+          "domain_name": "retail"
+        }
+      },
+      "simulations": [
+        {
+          "id": "c1",
+          "task_id": "3",
+          "trial": 0,
+          "timestamp": "2025-06-05T10:00:35.000",
+          "start_time": "2025-06-05T10:00:33.000",
+          "end_time": "2025-06-05T10:00:35.000",
+          "duration": 1,
+          "termination_reason": "user_stop",
+          "agent_cost": 0.001,
+          "user_cost": 0.01,
+          "reward_info": {
+            "reward": 1,
+            "db_check": {
+              "db_match": true,
+              "db_reward": 1
+            },
+            "action_checks": null
+          },
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Hi! How can I help you today?",
+              "tool_calls": null,
+              "usage": null,
+              "cost": 0,
+              "timestamp": "2025-06-05T10:00:33.000",
+              "turn_idx": 0
+            },
+            {
+              "role": "user",
+              "content": "I would like to return the blue office chair I bought last month",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:34.000",
+              "turn_idx": 1
+            },
+            {
+              "role": "assistant",
+              "content": "Return started.",
+              "tool_calls": null,
+              "usage": {
+                "prompt_tokens": 1,
+                "completion_tokens": 1
+              },
+              "cost": 0.001,
+              "timestamp": "2025-06-05T10:00:35.000",
+              "turn_idx": 2
+            }
+          ],
+          "seed": 1
+        }
+      ]
+    },
+    {
+      "name": "model-b_retail.json",
+      "info": {
+        "agent_info": {
+          "llm": "model-b"
+        },
+        "user_info": {
+          "llm": "user-x"
+        },
+        "environment_info": {
+          "domain_name": "retail"
+        }
+      },
+      "simulations": [
+        {
+          "id": "d1",
+          "task_id": "3",
+          "trial": 0,
+          "timestamp": "2025-06-05T10:00:40.000",
+          "start_time": "2025-06-05T10:00:36.000",
+          "end_time": "2025-06-05T10:00:40.000",
+          "duration": 1,
+          "termination_reason": "user_stop",
+          "agent_cost": 0.005,
+          "user_cost": 0.01,
+          "reward_info": {
+            "reward": 1,
+            "db_check": null,
+            "action_checks": null
+          },
+          "messages": [
+            {
+              "role": "assistant",
+              "content": "Hi! How can I help you today?",
+              "tool_calls": null,
+              "usage": null,
+              "cost": 0,
+              "timestamp": "2025-06-05T10:00:36.000",
+              "turn_idx": 0
+            },
+            {
+              "role": "user",
+              "content": "Can you tell me the status of my order number twelve please now",
+              "tool_calls": null,
+              "cost": 0.001,
+              "usage": {
+                "prompt_tokens": 9,
+                "completion_tokens": 9
+              },
+              "timestamp": "2025-06-05T10:00:37.000",
+              "turn_idx": 1
+            },
+            {
+              "role": "assistant",
+              "content": null,
+              "tool_calls": [
+                {
+                  "id": "c10",
+                  "name": "get_order_details",
+                  "arguments": {},
+                  "requestor": "assistant"
+                }
+              ],
+              "usage": {
+                "prompt_tokens": 2,
+                "completion_tokens": 2
+              },
+              "cost": 0.002,
+              "timestamp": "2025-06-05T10:00:38.000",
+              "turn_idx": 2
+            },
+            {
+              "id": "c10",
+              "role": "tool",
+              "content": "shipped",
+              "requestor": "assistant",
+              "error": false,
+              "timestamp": "2025-06-05T10:00:39.000",
+              "turn_idx": 3
+            },
+            {
+              "role": "assistant",
+              "content": "It has shipped.",
+              "tool_calls": null,
+              "usage": {
+                "prompt_tokens": 3,
+                "completion_tokens": 3
+              },
+              "cost": 0.003,
+              "timestamp": "2025-06-05T10:00:40.000",
+              "turn_idx": 4
+            }
+          ],
+          "seed": 1
+        }
+      ]
+    }
+  ]
+}
