@@ -780,7 +780,7 @@ export function sortPivotTableRows(
   }
 
   // Sort data rows within each group
-  for (const groupKey in dataRowsByGroup) {
+  for (const groupKey of Object.keys(dataRowsByGroup)) {
     dataRowsByGroup[groupKey].sort((a, b) => {
       const aValue = getSortValue(a);
       const bValue = getSortValue(b);

@@ -192,6 +192,7 @@ export default {
         "prefer-promise-reject-errors": "warn",
         radix: "warn",
         "default-param-last": "warn",
+        "guard-for-in": "warn",
         "prefer-const": "warn",
         "prefer-object-has-own": "warn",
         "no-self-compare": "warn",
