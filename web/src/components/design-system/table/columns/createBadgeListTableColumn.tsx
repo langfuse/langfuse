@@ -34,7 +34,7 @@ type DecorativeBadgeVariant = Extract<
 >;
 type NeutralBadgeVariant = Extract<
   BadgeVariant,
-  "default" | "secondary" | "tertiary"
+  "default" | "outline" | "secondary" | "tertiary"
 >;
 
 /** One chip treatment, shared by the item chips and the overflow chip. */

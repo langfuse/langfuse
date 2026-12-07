@@ -18,6 +18,7 @@ export type BadgeVariant =
   | "amber"
   | "green"
   | "default"
+  | "outline"
   | "secondary"
   | "tertiary";
 
@@ -38,6 +39,7 @@ const badgeVariantColors: Record<BadgeVariant, BadgeColor> = {
   amber: "amber",
   green: "green",
   default: "inverted",
+  outline: "outline",
   secondary: "filled",
   tertiary: "filled",
 };
