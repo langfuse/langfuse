@@ -607,25 +607,14 @@ export type InAppAgentToolPolicy = {
   readonly autoApproved: ReadonlySet<InAppAgentLangfuseMcpToolName>;
 };
 
-export const haloAutomationCapabilities = [
-  ...new Set(
-    Object.values(IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES)
-      .filter((policy) => policy.approval === "auto")
-      .map((policy) => policy.availability.scope),
-  ),
-];
-export const haloAutomationCapabilitySchema = z.enum(
-  haloAutomationCapabilities,
-);
-
 export function createHaloAutomationToolPolicy(
-  capabilities: readonly string[],
+  scopes: readonly ProjectScope[],
 ): InAppAgentToolPolicy {
   const allowed = new Set(
     [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
       const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
       const { scope } = policy.availability;
-      return policy.approval === "auto" && capabilities.includes(scope);
+      return policy.approval === "auto" && scopes.includes(scope);
     }),
   );
   return { available: allowed, autoApproved: allowed };

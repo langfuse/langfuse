@@ -5,6 +5,7 @@ import { ConnectedHaloAutomationDetail } from "./components/HaloAutomationDetail
 let canManage = false;
 const automation = {
   id: "a1",
+  isOwner: true,
   name: "Daily summary",
   deletedAt: null,
   pausedAt: null,
@@ -95,10 +96,15 @@ vi.mock("@/src/components/TableCard/TableCard", () => ({
 }));
 
 describe("Halo automation access", () => {
-  it.each([false, true])(
-    "gates mutation controls with CUD access = %s while preserving reads",
-    (access) => {
+  it.each([
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    "gates controls with CUD access = %s and ownership = %s",
+    (access, isOwner) => {
       canManage = access;
+      automation.isOwner = isOwner;
       render(
         <>
           <ConnectedHaloAutomationOverview
@@ -116,15 +122,17 @@ describe("Halo automation access", () => {
         "/project/p1/settings/halo-automations?automationId=a1",
       );
       expect(screen.getByText("Summarize traces")).toBeInTheDocument();
-      expect(screen.getByText("Run history")).toBeInTheDocument();
+      expect(Boolean(screen.queryByText("Run history"))).toBe(isOwner);
       expect(
         screen.getByRole("button", { name: "Create Halo automation" }),
       ).toHaveProperty("disabled", !access);
       for (const name of ["Pause", "Cancel run", "Delete", "Edit automation"]) {
-        expect(Boolean(screen.queryByRole("button", { name }))).toBe(access);
+        expect(Boolean(screen.queryByRole("button", { name }))).toBe(
+          access && isOwner,
+        );
       }
       expect(screen.queryAllByRole("button", { name: "Run now" })).toHaveLength(
-        access ? 2 : 0,
+        access && isOwner ? 2 : 0,
       );
     },
   );

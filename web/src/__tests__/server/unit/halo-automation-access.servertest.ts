@@ -90,7 +90,6 @@ it("returns 403 for an automation request from a project member outside the inte
 
 it("requires automation permissions on every endpoint", async () => {
   const reads = [
-    ["capabilities", { projectId }],
     ["preview", { projectId, cron: "0 9 * * *", timeZone: "UTC" }],
     ["list", { projectId }],
     ["detail", { projectId, automationId: "automation-1" }],
@@ -155,7 +154,6 @@ it("returns the final transcript together with a signal to stop polling", async 
       findFirst: async () => ({
         conversationId: runId,
         status: "RUNNING",
-        capabilities: [],
         agentRun: { status, errorCode: null },
       }),
     },
@@ -206,29 +204,6 @@ it("returns the final transcript together with a signal to stop polling", async 
   });
 });
 
-it("returns 400 when an automation requests a capability that requires tool approval", async () => {
-  const response = await requestAutomation(
-    new Request("http://localhost/api/trpc/create", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        json: {
-          projectId,
-          triggers: ["0 9 * * *"],
-          timeZone: "UTC",
-          name: "Project activity summary",
-          instruction: "Summarize project activity",
-          maxDurationSeconds: 60,
-          capabilities: ["datasets:CUD"],
-        },
-      }),
-    }),
-    "staff@langfuse.com",
-  );
-
-  expect(response.status).toBe(400);
-});
-
 function mutation(
   path: string,
   input: object,
@@ -247,72 +222,18 @@ function mutation(
   );
 }
 
-it("rejects capability grants that the caller does not hold on create and edit", async () => {
-  const create = vi.fn();
-  const updateMany = vi.fn();
-  const tx = {
-    $queryRaw: vi.fn(),
-    haloAutomation: {
-      findFirst: vi.fn().mockResolvedValue({
-        creatorId: "other-user",
-        capabilities: ["datasets:read"],
-        pausedAt: new Date(),
-      }),
-      updateMany,
-    },
-  };
-  const prisma = {
-    haloAutomation: { create },
-    $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
-  } as unknown as PrismaClient;
-
-  expect(
-    (
-      await mutation(
-        "create",
-        { ...config, capabilities: ["datasets:read"] },
-        prisma,
-      )
-    ).status,
-  ).toBe(403);
-  for (const capabilities of [undefined, ["datasets:read"]]) {
-    expect(
-      (
-        await mutation(
-          "save",
-          { ...config, automationId: "automation-1", capabilities },
-          prisma,
-        )
-      ).status,
-    ).toBe(403);
-  }
-  expect(create).not.toHaveBeenCalled();
-  expect(updateMany).not.toHaveBeenCalled();
-});
-
-it("attributes creation to the caller and stores only their granted capabilities", async () => {
+it("attributes creation to the caller", async () => {
   const create = vi.fn().mockResolvedValue({
     id: "automation-1",
-    capabilities: ["datasets:read"],
   });
   const tx = { haloAutomation: { create } };
   const prisma = {
     $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
   } as unknown as PrismaClient;
-  expect(
-    (
-      await mutation(
-        "create",
-        { ...config, capabilities: ["datasets:read", "datasets:read"] },
-        prisma,
-        ["datasets:read"],
-      )
-    ).status,
-  ).toBe(200);
+  expect((await mutation("create", config, prisma)).status).toBe(200);
   expect(create.mock.calls[0][0].data).toMatchObject({
     creatorId: "user-1",
     projectId,
-    capabilities: ["datasets:read"],
   });
   expect(auditLog).toHaveBeenCalledWith(
     {
@@ -320,24 +241,27 @@ it("attributes creation to the caller and stores only their granted capabilities
       resourceType: "automation",
       resourceId: "automation-1",
       action: "create",
-      after: { capabilities: ["datasets:read"] },
     },
     tx,
   );
 });
 
-it("allows a project member to edit and resume another member's automation", async () => {
+it("restricts edits and lifecycle actions to the automation owner", async () => {
   const updateMany = vi.fn().mockResolvedValue({ count: 1 });
   const update = vi.fn();
-  const findFirst = vi.fn().mockResolvedValue({
+  const automation = {
     id: "automation-1",
     projectId,
-    creatorId: "other-user",
-    capabilities: ["datasets:read"],
+    creatorId: "user-1",
     pausedAt: new Date(),
     updatedAt: new Date(),
     triggers: [],
-  });
+  };
+  const findFirst = vi.fn(({ where }: { where: { creatorId: string } }) =>
+    Promise.resolve(
+      where.creatorId === automation.creatorId ? automation : null,
+    ),
+  );
   const tx = {
     $queryRaw: vi.fn(),
     haloAutomation: { findFirst, updateMany, update },
@@ -354,9 +278,17 @@ it("allows a project member to edit and resume another member's automation", asy
     $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
   } as unknown as PrismaClient;
   const input = { ...config, automationId: "automation-1" };
-  expect(
-    (await mutation("save", input, prisma, ["datasets:read"])).status,
-  ).toBe(200);
+  automation.creatorId = "other-user";
+  expect((await mutation("save", input, prisma)).status).toBe(404);
+  for (const action of ["pause", "resume", "delete", "cancel", "runNow"]) {
+    expect(
+      (await mutation("lifecycle", { ...input, action }, prisma)).status,
+    ).toBe(404);
+  }
+  expect(updateMany).not.toHaveBeenCalled();
+  expect(tx.haloAutomationRun.create).not.toHaveBeenCalled();
+  automation.creatorId = "user-1";
+  expect((await mutation("save", input, prisma)).status).toBe(200);
   expect(
     (await mutation("lifecycle", { ...input, action: "resume" }, prisma))
       .status,
@@ -364,31 +296,20 @@ it("allows a project member to edit and resume another member's automation", asy
   expect(
     (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
       .status,
-  ).toBe(403);
+  ).toBe(200);
   vi.mocked(isHaloAutomationSchedulerReady).mockResolvedValueOnce(false);
   expect(
-    (
-      await mutation("lifecycle", { ...input, action: "runNow" }, prisma, [
-        "datasets:read",
-      ])
-    ).status,
+    (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
+      .status,
   ).toBe(503);
-  expect(tx.haloAutomationRun.create).not.toHaveBeenCalled();
-  expect(
-    (
-      await mutation("lifecycle", { ...input, action: "runNow" }, prisma, [
-        "datasets:read",
-      ])
-    ).status,
-  ).toBe(200);
   expect(tx.haloAutomationRun.create.mock.calls[0][0].data).toMatchObject({
     automationId: "automation-1",
     triggeredByUserId: "user-1",
-    capabilities: ["datasets:read"],
   });
-  expect(findFirst.mock.calls[0][0].where).toEqual({
+  expect(findFirst.mock.calls.at(-1)?.[0].where).toEqual({
     id: "automation-1",
     projectId,
+    creatorId: "user-1",
     deletedAt: null,
   });
   expect(updateMany.mock.calls[0][0].data).not.toHaveProperty("creatorId");

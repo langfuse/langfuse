@@ -19,15 +19,8 @@ import {
   createTRPCRouter,
   protectedProjectProcedureWithForbiddenNonMember,
 } from "@/src/server/api/trpc";
-import {
-  hasProjectAccess,
-  throwIfNoProjectAccess,
-} from "@/src/features/rbac/utils/checkProjectAccess";
+import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { hasInternalAccess } from "@langfuse/shared";
-import {
-  haloAutomationCapabilities,
-  haloAutomationCapabilitySchema,
-} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 
 const haloAutomationProcedure =
   protectedProjectProcedureWithForbiddenNonMember.use(({ ctx, next }) => {
@@ -80,10 +73,6 @@ const configInput = scheduleInput.omit({ cron: true }).extend({
   triggers: z.array(cronInput).min(1).max(10),
   name: z.string().trim().min(1).max(80),
   instruction: z.string().trim().min(1).max(32_000),
-  capabilities: z
-    .array(haloAutomationCapabilitySchema)
-    .max(haloAutomationCapabilities.length)
-    .optional(),
 });
 
 async function parseSchedule(triggers: string[], timeZone: string) {
@@ -98,17 +87,6 @@ async function parseSchedule(triggers: string[], timeZone: string) {
 }
 
 export const haloAutomationRouter = createTRPCRouter({
-  capabilities: readAutomationProcedure
-    .input(projectInput)
-    .query(({ ctx, input }) =>
-      haloAutomationCapabilities.filter((scope) =>
-        hasProjectAccess({
-          session: ctx.session,
-          scope,
-          projectId: input.projectId,
-        }),
-      ),
-    ),
   transcript: readAutomationProcedure
     .input(automationInput.extend({ runId: z.string() }))
     .query(({ ctx, input }) =>
@@ -134,7 +112,7 @@ export const haloAutomationRouter = createTRPCRouter({
   list: readAutomationProcedure
     .input(projectInput)
     .query(({ ctx, input }) =>
-      listHaloAutomations(ctx.prisma, input.projectId),
+      listHaloAutomations(ctx.prisma, input.projectId, ctx.session.user.id),
     ),
   detail: readAutomationProcedure
     .input(automationInput)
@@ -146,10 +124,10 @@ export const haloAutomationRouter = createTRPCRouter({
         },
         select: {
           id: true,
+          creatorId: true,
           instruction: true,
           name: true,
           triggers: scheduleTriggers,
-          capabilities: true,
           deletedAt: true,
           pausedAt: true,
         },
@@ -157,8 +135,10 @@ export const haloAutomationRouter = createTRPCRouter({
       if (!automation) {
         throw new TRPCError({ code: "NOT_FOUND" });
       }
+      const { creatorId, ...detail } = automation;
       return {
-        ...automation,
+        ...detail,
+        isOwner: creatorId === ctx.session.user.id,
         triggers: automation.triggers.map(({ cron }) => cron),
         timeZone: automation.triggers[0]?.timeZone ?? "UTC",
       };

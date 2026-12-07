@@ -7,6 +7,7 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { haloAutomationRouter } from "@/src/features/in-app-agent/server/automationRouter";
+import { getBackgroundConversationSnapshot } from "@/src/features/in-app-agent/server/backgroundRunService";
 import type { Policy } from "@/src/features/rbac/types";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
@@ -18,11 +19,11 @@ vi.mock(
   }),
 );
 
-it("enforces project and capability access against persisted automations and transcripts", async () => {
+it("enforces project and owner access against persisted automations and transcripts", async () => {
   const first = await createOrgProjectAndApiKey();
   const second = await createOrgProjectAndApiKey();
   const creator = await prisma.user.create({
-    data: { email: `halo-${randomUUID()}@example.com` },
+    data: { email: `halo-${randomUUID()}@langfuse.com` },
   });
   const member = await prisma.user.create({
     data: { email: `halo-${randomUUID()}@langfuse.com` },
@@ -35,7 +36,6 @@ it("enforces project and capability access against persisted automations and tra
         creatorId: creator.id,
         name: "Shared automation",
         instruction: "Summarize project activity",
-        capabilities: ["datasets:read"],
         maxDurationSeconds: 600,
         evaluatedThrough: new Date(),
         pausedAt: new Date(),
@@ -56,7 +56,6 @@ it("enforces project and capability access against persisted automations and tra
         automationId: automation.id,
         conversationId,
         instruction: automation.instruction,
-        capabilities: ["retired:read"],
         requestedDurationSeconds: 600,
         status: "SUCCEEDED",
       },
@@ -163,14 +162,17 @@ it("enforces project and capability access against persisted automations and tra
     );
     expect(list.status).toBe(200);
     expect((await list.json()).result.data.json).toEqual([
-      expect.objectContaining({ id: automation.id }),
+      expect.objectContaining({ id: automation.id, isOwner: false }),
     ]);
     const detail = await request("detail", input, scopes, "GET");
     expect(detail.status).toBe(200);
     expect((await detail.json()).result.data.json).toMatchObject({
       id: automation.id,
       instruction: automation.instruction,
+      isOwner: false,
     });
+    const ownerDetail = await request("detail", input, scopes, "GET", creator);
+    expect((await ownerDetail.json()).result.data.json.isOwner).toBe(true);
     expect((await request("history", input, scopes, "GET")).status).toBe(404);
     const history = await request(
       "history",
@@ -187,6 +189,14 @@ it("enforces project and capability access against persisted automations and tra
     expect(
       (await request("transcript", transcriptInput, scopes, "GET")).status,
     ).toBe(404);
+    await expect(
+      getBackgroundConversationSnapshot({
+        prisma,
+        projectId: first.projectId,
+        conversationId,
+        userId: member.id,
+      }),
+    ).rejects.toThrow("Agent conversation not found");
     const transcript = await request(
       "transcript",
       transcriptInput,
@@ -217,15 +227,29 @@ it("enforces project and capability access against persisted automations and tra
     expect(
       (await request("lifecycle", resumeInput, scopes, "POST")).status,
     ).toBe(403);
+    const writeScopes: Policy["actions"] = [...scopes, "haloAutomations:CUD"];
+    for (const action of ["pause", "resume", "delete", "cancel", "runNow"]) {
+      expect(
+        (await request("lifecycle", { ...input, action }, writeScopes, "POST"))
+          .status,
+      ).toBe(404);
+    }
+    const saveInput = {
+      ...input,
+      name: "Changed",
+      instruction: "Changed instruction",
+      triggers: ["0 9 * * *"],
+      timeZone: "UTC",
+    };
+    expect((await request("save", saveInput, writeScopes, "POST")).status).toBe(
+      404,
+    );
     expect(
-      (
-        await request(
-          "lifecycle",
-          resumeInput,
-          [...scopes, "haloAutomations:CUD"],
-          "POST",
-        )
-      ).status,
+      (await request("save", saveInput, writeScopes, "POST", creator)).status,
+    ).toBe(200);
+    expect(
+      (await request("lifecycle", resumeInput, writeScopes, "POST", creator))
+        .status,
     ).toBe(200);
     expect(
       (

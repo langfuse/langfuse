@@ -1,6 +1,12 @@
 import { type Prisma } from "../../db";
 import { ForbiddenError } from "../../errors/ForbiddenError";
 import {
+  groupRoleGrants,
+  resolveProjectRole,
+  resolveProjectScopes,
+} from "../../features/rbac/effectiveAccess";
+import { projectRoleAccessRights } from "../../features/rbac/projectAccessRights";
+import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
 } from "../../features/inAppAgent/types";
@@ -10,6 +16,73 @@ import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
 export const HALO_AUTOMATION_PROJECT_CONCURRENCY = 3;
 const LEASE_MS = 30_000;
 const occupyingStatuses = ["RESERVED", "RUNNING"];
+
+async function getOwnerProjectScopes(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  orgId: string,
+  creatorId: string | null,
+) {
+  if (!creatorId) return null;
+  const membership = await tx.organizationMembership.findFirst({
+    where: { orgId, userId: creatorId },
+    select: {
+      role: true,
+      ProjectMemberships: {
+        where: { projectId },
+        select: { projectId: true, role: true },
+      },
+      groupMemberships: {
+        where: { group: { orgId } },
+        select: {
+          group: {
+            select: {
+              roleAssignments: {
+                where: {
+                  orgId,
+                  systemRole: {
+                    in: [
+                      "OWNER",
+                      "ADMIN",
+                      "MEMBER",
+                      "VIEWER",
+                      "NONE",
+                      "AI_GATEWAY",
+                    ],
+                  },
+                  AND: [
+                    { OR: [{ projectId: null }, { projectId }] },
+                    {
+                      OR: [
+                        { expiresAt: null },
+                        { expiresAt: { gt: new Date() } },
+                      ],
+                    },
+                  ],
+                },
+                select: { projectId: true, systemRole: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!membership) return null;
+  const access = {
+    projectId,
+    projectMemberships: membership.ProjectMemberships,
+    orgMembershipRole: membership.role,
+  };
+  const scopes =
+    resolveProjectScopes({
+      ...access,
+      groupRoles: groupRoleGrants(
+        membership.groupMemberships.map(({ group }) => group),
+      ),
+    }) ?? projectRoleAccessRights[resolveProjectRole(access)];
+  return scopes.includes("project:read") ? scopes : null;
+}
 
 export async function lockHaloAutomationProject(
   tx: Prisma.TransactionClient,
@@ -63,7 +136,7 @@ export async function claimHaloAutomationRun(
     include: {
       automation: {
         include: {
-          project: { select: { deletedAt: true } },
+          project: { select: { deletedAt: true, orgId: true } },
         },
       },
     },
@@ -97,6 +170,24 @@ export async function claimHaloAutomationRun(
       });
       return null;
     }
+  }
+
+  const scopes = await getOwnerProjectScopes(
+    tx,
+    projectId,
+    run.automation.project.orgId,
+    run.automation.creatorId,
+  );
+  if (!scopes) {
+    await tx.haloAutomationRun.update({
+      where: { id: runId },
+      data: {
+        status: "SKIPPED",
+        reason: "OWNER_ACCESS_REVOKED",
+        finishedAt: now,
+      },
+    });
+    return null;
   }
 
   const effectiveDurationSeconds = Math.min(
@@ -139,11 +230,7 @@ export async function claimHaloAutomationRun(
     run: claimed,
     automation: run.automation,
     deadline,
-    toolPolicy: createHaloAutomationToolPolicy(
-      run.capabilities.filter((scope) =>
-        run.automation.capabilities.includes(scope),
-      ),
-    ),
+    toolPolicy: createHaloAutomationToolPolicy(scopes),
   };
 }
 
@@ -216,8 +303,9 @@ export async function authorizeHaloAutomationTools(
       },
     },
     select: {
-      capabilities: true,
-      automation: { select: { capabilities: true } },
+      automation: {
+        select: { creatorId: true, project: { select: { orgId: true } } },
+      },
     },
   });
   if (!run) {
@@ -225,12 +313,18 @@ export async function authorizeHaloAutomationTools(
       "The Halo automation run is no longer authorized.",
     );
   }
-  // A grant added after scheduling cannot widen a run, but revocations apply immediately.
-  return createHaloAutomationToolPolicy(
-    run.capabilities.filter((scope) =>
-      run.automation.capabilities.includes(scope),
-    ),
-  ).available;
+  const scopes = await getOwnerProjectScopes(
+    tx,
+    projectId,
+    run.automation.project.orgId,
+    run.automation.creatorId,
+  );
+  if (!scopes) {
+    throw new ForbiddenError(
+      "The Halo automation run is no longer authorized.",
+    );
+  }
+  return createHaloAutomationToolPolicy(scopes).available;
 }
 
 export async function reconcileHaloAutomationRuns(

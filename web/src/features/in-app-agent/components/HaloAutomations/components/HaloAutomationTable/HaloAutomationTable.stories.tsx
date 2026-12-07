@@ -9,6 +9,7 @@ import {
 const date = new Date("2026-12-01T09:00:00Z");
 const active: HaloAutomation = {
   id: "daily-summary",
+  isOwner: true,
   name: "Daily trace summary",
   triggers: ["0 9 * * *"],
   timeZone: "Europe/Berlin",

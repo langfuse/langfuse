@@ -13,21 +13,40 @@ import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
 vi.mock("../../db", () => import("@prisma/client"));
 
 describe("Halo automation authorization", () => {
-  it("authorizes a creatorless run using only its still-granted capabilities", async () => {
+  it("rechecks the owner's effective access, including group grants, on every authorization", async () => {
+    const membership = {
+      role: "NONE",
+      ProjectMemberships: [],
+      groupMemberships: [
+        {
+          group: {
+            roleAssignments: [{ projectId: "project", systemRole: "VIEWER" }],
+          },
+        },
+      ],
+    };
     const tx = {
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
-          capabilities: ["datasets:read", "prompts:read"],
-          automation: {
-            capabilities: ["datasets:read"],
-          },
+          automation: { creatorId: "owner", project: { orgId: "org" } },
         }),
+      },
+      organizationMembership: {
+        findFirst: vi.fn().mockResolvedValue(membership),
       },
     } as unknown as Prisma.TransactionClient;
 
     const allowed = await authorizeHaloAutomationTools(tx, "project", "run");
     expect(allowed).toContain("listDatasets");
-    expect(allowed).not.toContain("listPrompts");
+    expect(allowed).not.toContain("createTextPrompt");
+    membership.groupMemberships = [];
+    await expect(
+      authorizeHaloAutomationTools(tx, "project", "run"),
+    ).rejects.toMatchObject({ httpCode: 403 });
+    membership.role = "ADMIN";
+    const adminTools = await authorizeHaloAutomationTools(tx, "project", "run");
+    expect(adminTools).toContain("listDatasets");
+    expect(adminTools).not.toContain("createTextPrompt");
   });
 
   it("denies tools when there is no active run", async () => {
@@ -129,15 +148,20 @@ describe("automation execution ownership", () => {
             triggeredByUserId: null,
             requestedDurationSeconds: 60,
             createdAt: now,
-            capabilities: ["datasets:read"],
             scheduledAt: null,
             automation: {
-              creatorId: null,
-              capabilities: ["datasets:read"],
-              project: { deletedAt: null },
+              creatorId: "owner",
+              project: { deletedAt: null, orgId: "org" },
             },
           }),
           update: vi.fn().mockResolvedValue({ id: "run" }),
+        },
+        organizationMembership: {
+          findFirst: vi.fn().mockResolvedValue({
+            role: "VIEWER",
+            ProjectMemberships: [],
+            groupMemberships: [],
+          }),
         },
         inAppAgentConversation: { create: vi.fn() },
         inAppAgentRun: { create: createRun },
@@ -238,7 +262,7 @@ describe("automation execution ownership", () => {
     expect(createRun).not.toHaveBeenCalled();
   });
 
-  it("caps manual run duration and intersects its captured and current capabilities", async () => {
+  it("caps manual run duration and uses the owner's current project role", async () => {
     const now = new Date("2026-12-02T09:00:00Z");
     vi.useFakeTimers();
     vi.setSystemTime(now);
@@ -253,13 +277,19 @@ describe("automation execution ownership", () => {
             requestedDurationSeconds: 120,
             createdAt: now,
             scheduledAt: null,
-            capabilities: ["datasets:read", "prompts:read"],
             automation: {
-              capabilities: ["datasets:read"],
-              project: { deletedAt: null },
+              creatorId: "owner",
+              project: { deletedAt: null, orgId: "org" },
             },
           }),
           update,
+        },
+        organizationMembership: {
+          findFirst: vi.fn().mockResolvedValue({
+            role: "ADMIN",
+            ProjectMemberships: [{ projectId: "project", role: "VIEWER" }],
+            groupMemberships: [],
+          }),
         },
         inAppAgentConversation: { create: vi.fn() },
         inAppAgentRun: { create: createRun },
@@ -268,7 +298,8 @@ describe("automation execution ownership", () => {
 
       expect(claimed?.deadline).toBe(now.getTime() + 20_000);
       expect(claimed?.toolPolicy.available).toContain("listDatasets");
-      expect(claimed?.toolPolicy.available).not.toContain("listPrompts");
+      expect(claimed?.toolPolicy.available).toContain("listPrompts");
+      expect(claimed?.toolPolicy.available).not.toContain("createTextPrompt");
       expect(createRun).toHaveBeenCalledWith({
         data: expect.objectContaining({
           expiresAt: new Date(now.getTime() + 20_000),
@@ -282,6 +313,37 @@ describe("automation execution ownership", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("skips a run when the owner no longer has project access", async () => {
+    const update = vi.fn();
+    const create = vi.fn();
+    const tx = {
+      $queryRaw: vi.fn(),
+      haloAutomationRun: {
+        findFirst: vi.fn().mockResolvedValue({
+          scheduledAt: null,
+          automation: {
+            creatorId: "owner",
+            project: { deletedAt: null, orgId: "org" },
+          },
+        }),
+        update,
+      },
+      organizationMembership: { findFirst: vi.fn().mockResolvedValue(null) },
+      inAppAgentConversation: { create },
+    } as unknown as Prisma.TransactionClient;
+
+    expect(await claimHaloAutomationRun(tx, "project", "run", 60)).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "run" },
+      data: {
+        status: "SKIPPED",
+        reason: "OWNER_ACCESS_REVOKED",
+        finishedAt: expect.any(Date),
+      },
+    });
   });
 
   it("renews the agent lease and heartbeat together, fencing expired runs", async () => {

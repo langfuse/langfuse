@@ -67,7 +67,7 @@ export function ConnectedHaloAutomationDetail({
             </h2>
             <Badge {...status} />
           </div>
-          {canManage && !automation.deletedAt && (
+          {canManage && automation.isOwner && !automation.deletedAt && (
             <div className="flex flex-wrap items-center gap-2">
               <ConnectedHaloAutomationDialog
                 projectId={projectId}
@@ -137,10 +137,12 @@ export function ConnectedHaloAutomationDetail({
           </div>
         </dl>
       </section>
-      <ConnectedHaloRunHistory
-        projectId={projectId}
-        automationId={automationId}
-      />
+      {automation.isOwner && (
+        <ConnectedHaloRunHistory
+          projectId={projectId}
+          automationId={automationId}
+        />
+      )}
     </div>
   );
 }

@@ -2,24 +2,54 @@ import { randomUUID } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";
 import { prisma } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import {
   createApiKey,
   createBasicAuthHeader,
   createOrgProjectAndApiKey,
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
-import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
+import {
+  GroupId,
+  OrganizationId,
+  ProjectId,
+  SystemRoleId,
+} from "@langfuse/shared/rbac";
+import { assignRole } from "@langfuse/shared/rbac/server";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import * as auth from "@/src/features/public-api/server/enforceAuth";
 import mcpHandler from "@/src/pages/api/public/mcp";
 
 it("rejects a revoked automation credential even when authentication is stale", async () => {
   const { orgId, projectId } = await createOrgProjectAndApiKey();
+  const userId = randomUUID();
   const authSpy = vi.spyOn(auth, "enforceAuth");
   try {
     await prisma.organization.update({
       where: { id: orgId },
       data: { aiFeaturesEnabled: true },
+    });
+    await prisma.user.create({
+      data: { id: userId, email: `${userId}@example.com` },
+    });
+    const membership = await createOrgMembership(prisma, {
+      orgId,
+      userId,
+      role: "NONE",
+    });
+    const group = await prisma.group.create({
+      data: { orgId, displayName: "Halo owners", source: "MANUAL" },
+    });
+    await prisma.groupMembership.create({
+      data: { groupId: group.id, orgMembershipId: membership.id },
+    });
+    await assignRole(prisma, {
+      tenantId: OrganizationId(orgId),
+      ownerId: ProjectId(projectId),
+      principalId: GroupId(group.id),
+      roleId: SystemRoleId("VIEWER"),
+      tags: [],
+      expiresAt: null,
     });
     const expiresAt = new Date(Date.now() + 60_000);
     const key = await createApiKey(prisma, {
@@ -33,9 +63,9 @@ it("rejects a revoked automation credential even when authentication is stale", 
     const automation = await prisma.haloAutomation.create({
       data: {
         projectId,
+        creatorId: userId,
         name: "Test automation",
         instruction: "List datasets",
-        capabilities: ["datasets:read"],
         maxDurationSeconds: 60,
         evaluatedThrough: new Date(),
       },
@@ -50,7 +80,6 @@ it("rejects a revoked automation credential even when authentication is stale", 
         automationId: automation.id,
         conversationId: runId,
         instruction: automation.instruction,
-        capabilities: ["datasets:read"],
         requestedDurationSeconds: 60,
         status: "RUNNING",
       },
@@ -99,6 +128,15 @@ it("rejects a revoked automation credential even when authentication is stale", 
     const authenticated = await authSpy.mock.results[0].value;
     expect(authenticated.success).toBe(true);
 
+    await prisma.groupMembership.deleteMany({
+      where: { groupId: group.id, orgMembershipId: membership.id },
+    });
+    expect((await request())._getStatusCode()).toBe(403);
+    await prisma.groupMembership.create({
+      data: { groupId: group.id, orgMembershipId: membership.id },
+    });
+    expect((await request())._getStatusCode()).toBe(200);
+
     await deleteApiKeys(prisma, {
       projectId,
       id: key.id,
@@ -118,5 +156,6 @@ it("rejects a revoked automation credential even when authentication is stale", 
   } finally {
     authSpy.mockRestore();
     await prisma.organization.delete({ where: { id: orgId } });
+    await prisma.user.deleteMany({ where: { id: userId } });
   }
 });

@@ -13,16 +13,9 @@ import {
   cancelHaloAutomationRuns,
   lockHaloAutomationProject,
 } from "@langfuse/shared/in-app-agent/server/automationExecution";
-import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { ProjectAuthedContext } from "@/src/server/api/trpc";
 import { assertUnreachable } from "@langfuse/shared";
-import {
-  haloAutomationCapabilities,
-  haloAutomationCapabilitySchema,
-} from "@langfuse/shared/in-app-agent/server/mcpPolicy";
-
-import type { Session } from "next-auth";
 import {
   InAppAgentRunErrorCode,
   InAppAgentRunStatus,
@@ -40,6 +33,7 @@ export const scheduleTriggers = {
 export async function listHaloAutomations(
   prisma: PrismaClient,
   projectId: string,
+  userId: string,
 ) {
   const now = Date.now();
   const countRuns = (days: number) =>
@@ -57,6 +51,7 @@ export async function listHaloAutomations(
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         id: true,
+        creatorId: true,
         name: true,
         pausedAt: true,
         deletedAt: true,
@@ -77,8 +72,9 @@ export async function listHaloAutomations(
   const runs30d = new Map(
     counts30d.map((row) => [row.automationId, row._count._all]),
   );
-  return automations.map((automation) => ({
+  return automations.map(({ creatorId, ...automation }) => ({
     ...automation,
+    isOwner: creatorId === userId,
     triggers: automation.triggers.map(({ cron }) => cron),
     timeZone: automation.triggers[0]?.timeZone ?? "UTC",
     runCount7d: runs7d.get(automation.id) ?? 0,
@@ -95,13 +91,9 @@ export async function createHaloAutomation(
     instruction: string;
     triggers: string[];
     timeZone: string;
-    capabilities?: z.infer<typeof haloAutomationCapabilitySchema>[];
   },
 ) {
-  const { triggers, timeZone, capabilities, ...config } = input;
-  if (capabilities) {
-    validateCapabilities(session, { ...config, capabilities });
-  }
+  const { triggers, timeZone, ...config } = input;
   const automation = await prisma.$transaction(async (tx) => {
     const created = await tx.haloAutomation.create({
       data: {
@@ -114,17 +106,6 @@ export async function createHaloAutomation(
             position,
           })),
         },
-        capabilities: capabilities
-          ? [...new Set(capabilities)]
-          : haloAutomationCapabilities.filter(
-              (scope) =>
-                scope.endsWith(":read") &&
-                hasProjectAccess({
-                  session,
-                  scope,
-                  projectId: config.projectId,
-                }),
-            ),
         creatorId: session.user.id,
         evaluatedThrough: new Date(),
         maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
@@ -136,7 +117,6 @@ export async function createHaloAutomation(
         resourceType: "automation",
         resourceId: created.id,
         action: "create",
-        after: { capabilities: created.capabilities },
       },
       tx,
     );
@@ -245,47 +225,11 @@ async function reserveManualRun(
       automationId: automation.id,
       triggeredByUserId: userId,
       instruction: automation.instruction,
-      capabilities: automation.capabilities,
       requestedDurationSeconds: automation.maxDurationSeconds,
       status: "RESERVED",
     },
     select: { id: true },
   });
-}
-
-function validateCapabilities(
-  session: Parameters<typeof hasProjectAccess>[0]["session"],
-  {
-    projectId,
-    capabilities,
-  }: {
-    projectId: string;
-    capabilities: z.infer<typeof haloAutomationCapabilitySchema>[];
-  },
-) {
-  const missing = capabilities.filter(
-    (scope) => !hasProjectAccess({ session, scope, projectId }),
-  );
-  if (missing.length > 0) {
-    throw new TRPCError({
-      code: "FORBIDDEN",
-      message: `You no longer hold these capabilities: ${missing.join(", ")}`,
-    });
-  }
-}
-
-function parseSavedCapabilities(capabilities: string[]) {
-  const parsed = z
-    .array(haloAutomationCapabilitySchema)
-    .safeParse(capabilities);
-  if (!parsed.success) {
-    throw new TRPCError({
-      code: "BAD_REQUEST",
-      message:
-        "Update the automation's unsupported capabilities before running it.",
-    });
-  }
-  return parsed.data;
 }
 
 export function applyHaloAutomationAction(
@@ -299,7 +243,7 @@ export function applyHaloAutomationAction(
 ) {
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, input.projectId);
-    const automation = await loadActiveAutomation(tx, input);
+    const automation = await loadActiveAutomation(tx, input, session.user.id);
     return runAutomationAction(
       tx,
       session,
@@ -315,7 +259,6 @@ async function resumeAutomation(
   automation: HaloAutomation,
   now: Date,
 ) {
-  parseSavedCapabilities(automation.capabilities);
   if (!automation.pausedAt) {
     return;
   }
@@ -379,10 +322,6 @@ async function startManualRun(
   session: AutomationSession,
   automation: HaloAutomation,
 ) {
-  validateCapabilities(session, {
-    projectId: automation.projectId,
-    capabilities: parseSavedCapabilities(automation.capabilities),
-  });
   if (!(await isHaloAutomationSchedulerReady())) {
     throw new TRPCError({
       code: "SERVICE_UNAVAILABLE",
@@ -518,15 +457,15 @@ type AutomationUpdate = Pick<
   automationId: string;
   triggers: string[];
   timeZone: string;
-  capabilities?: HaloAutomation["capabilities"];
 };
 
 async function loadActiveAutomation(
   tx: Prisma.TransactionClient,
   input: { projectId: string; automationId: string },
+  userId: string,
 ) {
   const automation = await tx.haloAutomation.findFirst({
-    where: { ...projectAutomation(input), deletedAt: null },
+    where: { ...projectAutomation(input), creatorId: userId, deletedAt: null },
     include: {
       triggers: { select: { type: true, cron: true, timeZone: true } },
     },
@@ -544,37 +483,14 @@ export function saveHaloAutomation(
 ) {
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, input.projectId);
-    const automation = await loadActiveAutomation(tx, input);
-    validateCapabilities(session, {
-      projectId: input.projectId,
-      capabilities: parseSavedCapabilities(
-        input.capabilities ?? automation.capabilities,
-      ),
-    });
-    const nextCapabilities = await updateAutomationConfig(
-      tx,
-      automation,
-      input,
-    );
+    const automation = await loadActiveAutomation(tx, input, session.user.id);
+    await updateAutomationConfig(tx, automation, input);
     await replaceScheduleTriggers(
       tx,
       input.automationId,
       input.triggers,
       input.timeZone,
     );
-    if (nextCapabilities) {
-      await auditLog(
-        {
-          session,
-          resourceType: "automation",
-          resourceId: input.automationId,
-          action: "update",
-          before: { capabilities: automation.capabilities },
-          after: { capabilities: nextCapabilities },
-        },
-        tx,
-      );
-    }
   });
 }
 
@@ -597,7 +513,6 @@ async function updateAutomationConfig(
   ) {
     throw automationChanged();
   }
-  const capabilities = input.capabilities && [...new Set(input.capabilities)];
   const result = await tx.haloAutomation.updateMany({
     where: {
       ...projectAutomation(input),
@@ -607,14 +522,12 @@ async function updateAutomationConfig(
     data: {
       name: input.name,
       instruction: input.instruction,
-      capabilities,
       evaluatedThrough: now,
     },
   });
   if (result.count === 0) {
     throw automationChanged();
   }
-  return capabilities;
 }
 
 async function replaceScheduleTriggers(

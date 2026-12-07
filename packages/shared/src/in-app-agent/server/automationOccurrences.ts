@@ -68,7 +68,6 @@ export async function recordHaloAutomationOccurrences(
           scheduledAt?.toISOString() ??
           `${occurrence.timeZone}:${occurrence.intendedLocalTime}`,
         instruction: automation.instruction,
-        capabilities: automation.capabilities,
         requestedDurationSeconds: automation.maxDurationSeconds,
         status: reason ? "SKIPPED" : "QUEUED",
         reason,

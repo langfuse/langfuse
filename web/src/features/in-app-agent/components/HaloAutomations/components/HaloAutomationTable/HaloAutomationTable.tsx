@@ -204,7 +204,7 @@ export function HaloAutomationTable(props: HaloAutomationTableProps) {
       actions={
         props.canManage
           ? (automation) =>
-              automation.deletedAt
+              automation.deletedAt || !automation.isOwner
                 ? []
                 : buildAutomationActions(automation, {
                     isActionPending: props.isActionPending,

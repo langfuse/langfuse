@@ -13,7 +13,6 @@ describe("recordHaloAutomationOccurrences", () => {
     name: "Project activity summary",
     instruction: "Summarize project activity",
     maxDurationSeconds: 60,
-    capabilities: [],
     pausedAt: null,
     deletedAt: null,
     createdAt: new Date("2026-12-01T08:00:00Z"),
