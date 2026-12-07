@@ -2,7 +2,7 @@ import { cva } from "class-variance-authority";
 import { ChevronDown, ChevronUp } from "@langfuse/icons";
 
 const expandToggleVariants = cva(
-  "text-muted-foreground hover:text-foreground ring-offset-background focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+  "ring-offset-background focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
   {
     variants: {
       variant: {
@@ -14,6 +14,20 @@ const expandToggleVariants = cva(
         xs: "text-xs",
         sm: "text-sm",
       },
+      tone: {
+        muted: "text-muted-foreground hover:text-foreground",
+        default: "text-foreground",
+      },
+      weight: {
+        normal: "font-normal",
+        bold: "font-bold",
+      },
+    },
+    defaultVariants: {
+      variant: "plain",
+      size: "xs",
+      tone: "muted",
+      weight: "normal",
     },
   },
 );
@@ -31,6 +45,10 @@ type ExpandToggleProps = {
   iconPosition?: "left" | "right";
   /** Matches the text size: `xs` 12px (default), `sm` 13px. */
   size?: "xs" | "sm";
+  /** Text color: `muted` (default) or `default` (`text-foreground`) for section headers. */
+  tone?: "muted" | "default";
+  /** Font weight: `normal` (default) or `bold` for section headers. */
+  weight?: "normal" | "bold";
   /** Id of the element it shows and hides. */
   controls?: string;
 };
@@ -44,6 +62,8 @@ export function ExpandToggle({
   variant = "plain",
   iconPosition = "left",
   size = "xs",
+  tone = "muted",
+  weight = "normal",
   controls,
 }: ExpandToggleProps) {
   const handleClick = () => {
@@ -56,7 +76,7 @@ export function ExpandToggle({
   return (
     <button
       type="button"
-      className={expandToggleVariants({ variant, size })}
+      className={expandToggleVariants({ variant, size, tone, weight })}
       aria-expanded={expanded}
       aria-controls={controls}
       onClick={handleClick}
