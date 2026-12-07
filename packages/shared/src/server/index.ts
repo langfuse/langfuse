@@ -533,6 +533,7 @@ export { isRow } from "./repositories/clickhouse";
 export { isException } from "./repositories/clickhouse";
 export { type RowOrProgress } from "./repositories/clickhouse";
 export { parseClickhouseUTCDateTimeFormat } from "./repositories/clickhouse";
+export { recordSummaryOnSpan } from "./repositories/clickhouse";
 export { clickhouseCompliantRandomCharacters } from "./repositories/clickhouse";
 export { OBSERVATIONS_TO_TRACE_INTERVAL_DAYS } from "./repositories/constants";
 export { OBSERVATIONS_TO_TRACE_INTERVAL } from "./repositories/constants";
