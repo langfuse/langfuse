@@ -1,0 +1,18 @@
+diff --git a/build/utils.js b/build/utils.js
+index 362faca871f6905d876a8a0978557e6af856c467..7b1d1cd376178f911a6397f782ed4fc683504014 100644
+--- a/build/utils.js
++++ b/build/utils.js
+@@ -610,10 +610,11 @@ const resizeWest = (currentSize, _ref3, containerWidth) => {
+     height,
+     width
+   } = _ref3;
+-  const left = currentSize.left - (width - currentSize.width);
++  const right = currentSize.left + currentSize.width;
++  const left = right - width;
+   return {
+     height,
+-    width: left < 0 ? currentSize.width : constrainWidth(currentSize.left, currentSize.width, width, containerWidth),
++    width: left < 0 ? right : width,
+     top: constrainTop(top),
+     left: constrainLeft(left)
+   };

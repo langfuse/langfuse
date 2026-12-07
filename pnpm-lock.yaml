@@ -99,6 +99,7 @@ patchedDependencies:
   '@radix-ui/react-roving-focus@1.1.11': fb2bc2e96ad2c31dcb5860e509374a512fa08b1fade5805e3ae2dc72dcd68a0b
   '@radix-ui/react-select@2.2.6': c82ebbf31f9b961dce52b75bdeb703852ddf4a1ecea0b96b284218f0c1c07f23
   next-auth@4.24.15: 298683aaa31566643f1899990a065b342ad777d8613f50a25ddc44dd46fb5b4d
+  react-grid-layout@1.5.3: 08ddf740d0074696dce842e8809a66e712b8320a17d5465f3b79c9c163c27bc3
   react-resizable-panels@4.8.0: 5f2272750f29fd57f381259bac55b841f6f8c7257472c1c7204c92ba44e77140
 
 importers:
@@ -901,7 +902,7 @@ importers:
         version: 14.4.1(react@19.3.1)
       react-grid-layout:
         specifier: ^1.5.3
-        version: 1.5.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.5.3(patch_hash=08ddf740d0074696dce842e8809a66e712b8320a17d5465f3b79c9c163c27bc3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react-hook-form:
         specifier: ^7.72.0
         version: 7.72.0(react@19.3.1)
@@ -23112,7 +23113,7 @@ snapshots:
       prop-types: 15.8.1
       react: 19.3.1
 
-  react-grid-layout@1.5.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  react-grid-layout@1.5.3(patch_hash=08ddf740d0074696dce842e8809a66e712b8320a17d5465f3b79c9c163c27bc3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       clsx: 2.1.1
       fast-equals: 4.0.3

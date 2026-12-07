@@ -1013,9 +1013,19 @@
       -6px 0 0 currentColor,
       0 -6px 0 currentColor;
   }
-  /* Only the bottom-right corner shows the dots; the bottom-left resizes unmarked. */
   .react-resizable-handle-sw::after {
-    display: none;
+    right: auto !important;
+    left: 0 !important;
+    box-shadow:
+      6px 0 0 currentColor,
+      0 -6px 0 currentColor;
+  }
+  /* The dots show while the card is hovered or resized; always on touch. */
+  @media (hover: hover) {
+    .react-grid-item:not(:hover):not(.resizing)
+      > .react-resizable-handle::after {
+      display: none;
+    }
   }
 }
 
