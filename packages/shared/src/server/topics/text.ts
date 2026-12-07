@@ -31,9 +31,9 @@ import { writeInternalTraceViaOtelIngestion } from "../otel/internalTraceOtelWri
 import type { TopicsModel } from "./model-config";
 
 const TIMEOUT_MS = 60_000;
-/** Output floors when Topics cannot turn reasoning off. OpenAI models such as gpt-4-turbo cap output at 4,096. */
+/** Output floors when Topics cannot turn reasoning off. Older OpenAI models such as gpt-4-turbo cap output at 4,096. */
 export const TOPICS_OPENAI_REASONING_OUTPUT_TOKENS = 4_096;
-/** Other providers' reasoning models, such as Mistral's GLM, reason past 4,096 tokens. */
+/** Reasoning models, such as o3 or Mistral's GLM, reason past 4,096 tokens. */
 export const TOPICS_REASONING_OUTPUT_TOKENS = 8_192;
 
 // Error identity and lifetime are preserved, including for frozen SDK errors.
@@ -81,7 +81,7 @@ export async function generateTopicText<T>(
           ...requested,
           maxOutputTokens: Math.max(
             requested.maxOutputTokens,
-            isOpenAIModel(requested.model)
+            hasLegacyOpenAIOutputCap(requested.model)
               ? TOPICS_OPENAI_REASONING_OUTPUT_TOKENS
               : TOPICS_REASONING_OUTPUT_TOKENS,
           ),
@@ -459,6 +459,13 @@ function isFirstPartyOpenAI(model: TopicsModel): boolean {
 /** AI gateway model IDs are `<connection>:<provider model>`. */
 function providerModelId(model: TopicsModel): string {
   return model.model.slice(model.model.indexOf(":") + 1);
+}
+
+function hasLegacyOpenAIOutputCap(model: TopicsModel): boolean {
+  return (
+    isOpenAIModel(model) &&
+    /^(?:openai\/)?(?:gpt-[34]|chatgpt-)/.test(providerModelId(model))
+  );
 }
 
 function isOpenAIModel(model: TopicsModel): boolean {

@@ -703,10 +703,11 @@ describe("generateTopicText", () => {
   });
 
   it.each([
-    [undefined, "gpt-6-luna", "none", true, undefined],
-    ["https://eu.api.openai.com/v1", "gpt-5-mini", "minimal", true, undefined],
-    ["https://EU.API.OPENAI.COM./v1", "gpt-5.6-terra", "none", true, undefined],
-    [undefined, "gpt-6.1-terra", "low", true, undefined],
+    [undefined, "gpt-6-luna", "none", true, 256],
+    ["https://eu.api.openai.com/v1", "gpt-5-mini", "minimal", true, 256],
+    ["https://EU.API.OPENAI.COM./v1", "gpt-5.6-terra", "none", true, 256],
+    [undefined, "gpt-6.1-terra", "low", true, 256],
+    [undefined, "o3", undefined, true, TOPICS_REASONING_OUTPUT_TOKENS],
     // OpenAI models such as gpt-4-turbo cap output at 4,096 tokens.
     [
       "https://eu.api.openai.com/v1",
@@ -720,14 +721,14 @@ describe("generateTopicText", () => {
       "gpt-6-luna",
       "none",
       true,
-      undefined,
+      256,
     ],
     [
       "https://gateway.example/openai/v1",
       "Prod:gpt-5-mini",
       "minimal",
       true,
-      undefined,
+      256,
     ],
     [
       "https://maas.example/compatible-mode/v1",
@@ -738,7 +739,7 @@ describe("generateTopicText", () => {
     ],
   ] as const)(
     "generates and traces Topics on %s / %s",
-    async (baseURL, model, reasoning, completionTokens, maxTokens) => {
+    async (baseURL, model, reasoning, completionTokens, outputTokens) => {
       publishToOtelIngestionQueue.mockRejectedValueOnce(
         Object.assign(new Error("queue rejected secret model input/output"), {
           body: "secret model input/output",
@@ -797,11 +798,11 @@ describe("generateTopicText", () => {
         `${new URL(baseURL ?? "https://api.openai.com/v1")}/chat/completions`,
       );
       const body = (await request.json()) as Record<string, unknown>;
-      expect(body.max_completion_tokens).toBe(
-        completionTokens ? 256 : undefined,
-      );
       // Without a known reasoning setting, the model's own reasoning gets headroom.
-      expect(body.max_tokens).toBe(maxTokens);
+      expect(body.max_completion_tokens).toBe(
+        completionTokens ? outputTokens : undefined,
+      );
+      expect(body.max_tokens).toBe(completionTokens ? undefined : outputTokens);
       expect(body.reasoning_effort).toBe(reasoning);
       expect(body.response_format).toMatchObject({ type: "json_schema" });
       expect(tracedGeneration()).toMatchObject({
