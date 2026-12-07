@@ -2,13 +2,21 @@
 //!
 //! Keeps virtual model routing, zero-copy body slicing, and per-attempt fallback
 //! telemetry isolated from the single-connection forwarding path in `providers`.
-use std::ops::Range;
+use std::{
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use axum::{
     body::{Body, Bytes},
     http::{HeaderMap, HeaderValue, Response, header},
 };
 use reqwest_tracing::DisableOtelPropagation;
+use serde::Deserialize;
+use serde_json::{Map, Value};
 use tokio::time::Instant;
 
 use super::{
@@ -18,11 +26,19 @@ use super::{
 };
 use crate::{
     capture::RelayOutcome,
-    correlation::{RequestCorrelation, UpstreamTarget},
+    correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     observability::{RequestObservation, Wait},
     resolution::ProviderConnection,
     transport,
 };
+
+struct AttemptMeta {
+    upstream: Option<UpstreamTarget>,
+    generation_ids: Option<GenerationIds>,
+}
+
+type RoutedSendResult =
+    Result<((reqwest::Response, InFlight), AttemptMeta), (ProviderError, Box<AttemptMeta>)>;
 
 pub(super) async fn forward(
     transport: &ProviderTransport,
@@ -59,17 +75,14 @@ pub(super) async fn forward(
             correlation,
         )
         .await?;
-    let candidate_indices = context
-        .routing_plan()
-        .map(|plan| {
-            routing::plan_candidate_indices(
-                plan,
-                headers,
-                capture.client_metadata(),
-                correlation.id(),
-            )
-        })
-        .unwrap_or_default();
+    let candidate_indices = plan_routed_candidates(
+        &context,
+        route,
+        headers,
+        &body,
+        capture.client_metadata(),
+        correlation.id(),
+    );
     if candidate_indices.is_empty() {
         return Err(ProviderError::Configuration.into());
     }
@@ -103,13 +116,22 @@ pub(super) async fn forward(
         api_format,
         stall_timeout: transport.stall_timeout(),
     };
-    let ((response, execution), served_target) =
+    let sent =
         if streaming || !route.captures_generation() || !execution.capture.records_on_finish() {
-            send_attempts(execution, attempts, &observation, started).await?
+            send_attempts(execution, attempts, &observation, started, None).await
         } else {
-            send_attempts_detached(execution, attempts, observation.clone(), started).await?
+            send_attempts_detached(execution, attempts, observation.clone(), started).await
         };
-    record_served_metadata(&execution, served_target, correlation);
+    let (response, execution) = match sent {
+        Ok(((response, execution), meta)) => {
+            record_attempt_meta(meta, correlation);
+            (response, execution)
+        }
+        Err((error, meta)) => {
+            record_attempt_meta(*meta, correlation);
+            return Err(error.into());
+        }
+    };
     finish_forward_response(
         response,
         execution,
@@ -121,22 +143,51 @@ pub(super) async fn forward(
     .await
 }
 
-fn record_served_metadata(
-    execution: &InFlight,
-    served_target: Option<(usize, usize)>,
-    correlation: &mut RequestCorrelation,
-) {
-    if let Some((step_index, target_index)) = served_target
-        && let Some(target) = execution.context.routing_target(step_index, target_index)
+fn plan_routed_candidates(
+    context: &crate::resolution::ResolvedRequestContext,
+    route: Route,
+    headers: &HeaderMap,
+    body: &[u8],
+    captured_client_metadata: Option<&Map<String, Value>>,
+    correlation_id: &str,
+) -> Vec<(usize, usize)> {
+    // When capture skipped body parsing (e.g. IngestionMode::None or >5 MiB),
+    // still inspect Codex's `client_metadata` on Responses routes if headers
+    // carried no session ID so weighted routing stays session-pinned.
+    let extracted_client_metadata = if captured_client_metadata.is_none()
+        && matches!(route, Route::OpenAiResponses)
+        && crate::telemetry::session_id_from_request(headers, None).is_none()
     {
-        correlation.record_upstream(UpstreamTarget::for_connection(
-            &target.connection,
-            Some(target.connection.provider_model().to_owned()),
-        ));
+        extract_client_metadata(body)
+    } else {
+        None
+    };
+    let client_metadata = captured_client_metadata.or(extracted_client_metadata.as_ref());
+    context
+        .routing_plan()
+        .map(|plan| routing::plan_candidate_indices(plan, headers, client_metadata, correlation_id))
+        .unwrap_or_default()
+}
+
+fn record_attempt_meta(meta: AttemptMeta, correlation: &mut RequestCorrelation) {
+    if let Some(upstream) = meta.upstream {
+        correlation.record_upstream(upstream);
     }
-    if let Some(ids) = execution.capture.generation_ids() {
+    if let Some(ids) = meta.generation_ids {
         correlation.record_generation(ids);
     }
+}
+
+/// Extracts only top-level `client_metadata` when capture omitted body parsing
+/// so Codex sessions remain pinned in `IngestionMode::None` and for large bodies.
+fn extract_client_metadata(body: &[u8]) -> Option<Map<String, Value>> {
+    #[derive(Deserialize)]
+    struct ClientMetadataOnly {
+        client_metadata: Option<Map<String, Value>>,
+    }
+    serde_json::from_slice::<ClientMetadataOnly>(body)
+        .ok()
+        .and_then(|parsed| parsed.client_metadata)
 }
 
 /// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
@@ -204,18 +255,30 @@ impl RoutedAttempts {
     }
 }
 
-type RoutedSendResult =
-    Result<((reqwest::Response, InFlight), Option<(usize, usize)>), ProviderError>;
-
 async fn send_attempts(
     mut execution: InFlight,
     attempts: RoutedAttempts,
     observation: &RequestObservation,
     started: Instant,
+    disconnected: Option<Arc<AtomicBool>>,
 ) -> RoutedSendResult {
     let total = attempts.candidate_indices.len();
     let mut last_prepare_error: Option<ProviderError> = None;
+    let mut last_upstream: Option<UpstreamTarget> = None;
     for (index, &(step_index, target_index)) in attempts.candidate_indices.iter().enumerate() {
+        // Never start a fresh fallback call after the caller hung up; an attempt
+        // already in flight still finishes via `Handoff` for spend billing.
+        if index > 0
+            && disconnected
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Acquire))
+        {
+            execution.capture.record_client_disconnect();
+            let meta = current_attempt_meta(last_upstream, &execution);
+            execution.capture.finish(RelayOutcome::Cancelled);
+            return Err((ProviderError::Transport, Box::new(meta)));
+        }
+
         let is_last = index + 1 == total;
         let Some(target) = execution.context.routing_target(step_index, target_index) else {
             continue;
@@ -227,7 +290,10 @@ async fn send_attempts(
                 if !is_last {
                     continue;
                 }
-                return Err(error);
+                return Err((
+                    error,
+                    Box::new(current_attempt_meta(last_upstream, &execution)),
+                ));
             }
         };
         execution
@@ -236,32 +302,13 @@ async fn send_attempts(
         execution
             .capture
             .update_spend_target(target.connection.provider(), target.pricing.as_ref());
+        last_upstream = Some(UpstreamTarget::for_connection(
+            &target.connection,
+            Some(target.connection.provider_model().to_owned()),
+        ));
 
-        // Bound each non-final attempt by `stall_timeout` (capped by the overall
-        // request deadline) so a hanging target falls back instead of exhausting
-        // the request budget.
-        let attempt_deadline =
-            if attempts.streaming || !attempts.route.captures_generation() || !is_last {
-                execution
-                    .permit
-                    .deadline
-                    .min(Instant::now() + execution.stall_timeout)
-            } else {
-                execution.permit.deadline
-            };
-        let result = tokio::time::timeout_at(attempt_deadline, upstream.send())
-            .await
-            .map_err(|_| ProviderError::Timeout)
-            .and_then(|res| {
-                res.map_err(|error| {
-                    if error.is_timeout() {
-                        ProviderError::Timeout
-                    } else {
-                        ProviderError::Transport
-                    }
-                })
-            });
-        match result {
+        let attempt_deadline = attempt_headers_deadline(&attempts, &execution);
+        match send_one_attempt(upstream, attempt_deadline).await {
             Ok(response) => {
                 if !is_last && routing::should_fallback_status(response.status()) {
                     execution.capture.emit_failed_attempt(
@@ -272,7 +319,8 @@ async fn send_attempts(
                     continue;
                 }
                 observation.record_wait(Wait::ProviderHeaders, started.elapsed());
-                return Ok(((response, execution), Some((step_index, target_index))));
+                let meta = current_attempt_meta(last_upstream, &execution);
+                return Ok(((response, execution), meta));
             }
             Err(error) => {
                 let outcome = if matches!(error, ProviderError::Timeout) {
@@ -285,12 +333,55 @@ async fn send_attempts(
                     continue;
                 }
                 observation.record_wait(Wait::ProviderHeaders, started.elapsed());
+                let meta = current_attempt_meta(last_upstream, &execution);
                 execution.capture.finish(outcome);
-                return Err(error);
+                return Err((error, Box::new(meta)));
             }
         }
     }
-    Err(last_prepare_error.unwrap_or(ProviderError::Configuration))
+    Err((
+        last_prepare_error.unwrap_or(ProviderError::Configuration),
+        Box::new(current_attempt_meta(last_upstream, &execution)),
+    ))
+}
+
+fn current_attempt_meta(upstream: Option<UpstreamTarget>, execution: &InFlight) -> AttemptMeta {
+    AttemptMeta {
+        upstream,
+        generation_ids: execution.capture.generation_ids(),
+    }
+}
+
+/// Match `ProviderTransport::headers_deadline`: cap streaming and non-generating
+/// calls per attempt at `stall_timeout`, while letting non-streamed generations
+/// use the remaining `permit.deadline` so long reasoning responses are not cut off.
+fn attempt_headers_deadline(attempts: &RoutedAttempts, execution: &InFlight) -> Instant {
+    if attempts.streaming || !attempts.route.captures_generation() {
+        execution
+            .permit
+            .deadline
+            .min(Instant::now() + execution.stall_timeout)
+    } else {
+        execution.permit.deadline
+    }
+}
+
+async fn send_one_attempt(
+    upstream: reqwest_middleware::RequestBuilder,
+    deadline: Instant,
+) -> Result<reqwest::Response, ProviderError> {
+    tokio::time::timeout_at(deadline, upstream.send())
+        .await
+        .map_err(|_| ProviderError::Timeout)
+        .and_then(|res| {
+            res.map_err(|error| {
+                if error.is_timeout() {
+                    ProviderError::Timeout
+                } else {
+                    ProviderError::Transport
+                }
+            })
+        })
 }
 
 async fn send_attempts_detached(
@@ -299,13 +390,30 @@ async fn send_attempts_detached(
     observation: RequestObservation,
     started: Instant,
 ) -> RoutedSendResult {
-    let (response, execution, served) = spawn_detached(async move {
-        let ((response, execution), target) =
-            send_attempts(execution, attempts, &observation, started).await?;
-        Ok((response, execution, target))
-    })
+    let (response, execution, meta) = spawn_detached(
+        |disconnected| async move {
+            let ((response, execution), meta) = send_attempts(
+                execution,
+                attempts,
+                &observation,
+                started,
+                Some(disconnected),
+            )
+            .await?;
+            Ok((response, execution, meta))
+        },
+        || {
+            (
+                ProviderError::Transport,
+                Box::new(AttemptMeta {
+                    upstream: None,
+                    generation_ids: None,
+                }),
+            )
+        },
+    )
     .await?;
-    Ok(((response, execution), served))
+    Ok(((response, execution), meta))
 }
 
 /// Applies `stream_options` and guardrail `redactions` once and returns zero-copy
@@ -418,6 +526,17 @@ mod tests {
         assert_eq!(
             reassembled,
             br#"{"before":"[REDACTED]","model":"gpt-5","after":"X"}"#
+        );
+    }
+
+    #[test]
+    fn extract_client_metadata_reads_codex_thread_id_without_full_capture() {
+        let body =
+            br#"{"model":"router/coding","client_metadata":{"thread_id":"t-99"},"input":"hi"}"#;
+        let metadata = extract_client_metadata(body).expect("client_metadata parsed");
+        assert_eq!(
+            metadata.get("thread_id"),
+            Some(&Value::String("t-99".into()))
         );
     }
 }

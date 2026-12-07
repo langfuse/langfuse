@@ -109,8 +109,8 @@ export function getGatewayModelPatternSuggestions(
   }));
   const virtualModelPrefixMatches =
     suggestableVirtualModels.length > 0 &&
-    (GATEWAY_VIRTUAL_MODEL_PREFIX.includes(needle) ||
-      needle === GATEWAY_VIRTUAL_MODEL_PREFIX)
+    needle.length >= 2 &&
+    GATEWAY_VIRTUAL_MODEL_PREFIX.startsWith(needle)
       ? [
           {
             kind: "virtual-model" as const,

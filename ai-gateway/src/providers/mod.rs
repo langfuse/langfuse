@@ -6,7 +6,14 @@ mod routed;
 mod routing;
 pub(crate) mod usage;
 
-use std::{ops::Range, sync::Arc, time::Duration};
+use std::{
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use axum::{
     body::{Body, Bytes},
@@ -722,12 +729,15 @@ impl InFlight {
         observation: RequestObservation,
         started: Instant,
     ) -> Result<(reqwest::Response, Self), ProviderError> {
-        let (response, execution, ()) = spawn_detached(async move {
-            let (response, execution) = self
-                .send(upstream, headers_deadline, &observation, started)
-                .await?;
-            Ok((response, execution, ()))
-        })
+        let (response, execution, ()) = spawn_detached(
+            |_disconnected| async move {
+                let (response, execution) = self
+                    .send(upstream, headers_deadline, &observation, started)
+                    .await?;
+                Ok((response, execution, ()))
+            },
+            || ProviderError::Transport,
+        )
         .await?;
         Ok((response, execution))
     }
@@ -762,13 +772,21 @@ impl InFlight {
     }
 }
 
-type Sent<T> = Result<(reqwest::Response, InFlight, T), ProviderError>;
+type Sent<T, E> = Result<(reqwest::Response, InFlight, T), E>;
 
-pub(super) async fn spawn_detached<T, F>(future: F) -> Sent<T>
+pub(super) async fn spawn_detached<T, E, F, MakeFuture, OnJoinError>(
+    make_future: MakeFuture,
+    on_join_error: OnJoinError,
+) -> Sent<T, E>
 where
     T: Send + 'static,
-    F: Future<Output = Sent<T>> + Send + 'static,
+    E: Send + 'static,
+    F: Future<Output = Sent<T, E>> + Send + 'static,
+    MakeFuture: FnOnce(Arc<AtomicBool>) -> F,
+    OnJoinError: FnOnce() -> E,
 {
+    let disconnected = Arc::new(AtomicBool::new(false));
+    let future = make_future(Arc::clone(&disconnected));
     let (sender, receiver) = tokio::sync::oneshot::channel();
     tokio::spawn(
         async move {
@@ -779,21 +797,29 @@ where
         }
         .instrument(tracing::Span::current()),
     );
-    let mut handoff = Handoff(receiver);
+    let mut handoff = Handoff {
+        receiver,
+        disconnected,
+    };
     // The task only ends without answering if it panicked.
-    (&mut handoff.0)
+    (&mut handoff.receiver)
         .await
-        .map_err(|_| ProviderError::Transport)?
+        .unwrap_or_else(|_| Err(on_join_error()))
 }
 
-/// The caller's end of a detached execution. A response sent just before the
-/// caller hung up is still in the channel, so dropping it finishes that response.
-struct Handoff<T>(tokio::sync::oneshot::Receiver<Sent<T>>);
+/// The caller's end of a detached execution. Marks the caller disconnected so
+/// multi-attempt loops do not start fresh fallback calls, while still finishing
+/// any response already received just before hang-up.
+struct Handoff<T, E> {
+    receiver: tokio::sync::oneshot::Receiver<Sent<T, E>>,
+    disconnected: Arc<AtomicBool>,
+}
 
-impl<T> Drop for Handoff<T> {
+impl<T, E> Drop for Handoff<T, E> {
     fn drop(&mut self) {
-        self.0.close();
-        if let Ok(Ok((response, execution, _))) = self.0.try_recv()
+        self.disconnected.store(true, Ordering::Release);
+        self.receiver.close();
+        if let Ok(Ok((response, execution, _))) = self.receiver.try_recv()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
             runtime.spawn(
