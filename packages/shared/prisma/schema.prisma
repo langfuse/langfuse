@@ -92,6 +92,7 @@ model User {
   notificationPreferences   NotificationPreference[]
   defaultViews              DefaultView[]               @relation("DefaultViewUser")
   inAppAgentConversations   InAppAgentConversation[]    @relation("InAppAgentConversationCreatedByUser")
+  oauthGrantProjects        OAuthGrantProject[]
   inAppAgentRuns            InAppAgentRun[]             @relation("InAppAgentRunTriggeredByUser")
   apiKeysCreated            ApiKey[]                    @relation("ApiKeyCreatedByUser")
   apiKeys                   ApiKey[]                    @relation("ApiKeyUser")
@@ -185,6 +186,7 @@ model Project {
   projectMembers                    ProjectMembership[]
   organization                      Organization                        @relation(fields: [orgId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   apiKeys                           ApiKey[]
+  oauthGrantProjects                OAuthGrantProject[]
   roleAssignments                   RoleAssignment[]
   dataset                           Dataset[]
   invitations                       MembershipInvitation[]
@@ -254,6 +256,63 @@ enum ApiKeyScope {
   ORGANIZATION
   PROJECT
   USER
+}
+
+// An application that signs users in to Langfuse with OAuth 2.1 / OpenID
+// Connect. Confidential applications authenticate with a secret, stored as a
+// SHA-256 hash; public applications (native, CLI, browser) have none. `scopes`
+// lists the Langfuse API scopes the application may request.
+model OAuthApplication {
+  id               String   @id @default(cuid())
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at")
+  clientId         String   @unique @map("client_id")
+  clientSecretHash String?  @map("client_secret_hash")
+  name             String
+  redirectUris     String[] @map("redirect_uris")
+  scopes           String[]
+
+  @@map("oauth_applications")
+}
+
+// State of the OAuth authorization server (sessions, interactions,
+// authorization codes, tokens, grants), stored by oidc-provider's adapter.
+// Rows are keyed by the provider's model name and id; tokens are opaque
+// handles whose ids are never derivable from their payload.
+model OidcProviderRecord {
+  model      String
+  id         String
+  payload    Json
+  grantId    String?   @map("grant_id")
+  userCode   String?   @map("user_code")
+  uid        String?
+  expiresAt  DateTime? @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  @@id([model, id])
+  @@index([grantId])
+  @@index([uid])
+  @@index([userCode])
+  @@index([expiresAt])
+  @@map("oidc_provider_records")
+}
+
+// The project a user picked when granting an OAuth application access to the
+// Langfuse API. Tokens issued under the grant carry this project.
+model OAuthGrantProject {
+  grantId   String   @id @map("grant_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  clientId  String   @map("client_id")
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orgId     String   @map("org_id")
+  projectId String   @map("project_id")
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([projectId])
+  @@map("oauth_grant_projects")
 }
 
 model ApiKey {
