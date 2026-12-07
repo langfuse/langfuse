@@ -1,18 +1,20 @@
-import { ChevronRight, Split } from "@langfuse/icons";
+import { ArrowUpRight, ChevronRight, Split } from "@langfuse/icons";
 import { LakeraMark } from "@langfuse/icons/brand";
 import { SiOpenai } from "@langfuse/icons/si";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { GatewayRequestNewLink } from "@/src/features/ai-gateway/components/GatewayRequestNewLink/GatewayRequestNewLink";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   type GatewayGuardrailTemplate,
   type GatewayGuardrailTemplatePreview,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
+import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayGuardrailTemplateGallery.module.css";
+
+const REQUEST_GUARDRAIL_URL = buildGatewayFeatureRequestUrl("guardrail");
 
 const BUILT_IN_TEMPLATES = GATEWAY_GUARDRAIL_TEMPLATES.filter(
   (template) => !template.external,
@@ -49,11 +51,17 @@ export function GatewayGuardrailTemplateGallery({
     <>
       <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 px-4 pb-3 text-sm">
         Choose what to detect, or{" "}
-        <GatewayRequestNewLink
-          kind="guardrail"
-          label="request a new one"
-          variant="inline"
-        />
+        <a
+          href={REQUEST_GUARDRAIL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-foreground hover:text-foreground/80 focus-visible:ring-ring inline-flex items-center gap-0.5 rounded-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+        >
+          <span className="underline underline-offset-2">
+            request a new one
+          </span>
+          <ArrowUpRight size="sm" aria-hidden />
+        </a>
       </p>
       <Tabs value={activeTab} onValueChange={handleTabChange} layout="fill">
         <Tabs.List

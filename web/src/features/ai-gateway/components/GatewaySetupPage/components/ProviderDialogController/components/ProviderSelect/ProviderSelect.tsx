@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { ArrowUpRight, Plus } from "@langfuse/icons";
+
 import {
   Select,
   SelectContent,
@@ -5,11 +8,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/src/components/ui/select";
-import { GatewayRequestNewLink } from "@/src/features/ai-gateway/components/GatewayRequestNewLink/GatewayRequestNewLink";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
+import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
+
+const REQUEST_PROVIDER_URL = buildGatewayFeatureRequestUrl("provider");
 
 export type ProviderSelectProps = {
   providers: GatewayProvider[];
@@ -22,9 +27,15 @@ export function ProviderSelect({
   value,
   onChange,
 }: ProviderSelectProps) {
+  const [open, setOpen] = useState(false);
+
   const handleValueChange = (next: string) => {
     const provider = providers.find((candidate) => candidate === next);
     if (provider) onChange(provider);
+  };
+
+  const handleRequestClick = () => {
+    setOpen(false);
   };
 
   return (
@@ -33,9 +44,13 @@ export function ProviderSelect({
         htmlFor="gateway-provider"
         label="Provider"
         description="Where gateway requests for this connection are sent."
-        action={<GatewayRequestNewLink kind="provider" />}
       />
-      <Select value={value} onValueChange={handleValueChange}>
+      <Select
+        open={open}
+        onOpenChange={setOpen}
+        value={value}
+        onValueChange={handleValueChange}
+      >
         <SelectTrigger id="gateway-provider">
           <SelectValue />
         </SelectTrigger>
@@ -53,6 +68,21 @@ export function ProviderSelect({
               </SelectItem>
             );
           })}
+          <div className="bg-popover sticky -bottom-1 -mx-1 mt-1 border-t p-1">
+            <a
+              href={REQUEST_PROVIDER_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={handleRequestClick}
+              className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground flex w-full items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden transition-colors"
+            >
+              <span className="flex size-6 shrink-0 items-center justify-center">
+                <Plus size="sm" aria-hidden />
+              </span>
+              <span className="flex-1">Request a provider</span>
+              <ArrowUpRight size="sm" aria-hidden />
+            </a>
+          </div>
         </SelectContent>
       </Select>
     </div>

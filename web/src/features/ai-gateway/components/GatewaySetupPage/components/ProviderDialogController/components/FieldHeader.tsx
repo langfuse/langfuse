@@ -5,7 +5,6 @@ import { Label } from "@/src/components/ui/label";
 export type FieldHeaderProps = {
   label: string;
   description: ReactNode;
-  action?: ReactNode;
 } & ({ htmlFor: string; id?: never } | { id: string; htmlFor?: never });
 
 /**
@@ -15,18 +14,14 @@ export type FieldHeaderProps = {
 export function FieldHeader({
   label,
   description,
-  action,
   htmlFor,
   id,
 }: FieldHeaderProps) {
   return (
     <div className="mb-2 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={htmlFor} id={id}>
-          {label}
-        </Label>
-        {action}
-      </div>
+      <Label htmlFor={htmlFor} id={id}>
+        {label}
+      </Label>
       <p className="text-muted-foreground text-sm">{description}</p>
     </div>
   );
