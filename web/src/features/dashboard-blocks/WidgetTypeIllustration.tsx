@@ -174,13 +174,19 @@ const illustrations: Record<string, ReactNode> = {
   ),
 };
 
-/** Chart type sketches, 60 by 40. Render them unscaled: scaling blurs the lines. */
-export function WidgetTypeIllustration({ type }: { type: string }) {
+/** Chart type sketches, 60 by 40; `sm` is exactly half. Other scales blur the lines. */
+export function WidgetTypeIllustration({
+  type,
+  size = "base",
+}: {
+  type: string;
+  size?: "base" | "sm";
+}) {
   return (
     <svg
       viewBox="0 0 60 40"
-      width={60}
-      height={40}
+      width={size === "sm" ? 30 : 60}
+      height={size === "sm" ? 20 : 40}
       aria-hidden
       className="block shrink-0 text-[hsl(var(--chart-1))]"
     >

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { type ComponentProps, useRef } from "react";
 import { Pencil } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 
@@ -13,6 +13,7 @@ export function InlineNameField({
   emptyFallback,
   placeholderIsName = false,
   secondary = false,
+  inputHandlers,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -26,6 +27,11 @@ export function InlineNameField({
   placeholderIsName?: boolean;
   /** A muted line under a name, in regular weight. */
   secondary?: boolean;
+  /** Handlers on the input, for a caller with its own keys and selection. */
+  inputHandlers?: Pick<
+    ComponentProps<"input">,
+    "onMouseDown" | "onClick" | "onKeyDown" | "onBlur"
+  >;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -37,8 +43,12 @@ export function InlineNameField({
         value={value}
         maxLength={maxLength}
         onChange={(event) => onChange(event.target.value)}
-        onBlur={() => {
+        onMouseDown={inputHandlers?.onMouseDown}
+        onClick={inputHandlers?.onClick}
+        onKeyDown={inputHandlers?.onKeyDown}
+        onBlur={(event) => {
           if (emptyFallback && !value.trim()) onChange(emptyFallback);
+          inputHandlers?.onBlur?.(event);
         }}
         className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} group-hover/name:bg-border focus:bg-border -mx-1 field-sizing-content max-w-full min-w-8 cursor-text rounded-sm border-0 bg-transparent px-1 py-0.5 ${secondary ? "text-muted-foreground" : "font-bold"} shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
       />
