@@ -1,4 +1,9 @@
-import { useId, type ComponentPropsWithoutRef, type Ref } from "react";
+import {
+  useId,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+  type Ref,
+} from "react";
 
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
@@ -12,6 +17,7 @@ type PolicyToggleRowProps = Pick<
   tooltip?: string;
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
+  children?: ReactNode;
   ref?: Ref<HTMLButtonElement>;
 };
 
@@ -21,6 +27,7 @@ export function PolicyToggleRow({
   tooltip,
   checked,
   onCheckedChange,
+  children,
   name,
   onBlur,
   ref,
@@ -41,7 +48,7 @@ export function PolicyToggleRow({
         aria-describedby={descriptionId}
         aria-invalid={ariaInvalid}
       />
-      <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex items-center gap-1.5">
           <label
             htmlFor={id}
@@ -59,6 +66,7 @@ export function PolicyToggleRow({
         >
           {description}
         </p>
+        {children ? <div className="mt-2">{children}</div> : null}
       </div>
     </div>
   );

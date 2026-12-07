@@ -1,5 +1,5 @@
 DO $$ BEGIN
-  CREATE TYPE "GatewayReasoningLevel" AS ENUM ('NONE', 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX');
+  CREATE TYPE "GatewayReasoningLevel" AS ENUM ('MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX');
 EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;

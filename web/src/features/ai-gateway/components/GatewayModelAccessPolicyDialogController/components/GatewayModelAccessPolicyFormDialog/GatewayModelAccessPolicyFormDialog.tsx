@@ -8,8 +8,8 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import { PolicyToggleRow } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/components/PolicyToggleRow/PolicyToggleRow";
 import {
@@ -37,11 +37,6 @@ import {
   type GatewayReasoningLevel,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
-
-const REASONING_LEVEL_OPTIONS = GATEWAY_REASONING_LEVELS.map((level) => ({
-  value: level,
-  label: GATEWAY_REASONING_LEVEL_LABELS[level],
-}));
 
 const formSchema = z.object({
   name: z
@@ -314,6 +309,11 @@ function RequestOptionsSection({
 }) {
   const hasReasoningCap = maxReasoningLevel !== null;
 
+  const handleReasoningLevelValueChange = (next: string) => {
+    const match = GATEWAY_REASONING_LEVELS.find((level) => level === next);
+    if (match) onMaxReasoningLevelChange(match);
+  };
+
   return (
     <div className="flex flex-col gap-3">
       <h3 className="text-foreground text-sm font-bold">Request options</h3>
@@ -326,26 +326,34 @@ function RequestOptionsSection({
       />
 
       <PolicyToggleRow
-        label="Limit maximum reasoning level"
-        description="Off means no cap. A cap of “none” disables reasoning."
+        label="Limit reasoning level"
+        description="Blocks requests above the selected reasoning level."
         checked={hasReasoningCap}
         onCheckedChange={onLimitReasoningChange}
-      />
-
-      {hasReasoningCap ? (
-        <FormField label="Maximum reasoning level">
-          {({ id, inputDescribedById }) => (
-            <SelectInput
-              id={id}
-              aria-describedby={inputDescribedById}
-              value={maxReasoningLevel}
-              options={REASONING_LEVEL_OPTIONS}
-              placeholder="Select maximum reasoning level"
-              onValueChange={onMaxReasoningLevelChange}
-            />
-          )}
-        </FormField>
-      ) : null}
+      >
+        {hasReasoningCap ? (
+          <Tabs
+            activationMode="manual"
+            value={maxReasoningLevel}
+            onValueChange={handleReasoningLevelValueChange}
+          >
+            <Tabs.List
+              variant="inset"
+              size="md"
+              layout="full"
+              aria-label="Maximum reasoning level"
+            >
+              {GATEWAY_REASONING_LEVELS.map((level) => (
+                <Tabs.Trigger
+                  key={level}
+                  value={level}
+                  label={GATEWAY_REASONING_LEVEL_LABELS[level]}
+                />
+              ))}
+            </Tabs.List>
+          </Tabs>
+        ) : null}
+      </PolicyToggleRow>
     </div>
   );
 }

@@ -9,7 +9,6 @@ export const GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE = 50;
 export const GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH = 500;
 
 export const GATEWAY_REASONING_LEVELS = [
-  "none",
   "minimal",
   "low",
   "medium",
@@ -29,7 +28,6 @@ export const GATEWAY_REASONING_LEVEL_LABELS: Record<
   (typeof GATEWAY_REASONING_LEVELS)[number],
   string
 > = {
-  none: "Off",
   minimal: "Minimal",
   low: "Low",
   medium: "Medium",

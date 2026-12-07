@@ -620,7 +620,6 @@ enum GatewayModelAccessAssignmentScope {
 }
 
 enum GatewayReasoningLevel {
-  NONE
   MINIMAL
   LOW
   MEDIUM

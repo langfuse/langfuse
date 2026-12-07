@@ -228,7 +228,7 @@ function compilePolicies(
 function maxReasoningLevelOf(
   policies: readonly { maxReasoningLevel: GatewayReasoningLevel | null }[],
 ): GatewayReasoningLevel | null {
-  let highest: GatewayReasoningLevel = "none";
+  let highest: GatewayReasoningLevel = GATEWAY_REASONING_LEVELS[0];
   for (const policy of policies) {
     if (policy.maxReasoningLevel === null) return null;
     if (
