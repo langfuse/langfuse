@@ -155,10 +155,11 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@d539f0932e70871a027e9d5a9d8fc38589180a64 # v2.1.6
       # Registry1 outages (unreachable from GitHub runners) would otherwise fail
-      # every staging deploy from main, so staging tolerates a failed login and
-      # falls back to public UBI9. Trade-off: that staging image runs on public
-      # UBI9 rather than the Iron Bank image; content and FIPS OpenSSL are the
-      # same. Production and every other environment stay strict.
+      # every staging deploy from main, so staging falls back to public UBI9
+      # when the login fails and Registry1 is unreachable. Trade-off: that
+      # staging image runs on public UBI9 rather than the Iron Bank image;
+      # content and FIPS OpenSSL are the same. Production and every other
+      # environment stay strict.
       - name: Log in to Iron Bank
         id: ironbank-login
         continue-on-error: ${{ inputs.environment == 'staging' }}
@@ -171,6 +172,12 @@ jobs:
         id: fallback-bases
         if: steps.ironbank-login.outcome == 'failure'
         run: |
+          # Any HTTP answer, 401 included, means Registry1 is up and the
+          # credentials are the problem, which must still fail the deploy.
+          if curl -sS -o /dev/null --max-time 20 https://registry1.dso.mil/v2/; then
+            echo "::error::Iron Bank is reachable but login failed; check IRONBANK_USER and IRONBANK_PASS."
+            exit 1
+          fi
           echo "::warning::Iron Bank login failed, building this staging image on Red Hat's public UBI9 ($PUBLIC_UBI9_BASE, $PUBLIC_UBI9_MICRO) instead of the Iron Bank bases."
           echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
           echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
