@@ -7,7 +7,7 @@ import { Textarea } from "@/src/components/design-system/fields/Textarea/Textare
 import { type FilterState } from "@langfuse/shared";
 import { FilterBuilderEditor } from "../FilterBuilderEditor/FilterBuilderEditor";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 type EditorProps = ComponentProps<typeof FilterBuilderEditor>;
 type EditorAnalyticsEvent = Parameters<
@@ -46,8 +46,6 @@ export function FilterBuilderDropdown({
   ) => ReturnType<ComponentProps<typeof FloatingController>["children"]>;
 }) {
   const [open, setOpen] = useState(false);
-  // Option popovers stay inside the floating content so picking one is not an outside click.
-  const [optionLayer, setOptionLayer] = useState<HTMLDivElement | null>(null);
   const count = value.length;
 
   const onOpenChange = (nextOpen: boolean) => {
@@ -84,7 +82,8 @@ export function FilterBuilderDropdown({
               {...aiFilterGeneration}
             />
           )}
-          <PopoverLayerProvider container={optionLayer}>
+          {/* Option popovers stay inside the floating content so picking one is not an outside click. */}
+          <ScopedPopoverLayer>
             <DropdownFilterEditor
               key={replacement?.version ?? 0}
               {...editorProps}
@@ -93,8 +92,7 @@ export function FilterBuilderDropdown({
               value={value}
               onAnalyticsEvent={onAnalyticsEvent}
             />
-          </PopoverLayerProvider>
-          <div ref={setOptionLayer} className="contents" />
+          </ScopedPopoverLayer>
         </div>
       )}
     >

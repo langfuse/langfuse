@@ -830,6 +830,7 @@ function FilterValueFields({
             }
             options={matchingValues}
             value={selectedOptions}
+            noCapture
             onValueChange={(options) =>
               onValueChange(options.map(({ value }) => value))
             }
