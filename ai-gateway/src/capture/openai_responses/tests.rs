@@ -793,6 +793,102 @@ async fn provider_future_finalizes_on_timeout_and_cancellation_before_headers() 
     }
 }
 
+#[tokio::test]
+async fn non_streamed_response_is_recorded_after_the_caller_hangs_up() {
+    let started = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let (signal, gate) = (started.clone(), release.clone());
+    let upstream = FakeServer::start(move |_| {
+        let (signal, gate) = (signal.clone(), gate.clone());
+        async move {
+            signal.notify_one();
+            gate.notified().await;
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    json!({"id":"resp-1","status":"completed","model":"actual","output":[],"usage":{"input_tokens":10,"output_tokens":21,"total_tokens":31}}).to_string(),
+                ))
+                .unwrap()
+        }
+    })
+    .await;
+    let (sent, mut received) = tokio::sync::mpsc::channel(1);
+    let collector = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        async move {
+            let bytes = to_bytes(request.into_body(), 64 * 1024).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes))
+                .await
+                .unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let telemetry = telemetry::Telemetry::new(
+        &crate::resolution::ControlPlaneConfig::new(&collector.url, "test-service-key").unwrap(),
+        telemetry::DEFAULT_RETAINED_BYTES,
+        Duration::from_millis(10),
+    )
+    .unwrap();
+    let context = resolved_request_context_with_mode("provider-secret", "usage").await;
+    let provider =
+        ProviderTransport::for_test(format!("{}/v1", upstream.url), ProviderLimits::default())
+            .with_telemetry(telemetry.clone());
+    let headers = HeaderMap::new();
+    let body = Bytes::from_static(br#"{"model":"requested","input":"hello"}"#);
+    let mut correlation = crate::correlation::RequestCorrelation::from_headers(&headers);
+    let call = provider.forward_route(
+        crate::providers::ForwardRequest {
+            permit: provider.admit(None),
+            context,
+            headers: &headers,
+            request: crate::providers::RequestBody {
+                model_range: crate::providers::model_range(&body).unwrap(),
+                stream_options: crate::providers::StreamOptions::from_body(&body),
+                bytes: body,
+                streaming: false,
+                reservation: None,
+                parse_growth: None,
+            },
+            route: crate::providers::Route::OpenAiResponses,
+            guardrails: None,
+        },
+        &mut correlation,
+    );
+    tokio::select! {
+        _ = call => panic!("provider must still be waiting"),
+        () = started.notified() => {},
+    }
+    release.notify_one();
+
+    let upload = tokio::time::timeout(Duration::from_secs(2), received.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        uploaded_attribute(&upload, "langfuse.observation.usage_details")["input_tokens"],
+        10
+    );
+    let attributes = upload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
+        .as_array()
+        .unwrap();
+    let attribute = |key: &str| {
+        attributes
+            .iter()
+            .find(|attribute| attribute["key"] == key)
+            .unwrap()["value"]["stringValue"]
+            .clone()
+    };
+    assert_eq!(attribute("langfuse.observation.level"), "WARNING");
+    assert_eq!(
+        attribute("langfuse.observation.status_message"),
+        "Client disconnected before the provider responded"
+    );
+    telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(1))
+        .await;
+}
+
 fn uploaded_attribute(upload: &Value, key: &str) -> Value {
     let attributes = upload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
         .as_array()
