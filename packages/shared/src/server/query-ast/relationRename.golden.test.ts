@@ -8,6 +8,7 @@ import {
   expressionBuilder,
   sql,
   type OperationNode,
+  type SelectQueryBuilder,
 } from "kysely";
 import { describe, expect, it } from "vitest";
 
@@ -622,7 +623,9 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
         .innerJoin("traces as x", "x.id", "s.id")
         .select(["s.name", "x.id"])
         .limit(1);
-    const oneItem = (inner: ReturnType<typeof tuple>) =>
+    const oneItem = <DB, TB extends keyof DB, O>(
+      inner: SelectQueryBuilder<DB, TB, O>,
+    ) =>
       db
         .selectFrom("traces as u")
         .select(() => [inner.as("inner")])
@@ -635,7 +638,7 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
           tuple().as("first"),
           toJSONString(tuple()).as("j"),
           oneItem(tuple()).as("nested"),
-          oneItem(oneItem(tuple()) as never).as("deep"),
+          oneItem(oneItem(tuple())).as("deep"),
         ])
         .orderBy("t.id");
     expect(() => compileClickhouseQuery(query(), projectId)).not.toThrow();
