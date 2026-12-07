@@ -58,6 +58,7 @@ import {
   literal,
   mapExists,
   mapFilter,
+  mapLength,
   mapValue,
   medianExact,
   metadataMap,
@@ -127,6 +128,16 @@ describe("schema-typed selection (condition 7)", () => {
       TypeCompatibilityError,
     );
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(/environment/);
+  });
+
+  it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topics as t")
+      .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
+
+    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
+      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+    );
   });
 
   it("does not type a column named like an Object prototype key", () => {
@@ -1015,6 +1026,9 @@ describe("64-bit results", () => {
     expectTypeOf(arrayLength(eb.ref("e.tags")).expressionType).toEqualTypeOf<
       number | undefined
     >();
+    expectTypeOf(
+      mapLength(eb.ref("e.tool_definitions")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
