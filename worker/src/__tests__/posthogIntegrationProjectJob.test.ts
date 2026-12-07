@@ -29,6 +29,8 @@ const h = vi.hoisted(() => {
     emittedError: false,
     emitErrorOnShutdown: false,
     shutdownError: undefined as Error | undefined,
+    // Delivered to the client's "error" handler on every flush.
+    flushSendError: undefined as Error | undefined,
     rowCounts: {
       scores: 2,
       traces: 2,
@@ -214,6 +216,7 @@ vi.mock("posthog-node", () => ({
     private errorHandler?: (error: Error) => void;
     flush = vi.fn(async () => {
       h.state.afterFlush?.();
+      if (h.state.flushSendError) this.errorHandler?.(h.state.flushSendError);
       if (
         h.state.emitErrorAfterNonEmptyFlush &&
         !h.state.emittedError &&
@@ -262,10 +265,14 @@ vi.mock("../env", () => ({
 import { handlePostHogIntegrationProjectJob } from "../features/posthog/handlePostHogIntegrationProjectJob";
 import { env } from "../env";
 
-function makeJob() {
+function makeJob({
+  attemptsMade = 0,
+  attempts,
+}: { attemptsMade?: number; attempts?: number } = {}) {
   return {
     data: { id: "job-1", payload: { projectId: "project-1" } },
-    attemptsMade: 0,
+    attemptsMade,
+    opts: attempts === undefined ? {} : { attempts },
   } as unknown as Parameters<typeof handlePostHogIntegrationProjectJob>[0];
 }
 
@@ -277,6 +284,7 @@ function resetSharedState() {
   h.state.emittedError = false;
   h.state.emitErrorOnShutdown = false;
   h.state.shutdownError = undefined;
+  h.state.flushSendError = undefined;
   h.state.rowCounts.scores = 2;
   h.state.rowCounts.traces = 2;
   h.state.rowCounts.generations = 2;
@@ -657,6 +665,36 @@ describe("handlePostHogIntegrationProjectJob customer-fault auto-disable", () =>
     await handlePostHogIntegrationProjectJob(makeJob());
 
     expect(writeData().some((data) => data.enabled === false)).toBe(true);
+    expect(disableNotifications()).toBe(1);
+  });
+
+  // A PostHog 404 may come from a self-hosted proxy mid-deploy, so it must
+  // outlast the job's retries before the integration is disabled.
+  it("retries a PostHog 404 before the final attempt and disables on it", async () => {
+    // Mirrors posthog-node's PostHogFetchHttpError: status lives behind a getter.
+    class PostHogFetchHttpError extends Error {
+      constructor(private response: { status: number }) {
+        super(`HTTP error while fetching PostHog: status=${response.status}`);
+        this.name = "PostHogFetchHttpError";
+      }
+      get status() {
+        return this.response.status;
+      }
+    }
+    h.state.flushSendError = new PostHogFetchHttpError({ status: 404 });
+
+    await expect(
+      handlePostHogIntegrationProjectJob(
+        makeJob({ attemptsMade: 3, attempts: 5 }),
+      ),
+    ).rejects.toThrow("status=404");
+    expect(disableWrites()).toHaveLength(0);
+    expect(disableNotifications()).toBe(0);
+
+    await handlePostHogIntegrationProjectJob(
+      makeJob({ attemptsMade: 4, attempts: 5 }),
+    );
+    expect(disableWrites()).toHaveLength(1);
     expect(disableNotifications()).toBe(1);
   });
 

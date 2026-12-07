@@ -33,6 +33,7 @@ import { recordExportVolume } from "../../services/exportVolumeMetric";
 import { isExportCaughtUp } from "../../services/exportStalenessMetric";
 import { assertExportSourceWritable } from "../exportWriteModeGuard";
 import { classifyCustomerFault } from "../integrations/customerFaultClassification";
+import { isFinalBullmqAttempt } from "../integrations/bullmqAttempts";
 import { env, v4WritesToLegacyTables } from "../../env";
 
 // Counter for PostHog integrations auto-disabled after a deterministic
@@ -458,7 +459,15 @@ export const handlePostHogIntegrationProjectJob = async (
     // metric on every attempt and keep the Failures monitor lit for a fault
     // that will never clear on its own. Transient/infra faults stay on the
     // retry+alert path unchanged.
-    const reason = classifyCustomerFault(error);
+    const classifiedReason = classifyCustomerFault(error);
+    // A 404 can also be a short-lived self-hosted proxy response (e.g. an
+    // Ingress recreated during a deploy), so it disables only once it has
+    // outlasted the job's retries. Every other reason disables at once.
+    const reason =
+      classifiedReason === "endpoint_not_found" &&
+      !isFinalBullmqAttempt(job, error)
+        ? undefined
+        : classifiedReason;
     // Bounded like blob's extractStorageErrorMessage: today's classified
     // messages are short static strings, but persisted error text should not
     // grow unbounded if a future classified path carries a large SDK body.
