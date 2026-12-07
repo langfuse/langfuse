@@ -295,8 +295,8 @@ export async function createAgUiStream(params: {
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
       productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-      // Keep older managed prompt versions referencing {{redirectToolName}}
-      // pointing to the active URL helper tool during rollout.
+      // Kept so pre-sync managed prompt versions do not leave an unresolved
+      // {{redirectToolName}} placeholder; managed prompts are synced on deploy.
       redirectToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(

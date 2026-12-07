@@ -612,7 +612,11 @@ function getProductUrlToolResult({
   isV4Enabled: boolean;
 }) {
   const parsedInput = InAppAgentProductUrlToolInputSchema.parse(input);
-  const url = getProductUrlHref(parsedInput, projectId, isV4Enabled);
+  // Percent-encode parentheses so arbitrary IDs in path segments stay valid
+  // inside markdown `[label](url)` link destinations.
+  const url = getProductUrlHref(parsedInput, projectId, isV4Enabled)
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
 
   return {
     url,

@@ -1436,6 +1436,17 @@ describe("createAgUiStream", () => {
       url: "/project/project-1/dashboards/dashboard%2Fwith%3Freserved%23characters?dateRange=1793491200000-1795996800000",
     });
 
+    await expect(
+      productUrlTool?.execute?.({
+        label: "Open session",
+        destination: "session",
+        params: { sessionId: "session)with(parens" },
+      }),
+    ).resolves.toEqual({
+      label: "Open session",
+      url: "/project/project-1/sessions/session%29with%28parens",
+    });
+
     for (const params of [
       {},
       {
