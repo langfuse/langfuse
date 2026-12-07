@@ -89,49 +89,13 @@ export function ControlledSelectInput<V extends string>({
   const container = useLayerContainer("popover");
   const commandRef = React.useRef<HTMLDivElement>(null);
   const actionLinkRef = React.useRef<HTMLAnchorElement>(null);
-  const wasActionLinkClickedRef = React.useRef(false);
-  const closeTimerRef = React.useRef<number | null>(null);
   const { open } = openState;
-  const getSelectedActiveValue = () => {
-    if (value === null) return "";
-    const hasSelected = options.some((node) =>
-      node.type === "group"
-        ? node.options.some((option) => option.value === value.value)
-        : node.value === value.value,
-    );
-    return hasSelected ? value.value : "";
-  };
-  const [activeValue, setActiveValue] = React.useState(getSelectedActiveValue);
+  const [activeValue, setActiveValue] = React.useState(value?.value ?? "");
   const handleOpenChange = (nextOpen: boolean) => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-    if (nextOpen) {
-      setActiveValue(getSelectedActiveValue());
-    } else if (search) {
-      search.onValueChange("");
-    }
+    if (nextOpen) setActiveValue(value?.value ?? "");
+    else if (search) search.onValueChange("");
     openState.onOpenChange(nextOpen);
   };
-  const handleActionLinkClick = () => {
-    wasActionLinkClickedRef.current = true;
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-    }
-    // Close after the browser starts handling the native anchor navigation.
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null;
-      handleOpenChange(false);
-    }, 0);
-  };
-  React.useEffect(() => {
-    return () => {
-      if (closeTimerRef.current !== null) {
-        window.clearTimeout(closeTimerRef.current);
-      }
-    };
-  }, []);
   const listId = React.useId();
   const actionId = React.useId();
   const [scrollNode, setScrollNode] = React.useState<HTMLDivElement | null>(
@@ -216,13 +180,7 @@ export function ControlledSelectInput<V extends string>({
         <InputDropdown.Option highlight="aria-selected">
           <Command.Item
             value={actionId}
-            asChild
             onSelect={() => {
-              if (wasActionLinkClickedRef.current) {
-                wasActionLinkClickedRef.current = false;
-                return;
-              }
-              // Keyboard Enter via cmdk-item-select activates the anchor natively.
               actionLinkRef.current?.click();
             }}
           >
@@ -231,7 +189,11 @@ export function ControlledSelectInput<V extends string>({
               href={callToActionOption.href}
               target={isExternal ? "_blank" : undefined}
               rel={isExternal ? "noopener noreferrer" : undefined}
-              onClick={handleActionLinkClick}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleOpenChange(false);
+              }}
+              className="-mx-1.5 -my-1.5 flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1.5"
             >
               <span
                 className="min-w-0 flex-1 truncate"
