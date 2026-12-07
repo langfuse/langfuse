@@ -28,7 +28,15 @@ export function DashboardMarkdown({
         </div>
       )}
       {title && (
-        <h2 className="mb-1.5 min-w-0 shrink-0 text-lg font-bold">{title}</h2>
+        <h2
+          data-card-drag-handle={actions?.draggable ? "" : undefined}
+          className={cn(
+            "mb-1.5 min-w-0 shrink-0 text-lg font-bold",
+            actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
+          )}
+        >
+          {title}
+        </h2>
       )}
       <div
         className={cn(fillContainer && "min-h-0 flex-1 overflow-auto")}
