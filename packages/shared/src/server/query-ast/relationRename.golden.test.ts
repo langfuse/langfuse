@@ -609,6 +609,39 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
     ]);
   });
 
+  it("keys a multi-column scalar subquery's tuple by its items' names, not by the generated name", () => {
+    // `x.id` is ambiguous across the subquery's relations: left bare,
+    // ClickHouse keys it by its renamed qualifier, `__lf_x.id`.
+    const tuple = () =>
+      db
+        .selectFrom("scores as s")
+        .innerJoin("traces as x", "x.id", "s.id")
+        .select(["s.name", "x.id"])
+        .limit(1);
+    const query = () =>
+      db
+        .selectFrom("traces as t")
+        .select((eb) => [
+          eb.ref("t.environment").as("x"),
+          tuple().as("first"),
+          toJSONString(tuple()).as("j"),
+        ])
+        .orderBy("t.id");
+    expect(() => compileClickhouseQuery(query(), projectId)).not.toThrow();
+    const { sql: compiled, params } = renderPassOutput(
+      applyPassOnly(query(), new RelationRenamePlugin()),
+    );
+    const output = executeClickhouseLocal(
+      `${RENAME_FIXTURE}\n${substituteNamedParams(compiled, params)} FORMAT JSONEachRow`,
+    );
+    const first = { name: "n1", id: "t1" };
+    const j = JSON.stringify(first);
+    expect(output.split("\n").map((row) => JSON.parse(row))).toEqual([
+      { x: "prod", first, j },
+      { x: "dev", first, j },
+    ]);
+  });
+
   it("keys the export's score columns by their names over the shared score aggregates", () => {
     // Score columns named like the event relation (`e`), the observation
     // score join (`s`) and its CTE (`scores_agg`); the aggregates select

@@ -94,7 +94,7 @@ for (const name of ALLOWED_FUNCTIONS) {
 }
 
 /** `in`, `not in`, `global in`, `global not in`, any case. */
-const IN_OPERATOR = /(^|\s)in$/i;
+export const IN_OPERATOR = /(^|\s)in$/i;
 
 /**
  * Rejects every function outside {@link ALLOWED_FUNCTIONS}, and anything but
