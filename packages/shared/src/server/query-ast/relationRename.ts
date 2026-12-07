@@ -65,21 +65,9 @@ import { ClickHouseOperationNodeTransformer } from "./transformer";
  * In a query with a rename, every result key is an explicit alias, so none
  * can carry a generated name. The pass aliases each bare column by its own
  * name (`s.id` → `__lf_s.id as id`, `trace_id` → `trace_id as trace_id`) in
- * every result select, a select whose keys can reach the result:
- * - the root;
- * - from a result select, recursively: its UNION branches, FROM/JOIN
- *   subqueries and CTE bodies, whose keys an outer read forwards;
- * - a scalar subquery with 2+ items or a star reachable from a result
- *   select through select-list items, at any depth
- *   (`(select s.id, x.id …) as first`, inside `toJSONString(…)` or the
- *   select list of a one-item scalar subquery too): ClickHouse returns a
- *   tuple keyed by its items.
- *
- * Every other select inside an expression keeps its items as written, and so
- * does everything below it except such a tuple subquery in its select list:
- * IN, EXISTS, a one-item scalar subquery, WHERE.
- * No key of theirs is read by name. This rests on no ClickHouse rule for
- * keying an unaliased item.
+ * every select except IN/EXISTS subqueries and what lies below them. Scalar
+ * subqueries are included wherever they sit: ClickHouse keys a multi-column
+ * one's tuple by its items, and a column read carries those keys onward.
  *
  * Because the fresh name is used nowhere else in the query, renaming every
  * relation use of a name keeps each reference on the relation it read, with
@@ -102,7 +90,7 @@ import { ClickHouseOperationNodeTransformer } from "./transformer";
  * Rejected with `UnscopedRelationError`:
  * - a renamed relation read as a bare name in an expression
  *   (`toJSONString(t)`), which would read the output alias;
- * - in each result select, an item that is neither
+ * - in each of those selects, an item that is neither
  *   a bare column nor aliased by a plain name (`*`, `s.*`, `lower(s.name)`,
  *   `sql.ref("s.id")`): it has no name to alias it by. Alias the item
  *   (`lower(s.name) as name`);
@@ -154,69 +142,30 @@ function relationRenames(
 }
 
 /**
- * The selects whose select-list keys can reach the result: the root, and,
- * from each of these, its UNION branches, FROM/JOIN subqueries, CTE bodies
- * and the tuple subqueries of its select-list items
- * ({@link tupleSubqueries}), at any depth of select-list items. Any other
- * select inside an expression (IN, EXISTS, a one-item scalar subquery,
- * WHERE) and every select below it but those are not among them: no key of
- * theirs is read by name.
+ * The selects the rename checks and aliases: every select of the query
+ * except the subquery of an IN or EXISTS and everything below it. Those
+ * yield only `0`/`1`, so none of their keys reaches the result.
+ * - included: the root, UNION branches, FROM/JOIN subqueries, CTE bodies,
+ *   scalar subqueries anywhere (select list, WHERE, ON, function arguments);
+ * - skipped: the right operand of `in`, `not in`, `global in`, `global not
+ *   in`, and the operand of `exists`, `not exists`.
  */
 function resultSelects(root: OperationNode): Set<SelectQueryNode> {
   const selects = new Set<SelectQueryNode>();
-  const add = (node: OperationNode): void => {
-    if (!SelectQueryNode.is(node) || selects.has(node)) return;
-    selects.add(node);
-    for (const { expression } of node.with?.expressions ?? []) add(expression);
-    for (const { source } of selectRelations(node)) add(source);
-    for (const { expression } of node.setOperations ?? []) add(expression);
-    for (const { selection } of node.selections ?? []) {
-      for (const select of tupleSubqueries(selection)) add(select);
-    }
-  };
-  add(root);
-  return selects;
-}
-
-/**
- * The scalar subqueries with 2+ items or a star reachable from a select-list
- * item through select-list items, at any depth: ClickHouse returns a named
- * tuple for them, keyed by their items' names, which reach the result as keys
- * (`JSONEachRow`) or values (`toJSONString`). A one-item scalar subquery on
- * the way returns its item's value, so the walk goes on into its select list
- * only. Not below an IN or EXISTS, whose subquery yields no value, nor into a
- * subquery's WHERE, FROM or other clauses.
- */
-function tupleSubqueries(item: OperationNode): SelectQueryNode[] {
-  const found: SelectQueryNode[] = [];
-  walkNodes(item, (node) => {
-    if (SelectQueryNode.is(node)) {
-      const selections = node.selections ?? [];
-      const star = selections.some(({ selection }) => isStar(selection));
-      if (star || selections.length > 1) found.push(node);
-      else {
-        for (const { selection } of selections) {
-          found.push(...tupleSubqueries(selection));
-        }
-      }
-      return false;
-    }
+  const visit = (node: OperationNode): boolean | void => {
+    if (SelectQueryNode.is(node)) selects.add(node);
     if (UnaryOperationNode.is(node) && OperatorNode.is(node.operator)) {
       if (/exists$/i.test(node.operator.operator)) return false;
     }
     if (BinaryOperationNode.is(node) && OperatorNode.is(node.operator)) {
-      if (IN_OPERATOR.test(node.operator.operator)) return false;
+      if (IN_OPERATOR.test(node.operator.operator)) {
+        walkNodes(node.leftOperand, visit);
+        return false;
+      }
     }
-  });
-  return found;
-}
-
-/** `*` or `s.*`. */
-function isStar(selection: OperationNode): boolean {
-  return (
-    SelectAllNode.is(selection) ||
-    (ReferenceNode.is(selection) && SelectAllNode.is(selection.column))
-  );
+  };
+  walkNodes(root, visit);
+  return selects;
 }
 
 /** The renames for the output aliases `outputs`; see {@link relationRenames}. */

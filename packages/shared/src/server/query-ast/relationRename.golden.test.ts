@@ -8,7 +8,6 @@ import {
   expressionBuilder,
   sql,
   type OperationNode,
-  type SelectQueryBuilder,
 } from "kysely";
 import { describe, expect, it } from "vitest";
 
@@ -322,6 +321,24 @@ describe("relation rename pass alone: node kinds", () => {
           ]),
     ],
     [
+      "an unaliased expression in a one-item scalar subquery on the left of IN",
+      `Select-list item 1 (of 1) in the select from "o" has no plain alias`,
+      () =>
+        db
+          .selectFrom("scores as s")
+          .select("s.name as s")
+          .where((eb) =>
+            eb(
+              db
+                .selectFrom("scores as o")
+                .select((ob) => ob.fn("lower", [ob.ref("o.name")]) as never)
+                .limit(1) as never,
+              "in",
+              db.selectFrom("traces as t").select("t.id as id"),
+            ),
+          ),
+    ],
+    [
       "an unaliased expression",
       `Select-list item 1 (of 2) in the select from "s" has no plain alias`,
       () =>
@@ -556,7 +573,7 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
     ]);
   });
 
-  it("leaves the items of IN, EXISTS and one-item scalar subqueries as written: their keys reach no result", () => {
+  it("leaves the items of IN and EXISTS subqueries as written: their keys reach no result", () => {
     // In WHERE and in the select list: `lower(…)`, the EXISTS subqueries'
     // bare column and stars stay unaliased.
     const query = () =>
@@ -575,11 +592,6 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
               ),
           ).as("hit"),
           eb.exists(db.selectFrom("traces as tr").selectAll()).as("has_trace"),
-          db
-            .selectFrom("scores as o")
-            .select((ob) => ob.fn("lower", [ob.ref("o.name")]) as never)
-            .limit(1)
-            .as("low"),
         ])
         .where((eb) =>
           eb.and([
@@ -609,27 +621,23 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
       `${RENAME_FIXTURE}\n${substituteNamedParams(compiled, params)} FORMAT JSONEachRow`,
     );
     expect(output.split("\n").map((row) => JSON.parse(row))).toEqual([
-      { e: "alpha", s: "t1", hit: 1, has_trace: 1, low: "n1" },
+      { e: "alpha", s: "t1", hit: 1, has_trace: 1 },
     ]);
   });
 
   it("keys a multi-column scalar subquery's tuple by its items' names, not by the generated name", () => {
     // `x.id` is ambiguous across the subquery's relations: left bare,
-    // ClickHouse keys it by its renamed qualifier, `__lf_x.id`. `nested`
-    // and `deep` reach the tuple through one-item scalar subqueries.
+    // ClickHouse keys it by its renamed qualifier, `__lf_x.id`. `via_from`
+    // and `via_cte` read the tuple as a column of a one-item scalar
+    // subquery's FROM subquery or CTE: the column keeps the element names.
     const tuple = () =>
       db
         .selectFrom("scores as s")
         .innerJoin("traces as x", "x.id", "s.id")
         .select(["s.name", "x.id"])
         .limit(1);
-    const oneItem = <DB, TB extends keyof DB, O>(
-      inner: SelectQueryBuilder<DB, TB, O>,
-    ) =>
-      db
-        .selectFrom("traces as u")
-        .select(() => [inner.as("inner")])
-        .limit(1);
+    const tupleColumn = () =>
+      db.selectFrom("traces as u").select(() => [tuple().as("a")]);
     const query = () =>
       db
         .selectFrom("traces as t")
@@ -637,8 +645,17 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
           eb.ref("t.environment").as("x"),
           tuple().as("first"),
           toJSONString(tuple()).as("j"),
-          oneItem(tuple()).as("nested"),
-          oneItem(oneItem(tuple())).as("deep"),
+          db
+            .selectFrom(tupleColumn().as("q"))
+            .select("q.a")
+            .limit(1)
+            .as("via_from"),
+          db
+            .with("c", () => tupleColumn())
+            .selectFrom("c")
+            .select("c.a")
+            .limit(1)
+            .as("via_cte"),
         ])
         .orderBy("t.id");
     expect(() => compileClickhouseQuery(query(), projectId)).not.toThrow();
@@ -651,8 +668,8 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
     const first = { name: "n1", id: "t1" };
     const j = JSON.stringify(first);
     expect(output.split("\n").map((row) => JSON.parse(row))).toEqual([
-      { x: "prod", first, j, nested: first, deep: first },
-      { x: "dev", first, j, nested: first, deep: first },
+      { x: "prod", first, j, via_from: first, via_cte: first },
+      { x: "dev", first, j, via_from: first, via_cte: first },
     ]);
   });
 
