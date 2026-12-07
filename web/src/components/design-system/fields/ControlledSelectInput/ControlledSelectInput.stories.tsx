@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Hash } from "@langfuse/icons";
+import { ArrowUpRight, Hash, Plus } from "@langfuse/icons";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import { ControlledSelectInput } from "./ControlledSelectInput";
@@ -22,6 +22,27 @@ function ExternalSelectStory(
 const meta = preview.meta({ component: ExternalSelectStory });
 
 const onSelect = fn();
+
+export const WithFooterLink = meta.story({
+  args: {
+    "aria-label": "Provider",
+    value: { value: "openai", label: "OpenAI" },
+    onValueChange: fn(),
+    placeholder: "Select a provider",
+    search: false,
+    options: [
+      { value: "openai", label: "OpenAI" },
+      { value: "anthropic", label: "Anthropic" },
+    ],
+    footerLink: {
+      label: "Request a provider",
+      href: "https://github.com/langfuse/langfuse/issues/new",
+      external: true,
+      icon: Plus,
+      trailingIcon: ArrowUpRight,
+    },
+  },
+});
 
 export const ExternalResults = meta.story({
   name: "(Test) Selected option persists outside external search results",

@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import * as React from "react";
 import { Command } from "cmdk";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { type IconComponent } from "@langfuse/icons";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 import type { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
@@ -33,6 +34,7 @@ export function ControlledSelectInput<V extends string>({
   placeholder,
   loading,
   callToActionOption,
+  footerLink,
   virtualized = false,
   align = "start",
   dropdownWidth = "trigger",
@@ -77,6 +79,14 @@ export function ControlledSelectInput<V extends string>({
     position: "first" | "last";
     onSelect: () => void;
   };
+  /** Pinned link below the option list, separated by a divider. */
+  footerLink?: {
+    label: string;
+    href: string;
+    external?: boolean;
+    icon?: IconComponent;
+    trailingIcon?: IconComponent;
+  };
   virtualized?: boolean;
   align?: "start" | "center" | "end";
   dropdownWidth?: "trigger" | "wide";
@@ -85,17 +95,52 @@ export function ControlledSelectInput<V extends string>({
 }) {
   const container = useLayerContainer("popover");
   const commandRef = React.useRef<HTMLDivElement>(null);
+  const closeTimerRef = React.useRef<number | null>(null);
   const { open } = openState;
+  const getSelectedActiveValue = () => {
+    if (value === null) return "";
+    const hasSelected = options.some((node) =>
+      node.type === "group"
+        ? node.options.some((option) => option.value === value.value)
+        : node.value === value.value,
+    );
+    return hasSelected ? value.value : "";
+  };
+  const [activeValue, setActiveValue] = React.useState(getSelectedActiveValue);
   const handleOpenChange = (nextOpen: boolean) => {
-    if (!nextOpen && search) search.onValueChange("");
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    if (nextOpen) {
+      setActiveValue(getSelectedActiveValue());
+    } else if (search) {
+      search.onValueChange("");
+    }
     openState.onOpenChange(nextOpen);
   };
+  const handleFooterLinkClick = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+    }
+    // Close after the browser starts handling the native anchor navigation.
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      handleOpenChange(false);
+    }, 0);
+  };
+  React.useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
   const listId = React.useId();
   const actionId = React.useId();
   const [scrollNode, setScrollNode] = React.useState<HTMLDivElement | null>(
     null,
   );
-  const [activeValue, setActiveValue] = React.useState("");
   type Option = Extract<(typeof options)[number], { value: V }>;
   type Row =
     | { type: "heading"; id: string; label: string }
@@ -181,6 +226,8 @@ export function ControlledSelectInput<V extends string>({
     </InputDropdown.Option>
   );
   const Icon = value?.icon;
+  const FooterIcon = footerLink?.icon;
+  const FooterTrailingIcon = footerLink?.trailingIcon;
 
   return (
     <PopoverPrimitive.Root
@@ -384,6 +431,32 @@ export function ControlledSelectInput<V extends string>({
                     )}
                   </Command.List>
                 </InputDropdown.List>
+                {footerLink ? (
+                  <div className="shrink-0 border-t p-1.5">
+                    <a
+                      href={footerLink.href}
+                      target={footerLink.external ? "_blank" : undefined}
+                      rel={
+                        footerLink.external ? "noopener noreferrer" : undefined
+                      }
+                      onClick={handleFooterLinkClick}
+                      className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground flex w-full items-center gap-2 rounded-sm px-1.5 py-1.5 text-sm outline-hidden transition-colors"
+                    >
+                      {FooterIcon ? (
+                        <FooterIcon size="base" aria-hidden />
+                      ) : null}
+                      <span
+                        className="min-w-0 flex-1 truncate"
+                        title={footerLink.label}
+                      >
+                        {footerLink.label}
+                      </span>
+                      {FooterTrailingIcon ? (
+                        <FooterTrailingIcon size="sm" aria-hidden />
+                      ) : null}
+                    </a>
+                  </div>
+                ) : null}
               </Command>
             </InputDropdown.Root>
           </PopoverPrimitive.Content>
