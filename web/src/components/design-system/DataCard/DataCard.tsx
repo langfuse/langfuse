@@ -145,7 +145,7 @@ export function DataCard({
   );
 
   const header = (
-    <div className="flex shrink-0 flex-col p-4">
+    <div className="flex shrink-0 flex-col px-4 pt-3 pb-4">
       <div
         className={
           actions?.inline

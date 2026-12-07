@@ -229,10 +229,9 @@ const illustrations: Record<string, React.ReactNode> = {
         x="36"
         y="28"
         textAnchor="middle"
-        className="text-primary"
+        className="text-primary font-bold"
         fill="currentColor"
         fontSize="22"
-        fontWeight="700"
         fontFamily="inherit"
       >
         128
