@@ -6,6 +6,15 @@ const CODE_EVAL_DOCS_URL =
 // `stripTypeScriptTypes` is loaded lazily - we call it hear to avoid doing the import in the call itself
 stripTypeScriptTypes("");
 
+class NotImplementedError extends Error {
+  constructor(message = "Not implemented") {
+    super(message);
+    this.name = "NotImplementedError";
+  }
+}
+
+globalThis.NotImplementedError = NotImplementedError;
+
 export async function handler(event) {
   let source;
   try {

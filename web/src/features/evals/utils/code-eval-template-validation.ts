@@ -492,6 +492,9 @@ type Record<K extends string, T> = { [P in K]: T };
 declare const Promise: PromiseConstructor;
 declare const Array: ArrayConstructor;
 declare const Error: ErrorConstructor;
+declare class NotImplementedError extends Error {
+  constructor(message?: string);
+}
 declare const Map: MapConstructor;
 declare const Object: ObjectConstructor;
 declare const RegExp: RegExpConstructor;

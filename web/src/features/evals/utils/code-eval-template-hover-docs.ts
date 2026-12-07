@@ -160,6 +160,14 @@ The reasoning or explanation stored with the score.`,
   configId: `property Score.configId?: string | null
 
 The score config id to attach to the score.`,
+  NotImplementedError: `class NotImplementedError extends Error {
+  constructor(message = "Not implemented") {
+    super(message);
+    this.name = "NotImplementedError";
+  }
+}
+
+Error class provided by the TypeScript evaluator runtime for unsupported targets or unimplemented paths.`,
 } satisfies CodeEvalHoverDocs &
   Record<TypeScriptCodeEvalCompletionName, string>;
 
@@ -259,6 +267,9 @@ The reasoning or explanation stored with the score.`,
   config_id: `property score.config_id: str | None
 
 The score config id to attach to the score.`,
+  NotImplementedError: `class NotImplementedError(RuntimeError)
+
+Built-in Python exception for unsupported targets or unimplemented paths.`,
 } satisfies CodeEvalHoverDocs & Record<PythonCodeEvalCompletionName, string>;
 
 const THREAD_SHAPE_DOC = `A thread is a collection of the messages in your trace. Each message

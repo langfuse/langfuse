@@ -12,6 +12,12 @@ import {
 } from "./codeEvalDispatcherTypes";
 
 const SCRIPT_TIMEOUT_MESSAGE = "Script execution timed out";
+const CODE_EVAL_RUNTIME_GLOBALS_SOURCE = `globalThis.NotImplementedError = class NotImplementedError extends Error {
+  constructor(message = "Not implemented") {
+    super(message);
+    this.name = "NotImplementedError";
+  }
+};`;
 
 export class LocalCodeEvalDispatcher implements CodeEvalDispatcher {
   public readonly name = "insecure-local";
@@ -53,6 +59,9 @@ export class LocalCodeEvalDispatcher implements CodeEvalDispatcher {
       TextDecoder,
       URL,
       URLSearchParams,
+    });
+    vm.runInContext(CODE_EVAL_RUNTIME_GLOBALS_SOURCE, context, {
+      timeout: this.timeoutMs,
     });
     try {
       vm.runInContext(
