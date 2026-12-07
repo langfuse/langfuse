@@ -268,8 +268,11 @@ fn count_generated(delta: &Map<String, Value>, mut generated: Option<&mut TokenE
     let texts = [
         delta.get("content"),
         delta.get("refusal"),
-        delta.get("reasoning"),
-        delta.get("reasoning_content"),
+        // Some servers send the same reasoning under both names.
+        delta
+            .get("reasoning_content")
+            .filter(|value| nonempty(Some(value)).is_some())
+            .or_else(|| delta.get("reasoning")),
         delta
             .get("function_call")
             .and_then(|call| call.get("arguments")),

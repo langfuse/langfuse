@@ -1403,13 +1403,13 @@ async fn cut_off_stream_estimates_usage_despite_preliminary_zeros() {
 }
 
 #[tokio::test]
-async fn cut_off_stream_with_stored_context_leaves_input_unknown() {
+async fn cut_off_stream_with_stored_context_counts_no_input() {
     let facts = cut_off_stream(
         br#"{"model":"m","stream":true,"previous_response_id":"resp_1","input":"Hi"}"#,
     )
     .await;
     assert_eq!(
         facts.inference.usage_details,
-        Some(json!({"output_tokens": 3, "total_tokens": 3}))
+        Some(json!({"input_tokens": 0, "output_tokens": 3, "total_tokens": 3}))
     );
 }

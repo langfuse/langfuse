@@ -449,8 +449,14 @@ async fn cut_off_stream_is_charged_its_estimated_usage() {
         input,
     );
     record_response(&mut observer, 200, "text/event-stream");
-    observer
-        .push_bytes(delta(0, json!({"reasoning_content":"Let me think."}), Value::Null).as_bytes());
+    observer.push_bytes(
+        delta(
+            0,
+            json!({"reasoning_content":"Let me think.","reasoning":"Let me think."}),
+            Value::Null,
+        )
+        .as_bytes(),
+    );
     observer.push_bytes(delta(0, json!({"content":"The page is about "}), Value::Null).as_bytes());
 
     let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();

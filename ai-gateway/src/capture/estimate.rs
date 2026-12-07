@@ -58,7 +58,8 @@ impl TokenEstimate {
 
 /// Adds the counts a stream never reported: the input when missing or when
 /// every reported count is zero, and the output when the reported one is lower. An unknown input (`None`) is
-/// left out. `total`, when the format has one, is their sum.
+/// recorded as zero, as usage parsing needs every counter to price the output.
+/// `total`, when the format has one, is their sum.
 pub(super) fn complete_usage(
     usage: &mut Map<String, Value>,
     input: (&str, Option<&TokenEstimate>),
@@ -75,14 +76,13 @@ pub(super) fn complete_usage(
         .filter(|_| !placeholder)
         .or_else(|| input.1.map(TokenEstimate::tokens));
     let output_tokens = count(usage, output.0).unwrap_or(0).max(output.1.tokens());
-    if let Some(input_tokens) = input_tokens {
-        usage.insert(input.0.to_owned(), json!(input_tokens));
-    }
+    let input_tokens = input_tokens.unwrap_or(0);
+    usage.insert(input.0.to_owned(), json!(input_tokens));
     usage.insert(output.0.to_owned(), json!(output_tokens));
     if let Some(total) = total {
         usage.insert(
             total.to_owned(),
-            json!(input_tokens.unwrap_or(0).saturating_add(output_tokens)),
+            json!(input_tokens.saturating_add(output_tokens)),
         );
     }
 }
