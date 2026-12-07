@@ -110,7 +110,7 @@ Decided: 2026-10-20 · PRs: #18868, #19038
 
 **Consequences:** Widening a marked helper's parameters needs a helper guard or a pass that walks them, plus a test with a truncated column per new parameter.
 
-**Enforced in:** `nodes.ts:ArrayIndexNode`, `extensions.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
+**Enforced in:** `nodes.ts:ArrayIndexNode`, `extensions/metadata.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
 
 ## DR-010 · A new node kind joins `CustomNode` and adds one `CUSTOM_NODE_OPS` entry
 
