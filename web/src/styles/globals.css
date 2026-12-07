@@ -988,22 +988,28 @@
     justify-content: center;
     color: hsl(var(--foreground-tertiary));
   }
+  /* The grab area reaches the card's corner; the dots sit 8px in. */
+  .react-grid-item > .react-resizable-handle {
+    width: 28px !important;
+    height: 28px !important;
+  }
   .react-resizable-handle-se {
-    bottom: 8px !important;
-    right: 8px !important;
+    bottom: 0 !important;
+    right: 0 !important;
     cursor: nwse-resize !important;
   }
   .react-resizable-handle-sw {
-    bottom: 8px !important;
-    left: 8px !important;
+    bottom: 0 !important;
+    left: 0 !important;
     cursor: nesw-resize !important;
   }
 
-  /* Three dots in the corner: one dot, the other two are its shadows. */
+  /* Three dots in the corner: one dot, the other two are its shadows. The
+     library rotates the bottom-left handle, which mirrors them. */
   .react-resizable-handle::after {
     content: "";
-    right: 0 !important;
-    bottom: 0 !important;
+    right: 8px !important;
+    bottom: 8px !important;
     width: 3px !important;
     height: 3px !important;
     border: 0 !important;
@@ -1011,13 +1017,6 @@
     background: currentColor;
     box-shadow:
       -6px 0 0 currentColor,
-      0 -6px 0 currentColor;
-  }
-  .react-resizable-handle-sw::after {
-    right: auto !important;
-    left: 0 !important;
-    box-shadow:
-      6px 0 0 currentColor,
       0 -6px 0 currentColor;
   }
   /* The dots show while the card is hovered or resized; always on touch. */
