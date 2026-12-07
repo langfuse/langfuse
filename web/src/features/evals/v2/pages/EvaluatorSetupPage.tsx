@@ -34,7 +34,7 @@ import { SampleObservationSelectorContainer } from "@/src/features/evals/v2/comp
 import { EvaluatorTestPanelContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/EvaluatorTestPanelContainer/EvaluatorTestPanelContainer";
 import { TraceSampleSelectorContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TraceSampleSelectorContainer/TraceSampleSelectorContainer";
 import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/SampleScopeSwitcher/SampleScopeSwitcher";
-import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
+import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/applyFallbackDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import {
@@ -934,8 +934,14 @@ export function EvaluatorSetupPage(
   };
 
   const changeSampleTarget = (targetObject: EvaluatorTargetObject) => {
-    if (evaluatorSetupStore.getState().targetObject === targetObject) return;
-    evaluatorSetupStore.getState().actions.setTargetObject(targetObject);
+    const state = evaluatorSetupStore.getState();
+    if (state.targetObject === targetObject) return;
+    state.actions.setTargetObject(targetObject);
+    capture("evaluators:test_target_changed", {
+      targetObject,
+      evaluatorType: state.type,
+      isEditing: Boolean(initialEvaluator),
+    });
     setObservationParam(undefined, "replaceIn");
     resetTestState();
   };

@@ -18,7 +18,7 @@ Migrated endpoints commonly include:
 
 ## Why Correlation Is Needed
 
-Public API auth attaches tenant attributes to the `api-auth-verify` child span:
+Public API auth attaches tenant attributes to the `api-auth-enforce` child span:
 
 - `@langfuse.project.id`: project-scoped API key target.
 - `@langfuse.org.id`: owning org or org-scoped key target.
@@ -40,8 +40,8 @@ trace, do not expect this single-span query to work:
    projects.
 
 ```text
-env:<env> @langfuse.org.id:<orgId> resource_name:api-auth-verify
-env:<env> @langfuse.project.id:<projectId> resource_name:api-auth-verify
+env:<env> @langfuse.org.id:<orgId> resource_name:api-auth-enforce
+env:<env> @langfuse.project.id:<projectId> resource_name:api-auth-enforce
 ```
 
 Group by `service`, `@langfuse.project.id`, and optionally a daily interval.

@@ -288,7 +288,7 @@ function lowerOn<R extends ScoreRelation>(
                   typedValue(condition.value, NUMBER_BIND_TYPE),
                 ),
               ]),
-            eb.ref(`${relation}.scores_avg`),
+            [eb.ref(`${relation}.scores_avg`)],
           ),
         ),
         "=",

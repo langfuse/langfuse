@@ -162,7 +162,6 @@ export function DashboardBlocksProvider({
               request === pendingEdit.widget)
               ? pendingEdit.preview
               : { readPath, dateRange, filterState })}
-            onPreview={() => track("preview", request.kind, isNew)}
             onSaved={() => {
               track(
                 preset ? "preset_convert" : "save",

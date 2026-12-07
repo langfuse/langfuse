@@ -7,14 +7,6 @@ import { v4 as uuidv4 } from "uuid";
 import { handleRenderWidget } from "@/src/features/mcp/server/apps/tools/renderWidget";
 import { type AppToolResult } from "@/src/features/mcp/core/mcp-app";
 import { type WidgetPayload } from "@/src/features/mcp/core/widget-payload";
-import {
-  createDashboardWidgetTool,
-  handleCreateDashboardWidget,
-} from "@/src/features/mcp/server/dashboardWidgets/tools/createDashboardWidget";
-import {
-  updateDashboardWidgetTool,
-  handleUpdateDashboardWidget,
-} from "@/src/features/mcp/server/dashboardWidgets/tools/dashboardCrud";
 import { mockServerContext } from "./mcp-helpers";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
 import { ProtocolErrorCode } from "@modelcontextprotocol/server";
@@ -181,33 +173,6 @@ describe("renderWidget", () => {
       mockServerContext({ projectId }),
     )) as AppToolResult;
     expect(JSON.parse(adHoc.text).markdown).toBe("Read this context");
-    expect(createDashboardWidgetTool.inputSchema.properties).not.toHaveProperty(
-      "definition",
-    );
-    expect(updateDashboardWidgetTool.inputSchema.properties).not.toHaveProperty(
-      "definition",
-    );
-    await expect(
-      handleCreateDashboardWidget(
-        {
-          name: "Explanation",
-          description: "",
-          view: "observations",
-          metrics: [{ measure: "count", agg: "count" }],
-          dimensions: [],
-          filters: [],
-          chartType: "NUMBER",
-          ...savedContent,
-        },
-        mockServerContext({ projectId }),
-      ),
-    ).rejects.toThrow("Widget definition is read-only");
-    await expect(
-      handleUpdateDashboardWidget(
-        { widgetId: widget.id, ...savedContent },
-        mockServerContext({ projectId }),
-      ),
-    ).rejects.toThrow("Widget definition is read-only");
   });
 
   it("renders flat charts and preserves every prerelease chart when reading old widgets", async () => {

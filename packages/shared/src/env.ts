@@ -140,6 +140,10 @@ const EnvSchema = z.object({
       "ENCRYPTION_KEY must be 256 bits, 64 string characters in hex format, generate via: openssl rand -hex 32",
     )
     .optional(),
+  // Per-route and per-query Postgres time counters (langfuse.db.*).
+  LANGFUSE_POSTGRES_QUERY_METRICS_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
   LANGFUSE_CACHE_MODEL_MATCH_ENABLED: z.enum(["true", "false"]).default("true"),
   LANGFUSE_CACHE_MODEL_MATCH_TTL_SECONDS: z.coerce.number().default(86400), // 24 hours
   LANGFUSE_LOCAL_CACHE_MODEL_MATCH_ENABLED: z
@@ -434,8 +438,14 @@ const EnvSchema = z.object({
   LANGFUSE_S3_EVENT_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
   LANGFUSE_S3_EVENT_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
   // EE: encrypt event-bucket objects in Langfuse before upload, with a data key
-  // wrapped by ENCRYPTION_KEY. Requires ENCRYPTION_KEY and an enterprise license.
+  // wrapped by ENCRYPTION_KEY, and decrypt them on download. Requires
+  // ENCRYPTION_KEY and an enterprise license. While it is off, encrypted
+  // objects cannot be read, so turn it off only once they have expired.
   LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+  // Fail reads of unencrypted event-bucket objects once none should be left.
+  LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_REJECT_PLAINTEXT: z
     .enum(["true", "false"])
     .default("false"),
   LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES:

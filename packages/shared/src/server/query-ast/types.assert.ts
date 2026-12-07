@@ -1,8 +1,30 @@
 import { type InferResult } from "kysely";
 
+import { type TopicAssignment, type TopicSummaryState } from "../../topics";
+
 import { getClickhouseKysely } from "./dialect";
-import { arrayJoin, limitBy, mapKeys, mapValues, useFinal } from "./extensions";
+import { queryClickhouseAst } from "./exec";
+import {
+  arrayJoin,
+  count,
+  groupArray,
+  limitBy,
+  mapKeys,
+  mapValues,
+  uniq,
+  useFinal,
+} from "./extensions";
 import { defineView, fromView } from "./views";
+import { type WireRow } from "./wireRow";
+
+/**
+ * `true` iff `A` and `B` are the same type, optional keys and `readonly`
+ * included: `Equal<{ a?: string }, { a: string }>` is `false`.
+ */
+export type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
 
 /**
  * Compile-time assertions that the typed schema and virtual views enforce their
@@ -14,7 +36,7 @@ import { defineView, fromView } from "./views";
  * - unknown column name: TS types
  * - view exposing only declared columns: TS types
  * - sum() over a String column: NOT caught by TS (Kysely's sum() argument
- *   is any ReferenceExpression) — caught by the runtime validation pass
+ *   is any ReferenceExpression) — caught by the query compiler (`assertNumericArguments`)
  * - column-name auto-complete: yes, from ClickHouseDatabase schema keys
  */
 export function schemaTypeAssertions(): void {
@@ -32,7 +54,7 @@ export function schemaTypeAssertions(): void {
   db.selectFrom("events").select((eb) => eb.fn.sum("total_cost").as("s"));
 
   // Intentionally valid at the TS layer — Kysely does not constrain sum()
-  // to numeric columns. The runtime pass in typecheck.ts rejects this.
+  // to numeric columns. compileClickhouseQuery rejects this.
   db.selectFrom("events").select((eb) => eb.fn.sum("environment").as("s"));
 
   db.selectFrom("events")
@@ -72,6 +94,68 @@ export function schemaTypeAssertions(): void {
   ];
   // @ts-expect-error skills_available elements have no filePath
   type _NoFilePath = SkillsRow["skills_available"][number]["filePath"];
+}
+
+/**
+ * Compile-time assertions that the Topics columns read as the Topics domain
+ * types. An enum's TS union is parsed from its registry spelling, which the
+ * DDL servertest holds to ClickHouse, so a value a migration adds to the
+ * enum fails here until the domain union has it too. `tsc` is the test.
+ */
+export function topicsColumnTypeAssertions(): void {
+  const db = getClickhouseKysely();
+
+  const _summaries = db
+    .selectFrom("topic_facet_summaries as s")
+    .select(["s.processing_state", "s.embedding"]);
+  type SummaryRow = InferResult<typeof _summaries>[number];
+  const _summaryRow: Equal<
+    SummaryRow,
+    { processing_state: TopicSummaryState; embedding: number[] }
+  > = true;
+
+  const _assignments = db
+    .selectFrom("topic_assignments as a")
+    .select([
+      "a.origin",
+      "a.distance",
+      "a.runner_up_distance",
+      "a.coordinates",
+      "a.unit_hash",
+    ]);
+  type AssignmentRow = InferResult<typeof _assignments>[number];
+  const _assignmentRow: Equal<
+    AssignmentRow,
+    {
+      origin: TopicAssignment["origin"];
+      distance: number | null;
+      runner_up_distance: number | null;
+      coordinates: number[];
+      unit_hash: number;
+    }
+  > = true;
+
+  const _topics = db
+    .selectFrom("topics as t")
+    .select(["t.centroid", "t.representative_summaries"]);
+  type TopicRow = InferResult<typeof _topics>[number];
+  const _topicRow: Equal<
+    TopicRow,
+    {
+      centroid: number[];
+      representative_summaries: {
+        facet_id: string;
+        facet_version: number;
+        trace_id: string;
+        session_id: string;
+      }[];
+    }
+  > = true;
+
+  db.selectFrom("topic_facet_summaries as s")
+    .select("s.trace_id")
+    // @ts-expect-error an enum column compares to one of its value names
+    .where("s.processing_state", "=", "finished");
 }
 
 /**
@@ -135,4 +219,56 @@ export function extensionTypeAssertions(): void {
   type _Id = FinalRow["id"];
   // @ts-expect-error useFinal adds no columns
   type _NoFinalExtra = FinalRow["cost_key"];
+}
+
+/**
+ * Compile-time assertions that `WireRow` turns a builder's logical row into
+ * the JSON a read returns: every `Date` a string, at any depth, the rest as
+ * inferred. `tsc` is the test.
+ */
+export function wireRowTypeAssertions(withStartTime: boolean): void {
+  const db = getClickhouseKysely();
+
+  // Plain columns: `Nullable(DateTime64(6))` → `string | null`,
+  // `Map(String, UInt64)` → numbers, a `$if` select → an optional key.
+  const _columns = db
+    .selectFrom("events as e")
+    .select(["e.span_id as id", "e.completion_start_time", "e.usage_details"])
+    .$if(withStartTime, (qb) => qb.select("e.start_time"));
+  const _columnsRow: Equal<
+    WireRow<typeof _columns>,
+    {
+      id: string;
+      completion_start_time: string | null;
+      usage_details: Record<string, number>;
+      start_time?: string;
+    }
+  > = true;
+
+  // Computed columns: dates inside aggregates and arrays turn into strings,
+  // 64-bit counts stay numbers.
+  const _aggregates = db
+    .selectFrom("events as e")
+    .select((eb) => [
+      eb.fn.max("e.start_time").as("last_start"),
+      groupArray(eb.ref("e.start_time")).as("starts"),
+      count().as("n"),
+      uniq(eb.ref("e.trace_id")).as("trace_count"),
+    ]);
+  const _aggregatesRow: Equal<
+    WireRow<typeof _aggregates>,
+    { last_start: string; starts: string[]; n: number; trace_count: number }
+  > = true;
+}
+
+/**
+ * `queryClickhouseAst` infers its rows from the builder it compiles, so a call
+ * site cannot type them from another builder. `tsc` is the test.
+ */
+export async function queryClickhouseAstTypeAssertions(): Promise<void> {
+  const builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select(["e.span_id as id", "e.start_time"]);
+  const rows = await queryClickhouseAst(builder, { projectId: "p" });
+  const _rows: Equal<typeof rows, { id: string; start_time: string }[]> = true;
 }

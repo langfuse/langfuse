@@ -91,6 +91,38 @@ describe("typedValue", () => {
     expect(bound).toEqual([{ k: "a" }, { k: "b" }]);
   });
 
+  it("binds different JS Map values of one type as separate placeholders, also inside arrays", () => {
+    const map = "Map(String, String)";
+    const mapValue = (value: unknown, type: string) =>
+      typedValue<Record<string, string>>(value, type);
+    const { sql } = compile(
+      getClickhouseKysely()
+        .selectFrom("scores")
+        .select("id")
+        .where((eb) =>
+          eb.or([
+            eb("metadata", "=", mapValue(new Map([["k", "a"]]), map)),
+            eb("metadata", "=", mapValue(new Map([["k", "b"]]), map)),
+            eb(
+              "metadata",
+              "in",
+              mapValue([new Map([["k", "a"]])], `Array(${map})`),
+            ),
+            eb(
+              "metadata",
+              "in",
+              mapValue([new Map([["k", "b"]])], `Array(${map})`),
+            ),
+          ]),
+        ),
+    );
+    const names = [
+      ...sql.matchAll(/\{(p\d+):(?:Array\()?Map\(String, String\)\)?\}/g),
+    ].map(([, name]) => name);
+    expect(names).toHaveLength(4);
+    expect(new Set(names).size).toBe(4);
+  });
+
   it("rejects a type that could close the placeholder and splice SQL", () => {
     expect(() => typedValue<string>("a", "String} or 1=1 --")).toThrow(
       QueryCompileError,
@@ -135,9 +167,65 @@ describe("typedValue", () => {
       ),
     ).toThrow(/typedValue\(\.\.\.\) inside an IN list or tuple/);
   });
+
+  it("rejects a typed value inside a Map bind, which would send the wrapper as the entry", () => {
+    expect(() =>
+      compile(
+        getClickhouseKysely()
+          .selectFrom("scores")
+          .select("id")
+          .where(
+            "metadata",
+            "=",
+            typedValue<Record<string, string>>(
+              new Map([["k", typedValue<string>("a", "String")]]),
+              "Map(String, String)",
+            ),
+          ),
+      ),
+    ).toThrow(/typedValue\(\.\.\.\) inside/);
+  });
 });
 
 describe("typed params from the column registry", () => {
+  // Enums bind their value name as a String; Nullable(Float32) binds the inner type.
+  it.each([
+    [
+      "an enum compared to a name",
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select("s.trace_id")
+        .where("s.processing_state", "=", "complete"),
+      /s\.processing_state = \{p\d+:String\}/,
+    ],
+    [
+      "an enum IN a list of names",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.origin", "in", ["initial", "online"]),
+      /a\.origin in \(\{p\d+:Array\(String\)\}\)/,
+    ],
+    [
+      "a Nullable(Float32) compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.distance", "<", 0.5),
+      /a\.distance < \{p\d+:Float32\}/,
+    ],
+    [
+      "a UInt64 compared to a number",
+      getClickhouseKysely()
+        .selectFrom("topic_assignments as a")
+        .select("a.trace_id")
+        .where("a.unit_hash", "<", 10),
+      /a\.unit_hash < \{p\d+:UInt64\}/,
+    ],
+  ])("binds %s with the registry type", (_, builder, expected) => {
+    expect(compile(builder).sql).toMatch(expected);
+  });
+
   it("binds an integer compared to a Float column as Float64, not Int64", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
@@ -591,10 +679,12 @@ describe("typed params from the column registry", () => {
         .where((eb) =>
           arrayExists(
             () => eb(sql_.ref("x.1"), "=", "a"),
-            eb.fn<[string, string][]>("arrayZip", [
-              "e.metadata_names",
-              "e.metadata_values",
-            ]),
+            [
+              eb.fn<[string, string][]>("arrayZip", [
+                "e.metadata_names",
+                "e.metadata_values",
+              ]),
+            ],
           ),
         ),
     );
@@ -614,10 +704,12 @@ describe("typed params from the column registry", () => {
             eb.fn<number>("if", [
               arrayExists(
                 () => eb(sql_.ref("x.1"), "=", "a"),
-                eb.fn<[string, string][]>("arrayZip", [
-                  "e.metadata_names",
-                  "e.metadata_values",
-                ]),
+                [
+                  eb.fn<[string, string][]>("arrayZip", [
+                    "e.metadata_names",
+                    "e.metadata_values",
+                  ]),
+                ],
               ),
               eb.lit(1),
               eb.lit(0),

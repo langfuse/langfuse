@@ -1,6 +1,6 @@
+import { clsx } from "clsx";
 import { cva, type VariantProps } from "class-variance-authority";
 import { env } from "@/src/env.mjs";
-import { cn } from "@/src/utils/tailwind";
 
 const wordmarkVariants = cva("w-auto max-w-none", {
   variants: {
@@ -31,12 +31,12 @@ export const LangfuseWordmark = ({
       <img
         src={`${basePath}/langfuse-by-clickhouse.svg`}
         alt={alt}
-        className={cn(wordmarkVariants({ size }), "block dark:hidden")}
+        className={clsx(wordmarkVariants({ size }), "block dark:hidden")}
       />
       <img
         src={`${basePath}/langfuse-by-clickhouse-white.svg`}
         alt={alt}
-        className={cn(wordmarkVariants({ size }), "hidden dark:block")}
+        className={clsx(wordmarkVariants({ size }), "hidden dark:block")}
       />
     </>
   );

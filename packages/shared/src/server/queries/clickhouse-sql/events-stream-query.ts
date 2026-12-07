@@ -23,16 +23,16 @@ import { lowerEventsScoreCondition } from "../../repositories/events-score-predi
 import { eventsRowFieldSelects } from "../../repositories/events-selects";
 import { eventsTableUiColumnDefinitions } from "../../tableMappings/mapEventsTable";
 import type { EventsQueryBuilder } from "./event-query-builder";
+import { buildEventsObservationRowSelection } from "./events-observation-row-selection";
 import {
   assertEventsRowSelectionLowerable,
-  buildEventsObservationRowSelection,
   type EventsObservationFilterGroups,
   groupEventsObservationFilters,
+  resolveLegacyScoreFilterColumn,
   startTimeBoundsOf,
   startTimeFromOf,
   withoutPositionInTrace,
-} from "./events-observation-row-selection";
-import { resolveLegacyScoreFilterColumn } from "./factory";
+} from "../../repositories/events-row-selection";
 import { shouldSkipScoresDedup } from "../../clickhouse/queryOptions";
 import {
   observationScoresAggregate,
@@ -49,6 +49,7 @@ export type EventsStreamQueryInput = {
 };
 
 export type EventsStreamQuery = {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder;
 };
 

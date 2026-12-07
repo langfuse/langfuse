@@ -216,23 +216,34 @@ function isPlaceholderType(type: string): boolean {
   return PLACEHOLDER_TYPE.test(type) && !/identifier/i.test(type);
 }
 
+/**
+ * Throws `QueryCompileError` unless `type` is a value type name with optional
+ * arguments (`Variant(Array(Float64), Array(String))`), the check behind
+ * `typedValue` and `cast` (extensions.ts). Syntax only: ClickHouse rejects an
+ * unknown name such as `Flaot64` when it runs the query.
+ */
+export function assertValueType(type: string): void {
+  if (!isPlaceholderType(type)) {
+    throw new QueryCompileError(
+      `Expected a ClickHouse value type name, got ${type}.`,
+    );
+  }
+}
+
 /** The payload of a `typedValue` bind (extensions.ts): value and placeholder type. */
 export class TypedParam {
   constructor(
     readonly value: unknown,
     readonly type: string,
   ) {
-    if (!isPlaceholderType(type)) {
-      throw new QueryCompileError(
-        `typedValue type must be a ClickHouse value type name, got ${type}.`,
-      );
-    }
+    assertValueType(type);
   }
 }
 
 /**
  * ClickHouse tuple subcolumn `q.col.field`: one named element of every tuple
- * in the `Array(Tuple(…))` column `q.col`, as an array.
+ * in the `Array(Tuple(…))` column `q.col`, as an array. Also the `size0`
+ * subcolumn of an array column, its element count (`arraySize`).
  *
  * A {@link CustomNode}. Passes see `column` as an ordinary column reference,
  * so `q.col.field` counts as a read of `q.col`.

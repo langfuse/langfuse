@@ -64,10 +64,7 @@
 # Public API security: API-key auth, access scopes, rate limiting and request middleware
 /web/src/features/public-api/server/apiAuth.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/enforceAuth.ts @marksalpeter @jordibosch20 @Steffen911
-/web/src/features/public-api/server/verifyProjectApiKeyAuth.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/authenticateOrganizationApiRequest.ts @marksalpeter @jordibosch20 @Steffen911
-/web/src/features/public-api/server/shadowAuth.ts @marksalpeter @jordibosch20 @Steffen911
-/web/src/features/public-api/server/shadowAuthDiff.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/toApiAccessScope.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/apiKeyCreationRoleSchema.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/public-api/server/RateLimitService.ts @marksalpeter @jordibosch20 @Steffen911
@@ -82,6 +79,11 @@
 
 # SSO
 /web/src/ee/features/multi-tenant-sso/ @jordibosch20 @Steffen911 @marksalpeter
+
+# SCIM (IdP provisioning: org memberships, roles, groups)
+/web/src/pages/api/public/scim/ @jordibosch20 @Steffen911 @marksalpeter
+/web/src/features/scim/ @jordibosch20 @Steffen911 @marksalpeter
+/web/src/ee/features/scim/ @jordibosch20 @Steffen911 @marksalpeter
 
 # Query builder: code that applies the project_id (tenant isolation) filter.
 /packages/shared/src/features/query/server/queryBuilder.ts @niklassemmler

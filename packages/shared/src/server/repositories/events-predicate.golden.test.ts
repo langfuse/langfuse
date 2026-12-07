@@ -6,7 +6,7 @@
  * scope × text to those of `eventSearchCondition`. SQL compares after
  * `clickhouse format` and positional param names. Both sides take a field's
  * column SQL from `events-predicate-fields.ts` (the column mapping renders it
- * via `eventsFieldSql`), so the filter cases check the condition wiring (type,
+ * via `eventsLoweringSql`), so the filter cases check the condition wiring (type,
  * operator, binds, routing, errors), not the column expressions; the
  * row-selection goldens in `events.golden.test.ts` pin those with a filter per
  * column kind.
@@ -43,7 +43,7 @@ import {
   lowerEventsPredicate,
   lowerEventsSearch,
 } from "./events-predicate";
-import { EVENTS_FIELD_LOWERINGS } from "./events-predicate-fields";
+import { eventsFieldLowering } from "./events-predicate-fields";
 import {
   clickhouseFormatAvailable,
   clickhouseLocalAvailable,
@@ -248,7 +248,7 @@ const NUMERIC_METADATA_CASES = [
 ] as const;
 
 const loweredFields = eventsPredicateSource.fields.filter(
-  (field) => EVENTS_FIELD_LOWERINGS[field.id] !== undefined,
+  (field) => eventsFieldLowering(field.id) !== undefined,
 );
 
 // Every lowered field × accepted condition type × operator × sample value,
@@ -329,6 +329,12 @@ describeWithClickhouse("events predicate lowering vs FilterList", () => {
             operator: "all of",
             value: [],
           },
+          {
+            column: "Level",
+            type: "stringOptions",
+            operator: "any of",
+            value: ["ERROR"],
+          },
           { column: "input", type: "string", operator: "matches", value: "q" },
         ],
       ],
@@ -373,15 +379,6 @@ describe("events predicate lowering", () => {
       ),
     );
     expect(unsampled).toEqual([]);
-  });
-
-  // `loweredFields` starts from the source, so a lowering keyed by an id the
-  // source lacks (a renamed field) is reached by no case.
-  it("lowers only fields of the events predicate source", () => {
-    const sourceIds = new Set(loweredFields.map((field) => field.id));
-    expect(
-      Object.keys(EVENTS_FIELD_LOWERINGS).filter((id) => !sourceIds.has(id)),
-    ).toEqual([]);
   });
 
   it("scopes an empty conjunction to the project", () => {

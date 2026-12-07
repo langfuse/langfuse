@@ -28,7 +28,6 @@ export const IO_TABLE_CHAR_LIMIT = 10000;
 export function JSONView(props: {
   json?: unknown;
   title?: string;
-  hideTitle?: boolean;
   className?: string;
   isLoading?: boolean;
   codeClassName?: string;
@@ -184,7 +183,7 @@ export function JSONView(props: {
         props.scrollable ? "overflow-hidden" : "",
       )}
     >
-      {props.title && !props.hideTitle ? (
+      {props.title ? (
         <MarkdownJsonViewHeader
           title={props.title}
           copyButton={{ onCopy: handleOnCopy }}

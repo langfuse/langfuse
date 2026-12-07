@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useMediaQuery } from "react-responsive";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { cn } from "@/src/utils/tailwind";
 
 type LegendSeries = { id: string; label: string; color: string };
@@ -27,42 +26,22 @@ export function SeriesLegend({
   );
   const seriesCount = series.length;
 
-  // Observe the fixed result area, not the legend's content-driven height.
+  // The legend is one line: as many series as fit, the rest behind "+N".
   useLayoutEffect(() => {
     const root = container.current;
     const measurement = measurementRow.current;
-    const resultArea = root?.parentElement;
-    if (!root || !measurement || !resultArea) return;
+    if (!root || !measurement) return;
     const measure = () => {
       const items = Array.from(measurement.children) as HTMLElement[];
       const overflow = items.pop();
       const gap =
         Number.parseFloat(getComputedStyle(measurement).columnGap) || 0;
-      const rowHeight = Math.max(
-        overflow?.offsetHeight ?? 0,
-        ...items.map((item) => item.offsetHeight),
-      );
-      const maxRows = Math.min(
-        3,
-        Math.max(
-          1,
-          Math.floor((resultArea.clientHeight * 0.2 + gap) / (rowHeight + gap)),
-        ),
-      );
       const width = root.clientWidth;
-      if (width === 0 || rowHeight === 0) return;
-      const fits = (widths: number[]) => {
-        let rows = 1;
-        let used = 0;
-        for (const itemWidth of widths) {
-          if (used > 0 && used + gap + itemWidth > width) {
-            rows++;
-            used = 0;
-          }
-          used += (used > 0 ? gap : 0) + itemWidth;
-        }
-        return rows <= maxRows;
-      };
+      if (width === 0) return;
+      const fits = (widths: number[]) =>
+        widths.reduce((used, itemWidth) => used + itemWidth, 0) +
+          gap * (widths.length - 1) <=
+        width;
       const widths = items.map((item) => item.getBoundingClientRect().width);
       let count = widths.length;
       while (
@@ -80,22 +59,12 @@ export function SeriesLegend({
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => flushSync(measure));
-    observer.observe(resultArea);
     observer.observe(root);
     for (const child of measurement.children) observer.observe(child);
     return () => observer.disconnect();
   }, [itemSignature, seriesCount]);
-  const expandedLegend = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
   const hasHover = useMediaQuery({ query: "(hover: hover)" });
-  const searchable = series.length > 12;
-  const matches =
-    searchable && search.trim()
-      ? series.filter((item) =>
-          item.label.toLowerCase().includes(search.trim().toLowerCase()),
-        )
-      : series;
   const itemButton = (item: LegendSeries, expanded = false) => (
     <button
       type="button"
@@ -103,18 +72,20 @@ export function SeriesLegend({
       onClick={() => onToggle(item.id)}
       title={item.label}
       className={cn(
-        "hover:bg-muted focus-visible:ring-ring flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs focus-visible:ring-2",
-        expanded ? "w-full" : "max-w-[calc(100cqi_-_3rem)]",
+        "hover:bg-muted focus-visible:ring-ring flex min-w-0 cursor-pointer items-start gap-1.5 rounded px-1.5 text-left text-xs focus-visible:ring-2",
+        expanded ? "w-full py-1" : "max-w-[calc(100cqi_-_3rem)] py-0.5",
         hidden.has(item.id) ? "text-muted-foreground" : "text-foreground",
       )}
     >
-      <span
-        className="size-2.5 shrink-0 rounded-xs border"
-        style={{
-          borderColor: item.color,
-          backgroundColor: hidden.has(item.id) ? "transparent" : item.color,
-        }}
-      />
+      <span className="flex h-4 shrink-0 items-center">
+        <span
+          className="size-2.5 rounded-xs border"
+          style={{
+            borderColor: item.color,
+            backgroundColor: hidden.has(item.id) ? "transparent" : item.color,
+          }}
+        />
+      </span>
       <span
         className={expanded ? "break-words" : "truncate"}
         title={item.label}
@@ -126,43 +97,20 @@ export function SeriesLegend({
   return (
     <ControlledHoverCard
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next && Boolean(overflowButton.current));
-        if (!next) setSearch("");
-      }}
+      onOpenChange={(next) => setOpen(next && Boolean(overflowButton.current))}
       placement="top"
       interaction={hasHover ? "hover" : "click"}
-      initialFocus={!hasHover && searchable ? expandedLegend : undefined}
       openDelay={120}
       content={
         <div
-          ref={expandedLegend}
-          tabIndex={-1}
           role="group"
           aria-label="All chart series"
           className="ph-no-capture flex max-h-72 w-64 flex-col gap-1 p-1"
         >
-          {searchable && (
-            <Input
-              type="search"
-              aria-label="Search series"
-              placeholder="Search series"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          )}
           <div className="min-h-0 overflow-y-auto overscroll-contain">
-            {matches.map((item) => (
+            {series.map((item) => (
               <div key={item.id}>{itemButton(item, true)}</div>
             ))}
-            {matches.length === 0 && (
-              <p
-                role="status"
-                className="text-muted-foreground px-2 py-3 text-xs"
-              >
-                No matching series
-              </p>
-            )}
           </div>
         </div>
       }
@@ -187,7 +135,7 @@ export function SeriesLegend({
                 {itemButton(item)}
               </span>
             ))}
-            <span className="shrink-0 px-1.5 py-1 text-xs">
+            <span className="shrink-0 px-1.5 py-0.5 text-xs">
               +{series.length}
             </span>
           </div>
@@ -205,7 +153,7 @@ export function SeriesLegend({
                 type="button"
                 aria-label="Show all chart series"
                 aria-expanded={open}
-                className="text-muted-foreground hover:bg-muted shrink-0 cursor-pointer rounded px-1.5 py-1 text-xs"
+                className="text-muted-foreground hover:bg-muted shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-xs"
               >
                 +{series.length - visibleCount}
               </button>

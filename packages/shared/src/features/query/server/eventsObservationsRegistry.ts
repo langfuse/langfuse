@@ -317,8 +317,8 @@ const skillVersionLabels = (skills: Expression<unknown[]>) =>
           literal(""),
         ),
       ),
-    skills,
-    "skill",
+    [skills],
+    { params: ["skill"] },
   );
 
 /** Dimensions of the v2 observations view, keyed by name, in view order. */
@@ -427,8 +427,8 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
             literal("/"),
             tupleElement<string>(skill, "filePath"),
           ),
-        eb.ref("e.skills_resource_loaded"),
-        "skill",
+        [eb.ref("e.skills_resource_loaded")],
+        { params: ["skill"] },
       ),
     ),
   ),

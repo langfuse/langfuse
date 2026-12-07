@@ -74,6 +74,12 @@ export function SavedWidgetCard({
     observer.observe(container);
     return () => observer.disconnect();
   }, [contentSized, onContentHeightChange, placementId]);
+  const isTextCard = definition.kind === "markdown";
+  const onTextCardChange = props.onTextCardChange;
+  useEffect(() => {
+    onTextCardChange?.(placementId, isTextCard);
+    return () => onTextCardChange?.(placementId, false);
+  }, [isTextCard, onTextCardChange, placementId]);
   const chartContainer = useRef<HTMLDivElement>(null);
   const [hasEnteredViewport, setHasEnteredViewport] = useState(false);
 

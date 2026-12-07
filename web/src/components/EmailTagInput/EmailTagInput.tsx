@@ -30,8 +30,6 @@ export type EmailTagInputProps = {
   /** The chip of a valid address, given its `remove`; a plain chip of the address when left out. */
   renderTag?: (email: string, tag: { remove: TagRemove }) => ReactNode;
   "aria-describedby"?: string;
-  /** Focuses the input on mount, e.g. as a dialog's first field. */
-  autoFocus?: boolean;
   /** Keeps the focus but takes no edits, e.g. while the list is being sent. */
   readOnly?: boolean;
   /** Chips shown before the addresses. */
@@ -54,7 +52,6 @@ export function EmailTagInput({
   onEnterWithoutAddress,
   renderTag = (email, { remove }) => <Tag text={email} remove={remove} />,
   "aria-describedby": ariaDescribedBy,
-  autoFocus,
   readOnly = false,
   children,
   ref,
@@ -173,7 +170,6 @@ export function EmailTagInput({
           }
           aria-label="Email addresses"
           aria-describedby={ariaDescribedBy}
-          autoFocus={autoFocus}
           readOnly={readOnly}
           className="placeholder:text-muted-foreground h-6 min-w-24 flex-1 border-0 bg-transparent p-0 text-sm shadow-none outline-hidden focus:ring-0"
           value={draft}
