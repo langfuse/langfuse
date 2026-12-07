@@ -175,12 +175,15 @@ function enforceProjectAuthz(
   span: Span,
   action: ProjectAction | typeof __dangerouslySkipAuthz,
 ): EnforceAuthResult {
-  const target = getTarget(context, req, span);
-  if (!target.success) return target;
+  const project = getProjectId(context, req, span);
+  if (!project.success) return project;
 
-  const decision = checkAccess(context, action, target.orgId, target.projectId);
+  const org = getOrgId(context, span, project.projectId);
+  if (!org.success) return org;
+
+  const decision = checkAccess(context, action, org.orgId, project.projectId);
   if (!decision.success) return decision;
-  return access(context, target.orgId, target.projectId);
+  return access(context, org.orgId, project.projectId);
 }
 
 /** checkAccess decides the action on the target's org or project, allowing a skipped-authz route and 403ing a project action on a target without a project. */
@@ -195,23 +198,6 @@ function checkAccess(
   if (isOrgAction(action)) return authorize(context, tenant, action, tenant);
   if (!projectId) return missingProjectError();
   return authorize(context, tenant, action, ProjectId(projectId));
-}
-
-/** getTarget resolves the project the request names, if any, and the api key's org that owns it. */
-function getTarget(
-  context: AuthorizationContext,
-  req: NextApiRequest,
-  span: Span,
-):
-  | TargetResponse
-  | ErrorResult<ForbiddenError | InvalidRequestError | LangfuseNotFoundError> {
-  const project = getProjectId(context, req, span);
-  if (!project.success) return project;
-
-  const org = getOrgId(context, span, project.projectId);
-  if (!org.success) return org;
-
-  return { ...project, ...org };
 }
 
 /** getOrgId resolves the api key's bound org, 404ing a named project that org does not own. */
