@@ -1,5 +1,5 @@
 import { type ComponentProps } from "react";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import {
   HaloAutomationTable,
@@ -75,4 +75,72 @@ export const WithAutomations = meta.story({
 export const Empty = meta.story({ args: defaultArgs });
 export const Loading = meta.story({
   args: { ...defaultArgs, data: { status: "loading" } },
+});
+
+export const OwnerActions = meta.story({
+  name: "(Test) Only owned, non-deleted automations have actions",
+  args: {
+    ...defaultArgs,
+    data: {
+      status: "success",
+      data: [
+        active,
+        {
+          ...active,
+          id: "other",
+          name: "Another owner's automation",
+          isOwner: false,
+        },
+        {
+          ...active,
+          id: "deleted",
+          name: "Deleted automation",
+          deletedAt: date,
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const owner = within(
+      canvas.getByRole("row", { name: /Daily trace summary/ }),
+    );
+    await expect(
+      owner.getByRole("link", { name: "Daily trace summary" }),
+    ).toHaveAttribute("href", "#daily-summary");
+    for (const name of [/Another owner's automation/, /Deleted automation/]) {
+      const row = within(canvas.getByRole("row", { name }));
+      await expect(
+        row.getByRole("button", { name: "Open actions menu" }),
+      ).toBeDisabled();
+    }
+    await userEvent.click(
+      owner.getByRole("button", { name: "Open actions menu" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    for (const name of ["Pause", "Run now", "Cancel run", "Delete"]) {
+      await expect(body.getByRole("menuitem", { name })).toBeVisible();
+    }
+  },
+});
+
+export const ReadOnly = meta.story({
+  name: "(Test) Without CUD access an owner cannot manage automations",
+  args: {
+    ...defaultArgs,
+    canManage: false,
+    data: { status: "success", data: [active] },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const owner = within(
+      canvas.getByRole("row", { name: /Daily trace summary/ }),
+    );
+    await expect(
+      owner.getByRole("link", { name: "Daily trace summary" }),
+    ).toBeVisible();
+    await expect(
+      owner.queryByRole("button", { name: "Open actions menu" }),
+    ).not.toBeInTheDocument();
+  },
 });

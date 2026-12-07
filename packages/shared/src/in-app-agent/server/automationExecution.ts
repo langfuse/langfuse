@@ -136,7 +136,13 @@ export async function claimHaloAutomationRun(
     include: {
       automation: {
         include: {
-          project: { select: { deletedAt: true, orgId: true } },
+          project: {
+            select: {
+              deletedAt: true,
+              orgId: true,
+              organization: { select: { aiFeaturesEnabled: true } },
+            },
+          },
         },
       },
     },
@@ -145,6 +151,17 @@ export async function claimHaloAutomationRun(
   if (run.automation.project.deletedAt) return null;
 
   const now = new Date();
+  if (!run.automation.project.organization.aiFeaturesEnabled) {
+    await tx.haloAutomationRun.update({
+      where: { id: runId },
+      data: {
+        status: "SKIPPED",
+        reason: "AI_FEATURES_DISABLED",
+        finishedAt: now,
+      },
+    });
+    return null;
+  }
   if (
     run.status === "RESERVED" &&
     run.createdAt.getTime() + HALO_AUTOMATION_START_WINDOW_MS <= now.getTime()
@@ -187,6 +204,20 @@ export async function claimHaloAutomationRun(
         finishedAt: now,
       },
     });
+    if (!run.automation.pausedAt) {
+      await tx.haloAutomation.update({
+        where: { id: run.automationId },
+        data: { pausedAt: now },
+      });
+      await tx.haloAutomationRun.updateMany({
+        where: { automationId: run.automationId, status: "QUEUED" },
+        data: {
+          status: "SKIPPED",
+          reason: "AUTOMATION_PAUSED",
+          finishedAt: now,
+        },
+      });
+    }
     return null;
   }
 
@@ -409,11 +440,23 @@ export async function reconcileHaloAutomationRuns(
     where: {
       automation: { projectId },
       status: "RESERVED",
+      reason: null,
       createdAt: {
         lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
       },
     },
     data: { status: "SKIPPED", reason: "NO_WORKER_AVAILABLE", finishedAt: now },
+  });
+  await tx.haloAutomationRun.updateMany({
+    where: {
+      automation: { projectId },
+      status: "RESERVED",
+      reason: { not: null },
+      createdAt: {
+        lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
+      },
+    },
+    data: { status: "SKIPPED", finishedAt: now },
   });
 
   const expiredScheduledRuns = {

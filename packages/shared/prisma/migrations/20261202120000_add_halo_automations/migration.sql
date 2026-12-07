@@ -60,23 +60,11 @@ CREATE TABLE "halo_automation_runs" (
 
 -- CreateIndex
 CREATE INDEX "halo_automations_project_id_creator_id_deleted_at_idx" ON "halo_automations"("project_id", "creator_id", "deleted_at");
-
--- CreateIndex
 CREATE UNIQUE INDEX "halo_automation_triggers_automation_id_type_position_key" ON "halo_automation_triggers"("automation_id", "type", "position");
-
--- CreateIndex
 CREATE INDEX "halo_automation_runs_automation_id_created_at_id_idx" ON "halo_automation_runs"("automation_id", "created_at", "id");
-
--- CreateIndex
 CREATE INDEX "halo_automation_runs_status_scheduled_at_idx" ON "halo_automation_runs"("status", "scheduled_at");
-
--- CreateIndex
 CREATE UNIQUE INDEX "halo_automation_runs_automation_id_occurrence_key_key" ON "halo_automation_runs"("automation_id", "occurrence_key");
-
--- CreateIndex
 CREATE UNIQUE INDEX "in_app_agent_runs_halo_automation_run_id_key" ON "in_app_agent_runs"("halo_automation_run_id");
-
--- CreateIndex
 CREATE INDEX "in_app_agent_runs_project_id_mcp_api_key_id_idx" ON "in_app_agent_runs"("project_id", "mcp_api_key_id");
 
 -- AddForeignKey
@@ -92,4 +80,4 @@ ALTER TABLE "halo_automation_triggers" ADD CONSTRAINT "halo_automation_triggers_
 ALTER TABLE "halo_automation_runs" ADD CONSTRAINT "halo_automation_runs_automation_id_fkey" FOREIGN KEY ("automation_id") REFERENCES "halo_automations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "in_app_agent_runs" ADD CONSTRAINT "in_app_agent_runs_halo_automation_run_id_fkey" FOREIGN KEY ("halo_automation_run_id") REFERENCES "halo_automation_runs"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "in_app_agent_runs" ADD CONSTRAINT "in_app_agent_runs_halo_automation_run_id_fkey" FOREIGN KEY ("halo_automation_run_id") REFERENCES "halo_automation_runs"("id") ON DELETE SET NULL ON UPDATE CASCADE NOT VALID;

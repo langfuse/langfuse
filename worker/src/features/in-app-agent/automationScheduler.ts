@@ -20,6 +20,7 @@ import {
   heartbeatHaloAutomationScheduler,
 } from "@langfuse/shared/in-app-agent/server/automationReadiness";
 import { executeHaloAutomation } from "./executeHaloAutomation";
+import { checkHaloAutomationBudget } from "@langfuse/shared/in-app-agent/server/automationBudget";
 
 async function deleteAutomationForDeletedProject(
   tx: Prisma.TransactionClient,
@@ -137,14 +138,26 @@ export class HaloAutomationScheduler {
           },
           data: { dispatchedAt: new Date() },
         });
-        const claimed = await prisma.$transaction((tx) =>
-          claimHaloAutomationRun(
+        const claimed = await prisma.$transaction(async (tx) => {
+          const reason = await checkHaloAutomationBudget(
+            tx,
+            automation.projectId,
+            new Date(),
+          );
+          if (reason) {
+            await tx.haloAutomationRun.updateMany({
+              where: { id, status: { in: ["QUEUED", "RESERVED"] } },
+              data: { reason },
+            });
+            return null;
+          }
+          return claimHaloAutomationRun(
             tx,
             automation.projectId,
             id,
             IN_APP_AGENT_RUN_MAX_DURATION_MS / 1_000,
-          ),
-        );
+          );
+        });
         if (!claimed) continue;
         const controller = new AbortController();
         if (!this.timer) controller.abort("worker_shutdown");

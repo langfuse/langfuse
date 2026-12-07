@@ -231,6 +231,10 @@
       "import": "./dist/src/in-app-agent/server/automationExecution.js",
       "require": "./dist/src/in-app-agent/server/automationExecution.js"
     },
+    "./in-app-agent/server/automationBudget": {
+      "import": "./dist/src/in-app-agent/server/automationBudget.js",
+      "require": "./dist/src/in-app-agent/server/automationBudget.js"
+    },
     "./in-app-agent/server/automationReadiness": {
       "import": "./dist/src/in-app-agent/server/automationReadiness.js",
       "require": "./dist/src/in-app-agent/server/automationReadiness.js"

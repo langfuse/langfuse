@@ -8,6 +8,7 @@ import {
 } from "@langfuse/shared/src/db";
 import { recordHaloAutomationOccurrences } from "@langfuse/shared/in-app-agent/server/automationOccurrences";
 import { isHaloAutomationSchedulerReady } from "@langfuse/shared/in-app-agent/server/automationReadiness";
+import { checkHaloAutomationBudget } from "@langfuse/shared/in-app-agent/server/automationBudget";
 import {
   haloAutomationCapacity,
   cancelHaloAutomationRuns,
@@ -29,6 +30,22 @@ export const scheduleTriggers = {
   orderBy: { position: "asc" },
   select: { cron: true, timeZone: true },
 } as const;
+
+async function assertOrganizationAiEnabled(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+) {
+  const project = await tx.project.findUnique({
+    where: { id: projectId },
+    select: { organization: { select: { aiFeaturesEnabled: true } } },
+  });
+  if (!project?.organization.aiFeaturesEnabled) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "In-app agent is not enabled for this organization",
+    });
+  }
+}
 
 export async function listHaloAutomations(
   prisma: PrismaClient,
@@ -95,6 +112,7 @@ export async function createHaloAutomation(
 ) {
   const { triggers, timeZone, ...config } = input;
   const automation = await prisma.$transaction(async (tx) => {
+    await assertOrganizationAiEnabled(tx, input.projectId);
     const created = await tx.haloAutomation.create({
       data: {
         ...config,
@@ -322,10 +340,28 @@ async function startManualRun(
   session: AutomationSession,
   automation: HaloAutomation,
 ) {
+  await assertOrganizationAiEnabled(tx, automation.projectId);
   if (!(await isHaloAutomationSchedulerReady())) {
     throw new TRPCError({
       code: "SERVICE_UNAVAILABLE",
       message: "The Halo automation scheduler is unavailable. Try again later.",
+    });
+  }
+  // The worker rechecks under the org lock immediately before claiming.
+  const reason = await checkHaloAutomationBudget(
+    tx,
+    automation.projectId,
+    new Date(),
+    { lock: false },
+  );
+  if (reason === "PROJECT_UNAVAILABLE") throw notFound();
+  if (reason) {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message:
+        reason === "ORG_DAILY_BUDGET_EXHAUSTED"
+          ? "The organization daily Halo automation run limit has been reached."
+          : "The organization Halo automation concurrency limit has been reached.",
     });
   }
   return reserveManualRun(tx, automation, session.user.id);

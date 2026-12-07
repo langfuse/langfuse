@@ -3,16 +3,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   findAutomations: vi.fn(),
   findRuns: vi.fn(),
+  markDispatched: vi.fn(),
   transaction: vi.fn(),
   reconcile: vi.fn(),
   record: vi.fn(),
   heartbeat: vi.fn(),
+  budget: vi.fn(),
+  claim: vi.fn(),
 }));
 
 vi.mock("@langfuse/shared/src/db", () => ({
   prisma: {
     haloAutomation: { findMany: mocks.findAutomations },
-    haloAutomationRun: { findMany: mocks.findRuns },
+    haloAutomationRun: {
+      findMany: mocks.findRuns,
+      updateMany: mocks.markDispatched,
+    },
     $transaction: mocks.transaction,
   },
 }));
@@ -22,7 +28,7 @@ vi.mock("@langfuse/shared/src/server", () => ({
 vi.mock("@langfuse/shared/in-app-agent/server/automationExecution", () => ({
   lockHaloAutomationProject: vi.fn(),
   reconcileHaloAutomationRuns: mocks.reconcile,
-  claimHaloAutomationRun: vi.fn(),
+  claimHaloAutomationRun: mocks.claim,
   cancelHaloAutomationRuns: vi.fn(),
 }));
 vi.mock("@langfuse/shared/in-app-agent/server/automationOccurrences", () => ({
@@ -34,6 +40,9 @@ vi.mock("@langfuse/shared/in-app-agent/server/automationReadiness", () => ({
   heartbeatHaloAutomationScheduler: mocks.heartbeat,
 }));
 vi.mock("./executeHaloAutomation", () => ({ executeHaloAutomation: vi.fn() }));
+vi.mock("@langfuse/shared/in-app-agent/server/automationBudget", () => ({
+  checkHaloAutomationBudget: mocks.budget,
+}));
 
 import { HaloAutomationScheduler } from "./automationScheduler";
 
@@ -83,5 +92,31 @@ describe("Halo automation scheduler", () => {
       expect.any(Date),
     );
     expect(mocks.record).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an over-budget occurrence pending without claiming it", async () => {
+    vi.useFakeTimers();
+    const updateMany = vi.fn();
+    const tx = { haloAutomationRun: { updateMany } };
+    mocks.findAutomations.mockResolvedValue([]);
+    mocks.findRuns
+      .mockResolvedValueOnce([
+        { id: "run", automation: { projectId: "project" } },
+      ])
+      .mockResolvedValueOnce([]);
+    mocks.transaction.mockImplementation((fn) => fn(tx));
+    mocks.budget.mockResolvedValue("ORG_DAILY_BUDGET_EXHAUSTED");
+    mocks.heartbeat.mockResolvedValue(undefined);
+    const scheduler = new HaloAutomationScheduler();
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(15_000);
+    scheduler.stop();
+    await scheduler.drain(5_000);
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: "run", status: { in: ["QUEUED", "RESERVED"] } },
+      data: { reason: "ORG_DAILY_BUDGET_EXHAUSTED" },
+    });
+    expect(mocks.claim).not.toHaveBeenCalled();
   });
 });

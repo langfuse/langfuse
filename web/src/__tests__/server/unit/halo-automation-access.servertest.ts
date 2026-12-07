@@ -226,7 +226,14 @@ it("attributes creation to the caller", async () => {
   const create = vi.fn().mockResolvedValue({
     id: "automation-1",
   });
-  const tx = { haloAutomation: { create } };
+  const tx = {
+    project: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ organization: { aiFeaturesEnabled: true } }),
+    },
+    haloAutomation: { create },
+  };
   const prisma = {
     $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
   } as unknown as PrismaClient;
@@ -244,6 +251,48 @@ it("attributes creation to the caller", async () => {
     },
     tx,
   );
+});
+
+it("blocks creation and manual runs when organization AI is disabled while allowing management", async () => {
+  const createAutomation = vi.fn();
+  const createRun = vi.fn();
+  const update = vi.fn();
+  const tx = {
+    $queryRaw: vi.fn(),
+    project: {
+      findUnique: vi.fn().mockResolvedValue({
+        organization: { aiFeaturesEnabled: false },
+      }),
+    },
+    haloAutomation: {
+      create: createAutomation,
+      findFirst: vi.fn().mockResolvedValue({
+        id: "automation-1",
+        projectId,
+        pausedAt: new Date(),
+        triggers: [],
+      }),
+      update,
+    },
+    haloAutomationRun: { create: createRun },
+  };
+  const prisma = {
+    $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
+  } as unknown as PrismaClient;
+  const input = { projectId, automationId: "automation-1" };
+
+  expect((await mutation("create", config, prisma)).status).toBe(403);
+  expect(
+    (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
+      .status,
+  ).toBe(403);
+  expect(createAutomation).not.toHaveBeenCalled();
+  expect(createRun).not.toHaveBeenCalled();
+  expect(
+    (await mutation("lifecycle", { ...input, action: "resume" }, prisma))
+      .status,
+  ).toBe(200);
+  expect(update).toHaveBeenCalledOnce();
 });
 
 it("restricts edits and lifecycle actions to the automation owner", async () => {
@@ -264,7 +313,14 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
   );
   const tx = {
     $queryRaw: vi.fn(),
+    project: {
+      findUnique: vi.fn().mockResolvedValue({
+        orgId: "org-1",
+        organization: { aiFeaturesEnabled: true },
+      }),
+    },
     haloAutomation: { findFirst, updateMany, update },
+    inAppAgentRun: { findMany: vi.fn().mockResolvedValue([]) },
     haloAutomationRun: {
       findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue({ id: "run-1" }),
@@ -297,6 +353,14 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
     (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
       .status,
   ).toBe(200);
+  tx.inAppAgentRun.findMany
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce(Array.from({ length: 100 }, () => ({ id: "run" })));
+  expect(
+    (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
+      .status,
+  ).toBe(429);
+  expect(tx.haloAutomationRun.create).toHaveBeenCalledOnce();
   vi.mocked(isHaloAutomationSchedulerReady).mockResolvedValueOnce(false);
   expect(
     (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))

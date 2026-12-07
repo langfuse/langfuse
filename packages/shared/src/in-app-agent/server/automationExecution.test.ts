@@ -133,6 +133,46 @@ describe("finalizeHaloAutomationRun", () => {
 });
 
 describe("automation execution ownership", () => {
+  it.each(["QUEUED", "RESERVED"])(
+    "skips %s runs when organization AI is disabled before creating resources",
+    async (status) => {
+      const update = vi.fn();
+      const createConversation = vi.fn();
+      const createRun = vi.fn();
+      const tx = {
+        $queryRaw: vi.fn(),
+        haloAutomationRun: {
+          findFirst: vi.fn().mockResolvedValue({
+            status,
+            automation: {
+              project: {
+                deletedAt: null,
+                organization: { aiFeaturesEnabled: false },
+              },
+            },
+          }),
+          update,
+        },
+        inAppAgentConversation: { create: createConversation },
+        inAppAgentRun: { create: createRun },
+      } as unknown as Prisma.TransactionClient;
+
+      expect(
+        await claimHaloAutomationRun(tx, "project", "run", 120),
+      ).toBeNull();
+      expect(update).toHaveBeenCalledWith({
+        where: { id: "run" },
+        data: {
+          status: "SKIPPED",
+          reason: "AI_FEATURES_DISABLED",
+          finishedAt: expect.any(Date),
+        },
+      });
+      expect(createConversation).not.toHaveBeenCalled();
+      expect(createRun).not.toHaveBeenCalled();
+    },
+  );
+
   it("creates the conversation and authoritative run as part of claim", async () => {
     const now = new Date("2026-12-02T09:00:00Z");
     vi.useFakeTimers();
@@ -151,7 +191,11 @@ describe("automation execution ownership", () => {
             scheduledAt: null,
             automation: {
               creatorId: "owner",
-              project: { deletedAt: null, orgId: "org" },
+              project: {
+                deletedAt: null,
+                orgId: "org",
+                organization: { aiFeaturesEnabled: true },
+              },
             },
           }),
           update: vi.fn().mockResolvedValue({ id: "run" }),
@@ -217,7 +261,13 @@ describe("automation execution ownership", () => {
           haloAutomationRun: {
             findFirst: vi.fn().mockResolvedValue({
               scheduledAt,
-              automation: { pausedAt, project: { deletedAt } },
+              automation: {
+                pausedAt,
+                project: {
+                  deletedAt,
+                  organization: { aiFeaturesEnabled: true },
+                },
+              },
             }),
             update,
           },
@@ -246,7 +296,13 @@ describe("automation execution ownership", () => {
         findFirst: vi.fn().mockResolvedValue({
           automationId: "automation",
           scheduledAt: new Date(),
-          automation: { pausedAt: null, project: { deletedAt: null } },
+          automation: {
+            pausedAt: null,
+            project: {
+              deletedAt: null,
+              organization: { aiFeaturesEnabled: true },
+            },
+          },
         }),
         findMany: vi.fn().mockResolvedValue([{ automationId: "automation" }]),
         update,
@@ -279,7 +335,11 @@ describe("automation execution ownership", () => {
             scheduledAt: null,
             automation: {
               creatorId: "owner",
-              project: { deletedAt: null, orgId: "org" },
+              project: {
+                deletedAt: null,
+                orgId: "org",
+                organization: { aiFeaturesEnabled: true },
+              },
             },
           }),
           update,
@@ -315,20 +375,30 @@ describe("automation execution ownership", () => {
     }
   });
 
-  it("skips a run when the owner no longer has project access", async () => {
+  it("skips a run and pauses its automation when the owner loses access", async () => {
     const update = vi.fn();
+    const pause = vi.fn();
+    const skipQueuedRuns = vi.fn();
     const create = vi.fn();
     const tx = {
       $queryRaw: vi.fn(),
+      haloAutomation: { update: pause },
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
+          automationId: "automation",
           scheduledAt: null,
           automation: {
             creatorId: "owner",
-            project: { deletedAt: null, orgId: "org" },
+            pausedAt: null,
+            project: {
+              deletedAt: null,
+              orgId: "org",
+              organization: { aiFeaturesEnabled: true },
+            },
           },
         }),
         update,
+        updateMany: skipQueuedRuns,
       },
       organizationMembership: { findFirst: vi.fn().mockResolvedValue(null) },
       inAppAgentConversation: { create },
@@ -341,6 +411,18 @@ describe("automation execution ownership", () => {
       data: {
         status: "SKIPPED",
         reason: "OWNER_ACCESS_REVOKED",
+        finishedAt: expect.any(Date),
+      },
+    });
+    expect(pause).toHaveBeenCalledWith({
+      where: { id: "automation" },
+      data: { pausedAt: expect.any(Date) },
+    });
+    expect(skipQueuedRuns).toHaveBeenCalledWith({
+      where: { automationId: "automation", status: "QUEUED" },
+      data: {
+        status: "SKIPPED",
+        reason: "AUTOMATION_PAUSED",
         finishedAt: expect.any(Date),
       },
     });
@@ -386,7 +468,12 @@ describe("automation execution ownership", () => {
             createdAt: new Date(
               now.getTime() - HALO_AUTOMATION_START_WINDOW_MS,
             ),
-            automation: { project: { deletedAt: null } },
+            automation: {
+              project: {
+                deletedAt: null,
+                organization: { aiFeaturesEnabled: true },
+              },
+            },
           }),
         },
         inAppAgentConversation: { create },
@@ -478,6 +565,7 @@ describe("automation execution ownership", () => {
       where: {
         automation: { projectId: "project" },
         status: "RESERVED",
+        reason: null,
         createdAt: {
           lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
         },
@@ -487,6 +575,17 @@ describe("automation execution ownership", () => {
         reason: "NO_WORKER_AVAILABLE",
         finishedAt: now,
       },
+    });
+    expect(tx.haloAutomationRun.updateMany).toHaveBeenCalledWith({
+      where: {
+        automation: { projectId: "project" },
+        status: "RESERVED",
+        reason: { not: null },
+        createdAt: {
+          lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
+        },
+      },
+      data: { status: "SKIPPED", finishedAt: now },
     });
     expect(tx.inAppAgentRun.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({

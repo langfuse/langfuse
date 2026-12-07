@@ -1,4 +1,5 @@
 import { prisma } from "@langfuse/shared/src/db";
+import { compactEvents } from "@ag-ui/client";
 import { EventType } from "@ag-ui/core";
 import { getLangfuseAIAwsProfile, logger } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
@@ -13,7 +14,12 @@ import {
   getInAppAgentModelConfig,
   isInAppAgentInstanceEnabled,
 } from "@langfuse/shared/in-app-agent/server/modelProvider";
-import { toPersistableAgentEvent } from "@langfuse/shared/in-app-agent/server/persistence";
+import {
+  shouldFlushPersistedEvent,
+  toPersistableAgentEvent,
+} from "@langfuse/shared/in-app-agent/server/persistence";
+import { compactPersistedEventDeltas } from "@langfuse/shared/in-app-agent/server/eventCompaction";
+import type { AgUiEvent } from "@langfuse/shared/in-app-agent";
 import { cleanupRunMcpApiKey } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import { env } from "../../env";
 import { resolveLangfuseMcpUrl } from "./resolveLangfuseMcpUrl";
@@ -37,10 +43,10 @@ function startRunHeartbeat(
     renewHaloAutomationLease(prisma, projectId, runId, deadline)
       .then(async (renewed) => {
         if (!renewed) {
-          controller.abort();
+          controller.abort("lease_lost");
         }
       })
-      .catch(() => controller.abort())
+      .catch(() => controller.abort("lease_lost"))
       .finally(() => {
         heartbeatPending = false;
       });
@@ -106,8 +112,26 @@ function createEventPersister(
   controller: AbortController,
 ) {
   let sequenceNumber = 0;
+  const pendingEvents: AgUiEvent[] = [];
   return async (event: Parameters<typeof toPersistableAgentEvent>[0]) => {
     if (controller.signal.aborted) return;
+    pendingEvents.push(event);
+    if (
+      event.type !== EventType.RUN_STARTED &&
+      !shouldFlushPersistedEvent(event)
+    ) {
+      return;
+    }
+
+    const pendingCount = pendingEvents.length;
+    const compactedEvents = compactEvents(
+      compactPersistedEventDeltas(pendingEvents.slice(0, pendingCount)),
+    ) as AgUiEvent[];
+    if (compactedEvents.length === 0) {
+      pendingEvents.splice(0, pendingCount);
+      return;
+    }
+
     await prisma.$transaction(async (tx) => {
       // Serialize transcript writes with cancellation and lease reconciliation.
       await tx.$queryRaw`SELECT id FROM halo_automation_runs WHERE id = ${runId} FOR UPDATE`;
@@ -115,20 +139,22 @@ function createEventPersister(
       try {
         await assertHaloAutomationLease(tx, projectId, runId);
       } catch (error) {
-        controller.abort();
+        controller.abort("lease_lost");
         throw error;
       }
-      await tx.inAppAgentEvent.create({
-        data: {
+      await tx.inAppAgentEvent.createMany({
+        data: compactedEvents.map((pendingEvent, index) => ({
           projectId,
           conversationId: runId,
           runId,
-          sequenceNumber: ++sequenceNumber,
-          type: event.type,
-          event: JSON.parse(JSON.stringify(event)),
-        },
+          sequenceNumber: sequenceNumber + index + 1,
+          type: pendingEvent.type,
+          event: JSON.parse(JSON.stringify(pendingEvent)),
+        })),
       });
     });
+    sequenceNumber += compactedEvents.length;
+    pendingEvents.splice(0, pendingCount);
   };
 }
 
@@ -181,7 +207,11 @@ async function runAgent(
   });
 }
 
-async function finishRun(projectId: string, runId: string, failed: boolean) {
+async function finishRun(
+  projectId: string,
+  runId: string,
+  failureReason: "AGENT_ERROR" | "WORKER_LOST" | null,
+) {
   const finishedAt = new Date();
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM halo_automation_runs WHERE id = ${runId} FOR UPDATE`;
@@ -193,7 +223,7 @@ async function finishRun(projectId: string, runId: string, failed: boolean) {
     const cancelled = Boolean(agentRun?.cancelRequestedAt);
     const status = (() => {
       if (cancelled) return "CANCELED";
-      if (failed) return "FAILED";
+      if (failureReason) return "FAILED";
       return "SUCCEEDED";
     })();
     await finalizeHaloAutomationRun(tx, projectId, runId, {
@@ -204,7 +234,7 @@ async function finishRun(projectId: string, runId: string, failed: boolean) {
       },
       data: {
         status,
-        reason: !cancelled && failed ? "AGENT_ERROR" : null,
+        reason: cancelled ? null : failureReason,
         finishedAt,
       },
     });
@@ -235,7 +265,7 @@ export async function executeHaloAutomation(
   const { projectId } = automation;
   const runId = run.id;
   const timeout = setTimeout(
-    () => controller.abort(),
+    () => controller.abort("deadline"),
     Math.max(0, deadline - Date.now()),
   );
   const heartbeat = startRunHeartbeat(controller, projectId, runId, deadline);
@@ -259,7 +289,17 @@ export async function executeHaloAutomation(
     clearInterval(heartbeat);
     clearTimeout(timeout);
     try {
-      await finishRun(projectId, runId, failed || controller.signal.aborted);
+      const abortReason: unknown = controller.signal.reason;
+      // Reconciliation finalizes expired runs without a live lease.
+      if (abortReason !== "deadline") {
+        let failureReason: "AGENT_ERROR" | "WORKER_LOST" | null = null;
+        if (abortReason === "worker_shutdown" || abortReason === "lease_lost") {
+          failureReason = "WORKER_LOST";
+        } else if (failed || controller.signal.aborted) {
+          failureReason = "AGENT_ERROR";
+        }
+        await finishRun(projectId, runId, failureReason);
+      }
     } finally {
       if (apiKeyId) await cleanupRunKey(projectId, runId, apiKeyId);
     }
