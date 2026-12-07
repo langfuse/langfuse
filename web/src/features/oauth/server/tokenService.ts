@@ -3,8 +3,6 @@ import { z } from "zod";
 import { type OAuthGrant, prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 
-import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
-
 import { isSameResource } from "./authorizationRequest";
 import {
   ACCESS_TOKEN_TTL_SECONDS,
@@ -12,7 +10,7 @@ import {
   REFRESH_TOKEN_TTL_SECONDS,
 } from "./config";
 import { OAuthError } from "./errors";
-import { hasRoleInOrg, revokeGrant } from "./grants";
+import { canUserReadProject, revokeGrant } from "./grants";
 import {
   ACCESS_TOKEN_PREFIX,
   generateSecret,
@@ -180,10 +178,15 @@ async function refreshAccessToken(request: {
   }
 
   if (
-    !hasRoleInOrg(await getPoliciesForUser(prisma, grant.userId), grant.orgId)
+    !(await canUserReadProject(
+      prisma,
+      grant.userId,
+      grant.orgId,
+      grant.projectId,
+    ))
   ) {
     await revokeGrant(prisma, grant.id, "user_lost_access");
-    throw invalidGrant("The user no longer has access to this organization");
+    throw invalidGrant("The user no longer has access to this project");
   }
 
   return issueTokens(grant);

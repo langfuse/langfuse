@@ -162,12 +162,7 @@ function enforceApiKeyAuthz(
   return enforceProjectAuthz(context, req, action, span);
 }
 
-/**
- * enforceOAuthAuthz authorizes an OAuth grant's request against the project it
- * targets. Grants span an organization, so the request names the project, and
- * the user must be able to read it even on routes that authorize per action
- * later. Grants carry no org actions.
- */
+/** enforceOAuthAuthz authorizes an OAuth grant's request against the one project the grant is bound to; grants carry no org actions. */
 function enforceOAuthAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
@@ -181,17 +176,7 @@ function enforceOAuthAuthz(
   if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
     return forbiddenError("OAuth access tokens cannot perform org actions");
   }
-  if (!getUrlProjectId(req) && !getHeaderProjectId(req)) {
-    return forbiddenError(
-      `OAuth access tokens are valid for an organization. Select a project with the '${projectIdHeader}' header or a 'projectId' query parameter.`,
-    );
-  }
-  return enforceProjectAuthz(
-    context,
-    req,
-    action === __dangerouslySkipAuthz ? "project:read" : action,
-    span,
-  );
+  return enforceProjectAuthz(context, req, action, span);
 }
 
 /** enforceOrgAuthz resolves, authorizes, and scopes an organization-scoped api-key request. */
@@ -324,7 +309,7 @@ function getBoundOrgId(context: AuthorizationContext): string | undefined {
   return context.principal.boundResource.orgId;
 }
 
-/** getBoundProjectId returns the project an api key is bound to, when it is project-scoped. */
+/** getBoundProjectId returns the project an api key or OAuth grant is bound to, when it is project-scoped. */
 function getBoundProjectId(context: AuthorizationContext): string | undefined {
   if (!("boundResource" in context.principal)) return undefined;
   return context.principal.boundResource.projectId;

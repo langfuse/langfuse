@@ -8,6 +8,7 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
+import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy } from "@/src/features/rbac/types";
 
 import {
@@ -32,19 +33,18 @@ const ROLE_FOR_ACCESS: Record<OAuthAccess, Role> = {
   write: Role.MEMBER,
 };
 
-/** GrantCeiling is what a grant caps its tokens to: every project of one organization, at one role. */
-type GrantCeiling = { orgId: string; role: Role };
+/** GrantCeiling is what a grant caps its tokens to: one project, at one role. */
+type GrantCeiling = { orgId: string; projectId: string; role: Role };
 
 /**
- * grantCeilingPolicies binds the grant's role to every project of its
- * organization. A token's requests must pass both these and the user's live
- * policies, so the token can never exceed what the user may do today in a
- * given project, nor what they consented to.
+ * grantCeilingPolicies binds the grant's role to its project only. A token's
+ * requests must pass both these and the user's live policies, so the token can
+ * never exceed what the user may do today, nor what they consented to.
  */
 export function grantCeilingPolicies(grant: GrantCeiling): Policy[] {
   const roleId = SystemRoleId(grant.role);
   const tenantId = OrganizationId(grant.orgId);
-  const resources = [ProjectId("*")];
+  const resources = [ProjectId(grant.projectId)];
   return systemRoleAccessRights[grant.role].policies.flatMap((policy) =>
     policy.resourceKind === "project"
       ? [
@@ -61,28 +61,49 @@ export function grantCeilingPolicies(grant: GrantCeiling): Policy[] {
   );
 }
 
-/** hasRoleInOrg reports whether the user's live policies give them any role in the organization. */
-export function hasRoleInOrg(policies: Policy[], orgId: string): boolean {
-  const tenantId = OrganizationId(orgId);
-  return policies.some((policy) => policy.tenantId === tenantId);
+/** canUserReadProject reports whether the user's live roles allow reading the project. */
+export async function canUserReadProject(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  orgId: string,
+  projectId: string,
+): Promise<boolean> {
+  const policies = await getPoliciesForUser(tx, userId);
+  return authorize(
+    { policies: [policies] },
+    OrganizationId(orgId),
+    "project:read",
+    ProjectId(projectId),
+  ).success;
 }
 
 /**
- * approveAuthorization records the user's consent for one organization as a
- * new grant, replacing any earlier grant of theirs for the same client, and
- * returns the redirect that hands the client a single-use authorization code.
+ * approveAuthorization records the user's consent as a new grant, replacing
+ * any earlier grant of theirs for the same client, and returns the redirect
+ * that hands the client a single-use authorization code.
  */
 export async function approveAuthorization(params: {
   userId: string;
   request: AuthorizationRequest;
-  orgId: string;
+  projectId: string;
   access: OAuthAccess;
 }): Promise<{ redirectUrl: string }> {
   const validated = await validateAuthorizationRequest(params.request);
 
-  const policies = await getPoliciesForUser(prisma, params.userId);
-  if (!hasRoleInOrg(policies, params.orgId)) {
-    throw new ForbiddenError("You don't have access to this organization");
+  const project = await prisma.project.findFirst({
+    where: { id: params.projectId, deletedAt: null },
+    select: { id: true, orgId: true },
+  });
+  if (
+    !project ||
+    !(await canUserReadProject(
+      prisma,
+      params.userId,
+      project.orgId,
+      project.id,
+    ))
+  ) {
+    throw new ForbiddenError("You don't have access to this project");
   }
 
   const code = generateSecret(AUTHORIZATION_CODE_PREFIX);
@@ -96,7 +117,8 @@ export async function approveAuthorization(params: {
       data: {
         userId: params.userId,
         oauthClientId: validated.client.id,
-        orgId: params.orgId,
+        orgId: project.orgId,
+        projectId: project.id,
         role: ROLE_FOR_ACCESS[params.access],
         scope: validated.scope,
         resource: validated.resource,

@@ -19,6 +19,7 @@ CREATE TABLE "oauth_grants" (
     "user_id" TEXT NOT NULL,
     "oauth_client_id" TEXT NOT NULL,
     "org_id" TEXT NOT NULL,
+    "project_id" TEXT NOT NULL,
     "role" "Role" NOT NULL,
     "scope" TEXT NOT NULL,
     "resource" TEXT NOT NULL,
@@ -76,6 +77,9 @@ CREATE INDEX "oauth_grants_user_id_oauth_client_id_idx" ON "oauth_grants"("user_
 CREATE INDEX "oauth_grants_org_id_idx" ON "oauth_grants"("org_id");
 
 -- CreateIndex
+CREATE INDEX "oauth_grants_project_id_idx" ON "oauth_grants"("project_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "oauth_authorization_codes_code_hash_key" ON "oauth_authorization_codes"("code_hash");
 
 -- CreateIndex
@@ -101,6 +105,9 @@ ALTER TABLE "oauth_grants" ADD CONSTRAINT "oauth_grants_oauth_client_id_fkey" FO
 
 -- AddForeignKey
 ALTER TABLE "oauth_grants" ADD CONSTRAINT "oauth_grants_org_id_fkey" FOREIGN KEY ("org_id") REFERENCES "organizations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "oauth_grants" ADD CONSTRAINT "oauth_grants_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "oauth_authorization_codes" ADD CONSTRAINT "oauth_authorization_codes_grant_id_fkey" FOREIGN KEY ("grant_id") REFERENCES "oauth_grants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
