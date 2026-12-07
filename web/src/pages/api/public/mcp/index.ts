@@ -7,7 +7,8 @@
  * Architecture:
  * - Stateless per-request pattern (fresh server instance per request)
  * - Streamable HTTP transport, serving 2025-era clients and 2026-07-28 clients
- * - BasicAuth using Langfuse API keys
+ * - BasicAuth using Langfuse API keys, or OAuth Bearer tokens when the
+ *   authorization server is enabled (see features/oauth)
  * - Context captured in closures (no session storage)
  *
  * Transport: Streamable HTTP (NOT the deprecated HTTP+SSE transport)
@@ -41,6 +42,12 @@ import {
 } from "@/src/features/public-api/server/enforceAuth";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import {
+  getMcpResourceMetadataUrl,
+  getMcpResourceUrl,
+  isOAuthServerEnabled,
+  OAUTH_SCOPES,
+} from "@/src/features/oauth/server/config";
 
 /**
  * MCP API Route Handler
@@ -78,6 +85,7 @@ export default async function handler(
       req,
       action: __dangerouslySkipAuthz,
       allowInAppAgentKey: true,
+      oauthResource: isOAuthServerEnabled() ? getMcpResourceUrl() : undefined,
     });
 
     if (!authResult.success) {
@@ -86,13 +94,13 @@ export default async function handler(
 
     const { scope, ctx } = authResult;
 
-    // MCP requires a secret key resolved to a project: public keys and
-    // org keys without a target project are rejected.
-    if (
-      ctx.principal.kind !== "apiKey" ||
-      ctx.principal.presentation !== "privateKey" ||
-      !scope.projectId
-    ) {
+    // MCP requires a secret key or an OAuth grant resolved to a project:
+    // public keys and org keys without a target project are rejected.
+    const isProjectCredential =
+      (ctx.principal.kind === "apiKey" &&
+        ctx.principal.presentation === "privateKey") ||
+      ctx.principal.kind === "oauth";
+    if (!isProjectCredential || !scope.projectId) {
       throw new ForbiddenError(
         "Access denied: MCP requires project-scoped API keys with BasicAuth",
       );
@@ -130,7 +138,7 @@ export default async function handler(
     const context: ServerContext = {
       projectId: scope.projectId,
       orgId: scope.orgId,
-      userId: undefined, // API keys don't have associated users
+      userId: ctx.principal.kind === "oauth" ? ctx.principal.userId : undefined,
       apiKeyId: scope.apiKeyId,
       publicKey: scope.publicKey,
       plan: scope.plan,
@@ -189,10 +197,11 @@ export default async function handler(
         status = 400;
       }
 
-      // The MCP server has no OAuth discovery, so the challenge header is how
-      // a client learns that it must send Basic auth.
+      // The challenge is how a client learns how to authenticate: the Bearer
+      // challenge points OAuth clients at discovery (RFC 9728), and Basic
+      // stays for clients configured with API keys.
       if (status === 401) {
-        res.setHeader("WWW-Authenticate", 'Basic realm="Langfuse MCP"');
+        res.setHeader("WWW-Authenticate", getMcpAuthChallenges());
       }
 
       res.status(status).json({
@@ -201,6 +210,15 @@ export default async function handler(
       });
     }
   }
+}
+
+function getMcpAuthChallenges(): string[] {
+  const basic = 'Basic realm="Langfuse MCP"';
+  if (!isOAuthServerEnabled()) return [basic];
+  return [
+    `Bearer resource_metadata="${getMcpResourceMetadataUrl()}", scope="${OAUTH_SCOPES.join(" ")}"`,
+    basic,
+  ];
 }
 
 export function getInAppAgentContext(

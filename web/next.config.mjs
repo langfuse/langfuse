@@ -231,6 +231,14 @@ const nextConfig = {
         destination: "/api/well-known/mcp.json",
       },
       {
+        source: "/.well-known/oauth-authorization-server/:path*",
+        destination: "/api/well-known/oauth-authorization-server",
+      },
+      {
+        source: "/.well-known/oauth-protected-resource/:path*",
+        destination: "/api/well-known/oauth-protected-resource",
+      },
+      {
         source: "/api/openapi.yaml",
         destination: "/generated/api/openapi.yml",
       },

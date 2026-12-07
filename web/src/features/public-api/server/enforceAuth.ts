@@ -25,6 +25,8 @@ import {
 
 import { authorize } from "@/src/features/rbac/authorize";
 import { authenticator } from "@/src/features/apiKey/authenticator";
+import { authenticateOAuthAccessToken } from "@/src/features/oauth/server/accessTokenAuthenticator";
+import { isAccessTokenHeader } from "@/src/features/oauth/server/tokens";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 import {
@@ -52,6 +54,8 @@ export type EnforceAuthParams = {
   action: ApiAction;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
+  /** The resource URI this route accepts OAuth access tokens for; routes without one refuse them. */
+  oauthResource?: string;
 };
 
 /** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
@@ -86,14 +90,18 @@ export async function enforceAuth({
   action,
   allowInAppAgentKey,
   isAdminApiKeyAuthAllowed,
+  oauthResource,
 }: EnforceAuthParams): Promise<EnforceAuthResult> {
   return instrumentAsync({ name: "api-auth-enforce" }, async (span) => {
     span.setAttribute("langfuse.authz.action", action);
-    const auth = await authenticator.authenticate({
-      headers: req.headers,
-      allowInAppAgentKey: allowInAppAgentKey,
-      isAdminApiKeyAuthAllowed: isAdminApiKeyAuthAllowed,
-    });
+    const auth =
+      oauthResource && isAccessTokenHeader(req.headers.authorization)
+        ? await authenticateOAuthAccessToken(req.headers, oauthResource)
+        : await authenticator.authenticate({
+            headers: req.headers,
+            allowInAppAgentKey: allowInAppAgentKey,
+            isAdminApiKeyAuthAllowed: isAdminApiKeyAuthAllowed,
+          });
     if (!auth.success) return auth;
 
     const { context } = auth;
@@ -102,6 +110,8 @@ export async function enforceAuth({
         return enforceAdminAuthz(context, req, action, span);
       case "apiKey":
         return enforceApiKeyAuthz(context, req, action, span);
+      case "oauth":
+        return enforceOAuthAuthz(context, req, action, span);
       default:
         return infrastructureError(`Unexpected principal on the public api`);
     }
@@ -148,6 +158,23 @@ function enforceApiKeyAuthz(
   addUserToSpan({ apiKeyId, publicKey }, span);
   if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
     return enforceOrgAuthz(context, req, action, span);
+  }
+  return enforceProjectAuthz(context, req, action, span);
+}
+
+/** enforceOAuthAuthz authorizes an OAuth grant's request against the one project the grant is bound to; grants carry no org actions. */
+function enforceOAuthAuthz(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  action: ApiAction,
+  span: Span,
+): EnforceAuthResult {
+  if (context.principal.kind !== "oauth") {
+    return infrastructureError(`Unexpected principal on the public api`);
+  }
+  addUserToSpan({ userId: context.principal.userId }, span);
+  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
+    return forbiddenError("OAuth access tokens cannot perform org actions");
   }
   return enforceProjectAuthz(context, req, action, span);
 }
@@ -276,15 +303,15 @@ async function lookupProjectOrgId(
   }
 }
 
-/** getBoundOrgId returns the org an api key is bound to. */
+/** getBoundOrgId returns the org an api key or OAuth grant is bound to. */
 function getBoundOrgId(context: AuthorizationContext): string | undefined {
-  if (context.principal.kind !== "apiKey") return undefined;
+  if (!("boundResource" in context.principal)) return undefined;
   return context.principal.boundResource.orgId;
 }
 
-/** getBoundProjectId returns the project an api key is bound to, when it is project-scoped. */
+/** getBoundProjectId returns the project an api key or OAuth grant is bound to, when it is project-scoped. */
 function getBoundProjectId(context: AuthorizationContext): string | undefined {
-  if (context.principal.kind !== "apiKey") return undefined;
+  if (!("boundResource" in context.principal)) return undefined;
   return context.principal.boundResource.projectId;
 }
 

@@ -25,10 +25,19 @@ export type PrincipalOrganization = {
   accessAuditLogEnabled?: boolean;
 };
 
-/** Principal is an authorized admin, user, or api key, discriminated on kind. */
+/** Principal is an authorized admin, user, api key, or OAuth grant, discriminated on kind. */
 export type Principal =
   | { kind: "admin"; userId: string | null }
   | { kind: "user"; userId: string; organizations: PrincipalOrganization[] }
+  | {
+      /** A user acting through an OAuth client, within the grant they consented to. */
+      kind: "oauth";
+      userId: string;
+      grantId: string;
+      clientId: string;
+      organizations: PrincipalOrganization[];
+      boundResource: Required<BoundResource>;
+    }
   | {
       kind: "apiKey";
       apiKeyId: string;

@@ -10,6 +10,7 @@ export function toApiAccessScope(
   target: TargetResource,
 ): ApiAccessScope {
   if (principal.kind === "admin") return adminScope(target);
+  if (principal.kind === "oauth") return oauthScope(principal, target);
   if (principal.kind !== "apiKey") {
     throw new InternalServerError(
       `unexpected principal on the public-API seam: ${principal.kind}`,
@@ -54,8 +55,31 @@ function apiKeyScope(
   };
 }
 
+/** oauthScope maps an OAuth grant onto the ApiAccessScope; the grant stands in for the key in key-shaped fields such as audit logs. */
+function oauthScope(
+  principal: OAuthPrincipal,
+  target: TargetResource,
+): ApiAccessScope {
+  const [org] = principal.organizations;
+  return {
+    orgId: target.orgId,
+    organizationCreatedAt: org.organizationCreatedAt,
+    projectId: target.projectId,
+    plan: org.plan,
+    rateLimitOverrides: org.rateLimitOverrides,
+    apiKeyId: `oauth-grant:${principal.grantId}`,
+    publicKey: principal.clientId,
+    isIngestionSuspended: org.isIngestionSuspended,
+    isInAppAgentKey: false,
+    accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
+  };
+}
+
 /** TargetResource is the resolved org and optional project a seam maps the principal onto. */
 export type TargetResource = { orgId: string; projectId: string | null };
 
 /** ApiKeyPrincipal is the api-key variant of `Principal` the mapper consumes. */
 type ApiKeyPrincipal = Extract<Principal, { kind: "apiKey" }>;
+
+/** OAuthPrincipal is the OAuth-grant variant of `Principal`. */
+type OAuthPrincipal = Extract<Principal, { kind: "oauth" }>;
