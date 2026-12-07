@@ -1347,10 +1347,10 @@ export function formatTopicSummaryForBaseline(
     return `New cluster since 7d ago with ${topic.todayCount.toLocaleString()} traces today.`;
   }
   if (delta.category === "split" && topic.predecessorNames?.[0]) {
-    return `Split from "${topic.predecessorNames[0]}" (${topic.weekAgoCount.toLocaleString()} traces 7d ago → ${topic.todayCount.toLocaleString()} today).`;
+    return `Split from "${topic.predecessorNames[0]}" (combined parent had ${topic.weekAgoCount.toLocaleString()} traces 7d ago; this child holds ${topic.todayCount.toLocaleString()} today).`;
   }
   if (delta.category === "merged" && topic.predecessorNames) {
-    return `Merged from ${topic.predecessorNames.join(" + ")} (${topic.weekAgoCount.toLocaleString()} traces 7d ago → ${topic.todayCount.toLocaleString()} today).`;
+    return `Merged from ${topic.predecessorNames.join(" + ")} (${topic.weekAgoCount.toLocaleString()} combined traces 7d ago → ${topic.todayCount.toLocaleString()} today).`;
   }
   return `${delta.baselineCount.toLocaleString()} traces 7d ago → ${topic.todayCount.toLocaleString()} today (${delta.deltaLabel}).`;
 }
@@ -1362,6 +1362,9 @@ export function formatHaloAnswerForBaseline(
 ): string {
   if (baseline === "yesterday") {
     return topic.haloAnswer;
+  }
+  if (delta.category === "split") {
+    return `7-day baseline (split child · ${topic.todayCount.toLocaleString()} traces today): ${formatTopicSummaryForBaseline(topic, delta, baseline)}`;
   }
   return `7-day baseline (${delta.baselineCount.toLocaleString()} → ${topic.todayCount.toLocaleString()} traces, ${delta.deltaLabel}): ${formatTopicSummaryForBaseline(topic, delta, baseline)}`;
 }
