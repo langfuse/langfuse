@@ -1,7 +1,8 @@
 /**
  * Array functions.
  */
-import { type Expression, type SqlBool } from "kysely";
+import { ExpressionWrapper, type Expression, type SqlBool } from "kysely";
+import { ArrayIndexNode, asOperationNode } from "../nodes";
 import { type ChExpression, functionCall } from "./builders";
 
 /** ClickHouse `length(array)`. */
@@ -85,6 +86,21 @@ export function arrayEnumerateUniq(
   array: Expression<unknown[]>,
 ): ChExpression<number[]> {
   return functionCall("arrayEnumerateUniq", [array]);
+}
+
+/**
+ * `array[index]`, `index` 1-based: an element of an array column or of a
+ * lambda parameter's array (`e.metadata_names[i]`).
+ */
+export function arrayElementAt<T>(
+  array: Expression<T[]>,
+  index: Expression<number>,
+): ChExpression<T> {
+  return new ExpressionWrapper(
+    asOperationNode(
+      ArrayIndexNode.create(array.toOperationNode(), index.toOperationNode()),
+    ),
+  );
 }
 
 /** ClickHouse `arraySlice(array, offset, length)`, `offset` 1-based. */
