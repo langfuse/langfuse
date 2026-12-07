@@ -18,7 +18,7 @@ enum Check {
     Effort,
     Budget,
     EnableBool,
-    AnthropicThinkingType,
+    AnthropicThinking,
 }
 
 impl Check {
@@ -79,8 +79,7 @@ const ANTHROPIC_MESSAGES_RULES: &[Rule] = &[
     (&[&["speed"]], Check::FastMode(FAST_SPEED)),
     (&[&["service_tier"]], Check::FastMode(FAST_TIERS)),
     (&[&["output_config"], &["effort"]], Check::Effort),
-    (&[&["thinking"], &["type"]], Check::AnthropicThinkingType),
-    (&[&["thinking"], &["budget_tokens"]], Check::Budget),
+    (&[&["thinking"]], Check::AnthropicThinking),
 ];
 
 fn rules_for(route: Route) -> &'static [Rule] {
@@ -206,23 +205,57 @@ fn check_value(
             }
             Ok(())
         }
-        Check::AnthropicThinkingType => {
-            let kind = serde_json::from_slice::<String>(slice)
-                .map_err(|_| ResolutionError::ReasoningLevelNotAllowed)?;
-            if kind.eq_ignore_ascii_case("disabled") {
-                check_level(ReasoningLevel::None, limits.max_reasoning_level)
-            } else if kind.eq_ignore_ascii_case("adaptive")
-                || kind.eq_ignore_ascii_case("between_tools")
-                || kind.eq_ignore_ascii_case("enabled")
-            {
-                if !allows_non_disabled(limits.max_reasoning_level) {
-                    return Err(ResolutionError::ReasoningLevelNotAllowed);
-                }
-                Ok(())
-            } else {
-                Err(ResolutionError::ReasoningLevelNotAllowed)
-            }
+        Check::AnthropicThinking => check_anthropic_thinking(slice, limits.max_reasoning_level),
+    }
+}
+
+fn check_anthropic_thinking(
+    slice: &[u8],
+    cap: Option<ReasoningLevelCap>,
+) -> Result<(), ResolutionError> {
+    let Some(fields) = scan_object(slice, &[&["type"], &["budget_tokens"]]) else {
+        return Ok(());
+    };
+    let [kind_field, budget_field] = match fields.as_slice() {
+        [k, b] => [*k, *b],
+        _ => return Ok(()),
+    };
+    if matches!(kind_field, Found::Duplicated) || matches!(budget_field, Found::Duplicated) {
+        return Err(ResolutionError::ReasoningLevelNotAllowed);
+    }
+    let kind = match kind_field {
+        Found::Present(raw) if raw.get() != "null" => Some(
+            serde_json::from_str::<String>(raw.get())
+                .map_err(|_| ResolutionError::ReasoningLevelNotAllowed)?,
+        ),
+        _ => None,
+    };
+    if let Some(kind) = kind.as_deref() {
+        if kind.eq_ignore_ascii_case("disabled") {
+            return check_level(ReasoningLevel::None, cap);
         }
+        if kind.eq_ignore_ascii_case("adaptive") || kind.eq_ignore_ascii_case("between_tools") {
+            if !allows_non_disabled(cap) {
+                return Err(ResolutionError::ReasoningLevelNotAllowed);
+            }
+            return Ok(());
+        }
+        if !kind.eq_ignore_ascii_case("enabled") {
+            return Err(ResolutionError::ReasoningLevelNotAllowed);
+        }
+    }
+    match budget_field {
+        Found::Present(raw) if raw.get() != "null" => {
+            let budget = serde_json::from_str::<i64>(raw.get())
+                .map_err(|_| ResolutionError::ReasoningLevelNotAllowed)?;
+            check_level(budget_tokens_to_level(budget), cap)
+        }
+        _ if kind.is_some()
+            && !matches!(cap, Some(ReasoningLevelCap::Known(ReasoningLevel::Max))) =>
+        {
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        }
+        _ => Ok(()),
     }
 }
 
@@ -461,9 +494,17 @@ mod tests {
             check(
                 Route::AnthropicMessages,
                 off,
-                r#"{"thinking":{"type":"disabled"}}"#
+                r#"{"thinking":{"type":"disabled","budget_tokens":32000}}"#
             ),
             Ok(())
+        );
+        assert_eq!(
+            check(
+                Route::AnthropicMessages,
+                med,
+                r#"{"thinking":{"type":"enabled"}}"#
+            ),
+            denied
         );
     }
 
