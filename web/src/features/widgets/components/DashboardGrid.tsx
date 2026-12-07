@@ -2,6 +2,7 @@ import { Responsive, type Layout } from "react-grid-layout";
 import {
   contentSizedGridLayout,
   contentSizedResizeRows,
+  MIN_TEXT_CARD_ROWS,
   dashboardGridCompactType,
   persistedGridLayout,
 } from "../dashboardGridContentHeight";
@@ -118,6 +119,21 @@ export function DashboardGrid({
     },
     [],
   );
+  const [textCardIds, setTextCardIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const handleTextCardChange = useCallback(
+    (placementId: string, isTextCard: boolean) => {
+      setTextCardIds((current) => {
+        if (current.has(placementId) === isTextCard) return current;
+        const next = new Set(current);
+        if (isTextCard) next.add(placementId);
+        else next.delete(placementId);
+        return next;
+      });
+    },
+    [],
+  );
   // Matches the page padding (p-3) around the grid.
   const GRID_GAP = 12;
   const { ref: containerRef, width, rowHeight } = useDashboardGridWidth();
@@ -138,6 +154,10 @@ export function DashboardGrid({
       )
       .map((widget) => widget.id),
   );
+  const minRows = (placementId: string) => {
+    if (contentSizedIds.has(placementId)) return 0;
+    return textCardIds.has(placementId) ? MIN_TEXT_CARD_ROWS : 2;
+  };
   const measuredLayout = contentSizedGridLayout(
     widgets,
     contentHeights,
@@ -159,7 +179,7 @@ export function DashboardGrid({
       isResizable: canEdit,
       isDraggable: canEdit && !isSmallScreen,
       minW: 2,
-      minH: contentSizedIds.has(w.id) ? 0 : 2,
+      minH: minRows(w.id),
     };
   });
 
@@ -187,6 +207,7 @@ export function DashboardGrid({
       widgets,
       newLayout,
       contentSizedIds,
+      textCardIds,
     );
 
     onChange(updatedWidgets);
@@ -230,6 +251,7 @@ export function DashboardGrid({
     ) : (
       <DashboardWidget
         onContentHeightChange={handleContentHeightChange}
+        onTextCardChange={handleTextCardChange}
         dashboardId={dashboardId}
         chartSync={chartSync}
         projectId={projectId}

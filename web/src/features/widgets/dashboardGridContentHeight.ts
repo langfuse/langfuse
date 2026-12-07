@@ -6,13 +6,15 @@ export const dashboardGridCompactType = "vertical" as const;
 type GridItem = { i: string; x: number; y: number; w: number; h: number };
 
 const MIN_CARD_ROWS = 2;
+// A text card can hold a single line.
+export const MIN_TEXT_CARD_ROWS = 1;
 
-/** Rows of a content-sized row while it is resized: its text height at full width, an ordinary card once narrowed. */
+/** Rows of a content-sized row while it is resized: its text height at full width, a text card once narrowed. */
 export function contentSizedResizeRows(
   item: Pick<GridItem, "w" | "h">,
   contentRows: number,
 ): number {
-  return item.w === 12 ? contentRows : Math.max(MIN_CARD_ROWS, item.h);
+  return item.w === 12 ? contentRows : Math.max(MIN_TEXT_CARD_ROWS, item.h);
 }
 
 /** Markdown uses measured pixels while charts retain their saved grid sizing. */
@@ -51,6 +53,7 @@ export function persistedGridLayout(
   widgets: DashboardPlacement[],
   layout: GridItem[],
   contentSizedIds: ReadonlySet<string>,
+  textCardIds: ReadonlySet<string> = contentSizedIds,
 ): DashboardPlacement[] {
   // A content-sized row that was resized below full width becomes an ordinary card.
   const staysContentSized = (item: GridItem) =>
@@ -78,7 +81,12 @@ export function persistedGridLayout(
       x_size: item.w,
       y_size: staysContentSized(item)
         ? widget.y_size
-        : Math.max(MIN_CARD_ROWS, Math.round(item.h)),
+        : Math.max(
+            textCardIds.has(item.i) || contentSizedIds.has(item.i)
+              ? MIN_TEXT_CARD_ROWS
+              : MIN_CARD_ROWS,
+            Math.round(item.h),
+          ),
     };
   });
 }

@@ -128,23 +128,37 @@ describe("content-sized Markdown grid rows", () => {
       persistedGridLayout(placements, narrowed, new Set(["text"]))[0],
     ).toMatchObject({ x_size: 6, y_size: 4 });
   });
-  it("holds the text height at full width and gives a narrowed short row the two-row card minimum", () => {
+  it("holds the text height at full width, lets a narrowed text card be one row and keeps charts at two", () => {
     const layout = contentSizedGridLayout(placements, { text: 40 }, 58, 12);
     const text = layout[0]!;
     // The resize engine rounds the dragged size to whole rows.
     const dragged = { ...text, w: 6, h: Math.round(text.h) };
     const narrowed = engine.compact(
-      layout.map((item) =>
-        item.i === "text"
-          ? { ...dragged, h: contentSizedResizeRows(dragged, text.h) }
-          : item,
-      ),
+      layout.map((item) => {
+        if (item.i === "text")
+          return { ...dragged, h: contentSizedResizeRows(dragged, text.h) };
+        return item.i === "right" ? { ...item, h: 1 } : item;
+      }),
       dashboardGridCompactType,
       12,
     );
     const saved = persistedGridLayout(placements, narrowed, new Set(["text"]));
-    expect(saved[0]).toMatchObject({ x_size: 6, y_size: 2 });
-    expect(saved.find((item) => item.id === "left")!.y).toBe(2);
+    expect(saved[0]).toMatchObject({ x_size: 6, y_size: 1 });
+    expect(saved.find((item) => item.id === "left")!.y).toBe(1);
+    expect(saved.find((item) => item.id === "right")!.y_size).toBe(2);
+
+    // A text card that is already narrow is known by id, not by its row.
+    const narrowText = narrowed.map((item) =>
+      item.i === "left" ? { ...item, h: 1 } : item,
+    );
+    expect(
+      persistedGridLayout(
+        placements,
+        narrowText,
+        new Set(["text"]),
+        new Set(["left"]),
+      ).find((item) => item.id === "left")!.y_size,
+    ).toBe(1);
 
     expect(contentSizedResizeRows({ w: 12, h: 4 }, text.h)).toBe(text.h);
   });
