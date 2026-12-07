@@ -46,7 +46,7 @@ import {
   getMcpResourceMetadataUrl,
   getMcpResourceUrl,
   isOAuthServerEnabled,
-  OAUTH_SCOPES,
+  MCP_CHALLENGE_SCOPE,
 } from "@/src/features/oauth/server/config";
 
 /**
@@ -216,7 +216,7 @@ function getMcpAuthChallenges(): string[] {
   const basic = 'Basic realm="Langfuse MCP"';
   if (!isOAuthServerEnabled()) return [basic];
   return [
-    `Bearer resource_metadata="${getMcpResourceMetadataUrl()}", scope="${OAUTH_SCOPES.join(" ")}"`,
+    `Bearer resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_CHALLENGE_SCOPE}"`,
     basic,
   ];
 }

@@ -52,7 +52,8 @@ export function ConnectedOAuthConsent() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     null,
   );
-  const [access, setAccess] = useState<OAuthConsentAccess>("read");
+  const [selectedAccess, setSelectedAccess] =
+    useState<OAuthConsentAccess | null>(null);
 
   const organizations = (session?.user?.organizations ?? []).map(
     (organization) => ({
@@ -132,6 +133,12 @@ export function ConnectedOAuthConsent() {
     );
   }
 
+  const maxAccess = data.requestedAccess ?? "write";
+  const access =
+    maxAccess === "read"
+      ? "read"
+      : (selectedAccess ?? data.requestedAccess ?? "read");
+
   return (
     <OAuthConsentCard
       clientName={data.clientName}
@@ -139,8 +146,9 @@ export function ConnectedOAuthConsent() {
       organizations={organizations}
       projectId={projectId}
       onProjectChange={setSelectedProjectId}
+      maxAccess={maxAccess}
       access={access}
-      onAccessChange={setAccess}
+      onAccessChange={setSelectedAccess}
       pendingDecision={
         decide.isPending ? decisionKind(decide.variables.decision) : null
       }

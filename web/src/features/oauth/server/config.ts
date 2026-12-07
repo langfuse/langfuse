@@ -4,8 +4,23 @@ import { getProductBaseUrl } from "@/src/utils/base-url";
 /** MCP_RESOURCE_PATH is the protected resource OAuth access tokens are issued for. */
 const MCP_RESOURCE_PATH = "/api/public/mcp";
 
-/** OAUTH_SCOPES are the scopes the authorization server issues; access within them is set at consent. */
-export const OAUTH_SCOPES = ["mcp"] as const;
+/**
+ * OAUTH_SCOPES are the scopes clients may request. `mcp:read` and `mcp:write`
+ * ask for that access; `mcp` leaves the choice to the user at consent. Tokens
+ * report the granted access as `mcp:read` or `mcp:write`.
+ */
+export const OAUTH_SCOPES = ["mcp", "mcp:read", "mcp:write"] as const;
+
+/** MCP_CHALLENGE_SCOPE is the scope the MCP resource's 401 challenge asks clients to request. */
+export const MCP_CHALLENGE_SCOPE = "mcp";
+
+/** OAuthAccess is the ceiling a grant caps its tokens to. */
+export type OAuthAccess = "read" | "write";
+
+/** grantedScope is the scope a token reports for the access the user granted. */
+export function grantedScope(access: OAuthAccess): string {
+  return `mcp:${access}`;
+}
 
 export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;

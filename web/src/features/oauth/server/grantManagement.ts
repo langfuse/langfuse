@@ -6,7 +6,8 @@ import { type Session } from "next-auth";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
-import { type OAuthAccess, revokeGrant } from "./grants";
+import { type OAuthAccess } from "./config";
+import { revokeGrant } from "./grants";
 import { describeRedirectTarget } from "./redirectUris";
 
 type SignedInSession = Session & { user: NonNullable<Session["user"]> };

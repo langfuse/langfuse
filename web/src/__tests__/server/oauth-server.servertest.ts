@@ -74,8 +74,10 @@ describe("OAuth authorization server", () => {
     await createOrgMembership(prisma, { orgId, userId, role: Role.MEMBER });
   });
 
-  /** connect registers a client, consents as the user, and exchanges the code, as an MCP client would. */
-  async function connect() {
+  /** consent registers a client and approves its authorize request as the user, returning the client's callback. */
+  async function consent(
+    options: { scope?: string; access?: "read" | "write" } = {},
+  ) {
     const registration = await post(registerRoute, {
       client_name: "Test MCP client",
       redirect_uris: ["http://127.0.0.1/callback"],
@@ -100,14 +102,23 @@ describe("OAuth authorization server", () => {
         code_challenge: challenge,
         code_challenge_method: "S256",
         state: "state-1",
+        scope: options.scope,
         resource: getMcpResourceUrl(),
       },
-      decision: { approve: true, projectId, access: "read" },
+      decision: { approve: true, projectId, access: options.access ?? "read" },
     });
     const callback = new URL(redirectUrl);
     expect(callback.searchParams.get("state")).toBe("state-1");
     expect(callback.searchParams.get("iss")).toBe(getIssuer());
+    return { clientId, verifier, redirectUri, callback };
+  }
 
+  /** connect consents and exchanges the code, as an MCP client would. */
+  async function connect(
+    options: { scope?: string; access?: "read" | "write" } = {},
+  ) {
+    const { clientId, verifier, redirectUri, callback } =
+      await consent(options);
     const tokens = await post(tokenRoute, {
       grant_type: "authorization_code",
       code: callback.searchParams.get("code"),
@@ -121,8 +132,28 @@ describe("OAuth authorization server", () => {
       clientId,
       accessToken: tokens.body.access_token as string,
       refreshToken: tokens.body.refresh_token as string,
+      scope: tokens.body.scope as string,
     };
   }
+
+  it("issues a token for the requested scope and never above it", async () => {
+    const readOnly = await connect({ scope: "mcp:read" });
+    expect(readOnly.scope).toBe("mcp:read");
+    const readGrant = await prisma.oAuthGrant.findFirstOrThrow({
+      where: { userId, revokedAt: null },
+    });
+    expect(readGrant.role).toBe(Role.VIEWER);
+
+    const write = await connect({ scope: "mcp:write", access: "write" });
+    expect(write.scope).toBe("mcp:write");
+
+    const escalated = await consent({ scope: "mcp:read", access: "write" });
+    expect(escalated.callback.searchParams.get("error")).toBe("invalid_scope");
+    expect(escalated.callback.searchParams.get("code")).toBeNull();
+
+    const unknown = await consent({ scope: "mcp:admin" });
+    expect(unknown.callback.searchParams.get("error")).toBe("invalid_scope");
+  });
 
   it("issues project-bound tokens that only opted-in routes accept, and revokes the grant when a rotated refresh token is replayed", async () => {
     const { clientId, accessToken, refreshToken } = await connect();

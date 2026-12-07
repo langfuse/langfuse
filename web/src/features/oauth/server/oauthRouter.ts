@@ -122,6 +122,7 @@ export const oauthRouter = createTRPCRouter({
           kind: "valid" as const,
           clientName: validated.client.clientName,
           redirectTarget: describeRedirectTarget(validated.redirectUri),
+          requestedAccess: validated.requestedAccess,
           resource: validated.resource,
         };
       } catch (error) {

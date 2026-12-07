@@ -2,7 +2,12 @@ import { z } from "zod";
 
 import { type OAuthClient, prisma } from "@langfuse/shared/src/db";
 
-import { getIssuer, getMcpResourceUrl, OAUTH_SCOPES } from "./config";
+import {
+  getIssuer,
+  getMcpResourceUrl,
+  type OAuthAccess,
+  OAUTH_SCOPES,
+} from "./config";
 import { OAuthError, UnsafeAuthorizationRequestError } from "./errors";
 import { matchesRegisteredRedirectUri } from "./redirectUris";
 import { PKCE_S256_CHALLENGE_PATTERN } from "./tokens";
@@ -23,13 +28,17 @@ export const AuthorizationRequestSchema = z.object({
 
 export type AuthorizationRequest = z.infer<typeof AuthorizationRequestSchema>;
 
-/** ValidatedAuthorizationRequest is an authorize request whose client, redirect, PKCE and resource all check out. */
+/**
+ * ValidatedAuthorizationRequest is an authorize request whose client, redirect,
+ * PKCE, scope and resource all check out. `requestedAccess` is null when the
+ * client left the access level to the user.
+ */
 export type ValidatedAuthorizationRequest = {
   client: OAuthClient;
   redirectUri: string;
   codeChallenge: string;
   state: string | undefined;
-  scope: string;
+  requestedAccess: OAuthAccess | null;
   resource: string;
 };
 
@@ -112,9 +121,29 @@ export async function validateAuthorizationRequest(
     redirectUri,
     codeChallenge: request.code_challenge,
     state: request.state,
-    scope: OAUTH_SCOPES.join(" "),
+    requestedAccess: parseRequestedAccess(request.scope),
     resource: mcpResource,
   };
+}
+
+/**
+ * parseRequestedAccess reads the access a client asked for from its
+ * space-delimited scope: `mcp:write` asks for write, `mcp:read` caps it at
+ * read, and `mcp` or no scope leaves the choice to the user.
+ */
+function parseRequestedAccess(scope: string | undefined): OAuthAccess | null {
+  const scopes = new Set(scope?.split(" ").filter(Boolean));
+  const supported: readonly string[] = OAUTH_SCOPES;
+  const unsupported = [...scopes].filter((s) => !supported.includes(s));
+  if (unsupported.length > 0) {
+    throw new OAuthError(
+      "invalid_scope",
+      `Unsupported scope: ${unsupported.join(" ")}. Supported scopes: ${OAUTH_SCOPES.join(" ")}`,
+    );
+  }
+  if (scopes.has("mcp:write")) return "write";
+  if (scopes.has("mcp:read")) return "read";
+  return null;
 }
 
 /** isSameResource compares resource indicators ignoring a trailing slash. */

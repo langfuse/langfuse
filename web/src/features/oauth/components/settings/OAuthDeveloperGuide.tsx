@@ -80,6 +80,13 @@ export function OAuthDeveloperGuide({
               standard authorization code flow with PKCE (S256) and send the{" "}
               <code>resource</code> parameter set to the MCP server URL.
             </p>
+            <p>
+              Request <code>scope=mcp:read</code> for read-only access or{" "}
+              <code>scope=mcp:write</code> to ask for write access. With{" "}
+              <code>mcp</code> the person picks the access level. The token
+              response reports what was granted, which is never more than you
+              requested.
+            </p>
             <CodeBlock
               language="shell"
               value={`curl -X POST ${server.endpoints.register} \\

@@ -26,6 +26,7 @@ export function OAuthConsentCard(props: {
   organizations: OAuthConsentProjectGroup[];
   projectId: string | null;
   onProjectChange: (projectId: string) => void;
+  maxAccess: OAuthConsentAccess;
   access: OAuthConsentAccess;
   onAccessChange: (access: OAuthConsentAccess) => void;
   pendingDecision: "approve" | "deny" | null;
@@ -36,6 +37,10 @@ export function OAuthConsentCard(props: {
     (organization) => organization.projects.length > 0,
   );
   const isDeciding = props.pendingDecision !== null;
+  const accessOptions =
+    props.maxAccess === "read"
+      ? ACCESS_OPTIONS.filter((option) => option.value === "read")
+      : ACCESS_OPTIONS;
 
   return (
     <OAuthPageShell>
@@ -90,14 +95,18 @@ export function OAuthConsentCard(props: {
 
           <FormField
             label="Access"
-            description="Access never exceeds your own role in the project, and ends if you lose access."
+            description={
+              props.maxAccess === "read"
+                ? "The application asked for read access only. Access never exceeds your own role in the project, and ends if you lose access."
+                : "Access never exceeds your own role in the project, and ends if you lose access."
+            }
           >
             {(field) => (
               <RadioCardGroup<OAuthConsentAccess>
                 id={field.id}
                 aria-label="Access"
                 aria-describedby={field.inputDescribedById}
-                options={ACCESS_OPTIONS}
+                options={accessOptions}
                 value={props.access}
                 onValueChange={props.onAccessChange}
               />

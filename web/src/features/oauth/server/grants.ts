@@ -18,16 +18,17 @@ import {
   errorRedirectUrl,
   validateAuthorizationRequest,
 } from "./authorizationRequest";
-import { AUTHORIZATION_CODE_TTL_SECONDS } from "./config";
+import {
+  AUTHORIZATION_CODE_TTL_SECONDS,
+  grantedScope,
+  type OAuthAccess,
+} from "./config";
 import { OAuthError } from "./errors";
 import {
   AUTHORIZATION_CODE_PREFIX,
   generateSecret,
   hashSecret,
 } from "./tokens";
-
-/** OAuthAccess is the ceiling a user picks at consent. */
-export type OAuthAccess = "read" | "write";
 
 const ROLE_FOR_ACCESS: Record<OAuthAccess, Role> = {
   read: Role.VIEWER,
@@ -90,6 +91,12 @@ export async function approveAuthorization(params: {
   access: OAuthAccess;
 }): Promise<{ redirectUrl: string }> {
   const validated = await validateAuthorizationRequest(params.request);
+  if (validated.requestedAccess === "read" && params.access === "write") {
+    throw new OAuthError(
+      "invalid_scope",
+      "The client requested read access only",
+    );
+  }
 
   const project = await prisma.project.findFirst({
     where: { id: params.projectId, deletedAt: null },
@@ -123,7 +130,7 @@ export async function approveAuthorization(params: {
         orgId: project.orgId,
         projectId: project.id,
         role,
-        scope: validated.scope,
+        scope: grantedScope(params.access),
         resource: validated.resource,
         authorizationCodes: {
           create: {
