@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json, value::RawValue};
 /// providers do not bill as text tokens.
 const OPAQUE_KEYS: [&str; 3] = ["file_data", "image_url", "encrypted_content"];
 /// Members that hold such a payload only inside an object of an
-/// [`OPAQUE_TYPES`] type or under `input_audio`; elsewhere they are text.
+/// [`OPAQUE_TYPES`] type or under `input_audio` or `audio`; elsewhere they are text.
 const PAYLOAD_KEYS: [&str; 3] = ["data", "result", "signature"];
 /// A base64 source, a replayed generated image, and signed or redacted thinking.
 const OPAQUE_TYPES: [&str; 4] = [
@@ -92,7 +92,8 @@ pub(super) fn complete_usage(
 
 struct Text<'e> {
     estimate: &'e mut TokenEstimate,
-    /// The value sits under `input_audio`, whose `data` is always audio.
+    /// The value sits under `input_audio` or a replayed assistant `audio`,
+    /// whose `data` is always audio.
     audio: bool,
 }
 
@@ -176,7 +177,8 @@ impl<'de> Visitor<'de> for Text<'_> {
                     self.estimate.add(kind);
                 }
             } else {
-                members.next_value_seed(self.child(key == "input_audio"))?;
+                members
+                    .next_value_seed(self.child(matches!(key.as_ref(), "input_audio" | "audio")))?;
             }
         }
         if !(self.audio || opaque_type) {

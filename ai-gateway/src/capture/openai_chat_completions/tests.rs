@@ -436,7 +436,7 @@ fn tool_results_the_model_already_answered_are_not_scanned_again() {
 
 #[tokio::test]
 async fn cut_off_stream_is_charged_its_estimated_usage() {
-    let request = br#"{"model":"m","stream":true,"messages":[{"role":"user","content":[{"type":"text","text":"Summarise this page."},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}]}]}"#;
+    let request = br#"{"model":"m","stream":true,"messages":[{"role":"assistant","audio":{"data":"UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA="}},{"role":"user","content":[{"type":"text","text":"Summarise this page."},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="}}]}]}"#;
     let context =
         resolved_request_context_for(ApiFormat::OpenAiChatCompletions, "provider-secret", "usage")
             .await;
@@ -463,6 +463,6 @@ async fn cut_off_stream_is_charged_its_estimated_usage() {
     assert!(facts.usage_estimated);
     assert_eq!(
         facts.inference.usage_details,
-        Some(json!({"prompt_tokens": 20, "completion_tokens": 8, "total_tokens": 28}))
+        Some(json!({"prompt_tokens": 26, "completion_tokens": 8, "total_tokens": 34}))
     );
 }
