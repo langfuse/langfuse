@@ -1128,18 +1128,14 @@ async fn downstream_cancellation_does_not_erase_completed_capture() {
         if upstream_eof {
             execution.end_body();
         }
-        let writer = LogWriter::default();
-        let subscriber = tracing_subscriber::fmt()
-            .json()
-            .with_max_level(tracing::Level::DEBUG)
-            .with_writer(writer.clone())
-            .finish();
-        tracing::subscriber::with_default(subscriber, || execution.finish(RelayOutcome::Cancelled));
-        let facts = records(&writer);
-        assert_eq!(facts.len(), 1);
-        assert_eq!(facts[0]["outcome"], "cancelled");
-        assert_eq!(facts[0]["output_complete"], true);
-        assert_eq!(facts[0]["capture_complete"], true);
+        // Client disconnect records these facts. Finalizing an open SSE body
+        // happens here, and cancellation does not clear that completion.
+        let facts = execution
+            .take_facts(RelayOutcome::Cancelled)
+            .expect("capture is present");
+        assert_eq!(facts.outcome, RelayOutcome::Cancelled);
+        assert!(facts.inference.output_complete);
+        assert!(facts.inference.capture_complete);
     }
 }
 
