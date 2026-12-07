@@ -204,6 +204,14 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Views",
+    href: `/project/[projectId]/views`,
+    isActive: matchesPathname([`/project/[projectId]/views`]),
+    icon: Waypoints,
+    projectRbacScopes: ["dashboards:read"],
+    section: RouteSection.Main,
+  },
+  {
     title: "Tracing",
     icon: ListTree,
     productModule: "tracing",

@@ -1,1 +1,1 @@
-export { default } from "@/src/features/dashboard/ProjectHomePage";
+export { default } from "@/src/features/views/components/ProjectHome";
