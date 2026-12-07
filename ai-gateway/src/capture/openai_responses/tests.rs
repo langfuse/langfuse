@@ -1358,3 +1358,26 @@ fn model_items_between_the_newest_calls_neither_hide_outputs_nor_get_scanned() {
         ["result a", "result b"]
     );
 }
+
+#[tokio::test]
+async fn cut_off_stream_estimates_usage_despite_preliminary_zeros() {
+    let mut observer = observer("usage").await;
+    record_response(&mut observer, "text/event-stream");
+    // Vercel reports zero usage on `response.created`, before any output.
+    let created = json!({"type": "response.created", "response": {
+        "id": "gen_1", "status": "in_progress", "output": [],
+        "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
+    }});
+    observer.push_bytes(event("response.created", created).as_bytes());
+    observer.push_bytes(
+        event(
+            "response.output_text.delta",
+            json!({"delta": "Twelve bytes"}),
+        )
+        .as_bytes(),
+    );
+
+    let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();
+    assert!(facts.usage_estimated);
+    assert_eq!(facts.inference.usage_details.unwrap()["output_tokens"], 3);
+}

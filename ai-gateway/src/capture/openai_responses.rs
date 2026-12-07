@@ -69,12 +69,15 @@ impl OpenAiResponsesCapture {
     }
 
     pub(super) fn complete_stream_usage(&mut self, input: &TokenEstimate) -> bool {
-        let Some(output) = self.unreported_output.as_ref().filter(|_| {
-            self.facts.usage_details.is_none()
-                && self.facts.provider_status.as_deref() != Some("failed")
-        }) else {
+        let Some(output) = self
+            .unreported_output
+            .as_ref()
+            .filter(|_| self.facts.provider_status.as_deref() != Some("failed"))
+        else {
             return false;
         };
+        // Usage before a terminal event, such as Vercel's zeros on
+        // `response.created`, is not the final count.
         let mut usage = Map::new();
         estimate::complete_usage(
             &mut usage,
@@ -265,6 +268,7 @@ impl OpenAiResponsesCapture {
                     self.capture_response_facts(response);
                     if terminal {
                         self.terminal = true;
+                        self.unreported_output = None;
                         self.expected_items = response
                             .get("output")
                             .and_then(Value::as_array)
