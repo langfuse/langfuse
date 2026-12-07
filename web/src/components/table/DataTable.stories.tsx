@@ -53,7 +53,8 @@ import {
 import { default as TagList } from "@/src/features/tag/components/TagList";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { DropdownMenuItem } from "@/src/components/ui/dropdown-menu";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import {
   Copy,
   Folder,

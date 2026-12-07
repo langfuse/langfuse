@@ -5,7 +5,8 @@ import {
   type MetricUnit,
 } from "./chart-props";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
-import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 export function parseMetricUnit(
   unit: string | undefined,

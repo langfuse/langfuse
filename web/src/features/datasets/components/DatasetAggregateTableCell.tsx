@@ -8,7 +8,7 @@ import { api } from "@/src/utils/api";
 import { formatIntervalSeconds } from "@/src/utils/dates";
 import { cn } from "@/src/utils/tailwind";
 import { ClockIcon, ListTree } from "@langfuse/icons";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { type EnrichedDatasetRunItem } from "@langfuse/shared/src/server";
 import type { ScoreColumn } from "@/src/features/scores/types";
 import { ScoreRow } from "@/src/features/scores/components/ScoreRow";

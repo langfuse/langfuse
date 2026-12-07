@@ -25,7 +25,7 @@ import {
   resolveGuardrailTemplate,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 
 export type GatewayGuardrailsTableProps = Pick<
   TableProps<GatewayGuardrailRow>,

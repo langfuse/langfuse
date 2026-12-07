@@ -9,7 +9,7 @@ import {
   DecisionModelResultView,
   type DecisionModelQuestionResult,
 } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelResultView/DecisionModelResultView";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 export type TestResultPanelState =
   | { status: "empty" }

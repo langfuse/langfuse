@@ -34,7 +34,7 @@ import {
   BatchActionType,
   buildExperimentPath,
 } from "@langfuse/shared";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import {
   customRowHeightMenu,

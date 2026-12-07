@@ -10,7 +10,7 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 type Estimate = TopicCostEstimate & { prices: TopicCostEstimatePrices };
 

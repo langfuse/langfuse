@@ -8,7 +8,8 @@ import {
   type CostSource,
   type PriceSource,
 } from "@/src/features/traces/components/BreakdownTooltip";
-import { compactNumberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 /** Header cost: short, with the exact value on hover. */
 export const formatMetricCost = (cost: number) => usdFormatter(cost, 2, 3);

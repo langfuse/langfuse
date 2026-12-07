@@ -2,7 +2,7 @@ import { SkeletonText } from "@/src/components/design-system/SkeletonText/Skelet
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 import {
   createTableColumn,
   type TableColumnOptions,

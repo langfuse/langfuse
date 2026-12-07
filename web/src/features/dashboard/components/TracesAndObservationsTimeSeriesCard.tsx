@@ -2,7 +2,7 @@
 import { type FilterState } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,

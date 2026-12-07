@@ -59,7 +59,8 @@ import { default as useColumnVisibility } from "@/src/features/column-visibility
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { ObservationLevelTag } from "@/src/components/ObservationLevelTag";
-import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import {
   formatObservationCost,
   isObservationCostDisplayable,

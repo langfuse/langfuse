@@ -1,6 +1,6 @@
 import { InfoIcon } from "@langfuse/icons";
 import { api } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 
 type EstimatedCostRowProps = {

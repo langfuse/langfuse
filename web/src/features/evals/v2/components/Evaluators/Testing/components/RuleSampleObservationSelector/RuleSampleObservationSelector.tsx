@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { TopicsTargetObject, type FilterState } from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import {
   RULE_SAMPLE_FIELD_REGISTRY,
   TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY,

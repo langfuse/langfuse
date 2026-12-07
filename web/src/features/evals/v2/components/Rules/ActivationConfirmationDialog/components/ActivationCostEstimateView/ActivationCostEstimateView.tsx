@@ -2,7 +2,7 @@ import { EvalTemplateTypeEnum } from "@langfuse/shared";
 
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { RuleEvaluatorCostEstimate } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleEvaluatorCostEstimate";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 export function ActivationCostEstimateView({
   estimates,

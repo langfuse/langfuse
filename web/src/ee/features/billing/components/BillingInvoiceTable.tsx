@@ -9,7 +9,7 @@ import { createBadgeTableColumn } from "@/src/components/design-system/table/col
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type RouterOutputs } from "@/src/utils/api";
-import { costFormatter } from "@/src/utils/numbers";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
 
 export type BillingInvoiceRow = Omit<
   RouterOutputs["cloudBilling"]["getInvoices"]["invoices"][number],

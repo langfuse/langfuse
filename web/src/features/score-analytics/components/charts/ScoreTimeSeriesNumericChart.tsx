@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { LineChart } from "@/src/components/design-system/charts/LineChart/LineChart";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 
 export interface NumericTimeSeriesChartProps {
   data: Array<{

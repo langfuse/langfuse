@@ -1,7 +1,7 @@
 import { TopicsTargetObject } from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import {
   SampleObservationSelectorBase,
   type SampleObservation,

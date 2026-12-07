@@ -5,7 +5,8 @@ import {
   fillMissingValuesAndTransform,
 } from "@/src/features/dashboard/components/hooks";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
-import { costFormatter, compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { costFormatter } from "@/src/fns/formatting/costFormatter.pure";
 import { api } from "@/src/utils/api";
 import {
   type DashboardDateRangeAggregationOption,

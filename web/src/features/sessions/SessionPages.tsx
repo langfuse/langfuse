@@ -25,7 +25,7 @@ import {
   shouldRetryResourceQuery,
   type RouterOutputs,
 } from "@/src/utils/api";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 import { getNumberFromMap } from "@/src/utils/map-utils";
 import { useRouter } from "next/router";
 import React, {

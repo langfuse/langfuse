@@ -5,7 +5,7 @@ import {
   type AggregatedScoreData,
 } from "@langfuse/shared";
 
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 import { cn } from "@/src/utils/tailwind";
 import { BracesIcon, MessageCircleMore, Copy, Check } from "@langfuse/icons";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";

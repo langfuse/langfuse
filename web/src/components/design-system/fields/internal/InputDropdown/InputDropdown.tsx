@@ -10,7 +10,8 @@ import {
 } from "react";
 
 import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
-import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 import { Checkbox } from "../../../Checkbox/Checkbox";
 import { Badge } from "../../../Badge/Badge";
 import { DropdownIndicator } from "../../../DropdownIndicator/DropdownIndicator";

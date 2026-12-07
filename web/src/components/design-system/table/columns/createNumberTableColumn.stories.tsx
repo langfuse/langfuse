@@ -2,7 +2,7 @@ import preview from "../../../../../.storybook/preview";
 
 import { DataTable } from "@/src/components/table/data-table";
 import type { AsyncTableData } from "@/src/components/table/types";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 import { createNumberTableColumn } from "./createNumberTableColumn";
 
 type Row = {

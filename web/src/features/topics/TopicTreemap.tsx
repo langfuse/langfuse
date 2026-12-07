@@ -7,7 +7,7 @@ import { type PanZoomAnchor } from "@/src/utils/panZoomGestures";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
-import { compactNumberFormatter } from "@/src/utils/numbers";
+import { compactNumberFormatter } from "@/src/fns/formatting/compactNumberFormatter.pure";
 import {
   type TopicDisplay,
   UNASSIGNED_TOPIC_ID,

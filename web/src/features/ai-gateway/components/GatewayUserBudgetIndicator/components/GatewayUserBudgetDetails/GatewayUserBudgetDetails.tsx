@@ -5,7 +5,7 @@ import {
   getGatewaySpendLimitWindowEnd,
   getGatewaySpendLimitWindowStart,
 } from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 const BUDGET_TITLE_BY_INTERVAL: Record<GatewaySpendBudgetInterval, string> = {
   DAILY: "Daily budget",

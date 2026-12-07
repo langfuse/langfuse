@@ -7,7 +7,7 @@ import {
   GatewayUserBudgetDetails,
   type GatewayUserBudgetDetailsProps,
 } from "@/src/features/ai-gateway/components/GatewayUserBudgetIndicator/components/GatewayUserBudgetDetails/GatewayUserBudgetDetails";
-import { usdFormatter } from "@/src/utils/numbers";
+import { usdFormatter } from "@/src/fns/formatting/usdFormatter.pure";
 
 /** Remaining-budget pill in the Budgets header; opens the budget breakdown popover on click. */
 export function GatewayUserBudgetIndicator({

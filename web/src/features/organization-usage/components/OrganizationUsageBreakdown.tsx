@@ -21,7 +21,7 @@ import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props
 import { USAGE_BREAKDOWN_MAX_RANGE_MS } from "@/src/features/organization-usage/constants/usageBreakdown";
 import { api } from "@/src/utils/api";
 import { formatLocalIsoDate } from "@/src/utils/dates";
-import { numberFormatter } from "@/src/utils/numbers";
+import { numberFormatter } from "@/src/fns/formatting/numberFormatter.pure";
 import {
   toAbsoluteTimeRange,
   type TimeRange,
