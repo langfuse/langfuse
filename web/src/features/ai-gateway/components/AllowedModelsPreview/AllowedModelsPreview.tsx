@@ -110,7 +110,8 @@ export function AllowedModelsPreview({
           </div>
 
           {expanded ? (
-            <div id={panelId} className="flex flex-col gap-2">
+            // Align search and list with the summary text after ExpandToggle's 14px chevron + 6px gap.
+            <div id={panelId} className="flex flex-col gap-2 pl-5">
               <div
                 onKeyDown={(event) => {
                   if (event.key === "Enter") event.preventDefault();

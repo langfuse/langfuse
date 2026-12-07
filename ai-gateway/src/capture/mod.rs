@@ -196,6 +196,38 @@ pub(crate) fn response_spec(
     }
 }
 
+const FAST_TIERS: &[&str] = &["fast", "priority", "ultrafast"];
+const FAST_SPEED: &[&str] = &["fast"];
+const FAST_MODE_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["service_tier"]],
+        crate::policy_limits::Check::FastMode(FAST_TIERS),
+    ),
+    (
+        &[&["speed"]],
+        crate::policy_limits::Check::FastMode(FAST_SPEED),
+    ),
+];
+
+/// Where requests on `route` carry reasoning and fast-mode parameters, for policy limits.
+pub(crate) fn policy_limit_rules(
+    route: crate::providers::Route,
+) -> &'static [&'static [crate::policy_limits::Rule]] {
+    use crate::providers::Route;
+    match route {
+        Route::OpenAiChatCompletions => &[
+            FAST_MODE_RULES,
+            openai_responses::POLICY_LIMIT_RULES,
+            openai_chat_completions::POLICY_LIMIT_RULES,
+        ],
+        Route::OpenAiResponses | Route::OpenAiResponsesCompact => {
+            &[FAST_MODE_RULES, openai_responses::POLICY_LIMIT_RULES]
+        }
+        Route::AnthropicMessages => &[FAST_MODE_RULES, anthropic_messages::POLICY_LIMIT_RULES],
+        Route::OpenAiDecisions | Route::OpenAiEmbeddings | Route::AnthropicCountTokens => &[],
+    }
+}
+
 /// Owned before dispatch and moved into the response body. Drop also covers a
 /// cancelled provider future before response headers have arrived.
 pub(crate) struct ExecutionCapture {
@@ -220,6 +252,8 @@ pub(crate) struct ExecutionCapture {
     rejection: Option<GatewayRejection>,
     suppress_input: bool,
     suppress_output: bool,
+    /// The caller left before the response; the execution still ran to its end.
+    client_disconnected: bool,
 }
 
 impl ExecutionCapture {
@@ -248,6 +282,7 @@ impl ExecutionCapture {
             rejection: None,
             suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
         }
     }
 
@@ -319,6 +354,7 @@ impl ExecutionCapture {
             rejection: None,
             suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
         }
     }
 
@@ -411,6 +447,17 @@ impl ExecutionCapture {
         self.suppress_output = true;
     }
 
+    /// Finishing delivers a generation or charges spend limits.
+    pub(crate) fn records_on_finish(&self) -> bool {
+        self.delivery.is_some() || self.spend_limits.is_some()
+    }
+
+    /// The caller hung up before the response arrived, so an execution that still
+    /// reads the response to its end is recorded as cancelled.
+    pub(crate) fn record_client_disconnect(&mut self) {
+        self.client_disconnected = true;
+    }
+
     pub(crate) fn record_response(&mut self, status: u16, headers: &HeaderMap) {
         if let Some(protocol) = &mut self.protocol {
             self.http_status = Some(status);
@@ -451,6 +498,11 @@ impl ExecutionCapture {
     }
 
     pub(crate) fn finish(&mut self, outcome: RelayOutcome) {
+        let outcome = if self.client_disconnected && outcome == RelayOutcome::Eof {
+            RelayOutcome::Cancelled
+        } else {
+            outcome
+        };
         let span = self.span.clone();
         let _entered = span.enter();
         crate::observability::execution_failed(outcome);
@@ -483,7 +535,7 @@ impl ExecutionCapture {
         self.deliver(facts);
     }
 
-    fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
+    pub(crate) fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
         let (api_format, mut inference) = self.protocol.take()?.into_facts();
         // Only replace a captured input so USAGE mode and existing omissions
         // (size_limit, content_encoding) stay unchanged.
@@ -511,6 +563,7 @@ impl ExecutionCapture {
             response_body_bytes: self.response_body_bytes,
             metadata: std::mem::take(&mut self.metadata),
             outcome,
+            client_disconnected: self.client_disconnected,
             charged_cost_details: None,
             rejection: self.rejection.take(),
             inference,

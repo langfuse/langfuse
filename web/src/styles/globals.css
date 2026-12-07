@@ -979,6 +979,17 @@
     transition: none !important;
   }
 
+  .react-grid-item.react-grid-placeholder {
+    background: hsl(var(--foreground-tertiary)) !important;
+    opacity: 0.15 !important;
+    border-radius: var(--radius-lg);
+  }
+
+  /* A resized card stays in front of its placeholder, like a dragged one. */
+  .react-grid-item.resizing {
+    z-index: 3 !important;
+  }
+
   /* Custom styles for react-grid-layout resize handle */
   .react-resizable-handle {
     position: absolute;

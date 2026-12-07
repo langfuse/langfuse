@@ -665,7 +665,7 @@ export function SampleObservationSelectorBase(
             onQueryPresetPick={onQueryPresetPick}
             aiDataContext={aiDataContext}
             aiScoreNames={aiScoreNames}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
           <ObservationFilterBuilder
