@@ -65,7 +65,7 @@ export function metadataMap(
  *
  *     mapFromArrays(arrayReverse(names), arrayReverse(values))[key]
  *
- * Keys follow {@link mapValue}: a string is bound, a
+ * Keys follow `mapValue`: a string is bound, a
  * `literal(...)` is inlined. `names` / `values` must be one relation's
  * `metadata_names` / `metadata_values` refs; anything else throws.
  */

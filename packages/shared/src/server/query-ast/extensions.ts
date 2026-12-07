@@ -11,8 +11,8 @@
  *     {@link useFinal}) that apply those plugins while extending the builder's
  *     output row type, so produced aliases are type-checked and misspelled
  *     references are compile errors.
- *   - Typed expression helpers ({@link mapKeys}, {@link metadataValue},
- *     {@link medianExact}, …) that build ClickHouse aggregates, map/array
+ *   - Typed expression helpers (`mapKeys`, `metadataValue`,
+ *     `medianExact`, …) that build ClickHouse aggregates, map/array
  *     function calls and `metadata[key]` subscripts as real, parameter-bound
  *     nodes — never raw SQL strings — so they escape and compose like any other
  *     expression. They live in the topic modules under `extensions/` and are
@@ -119,7 +119,6 @@ export { tuple } from "./extensions/tuples";
 export { tupleIn } from "./extensions/tuples";
 export { mapKeys } from "./extensions/maps";
 export { mapValues } from "./extensions/maps";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { mapContains } from "./extensions/maps";
 export { mapValue } from "./extensions/maps";
 export { sumMapValuesWhereKeyContains } from "./extensions/maps";

@@ -117,7 +117,7 @@ export function countEqual<T>(
 /**
  * ClickHouse `arrayJoin(array)` in a select list: one row per element, the
  * element as the value. Distinct from the ARRAY JOIN clause
- * ({@link arrayJoin}).
+ * (`arrayJoin`).
  */
 export function arrayJoinElements<T>(array: Expression<T[]>): ChExpression<T> {
   return functionCall("arrayJoin", [array]);
