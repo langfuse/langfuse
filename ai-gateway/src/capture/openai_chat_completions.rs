@@ -1,7 +1,10 @@
 //! `OpenAI` Chat Completions request, JSON response and streamed choice capture.
 use super::{
     InputOmission, MAX_FACT_STRING, MAX_ITEMS, MAX_OUTPUT_CAPTURE_BYTES, RawRequest,
-    bounded_string, error_detail, facts::ProviderFacts, response::ResponseBody,
+    bounded_string, error_detail,
+    estimate::{self, TokenEstimate},
+    facts::ProviderFacts,
+    response::ResponseBody,
 };
 use crate::resolution::IngestionMode;
 use axum::http::HeaderMap;
@@ -57,6 +60,8 @@ pub(super) struct OpenAiChatCompletionsCapture {
     terminal: bool,
     request_complete: bool,
     response_valid: bool,
+    /// Generated text of a stream whose final usage has not arrived.
+    unreported_output: Option<TokenEstimate>,
 }
 
 /// A capture gap: the recorded output no longer matches what was relayed.
@@ -251,28 +256,39 @@ fn reserve(used: &mut usize, bytes: usize) -> Result<(), Gap> {
     }
 }
 
-/// The first generated text, refusal, tool or function arguments, or audio.
-fn has_generated_content(delta: &Map<String, Value>) -> bool {
-    let nonempty = |value: Option<&Value>| {
-        value
-            .and_then(Value::as_str)
-            .is_some_and(|value| !value.is_empty())
-    };
-    let arguments = |call: &Value| nonempty(call.pointer("/function/arguments"));
-    nonempty(delta.get("content"))
-        || nonempty(delta.get("refusal"))
-        || delta
-            .get("tool_calls")
-            .and_then(Value::as_array)
-            .is_some_and(|calls| calls.iter().any(arguments))
-        || nonempty(
-            delta
-                .get("function_call")
-                .and_then(|call| call.get("arguments")),
-        )
-        || delta
-            .get("audio")
-            .is_some_and(|audio| nonempty(audio.get("data")) || nonempty(audio.get("transcript")))
+/// Counts the generated text, refusal, tool or function arguments and audio
+/// transcript in `delta`. Returns whether it carries any generated content,
+/// audio data included.
+fn count_generated(delta: &Map<String, Value>, mut generated: Option<&mut TokenEstimate>) -> bool {
+    fn nonempty(value: Option<&Value>) -> Option<&str> {
+        value.and_then(Value::as_str).filter(|v| !v.is_empty())
+    }
+    let calls = delta.get("tool_calls").and_then(Value::as_array);
+    let audio = delta.get("audio");
+    let texts = [
+        delta.get("content"),
+        delta.get("refusal"),
+        delta
+            .get("function_call")
+            .and_then(|call| call.get("arguments")),
+        audio.and_then(|audio| audio.get("transcript")),
+    ]
+    .into_iter()
+    .chain(
+        calls
+            .into_iter()
+            .flatten()
+            .map(|call| call.pointer("/function/arguments")),
+    )
+    .filter_map(nonempty);
+    let mut started = nonempty(audio.and_then(|audio| audio.get("data"))).is_some();
+    for text in texts {
+        if let Some(generated) = generated.as_deref_mut() {
+            generated.add(text);
+        }
+        started = true;
+    }
+    started
 }
 
 impl OpenAiChatCompletionsCapture {
@@ -285,6 +301,7 @@ impl OpenAiChatCompletionsCapture {
             terminal: false,
             request_complete: false,
             response_valid: true,
+            unreported_output: None,
         };
         match request {
             Ok(request) => {
@@ -301,9 +318,29 @@ impl OpenAiChatCompletionsCapture {
 
     pub(super) fn record_response(&mut self, headers: &HeaderMap) {
         self.body = ResponseBody::from_headers(headers);
+        self.unreported_output =
+            matches!(self.body, ResponseBody::Sse(_)).then(TokenEstimate::default);
         if matches!(self.body, ResponseBody::Unavailable) {
             self.response_valid = false;
         }
+    }
+
+    pub(super) fn complete_stream_usage(&mut self, input: &TokenEstimate) -> bool {
+        let Some(output) = self.unreported_output.as_ref().filter(|_| {
+            self.facts.usage_details.is_none()
+                && self.facts.provider_status.as_deref() != Some("failed")
+        }) else {
+            return false;
+        };
+        let mut usage = Map::new();
+        estimate::complete_usage(
+            &mut usage,
+            ("prompt_tokens", input),
+            ("completion_tokens", output),
+            Some("total_tokens"),
+        );
+        self.facts.usage_details = Some(Value::Object(usage));
+        true
     }
 
     pub(super) fn push_bytes(&mut self, bytes: &[u8], parse_limit: usize) -> bool {
@@ -426,7 +463,7 @@ impl OpenAiChatCompletionsCapture {
             completion_started |= choice
                 .get("delta")
                 .and_then(Value::as_object)
-                .is_some_and(has_generated_content);
+                .is_some_and(|delta| count_generated(delta, self.unreported_output.as_mut()));
             if self
                 .output
                 .as_mut()

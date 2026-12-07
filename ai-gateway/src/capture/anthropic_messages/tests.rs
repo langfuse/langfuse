@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     capture::{
         ExecutionCapture, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
-        ProtocolCapture, ProviderFacts, RequestInput,
+        ProtocolCapture, ProviderFacts, RelayOutcome, RequestInput,
     },
     providers::{ProviderLimits, ProviderTransport, Route},
     resolution::ApiFormat,
@@ -776,4 +776,26 @@ fn the_system_prompt_counts_only_on_the_first_turn() {
         ),
         ["result a", "result b"]
     );
+}
+
+#[tokio::test]
+async fn cut_off_stream_keeps_reported_input_and_estimates_output() {
+    let mut observer = new_observer("usage").await;
+    record_response(&mut observer, 200, "text/event-stream");
+    for piece in [
+        message_start(),
+        event(
+            "content_block_delta",
+            json!({"index":0,"delta":{"type":"text_delta","text":"Twelve bytes"}}),
+        ),
+    ] {
+        observer.push_bytes(piece.as_bytes());
+    }
+
+    let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();
+    assert!(facts.usage_estimated);
+    let usage = facts.inference.usage_details.unwrap();
+    assert_eq!(usage["input_tokens"], 7);
+    assert_eq!(usage["cache_read_input_tokens"], 16399);
+    assert_eq!(usage["output_tokens"], 3);
 }

@@ -286,6 +286,7 @@ impl ProviderTransport {
         redactions: &[crate::guardrails::redact::BodyEdit],
         reservation: Option<BodyReservation>,
         charges_spend: bool,
+        streaming: bool,
         correlation: &mut RequestCorrelation,
     ) -> Result<(ExecutionCapture, Option<BodyReservation>), ProviderError> {
         if !route.captures_generation() {
@@ -314,6 +315,7 @@ impl ProviderTransport {
                 &self.cpu,
                 CpuClass::for_context(context),
                 capture_body,
+                streaming,
                 reservation,
             )
             .await
@@ -365,6 +367,7 @@ impl ProviderTransport {
                 &redactions,
                 reservation,
                 permit.charges_spend(),
+                streaming,
                 correlation,
             )
             .await?;
