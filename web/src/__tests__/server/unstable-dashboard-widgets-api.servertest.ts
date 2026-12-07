@@ -516,6 +516,20 @@ describe("/api/public/unstable/dashboard-widgets API", () => {
       name: "Renamed widget",
       filters: [staleFilter],
     });
+
+    // A read-modify-write client echoes the stored filters back unchanged.
+    const { id: _id, createdAt: _c, updatedAt: _u, ...echoed } = response.body;
+    const echoResponse = await makeZodVerifiedAPICall(
+      PatchUnstableDashboardWidgetResponse,
+      "PATCH",
+      `/api/public/unstable/dashboard-widgets/${widget.id}`,
+      { ...echoed, name: "Renamed again" },
+      auth,
+    );
+    expect(echoResponse.body).toMatchObject({
+      name: "Renamed again",
+      filters: [staleFilter],
+    });
   });
 
   it("rejects patching a widget into the legacy traces view", async () => {
