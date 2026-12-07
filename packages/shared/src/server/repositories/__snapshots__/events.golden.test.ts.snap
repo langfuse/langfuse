@@ -10707,11 +10707,10 @@ exports[`golden: events row-selection planner family > planner select=count filt
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": [
+      "param2": [
         "GENERATION",
       ],
-      "param4": 1,
+      "param3": 1,
     },
     "route": "unknown",
     "sql": "WITH
@@ -10722,16 +10721,16 @@ exports[`golden: events row-selection planner family > planner select=count filt
             ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ASC, e.event_ts ASC, e.span_id ASC) AS _rn
         FROM events_core AS e
         WHERE (e.project_id = {param1:String})
-            AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
+            AND (e.type IN ({param2:Array(String)}))
     )
 SELECT count(*) AS count
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})))
+    AND (e.type IN ({param2:Array(String)}))
     AND (e.span_id IN (
         SELECT span_id
         FROM qualifying_obs
-        WHERE _rn = {param4:UInt32}
+        WHERE _rn = {param3:UInt32}
     ))",
   },
 ]
@@ -11292,21 +11291,19 @@ exports[`golden: events row-selection planner family > topic filters > planner f
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param10": [
-        "golden-topic",
-      ],
-      "param11": 1,
-      "param12": 50,
-      "param2": "golden-project",
-      "param3": "2025-12-01 00:00:00.000",
-      "param4": "2026-01-02 00:00:00.000",
-      "param5": "golden-project",
-      "param6": "2025-11-29 00:00:00.000",
-      "param7": "2026-01-02 00:00:00.001",
-      "param8": "golden-facet",
-      "param9": [
+      "param10": 50,
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": "2025-11-29 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.001",
+      "param6": "golden-facet",
+      "param7": [
         "golden-run",
       ],
+      "param8": [
+        "golden-topic",
+      ],
+      "param9": 1,
     },
     "route": "unknown",
     "sql": "WITH
@@ -11317,7 +11314,7 @@ exports[`golden: events row-selection planner family > topic filters > planner f
             ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ASC, e.event_ts ASC, e.span_id ASC) AS _rn
         FROM events_core AS e
         WHERE (e.project_id = {param1:String})
-            AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+            AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
     )
 SELECT
     e.span_id AS id,
@@ -11371,55 +11368,55 @@ SELECT
     ) AS time_to_first_token
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time < {param4:DateTime64(3, 'UTC')}))
+    AND ((e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time < {param3:DateTime64(3, 'UTC')}))
     AND (e.trace_id IN (
-        SELECT trace_id
+        SELECT current.trace_id
         FROM
         (
             SELECT
-                trace_id,
-                facet_id,
-                facet_version,
-                unit_start_time,
-                summary_processed_at,
-                topic_stable_id,
-                topic_id,
-                clustering_run_id
-            FROM topic_assignments
-            WHERE (project_id = {param5:String})
-                AND (unit_start_time >= {param6:DateTime64(3)})
-                AND (unit_start_time < {param7:DateTime64(3)})
-                AND (facet_id = {param8:String})
-                AND (trace_id != '')
-                AND (trace_id IN (
-                    SELECT trace_id
-                    FROM topic_assignments
-                    WHERE (project_id = {param5:String})
-                        AND (unit_start_time >= {param6:DateTime64(3)})
-                        AND (unit_start_time < {param7:DateTime64(3)})
-                        AND (facet_id = {param8:String})
-                        AND (trace_id != '')
-                        AND (clustering_run_id IN ({param9:Array(String)}))
-                        AND (topic_stable_id IN ({param10:Array(String)}))
+                ta.trace_id,
+                ta.facet_id,
+                ta.facet_version,
+                ta.unit_start_time,
+                ta.summary_processed_at,
+                ta.topic_stable_id,
+                ta.topic_id,
+                ta.clustering_run_id
+            FROM topic_assignments AS ta
+            WHERE (ta.project_id = {param1:String})
+                AND (ta.unit_start_time >= {param4:DateTime64(3)})
+                AND (ta.unit_start_time < {param5:DateTime64(3)})
+                AND (ta.facet_id = {param6:String})
+                AND (ta.trace_id != '')
+                AND (ta.trace_id IN (
+                    SELECT tc.trace_id
+                    FROM topic_assignments AS tc
+                    WHERE (tc.project_id = {param1:String})
+                        AND (tc.unit_start_time >= {param4:DateTime64(3)})
+                        AND (tc.unit_start_time < {param5:DateTime64(3)})
+                        AND (tc.facet_id = {param6:String})
+                        AND (tc.trace_id != '')
+                        AND (tc.clustering_run_id IN ({param7:Array(String)}))
+                        AND (tc.topic_stable_id IN ({param8:Array(String)}))
                 ))
-                AND (clustering_run_id IN ({param9:Array(String)}))
+                AND (ta.clustering_run_id IN ({param7:Array(String)}))
             ORDER BY
-                facet_version DESC,
-                created_at DESC,
-                origin DESC
+                ta.facet_version DESC,
+                ta.created_at DESC,
+                ta.origin DESC
             LIMIT 1 BY
-                facet_id,
-                clustering_run_id,
-                trace_id
-        )
-        WHERE topic_stable_id IN ({param10:Array(String)})
+                ta.facet_id,
+                ta.clustering_run_id,
+                ta.trace_id
+        ) AS current
+        WHERE current.topic_stable_id IN ({param8:Array(String)})
     ))
     AND (e.span_id IN (
         SELECT span_id
         FROM qualifying_obs
-        WHERE _rn = {param11:UInt32}
+        WHERE _rn = {param9:UInt32}
     ))
-LIMIT {param12:Int32}",
+LIMIT {param10:Int64}",
   },
 ]
 `;
