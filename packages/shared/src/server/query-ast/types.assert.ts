@@ -155,7 +155,7 @@ export function topicsColumnTypeAssertions(): void {
   db.selectFrom("topic_facet_summaries as s")
     .select("s.trace_id")
     // @ts-expect-error an enum column compares to one of its value names
-    .where("s.processing_state", "=", "complet");
+    .where("s.processing_state", "=", "finished");
 }
 
 /**
