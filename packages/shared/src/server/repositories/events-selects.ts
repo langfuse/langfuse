@@ -183,19 +183,25 @@ export const TRACE_AGGREGATION_FIELDS = [
   "experiment_id",
 ] as const;
 
+/** `mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))` */
 const eventsMetadataMap = (eb: EventsExpressionBuilder) =>
   metadataMap(eb.ref("e.metadata_names"), eb.ref("e.metadata_values"));
 
 /**
  * The event's metadata value for `key`; the last entry of a duplicated key
  * wins. Keys follow `mapValue`: a string is bound, a `literal(...)` is inlined.
+ *
+ *     mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values))[key]
  */
 export const eventsMetadataValue = scopedToEvents(
   (eb, key: string | Expression<string>) =>
     metadataValue(eb.ref("e.metadata_names"), eb.ref("e.metadata_values"), key),
 );
 
-/** The event is a root observation: no parent span, or an app root. */
+/**
+ * The event is a root observation: no parent span, or an app root.
+ * `(e.parent_span_id = '' or e.is_app_root = true)`
+ */
 export const eventsIsRootObservation = scopedToEvents((eb) =>
   eb.or([
     eb("e.parent_span_id", "=", literal("")),
@@ -206,6 +212,11 @@ export const eventsIsRootObservation = scopedToEvents((eb) =>
 /**
  * An event's trace name: the stored `trace_name`, else the name of a root
  * observation, else NULL.
+ *
+ *     coalesce(
+ *       nullIf(e.trace_name, ''),
+ *       if((e.parent_span_id = '' or e.is_app_root = true), nullIf(e.name, ''), null)
+ *     )
  */
 export const eventsTraceName = scopedToEvents((eb) =>
   eb.fn.coalesce(
@@ -220,9 +231,10 @@ export const eventsTraceName = scopedToEvents((eb) =>
 
 /**
  * {@link eventsTraceName} as a non-null String, '' when the event has no trace
- * name. Projected under `trace_name`, the nullable form would clash with the
- * physical String column of the same name once a query also filters and sorts
- * on it (ClickHouse AMBIGUOUS_COLUMN_NAME).
+ * name: `ifNull(<eventsTraceName>, '')`. Projected under `trace_name`, the
+ * nullable form would clash with the physical String column of the same name
+ * once a query also filters and sorts on it (ClickHouse
+ * AMBIGUOUS_COLUMN_NAME).
  */
 const eventsTraceNameOrEmpty = scopedToEvents((eb) =>
   ifNull(eventsTraceName(eb), literal("")),
@@ -232,6 +244,12 @@ const eventsTraceNameOrEmpty = scopedToEvents((eb) =>
  * A trace's name over its events, grouped by trace: the latest non-empty
  * `trace_name`, else the latest non-empty name of a root observation, else
  * NULL. The aggregate counterpart of {@link eventsTraceName}.
+ *
+ *     coalesce(
+ *       nullIf(argMaxIf(e.trace_name, e.event_ts, e.trace_name <> ''), ''),
+ *       nullIf(argMaxIf(e.name, e.event_ts,
+ *         ((e.parent_span_id = '' or e.is_app_root = true) and e.name <> '')), '')
+ *     )
  */
 export const eventsTraceNameAggregate = scopedToEvents((eb) =>
   eb.fn.coalesce(
@@ -257,16 +275,20 @@ export const eventsTraceNameAggregate = scopedToEvents((eb) =>
 const traceNameSelect = (eb: EventsExpressionBuilder) =>
   eventsTraceNameOrEmpty(eb).as("trace_name");
 
-/** The latest non-empty value of `column` across a trace's events. */
+/**
+ * The latest non-empty value of `column` across a trace's events:
+ * `argMaxIf(column, e.event_ts, column != '')`.
+ */
 const latestNonEmptyOf = (
   eb: EventsExpressionBuilder,
   column: `e.${StringColumn}`,
 ) => latestNonEmpty(eb.ref(column), eb.ref("e.event_ts"));
 
 /**
- * `column` of the trace's root observation. Generic in the column, so the
- * aggregate keeps that column's type (`e.bookmarked` → `boolean`), not the
- * union of every events column type.
+ * `column` of the trace's root observation,
+ * `argMaxIf(column, e.event_ts, e.parent_span_id = '')`. Generic in the
+ * column, so the aggregate keeps that column's type (`e.bookmarked` →
+ * `boolean`), not the union of every events column type.
  */
 const ofRootSpan = <C extends EventsColumn>(
   eb: EventsExpressionBuilder,
@@ -278,6 +300,7 @@ const ofRootSpan = <C extends EventsColumn>(
     eb("e.parent_span_id", "=", literal("")),
   );
 
+/** `countIf(e.level = '<level>')`, the level inlined. */
 const countLevel = (eb: EventsExpressionBuilder, level: string) =>
   countIf(eb("e.level", "=", literal(level)));
 
@@ -345,7 +368,7 @@ function traceAggregationSelectMap(eb: EventsExpressionBuilder) {
           [
             arrayExists(
               (x) => eb(x, "=", literal(level)),
-              groupArray(eb.ref("e.level")),
+              [groupArray(eb.ref("e.level"))],
             ),
             literal(level),
           ] as const,
@@ -461,7 +484,10 @@ function sessionAggregationSelectMap(eb: EventsExpressionBuilder) {
   } satisfies Record<string, EventsSelection>;
 }
 
-/** Orders a session's events by start, then write time, then span id. */
+/**
+ * Orders a session's events by start, then write time, then span id:
+ * `tuple(e.start_time, e.event_ts, e.span_id)`.
+ */
 const latestSpanOrder = (eb: EventsExpressionBuilder) =>
   tuple(eb.ref("e.start_time"), eb.ref("e.event_ts"), eb.ref("e.span_id"));
 
@@ -502,7 +528,10 @@ const experimentAggregationSelects = scopedToEvents(
     ] satisfies EventsSelection[],
 );
 
-/** Milliseconds from an event's start to `end`, NULL while `end` is unset. */
+/**
+ * Milliseconds from an event's start to `end`, NULL while `end` is unset:
+ * `if(isNull(end), null, dateDiff('millisecond', e.start_time, end))`.
+ */
 const millisecondsSinceStart = scopedToEvents(
   (
     eb: EventsExpressionBuilder,
@@ -515,7 +544,10 @@ const millisecondsSinceStart = scopedToEvents(
     ),
 );
 
-/** {@link millisecondsSinceStart} in seconds. */
+/**
+ * {@link millisecondsSinceStart} in seconds:
+ * `if(isNull(end), null, dateDiff('millisecond', e.start_time, end) / 1000)`.
+ */
 export const secondsSinceStart = scopedToEvents(
   (
     eb: EventsExpressionBuilder,
@@ -695,7 +727,11 @@ export const EVENTS_LATENCY_MS_SQL = renderEventsSelects((eb) => [
   millisecondsSinceStart(eb, "e.end_time").as("latency_ms"),
 ]).latency_ms;
 
-/** The `metrics` field set with latencies in seconds instead of milliseconds. */
+/**
+ * The `metrics` field set with latencies in seconds instead of milliseconds:
+ * {@link secondsSinceStart} to `e.end_time` as `latency` and to
+ * `e.completion_start_time` as `time_to_first_token`.
+ */
 export const eventsMetricsSecondsSelects = scopedToEvents(
   (eb) =>
     [

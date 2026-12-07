@@ -924,15 +924,15 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "model_not_allowed",
         ),
         R::ReasoningLevelNotAllowed => (
-            StatusCode::FORBIDDEN,
+            StatusCode::BAD_REQUEST,
             "Reasoning level is not allowed by model access policy",
-            "permission_error",
+            "invalid_request_error",
             "reasoning_level_not_allowed",
         ),
         R::FastModeNotAllowed => (
-            StatusCode::FORBIDDEN,
+            StatusCode::BAD_REQUEST,
             "Fast mode is not allowed by model access policy",
-            "permission_error",
+            "invalid_request_error",
             "fast_mode_not_allowed",
         ),
         // OpenAI's own rate-limit type and code, so SDKs treat it as a 429 to back off.

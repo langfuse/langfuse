@@ -1,4 +1,3 @@
-/* eslint-disable boundaries/dependencies */
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import {
@@ -6,8 +5,11 @@ import {
   type IOTableCellMediaRenderer,
   type IOTableCellVariant,
 } from "@/src/components/design-system/table/components/IOTableCell/IOTableCell";
+// eslint-disable-next-line boundaries/dependencies -- Preserve the default media resolver for app tables.
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
+// eslint-disable-next-line boundaries/dependencies -- Respect the app table's live row height.
 import { useBoundRowHeightIO } from "@/src/components/table/data-table-row-height-switch";
+// eslint-disable-next-line boundaries/dependencies -- Reuse the app table's cell background type.
 import { type DataTableCellBackground } from "@/src/components/table/types";
 import {
   createTableColumn,
