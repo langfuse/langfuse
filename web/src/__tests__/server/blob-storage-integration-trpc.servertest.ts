@@ -1014,14 +1014,14 @@ describe("Blob Storage Integration tRPC Router", () => {
         },
       });
       expect(rows).toHaveLength(2);
-      const reEnable = rows.find((row) => row.before !== null);
-      expect(JSON.parse(reEnable?.before ?? "null")).toMatchObject({
+      const reenableRow = rows.find((row) => row.before !== null);
+      expect(JSON.parse(reenableRow?.before ?? "null")).toMatchObject({
         enabled: false,
         accessKeyId: baseConfig.accessKeyId,
         hasSecretAccessKey: true,
         lastError,
       });
-      expect(JSON.parse(reEnable?.after ?? "null")).toMatchObject({
+      expect(JSON.parse(reenableRow?.after ?? "null")).toMatchObject({
         enabled: true,
         accessKeyId: baseConfig.accessKeyId,
         request: { requestedEnabled: true, secretAccessKeyProvided: false },
