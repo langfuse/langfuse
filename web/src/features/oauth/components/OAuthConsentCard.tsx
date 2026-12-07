@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
@@ -8,10 +8,11 @@ type OAuthConsentCardProps = {
   clientName: string;
   redirectTarget: string;
   scopes: string[];
-  /** The decision endpoint; each answer is posted to it as a form. */
-  decisionUrl: string;
-  /** The project API scopes apply to, or null when none is needed. */
-  projectId: string | null;
+  onDecide: (approve: boolean) => void;
+  /** The answer being sent, or null while the user has not answered. */
+  pending: "approve" | "deny" | null;
+  /** False while the user still has to pick something, like a project. */
+  canApprove: boolean;
   /** Where the user picks the project that API scopes apply to. */
   children?: ReactNode;
   error: string | null;
@@ -21,15 +22,12 @@ export function OAuthConsentCard({
   clientName,
   redirectTarget,
   scopes,
-  decisionUrl,
-  projectId,
+  onDecide,
+  pending,
+  canApprove,
   children,
   error,
 }: OAuthConsentCardProps) {
-  const approveFormId = useId();
-  const denyFormId = useId();
-  const [submitted, setSubmitted] = useState<"approve" | "deny" | null>(null);
-
   return (
     <Card>
       <div className="flex flex-col gap-6 p-6">
@@ -69,40 +67,19 @@ export function OAuthConsentCard({
           </p>
         ) : null}
 
-        <form
-          id={approveFormId}
-          method="post"
-          action={decisionUrl}
-          onSubmit={() => setSubmitted("approve")}
-        >
-          <input type="hidden" name="approve" value="true" />
-          {projectId ? (
-            <input type="hidden" name="projectId" value={projectId} />
-          ) : null}
-        </form>
-        <form
-          id={denyFormId}
-          method="post"
-          action={decisionUrl}
-          onSubmit={() => setSubmitted("deny")}
-        >
-          <input type="hidden" name="approve" value="false" />
-        </form>
         <div className="flex justify-end gap-2">
           <Button
             text="Deny"
             variant="outline"
-            type="submit"
-            form={denyFormId}
-            loading={submitted === "deny"}
-            disabled={submitted !== null}
+            onClick={() => onDecide(false)}
+            loading={pending === "deny"}
+            disabled={pending !== null}
           />
           <Button
             text="Allow"
-            type="submit"
-            form={approveFormId}
-            loading={submitted === "approve"}
-            disabled={submitted !== null || projectId === ""}
+            onClick={() => onDecide(true)}
+            loading={pending === "approve"}
+            disabled={pending !== null || !canApprove}
           />
         </div>
       </div>

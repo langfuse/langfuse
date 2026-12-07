@@ -6,6 +6,6 @@ import { interactionRedirectRoute } from "@/src/features/oauth/server/interactio
  * path. The consent page calls the sibling endpoints below this path, which
  * receive that cookie.
  */
-export default interactionRedirectRoute("GET", ({ req, res, uid, userId }) =>
+export default interactionRedirectRoute(({ req, res, uid, userId }) =>
   resumeInteraction({ req, res }, uid, userId),
 );

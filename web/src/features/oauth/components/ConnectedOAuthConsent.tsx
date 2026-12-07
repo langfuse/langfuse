@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
+import { useRouter } from "next/router";
 import { useState } from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -49,12 +50,32 @@ async function fetchInteraction(uid: string): Promise<InteractionView> {
   return body;
 }
 
+type Decision = { approve: true; projectId?: string } | { approve: false };
+
+/** postDecision records the user's answer and returns where the browser goes next. */
+async function postDecision(uid: string, decision: Decision): Promise<string> {
+  const response = await fetch(interactionUrl(uid, "decision"), {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(decision),
+  });
+  const body = (await response.json().catch(() => null)) as {
+    redirectTo?: string;
+    error?: string;
+  } | null;
+  if (!response.ok || typeof body?.redirectTo !== "string") {
+    throw new Error(errorMessage(body?.error) ?? ERROR_MESSAGES.failed);
+  }
+  return body.redirectTo;
+}
+
 export function ConnectedOAuthConsent({
   uid,
   errorCode,
 }: {
   uid: string;
-  /** Set when a previous answer to this request failed. */
+  /** Set when picking this request up again after sign-in failed. */
   errorCode: string | undefined;
 }) {
   const interaction = useQuery({
@@ -104,15 +125,11 @@ function ContinueAuthorization({
   clientName: string;
 }) {
   const session = useSession();
+  const router = useRouter();
   const [submitted, setSubmitted] = useState(false);
   return (
     <Card>
-      <form
-        method="get"
-        action={interactionUrl(uid)}
-        onSubmit={() => setSubmitted(true)}
-        className="flex flex-col gap-6 p-6"
-      >
+      <div className="flex flex-col gap-6 p-6">
         <div className="flex flex-col gap-1">
           <h1 className="text-xl font-bold">Continue to {clientName}</h1>
           <p className="text-muted-foreground text-sm">
@@ -122,12 +139,14 @@ function ContinueAuthorization({
         <div className="flex justify-end">
           <Button
             text="Continue"
-            type="submit"
             loading={submitted}
-            disabled={submitted}
+            onClick={async () => {
+              setSubmitted(true);
+              await router.push(interactionUrl(uid));
+            }}
           />
         </div>
-      </form>
+      </div>
     </Card>
   );
 }
@@ -142,8 +161,37 @@ function ConsentDecision({
   error: string | null;
 }) {
   const session = useSession();
+  const router = useRouter();
   const [projectId, setProjectId] = useState("");
+  const [pending, setPending] = useState<"approve" | "deny" | null>(null);
+  const [decisionError, setDecisionError] = useState<string | null>(null);
   const needsProject = view.apiScopes.length > 0;
+
+  // Navigating, rather than following a redirect from a form post, keeps the
+  // page's CSP form-action from blocking the way back to the application.
+  // The router loads URLs that are not pages, like this one, in full.
+  const decide = async (approve: boolean) => {
+    setPending(approve ? "approve" : "deny");
+    setDecisionError(null);
+    let redirectTo: string;
+    try {
+      redirectTo = await postDecision(
+        uid,
+        approve
+          ? { approve, projectId: needsProject ? projectId : undefined }
+          : { approve },
+      );
+    } catch (decisionFailure) {
+      setDecisionError(
+        decisionFailure instanceof Error
+          ? decisionFailure.message
+          : ERROR_MESSAGES.failed,
+      );
+      setPending(null);
+      return;
+    }
+    await router.push(redirectTo);
+  };
   const projectOptions = (session.data?.user?.organizations ?? [])
     .map((organization) => ({
       type: "group" as const,
@@ -160,9 +208,10 @@ function ConsentDecision({
       clientName={view.clientName}
       redirectTarget={view.redirectTarget}
       scopes={[...view.oidcScopes, ...view.apiScopes]}
-      decisionUrl={interactionUrl(uid, "decision")}
-      projectId={needsProject ? projectId : null}
-      error={error}
+      onDecide={decide}
+      pending={pending}
+      canApprove={!needsProject || projectId !== ""}
+      error={decisionError ?? error}
     >
       {needsProject ? (
         <Form.Field

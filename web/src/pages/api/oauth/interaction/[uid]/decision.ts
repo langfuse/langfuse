@@ -1,27 +1,29 @@
 import { z } from "zod";
 
 import { decideInteraction } from "@/src/features/oauth/server/interaction";
-import { interactionRedirectRoute } from "@/src/features/oauth/server/interactionRoute";
+import { interactionJsonRoute } from "@/src/features/oauth/server/interactionRoute";
 
-// The consent page posts this as a form.
-const DecisionSchema = z
-  .object({
-    approve: z.enum(["true", "false"]),
+const DecisionSchema = z.discriminatedUnion("approve", [
+  z.object({
+    approve: z.literal(true),
     projectId: z.string().min(1).optional(),
-  })
-  .transform(({ approve, projectId }) =>
-    approve === "true"
-      ? { approve: true as const, projectId }
-      : { approve: false as const },
-  );
+  }),
+  z.object({ approve: z.literal(false) }),
+]);
 
-export default interactionRedirectRoute(
+/**
+ * The consent page navigates to `redirectTo` itself. Answering with a
+ * redirect would not work: browsers apply the page's CSP form-action to every
+ * redirect after a form post, and the last one goes to the application.
+ */
+export default interactionJsonRoute(
   "POST",
-  async ({ req, res, uid, userId }) =>
-    decideInteraction(
+  async ({ req, res, uid, userId }) => ({
+    redirectTo: await decideInteraction(
       { req, res },
       uid,
       userId,
       DecisionSchema.parse(req.body),
     ),
+  }),
 );

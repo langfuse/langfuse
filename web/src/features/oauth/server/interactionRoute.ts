@@ -61,10 +61,33 @@ function allowedMethod(
   return true;
 }
 
-/** interactionJsonRoute answers a read-only question about an interaction to the signed-in user's consent page. */
-export function interactionJsonRoute<T>(step: InteractionStep<T>) {
+/**
+ * isSameOriginJson tells whether a POST is a JSON request from a Langfuse
+ * page. Cross-site pages cannot send a JSON body without a CORS preflight,
+ * which these routes do not answer, and browsers always send Origin on POST.
+ */
+function isSameOriginJson(req: NextApiRequest): boolean {
+  return (
+    req.headers.origin === new URL(getIssuer()).origin &&
+    (req.headers["content-type"] ?? "").startsWith("application/json")
+  );
+}
+
+/**
+ * interactionJsonRoute runs a step of an interaction for the signed-in user's
+ * consent page and answers with JSON: a read-only question for GET, the
+ * user's answer for POST.
+ */
+export function interactionJsonRoute<T>(
+  method: "GET" | "POST",
+  step: InteractionStep<T>,
+) {
   return async (req: NextApiRequest, res: NextApiResponse) => {
-    if (!allowedMethod(req, res, "GET")) return;
+    if (!allowedMethod(req, res, method)) return;
+    if (method === "POST" && !isSameOriginJson(req)) {
+      res.status(403).json({ message: "Cross-origin request" });
+      return;
+    }
     const session = await getServerAuthSession({ req, res });
     if (!session?.user) {
       res.status(401).json({ error: "unauthenticated" });
@@ -89,22 +112,13 @@ export function interactionJsonRoute<T>(step: InteractionStep<T>) {
  * interactionRedirectRoute runs a step of an interaction as a browser
  * navigation and redirects to the URL the step returns. Signed-out users and
  * failures go to the consent page, which signs the user in or explains the
- * error. Cross-site form posts carry neither the SameSite=Lax interaction
- * cookie nor a same-origin Origin header, so they are rejected.
+ * error.
  */
-export function interactionRedirectRoute(
-  method: "GET" | "POST",
-  step: InteractionStep<string>,
-) {
+export function interactionRedirectRoute(step: InteractionStep<string>) {
   return async (req: NextApiRequest, res: NextApiResponse) => {
-    if (!allowedMethod(req, res, method)) return;
+    if (!allowedMethod(req, res, "GET")) return;
     const uid = String(req.query.uid);
     const consentPage = consentPagePath(encodeURIComponent(uid));
-    const origin = req.headers.origin;
-    if (method === "POST" && origin && origin !== new URL(getIssuer()).origin) {
-      res.status(403).json({ message: "Cross-origin request" });
-      return;
-    }
     const session = await getServerAuthSession({ req, res });
     if (!session?.user) {
       res.redirect(303, consentPage);
