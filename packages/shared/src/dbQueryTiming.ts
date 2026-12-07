@@ -54,9 +54,46 @@ const toSnakeCase = (value: string): string =>
   value.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 
 const RAW_SQL_SCAN_LIMIT = 4_000;
-const RAW_VERB_PATTERN = /^\s*(?:\/\*[\s\S]*?\*\/\s*)*([a-z]+)/i;
-const RAW_TABLE_PATTERN =
-  /\b(?:from|into|update|join)\s+(?:"?[a-z_][\w]*"?\.)?"?([a-z_][a-z0-9_]{0,62})"?/i;
+const RAW_VERB_PATTERN = /^([a-z]+)/i;
+const RAW_TABLE_CANDIDATE_PATTERN =
+  /\b(?:from|into|update|join)\s+"?([a-z_][a-z0-9_]*)"?(?:\."?([a-z_][a-z0-9_]*)"?)?/gi;
+
+/**
+ * Table names of the Prisma schema, lowercased. A raw query is attributed to the
+ * first `FROM`/`INTO`/`UPDATE`/`JOIN` target that is one of them, so
+ * `EXTRACT(epoch FROM created_at)` and CTE names are skipped and the tag stays
+ * bounded by the schema.
+ */
+const POSTGRES_TABLES = new Set(
+  Prisma.dmmf.datamodel.models.map((model) =>
+    (model.dbName ?? model.name).toLowerCase(),
+  ),
+);
+
+const stripLeadingSqlComments = (text: string): string => {
+  let rest = text.trimStart();
+  for (;;) {
+    if (rest.startsWith("--")) {
+      const end = rest.indexOf("\n");
+      if (end === -1) return "";
+      rest = rest.slice(end + 1).trimStart();
+    } else if (rest.startsWith("/*")) {
+      const end = rest.indexOf("*/", 2);
+      if (end === -1) return "";
+      rest = rest.slice(end + 2).trimStart();
+    } else {
+      return rest;
+    }
+  }
+};
+
+const rawTableName = (text: string): string => {
+  for (const match of text.matchAll(RAW_TABLE_CANDIDATE_PATTERN)) {
+    const table = (match[2] ?? match[1]).toLowerCase();
+    if (POSTGRES_TABLES.has(table)) return table;
+  }
+  return "other";
+};
 
 /**
  * The SQL template of a raw call. Prisma hands raw operations to extensions as
@@ -76,15 +113,16 @@ const rawSqlText = (args: unknown): string | undefined => {
 };
 
 /**
- * Raw names are derived from the statement verb and its first table. Both come
- * from SQL written in code, so the value set is bounded by the code base.
+ * Raw names are derived from the statement verb and its first schema table.
+ * The verb comes from SQL written in code, the table from the schema, so the
+ * value set is bounded.
  */
 const rawQueryName = (args: unknown): string => {
   const text = rawSqlText(args)?.slice(0, RAW_SQL_SCAN_LIMIT);
   if (!text) return "raw.other";
-  const verb = RAW_VERB_PATTERN.exec(text)?.[1]?.toLowerCase() ?? "other";
-  const table = RAW_TABLE_PATTERN.exec(text)?.[1]?.toLowerCase() ?? "other";
-  return `raw.${verb}.${table}`;
+  const statement = stripLeadingSqlComments(text);
+  const verb = RAW_VERB_PATTERN.exec(statement)?.[1]?.toLowerCase() ?? "other";
+  return `raw.${verb}.${rawTableName(statement)}`;
 };
 
 const ormNameCache = new Map<string, string>();

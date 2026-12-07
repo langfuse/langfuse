@@ -49,6 +49,13 @@ describe("postgresQueryTimingExtension", () => {
         ),
     ],
     [
+      "raw.select.dataset_items",
+      () =>
+        client.$queryRawUnsafe(
+          `-- latest items\nSELECT EXTRACT(epoch FROM created_at) FROM dataset_items`,
+        ),
+    ],
+    [
       "raw.update.projects",
       () => client.$executeRawUnsafe(`UPDATE projects SET name = $1`, "x"),
     ],
