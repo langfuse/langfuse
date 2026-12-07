@@ -2,6 +2,7 @@ import { withMiddlewares } from "@/src/features/public-api/server/withMiddleware
 import { prisma } from "@langfuse/shared/src/db";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { toBlobStorageIntegrationAuditSnapshot } from "@/src/features/analytics-integrations/server/auditSnapshot";
 import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import type { BlobStorageIntegrationStatusResponseType } from "@/src/features/public-api/types/blob-storage-integrations";
@@ -54,6 +55,7 @@ async function handleDeleteBlobStorageIntegration(
         orgId: scope.orgId,
         apiKeyId: scope.apiKeyId,
         before: toBlobStorageIntegrationAuditSnapshot(deleted),
+        request: getAuditRequestContext(req.headers, req.socket.remoteAddress),
       },
       tx,
     );

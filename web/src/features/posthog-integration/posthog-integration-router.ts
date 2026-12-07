@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import {
   assertPersistedExportSourceAllowed,
   resolveExportSource,
@@ -212,6 +213,7 @@ export const posthogIntegrationRouter = createTRPCRouter({
               ...toPosthogIntegrationAuditSnapshot(result),
               request: { apiKeyProvided: !!input.posthogProjectApiKey },
             },
+            request: getAuditRequestContext(ctx.headers),
           },
           tx,
         );
@@ -239,6 +241,7 @@ export const posthogIntegrationRouter = createTRPCRouter({
               resourceType: "posthogIntegration",
               resourceId: input.projectId,
               before: toPosthogIntegrationAuditSnapshot(deleted),
+              request: getAuditRequestContext(ctx.headers),
             },
             tx,
           );

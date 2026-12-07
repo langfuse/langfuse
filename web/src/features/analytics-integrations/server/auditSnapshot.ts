@@ -12,19 +12,6 @@ import {
 // cannot show, such as whether the request sent a new secret, go under
 // `after.request`.
 
-const USER_AGENT_MAX_LENGTH = 512;
-
-/**
- * Reads a public API caller's user agent for an audit log row, capped in
- * length. It tells SDKs, scripts and IaC tools apart.
- */
-export function auditUserAgent(
-  header: string | string[] | undefined,
-): string | undefined {
-  const userAgent = Array.isArray(header) ? header[0] : header;
-  return userAgent?.slice(0, USER_AGENT_MAX_LENGTH) || undefined;
-}
-
 export const BLOB_STORAGE_INTEGRATION_AUDIT_SELECT = {
   enabled: true,
   type: true,

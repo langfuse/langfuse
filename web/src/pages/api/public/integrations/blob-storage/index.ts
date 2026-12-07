@@ -21,7 +21,7 @@ import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRo
 import { canPlanUseStorageRoleAuth } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
 import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
-import { auditUserAgent } from "@/src/features/analytics-integrations/server/auditSnapshot";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integration/authorizeBlobStorageRequest";
 
 // Never includes secretAccessKey. The external ID is not a secret: the customer
@@ -192,7 +192,7 @@ async function handleUpsertBlobStorageIntegration(
         orgId: scope.orgId,
         projectId: validatedData.projectId,
       },
-      userAgent: auditUserAgent(req.headers["user-agent"]),
+      request: getAuditRequestContext(req.headers, req.socket.remoteAddress),
     },
     data: {
       type: validatedData.type,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
@@ -221,7 +222,10 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
             sessionUser: ctx.session.user,
             projectId,
           }),
-          audit: { actor: { session: ctx.session } },
+          audit: {
+            actor: { session: ctx.session },
+            request: getAuditRequestContext(ctx.headers),
+          },
           data: {
             type: rest.type,
             bucketName: rest.bucketName,
@@ -285,6 +289,7 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
               resourceType: "blobStorageIntegration",
               resourceId: input.projectId,
               before: toBlobStorageIntegrationAuditSnapshot(deleted),
+              request: getAuditRequestContext(ctx.headers),
             },
             tx,
           );

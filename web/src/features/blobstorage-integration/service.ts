@@ -24,6 +24,7 @@ import {
   STORAGE_ROLE_PREFIX_INVALID_MESSAGE,
   STORAGE_ROLE_PREFIX_REGEX,
   StorageIntegrationAuthType,
+  type AuditRequestContext,
 } from "@langfuse/shared";
 import { assertPersistedExportSourceAllowed } from "@/src/features/analytics-integrations/server/exportSource";
 import { isSameStorageDestination } from "@/src/features/automations/destinationUrl";
@@ -185,9 +186,9 @@ export async function upsertBlobStorageIntegration(params: {
   createExportSource: AnalyticsIntegrationExportSource;
   // Whether the organization's plan includes IAM role auth.
   canUseRoleAuth: boolean;
-  // Who saves. The audit log row is written in the save's transaction, so it
-  // exists only for a save that landed. userAgent is set for public API saves.
-  audit: { actor: AuditLogActor; userAgent?: string };
+  // Who saves, and from which client. The audit log row is written in the
+  // save's transaction, so it exists only for a save that landed.
+  audit: { actor: AuditLogActor; request?: AuditRequestContext };
 }) {
   const { prisma, projectId, data } = params;
 
@@ -469,9 +470,9 @@ export async function upsertBlobStorageIntegration(params: {
             // the integration disabled until the customer finishes setup.
             requestedEnabled: data.enabled,
             secretAccessKeyProvided: encryptedSecret !== null,
-            userAgent: params.audit.userAgent,
           },
         },
+        request: params.audit.request,
       },
       tx,
     );

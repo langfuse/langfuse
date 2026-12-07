@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import {
   assertPersistedExportSourceAllowed,
   resolveExportSource,
@@ -177,6 +178,7 @@ export const mixpanelIntegrationRouter = createTRPCRouter({
               ...toMixpanelIntegrationAuditSnapshot(result),
               request: { projectTokenProvided: !!input.mixpanelProjectToken },
             },
+            request: getAuditRequestContext(ctx.headers),
           },
           tx,
         );
@@ -204,6 +206,7 @@ export const mixpanelIntegrationRouter = createTRPCRouter({
               resourceType: "mixpanelIntegration",
               resourceId: input.projectId,
               before: toMixpanelIntegrationAuditSnapshot(deleted),
+              request: getAuditRequestContext(ctx.headers),
             },
             tx,
           );
