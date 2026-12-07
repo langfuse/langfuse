@@ -37,7 +37,12 @@ export function DashboardMarkdown({
         aria-label={fillContainer ? "Markdown content" : undefined}
       >
         {content.trim() ? (
-          <MarkdownView markdown={content} variant="muted" className="p-0" />
+          <MarkdownView
+            markdown={content}
+            variant="muted"
+            className="p-0"
+            taskLists="text"
+          />
         ) : (
           <p className="text-muted-foreground text-sm">No content.</p>
         )}

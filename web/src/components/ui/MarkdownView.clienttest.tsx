@@ -310,6 +310,21 @@ describe("MarkdownView checklists", () => {
     // A loose item's label starts at the text column, with no leading space.
     expect(loose!.querySelector("p")!.textContent).toBe("Loose one");
   });
+
+  it("shows task markers as typed where task lists render as text", () => {
+    const { container } = render(
+      <MarkdownView markdown={"- [x] Done\n- [ ] Open"} taskLists="text" />,
+    );
+    const list = container.querySelector("ul");
+
+    expect(container.querySelector("input")).toBeNull();
+    expect(list).toHaveClass("list-disc");
+    expect(
+      Array.from(list!.querySelectorAll("li"), (item) =>
+        item.textContent!.trim(),
+      ),
+    ).toEqual(["[x] Done", "[ ] Open"]);
+  });
 });
 
 describe("MarkdownView code blocks", () => {

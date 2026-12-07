@@ -84,12 +84,17 @@ const isChecklist = (children: ReactNode) =>
 // A numbered checklist keeps its numbers there, so its checkboxes stay inline.
 const HangingCheckboxContext = createContext(false);
 
+// True where task lists show their `[x]` / `[ ]` markers as typed.
+const TaskListAsTextContext = createContext(false);
+
 function TaskCheckbox({
   type,
   checked,
   disabled,
 }: Pick<ComponentProps<"input">, "type" | "checked" | "disabled">) {
   const hanging = useContext(HangingCheckboxContext);
+  const asText = useContext(TaskListAsTextContext);
+  if (asText) return checked ? "[x]" : "[ ]";
   return (
     <input
       type={type}
@@ -115,6 +120,18 @@ const dropCheckboxSpace = (children: ReactNode): ReactNode => {
     return children;
   return [checkbox, label.slice(1), ...items.slice(2)];
 };
+
+function TaskList({ children }: { children?: ReactNode }) {
+  const asText = useContext(TaskListAsTextContext);
+  if (asText)
+    return <ul className="list-outside list-disc pl-6">{children}</ul>;
+  // Same indent as the other lists: the checkbox sits in the marker gutter.
+  return (
+    <HangingCheckboxContext.Provider value>
+      <ul className="list-none pl-6">{children}</ul>
+    </HangingCheckboxContext.Provider>
+  );
+}
 
 function ParagraphContent({ children }: { children?: ReactNode }) {
   const hanging = useContext(HangingCheckboxContext);
@@ -374,13 +391,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
     return <span className="text-muted-foreground underline">{children}</span>;
   },
   ul({ children }) {
-    // Same indent as the other lists: the checkbox sits in the marker gutter.
-    if (isChecklist(children))
-      return (
-        <HangingCheckboxContext.Provider value>
-          <ul className="list-none pl-6">{children}</ul>
-        </HangingCheckboxContext.Provider>
-      );
+    if (isChecklist(children)) return <TaskList>{children}</TaskList>;
 
     // Nested items contain a block list after the label. list-outside
     // plus left padding keeps the marker in the gutter beside that line.
@@ -549,10 +560,13 @@ function MarkdownRenderer({ markdown }: { markdown: string }) {
 export function MarkdownViewContent({
   state,
   muted = false,
+  taskLists = "checkbox",
 }: {
   state: MarkdownViewState;
   /** Body text in the muted colour, headings in the foreground colour, text closer under a heading. */
   muted?: boolean;
+  /** `text`: task items show `[x]` / `[ ]` as typed, not a checkbox. */
+  taskLists?: "checkbox" | "text";
 }) {
   const {
     markdown,
@@ -562,58 +576,60 @@ export function MarkdownViewContent({
     remainingMedia,
   } = state;
   return (
-    <div
-      data-muted={muted || undefined}
-      className={cn(
-        "group/markdown grid grid-flow-row gap-2",
-        muted ? "text-muted-foreground" : "text-foreground-secondary",
-      )}
-    >
-      {typeof markdown === "string" ? (
-        // plain string
-        standaloneMediaDescriptor?.kind === "s3" ? (
-          <MediaReferenceTag descriptor={standaloneMediaDescriptor} />
-        ) : inlineMediaReferenceStrings.length > 0 ? (
-          inlineMediaReferenceStrings.map((referenceString, index) => (
-            <LangfuseMediaView
-              key={`${referenceString}-${index}`}
-              mediaReferenceString={referenceString}
-            />
-          ))
-        ) : (
-          <MarkdownRenderer markdown={markdown} />
-        )
-      ) : (
-        // content parts (multi-modal)
-        (markdown ?? []).map(renderContentPart)
-      )}
-      {audio ? (
-        <>
-          <MarkdownRenderer
-            markdown={audio.transcript ? "[Audio] \n" + audio.transcript : ""}
-          />
-          <LangfuseMediaView
-            mediaReferenceString={audio.data.referenceString}
-          />
-        </>
-      ) : null}
-      {remainingMedia.length > 0 && (
-        <>
-          <div className="text-muted-foreground border-t py-1 text-xs">
-            Media
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {remainingMedia.map((m) => (
+    <TaskListAsTextContext.Provider value={taskLists === "text"}>
+      <div
+        data-muted={muted || undefined}
+        className={cn(
+          "group/markdown grid grid-flow-row gap-2",
+          muted ? "text-muted-foreground" : "text-foreground-secondary",
+        )}
+      >
+        {typeof markdown === "string" ? (
+          // plain string
+          standaloneMediaDescriptor?.kind === "s3" ? (
+            <MediaReferenceTag descriptor={standaloneMediaDescriptor} />
+          ) : inlineMediaReferenceStrings.length > 0 ? (
+            inlineMediaReferenceStrings.map((referenceString, index) => (
               <LangfuseMediaView
-                mediaAPIReturnValue={m}
-                variant="icon"
-                key={m.mediaId}
+                key={`${referenceString}-${index}`}
+                mediaReferenceString={referenceString}
               />
-            ))}
-          </div>
-        </>
-      )}
-    </div>
+            ))
+          ) : (
+            <MarkdownRenderer markdown={markdown} />
+          )
+        ) : (
+          // content parts (multi-modal)
+          (markdown ?? []).map(renderContentPart)
+        )}
+        {audio ? (
+          <>
+            <MarkdownRenderer
+              markdown={audio.transcript ? "[Audio] \n" + audio.transcript : ""}
+            />
+            <LangfuseMediaView
+              mediaReferenceString={audio.data.referenceString}
+            />
+          </>
+        ) : null}
+        {remainingMedia.length > 0 && (
+          <>
+            <div className="text-muted-foreground border-t py-1 text-xs">
+              Media
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {remainingMedia.map((m) => (
+                <LangfuseMediaView
+                  mediaAPIReturnValue={m}
+                  variant="icon"
+                  key={m.mediaId}
+                />
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    </TaskListAsTextContext.Provider>
   );
 
   function renderContentPart(
