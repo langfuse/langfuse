@@ -133,7 +133,7 @@ const requestOptionsColumn = createBadgeListTableColumn<
   getBadge: (item) => ({
     key: item.key,
     value: item.value,
-    variant: "outline",
+    variant: "secondary",
   }),
 });
 

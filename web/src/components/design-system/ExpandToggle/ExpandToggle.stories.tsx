@@ -102,21 +102,6 @@ export const Overview = meta.story({
       <span>size sm (13px)</span>
       <ExpandToggle expanded={false} onExpandedChange={fn()} size="sm" />
       <ExpandToggle expanded onExpandedChange={fn()} size="sm" />
-      <span>section</span>
-      <ExpandToggle
-        expanded={false}
-        onExpandedChange={fn()}
-        variant="section"
-        label="Request options"
-        expandedLabel="Request options"
-      />
-      <ExpandToggle
-        expanded
-        onExpandedChange={fn()}
-        variant="section"
-        label="Request options"
-        expandedLabel="Request options"
-      />
     </div>
   ),
 });

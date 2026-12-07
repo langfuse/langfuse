@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ChevronDown, ChevronUp } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { ExpandToggle } from "@/src/components/design-system/ExpandToggle/ExpandToggle";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -313,6 +313,11 @@ function RequestOptionsSection({
     () => !allowFastMode || maxReasoningLevel !== null,
   );
   const hasReasoningCap = maxReasoningLevel !== null;
+  const Chevron = isExpanded ? ChevronUp : ChevronDown;
+
+  const handleToggleExpanded = () => {
+    setIsExpanded((prev) => !prev);
+  };
 
   const handleReasoningLevelValueChange = (next: string) => {
     const match = GATEWAY_REASONING_LEVELS.find((level) => level === next);
@@ -322,14 +327,16 @@ function RequestOptionsSection({
   return (
     <div className="flex flex-col gap-3">
       <h3>
-        <ExpandToggle
-          expanded={isExpanded}
-          onExpandedChange={setIsExpanded}
-          label="Request options"
-          expandedLabel="Request options"
-          variant="section"
-          controls={panelId}
-        />
+        <button
+          type="button"
+          className="text-foreground ring-offset-background focus-visible:ring-ring inline-flex items-center gap-1.5 rounded-md text-sm font-bold whitespace-nowrap focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+          aria-expanded={isExpanded}
+          aria-controls={isExpanded ? panelId : undefined}
+          onClick={handleToggleExpanded}
+        >
+          Request options
+          <Chevron color="muted" aria-hidden />
+        </button>
       </h3>
 
       {isExpanded ? (
