@@ -1,5 +1,5 @@
 import { type ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
 import {
   HaloAutomationTable,
@@ -119,7 +119,9 @@ export const OwnerActions = meta.story({
     );
     const body = within(canvasElement.ownerDocument.body);
     for (const name of ["Pause", "Run now", "Cancel run", "Delete"]) {
-      await expect(body.getByRole("menuitem", { name })).toBeVisible();
+      await waitFor(() =>
+        expect(body.getByRole("menuitem", { name })).toBeVisible(),
+      );
     }
   },
 });
