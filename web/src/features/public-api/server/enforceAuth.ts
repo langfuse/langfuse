@@ -38,7 +38,6 @@ import {
   invalidRequestError,
   notFoundError,
   type AuthorizationContext,
-  type Decision,
   type ErrorResult,
   type Success,
 } from "@/src/features/auth/policy/types";
@@ -81,11 +80,8 @@ export type EnforceAuthResult =
       | ServiceUnavailableError
     >;
 
-/** ResolvedOrg is org target resolution's success outcome. */
-type ResolvedOrg = Success & { orgId: string };
-
-/** ResolvedProject is project target resolution's success outcome, without a project when the request names none. */
-type ResolvedProject = Success & { projectId: string | undefined };
+/** TargetResponse is the org a request resolves to, narrowed to the project it names. */
+type TargetResponse = Success & { orgId: string; projectId?: string };
 
 /** ProjectIdMatch is how a request source's project id compares to the resolved project. */
 type ProjectIdMatch = "match" | "mismatch" | "absent";
@@ -135,7 +131,21 @@ async function enforceAdminAuthz(
   if (!org.success) return org;
   addUserToSpan({ orgId: org.orgId }, span);
 
-  const decision = checkAccess(context, action, org.orgId, project.projectId);
+  if (isSkipAuthz(action)) {
+    return access(context, org.orgId, project.projectId);
+  }
+  const tenant = OrganizationId(org.orgId);
+  if (isOrgAction(action)) {
+    const orgDecision = authorize(context, tenant, action, tenant);
+    if (!orgDecision.success) return orgDecision;
+    return access(context, org.orgId, project.projectId);
+  }
+  const decision = authorize(
+    context,
+    tenant,
+    action,
+    ProjectId(project.projectId),
+  );
   if (!decision.success) return decision;
   return access(context, org.orgId, project.projectId);
 }
@@ -153,9 +163,12 @@ function enforceApiKeyAuthz(
   const { apiKeyId, publicKey } = context.principal;
   addUserToSpan({ apiKeyId, publicKey }, span);
 
-  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
-    return enforceOrgAuthz(context, span, action);
+  if (isSkipAuthz(action)) {
+    const target = getTarget(context, req, span);
+    if (!target.success) return target;
+    return access(context, target.orgId, target.projectId);
   }
+  if (isOrgAction(action)) return enforceOrgAuthz(context, span, action);
   return enforceProjectAuthz(context, req, span, action);
 }
 
@@ -168,41 +181,48 @@ function enforceOrgAuthz(
   const org = getOrgId(context, span);
   if (!org.success) return org;
 
-  const decision = checkAccess(context, action, org.orgId);
+  const tenant = OrganizationId(org.orgId);
+  const decision = authorize(context, tenant, action, tenant);
   if (!decision.success) return decision;
   return access(context, org.orgId);
 }
 
-/** enforceProjectAuthz authorizes a project action, or skips authz, on the project the request names within the api key's bound org. */
+/** enforceProjectAuthz authorizes a project action on the project the request names within the api key's bound org, 403ing a request that names none. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
   span: Span,
-  action: ProjectAction | typeof __dangerouslySkipAuthz,
+  action: ProjectAction,
 ): EnforceAuthResult {
+  const target = getTarget(context, req, span);
+  if (!target.success) return target;
+  if (!target.projectId) return missingProjectError();
+
+  const decision = authorize(
+    context,
+    OrganizationId(target.orgId),
+    action,
+    ProjectId(target.projectId),
+  );
+  if (!decision.success) return decision;
+  return access(context, target.orgId, target.projectId);
+}
+
+/** getTarget resolves the project the request names, if any, and the api key's org that owns it. */
+function getTarget(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  span: Span,
+):
+  | TargetResponse
+  | ErrorResult<ForbiddenError | InvalidRequestError | LangfuseNotFoundError> {
   const project = getProjectId(context, req, span);
   if (!project.success) return project;
 
   const org = getOrgId(context, span, project.projectId);
   if (!org.success) return org;
 
-  const decision = checkAccess(context, action, org.orgId, project.projectId);
-  if (!decision.success) return decision;
-  return access(context, org.orgId, project.projectId);
-}
-
-/** checkAccess decides the action on the target's org or project, allowing a skipped-authz route and 403ing a project action on a target without a project. */
-function checkAccess(
-  context: AuthorizationContext,
-  action: ApiAction,
-  orgId: string,
-  projectId?: string,
-): Decision {
-  if (action === __dangerouslySkipAuthz) return { success: true };
-  const tenant = OrganizationId(orgId);
-  if (isOrgAction(action)) return authorize(context, tenant, action, tenant);
-  if (!projectId) return missingProjectError();
-  return authorize(context, tenant, action, ProjectId(projectId));
+  return { ...project, ...org };
 }
 
 /** getOrgId resolves the api key's bound org, 404ing a named project that org does not own. */
@@ -210,7 +230,9 @@ function getOrgId(
   context: AuthorizationContext,
   span: Span,
   projectId?: string,
-): ResolvedOrg | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
+):
+  | (Success & Pick<TargetResponse, "orgId">)
+  | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
   const orgId = getBoundOrgId(context);
   if (!orgId) return forbiddenError();
   if (projectId && !orgHasProject(context, orgId, projectId)) {
@@ -238,7 +260,9 @@ function getProjectId(
   context: AuthorizationContext,
   req: NextApiRequest,
   span: Span,
-): ResolvedProject | ErrorResult<ForbiddenError | InvalidRequestError> {
+):
+  | (Success & Pick<TargetResponse, "projectId">)
+  | ErrorResult<ForbiddenError | InvalidRequestError> {
   const boundProjectId = getBoundProjectId(context);
   const headerProjectIds = [getHeaderBasicAuthProjectId(req)];
   if (!boundProjectId) {
@@ -366,7 +390,7 @@ function unauthorizedProjectError(
 async function lookupProjectOrgId(
   projectId: string,
 ): Promise<
-  | ResolvedOrg
+  | (Success & Pick<TargetResponse, "orgId">)
   | ErrorResult<
       LangfuseNotFoundError | InternalServerError | ServiceUnavailableError
     >
@@ -482,6 +506,13 @@ function equal(os: (string | undefined)[]): boolean {
 /** first returns the first defined value. */
 function first(os: (string | undefined)[]): string | undefined {
   return os.find((o) => o !== undefined);
+}
+
+/** isSkipAuthz reports whether the route opted out of the connection-level action check. */
+function isSkipAuthz(
+  action: ApiAction,
+): action is typeof __dangerouslySkipAuthz {
+  return action === __dangerouslySkipAuthz;
 }
 
 /** access is returned when the enforceAuth grants access */
