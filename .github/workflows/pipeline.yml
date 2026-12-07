@@ -78,6 +78,7 @@ jobs:
     if: github.event_name == 'push'
     outputs:
       should_skip: ${{ steps.skip_check.outputs.should_skip }}
+      skip_docker_build: ${{ steps.skip_check.outputs.skip_docker_build }}
     timeout-minutes: 15
     permissions:
       actions: read
@@ -129,6 +130,16 @@ jobs:
           if [[ -n "$MATCH" ]]; then
             echo "::notice::Tree $CURRENT_TREE already tested in successful run $MATCH — skipping"
             echo "should_skip=true" >> "$GITHUB_OUTPUT"
+            # A run whose test-docker-build fell back to public UBI9 never
+            # tested the Iron Bank image, so test-docker-build reruns here.
+            if FALLBACK_STEPS=$(timeout 10s gh api --paginate "repos/$REPOSITORY/actions/runs/$MATCH/jobs?filter=latest&per_page=100" \
+              --jq '.jobs[] | select(.name | startswith("test-docker-build")) | .steps[]
+                | select(.name == "Fall back to public UBI9 bases" and .conclusion == "success") | .name') \
+              && [[ -z "$FALLBACK_STEPS" ]]; then
+              echo "skip_docker_build=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::Run $MATCH did not verify the Iron Bank image; running test-docker-build"
+            fi
           else
             echo "::notice::No verified duplicate after $ATTEMPTS lookup(s); running CI"
             echo "should_skip=false" >> "$GITHUB_OUTPUT"
@@ -770,9 +781,11 @@ jobs:
     # pre-job only runs on push events; everywhere else it resolves as skipped
     # at run creation, so this job starts immediately (!cancelled() lets the
     # condition evaluate despite the skipped dependency).
-    if: ${{ !cancelled() && (github.event_name != 'push' || needs.pre-job.outputs.should_skip != 'true') }}
+    if: ${{ !cancelled() && (github.event_name != 'push' || needs.pre-job.outputs.skip_docker_build != 'true') }}
     env:
       DOCKER_COMPOSE_FILE: docker-compose.build.yml
+      PUBLIC_UBI9_BASE: registry.access.redhat.com/ubi9/ubi:9.9
+      PUBLIC_UBI9_MICRO: registry.access.redhat.com/ubi9/ubi-micro:9.9
     strategy:
       fail-fast: false
       matrix:
@@ -822,16 +835,32 @@ jobs:
           else
             echo "Fork run without Registry1 access, building on Red Hat's public UBI9." >&2
             echo "ironbank=false" >> "$GITHUB_OUTPUT"
-            echo "base=registry.access.redhat.com/ubi9/ubi:9.9" >> "$GITHUB_OUTPUT"
-            echo "micro=registry.access.redhat.com/ubi9/ubi-micro:9.9" >> "$GITHUB_OUTPUT"
+            echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
+            echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
           fi
+      # Registry1 outages (unreachable from GitHub runners) would otherwise
+      # block every PR and the merge queue, so pull_request and merge_group test
+      # builds tolerate a failed login and fall back to public UBI9. Trade-off:
+      # a green test build may have been tested on public UBI9 rather than the
+      # Iron Bank image; content and FIPS OpenSSL are the same. Pushes stay
+      # strict, and pre-job reruns this job on main when the queue run fell
+      # back (it matches the fallback step's name below).
       - name: Login to Iron Bank
+        id: ironbank-login
         if: steps.bases.outputs.ironbank == 'true'
+        continue-on-error: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: registry1.dso.mil
           username: ${{ secrets.IRONBANK_USER }}
           password: ${{ secrets.IRONBANK_PASS }}
+      - name: Fall back to public UBI9 bases
+        id: fallback-bases
+        if: steps.ironbank-login.outcome == 'failure'
+        run: |
+          echo "::warning::Iron Bank login failed, building this test image on Red Hat's public UBI9 ($PUBLIC_UBI9_BASE, $PUBLIC_UBI9_MICRO) instead of the Iron Bank bases."
+          echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
+          echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
       - name: Setup Blacksmith Builder
         uses: useblacksmith/setup-docker-builder@1e75355f81cbb3f93cba1eb5dd5e5b05110ca8f9 # v2.0.1
         with:
@@ -846,8 +875,8 @@ jobs:
       - name: Build images
         # Type-checking runs in the lint job; release builds retain it.
         env:
-          BASE_IMAGE: ${{ steps.bases.outputs.base }}
-          MICRO_BASE_IMAGE: ${{ steps.bases.outputs.micro }}
+          BASE_IMAGE: ${{ steps.fallback-bases.outputs.base || steps.bases.outputs.base }}
+          MICRO_BASE_IMAGE: ${{ steps.fallback-bases.outputs.micro || steps.bases.outputs.micro }}
         run: |
           docker compose -f "$DOCKER_COMPOSE_FILE" build --print > /tmp/bake.json
           if [ "${{ matrix.component }}" = "web" ]; then
