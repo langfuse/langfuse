@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import {
   type CSSProperties,
+  type RefObject,
   useEffect,
   useMemo,
   useRef,
@@ -10,7 +11,9 @@ import {
   type PointerEvent as ReactPointerEvent,
   type TransitionEvent as ReactTransitionEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { useStore } from "zustand";
+import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { LocateFixed, Maximize2, Minus, Plus, X } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
@@ -63,7 +66,19 @@ const mapKeys = new Set([
   "Escape",
 ]);
 
-export function TopicMapExplorer({
+export function TopicMapExplorer(props: TopicMapExplorerProps) {
+  const [store] = useState(createTopicMapStore);
+  const sectionRef = useRef<HTMLElement>(null);
+  const fullscreen = useStore(store, (s) => s.isFullscreen);
+  const surface = (
+    <MapSurface {...props} store={store} sectionRef={sectionRef} />
+  );
+  // Full screen remounts the surface in the modal layer, above app banners and
+  // panels; the store carries the camera across.
+  return fullscreen ? <Layer name="modal">{surface}</Layer> : surface;
+}
+
+function MapSurface({
   data,
   topics,
   selectedTopic,
@@ -76,12 +91,15 @@ export function TopicMapExplorer({
   fillContainer = false,
   previewOnSelect = false,
   pinSelection = false,
-}: TopicMapExplorerProps) {
+  store,
+  sectionRef,
+}: TopicMapExplorerProps & {
+  store: TopicMapStore;
+  sectionRef: RefObject<HTMLElement | null>;
+}) {
   // Projection preparation is independent of the high-frequency camera store.
   const model = useMemo(() => prepareTopicMap(data, topics), [data, topics]);
-  const [store] = useState(createTopicMapStore);
   const [stageRef, stageSize] = useElementSize<HTMLDivElement>();
-  const sectionRef = useRef<HTMLElement>(null);
   const animationRef = useRef(0);
   // Stays non-zero for the whole gesture, including while a frame is applying.
   const flightRef = useRef(0);
@@ -225,14 +243,18 @@ export function TopicMapExplorer({
     cancelFlight();
     clearTopicMapHover(store);
     if (store.getState().isFullscreen) {
-      store.setState({ isFullscreen: false });
-      if (document.fullscreenElement === sectionRef.current)
-        document.exitFullscreen().catch(() => undefined);
+      exitFullscreen();
       return;
     }
-    store.setState({ isFullscreen: true });
+    // The remounted section must exist while the tap still counts as a gesture.
+    flushSync(() => store.setState({ isFullscreen: true }));
     if (document.fullscreenEnabled)
       sectionRef.current?.requestFullscreen().catch(() => undefined);
+  };
+  const exitFullscreen = () => {
+    if (document.fullscreenElement === sectionRef.current)
+      document.exitFullscreen().catch(() => undefined);
+    store.setState({ isFullscreen: false });
   };
   const selectTrace = (id: string | null) => {
     if (id !== null && matchingTraceIds && !matchingTraceIds.has(id)) return;
@@ -253,6 +275,8 @@ export function TopicMapExplorer({
     }
     clearTopicMapHover(store);
     if (previewOnSelect && id === null) return;
+    // Opening a trace hands over to the page's trace surface.
+    if (id !== null && store.getState().isFullscreen) exitFullscreen();
     onSelectTrace(id);
   };
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -386,7 +410,7 @@ export function TopicMapExplorer({
         !fillContainer && !fullscreen && "rounded-lg border",
         fillContainer && "h-full min-h-0",
         fullscreen &&
-          "fixed inset-0 z-50 h-auto overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
+          "fixed inset-0 h-auto overscroll-none pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
       )}
     >
       <div
