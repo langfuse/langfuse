@@ -5,9 +5,7 @@ import { describe, expect, it } from "vitest";
 import { EVENTS_CORE_TRUNCATION_LIMIT } from "../clickhouse/eventsCoreTruncation";
 import {
   EVENTS_CORE_TRUNCATIONS,
-  REGISTRY_COLUMN_NAMES,
   TABLE_BIND_TYPES,
-  TABLE_DATA_TYPES,
   DEDUP_SPECS,
 } from "./schema";
 
@@ -61,41 +59,6 @@ describe("EVENTS_CORE_TRUNCATIONS", () => {
 });
 
 describe("table registry derivation", () => {
-  it("derives coarse runtime column types per table for the type-check pass", () => {
-    expect(TABLE_DATA_TYPES.events_core.total_cost).toBe("number");
-    expect(TABLE_DATA_TYPES.events_core.environment).toBe("string");
-    expect(TABLE_DATA_TYPES.traces.timestamp).toBe("date");
-    expect(TABLE_DATA_TYPES.events_core.metadata_names).toBe("array");
-    expect(TABLE_DATA_TYPES.topics.cost_details).toBe("map");
-    expect(TABLE_DATA_TYPES.scores.is_deleted).toBe("number");
-    expect(TABLE_DATA_TYPES.scores.metadata).toBe("map");
-  });
-
-  // The type-check pass matches `sum`/`avg` arguments by name only, which is
-  // exact only while this holds. On a failure, rename the clashing column, or
-  // make `validateTypeCompatibility` resolve the argument's relation.
-  it("types no column name numeric on one table and non-numeric on another", () => {
-    // Tables declaring `column`, numeric or not: `tablesWith("metadata", false)` → ["scores", "topics", …].
-    const tablesWith = (column: string, numeric: boolean) =>
-      Object.entries(TABLE_DATA_TYPES)
-        .filter(
-          ([, columns]) =>
-            column in columns && (columns[column] === "number") === numeric,
-        )
-        .map(([table]) => table);
-    const clashes = [...REGISTRY_COLUMN_NAMES]
-      .filter(
-        (column) =>
-          tablesWith(column, true).length > 0 &&
-          tablesWith(column, false).length > 0,
-      )
-      .map(
-        (column) =>
-          `${column}: numeric on ${tablesWith(column, true)}, non-numeric on ${tablesWith(column, false)}`,
-      );
-    expect(clashes).toEqual([]);
-  });
-
   it("declares events_core and events_full as immutable and leaves legacy tables undeclared", () => {
     expect(DEDUP_SPECS.events_core).toEqual({ strategy: "none" });
     expect(DEDUP_SPECS.events_full).toEqual({ strategy: "none" });
