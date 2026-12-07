@@ -23,18 +23,21 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
     });
   });
 
-  it("prefills the Exact Match code evaluator", () => {
-    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
-      ({ key }) => key === "exact-match",
+  it("prefills every code evaluator template with both TypeScript and Python drafts", () => {
+    const codeTemplates = MANAGED_TEMPLATES_CATALOG.templates.filter(
+      (template) => template.evaluator.type === "CODE",
     );
-    expect(template).toBeDefined();
+    expect(codeTemplates.length).toBeGreaterThan(0);
 
-    expect(managedTemplateToEvaluatorSetupDraft(template!)).toMatchObject({
-      name: "Check if Output Is an Exact Match",
-      definition: {
-        type: "CODE",
-        sourceCodeLanguage: "TYPESCRIPT",
-      },
-    });
+    for (const template of codeTemplates) {
+      const draft = managedTemplateToEvaluatorSetupDraft(template);
+      expect(draft.definition.type, template.key).toBe("CODE");
+      expect(draft.sourceCodeDrafts?.TYPESCRIPT, template.key).toContain(
+        "function evaluate(",
+      );
+      expect(draft.sourceCodeDrafts?.PYTHON, template.key).toContain(
+        "def evaluate(",
+      );
+    }
   });
 });
