@@ -16,6 +16,13 @@ import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/man
 import { validateCodeEvalSourceWithLanguage } from "@/src/features/evals/utils/code-eval-template-validation";
 
 describe("managed evaluator templates catalog", () => {
+  class NotImplementedError extends Error {
+    constructor(message = "Not implemented") {
+      super(message);
+      this.name = "NotImplementedError";
+    }
+  }
+
   it("contains valid, uniquely addressable templates", () => {
     const categoryKeys = new Set(
       MANAGED_TEMPLATES_CATALOG.categories.map(({ key }) => key),
@@ -110,8 +117,11 @@ describe("managed evaluator templates catalog", () => {
       .replace("(value: unknown): string =>", "(value) =>")
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
+      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as () => (ctx: { observation: { input: unknown } }) => {
+    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (ctx: {
+      observation: { input: unknown };
+    }) => {
       scores: Array<{
         value: boolean;
         comment?: string;
@@ -119,7 +129,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator();
+    const evaluate = createEvaluator(NotImplementedError);
     const messages = [
       { role: "system", content: "Answer helpfully." },
       { role: "assistant", content: "How can I help?" },
@@ -154,7 +164,7 @@ describe("managed evaluator templates catalog", () => {
 
     expect(() =>
       evaluate({ targetType: "trace", trace: { threads: [] } } as never),
-    ).toThrow("Please use observation level targets");
+    ).toThrow(new NotImplementedError("Not implemented to target traces"));
   });
 
   it("exact-match grades only expected_result and ignores sibling keys", () => {
@@ -176,8 +186,9 @@ describe("managed evaluator templates catalog", () => {
       .replaceAll("(value: unknown)", "(value)")
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
+      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as () => (ctx: {
+    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (ctx: {
       observation: { output: unknown };
       experiment?: { itemExpectedOutput?: unknown };
     }) => {
@@ -191,7 +202,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator();
+    const evaluate = createEvaluator(NotImplementedError);
 
     const match = evaluate({
       observation: { output: "defer_question" },
@@ -249,7 +260,7 @@ describe("managed evaluator templates catalog", () => {
 
     expect(() =>
       evaluate({ targetType: "trace", trace: { threads: [] } } as never),
-    ).toThrow("Please use observation level targets");
+    ).toThrow(new NotImplementedError("Not implemented to target traces"));
   });
 
   it("keyword-overlap scores the fraction of keyword_overlap hits", () => {
@@ -275,8 +286,9 @@ describe("managed evaluator templates catalog", () => {
       )
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
+      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as () => (ctx: {
+    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (ctx: {
       observation: { output: unknown };
       experiment?: { itemExpectedOutput?: unknown };
     }) => {
@@ -289,7 +301,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator();
+    const evaluate = createEvaluator(NotImplementedError);
 
     const partial = evaluate({
       observation: {
@@ -332,7 +344,7 @@ describe("managed evaluator templates catalog", () => {
 
     expect(() =>
       evaluate({ targetType: "trace", trace: { threads: [] } } as never),
-    ).toThrow("Please use observation level targets");
+    ).toThrow(new NotImplementedError("Not implemented to target traces"));
   });
 
   it("required-tools passes once every required tool is called in any order across trace threads", () => {
@@ -350,8 +362,9 @@ describe("managed evaluator templates catalog", () => {
       "function evaluate(ctx)",
     );
     const createEvaluator = new Function(
+      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as () => (
+    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (
       ctx:
         | {
             targetType: "trace";
@@ -380,7 +393,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator();
+    const evaluate = createEvaluator(NotImplementedError);
 
     // Out-of-order across multiple threads, with extra and repeated calls: still true.
     const allCalled = evaluate({
@@ -448,7 +461,9 @@ describe("managed evaluator templates catalog", () => {
           toolCalls: [{ name: "get_account" }, { name: "search_docs" }],
         },
       }),
-    ).toThrow("Please use trace level targets");
+    ).toThrow(
+      new NotImplementedError("Not implemented to target observations"),
+    );
   });
 
   it("tool-call-order checks expected order across trace threads and allows consecutive retries", () => {
@@ -466,8 +481,9 @@ describe("managed evaluator templates catalog", () => {
       "function evaluate(ctx)",
     );
     const createEvaluator = new Function(
+      "NotImplementedError",
       `${javascript}\nreturn evaluate;`,
-    ) as () => (
+    ) as (NotImplementedErrorClass: typeof NotImplementedError) => (
       ctx:
         | {
             targetType: "trace";
@@ -496,7 +512,7 @@ describe("managed evaluator templates catalog", () => {
       }>;
     };
 
-    const evaluate = createEvaluator();
+    const evaluate = createEvaluator(NotImplementedError);
     const traceWithCalls = (...threadToolLists: string[][]) => ({
       targetType: "trace" as const,
       trace: {
@@ -562,7 +578,9 @@ describe("managed evaluator templates catalog", () => {
           ],
         },
       }),
-    ).toThrow("Please use trace level targets");
+    ).toThrow(
+      new NotImplementedError("Not implemented to target observations"),
+    );
   });
 
   it("ships code evaluator templates that pass client validation in TypeScript and Python", async () => {

@@ -653,4 +653,40 @@ export default function evaluate(): EvaluationResult {
       ),
     ).resolves.toContain('"scores": []');
   });
+
+  it("declares NotImplementedError as an Error subclass in TypeScript validation", async () => {
+    const validSource = `function evaluate(ctx: EvaluationContext): EvaluationResult {
+  try {
+    if (!ctx.observation) {
+      throw new NotImplementedError("Not implemented to target traces");
+    }
+    throw new NotImplementedError();
+  } catch (e) {
+    if (e instanceof NotImplementedError) {
+      return { scores: [{ name: e.name, value: e.message, dataType: "TEXT" }] };
+    }
+    throw e;
+  }
+}`;
+
+    for (const traceEvalsAvailable of [false, true]) {
+      const result = await validateCodeEvalSourceWithLanguage({
+        source: validSource,
+        sourceCodeLanguage: "TYPESCRIPT",
+        traceEvalsAvailable,
+      });
+
+      expect(result.hasErrors).toBe(false);
+      expect(result.diagnostics).toEqual([]);
+    }
+
+    const invalidArg = await validateCodeEvalSourceWithLanguage({
+      source: `function evaluate(): EvaluationResult {
+  throw new NotImplementedError(123);
+}`,
+      sourceCodeLanguage: "TYPESCRIPT",
+    });
+
+    expect(invalidArg.hasErrors).toBe(true);
+  });
 });

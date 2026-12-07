@@ -407,7 +407,7 @@ Last user message: {{last_user_message}}`,
    * punctuation, and emoji don't affect the ratio.
    */
   if (!ctx.observation) {
-    throw new Error("Please use observation level targets");
+    throw new NotImplementedError("Not implemented to target traces");
   }
 
   const extractText = (value: unknown): string => {
@@ -489,7 +489,7 @@ Last user message: {{last_user_message}}`,
   punctuation, and emoji don't affect the ratio.
   """
   if ctx.observation is None:
-    raise ValueError("Please use observation level targets")
+    raise NotImplementedError("Not implemented to target traces")
 
   def extract_text(value: object) -> str:
     if isinstance(value, str):
@@ -739,7 +739,7 @@ Expected output: {{expected_output}}`,
    * \`expected_result\` can be any JSON value — string, number, array, object.
    */
   if (!ctx.observation) {
-    throw new Error("Please use observation level targets");
+    throw new NotImplementedError("Not implemented to target traces");
   }
 
   const RESULT_KEY = "expected_result";
@@ -829,7 +829,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   \`expected_result\` can be any JSON value — string, number, array, object.
   """
   if ctx.observation is None:
-    raise ValueError("Please use observation level targets")
+    raise NotImplementedError("Not implemented to target traces")
 
   result_key = "expected_result"
 
@@ -921,7 +921,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
    *   }
    */
   if (!ctx.observation) {
-    throw new Error("Please use observation level targets");
+    throw new NotImplementedError("Not implemented to target traces");
   }
 
   const KEYWORDS_KEY = "keyword_overlap";
@@ -1013,7 +1013,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
     }
   """
   if ctx.observation is None:
-    raise ValueError("Please use observation level targets")
+    raise NotImplementedError("Not implemented to target traces")
 
   keywords_key = "keyword_overlap"
 
@@ -2031,7 +2031,7 @@ function evaluate(
   ctx: EvaluationContext<"trace" | "observation">,
 ): EvaluationResult {
   if (ctx.targetType === "observation") {
-    throw new Error("Please use trace level targets");
+    throw new NotImplementedError("Not implemented to target observations");
   }
 
   const calledTools = ctx.trace.threads
@@ -2068,7 +2068,7 @@ REQUIRED_TOOLS = ["search_docs", "get_account"]
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   if ctx.target_type == "observation" or ctx.trace is None:
-    raise ValueError("Please use trace level targets")
+    raise NotImplementedError("Not implemented to target observations")
 
   called_tools = [
     part["toolName"]
@@ -2129,7 +2129,7 @@ function evaluate(
   ctx: EvaluationContext<"trace" | "observation">,
 ): EvaluationResult {
   if (ctx.targetType === "observation") {
-    throw new Error("Please use trace level targets");
+    throw new NotImplementedError("Not implemented to target observations");
   }
 
   const calledTools = ctx.trace.threads
@@ -2174,7 +2174,7 @@ EXPECTED_TOOL_ORDER = ["lookup_user", "verify_identity", "issue_refund"]
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   if ctx.target_type == "observation" or ctx.trace is None:
-    raise ValueError("Please use trace level targets")
+    raise NotImplementedError("Not implemented to target observations")
 
   called_tools = [
     part["toolName"]
