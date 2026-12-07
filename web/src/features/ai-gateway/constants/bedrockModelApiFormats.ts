@@ -97,6 +97,7 @@ const anthropicMessagesModelIds = [
 ];
 
 const openAiModelIds = [
+  "amazon.ergo-1.0",
   "moonshotai.kimi-k3",
   "moonshotai.kimi-k3.1",
   "openai.gpt-5.4",
@@ -106,6 +107,7 @@ const openAiModelIds = [
   "openai.gpt-5.6-sol",
   "openai.gpt-5.6-terra",
   "openai.gpt-6-astra",
+  "openai.gpt-6-cyber",
   "openai.gpt-6-luna",
   "openai.gpt-6-sol",
   "openai.gpt-6.1-sol",
@@ -113,9 +115,12 @@ const openAiModelIds = [
   "openai.gpt-6.2-astra",
   "openai.gpt-6.2-sol",
   "openai.gpt-daybreak-blue-5.6-sol",
+  "openai.gpt-daybreak-blue-6-luna",
+  "openai.gpt-daybreak-blue-6-sol",
   "xai.grok-4.6",
   "xai.grok-4.7",
   "zai.glm-5.3",
+  "zai.glm-5.4",
 ];
 
 const chatCompletionsModelIds = [
