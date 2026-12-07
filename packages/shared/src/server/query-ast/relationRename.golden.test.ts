@@ -323,7 +323,7 @@ describe("relation rename pass alone: node kinds", () => {
                 .select((ob) => ob.fn("lower", [ob.ref("o.name")]) as never)
                 .limit(1) as never,
               "in",
-              db.selectFrom("traces as t").select("t.id as id"),
+              db.selectFrom("traces as t").select("t.id as id") as never,
             ),
           ),
     ],
