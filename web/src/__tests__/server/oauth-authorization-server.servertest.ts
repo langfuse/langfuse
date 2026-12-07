@@ -15,7 +15,7 @@ import {
   generateOAuthApplicationCredentials,
   hashClientSecret,
 } from "@/src/features/oauth/server/applications";
-import { getApiResource } from "@/src/features/oauth/server/config";
+import { getApiResource, getIssuer } from "@/src/features/oauth/server/config";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
@@ -47,7 +47,7 @@ const INTERACTION_STEPS: Record<string, Route> = {
 };
 
 // Serves the routes as Next.js would: /api/oauth/interaction/<uid>[/<step>]
-// with a parsed form body, everything else under /api/oauth unparsed.
+// with a parsed JSON body, everything else under /api/oauth unparsed.
 let server: HttpServer;
 let baseUrl: string;
 
@@ -78,7 +78,7 @@ beforeAll(async () => {
       for await (const chunk of req) raw += chunk;
       const nextReq = Object.assign(req, {
         query: { uid: interaction[1] },
-        body: Object.fromEntries(new URLSearchParams(raw)),
+        body: raw ? JSON.parse(raw) : undefined,
       }) as unknown as NextApiRequest;
       await INTERACTION_STEPS[interaction[2]](nextReq, nextRes);
       return;
@@ -124,10 +124,13 @@ function browser() {
   };
 }
 
-const postForm = (body: Record<string, string>): RequestInit => ({
+const postJson = (body: Record<string, unknown>): RequestInit => ({
   method: "POST",
-  headers: { "content-type": "application/x-www-form-urlencoded" },
-  body: new URLSearchParams(body),
+  headers: {
+    "content-type": "application/json",
+    origin: new URL(getIssuer()).origin,
+  },
+  body: JSON.stringify(body),
 });
 
 describe("OAuth authorization server", () => {
@@ -205,11 +208,14 @@ describe("OAuth authorization server", () => {
       apiScopes: ["traces:read"],
     });
 
-    response = await go(
-      `/api/oauth/interaction/${uid}/decision`,
-      postForm({ approve: "true", projectId }),
-    );
-    response = await go(response.headers.get("location")!);
+    // The consent page navigates to the URL the decision returns.
+    const { redirectTo } = await (
+      await go(
+        `/api/oauth/interaction/${uid}/decision`,
+        postJson({ approve: true, projectId }),
+      )
+    ).json();
+    response = await go(redirectTo);
 
     const callback = new URL(response.headers.get("location")!);
     expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
