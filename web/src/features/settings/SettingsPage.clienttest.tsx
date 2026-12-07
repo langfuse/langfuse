@@ -127,6 +127,33 @@ describe("buildSettingsPages", () => {
     ]);
   });
 
+  it("links account sub-pages from the organization route to their own page", () => {
+    const pages = buildSettingsPages({
+      scope: "organization",
+      organizationId: "org-1",
+      accountPages: [
+        ...accountPages,
+        { title: "Connected apps", slug: "connected-apps", content: "apps" },
+      ],
+      organizationPages: [],
+    });
+
+    expect(summarize(pages)).toEqual([
+      {
+        section: "Account Settings",
+        slug: "index",
+        href: "/account/settings?organizationId=org-1",
+        internal: true,
+      },
+      {
+        section: "Account Settings",
+        slug: "connected-apps",
+        href: "/account/settings/connected-apps?organizationId=org-1",
+        internal: true,
+      },
+    ]);
+  });
+
   it("keeps converted links visible in the nav", () => {
     render(
       <PagedSettingsContainer

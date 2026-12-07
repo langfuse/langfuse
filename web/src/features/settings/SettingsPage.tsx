@@ -124,7 +124,7 @@ export function buildSettingsPages({
       slug: page.slug,
       section: ACCOUNT_SECTION,
       show: page.show,
-      href: accountSettingsPath(organizationId),
+      href: accountSettingsPath(organizationId, page.slug),
       internal: true,
     };
   });
