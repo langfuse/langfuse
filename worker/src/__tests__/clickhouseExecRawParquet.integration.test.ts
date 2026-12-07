@@ -95,18 +95,22 @@ describe("queryClickhouseExecRaw — server kill mid-stream", () => {
   });
 
   it("rejects with the server's timeout error when the consumer falls behind", async () => {
-    // A slow sink leaves the trailer unread in the response buffer when the
-    // connection drops.
+    // The sink stalls past the kill, then reads slowly, so the trailer is still
+    // unread in the response buffer when the connection drops. The query is
+    // throttled so the data sent before the kill stays small.
+    let isFirstChunk = true;
     const slowSink = new Writable({
       write(_chunk, _encoding, callback) {
-        setTimeout(callback, 5);
+        // 1.5 s on the first chunk outlasts the 1 s kill; 5 ms per chunk after.
+        setTimeout(callback, isFirstChunk ? 1500 : 5);
+        isFirstChunk = false;
       },
     });
     const run = async () =>
       pipeline(
         (
           await killedQuery(
-            "SELECT number, repeat('x', 200) AS s FROM system.numbers",
+            "SELECT number, repeat('x', 200) AS s FROM system.numbers WHERE sleepEachRow(0.0005) = 0",
           )
         ).stream,
         slowSink,
