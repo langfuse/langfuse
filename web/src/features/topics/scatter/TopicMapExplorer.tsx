@@ -252,8 +252,14 @@ function MapSurface({
       sectionRef.current?.requestFullscreen().catch(() => undefined);
   };
   const exitFullscreen = () => {
-    if (document.fullscreenElement === sectionRef.current)
-      document.exitFullscreen().catch(() => undefined);
+    // The section stays mounted until the browser lets go of it; its
+    // fullscreenchange then clears the overlay.
+    if (document.fullscreenElement === sectionRef.current) {
+      document
+        .exitFullscreen()
+        .catch(() => store.setState({ isFullscreen: false }));
+      return;
+    }
     store.setState({ isFullscreen: false });
   };
   const selectTrace = (id: string | null) => {
