@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { useScrollGradients } from "@/src/hooks/useScrollGradients";
+import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
 import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
 import { Checkbox } from "../../../Checkbox/Checkbox";
 import { Badge } from "../../../Badge/Badge";

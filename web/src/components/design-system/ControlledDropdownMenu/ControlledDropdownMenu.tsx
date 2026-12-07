@@ -33,7 +33,7 @@ import Link from "next/link";
 import * as React from "react";
 
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { useScrollGradients } from "@/src/hooks/useScrollGradients";
+import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";

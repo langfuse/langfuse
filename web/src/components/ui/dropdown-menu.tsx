@@ -10,7 +10,7 @@ import Link from "next/link";
 
 import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { useScrollGradients } from "@/src/hooks/useScrollGradients";
+import { useScrollGradients } from "@/src/hooks/useScrollGradients.pure";
 
 const DropdownMenu = DropdownMenuPrimitive.Root;
 
