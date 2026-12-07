@@ -13,14 +13,15 @@ import { walkNodes } from "./nodes";
 import { isPlainAlias, selectLabel } from "./relations";
 
 /**
- * Rejects, in every select of the tree, two select-list items under one
- * plain alias whose expressions differ as written (`t.id as x, t.name as x`),
- * with a `QueryCompileError` naming the alias and the select. ClickHouse
- * rejects two items under one alias that resolve to different expressions at
- * run time (`MULTIPLE_EXPRESSIONS_FOR_ALIAS`); this pass fails the compile
- * instead, also for the aliases `RelationRenamePlugin` adds, so it runs after
- * that pass. It compares the expressions as written, so it also rejects one
- * column spelled two ways (`t.id as x, id as x`), which ClickHouse accepts.
+ * Fails the compile where ClickHouse would fail at run time with
+ * `MULTIPLE_EXPRESSIONS_FOR_ALIAS`. Runs after `RelationRenamePlugin`, so it
+ * sees the aliases that pass adds.
+ *
+ * Rejected with `QueryCompileError`, naming the alias and the select:
+ * - in any select, two select-list items under one plain alias whose
+ *   expressions differ as written (`t.id as x, t.name as x`);
+ * - one column spelled two ways (`t.id as x, id as x`), which ClickHouse
+ *   accepts: the pass compares expressions as written.
  *
  * Allowed:
  * - one expression written the same way twice under one alias
