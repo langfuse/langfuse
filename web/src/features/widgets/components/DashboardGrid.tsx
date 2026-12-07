@@ -25,6 +25,9 @@ import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardC
 export type WidgetDuplicateSurface = "grid_menu" | "grid_toolbar";
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
 
+// Controls inside a card header keep their own clicks; the rest of the header drags the card.
+const DRAG_CANCEL = "button, a, input, [role='tab'], [role='combobox']";
+
 // Hook to detect screen size
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(false);
@@ -285,7 +288,8 @@ export function DashboardGrid({
           compactType={dashboardGridCompactType}
           onDragStop={handleLayoutChange} // Save immediately when drag stops
           onResizeStop={handleLayoutChange} // Save immediately when resize stops
-          draggableHandle=".drag-handle"
+          draggableHandle=".drag-handle, [data-card-drag-handle]"
+          draggableCancel={DRAG_CANCEL}
           useCSSTransforms
         >
           {widgets.map((widget) => (
