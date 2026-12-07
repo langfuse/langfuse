@@ -399,12 +399,17 @@ Last user message: {{last_user_message}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "All CAPS" — true when the latest user message has >= 4 letters and
    * >= 70% of them are uppercase. Counts ASCII letters only, so digits,
    * punctuation, and emoji don't affect the ratio.
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const extractText = (value: unknown): string => {
     if (typeof value === "string") return value;
     if (Array.isArray(value)) {
@@ -477,6 +482,91 @@ Last user message: {{last_user_message}}`,
     ],
   };
 }`,
+          PYTHON: `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """
+  "All CAPS" — true when the latest user message has >= 4 letters and
+  >= 70% of them are uppercase. Counts ASCII letters only, so digits,
+  punctuation, and emoji don't affect the ratio.
+  """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
+  def extract_text(value: object) -> str:
+    if isinstance(value, str):
+      return value
+    if isinstance(value, list):
+      return "\\n".join(text for item in value if (text := extract_text(item)))
+    if isinstance(value, dict):
+      if "content" in value:
+        return extract_text(value["content"])
+      if "text" in value:
+        return extract_text(value["text"])
+      if "parts" in value:
+        return extract_text(value["parts"])
+    return ""
+
+  # Accept all three input shapes: string, message array, { "messages": [...] }.
+  input_value = ctx.observation.input
+  if isinstance(input_value, list):
+    messages = input_value
+  elif isinstance(input_value, dict) and isinstance(input_value.get("messages"), list):
+    messages = input_value["messages"]
+  else:
+    messages = []
+
+  # Default to the last message, then walk backwards for the latest user turn.
+  message = messages[-1] if messages else None
+  for candidate in reversed(messages):
+    if not isinstance(candidate, dict):
+      continue
+    # some SDKs use \`type\` for role
+    role = (
+      candidate.get("role")
+      if candidate.get("role") is not None
+      else candidate.get("type")
+    )
+    if role in ("user", "human"):
+      message = candidate
+      break
+
+  # No messages at all: fall back to the whole input object.
+  text = (
+    input_value
+    if isinstance(input_value, str)
+    else extract_text(message if message is not None else input_value)
+  )
+
+  letters = [ch for ch in text if ch.isascii() and ch.isalpha()]
+  uppercase_letters = [ch for ch in letters if ch.isupper()]
+  uppercase_ratio = 0.0 if not letters else len(uppercase_letters) / len(letters)
+  # 4-letter floor keeps "OK" and "WTF" out; 0.7 allows one lowercase word.
+  is_all_caps = len(letters) >= 4 and uppercase_ratio >= 0.7
+
+  reasoning = (
+    f"{len(letters)} letters, too short"
+    if len(letters) < 4
+    else f"{int(uppercase_ratio * 100 + 0.5)}% uppercase of {len(letters)} letters"
+  )
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="All CAPS",
+        value=is_all_caps,
+        data_type="BOOLEAN",
+        comment=reasoning,
+        metadata={
+          "rule": "all_caps",
+          "letterCount": len(letters),
+          "uppercaseCount": len(uppercase_letters),
+          "uppercaseRatio": uppercase_ratio,
+          "minLetters": 4,
+          "ratioThreshold": 0.7,
+        },
+      )
+    ]
+  )`,
+        },
       },
     },
     {
@@ -630,7 +720,8 @@ Expected output: {{expected_output}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "Exact match" on one graded field.
    *
@@ -647,6 +738,10 @@ Expected output: {{expected_output}}`,
    *   }
    * \`expected_result\` can be any JSON value — string, number, array, object.
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const RESULT_KEY = "expected_result";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -713,6 +808,87 @@ Expected output: {{expected_output}}`,
     ],
   };
 }`,
+          PYTHON: `import json
+
+
+def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """
+  "Exact match" on one graded field.
+
+  Compares only \`expected_result\` from the dataset item's expected output;
+  sibling keys ride along for other evaluators and are ignored here. Falls
+  back to comparing the whole value if the key is absent. Object keys are
+  sorted before comparing, so key order doesn't matter; array order does.
+
+  Example expected output shape:
+    {
+      "expected_result": "defer_question",     # graded
+      "sample_reply": "I cannot give financial advice...",   # ignored
+      "keyword_overlap": ["financial advice", "stock picks"]  # ignored
+    }
+  \`expected_result\` can be any JSON value — string, number, array, object.
+  """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
+  result_key = "expected_result"
+
+  # Unwrap the graded field when present, otherwise grade the whole value.
+  def pick(value: object) -> tuple[object, bool]:
+    if isinstance(value, dict) and result_key in value:
+      return value[result_key], True
+    return value, False
+
+  # Sort keys recursively so {a,b} and {b,a} serialize identically.
+  def serialize(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+  def preview(value: object) -> str:
+    serialized = serialize(value)
+    return f"{serialized[:77]}..." if len(serialized) > 80 else serialized
+
+  expected_raw = (
+    ctx.experiment.item_expected_output if ctx.experiment is not None else None
+  )
+  expected_value, expected_unwrapped = pick(expected_raw)
+  # The task may return the bare value or an object carrying the same key.
+  actual_value, output_unwrapped = pick(ctx.observation.output)
+
+  has_expected = expected_value is not None
+  matches = has_expected and serialize(actual_value) == serialize(expected_value)
+
+  # Comment records both the verdict and which field was actually compared.
+  scope = (
+    f"compared {result_key} only, other expected keys ignored"
+    if expected_unwrapped
+    else f"no {result_key} key, compared the whole expected output"
+  )
+  if not has_expected:
+    verdict = f"nothing to compare ({result_key} is null or missing)"
+  elif matches:
+    verdict = f"match: {preview(expected_value)}"
+  else:
+    verdict = (
+      f"mismatch: expected {preview(expected_value)}, got {preview(actual_value)}"
+    )
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Exact match",
+        value=matches,
+        data_type="BOOLEAN",
+        comment=f"{verdict} — {scope}",
+        metadata={
+          "rule": "exact_match_on_expected_result",
+          "resultKey": result_key,
+          "expectedUnwrapped": expected_unwrapped,
+          "outputUnwrapped": output_unwrapped,
+        },
+      )
+    ]
+  )`,
+        },
       },
     },
     {
@@ -727,7 +903,8 @@ Expected output: {{expected_output}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "Keyword overlap" — fraction of expected keywords present in the output.
    *
@@ -743,6 +920,10 @@ Expected output: {{expected_output}}`,
    *     "expected_result": "defer_question"                                  // ignored
    *   }
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const KEYWORDS_KEY = "keyword_overlap";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -815,6 +996,109 @@ Expected output: {{expected_output}}`,
     ],
   };
 }`,
+          PYTHON: `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """
+  "Keyword overlap" — fraction of expected keywords present in the output.
+
+  Keywords come from \`keyword_overlap\` in the dataset item's expected output
+  (a bare array is also accepted). Matching is case-insensitive substring
+  matching, so multi-word phrases work. Score is 0-1; the comment shows the
+  percentage and names whatever is missing. Emits no score when the item
+  defines no keywords, so those items don't drag the average down.
+
+  Example expected output shape:
+    {
+      "keyword_overlap": ["financial advice", "stock picks", "Langfuse"],  # graded
+      "expected_result": "defer_question"                                  # ignored
+    }
+  """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
+  keywords_key = "keyword_overlap"
+
+  # Collapse the output into one searchable string, whatever shape it has.
+  def flatten(value: object) -> str:
+    if value is None:
+      return ""
+    if isinstance(value, str):
+      return value
+    if isinstance(value, bool):
+      return "true" if value else "false"
+    if isinstance(value, (int, float)):
+      return str(value)
+    if isinstance(value, list):
+      return "\\n".join(text for item in value if (text := flatten(item)))
+    if isinstance(value, dict):
+      if "content" in value:
+        return flatten(value["content"])
+      if "text" in value:
+        return flatten(value["text"])
+      if "parts" in value:
+        return flatten(value["parts"])
+      return "\\n".join(text for item in value.values() if (text := flatten(item)))
+    return ""
+
+  expected = ctx.experiment.item_expected_output if ctx.experiment is not None else None
+  if isinstance(expected, dict) and keywords_key in expected:
+    raw = expected[keywords_key]
+  elif isinstance(expected, list):
+    raw = expected
+  else:
+    raw = None
+
+  # Keep non-empty strings only, then drop case-insensitive duplicates.
+  keywords: list[str] = []
+  seen: set[str] = set()
+  if isinstance(raw, list):
+    for item in raw:
+      if not isinstance(item, str):
+        continue
+      trimmed = item.strip()
+      if not trimmed:
+        continue
+      lowered = trimmed.lower()
+      if lowered not in seen:
+        seen.add(lowered)
+        keywords.append(trimmed)
+
+  # Nothing to grade: return no score rather than a misleading 0.
+  if not keywords:
+    return EvaluationResult(scores=[])
+
+  haystack = flatten(ctx.observation.output).lower()
+  found = [keyword for keyword in keywords if keyword.lower() in haystack]
+  missing = [keyword for keyword in keywords if keyword not in found]
+
+  ratio = len(found) / len(keywords)
+  percent = int(ratio * 100 + 0.5)
+  label = "keyword" if len(keywords) == 1 else "keywords"
+  comment = (
+    f"{percent}% — all {len(keywords)} {label} found"
+    if not missing
+    else f"{percent}% — {len(found)}/{len(keywords)} {label} found, "
+    f"missing: {', '.join(missing)}"
+  )
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Keyword overlap",
+        value=ratio,  # 0-1; use \`percent\` here if you'd rather store 0-100
+        data_type="NUMERIC",
+        comment=comment,
+        metadata={
+          "rule": "keyword_overlap",
+          "keywordsKey": keywords_key,
+          "keywordCount": len(keywords),
+          "foundCount": len(found),
+          "found": found,
+          "missing": missing,
+        },
+      )
+    ]
+  )`,
+        },
       },
     },
     {
