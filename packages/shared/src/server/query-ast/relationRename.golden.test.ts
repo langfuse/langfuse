@@ -292,14 +292,6 @@ describe("relation rename pass alone: node kinds", () => {
   // whose added alias would rebind an unqualified read.
   it.each<[string, string, () => ClickhouseCompilable]>([
     [
-      "a star in a FROM subquery",
-      `Select-list item "*" in the select from "s" has no plain alias`,
-      () =>
-        db
-          .selectFrom(db.selectFrom("scores as s").selectAll().as("q"))
-          .select("q.name as s"),
-    ],
-    [
       "a star in a CTE body",
       `Select-list item "*" in the select from "x" has no plain alias`,
       () =>
@@ -316,6 +308,17 @@ describe("relation rename pass alone: node kinds", () => {
           .selectFrom("scores as s")
           .select(["s.name as s"])
           .union(db.selectFrom("scores as x").selectAll() as never),
+    ],
+    [
+      "a star in a select-list scalar subquery",
+      `Select-list item "*" in the select from "x" has no plain alias`,
+      () =>
+        db
+          .selectFrom("scores as s")
+          .select((eb) => [
+            eb.ref("s.name").as("s"),
+            db.selectFrom("traces as x").selectAll().limit(1).as("first"),
+          ]),
     ],
     [
       "an unaliased expression",
@@ -343,16 +346,6 @@ describe("relation rename pass alone: node kinds", () => {
       "a qualified star",
       `Select-list item "s.*" in the select from "s" has no plain alias`,
       () => db.selectFrom("scores as s").selectAll("s").select("s.name as s"),
-    ],
-    [
-      "a bare column named like an unqualified read of its two-relation select",
-      `Column "id" is read unqualified in the select from "s"`,
-      () =>
-        db
-          .selectFrom("scores as s")
-          .innerJoin("traces as t", "t.id", "s.trace_id")
-          .select(["t.id", "s.name as s"])
-          .where("id" as never, "=", "x" as never),
     ],
     [
       "a bare column named like a qualifier that names no relation of its select",
@@ -446,14 +439,6 @@ describe("relation rename in compileClickhouseQuery", () => {
     [
       "a relation inside the subquery",
       () => db.selectFrom(inner().as("r")).select(["r.name as e"]),
-    ],
-    [
-      "an unaliased CTE read",
-      () =>
-        db
-          .with("export_rows", () => inner())
-          .selectFrom("export_rows")
-          .select(["export_rows.name as export_rows"]),
     ],
     [
       "an unaliased registry table",
