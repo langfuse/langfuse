@@ -102,92 +102,115 @@ export async function enforceAuth({
     if (!auth.success) return auth;
 
     const { context } = auth;
-    if (context.principal.kind === "user") {
-      return infrastructureError(`Unexpected principal on the public api`);
+    if (context.principal.kind === "admin") {
+      return enforceAdmin(context, req, action, span);
     }
-    if (context.principal.kind === "apiKey") {
-      const { apiKeyId, publicKey } = context.principal;
-      addUserToSpan({ apiKeyId, publicKey }, span);
-    }
-
-    const target = await getTarget(context, req, span);
-    if (!target.success) return target;
-    if (action === __dangerouslySkipAuthz) return access(context, target);
-
-    const decision = checkAccess(context, action, target);
-    if (!decision.success) return decision;
-    return access(context, target);
+    return enforceApiKey(context, req, action, span);
   });
 }
 
-/** checkAccess decides the action on the target's org or project, 403ing a project action on a target without a project. */
+/** enforceAdmin authorizes a self-host admin-key request against the project it must name; the authenticator admits admin keys only on opted-in, non-Cloud routes. */
+async function enforceAdmin(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  action: ApiAction,
+  span: Span,
+): Promise<EnforceAuthResult> {
+  const project = getProjectId(context, req, span);
+  if (!project.success) return project;
+  if (!project.projectId) {
+    return forbiddenError(`Missing '${projectIdHeader}' header`);
+  }
+
+  const org = await lookupProjectOrgId(project.projectId);
+  if (!org.success) return org;
+  addUserToSpan({ orgId: org.orgId }, span);
+
+  const target = { ...project, ...org };
+  const decision = checkAccess(context, action, target);
+  if (!decision.success) return decision;
+  return access(context, target);
+}
+
+/** enforceApiKey authorizes an api-key request against the project it names, if any, within the key's bound org. */
+function enforceApiKey(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  action: ApiAction,
+  span: Span,
+): EnforceAuthResult {
+  if (context.principal.kind !== "apiKey") {
+    return infrastructureError(`Unexpected principal on the public api`);
+  }
+  const { apiKeyId, publicKey } = context.principal;
+  addUserToSpan({ apiKeyId, publicKey }, span);
+
+  const target = getTarget(context, req, span);
+  if (!target.success) return target;
+
+  const decision = checkAccess(context, action, target);
+  if (!decision.success) return decision;
+  return access(context, target);
+}
+
+/** checkAccess decides the action on the target's org or project, allowing a skipped-authz route and 403ing a project action on a target without a project. */
 function checkAccess(
   context: AuthorizationContext,
-  action: Action,
+  action: ApiAction,
   { orgId, projectId }: TargetResponse,
 ): Decision {
+  if (action === __dangerouslySkipAuthz) return { success: true };
   const tenant = OrganizationId(orgId);
   if (isOrgAction(action)) return authorize(context, tenant, action, tenant);
   if (!projectId) return missingProjectError();
   return authorize(context, tenant, action, ProjectId(projectId));
 }
 
-/** getTarget resolves the project the request names, if any, and the org it belongs to. */
-async function getTarget(
+/** getTarget resolves the project the request names, if any, and the key's org that owns it. */
+function getTarget(
   context: AuthorizationContext,
   req: NextApiRequest,
   span: Span,
-): Promise<
+):
   | TargetResponse
-  | ErrorResult<
-      | ForbiddenError
-      | InvalidRequestError
-      | LangfuseNotFoundError
-      | InternalServerError
-      | ServiceUnavailableError
-    >
-> {
+  | ErrorResult<ForbiddenError | InvalidRequestError | LangfuseNotFoundError> {
   const project = getProjectId(context, req, span);
   if (!project.success) return project;
 
-  const org = await getOrgId(context, project.projectId, span);
+  const org = getOrgId(context, project.projectId, span);
   if (!org.success) return org;
 
   return { ...project, ...org };
 }
 
-/** getOrgId resolves the request's org, from the project an admin request must name or from the api key's binding, 404ing a named project that org does not own. */
-async function getOrgId(
+/** getOrgId resolves the api key's bound org, 404ing a named project that org does not own. */
+function getOrgId(
   context: AuthorizationContext,
   projectId: string | undefined,
   span: Span,
-): Promise<
+):
   | (Success & Pick<TargetResponse, "orgId">)
-  | ErrorResult<
-      | ForbiddenError
-      | LangfuseNotFoundError
-      | InternalServerError
-      | ServiceUnavailableError
-    >
-> {
-  if (context.principal.kind === "admin") {
-    if (!projectId) {
-      return forbiddenError(`Missing '${projectIdHeader}' header`);
-    }
-    const org = await lookupProjectOrgId(projectId);
-    if (org.success) addUserToSpan({ orgId: org.orgId }, span);
-    return org;
-  }
-
+  | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
   const orgId = getBoundOrgId(context);
   if (!orgId) return forbiddenError();
-  const org = context.principal.organizations.find((o) => o.orgId === orgId);
-  if (projectId && !org?.projectIds.includes(projectId)) {
+  if (projectId && !orgHasProject(context, orgId, projectId)) {
     return notFoundError("Project not found or you don't have access to it");
   }
 
   addUserToSpan({ orgId }, span);
   return { success: true, orgId };
+}
+
+/** orgHasProject reports whether the principal's organization orgId lists the project. */
+function orgHasProject(
+  context: AuthorizationContext,
+  orgId: string,
+  projectId: string,
+): boolean {
+  if (!("organizations" in context.principal)) return false;
+  return context.principal.organizations.some(
+    (o) => o.orgId === orgId && o.projectIds.includes(projectId),
+  );
 }
 
 /** getProjectId resolves the target project from the bound key, path, headers or query string, if the request names one, and records it on the span. */

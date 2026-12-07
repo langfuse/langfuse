@@ -125,25 +125,20 @@ const invalidRequest = (message: string) =>
   rejected(InvalidRequestError, message);
 
 describe("getOrgId", () => {
-  it("resolves the bound org", async () => {
-    expect(await getOrgId(orgKey())).toEqual({ success: true, orgId: ORG });
+  it("resolves the bound org", () => {
+    expect(getOrgId(orgKey())).toEqual({ success: true, orgId: ORG });
   });
-  it("resolves a project-scoped key to its own organization", async () => {
-    expect(await getOrgId(projectKey())).toEqual({
+  it("resolves a project-scoped key to its own organization", () => {
+    expect(getOrgId(projectKey())).toEqual({
       success: true,
       orgId: ORG,
     });
   });
-  it("404s a project outside the key's organization", async () => {
-    expect(await getOrgId(orgKey(), "foreign")).toMatchObject({
+  it("404s a project outside the key's organization", () => {
+    expect(getOrgId(orgKey(), "foreign")).toMatchObject({
       success: false,
       error: expect.any(LangfuseNotFoundError),
     });
-  });
-  it("403s an admin request naming no project", async () => {
-    expect(await getOrgId(adminKey())).toMatchObject(
-      forbidden("Missing 'langfuse-project-id' header"),
-    );
   });
 });
 
@@ -383,6 +378,20 @@ describe("enforceAuth without a named project", () => {
         "Multi-project API keys require the 'langfuse-project-id' header to select a project",
       ),
     );
+  });
+
+  it("403s an admin request naming no project", async () => {
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: adminKey(),
+    });
+    expect(
+      await enforceAuth({
+        req: req(),
+        action: __dangerouslySkipAuthz,
+        isAdminApiKeyAuthAllowed: true,
+      }),
+    ).toMatchObject(forbidden("Missing 'langfuse-project-id' header"));
   });
 
   it("scopes a skipped-authorization request to the key's organization", async () => {
