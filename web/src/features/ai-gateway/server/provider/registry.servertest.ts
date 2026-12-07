@@ -1219,11 +1219,11 @@ describe("AI gateway provider registry", () => {
         allowedModels: null,
         customModels: [{ id: "custom-vllm-model" }],
       },
-      "connection-eu": {
-        id: "connection-eu",
+      "connection-regional": {
+        id: "connection-regional",
         organizationId: "org-1",
         provider: "OPENAI",
-        baseURL: "https://eu.api.openai.com/v1",
+        baseURL: "https://CA.api.openai.com/v1",
         encryptedCredential: encrypt("sk-test"),
         status: "ENABLED",
         allowedModels: null,
@@ -1258,7 +1258,7 @@ describe("AI gateway provider registry", () => {
     await expect(
       service.refreshModels({
         organizationId: "org-1",
-        connectionId: "connection-eu",
+        connectionId: "connection-regional",
       }),
     ).resolves.toMatchObject({
       models: ["Qwen/Qwen4-35B-A3B-FP8", "codex-auto-review"],

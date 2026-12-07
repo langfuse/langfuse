@@ -17,8 +17,6 @@ import {
 } from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
 
-import { openAiBaseUrlPresets } from "@/src/constants/openAiBaseUrlPresets";
-import { findBaseUrlPreset } from "@/src/fns/findBaseUrlPreset";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
@@ -538,8 +536,7 @@ function addCustomModels(
 ): GatewayModelCatalogEntry[] {
   const discoveredIds = new Set(models.map(({ id }) => id));
   const providerCustomModels =
-    provider === "OPENAI" &&
-    !findBaseUrlPreset(openAiBaseUrlPresets, baseURL ?? "")
+    provider === "OPENAI" && !isOfficialOpenAiBaseUrl(baseURL)
       ? []
       : (CUSTOM_MODELS[provider] ?? []);
   const customIds = new Set([
@@ -550,6 +547,21 @@ function addCustomModels(
     .filter((id) => !discoveredIds.has(id))
     .map((id) => toCatalogEntry(provider, id));
   return models.concat(customModels);
+}
+
+function isOfficialOpenAiBaseUrl(baseURL: string | null) {
+  if (!baseURL?.trim()) return true;
+  try {
+    const { protocol, hostname } = new URL(baseURL);
+    const normalizedHost = hostname.toLowerCase();
+    return (
+      protocol === "https:" &&
+      (normalizedHost === "api.openai.com" ||
+        normalizedHost.endsWith(".api.openai.com"))
+    );
+  } catch {
+    return false;
+  }
 }
 
 function logDiscoveryFailure(params: CatalogRefreshParams, error: unknown) {
