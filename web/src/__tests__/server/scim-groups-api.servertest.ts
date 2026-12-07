@@ -226,16 +226,6 @@ describe("SCIM Groups API", () => {
       });
       expect(count).toBe(0);
     });
-
-    it("rejects project API keys", async () => {
-      const res = await makeAPICall(
-        "POST",
-        "/api/public/scim/Groups",
-        { schemas: [GROUP_SCHEMA], displayName: uniqueName("project-key") },
-        createBasicAuthHeader("pk-lf-1234567890", "sk-lf-1234567890"),
-      );
-      expect(res.status).toBe(403);
-    });
   });
 
   describe("GET /Groups", () => {
@@ -740,6 +730,199 @@ describe("SCIM Groups API", () => {
       expect(await prisma.group.count({ where: { id: created.body.id } })).toBe(
         1,
       );
+    });
+  });
+
+  describe("authorization and isolation negatives", () => {
+    const hobbyOrgId = `scim-groups-hobby-org-${randomUUID().substring(0, 8)}`;
+    const hobbyApiKey = `pk-lf-org-${randomUUID().substring(0, 8)}`;
+    const hobbySecretKey = `sk-lf-org-${randomUUID().substring(0, 8)}`;
+
+    // Every SCIM Groups route, with a body that would mutate the group if accepted
+    const routes = (id: string, member: string) =>
+      [
+        ["GET", "/api/public/scim/Groups", undefined],
+        [
+          "POST",
+          "/api/public/scim/Groups",
+          {
+            schemas: [GROUP_SCHEMA],
+            displayName: uniqueName("denied"),
+            members: [{ value: member }],
+          },
+        ],
+        ["GET", `/api/public/scim/Groups/${id}`, undefined],
+        [
+          "PUT",
+          `/api/public/scim/Groups/${id}`,
+          {
+            schemas: [GROUP_SCHEMA],
+            displayName: uniqueName("denied"),
+            members: [{ value: member }],
+          },
+        ],
+        [
+          "PATCH",
+          `/api/public/scim/Groups/${id}`,
+          {
+            schemas: [PATCH_SCHEMA],
+            Operations: [
+              { op: "replace", path: "displayName", value: "denied" },
+              { op: "add", path: "members", value: [{ value: member }] },
+            ],
+          },
+        ],
+        ["DELETE", `/api/public/scim/Groups/${id}`, undefined],
+      ] as const;
+
+    const snapshot = (id: string) =>
+      prisma.group.findUnique({
+        where: { id },
+        select: {
+          displayName: true,
+          members: { select: { organizationMembership: true } },
+        },
+      });
+
+    const groupCount = (org: string) =>
+      prisma.group.count({ where: { orgId: org } });
+
+    beforeAll(async () => {
+      const keyCreator = await prisma.user.create({
+        data: { email: `apikey-creator-${randomUUID()}@example.com` },
+      });
+      await prisma.organization.create({
+        data: {
+          id: hobbyOrgId,
+          name: "SCIM groups hobby org",
+          cloudConfig: { plan: "Hobby" },
+        },
+      });
+      await createApiKey(prisma, {
+        tenant: OrganizationId(hobbyOrgId),
+        scope: OrganizationId(hobbyOrgId),
+        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
+        createdBy: UserId(keyCreator.id),
+        predefinedKeys: { publicKey: hobbyApiKey, secretKey: hobbySecretKey },
+      });
+    });
+
+    afterAll(async () => {
+      await prisma.organization.delete({ where: { id: hobbyOrgId } });
+    });
+
+    it.each([
+      [
+        "a wrong secret key",
+        401,
+        () => createBasicAuthHeader(orgApiKey, `${orgSecretKey}-wrong`),
+      ],
+      [
+        "a project API key",
+        403,
+        () => createBasicAuthHeader("pk-lf-1234567890", "sk-lf-1234567890"),
+      ],
+    ])(
+      "rejects %s on every route and changes nothing",
+      async (_name, status, credentials) => {
+        const created = await createGroup({
+          displayName: uniqueName("authz"),
+          members: [{ value: alice }],
+        });
+        const before = await snapshot(created.body.id);
+        const countBefore = await groupCount(orgId);
+
+        for (const [method, path, body] of routes(created.body.id, bob)) {
+          const res = await makeAPICall<{ schemas: string[] }>(
+            method,
+            path,
+            body,
+            credentials(),
+          );
+          expect({ method, path, status: res.status }).toEqual({
+            method,
+            path,
+            status,
+          });
+          expect(res.body.schemas).toEqual([
+            "urn:ietf:params:scim:api:messages:2.0:Error",
+          ]);
+        }
+
+        expect(await snapshot(created.body.id)).toEqual(before);
+        expect(await groupCount(orgId)).toBe(countBefore);
+      },
+    );
+
+    it("rejects an org key on a plan without admin-api on every route and changes nothing", async () => {
+      const hobbyMember = await createUserInOrg(hobbyOrgId);
+      const group = await prisma.group.create({
+        data: {
+          orgId: hobbyOrgId,
+          displayName: uniqueName("hobby"),
+          source: "SCIM",
+        },
+      });
+      const before = await snapshot(group.id);
+
+      for (const [method, path, body] of routes(group.id, hobbyMember)) {
+        const res = await makeAPICall<{ detail: string }>(
+          method,
+          path,
+          body,
+          createBasicAuthHeader(hobbyApiKey, hobbySecretKey),
+        );
+        expect({ method, path, status: res.status }).toEqual({
+          method,
+          path,
+          status: 403,
+        });
+        expect(res.body.detail).toBe(
+          "This feature is not available on your current plan.",
+        );
+      }
+
+      expect(await snapshot(group.id)).toEqual(before);
+      expect(await groupCount(hobbyOrgId)).toBe(1);
+    });
+
+    it("PUT and PATCH from another organization return 404 and change nothing", async () => {
+      const created = await createGroup({
+        displayName: uniqueName("cross"),
+        members: [{ value: alice }],
+      });
+      const before = await snapshot(created.body.id);
+      const updates = routes(created.body.id, outsider).filter(
+        ([method]) => method === "PUT" || method === "PATCH",
+      );
+      expect(updates).toHaveLength(2);
+
+      for (const [method, path, body] of updates) {
+        const res = await makeAPICall(method, path, body, otherAuth());
+        expect({ method, status: res.status }).toEqual({ method, status: 404 });
+      }
+      expect(await snapshot(created.body.id)).toEqual(before);
+    });
+
+    it("PUT with a member of another organization returns 400 and changes nothing", async () => {
+      const created = await createGroup({
+        displayName: uniqueName("put-outsider"),
+        members: [{ value: alice }],
+      });
+      const before = await snapshot(created.body.id);
+
+      const res = await makeAPICall(
+        "PUT",
+        `/api/public/scim/Groups/${created.body.id}`,
+        {
+          schemas: [GROUP_SCHEMA],
+          displayName: uniqueName("renamed"),
+          members: [{ value: bob }, { value: outsider }],
+        },
+        auth(),
+      );
+      expect(res.status).toBe(400);
+      expect(await snapshot(created.body.id)).toEqual(before);
     });
   });
 
