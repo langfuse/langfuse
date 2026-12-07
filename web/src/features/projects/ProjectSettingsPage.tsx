@@ -48,6 +48,7 @@ import { useExternalMediaStorage } from "@/src/ee/features/external-media-storag
 import { ExternalMediaStorageIntegrationCard } from "@/src/ee/features/external-media-storage/components/ExternalMediaStorageIntegrationCard/ExternalMediaStorageIntegrationCard";
 import { useSlackIntegration } from "@/src/features/slack/hooks/useSlackIntegration";
 import { ProjectGroupsSettings } from "@/src/features/groups/components/ProjectGroupsSettings";
+import { ProjectConnectedAppsSettings } from "@/src/features/oauth/components/settings/ProjectConnectedAppsSettings";
 
 type ProjectSettingsPageEntry = {
   title: string;
@@ -78,6 +79,9 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     scope: "projectGroups:read",
   });
   const showGroups = canReadGroups;
+  const oauthServer = api.oauth.serverInfo.useQuery(undefined, {
+    staleTime: Infinity,
+  });
   if (!project || !organization || !router.query.projectId) {
     return [];
   }
@@ -93,6 +97,7 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     showScoreConfigSettings,
     showV4Migration,
     showGroups,
+    showConnectedApps: oauthServer.data?.enabled === true,
   });
 }
 
@@ -107,6 +112,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings,
   showV4Migration,
   showGroups,
+  showConnectedApps,
 }: {
   project: { id: string; name: string; metadata: Record<string, unknown> };
   organization: { id: string; name: string; metadata: Record<string, unknown> };
@@ -118,6 +124,7 @@ const getProjectSettingsPages = ({
   showScoreConfigSettings: boolean;
   showV4Migration: boolean;
   showGroups: boolean;
+  showConnectedApps: boolean;
 }): ProjectSettingsPageEntry[] => [
   {
     title: "General",
@@ -222,6 +229,13 @@ const getProjectSettingsPages = ({
       "cursor",
     ],
     content: <DeveloperToolsSettings projectId={project.id} />,
+  },
+  {
+    title: "Connected apps",
+    slug: "connected-apps",
+    cmdKKeywords: ["oauth", "mcp", "authorized", "apps", "revoke", "tokens"],
+    content: <ProjectConnectedAppsSettings projectId={project.id} />,
+    show: showConnectedApps,
   },
   {
     title: "LLM Connections",

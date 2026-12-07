@@ -465,6 +465,7 @@ const events = {
     "user_feature_flag_toggled",
     "enterprise_trial_redeemed",
   ],
+  connected_apps: ["disconnect"],
   help_popup: ["opened", "href_clicked"],
   navigate_detail_pages: ["button_click_prev_or_next"],
   support_chat: [

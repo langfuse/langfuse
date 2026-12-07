@@ -33,6 +33,7 @@ import { showSuccessToast } from "@/src/features/notifications/showSuccessToast"
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+import { AccountConnectedAppsSettings } from "@/src/features/oauth/components/settings/AccountConnectedAppsSettings";
 
 const displayNameSchema = z.object({
   name: StringNoHTML.min(1, "Name cannot be empty").max(
@@ -299,14 +300,22 @@ type AccountSettingsPage = {
 export function useAccountSettingsPages(): AccountSettingsPage[] {
   const { data: session } = useSession();
   const userEmail = session?.user?.email ?? "";
+  const oauthServer = api.oauth.serverInfo.useQuery(undefined, {
+    staleTime: Infinity,
+  });
 
-  return getAccountSettingsPages({ userEmail });
+  return getAccountSettingsPages({
+    userEmail,
+    showConnectedApps: oauthServer.data?.enabled === true,
+  });
 }
 
 const getAccountSettingsPages = ({
   userEmail,
+  showConnectedApps,
 }: {
   userEmail: string;
+  showConnectedApps: boolean;
 }): AccountSettingsPage[] => [
   {
     title: "General",
@@ -363,5 +372,12 @@ const getAccountSettingsPages = ({
         />
       </div>
     ),
+  },
+  {
+    title: "Connected apps",
+    slug: "connected-apps",
+    show: showConnectedApps,
+    cmdKKeywords: ["oauth", "mcp", "authorized", "apps", "revoke", "tokens"],
+    content: <AccountConnectedAppsSettings />,
   },
 ];
