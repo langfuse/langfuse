@@ -149,7 +149,7 @@ export const BASELINE_META: Record<
   }
 > = {
   yesterday: {
-    label: "vs. Yesterday",
+    label: "vs. yesterday",
     shortLabel: "yesterday",
     runWindowLabel: "Today 04:00 CET vs. Yesterday 04:00 CET",
     comparisonLabel: "Since yesterday",
@@ -1332,7 +1332,44 @@ export function generateScatterDots(
   return dots;
 }
 
-export function getPredecessorGhosts(facet: PrototypeFacet) {
+export function formatTopicSummaryForBaseline(
+  topic: PrototypeTopic,
+  delta: TopicDeltaMetrics,
+  baseline: BaselineKey,
+): string {
+  if (baseline === "yesterday") {
+    return topic.summaryLine;
+  }
+  if (topic.weekSummaryLine) {
+    return topic.weekSummaryLine;
+  }
+  if (delta.category === "new") {
+    return `New cluster since 7d ago with ${topic.todayCount.toLocaleString()} traces today.`;
+  }
+  if (delta.category === "split" && topic.predecessorNames?.[0]) {
+    return `Split from "${topic.predecessorNames[0]}" (${topic.weekAgoCount.toLocaleString()} traces 7d ago → ${topic.todayCount.toLocaleString()} today).`;
+  }
+  if (delta.category === "merged" && topic.predecessorNames) {
+    return `Merged from ${topic.predecessorNames.join(" + ")} (${topic.weekAgoCount.toLocaleString()} traces 7d ago → ${topic.todayCount.toLocaleString()} today).`;
+  }
+  return `${delta.baselineCount.toLocaleString()} traces 7d ago → ${topic.todayCount.toLocaleString()} today (${delta.deltaLabel}).`;
+}
+
+export function formatHaloAnswerForBaseline(
+  topic: PrototypeTopic,
+  delta: TopicDeltaMetrics,
+  baseline: BaselineKey,
+): string {
+  if (baseline === "yesterday") {
+    return topic.haloAnswer;
+  }
+  return `7-day baseline (${delta.baselineCount.toLocaleString()} → ${topic.todayCount.toLocaleString()} traces, ${delta.deltaLabel}): ${formatTopicSummaryForBaseline(topic, delta, baseline)}`;
+}
+
+export function getPredecessorGhosts(
+  facet: PrototypeFacet,
+  baseline: BaselineKey,
+) {
   const seen = new Map<
     string,
     {
@@ -1358,10 +1395,14 @@ export function getPredecessorGhosts(facet: PrototypeFacet) {
       if (existing) {
         existing.childIds.push(topic.id);
       } else {
+        const baselineCount =
+          baseline === "week"
+            ? topic.weekAgoCount
+            : (topic.predecessorTotalCount ?? topic.yesterdayCount);
         seen.set(key, {
           id: key,
           name: topic.predecessorNames?.join(" + ") ?? "Previous topic",
-          count: topic.predecessorTotalCount ?? topic.yesterdayCount,
+          count: baselineCount,
           center: topic.yesterdayCenter,
           spread: topic.yesterdaySpread,
           childIds: [topic.id],

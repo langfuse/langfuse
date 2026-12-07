@@ -109,6 +109,16 @@ export function TopicsWhatsNewTreemap({
     const steadyEntries = entries.filter(
       (entry) => !entry.delta || !isChangedCategory(entry.delta.category),
     );
+    const steadyTopicEntries = steadyEntries.filter(
+      (entry) => !entry.isUnassigned && entry.delta !== undefined,
+    );
+    const steadyPcts = steadyTopicEntries
+      .map((entry) => entry.delta!.deltaPct)
+      .filter((pct): pct is number => pct !== null);
+    const steadyRangeLabel =
+      steadyPcts.length > 0
+        ? ` (${formatSignedPct(Math.min(...steadyPcts))} to ${formatSignedPct(Math.max(...steadyPcts))})`
+        : "";
 
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
@@ -144,7 +154,7 @@ export function TopicsWhatsNewTreemap({
             <span className="text-muted-foreground text-xs font-bold">
               Steady topics{" "}
               <span className="font-mono font-normal">
-                · {steadyEntries.length} topics (-4% to +5%)
+                · {steadyTopicEntries.length} topics{steadyRangeLabel}
               </span>
             </span>
           </div>
@@ -509,4 +519,9 @@ function changePriority(delta: TopicDeltaMetrics) {
   if (delta.category === "merged") return 3;
   if (delta.category === "cooling") return 4;
   return 5;
+}
+
+function formatSignedPct(value: number): string {
+  const rounded = Math.round(value);
+  return rounded > 0 ? `+${rounded}%` : `${rounded}%`;
 }

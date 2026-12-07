@@ -77,7 +77,7 @@ export function TopicsWhatsNewScatter({
     showUnassigned,
   );
   const dots = generateScatterDots(facet, showUnassigned);
-  const predecessorGhosts = getPredecessorGhosts(facet);
+  const predecessorGhosts = getPredecessorGhosts(facet, baseline);
 
   const deltaByTopicId = new Map<string, TopicDeltaMetrics>();
   for (const topic of facet.topics) {
@@ -112,7 +112,7 @@ export function TopicsWhatsNewScatter({
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
       <div className="bg-muted/10 relative min-h-0 flex-1 overflow-hidden rounded-lg border">
         {version === "v3-structural-diff" && (
-          <div className="bg-background/90 absolute top-3 left-3 z-20 flex items-center gap-2 rounded-md border px-2 py-1 shadow-xs backdrop-blur-xs">
+          <div className="bg-background/90 absolute top-3 left-3 z-1 flex items-center gap-2 rounded-md border px-2 py-1 shadow-xs backdrop-blur-xs">
             <Tabs
               value={snapshotMode}
               onValueChange={(value) => setSnapshotMode(value as SnapshotMode)}
@@ -129,7 +129,7 @@ export function TopicsWhatsNewScatter({
           </div>
         )}
 
-        <div className="bg-background/90 absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-md border p-0.5 shadow-xs">
+        <div className="bg-background/90 absolute top-3 right-3 z-1 flex items-center gap-0.5 rounded-md border p-0.5 shadow-xs">
           <IconButton
             icon={LocateFixed}
             label="Reset zoom"
@@ -462,15 +462,24 @@ export function TopicsWhatsNewScatter({
               );
             })}
 
-          {/* Yesterday snapshot baseline halos when viewing Yesterday only */}
+          {/* Historical snapshot baseline halos when viewing baseline only */}
           {isYesterdayOnly &&
             facet.topics
-              .filter((t) => t.continuity !== "new" && t.continuity !== "split")
+              .filter(
+                (t) =>
+                  t.continuity !== "new" &&
+                  t.continuity !== "split" &&
+                  t.continuity !== "merged",
+              )
               .map((topic) => {
                 const center = topic.yesterdayCenter ?? topic.center;
                 const spread = topic.yesterdaySpread ?? topic.spread;
                 const cx = toStageX(center.x);
                 const cy = toStageY(center.y);
+                const baselineCount =
+                  baseline === "yesterday"
+                    ? topic.yesterdayCount
+                    : topic.weekAgoCount;
                 return (
                   <g key={`prev-${topic.id}`}>
                     <ellipse
@@ -491,7 +500,7 @@ export function TopicsWhatsNewScatter({
                       fontSize="11"
                       fontWeight="700"
                     >
-                      {topic.name} ({topic.yesterdayCount})
+                      {topic.name} ({baselineCount})
                     </text>
                   </g>
                 );
@@ -538,7 +547,7 @@ export function TopicsWhatsNewScatter({
             })}
         </svg>
 
-        <div className="bg-background/90 text-muted-foreground absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-xs shadow-xs backdrop-blur-xs">
+        <div className="bg-background/90 text-muted-foreground absolute bottom-3 left-3 z-1 flex flex-wrap items-center gap-2 rounded-md border px-2.5 py-1 text-xs shadow-xs backdrop-blur-xs">
           <span className="font-mono tabular-nums">
             {todayTotal.toLocaleString()} traces · {facet.topics.length}{" "}
             clusters

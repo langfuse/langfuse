@@ -21,6 +21,8 @@ import {
   type PrototypeTopic,
   type TopicDeltaMetrics,
   type ViewMode,
+  formatHaloAnswerForBaseline,
+  formatTopicSummaryForBaseline,
 } from "./fixture";
 
 type TopicsChangeInspectorProps = {
@@ -33,6 +35,7 @@ type TopicsChangeInspectorProps = {
   onSelectTopicId: (topicId: string) => void;
   onClose: () => void;
   siblingTopics: readonly PrototypeTopic[];
+  topMoverTopics?: readonly PrototypeTopic[];
 };
 
 export function TopicsChangeInspector({
@@ -45,6 +48,7 @@ export function TopicsChangeInspector({
   onSelectTopicId,
   onClose,
   siblingTopics,
+  topMoverTopics,
 }: TopicsChangeInspectorProps) {
   const [haloOpenForId, setHaloOpenForId] = useState<string | null>(null);
   const baselineInfo = BASELINE_META[baseline];
@@ -71,7 +75,7 @@ export function TopicsChangeInspector({
           <span className="text-muted-foreground text-xs font-bold">
             Top movers ({baselineInfo.label})
           </span>
-          {siblingTopics.slice(0, 5).map((item) => (
+          {(topMoverTopics ?? siblingTopics).slice(0, 5).map((item) => (
             <button
               key={item.id}
               type="button"
@@ -245,16 +249,12 @@ export function TopicsChangeInspector({
               {delta.baselineCount > 0
                 ? `${delta.baselineCount.toLocaleString()} ${baselineInfo.shortLabel}`
                 : `0 ${baselineInfo.shortLabel}`}
-              {delta.category !== "split" && delta.category !== "merged"
-                ? ` · ${delta.sharePpDelta >= 0 ? "+" : ""}${delta.sharePpDelta.toFixed(1)}pp`
-                : ""}
+              {formatSharePpSuffix(delta)}
             </span>
           </div>
 
           <p className="text-foreground text-xs">
-            {baseline === "week" && topic.weekSummaryLine
-              ? topic.weekSummaryLine
-              : topic.summaryLine}
+            {formatTopicSummaryForBaseline(topic, delta, baseline)}
           </p>
 
           {((topic.predecessorNames?.length ?? 0) > 0 ||
@@ -267,7 +267,12 @@ export function TopicsChangeInspector({
                   <span className="text-foreground font-bold">
                     {topic.predecessorNames[0]}
                   </span>{" "}
-                  ({topic.predecessorTotalCount} {baselineInfo.shortLabel})
+                  (
+                  {baseline === "week"
+                    ? topic.weekAgoCount
+                    : (topic.predecessorTotalCount ??
+                      topic.yesterdayCount)}{" "}
+                  {baselineInfo.shortLabel})
                 </span>
               )}
               {topic.continuity === "merged" && topic.predecessorNames && (
@@ -324,10 +329,10 @@ export function TopicsChangeInspector({
               <div className="border-border bg-muted/30 flex flex-col gap-1.5 rounded-md border p-3">
                 <div className="flex items-center gap-1.5 text-xs font-bold">
                   <Sparkles size="sm" aria-hidden />
-                  Halo · grounded in Map + Facet History
+                  Halo · grounded in map + facet history
                 </div>
                 <p className="text-foreground text-xs leading-relaxed">
-                  {topic.haloAnswer}
+                  {formatHaloAnswerForBaseline(topic, delta, baseline)}
                 </p>
               </div>
             )}
@@ -414,4 +419,12 @@ function ContinuityBadge({
     );
   }
   return <Badge color="filled" size="sm" text={`Steady ${label}`} />;
+}
+
+function formatSharePpSuffix(delta: TopicDeltaMetrics): string {
+  if (delta.category === "split" || delta.category === "merged") {
+    return "";
+  }
+  const sign = delta.sharePpDelta >= 0 ? "+" : "";
+  return ` · ${sign}${delta.sharePpDelta.toFixed(1)}pp`;
 }

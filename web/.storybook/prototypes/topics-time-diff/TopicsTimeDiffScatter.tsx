@@ -92,7 +92,7 @@ export function TopicsTimeDiffScatter({
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
       <div className="bg-muted/10 relative min-h-0 flex-[1.35] overflow-hidden rounded-lg border">
-        <div className="bg-background/90 absolute top-3 right-3 z-20 flex items-center gap-0.5 rounded-md border p-0.5 shadow-xs">
+        <div className="bg-background/90 absolute top-3 right-3 z-1 flex items-center gap-0.5 rounded-md border p-0.5 shadow-xs">
           <IconButton
             icon={LocateFixed}
             label="Reset zoom"
@@ -122,7 +122,7 @@ export function TopicsTimeDiffScatter({
 
         {/* Hover metadata card */}
         {hoveredEntry && (
-          <div className="bg-background/95 pointer-events-none absolute top-3 left-3 z-20 flex max-w-xs flex-col gap-1 rounded-md border px-3 py-2 shadow-sm backdrop-blur-xs">
+          <div className="bg-background/95 pointer-events-none absolute top-3 left-3 z-1 flex max-w-xs flex-col gap-1 rounded-md border px-3 py-2 shadow-sm backdrop-blur-xs">
             <div className="flex items-center justify-between gap-2">
               <span
                 className="truncate text-xs font-bold"
@@ -312,7 +312,7 @@ export function TopicsTimeDiffScatter({
           })}
         </svg>
 
-        <div className="bg-background/90 text-muted-foreground absolute bottom-3 left-3 z-20 flex items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-xs shadow-xs backdrop-blur-xs">
+        <div className="bg-background/90 text-muted-foreground absolute bottom-3 left-3 z-1 flex items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-xs shadow-xs backdrop-blur-xs">
           <span>
             {totalCount.toLocaleString()} traces · {topics.length} clusters ·{" "}
             {activeRun.shortLabel}

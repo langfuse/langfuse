@@ -113,7 +113,7 @@ export function TopicsTimeDiffPrototype({
     activeRun,
     comparePreset,
     customDate,
-    CLUSTERING_RUNS,
+    visibleRuns,
   );
 
   const { activeTopics, disappearedTopics, totalCount } = evaluateTopicsForRun(

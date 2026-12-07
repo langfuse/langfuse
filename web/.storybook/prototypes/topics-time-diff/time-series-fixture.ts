@@ -8,6 +8,7 @@ export type PrototypeIteration =
 export type ClusteringRun = {
   id: string;
   isoDate: string;
+  timestampIso: string;
   shortLabel: string;
   fullLabel: string;
   kind: RunKind;
@@ -104,6 +105,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-nov-23",
     isoDate: "2026-11-23",
+    timestampIso: "2026-11-23T04:00:00+01:00",
     shortLabel: "Nov 23",
     fullLabel: "Nov 23, 04:00 CET",
     kind: "nightly",
@@ -112,6 +114,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-nov-26",
     isoDate: "2026-11-26",
+    timestampIso: "2026-11-26T04:00:00+01:00",
     shortLabel: "Nov 26",
     fullLabel: "Nov 26, 04:00 CET",
     kind: "nightly",
@@ -120,6 +123,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-nov-30",
     isoDate: "2026-11-30",
+    timestampIso: "2026-11-30T04:00:00+01:00",
     shortLabel: "Nov 30",
     fullLabel: "Nov 30, 04:00 CET",
     kind: "nightly",
@@ -128,6 +132,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-dec-02",
     isoDate: "2026-12-02",
+    timestampIso: "2026-12-02T04:00:00+01:00",
     shortLabel: "Dec 2",
     fullLabel: "Dec 2, 04:00 CET",
     kind: "nightly",
@@ -136,6 +141,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-dec-04",
     isoDate: "2026-12-04",
+    timestampIso: "2026-12-04T04:00:00+01:00",
     shortLabel: "Dec 4",
     fullLabel: "Dec 4, 04:00 CET",
     kind: "nightly",
@@ -144,6 +150,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-dec-06",
     isoDate: "2026-12-06",
+    timestampIso: "2026-12-06T04:00:00+01:00",
     shortLabel: "Dec 6",
     fullLabel: "Dec 6, 04:00 CET",
     kind: "nightly",
@@ -152,6 +159,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-dec-06-online",
     isoDate: "2026-12-06",
+    timestampIso: "2026-12-06T16:00:00+01:00",
     shortLabel: "Dec 6 · 16:00",
     fullLabel: "Dec 6, 16:00 CET",
     kind: "online",
@@ -160,6 +168,7 @@ export const CLUSTERING_RUNS: readonly ClusteringRun[] = [
   {
     id: "run-dec-07",
     isoDate: "2026-12-07",
+    timestampIso: "2026-12-07T04:00:00+01:00",
     shortLabel: "Dec 7",
     fullLabel: "Dec 7, 04:00 CET (Latest)",
     kind: "nightly",
@@ -1049,9 +1058,9 @@ export function resolveBaselineRun(
   customDate: string,
   allRuns: readonly ClusteringRun[],
 ): ClusteringRun | null {
-  const activeTime = Date.parse(activeRun.isoDate);
+  const activeTime = Date.parse(activeRun.timestampIso);
   const earlierRuns = allRuns.filter(
-    (run) => run.id !== activeRun.id && Date.parse(run.isoDate) <= activeTime,
+    (run) => Date.parse(run.timestampIso) < activeTime,
   );
   if (earlierRuns.length === 0) return null;
 
@@ -1062,14 +1071,19 @@ export function resolveBaselineRun(
 
   const targetTime =
     preset === "custom" && customDate
-      ? Date.parse(customDate)
+      ? Date.parse(`${customDate}T04:00:00+01:00`)
       : activeTime - targetDaysAgo * 86_400_000;
 
-  let best = earlierRuns[0]!;
-  let bestDiff = Math.abs(Date.parse(best.isoDate) - targetTime);
-  for (const run of earlierRuns) {
-    if (run.kind === "online" && preset !== "custom") continue;
-    const diff = Math.abs(Date.parse(run.isoDate) - targetTime);
+  const candidates =
+    preset === "custom"
+      ? earlierRuns
+      : earlierRuns.filter((run) => run.kind === "nightly");
+  const pool = candidates.length > 0 ? candidates : earlierRuns;
+
+  let best = pool[0]!;
+  let bestDiff = Math.abs(Date.parse(best.timestampIso) - targetTime);
+  for (const run of pool) {
+    const diff = Math.abs(Date.parse(run.timestampIso) - targetTime);
     if (diff < bestDiff) {
       best = run;
       bestDiff = diff;
@@ -1107,7 +1121,9 @@ export function evaluateTopicsForRun(
 
   const activeTopics: EvaluatedTopic[] = [];
   const disappearedTopics: DisappearedTopicEntry[] = [];
-  const activeRunIdx = CLUSTERING_RUNS.findIndex((r) => r.id === activeRun.id);
+  const activeVisibleIdx = runsForSparkline.findIndex(
+    (r) => r.id === activeRun.id,
+  );
 
   for (const topic of TIME_SERIES_TOPICS) {
     const point = topic.byRun[activeRun.id];
@@ -1119,17 +1135,21 @@ export function evaluateTopicsForRun(
     if (count === 0) {
       if (baselineCount !== null && baselineCount > 0) {
         let lastSeenIdx = -1;
-        for (let i = 0; i <= activeRunIdx; i++) {
-          const r = CLUSTERING_RUNS[i]!;
+        const limitIdx =
+          activeVisibleIdx >= 0
+            ? activeVisibleIdx
+            : runsForSparkline.length - 1;
+        for (let i = 0; i <= limitIdx; i++) {
+          const r = runsForSparkline[i]!;
           if ((topic.byRun[r.id]?.count ?? 0) > 0) {
             lastSeenIdx = i;
           }
         }
         const lastSeenRun =
-          lastSeenIdx >= 0 ? CLUSTERING_RUNS[lastSeenIdx]! : baselineRun!;
+          lastSeenIdx >= 0 ? runsForSparkline[lastSeenIdx]! : baselineRun!;
         const disappearedRun =
-          lastSeenIdx >= 0 && lastSeenIdx + 1 < CLUSTERING_RUNS.length
-            ? CLUSTERING_RUNS[lastSeenIdx + 1]!
+          lastSeenIdx >= 0 && lastSeenIdx + 1 < runsForSparkline.length
+            ? runsForSparkline[lastSeenIdx + 1]!
             : activeRun;
 
         disappearedTopics.push({

@@ -28,6 +28,7 @@ import {
   PROTOTYPE_FACETS,
   type PrototypeTopic,
   type TopicDeltaMetrics,
+  formatTopicSummaryForBaseline,
   UX_VERSIONS,
   type UxVersion,
   type ViewMode,
@@ -194,7 +195,7 @@ export function TopicsWhatsNewPrototype({
               onValueChange={(value) => setBaseline(value as BaselineKey)}
             >
               <Tabs.List variant="inset" size="sm">
-                <Tabs.Trigger value="yesterday" label="vs. Yesterday" />
+                <Tabs.Trigger value="yesterday" label="vs. yesterday" />
                 <Tabs.Trigger value="week" label="vs. 7 days ago" />
               </Tabs.List>
             </Tabs>
@@ -513,6 +514,7 @@ export function TopicsWhatsNewPrototype({
               setSelectedDroppedId(null);
             }}
             siblingTopics={facet.topics}
+            topMoverTopics={changedEntries.map((entry) => entry.topic)}
           />
         </div>
       </div>
@@ -631,7 +633,7 @@ function BriefingListContent({
               </div>
 
               <p className="text-muted-foreground line-clamp-2 text-xs">
-                {topic.summaryLine}
+                {formatTopicSummaryForBaseline(topic, delta, baseline)}
               </p>
             </button>
           );
