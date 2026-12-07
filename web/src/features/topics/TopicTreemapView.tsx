@@ -13,6 +13,8 @@ import {
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
 import { TopicTreemap } from "./TopicTreemap";
+import { TopicDiffHeaderBadge } from "./time-diff/TopicDiffHeaderBadge";
+import { orderByDiff, type TopicResultsDiff } from "./time-diff/topic-run-diff";
 import { TopicTraceList } from "./TopicTraceList";
 import { TopicsSplit } from "./TopicsSplit";
 import { pickedTopicFilters, topicTracingFilters } from "./topic-trace-filters";
@@ -29,6 +31,8 @@ type TopicTreemapViewProps = {
   useTraces: UseTopicTraces;
   /** Off leaves unassigned traces out of the all-traces list, as their tile is hidden. */
   showUnassigned?: boolean;
+  /** Change since a baseline run: tile indicators, tile order and the selected topic's badge. */
+  diff?: TopicResultsDiff;
 };
 
 export function TopicTreemapView({
@@ -39,16 +43,35 @@ export function TopicTreemapView({
   tracePanelRef,
   useTraces,
   showUnassigned = true,
+  diff,
 }: TopicTreemapViewProps) {
   const capture = useTopicsCapture();
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const { topics, total } = prepareTopicDisplay(facet, "treemap");
+  const display = prepareTopicDisplay(facet, "treemap");
+  const { total } = display;
+  const topics = diff
+    ? orderByDiff(display.topics, diff.topics, diff.sort)
+    : display.topics;
   // No tile picked lists every trace; picking a tile again clears it.
   const selected = topics.find((topic) => topic.id === selectedTopicId);
   const allTraces = showUnassigned ? {} : { assigned: true };
   const traces = useTraces(selected ? topicQuery(selected.id) : allTraces);
   const isWide = useMediaQuery({ query: "(min-width: 1024px)" });
   const horizontal = sideBySide && isWide;
+  function selectedDiffBadge() {
+    const selectedDiff = selected && diff?.topics.get(selected.id);
+    if (!selected || !diff || !selectedDiff) return undefined;
+    return (
+      <TopicDiffHeaderBadge
+        diff={selectedDiff}
+        share={total > 0 ? selected.count / total : 0}
+        baselineRun={diff.baselineRun}
+        activeRunId={diff.activeRunId}
+        color={selected.color}
+        onSelectRun={diff.onSelectRun}
+      />
+    );
+  }
   if (facet.topics.length === 0) {
     return <TopicsEmptyState />;
   }
@@ -62,6 +85,7 @@ export function TopicTreemapView({
           total={total}
           topics={topics}
           selectedTopicId={selected?.id ?? null}
+          diff={diff}
           onSelectTopic={(topicId) => {
             if (topicId !== selectedTopicId)
               capture("topics:topic_selected", {
@@ -96,6 +120,7 @@ export function TopicTreemapView({
           peekView={peekView}
           tracePanelRef={horizontal ? tracePanelRef : undefined}
           divider="none"
+          headerBadge={selectedDiffBadge()}
         />
       }
     />

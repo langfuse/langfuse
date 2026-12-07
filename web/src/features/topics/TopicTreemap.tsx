@@ -14,6 +14,12 @@ import {
 } from "./prepare-topic-display";
 import { layoutTreemap } from "./topic-treemap-layout";
 import { TopicPreviewCard } from "./TopicPreviewCard";
+import { TopicDiffBadge } from "./time-diff/TopicDiffBadge";
+import {
+  runDateLabel,
+  type TopicResultsDiff,
+  topicDiffLabel,
+} from "./time-diff/topic-run-diff";
 
 type TopicTreemapProps = {
   total: number;
@@ -21,6 +27,8 @@ type TopicTreemapProps = {
   selectedTopicId: string | null;
   onSelectTopic: (topicId: string) => void;
   previewOnSelect?: boolean;
+  /** Change since a baseline run, drawn on the tiles. */
+  diff?: TopicResultsDiff;
 };
 
 type TileTier = "large" | "medium" | "small" | "tiny";
@@ -36,6 +44,7 @@ type TopicTileProps = {
   tier: TileTier;
   /** Drawn smaller than its share of traces. */
   capped: boolean;
+  diff?: TopicResultsDiff;
 };
 
 type TopicTileButtonProps = TopicTileProps & {
@@ -155,17 +164,29 @@ function TopicTileButton({
   tier,
   shareLabel,
   triggerProps,
+  diff,
 }: TopicTileButtonProps) {
   function selectTopic() {
     onSelect(topic.id);
   }
+  const topicDiff = diff?.topics.get(topic.id);
+  const dimmed = Boolean(diff?.matching && !diff.matching.has(topic.id));
+  const showBadge =
+    topicDiff !== undefined &&
+    topicDiff.status !== "steady" &&
+    (tier === "large" || tier === "medium");
   const showShare =
     tier === "large" || (tier === "medium" && topic.id === UNASSIGNED_TOPIC_ID);
+  // Large tiles add the baseline count and its run to the share caption.
+  const caption =
+    tier === "large" && topicDiff && diff
+      ? `${shareLabel} · ${topicDiff.baselineCount.toLocaleString()} → ${topicDiff.count.toLocaleString()} since ${runDateLabel(diff.baselineRun)}`
+      : shareLabel;
   const { showCount, nameLines } = tileLabelLayout(
     topic.name,
     rect,
     tier,
-    showShare ? shareLabel : null,
+    showShare ? caption : null,
   );
   return (
     <button
@@ -173,11 +194,12 @@ function TopicTileButton({
       type="button"
       onClick={selectTopic}
       aria-pressed={isSelected}
-      aria-label={`${topic.name}, ${topic.count} traces`}
+      aria-label={`${topic.name}, ${topic.count} traces${topicDiff ? `, ${topicDiffLabel(topicDiff)}` : ""}`}
       style={rect}
       className={cn(
-        "absolute flex flex-col justify-between overflow-hidden rounded-md text-left",
+        "absolute flex flex-col justify-between overflow-hidden rounded-md text-left transition-opacity",
         TILE_PADDING[tier],
+        dimmed && "opacity-30",
         isSelected
           ? cn(
               colors.active,
@@ -203,15 +225,16 @@ function TopicTileButton({
       )}
       {showCount && (
         <span className="flex flex-col gap-0.5">
-          <span className={cn("font-bold tabular-nums", COUNT_SIZE[tier])}>
-            {compactNumberFormatter(
-              topic.count,
-              topic.count >= 100_000 ? 0 : 1,
-            )}
+          <span className="flex items-center gap-2">
+            <span className={cn("font-bold tabular-nums", COUNT_SIZE[tier])}>
+              {compactNumberFormatter(
+                topic.count,
+                topic.count >= 100_000 ? 0 : 1,
+              )}
+            </span>
+            {showBadge && <TopicDiffBadge diff={topicDiff} />}
           </span>
-          {showShare && (
-            <span className="text-xs opacity-80">{shareLabel}</span>
-          )}
+          {showShare && <span className="text-xs opacity-80">{caption}</span>}
         </span>
       )}
     </button>
@@ -219,7 +242,8 @@ function TopicTileButton({
 }
 
 function TopicTile(props: TopicTileProps) {
-  const { topic, share, tier, previewOnSelect, capped } = props;
+  const { topic, share, tier, previewOnSelect, capped, diff } = props;
+  const topicDiff = diff?.topics.get(topic.id);
   const percentLabel = `${Math.round(share * 100)}% of traces`;
   const shareLabel = capped ? `${percentLabel} · shown smaller` : percentLabel;
   // Tap-to-preview tiles skip the tooltip; on desktop a capped tile keeps it to explain its size.
@@ -235,6 +259,12 @@ function TopicTile(props: TopicTileProps) {
           <span className="text-muted-foreground text-xs">
             {topic.count.toLocaleString()} traces · {percentLabel}
           </span>
+          {topicDiff && (
+            <span className="text-muted-foreground text-xs">
+              {topicDiffLabel(topicDiff)} · was{" "}
+              {topicDiff.baselineCount.toLocaleString()}
+            </span>
+          )}
           {capped && (
             <span className="text-muted-foreground text-xs">
               Shown smaller than its actual share so topics stay readable.
@@ -270,6 +300,7 @@ export function TopicTreemap({
   selectedTopicId,
   onSelectTopic,
   previewOnSelect = false,
+  diff,
 }: TopicTreemapProps) {
   /** The visible span of the tiles when the tile was tapped, in px from the top of the tiles. */
   const [preview, setPreview] = useState<{
@@ -424,6 +455,7 @@ export function TopicTreemap({
               tier={tileTier(width, height)}
               previewOnSelect={previewOnSelect}
               capped={capped}
+              diff={diff}
             />
           ))}
           {placement && (

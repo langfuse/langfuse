@@ -73,6 +73,7 @@ export function TopicMapExplorer({
   selectedTraceId,
   matchingTraceIds,
   matchCounts,
+  topicNotes,
   fillContainer = false,
   previewOnSelect = false,
   pinSelection = false,
@@ -455,6 +456,7 @@ export function TopicMapExplorer({
           store={store}
           pickedTopic={pickedTopic}
           matchCounts={matchCounts}
+          topicNotes={topicNotes}
         />
         <MapLabels
           model={model}
@@ -465,6 +467,7 @@ export function TopicMapExplorer({
           matchingTraceIds={matchingTraceIds}
           previewOnSelect={previewOnSelect}
           pinSelection={pinSelection}
+          topicNotes={topicNotes}
         />
         {model.points.length === 0 && (
           <div className="text-muted-foreground pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm">
@@ -560,6 +563,7 @@ function MapLabels({
   matchingTraceIds,
   previewOnSelect,
   pinSelection,
+  topicNotes,
 }: MapLabelsProps) {
   const state = useStore(store);
   const frame = state.frame;
@@ -683,6 +687,11 @@ function MapLabels({
                   <span className="text-muted-foreground mb-1 block font-mono text-xs">
                     {zone!.countLabel} · {zone!.shareLabel}
                   </span>
+                  {topicNotes?.get(zone!.id) && (
+                    <span className="mb-1 block font-mono text-xs">
+                      {topicNotes.get(zone!.id)}
+                    </span>
+                  )}
                   <span className="line-clamp-3">{zone!.detail}</span>
                 </>
               )}
@@ -698,10 +707,12 @@ function MapBackgroundLabels({
   store,
   pickedTopic,
   matchCounts,
+  topicNotes,
 }: {
   store: TopicMapStore;
   pickedTopic: string | null;
   matchCounts?: ReadonlyMap<string, number>;
+  topicNotes?: ReadonlyMap<string, string>;
 }) {
   const frame = useStore(store, (state) => state.frame);
   return (
@@ -753,6 +764,11 @@ function MapBackgroundLabels({
                   {label.matchCount.toLocaleString()} match
                 </span>
               ) : null}
+              {label.kind === "zone" && topicNotes?.get(label.id) && (
+                <span className="text-foreground mt-0.5 block font-mono text-[11px] leading-4">
+                  {topicNotes.get(label.id)}
+                </span>
+              )}
               {label.description.length > 0 && (
                 <span
                   className="mt-1 line-clamp-2 block text-[11px] leading-relaxed"
@@ -807,6 +823,8 @@ export type TopicMapExplorerProps = {
   matchingTraceIds?: ReadonlySet<string>;
   /** Per topic, the traces meeting the page's filters apart from a picked topic; names them with a count. */
   matchCounts?: ReadonlyMap<string, number>;
+  /** A short line per topic under its map label and in its hover card, e.g. its change since a baseline run. */
+  topicNotes?: ReadonlyMap<string, string>;
   fillContainer?: boolean;
   previewOnSelect?: boolean;
   /** Keeps the selected trace's summary card open, e.g. while its peek shows. */
@@ -829,4 +847,5 @@ type MapLabelsProps = {
   matchingTraceIds?: ReadonlySet<string>;
   previewOnSelect: boolean;
   pinSelection: boolean;
+  topicNotes?: ReadonlyMap<string, string>;
 };

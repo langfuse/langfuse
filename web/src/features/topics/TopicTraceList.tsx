@@ -2,6 +2,7 @@
 import {
   type PointerEvent,
   type ComponentProps,
+  type ReactNode,
   useContext,
   type UIEvent,
   useState,
@@ -91,6 +92,7 @@ export function TopicTraceList({
   search,
   topicColors,
   emptyMessage = "No trace summaries.",
+  headerBadge,
 }: TopicTraceListProps) {
   const { rows } = traces;
   const [sizeRef, tableSize] = useElementSize<HTMLDivElement>();
@@ -280,6 +282,7 @@ export function TopicTraceList({
                 </span>
               )
             )}
+            {headerBadge}
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <DataTableRowHeightSwitch
@@ -367,6 +370,8 @@ type TopicTraceListProps = {
   emptyMessage?: string;
   /** Adds a Topic column, colored per topic ID. */
   topicColors?: ReadonlyMap<string, string>;
+  /** Shown after the count, e.g. the topic's change since a baseline run. */
+  headerBadge?: ReactNode;
 };
 
 function traceCountLabel(count: number) {
