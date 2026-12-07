@@ -24,7 +24,7 @@ export function InlineNameField({
   emptyFallback?: string;
   /** The placeholder is the default name, so it reads like one. */
   placeholderIsName?: boolean;
-  /** A muted line under a name, in regular weight and without the pencil. */
+  /** A muted line under a name, in regular weight. */
   secondary?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -42,20 +42,18 @@ export function InlineNameField({
         }}
         className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} group-hover/name:bg-border focus:bg-border -mx-1 field-sizing-content max-w-full min-w-8 cursor-text rounded-sm border-0 bg-transparent px-1 py-0.5 ${secondary ? "text-muted-foreground" : "font-bold"} shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
       />
-      {!secondary && (
-        <span className="[&_button]:group-hover/name:text-foreground flex opacity-0 group-focus-within/name:opacity-100 group-hover/name:opacity-100 pointer-coarse:opacity-100">
-          <IconButton
-            label={`Rename: ${label}`}
-            icon={Pencil}
-            size="sm"
-            variant="plain"
-            onClick={() => {
-              input.current?.focus();
-              input.current?.select();
-            }}
-          />
-        </span>
-      )}
+      <span className="[&_button]:group-hover/name:text-foreground flex opacity-0 group-focus-within/name:opacity-100 group-hover/name:opacity-100 pointer-coarse:opacity-100">
+        <IconButton
+          label={`${secondary ? "Edit" : "Rename"}: ${label}`}
+          icon={Pencil}
+          size="sm"
+          variant="plain"
+          onClick={() => {
+            input.current?.focus();
+            input.current?.select();
+          }}
+        />
+      </span>
     </span>
   );
 }

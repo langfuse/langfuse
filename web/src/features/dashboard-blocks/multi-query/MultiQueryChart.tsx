@@ -140,7 +140,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
           className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col rounded-lg border"
           aria-label={config.title}
         >
-          <div className="flex shrink-0 flex-col gap-0.5 p-4">
+          <div className="flex shrink-0 flex-col gap-0.5 px-4 pt-3 pb-4">
             <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <h3

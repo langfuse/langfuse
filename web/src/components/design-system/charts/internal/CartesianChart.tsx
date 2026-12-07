@@ -105,7 +105,7 @@ function ChartXAxis({
               active ? "hsl(var(--foreground))" : "hsl(var(--muted-foreground))"
             }
             fontSize={12}
-            fontWeight={active ? 700 : undefined}
+            className={active ? "font-bold" : undefined}
           >
             {label}
           </text>
