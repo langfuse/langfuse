@@ -59,7 +59,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
 const span = authSpan as unknown as Span;
 
 const getOrgId = (ctx: AuthorizationContext, projectId?: string) =>
-  __test.getOrgId(ctx, projectId, span);
+  __test.getOrgId(ctx, span, projectId);
 
 const getProjectId = (ctx: AuthorizationContext, request: NextApiRequest) =>
   __test.getProjectId(ctx, request, span);
