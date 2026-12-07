@@ -21,6 +21,7 @@ import {
   toInternalAssignments,
   toInternalFilters,
   toPublicRule,
+  toPublicRuleTarget,
   toRuleTargetObjects,
 } from "./evaluationAdapters";
 
@@ -61,7 +62,10 @@ export async function listEvaluationRulesForPublicApi(params: {
       : undefined,
   });
   return {
-    data: result.rules.map(toPublicRule),
+    // Skipping leaves short pages; the cursor still comes from the stored rows.
+    data: result.rules
+      .filter((rule) => toPublicRuleTarget(rule) !== undefined)
+      .map(toPublicRule),
     meta: result.nextCursor
       ? {
           cursor: encodeResourceCursor({

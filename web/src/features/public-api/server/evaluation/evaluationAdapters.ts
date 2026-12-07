@@ -497,11 +497,27 @@ export function toInternalAssignments(
 
 type ServiceRule = Awaited<ReturnType<RuleService["get"]>>;
 
+// A rule written by a newer release can carry a target this release does not
+// know, for example during a rollback.
+export function toPublicRuleTarget(
+  rule: Pick<ServiceRule, "id" | "projectId" | "targetObject">,
+) {
+  if (Object.hasOwn(PUBLIC_RULE_TARGET_BY_TARGET_OBJECT, rule.targetObject)) {
+    return PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[rule.targetObject];
+  }
+  logger.warn("Unknown evaluation rule target object", {
+    projectId: rule.projectId,
+    ruleId: rule.id,
+    targetObject: rule.targetObject,
+  });
+  return undefined;
+}
+
 export function toPublicRule(rule: ServiceRule) {
   return EvaluationRule.parse({
     id: rule.id,
     name: rule.name,
-    target: PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[rule.targetObject],
+    target: toPublicRuleTarget(rule),
     createdBy: toCreator(rule.createdByUser),
     enabled: rule.enabled,
     sampling: rule.sampling,

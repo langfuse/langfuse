@@ -34,7 +34,7 @@ export const EvaluationRule = z
   .object({
     id: z.string(),
     name: z.string(),
-    target: PublicEvaluationRuleTarget,
+    target: PublicEvaluationRuleTarget.optional(),
     createdBy: PublicApiCreator.nullable(),
     enabled: z.boolean(),
     sampling: z.number().min(0).max(1),

@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
+import type { NextApiRequest, NextApiResponse } from "next";
+import { createMocks } from "node-mocks-http";
 import {
   EvalTargetObject,
   EvalTemplateType,
   TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,
@@ -16,6 +18,8 @@ import {
 } from "@/src/__tests__/server/stable-evaluation-public-api-test-utils";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
+import { evaluationRuleApiHandler } from "@/src/features/public-api/server/evaluation/evaluationRuleApiHandler";
+import { evaluationRulesApiHandler } from "@/src/features/public-api/server/evaluation/evaluationRulesApiHandler";
 import {
   DeleteEvaluationRuleResponse,
   EvaluationRule,
@@ -63,6 +67,10 @@ const createTraceRule = (projectId: string, evaluatorId: string) =>
   );
 
 describe("stable evaluation rules public API", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("creates evaluation rules", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const evaluator = await createCodeEvaluator("rule evaluator", auth);
@@ -492,6 +500,59 @@ describe("stable evaluation rules public API", () => {
       auth,
     );
     expect(internalTarget.status).toBe(400);
+  });
+
+  it("skips unknown stored targets in lists and omits them on reads", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const evaluator = await createCodeEvaluator("known target evaluator", auth);
+    const known = await createEvaluationRule({
+      name: "known target",
+      evaluatorId: evaluator.body.id,
+      auth,
+    });
+    const unknown = await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "future target",
+        targetObject: "future_target",
+        status: "INACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+      },
+    });
+    const warn = vi.spyOn(logger, "warn");
+
+    const list = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: "/api/public/v2/evaluation-rules",
+      headers: { authorization: auth },
+    });
+    await evaluationRulesApiHandler(list.req, list.res);
+    expect(list.res._getStatusCode()).toBe(200);
+    expect(
+      ListEvaluationRulesResponse.parse(list.res._getJSONData()).data.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([known.body.id]);
+    expect(warn).toHaveBeenCalledWith("Unknown evaluation rule target object", {
+      projectId,
+      ruleId: unknown.id,
+      targetObject: "future_target",
+    });
+
+    const read = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: `/api/public/v2/evaluation-rules/${unknown.id}`,
+      query: { evaluationRuleId: unknown.id },
+      headers: { authorization: auth },
+    });
+    await evaluationRuleApiHandler(read.req, read.res);
+    expect(read.res._getStatusCode()).toBe(200);
+    const readBody = EvaluationRule.parse(read.res._getJSONData());
+    expect(readBody.id).toBe(unknown.id);
+    expect(readBody.target).toBeUndefined();
   });
 
   it("patches and deletes trace rules", async () => {
