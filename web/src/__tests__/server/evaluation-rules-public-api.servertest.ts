@@ -571,7 +571,6 @@ describe("stable evaluation rules public API", () => {
       auth,
       201,
     );
-    const datasetId = randomUUID();
     const threadsMapping = [
       {
         variable: "conversation",
@@ -579,28 +578,22 @@ describe("stable evaluation rules public API", () => {
         jsonPath: "$[0].messages",
       },
     ];
-    const experimentFilters = [
+    const traceFilters = [
       {
         type: "stringOptions",
-        column: "experimentId",
+        column: "traceName",
         operator: "any of",
-        value: ["experiment-1"],
+        value: ["support-agent"],
       },
       {
-        type: "string",
-        column: "experimentName",
-        operator: "starts with",
-        value: "nightly",
-      },
-      {
-        type: "stringOptions",
-        column: "datasetId",
-        operator: "any of",
-        value: [datasetId],
+        type: "arrayOptions",
+        column: "tags",
+        operator: "all of",
+        value: ["production"],
       },
       {
         type: "boolean",
-        column: "isExperimentItemRootSpan",
+        column: "isRootObservation",
         operator: "=",
         value: true,
       },
@@ -610,7 +603,7 @@ describe("stable evaluation rules public API", () => {
       target: "trace",
       enabled: true,
       sampling: 0.5,
-      filter: experimentFilters,
+      filter: traceFilters,
       evaluatorAssignments: [
         { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
       ],
@@ -628,7 +621,7 @@ describe("stable evaluation rules public API", () => {
       target: "trace",
       enabled: true,
       sampling: 0.5,
-      filter: experimentFilters,
+      filter: traceFilters,
       evaluatorAssignments: [
         { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
       ],
@@ -687,6 +680,55 @@ describe("stable evaluation rules public API", () => {
         PublicApiError.parse(invalidTarget.body).details?.issues,
       ).toContainEqual(
         expect.objectContaining({ code: "invalid_value", path: ["target"] }),
+      );
+    }
+  });
+
+  it("rejects experiment filters when creating trace rules", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const experimentFilters = [
+      {
+        type: "stringOptions",
+        column: "experimentId",
+        operator: "any of",
+        value: ["experiment-1"],
+      },
+      {
+        type: "string",
+        column: "experimentName",
+        operator: "starts with",
+        value: "nightly",
+      },
+      {
+        type: "stringOptions",
+        column: "datasetId",
+        operator: "any of",
+        value: [randomUUID()],
+      },
+      {
+        type: "boolean",
+        column: "isExperimentItemRootSpan",
+        operator: "=",
+        value: true,
+      },
+    ];
+
+    for (const filter of experimentFilters) {
+      const created = await makeAPICall(
+        "POST",
+        "/api/public/v2/evaluation-rules",
+        {
+          name: "trace rule",
+          target: "trace",
+          enabled: false,
+          filter: [filter],
+          evaluatorAssignments: [],
+        },
+        auth,
+      );
+      expect(created.status).toBe(400);
+      expect(PublicApiError.parse(created.body).message).toBe(
+        `Filter column "${filter.column}" is not supported on trace rules.`,
       );
     }
   });

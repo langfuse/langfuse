@@ -91,11 +91,34 @@ export async function getEvaluationRuleForPublicApi(params: {
   );
 }
 
+// Trace rules accept experiment filters internally, but the public API does
+// not offer them.
+const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
+  "experimentId",
+  "experimentName",
+  "datasetId",
+  "isExperimentItemRootSpan",
+]);
+
+function assertPublicTraceRuleFilters(filters: Array<{ column: string }>) {
+  const unsupported = filters.find((filter) =>
+    TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
+  );
+  if (unsupported) {
+    throw new InvalidRequestError(
+      `Filter column "${unsupported.column}" is not supported on trace rules.`,
+    );
+  }
+}
+
 export async function createEvaluationRuleForPublicApi(params: {
   projectId: string;
   input: CreateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
+  if (params.input.target === "trace") {
+    assertPublicTraceRuleFilters(params.input.filter);
+  }
   const service = ruleService(params.auditScope);
   const rule = {
     projectId: params.projectId,
@@ -120,15 +143,6 @@ export async function createEvaluationRuleForPublicApi(params: {
   );
 }
 
-// Trace rules accept experiment filters internally, but the public API does
-// not offer them.
-const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
-  "experimentId",
-  "experimentName",
-  "datasetId",
-  "isExperimentItemRootSpan",
-]);
-
 export async function updateEvaluationRuleForPublicApi(params: {
   projectId: string;
   evaluationRuleId: string;
@@ -141,16 +155,8 @@ export async function updateEvaluationRuleForPublicApi(params: {
       params.projectId,
       params.evaluationRuleId,
     );
-    const unsupported =
-      current.targetObject === TopicsTargetObject
-        ? params.input.filter.find((filter) =>
-            TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
-          )
-        : undefined;
-    if (unsupported) {
-      throw new InvalidRequestError(
-        `Filter column "${unsupported.column}" is not supported on trace rules.`,
-      );
+    if (current.targetObject === TopicsTargetObject) {
+      assertPublicTraceRuleFilters(params.input.filter);
     }
   }
   return toPublicRule(

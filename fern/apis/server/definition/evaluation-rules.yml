@@ -21,9 +21,9 @@ service:
         - omit `target` to create an observation rule; set `target=trace` to evaluate the messages of whole traces. The target cannot be changed later.
         - omit `sampling` to evaluate every matching observation, or every matching trace for trace rules
         - omit `filter` to match every incoming observation, or every trace for trace rules
-        - `datasetId` is the public filter name for selecting experiment datasets
+        - `datasetId` is the public filter name for selecting experiment datasets on observation rules
 
-        Trace rules accept only the trace filter columns and operators listed on `EvaluationRuleFilter`, including the experiment filters. Every `llm_as_judge` and `decision_model` assignment must read only `threads`, from the evaluator's default mapping or a rule-specific `variableMapping`; Langfuse does not fill one in. Observation rules reject `threads` mappings. Both are rejected with `400`.
+        Trace rules accept only the trace filter columns and operators listed on `EvaluationRuleFilter`. Every `llm_as_judge` and `decision_model` assignment must read only `threads`, from the evaluator's default mapping or a rule-specific `variableMapping`; Langfuse does not fill one in. Observation rules reject `threads` mappings. Both are rejected with `400`.
       method: POST
       path: ""
       request: CreateEvaluationRuleRequest

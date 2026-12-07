@@ -508,7 +508,7 @@ types:
     docs: |
       One filter condition used to decide whether a live-ingested observation or trace should be evaluated.
 
-      All filters must be satisfied for the rule to run. Experiment scope is expressed with filters rather than a separate target field:
+      All filters must be satisfied for the rule to run. On observation rules, experiment scope is expressed with filters rather than a separate target field:
       - `isExperimentItemRootSpan = true` limits execution to experiment item roots.
       - `datasetId` limits execution to experiments for the selected datasets. Use dataset IDs from `GET /api/public/v2/datasets`.
 
