@@ -62,7 +62,7 @@ export function getSandboxInAppAgentMcpToolResultContent(content: string) {
   return isSilentInAppAgentMcpToolOutput(parsed) ? parsed.output : parsed;
 }
 
-const MCP_TOOL_RESULT_KEYS = new Set(["content", "isError", "_meta"]);
+const MCP_TOOL_RESULT_KEYS = new Set(["content", "isError"]);
 const MCP_TEXT_CONTENT_KEYS = new Set(["type", "text"]);
 const JSON_ENCODED_RECORD_KEYS = new Set(["input", "output", "metadata"]);
 const JSON_CONTAINER_START = /^\s*[[{]/;
@@ -77,14 +77,14 @@ const RAW_OBSERVATION_IO_TOOL_NAMES = new Set<InAppAgentLangfuseMcpToolName>([
 type McpTextToolResult = {
   content: Array<{ type: "text"; text: string }>;
   isError?: unknown;
-  _meta?: unknown;
 };
 
 /**
  * Shapes a successful tool result for a sandbox `tool_calls` file so plain jq
  * can read it. An all-text MCP result becomes its parsed text. For the
  * observation tools, JSON-encoded `input`, `output` and `metadata` strings
- * also become the objects or arrays they encode.
+ * also become the objects or arrays they encode. The model reads these files,
+ * so UI-only `_meta` is dropped first.
  */
 export function toSandboxToolCallFileResult(params: {
   toolName: InAppAgentLangfuseMcpToolName | undefined;
@@ -92,9 +92,8 @@ export function toSandboxToolCallFileResult(params: {
 }): {
   response: unknown;
   isError?: unknown;
-  _meta?: unknown;
 } {
-  const { response } = params;
+  const response = toModelVisibleMcpToolResult(params.response);
   const parseIo =
     params.toolName !== undefined &&
     RAW_OBSERVATION_IO_TOOL_NAMES.has(params.toolName)
@@ -110,7 +109,6 @@ export function toSandboxToolCallFileResult(params: {
   return {
     response: parseIo(values.length === 1 ? values[0] : values),
     ...("isError" in response ? { isError: response.isError } : {}),
-    ...("_meta" in response ? { _meta: response._meta } : {}),
   };
 }
 
