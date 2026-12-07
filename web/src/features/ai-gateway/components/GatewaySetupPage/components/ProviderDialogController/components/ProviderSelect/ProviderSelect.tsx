@@ -1,19 +1,16 @@
-import { ArrowUpRight, Plus } from "@langfuse/icons";
+import { type KeyboardEvent, useId } from "react";
+import { ArrowUpRight, Check, Plus } from "@langfuse/icons";
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/src/components/ui/select";
+import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import { PopoverController } from "@/src/components/ui/popover";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { cn } from "@/src/utils/tailwind";
 
-const REQUEST_PROVIDER_VALUE = "__request_provider__";
 const REQUEST_PROVIDER_URL = buildGatewayFeatureRequestUrl("provider");
 
 export type ProviderSelectProps = {
@@ -27,14 +24,8 @@ export function ProviderSelect({
   value,
   onChange,
 }: ProviderSelectProps) {
-  const handleValueChange = (next: string) => {
-    if (next === REQUEST_PROVIDER_VALUE) {
-      window.open(REQUEST_PROVIDER_URL, "_blank", "noopener,noreferrer");
-      return;
-    }
-    const provider = providers.find((candidate) => candidate === next);
-    if (provider) onChange(provider);
-  };
+  const listId = useId();
+  const SelectedIcon = providerIcons[value];
 
   return (
     <div>
@@ -43,40 +34,162 @@ export function ProviderSelect({
         label="Provider"
         description="Where gateway requests for this connection are sent."
       />
-      <Select value={value} onValueChange={handleValueChange}>
-        <SelectTrigger id="gateway-provider">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {providers.map((provider) => {
-            const ProviderIcon = providerIcons[provider];
-            return (
-              <SelectItem key={provider} value={provider}>
-                <span className="flex items-center gap-2">
-                  <span className="bg-background flex size-6 shrink-0 items-center justify-center rounded-md border">
-                    <ProviderIcon aria-hidden size="sm" />
-                  </span>
-                  {providerLabels[provider]}
-                </span>
-              </SelectItem>
-            );
-          })}
-          <div className="bg-popover sticky -bottom-1 -mx-1 mt-1 border-t p-1">
-            <SelectItem
-              value={REQUEST_PROVIDER_VALUE}
-              className="text-muted-foreground focus:text-foreground [&>span:last-child]:w-full"
+      <PopoverController
+        align="start"
+        contentClassName="w-(--radix-popover-trigger-width) overflow-hidden p-0"
+        disabled={false}
+        modal={false}
+        renderContent={({ closePopover }) => {
+          const handleSelect = (provider: GatewayProvider) => {
+            onChange(provider);
+            closePopover();
+          };
+          const handleRequestClick = () => {
+            window.setTimeout(closePopover, 0);
+          };
+
+          return (
+            <ProviderOptionsList
+              listId={listId}
+              providers={providers}
+              value={value}
+              onSelect={handleSelect}
+              onRequestClick={handleRequestClick}
+            />
+          );
+        }}
+      >
+        {({ isOpen, Trigger }) => (
+          <Trigger asChild>
+            <button
+              id="gateway-provider"
+              type="button"
+              role="combobox"
+              aria-expanded={isOpen}
+              aria-controls={listId}
+              aria-haspopup="listbox"
+              className={selectTriggerButtonClassName}
             >
-              <span className="flex w-full items-center gap-2">
-                <span className="flex size-6 shrink-0 items-center justify-center">
-                  <Plus size="sm" aria-hidden />
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="bg-background flex size-6 shrink-0 items-center justify-center rounded-md border">
+                  <SelectedIcon aria-hidden size="sm" />
                 </span>
-                <span className="flex-1">Request a provider</span>
-                <ArrowUpRight size="sm" aria-hidden />
+                <span className="truncate" title={providerLabels[value]}>
+                  {providerLabels[value]}
+                </span>
               </span>
-            </SelectItem>
-          </div>
-        </SelectContent>
-      </Select>
+              <DropdownIndicator />
+            </button>
+          </Trigger>
+        )}
+      </PopoverController>
+    </div>
+  );
+}
+
+type ProviderOptionsListProps = {
+  listId: string;
+  providers: GatewayProvider[];
+  value: GatewayProvider;
+  onSelect: (provider: GatewayProvider) => void;
+  onRequestClick: () => void;
+};
+
+function ProviderOptionsList({
+  listId,
+  providers,
+  value,
+  onSelect,
+  onRequestClick,
+}: ProviderOptionsListProps) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    const items = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(
+        '[role="option"], a[href]',
+      ),
+    );
+    if (items.length === 0) return;
+
+    event.preventDefault();
+    if (event.key === "Home") {
+      items[0]?.focus();
+      return;
+    }
+    if (event.key === "End") {
+      items[items.length - 1]?.focus();
+      return;
+    }
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    const delta = event.key === "ArrowDown" ? 1 : -1;
+    const nextIndex =
+      currentIndex === -1
+        ? 0
+        : (currentIndex + delta + items.length) % items.length;
+    items[nextIndex]?.focus();
+  };
+
+  return (
+    <div onKeyDown={handleKeyDown}>
+      <div
+        id={listId}
+        role="listbox"
+        aria-label="Provider"
+        className="max-h-80 overflow-y-auto p-1"
+      >
+        {providers.map((provider) => {
+          const ProviderIcon = providerIcons[provider];
+          const isSelected = provider === value;
+          const handleSelect = () => onSelect(provider);
+
+          return (
+            <button
+              key={provider}
+              type="button"
+              role="option"
+              aria-selected={isSelected}
+              onClick={handleSelect}
+              className={cn(
+                "hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-hidden select-none",
+                isSelected && "bg-accent/50",
+              )}
+            >
+              <span className="bg-background flex size-6 shrink-0 items-center justify-center rounded-md border">
+                <ProviderIcon aria-hidden size="sm" />
+              </span>
+              <span
+                className="min-w-0 flex-1 truncate"
+                title={providerLabels[provider]}
+              >
+                {providerLabels[provider]}
+              </span>
+              {isSelected ? <Check size="base" aria-hidden /> : null}
+            </button>
+          );
+        })}
+      </div>
+      <div className="border-t p-1">
+        <a
+          href={REQUEST_PROVIDER_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={onRequestClick}
+          className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent focus-visible:text-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden transition-colors"
+        >
+          <span className="flex size-6 shrink-0 items-center justify-center">
+            <Plus size="sm" aria-hidden />
+          </span>
+          <span className="flex-1">Request a provider</span>
+          <ArrowUpRight size="sm" aria-hidden />
+        </a>
+      </div>
     </div>
   );
 }
