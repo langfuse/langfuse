@@ -55,7 +55,7 @@ export function HaloAutomationDetail({
               />
               <ConfirmationDialogController
                 title="Run Halo automation now?"
-                text="This starts a manual run without changing the schedule."
+                text="This queues a manual run without changing the schedule. Check run history for the outcome."
                 confirmLabel="Run now"
                 variant="default"
                 error={runNow.error}

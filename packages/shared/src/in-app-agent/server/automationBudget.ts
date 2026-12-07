@@ -9,7 +9,6 @@ export async function checkHaloAutomationBudget(
   tx: Prisma.TransactionClient,
   projectId: string,
   now: Date,
-  { lock = true } = {},
 ) {
   const project = await tx.project.findUnique({
     where: { id: projectId },
@@ -17,9 +16,7 @@ export async function checkHaloAutomationBudget(
   });
   if (!project) return "PROJECT_UNAVAILABLE";
 
-  if (lock) {
-    await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${project.orgId} FOR NO KEY UPDATE`;
-  }
+  await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${project.orgId} FOR NO KEY UPDATE`;
   const orgRuns = {
     project: { orgId: project.orgId },
     haloAutomationRunId: { not: null },

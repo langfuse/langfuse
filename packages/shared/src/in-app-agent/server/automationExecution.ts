@@ -163,7 +163,7 @@ export async function claimHaloAutomationRun(
     return null;
   }
   if (
-    run.status === "RESERVED" &&
+    !run.scheduledAt &&
     run.createdAt.getTime() + HALO_AUTOMATION_START_WINDOW_MS <= now.getTime()
   ) {
     return null;
@@ -174,7 +174,9 @@ export async function claimHaloAutomationRun(
     if (run.automation.pausedAt || startWindowClosesAt <= now.getTime()) {
       return null;
     }
-    // Manual runs already hold a slot through their RESERVED status.
+  }
+  // Existing reservations already hold a slot.
+  if (run.status !== "RESERVED") {
     const capacityConflict = await haloAutomationCapacity(
       tx,
       projectId,
@@ -183,7 +185,9 @@ export async function claimHaloAutomationRun(
     if (capacityConflict) {
       await tx.haloAutomationRun.update({
         where: { id: runId },
-        data: { reason: capacityConflict },
+        data: run.scheduledAt
+          ? { reason: capacityConflict }
+          : { reason: capacityConflict, status: "SKIPPED", finishedAt: now },
       });
       return null;
     }
@@ -210,7 +214,11 @@ export async function claimHaloAutomationRun(
         data: { pausedAt: now },
       });
       await tx.haloAutomationRun.updateMany({
-        where: { automationId: run.automationId, status: "QUEUED" },
+        where: {
+          automationId: run.automationId,
+          status: "QUEUED",
+          scheduledAt: { not: null },
+        },
         data: {
           status: "SKIPPED",
           reason: "AUTOMATION_PAUSED",
@@ -439,7 +447,8 @@ export async function reconcileHaloAutomationRuns(
   await tx.haloAutomationRun.updateMany({
     where: {
       automation: { projectId },
-      status: "RESERVED",
+      status: { in: ["RESERVED", "QUEUED"] },
+      scheduledAt: null,
       reason: null,
       createdAt: {
         lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
@@ -450,7 +459,8 @@ export async function reconcileHaloAutomationRuns(
   await tx.haloAutomationRun.updateMany({
     where: {
       automation: { projectId },
-      status: "RESERVED",
+      status: { in: ["RESERVED", "QUEUED"] },
+      scheduledAt: null,
       reason: { not: null },
       createdAt: {
         lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
@@ -505,7 +515,10 @@ export async function cancelHaloAutomationRuns(
   const where = {
     automationId,
     automation: { projectId },
-    status: { in: occupyingStatuses },
+    OR: [
+      { status: { in: occupyingStatuses } },
+      { status: "QUEUED", scheduledAt: null },
+    ],
   };
   const runs = await tx.haloAutomationRun.findMany({
     where,

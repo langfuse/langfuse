@@ -94,29 +94,43 @@ describe("Halo automation scheduler", () => {
     expect(mocks.record).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps an over-budget occurrence pending without claiming it", async () => {
-    vi.useFakeTimers();
-    const updateMany = vi.fn();
-    const tx = { haloAutomationRun: { updateMany } };
-    mocks.findAutomations.mockResolvedValue([]);
-    mocks.findRuns
-      .mockResolvedValueOnce([
-        { id: "run", automation: { projectId: "project" } },
-      ])
-      .mockResolvedValueOnce([]);
-    mocks.transaction.mockImplementation((fn) => fn(tx));
-    mocks.budget.mockResolvedValue("ORG_DAILY_BUDGET_EXHAUSTED");
-    mocks.heartbeat.mockResolvedValue(undefined);
-    const scheduler = new HaloAutomationScheduler();
-    scheduler.start();
-    await vi.advanceTimersByTimeAsync(15_000);
-    scheduler.stop();
-    await scheduler.drain(5_000);
+  it.each([
+    {
+      kind: "scheduled",
+      scheduledAt: new Date("2026-01-01T00:00:00Z"),
+      outcome: {},
+    },
+    {
+      kind: "manual",
+      scheduledAt: null,
+      outcome: { status: "SKIPPED", finishedAt: expect.any(Date) },
+    },
+  ])(
+    "handles an over-budget $kind run without claiming it",
+    async ({ scheduledAt, outcome }) => {
+      vi.useFakeTimers();
+      const updateMany = vi.fn();
+      const tx = { haloAutomationRun: { updateMany } };
+      mocks.findAutomations.mockResolvedValue([]);
+      mocks.findRuns
+        .mockResolvedValueOnce([
+          { id: "run", scheduledAt, automation: { projectId: "project" } },
+        ])
+        .mockResolvedValueOnce([]);
+      mocks.transaction.mockImplementation((fn) => fn(tx));
+      mocks.budget.mockResolvedValue("ORG_DAILY_BUDGET_EXHAUSTED");
+      mocks.heartbeat.mockResolvedValue(undefined);
+      const scheduler = new HaloAutomationScheduler();
+      scheduler.start();
+      await vi.advanceTimersByTimeAsync(15_000);
+      scheduler.stop();
+      await scheduler.drain(5_000);
 
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "run", status: { in: ["QUEUED", "RESERVED"] } },
-      data: { reason: "ORG_DAILY_BUDGET_EXHAUSTED" },
-    });
-    expect(mocks.claim).not.toHaveBeenCalled();
-  });
+      expect(updateMany).toHaveBeenCalledWith({
+        where: { id: "run", status: { in: ["QUEUED", "RESERVED"] } },
+        data: { reason: "ORG_DAILY_BUDGET_EXHAUSTED", ...outcome },
+      });
+      expect(mocks.claim).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -121,14 +121,18 @@ export class HaloAutomationScheduler {
           id: { notIn: activeIds },
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        select: { id: true, automation: { select: { projectId: true } } },
+        select: {
+          id: true,
+          scheduledAt: true,
+          automation: { select: { projectId: true } },
+        },
         cursor: cursor ? { id: cursor } : undefined,
         skip: cursor ? 1 : 0,
         take: 32,
       });
       if (runs.length === 0) return;
       cursor = runs.at(-1)?.id;
-      for (const { id, automation } of runs) {
+      for (const { id, scheduledAt, automation } of runs) {
         if (!this.timer || this.executions.size >= 16) return;
         await prisma.haloAutomationRun.updateMany({
           where: {
@@ -147,7 +151,9 @@ export class HaloAutomationScheduler {
           if (reason) {
             await tx.haloAutomationRun.updateMany({
               where: { id, status: { in: ["QUEUED", "RESERVED"] } },
-              data: { reason },
+              data: scheduledAt
+                ? { reason }
+                : { reason, status: "SKIPPED", finishedAt: new Date() },
             });
             return null;
           }

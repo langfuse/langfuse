@@ -198,6 +198,7 @@ describe("automation execution ownership", () => {
               },
             },
           }),
+          findMany: vi.fn().mockResolvedValue([]),
           update: vi.fn().mockResolvedValue({ id: "run" }),
         },
         organizationMembership: {
@@ -342,6 +343,7 @@ describe("automation execution ownership", () => {
               },
             },
           }),
+          findMany: vi.fn().mockResolvedValue([]),
           update,
         },
         organizationMembership: {
@@ -387,6 +389,7 @@ describe("automation execution ownership", () => {
         findFirst: vi.fn().mockResolvedValue({
           automationId: "automation",
           scheduledAt: null,
+          createdAt: new Date(),
           automation: {
             creatorId: "owner",
             pausedAt: null,
@@ -397,6 +400,7 @@ describe("automation execution ownership", () => {
             },
           },
         }),
+        findMany: vi.fn().mockResolvedValue([]),
         update,
         updateMany: skipQueuedRuns,
       },
@@ -419,7 +423,11 @@ describe("automation execution ownership", () => {
       data: { pausedAt: expect.any(Date) },
     });
     expect(skipQueuedRuns).toHaveBeenCalledWith({
-      where: { automationId: "automation", status: "QUEUED" },
+      where: {
+        automationId: "automation",
+        status: "QUEUED",
+        scheduledAt: { not: null },
+      },
       data: {
         status: "SKIPPED",
         reason: "AUTOMATION_PAUSED",
@@ -564,7 +572,8 @@ describe("automation execution ownership", () => {
     expect(tx.haloAutomationRun.updateMany).toHaveBeenCalledWith({
       where: {
         automation: { projectId: "project" },
-        status: "RESERVED",
+        status: { in: ["RESERVED", "QUEUED"] },
+        scheduledAt: null,
         reason: null,
         createdAt: {
           lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
@@ -579,7 +588,8 @@ describe("automation execution ownership", () => {
     expect(tx.haloAutomationRun.updateMany).toHaveBeenCalledWith({
       where: {
         automation: { projectId: "project" },
-        status: "RESERVED",
+        status: { in: ["RESERVED", "QUEUED"] },
+        scheduledAt: null,
         reason: { not: null },
         createdAt: {
           lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),

@@ -8,10 +8,9 @@ import {
 } from "@langfuse/shared/src/db";
 import { recordHaloAutomationOccurrences } from "@langfuse/shared/in-app-agent/server/automationOccurrences";
 import { isHaloAutomationSchedulerReady } from "@langfuse/shared/in-app-agent/server/automationReadiness";
-import { checkHaloAutomationBudget } from "@langfuse/shared/in-app-agent/server/automationBudget";
 import {
-  haloAutomationCapacity,
   cancelHaloAutomationRuns,
+  HALO_AUTOMATION_PROJECT_CONCURRENCY,
   lockHaloAutomationProject,
 } from "@langfuse/shared/in-app-agent/server/automationExecution";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -199,7 +198,11 @@ async function stopSchedule(
     data: deleted ? { deletedAt: now } : { pausedAt: now },
   });
   await tx.haloAutomationRun.updateMany({
-    where: { automationId: automation.id, status: "QUEUED" },
+    where: {
+      automationId: automation.id,
+      status: "QUEUED",
+      ...(deleted ? {} : { scheduledAt: { not: null } }),
+    },
     data: {
       status: "SKIPPED",
       reason: deleted ? "AUTOMATION_DELETED" : "AUTOMATION_PAUSED",
@@ -217,34 +220,18 @@ async function stopSchedule(
   }
 }
 
-const capacityConflicts = {
-  PREVIOUS_RUN_STILL_ACTIVE: "An automation run is already active.",
-  PROJECT_CONCURRENCY_LIMIT: "The project concurrency limit has been reached.",
-};
-
-async function reserveManualRun(
+function queueManualRun(
   tx: Prisma.TransactionClient,
   automation: HaloAutomation,
   userId: string,
 ) {
-  const reason = await haloAutomationCapacity(
-    tx,
-    automation.projectId,
-    automation.id,
-  );
-  if (reason) {
-    throw new TRPCError({
-      code: "CONFLICT",
-      message: capacityConflicts[reason],
-    });
-  }
   return tx.haloAutomationRun.create({
     data: {
       automationId: automation.id,
       triggeredByUserId: userId,
       instruction: automation.instruction,
       requestedDurationSeconds: automation.maxDurationSeconds,
-      status: "RESERVED",
+      status: "QUEUED",
     },
     select: { id: true },
   });
@@ -347,26 +334,30 @@ async function startManualRun(
       message: "The Halo automation scheduler is unavailable. Try again later.",
     });
   }
-  // The worker rechecks under the org lock immediately before claiming.
-  const reason = await checkHaloAutomationBudget(
-    tx,
-    automation.projectId,
-    new Date(),
-    { lock: false },
-  );
-  if (reason === "PROJECT_UNAVAILABLE") {
-    throw notFound();
+  // The lifecycle transaction holds the project lock through enqueue.
+  const pendingRuns = await tx.haloAutomationRun.findMany({
+    where: {
+      automation: { projectId: automation.projectId, deletedAt: null },
+      scheduledAt: null,
+      status: { in: ["QUEUED", "RESERVED"] },
+    },
+    select: { automationId: true },
+    take: HALO_AUTOMATION_PROJECT_CONCURRENCY,
+  });
+  if (pendingRuns.some(({ automationId }) => automationId === automation.id)) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message: "A manual run is already waiting for this automation.",
+    });
   }
-  if (reason) {
+  if (pendingRuns.length >= HALO_AUTOMATION_PROJECT_CONCURRENCY) {
     throw new TRPCError({
       code: "TOO_MANY_REQUESTS",
       message:
-        reason === "ORG_DAILY_BUDGET_EXHAUSTED"
-          ? "The organization daily Halo automation run limit has been reached."
-          : "The organization Halo automation concurrency limit has been reached.",
+        "Too many manual runs are waiting in this project. Try again later.",
     });
   }
-  return reserveManualRun(tx, automation, session.user.id);
+  return queueManualRun(tx, automation, session.user.id);
 }
 
 export async function getHaloAutomationHistory(
@@ -532,40 +523,24 @@ export function saveHaloAutomation(
   });
 }
 
-function automationChanged() {
-  return new TRPCError({
-    code: "CONFLICT",
-    message: "The automation changed. Reload and try again.",
-  });
-}
-
 async function updateAutomationConfig(
   tx: Prisma.TransactionClient,
   automation: Awaited<ReturnType<typeof loadActiveAutomation>>,
   input: AutomationUpdate,
 ) {
   const now = new Date();
-  if (
-    !automation.pausedAt &&
-    !(await recordHaloAutomationOccurrences(tx, automation, now))
-  ) {
-    throw automationChanged();
+  if (!automation.pausedAt) {
+    await recordHaloAutomationOccurrences(tx, automation, now);
   }
-  const result = await tx.haloAutomation.updateMany({
-    where: {
-      ...projectAutomation(input),
-      deletedAt: null,
-      updatedAt: automation.pausedAt ? automation.updatedAt : undefined,
-    },
+  await tx.haloAutomation.update({
+    where: { id: automation.id },
     data: {
       name: input.name,
       instruction: input.instruction,
-      evaluatedThrough: now,
+      evaluatedThrough:
+        now > automation.evaluatedThrough ? now : automation.evaluatedThrough,
     },
   });
-  if (result.count === 0) {
-    throw automationChanged();
-  }
 }
 
 async function replaceScheduleTriggers(
