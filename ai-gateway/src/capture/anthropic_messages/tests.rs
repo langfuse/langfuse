@@ -801,34 +801,38 @@ async fn cut_off_stream_keeps_reported_input_and_estimates_output() {
 }
 
 #[tokio::test]
-async fn cut_off_stream_estimates_input_vercel_reported_as_zero() {
+async fn cut_off_stream_estimates_input_only_when_all_reported_counts_are_zero() {
     let context =
         resolved_request_context_for(ApiFormat::AnthropicMessages, "provider-secret", "usage")
             .await;
     let request =
         br#"{"model":"claude","stream":true,"messages":[{"role":"user","content":"Hi"}]}"#;
-    let mut input = RequestInput::from_body(request);
-    input.text = TokenEstimate::from_request(request, input.members.as_ref().unwrap());
-    let mut observer = ExecutionCapture::for_request(
-        ApiFormat::AnthropicMessages,
-        &context,
-        &HeaderMap::new(),
-        input,
-    );
-    record_response(&mut observer, 200, "text/event-stream");
-    observer.push_bytes(
-        event(
-            "message_start",
-            json!({"message":{"id":"msg_1","model":"claude","content":[],"usage":{"input_tokens":0,"output_tokens":0}}}),
-        )
-        .as_bytes(),
-    );
+    // Vercel's placeholder zeros, then a prompt served entirely from cache.
+    for (reported, expected) in [
+        (json!({"input_tokens": 0, "output_tokens": 0}), 11),
+        (
+            json!({"input_tokens": 0, "output_tokens": 1, "cache_read_input_tokens": 500}),
+            0,
+        ),
+    ] {
+        let mut input = RequestInput::from_body(request);
+        input.text = TokenEstimate::from_request(request, input.members.as_ref().unwrap());
+        let mut observer = ExecutionCapture::for_request(
+            ApiFormat::AnthropicMessages,
+            &context,
+            &HeaderMap::new(),
+            input,
+        );
+        record_response(&mut observer, 200, "text/event-stream");
+        let message = json!({"message": {"id": "msg_1", "model": "claude", "content": [], "usage": reported}});
+        observer.push_bytes(event("message_start", message).as_bytes());
 
-    let usage = observer
-        .take_facts(RelayOutcome::Cancelled)
-        .unwrap()
-        .inference
-        .usage_details
-        .unwrap();
-    assert_eq!(usage["input_tokens"], 11);
+        let usage = observer
+            .take_facts(RelayOutcome::Cancelled)
+            .unwrap()
+            .inference
+            .usage_details
+            .unwrap();
+        assert_eq!(usage["input_tokens"], expected);
+    }
 }

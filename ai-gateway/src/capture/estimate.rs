@@ -56,8 +56,8 @@ impl TokenEstimate {
     }
 }
 
-/// Adds the counts a stream never reported: the input when missing or zero,
-/// and the output when the reported one is lower. An unknown input (`None`) is
+/// Adds the counts a stream never reported: the input when missing or when
+/// every reported count is zero, and the output when the reported one is lower. An unknown input (`None`) is
 /// left out. `total`, when the format has one, is their sum.
 pub(super) fn complete_usage(
     usage: &mut Map<String, Value>,
@@ -66,9 +66,13 @@ pub(super) fn complete_usage(
     total: Option<&str>,
 ) {
     let count = |usage: &Map<String, Value>, key: &str| usage.get(key).and_then(Value::as_u64);
-    // Gateways such as Vercel report a zero input before the real count.
+    // Gateways such as Vercel report all zeros before the real counts; a zero
+    // input next to cached input tokens is real.
+    let placeholder = usage
+        .values()
+        .all(|value| value.as_u64().is_none_or(|n| n == 0));
     let input_tokens = count(usage, input.0)
-        .filter(|tokens| *tokens > 0)
+        .filter(|_| !placeholder)
         .or_else(|| input.1.map(TokenEstimate::tokens));
     let output_tokens = count(usage, output.0).unwrap_or(0).max(output.1.tokens());
     if let Some(input_tokens) = input_tokens {
