@@ -24,6 +24,8 @@ import {
   OrganizationId,
   ProjectId,
   type Action,
+  type OrganizationAction,
+  type ProjectAction,
 } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
@@ -136,7 +138,7 @@ async function enforceAdmin(
   return access(context, target);
 }
 
-/** enforceApiKey authorizes an api-key request against the project it names, if any, within the key's bound org. */
+/** enforceApiKey authorizes an api-key request on its bound org for org actions, else on the project it names. */
 function enforceApiKey(
   context: AuthorizationContext,
   req: NextApiRequest,
@@ -149,9 +151,40 @@ function enforceApiKey(
   const { apiKeyId, publicKey } = context.principal;
   addUserToSpan({ apiKeyId, publicKey }, span);
 
-  const target = getTarget(context, req, span);
-  if (!target.success) return target;
+  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
+    return enforceOrgApiKey(context, action, span);
+  }
+  return enforceProjectApiKey(context, req, action, span);
+}
 
+/** enforceOrgApiKey authorizes an org action against the api key's bound org. */
+function enforceOrgApiKey(
+  context: AuthorizationContext,
+  action: OrganizationAction,
+  span: Span,
+): EnforceAuthResult {
+  const org = getOrgId(context, undefined, span);
+  if (!org.success) return org;
+
+  const decision = checkAccess(context, action, org);
+  if (!decision.success) return decision;
+  return access(context, org);
+}
+
+/** enforceProjectApiKey authorizes a project action, or skips authz, on the project the request names within the api key's bound org. */
+function enforceProjectApiKey(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  action: ProjectAction | typeof __dangerouslySkipAuthz,
+  span: Span,
+): EnforceAuthResult {
+  const project = getProjectId(context, req, span);
+  if (!project.success) return project;
+
+  const org = getOrgId(context, project.projectId, span);
+  if (!org.success) return org;
+
+  const target = { ...project, ...org };
   const decision = checkAccess(context, action, target);
   if (!decision.success) return decision;
   return access(context, target);
@@ -168,23 +201,6 @@ function checkAccess(
   if (isOrgAction(action)) return authorize(context, tenant, action, tenant);
   if (!projectId) return missingProjectError();
   return authorize(context, tenant, action, ProjectId(projectId));
-}
-
-/** getTarget resolves the project the request names, if any, and the key's org that owns it. */
-function getTarget(
-  context: AuthorizationContext,
-  req: NextApiRequest,
-  span: Span,
-):
-  | TargetResponse
-  | ErrorResult<ForbiddenError | InvalidRequestError | LangfuseNotFoundError> {
-  const project = getProjectId(context, req, span);
-  if (!project.success) return project;
-
-  const org = getOrgId(context, project.projectId, span);
-  if (!org.success) return org;
-
-  return { ...project, ...org };
 }
 
 /** getOrgId resolves the api key's bound org, 404ing a named project that org does not own. */
