@@ -2,7 +2,6 @@ import { type ComponentProps } from "react";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { ConnectedNotebookBlock } from "./components/NotebookLiveBlock/ConnectedNotebookBlock";
 import { useNotebookReader } from "./hooks/useNotebookReader";
-import { useNotebookPublishControls } from "./hooks/useNotebookPublishControls";
 import { NotebookReader } from "./NotebookReader";
 
 export function ConnectedNotebookReader({
@@ -19,18 +18,9 @@ export function ConnectedNotebookReader({
   readPath: ResolvedReadPath;
 }) {
   const ref = { projectId, notebookId };
-  const { view, history, canPublish } = useNotebookReader(
-    ref,
-    documentId,
-    revision,
-  );
+  const { view, history } = useNotebookReader(ref, documentId, revision);
   const notebooksPath = `/project/${encodeURIComponent(projectId)}/notebooks`;
   const notebookPath = `${notebooksPath}/${encodeURIComponent(notebookId)}`;
-  const publishControls = useNotebookPublishControls(
-    ref,
-    view.data?.number,
-    notebookPath,
-  );
 
   const state = ((): ComponentProps<typeof NotebookReader>["state"] => {
     if (view.isPending) return { type: "loading" };
@@ -47,8 +37,6 @@ export function ConnectedNotebookReader({
         title: document.title,
         jsonl: document.jsonl,
       },
-      publishControls:
-        canPublish && !notebook.publishedAt ? publishControls : undefined,
     };
   })();
 

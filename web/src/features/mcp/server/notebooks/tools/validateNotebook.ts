@@ -9,7 +9,7 @@ const schema = z.strictObject({ notebookId: notebookDocumentId });
 
 export const [validateNotebookTool, handleValidateNotebook] =
   defineHaloOnlyTool({
-    name: "validate_notebook",
+    name: "validateNotebook",
     action: "notebooks:read",
     description:
       "Check whether the latest draft can be published. Use the returned revision when requesting approval to publish.",

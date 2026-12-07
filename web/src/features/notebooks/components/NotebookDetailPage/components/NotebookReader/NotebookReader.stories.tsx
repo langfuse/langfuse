@@ -22,19 +22,27 @@ export const IssueTracker = meta.story({
       schema: "chart@1",
       id: "incident-latency",
       props: {
-        title: "Production answer latency · hourly p95 (ms)",
-        query: {
-          schema: "metrics@2",
-          view: "observations",
-          dimensions: [],
-          filters: [],
-          orderBy: null,
-          metrics: [{ measure: "latency", aggregation: "p95" }],
-          timeDimension: { granularity: "hour" },
+        config: {
+          title: "Production answer latency · hourly p95 (ms)",
+          description: "",
+          queries: [
+            {
+              id: "a",
+              label: "Latency",
+              view: "observations",
+              dimensions: [],
+              filters: [],
+              metrics: [
+                { id: "latency", measure: "latency", aggregation: "p95" },
+              ],
+            },
+          ],
+          display: { chartType: "LINE_TIME_SERIES" },
+        },
+        timeRange: {
           fromTimestamp: "2026-11-18T09:00:00Z",
           toTimestamp: "2026-11-18T16:00:00Z",
         },
-        display: { kind: "line" },
       },
     } satisfies NotebookBlock;
     const paragraph = (text: string) => ({
@@ -164,12 +172,14 @@ export const IssueTracker = meta.story({
               block={block}
               state={{
                 type: "ready",
-                rows: [1220, 4800, 1460, 1280, 1210, 1150, 1190].map(
-                  (value, index) => ({
-                    time_dimension: `2026-11-18T${String(9 + index).padStart(2, "0")}:00:00Z`,
-                    p95_latency: value,
-                  }),
-                ),
+                rows: [
+                  [1220, 4800, 1460, 1280, 1210, 1150, 1190].map(
+                    (value, index) => ({
+                      time_dimension: `2026-11-18T${String(9 + index).padStart(2, "0")}:00:00Z`,
+                      p95_latency: value,
+                    }),
+                  ),
+                ],
               }}
             />
           )
@@ -245,19 +255,25 @@ const toolLoopReport = [
     id,
     schema: "chart@1",
     props: {
-      title,
-      query: {
-        schema: "metrics@2",
-        view: "observations",
-        dimensions: [],
-        filters: [],
-        orderBy: null,
-        metrics: [{ measure: "count", aggregation: "count" }],
-        timeDimension: { granularity: "hour" },
+      config: {
+        title,
+        description: "",
+        queries: [
+          {
+            id: "a",
+            label: "Calls",
+            view: "observations",
+            dimensions: [],
+            filters: [],
+            metrics: [{ id: "count", measure: "count", aggregation: "count" }],
+          },
+        ],
+        display: { chartType: "BAR_TIME_SERIES" },
+      },
+      timeRange: {
         fromTimestamp: "2026-12-01T07:00:00Z",
         toTimestamp: "2026-12-01T10:00:00Z",
       },
-      display: { kind: "bar" },
     },
   })),
 ] satisfies NotebookBlock[];
@@ -298,12 +314,14 @@ export const ToolLoopRootCause = meta.story({
             block={block}
             state={{
               type: "ready",
-              rows: (block.id === "before-fix" ? [8, 1, 2] : [1, 1, 2]).map(
-                (count, index) => ({
-                  time_dimension: `2026-12-01T0${7 + index}:00:00Z`,
-                  count_count: count,
-                }),
-              ),
+              rows: [
+                (block.id === "before-fix" ? [8, 1, 2] : [1, 1, 2]).map(
+                  (count, index) => ({
+                    time_dimension: `2026-12-01T0${7 + index}:00:00Z`,
+                    count_count: count,
+                  }),
+                ),
+              ],
             }}
           />
         )

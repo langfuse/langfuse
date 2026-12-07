@@ -83,7 +83,17 @@ export const notebookRouter = createTRPCRouter({
   list: read.query(({ ctx, input }) =>
     ctx.prisma.notebook.findMany({
       where: { projectId: input.projectId, ownerId: ctx.session.user.id },
-      select: { id: true, title: true, updatedAt: true },
+      select: {
+        id: true,
+        title: true,
+        createdAt: true,
+        updatedAt: true,
+        revisions: {
+          orderBy: { number: "desc" },
+          take: 1,
+          select: { publishedAt: true },
+        },
+      },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     }),
   ),

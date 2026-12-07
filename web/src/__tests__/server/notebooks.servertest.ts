@@ -23,7 +23,8 @@ import {
 } from "@/src/features/mcp/server/tools";
 import { type ServerContext } from "@/src/features/mcp/types";
 import { handleGetNotebook } from "@/src/features/mcp/server/notebooks/tools/getNotebook";
-import { handleSaveNotebookDraft } from "@/src/features/mcp/server/notebooks/tools/saveNotebookDraft";
+import { handleGetNotebookDocument } from "@/src/features/mcp/server/notebooks/tools/getNotebookDocument";
+import { handlePatchNotebookDraft } from "@/src/features/mcp/server/notebooks/tools/patchNotebookDraft";
 import { MAX_NOTEBOOK_NESTING } from "@/src/features/notebooks/schema";
 import { saveDraft } from "@/src/features/notebooks/server/services/notebookService";
 import { appRouter } from "@/src/server/api/root";
@@ -255,12 +256,24 @@ it("rejects an existing draft chart with an unknown metrics dimension", async ()
         id: "chart",
         schema: "chart@1",
         props: {
-          display: { kind: "bar" },
-          query: {
-            schema: "metrics@2",
-            view: "observations",
-            dimensions: [{ field: "unknownDimension" }],
-            metrics: [{ measure: "count", aggregation: "count" }],
+          config: {
+            title: "Invalid chart",
+            description: "",
+            display: { chartType: "VERTICAL_BAR" },
+            queries: [
+              {
+                id: "a",
+                label: "Observations",
+                view: "observations",
+                dimensions: [{ field: "unknownDimension" }],
+                filters: [],
+                metrics: [
+                  { id: "count", measure: "count", aggregation: "count" },
+                ],
+              },
+            ],
+          },
+          timeRange: {
             fromTimestamp: "2026-12-01T00:00:00Z",
             toTimestamp: "2026-12-02T00:00:00Z",
           },
@@ -273,7 +286,7 @@ it("rejects an existing draft chart with an unknown metrics dimension", async ()
     .catch((cause: unknown) => cause);
   if (!(error instanceof TRPCError)) throw new Error("Expected a tRPC error");
   expect(getHTTPStatusCodeFromError(error)).toBe(400);
-  expect(error.message).toContain("Invalid dimension unknownDimension");
+  expect(error.message).toContain("Unknown breakdown field: unknownDimension");
 });
 
 it("rejects immutable title edits and base revisions on new notebooks", async () => {
@@ -304,10 +317,10 @@ it("rejects immutable title edits and base revisions on new notebooks", async ()
 
 it("advertises inbox display settings and requires notebook read access for the MCP reader", () => {
   const get = MCP_TOOLS.find(
-    ({ definition }) => definition.name === "get_notebook",
+    ({ definition }) => definition.name === "getNotebook",
   );
   const save = MCP_TOOLS.find(
-    ({ definition }) => definition.name === "save_notebook_draft",
+    ({ definition }) => definition.name === "patchNotebookDraft",
   );
   expect(get?.definition.action).toBe("notebooks:read");
   expect(save?.definition.inputSchema).toMatchObject({
@@ -317,8 +330,8 @@ it("advertises inbox display settings and requires notebook read access for the 
   });
 });
 
-it("round trips complete MCP drafts without losing hidden documents or inbox display settings", async () => {
-  const { caller, projectId, orgId, save, user } = await prepare();
+it("applies MCP block edits in batches without losing hidden documents or inbox display settings", async () => {
+  const { caller, projectId, orgId, user } = await prepare();
   await createOrgMembership(prisma, {
     userId: user.id,
     orgId,
@@ -336,13 +349,12 @@ it("round trips complete MCP drafts without losing hidden documents or inbox dis
     orgId,
     apiKeyId: key.id,
     publicKey: key.publicKey,
-    accessLevel: "project",
     plan: "oss",
     rateLimitOverrides: [],
     accessAuditLogEnabled: false,
     inAppAgent: {
       permissions: "tool-allowlist",
-      allowedToolNames: ["save_notebook_draft"],
+      allowedToolNames: ["patchNotebookDraft"],
     },
     auth: {
       principal: {
@@ -360,32 +372,136 @@ it("round trips complete MCP drafts without losing hidden documents or inbox dis
     },
   };
   const display = [{ key: "status", label: "Status" }];
-  const { notebookId } = await save({
-    projectId,
-    title: "Inbox",
-    draft: {
-      layout: { kind: "inbox", documents: ["main"], propertyDisplay: display },
-      documents: [document, { ...document, documentId: "hidden" }],
+  const created = await handlePatchNotebookDraft(
+    {
+      title: "Inbox",
+      layout: {
+        kind: "inbox",
+        documentIds: ["main"],
+        propertyDisplay: display,
+      },
+      documents: [
+        { op: "upsert", documentId: "main", title: "Report" },
+        { op: "upsert", documentId: "hidden", title: "Hidden" },
+      ],
     },
-  });
+    context,
+  );
+  const { notebookId } = created as { notebookId: string };
   const snapshot = await handleGetNotebook({ notebookId }, context);
   expect(snapshot).toMatchObject({
+    title: "Inbox",
     layout: { kind: "inbox", documentIds: ["main"], propertyDisplay: display },
     documents: [{ documentId: "hidden" }, { documentId: "main" }],
   });
-  const { revision, layout, documents } = snapshot as {
-    revision: number;
-  } & Pick<
-    Parameters<typeof handleSaveNotebookDraft>[0],
-    "layout" | "documents"
-  >;
-  await handleSaveNotebookDraft(
-    { notebookId, baseRevision: revision, layout, documents },
+  expect(snapshot).toHaveProperty("documents", [
+    { documentId: "hidden", title: "Hidden" },
+    { documentId: "main", title: "Report" },
+  ]);
+  const { revision } = snapshot as { revision: number };
+  const firstBlock = {
+    id: "first",
+    schema: "button@1",
+    props: { label: "First" },
+  };
+  const secondBlock = {
+    id: "second",
+    schema: "button@1",
+    props: { label: "Second" },
+  };
+  const first = await handlePatchNotebookDraft(
+    {
+      notebookId,
+      baseRevision: revision,
+      documents: [
+        {
+          op: "upsert",
+          documentId: "main",
+          blocks: [{ op: "upsert", block: firstBlock }],
+        },
+      ],
+    },
     context,
+  );
+  expect(first).toMatchObject({ revision: revision + 1 });
+  const secondPatch = {
+    notebookId,
+    baseRevision: revision + 1,
+    documents: [
+      {
+        op: "upsert" as const,
+        documentId: "main",
+        blocks: [{ op: "upsert" as const, block: secondBlock }],
+      },
+    ],
+  };
+  await handlePatchNotebookDraft(secondPatch, context);
+  const documentRef = {
+    notebookId,
+    documentId: "main",
+    revision: revision + 2,
+  };
+  await expect(
+    handleGetNotebookDocument({ ...documentRef, limit: 1 }, context),
+  ).resolves.toMatchObject({
+    revision: revision + 2,
+    items: [{ line: 1, block: firstBlock }],
+    endLine: 2,
+    nextStartLine: 2,
+  });
+  await expect(
+    handleGetNotebookDocument(
+      { ...documentRef, startLine: 2, endLine: 2 },
+      context,
+    ),
+  ).resolves.toMatchObject({
+    items: [{ line: 2, block: secondBlock }],
+    nextStartLine: null,
+  });
+  await expect(
+    handleGetNotebookDocument(
+      { ...documentRef, afterBlockId: firstBlock.id },
+      context,
+    ),
+  ).resolves.toMatchObject({ items: [{ line: 2, block: secondBlock }] });
+  await expect(
+    handleGetNotebookDocument(
+      { ...documentRef, beforeBlockId: secondBlock.id },
+      context,
+    ),
+  ).resolves.toMatchObject({ items: [{ line: 1, block: firstBlock }] });
+  await expect(
+    handleGetNotebookDocument(
+      { ...documentRef, revision: revision + 1, blockId: firstBlock.id },
+      context,
+    ),
+  ).resolves.toMatchObject({
+    revision: revision + 1,
+    totalLines: 1,
+    line: 1,
+    block: firstBlock,
+  });
+  await expect(
+    handleGetNotebookDocument(
+      { ...documentRef, blockId: firstBlock.id, startLine: 1 },
+      context,
+    ),
+  ).rejects.toThrow("Choose a block ID, a line range, or block boundaries.");
+  await expect(handlePatchNotebookDraft(secondPatch, context)).rejects.toThrow(
+    "The notebook has changed.",
   );
   await expect(caller.draft({ projectId, notebookId })).resolves.toMatchObject({
     layout: { kind: "inbox", documents: ["main"], propertyDisplay: display },
-    documents: [{ documentId: "hidden" }, { documentId: "main" }],
+    publishedAt: null,
+    documents: [
+      { documentId: "hidden", jsonl: "" },
+      {
+        documentId: "main",
+        jsonl: [firstBlock, secondBlock]
+          .map((block) => JSON.stringify(block))
+          .join("\n"),
+      },
+    ],
   });
 });
 
@@ -490,7 +606,6 @@ it("hides notebook tools from ordinary project credentials", async () => {
     projectId,
     orgId,
     apiKeyId: apiKey.id,
-    accessLevel: "project" as const,
     publicKey: apiKey.publicKey,
     plan: "oss" as const,
     rateLimitOverrides: [],
@@ -498,10 +613,11 @@ it("hides notebook tools from ordinary project credentials", async () => {
     auth: authenticated.context,
   };
   for (const name of [
-    "get_notebook",
-    "save_notebook_draft",
-    "validate_notebook",
-    "publish_notebook",
+    "getNotebook",
+    "getNotebookDocument",
+    "patchNotebookDraft",
+    "validateNotebook",
+    "publishNotebook",
   ]) {
     await expect(getEnabledTool(name, context)).resolves.toBeUndefined();
   }
@@ -509,11 +625,10 @@ it("hides notebook tools from ordinary project credentials", async () => {
 
 it("requires an MCP tool grant to publish a notebook", () => {
   const tool = MCP_TOOLS.find(
-    ({ definition }) => definition.name === "publish_notebook",
+    ({ definition }) => definition.name === "publishNotebook",
   );
   if (!tool) throw new Error("Publication tool is missing");
   const context: ServerContext = {
-    accessLevel: "project",
     projectId: "project",
     orgId: "organization",
     apiKeyId: "agent-key",
@@ -521,9 +636,13 @@ it("requires an MCP tool grant to publish a notebook", () => {
     plan: "oss",
     rateLimitOverrides: [],
     accessAuditLogEnabled: false,
+    auth: {
+      principal: { kind: "user", userId: "user", organizations: [] },
+      policies: [],
+    },
     inAppAgent: {
       permissions: "tool-allowlist",
-      allowedToolNames: ["publish_notebook"],
+      allowedToolNames: ["publishNotebook"],
     },
   };
   expect(canCallTool(tool, context)).toBe(true);

@@ -1,14 +1,13 @@
-import { useMemo } from "react";
-import {
-  type Visualization,
-  VisualizationFrame,
-} from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
+import { useState } from "react";
+import { singleChart } from "@langfuse/shared/dashboards";
+import { MultiQueryResultView } from "@/src/features/dashboard-blocks/multi-query/MultiQueryResultView";
+import { normalizeMultiQueryResults } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
+import { applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
+import { planNotebookChart } from "@/src/features/notebooks/fns/planNotebookChart";
 import { type NotebookBlock } from "@/src/features/notebooks/schema";
-import { assertUnreachable } from "@/src/utils/types";
-import { useNotebookMetricVisualization } from "./hooks/useNotebookMetricVisualization";
 
 type ChartState =
-  | { type: "ready"; rows: Record<string, unknown>[] }
+  | { type: "ready"; rows: Record<string, unknown>[][] }
   | { type: "loading" }
   | { type: "error"; onRetry: () => void };
 
@@ -19,109 +18,58 @@ export function NotebookChart({
   block: Extract<NotebookBlock, { schema: "chart@1" }>;
   state: ChartState;
 }) {
-  const { title, query, display } = block.props;
-  const isBigNumber = display.kind === "big-number";
-  const bigNumber = useMemo(() => {
-    if (display.kind !== "big-number" || state.type !== "ready") return;
-    const metric = query.metrics[0];
-    const raw =
-      metric && state.rows[0]?.[`${metric.aggregation}_${metric.measure}`];
-    const value = typeof raw === "string" && raw.trim() ? Number(raw) : raw;
-    if (typeof value === "number" && Number.isFinite(value)) {
-      return new Intl.NumberFormat(undefined, {
-        ...display.format,
-        ...(display.format.style === "percent" && { maximumFractionDigits: 1 }),
-      }).format(value);
-    }
-  }, [display, query.metrics, state]);
-
-  const content = (() => {
-    if (isBigNumber && bigNumber !== undefined) {
-      return (
-        <div className="h-16 overflow-auto">
-          <p className="text-2xl font-bold wrap-break-word tabular-nums">
-            {bigNumber}
-          </p>
-          {display.caption && (
-            <p className="text-muted-foreground mt-1 text-xs">
-              {display.caption}
-            </p>
-          )}
-        </div>
-      );
-    }
-    if (!isBigNumber && query.metrics.length > 0) {
-      return query.metrics.map(({ aggregation, measure }) => (
-        <NotebookMetricChart
-          key={`${aggregation}_${measure}`}
-          field={`${aggregation}_${measure}`}
-          label={
-            aggregation === measure ? measure : `${aggregation} ${measure}`
-          }
-          showLabel={query.metrics.length > 1}
-          rows={state.type === "ready" ? state.rows : []}
-          state={state}
-          dimensions={query.dimensions}
-          hasTimeDimension={query.timeDimension !== null}
-          kind={display.kind}
-        />
-      ));
-    }
-    return (
-      <div className={isBigNumber ? "h-16" : "h-64"}>
-        <VisualizationFrame
-          content={chartVisualization(state, { type: "empty" })}
-        />
-      </div>
-    );
-  })();
-
-  return (
-    <figure className="ph-no-capture bg-background flex min-w-0 flex-1 flex-col gap-3 rounded-lg border">
-      <figcaption>
-        <div className="px-4 pt-4 text-sm wrap-break-word">
-          {title || "Chart"}
-        </div>
-      </figcaption>
-      <div className="min-w-0 px-4 pb-4">{content}</div>
-    </figure>
+  const [hiddenSeries, setHiddenSeries] = useState<ReadonlySet<string>>(
+    () => new Set(),
   );
-}
-
-function chartVisualization(
-  state: ChartState,
-  ready: Visualization,
-): Visualization {
-  if (state.type === "loading")
-    return { type: "loading", progress: { type: "spinner" } };
-  if (state.type === "error")
-    return {
-      type: "error",
-      message: "Could not load chart.",
-      onRetry: state.onRetry,
-    };
-  if (state.type === "ready") return ready;
-  return assertUnreachable(state);
-}
-
-function NotebookMetricChart({
-  showLabel,
-  state,
-  ...metric
-}: Parameters<typeof useNotebookMetricVisualization>[0] & {
-  showLabel: boolean;
-  state: ChartState;
-}) {
-  const content = useNotebookMetricVisualization(metric);
-
+  const config = singleChart(block.props.config);
+  let plan: ReturnType<typeof planNotebookChart> | undefined;
+  let validationError: string | null = null;
+  try {
+    plan = planNotebookChart(block);
+  } catch (error) {
+    validationError =
+      error instanceof Error ? error.message : "Invalid chart configuration";
+  }
+  const raw = normalizeMultiQueryResults(
+    plan ?? { queries: [], warnings: [] },
+    plan?.queries.map((_, index) => ({
+      data: state.type === "ready" ? state.rows[index] : undefined,
+      isPending: state.type === "loading",
+      isError: state.type === "error",
+      error: null,
+    })) ?? [],
+  );
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      {showLabel && (
-        <p className="text-muted-foreground text-xs">{metric.label}</p>
-      )}
-      <div className="h-64">
-        <VisualizationFrame content={chartVisualization(state, content)} />
-      </div>
-    </div>
+    <section
+      className={
+        config.display.chartType === "NUMBER"
+          ? "flex h-32 min-w-0 flex-col"
+          : "flex h-80 min-w-0 flex-col"
+      }
+    >
+      <h3 className="mb-2 shrink-0 text-sm font-semibold">{config.label}</h3>
+      <MultiQueryResultView
+        config={config}
+        runtime={{
+          plan,
+          validationError,
+          result: applyMultiQueryFormulas(config, raw),
+          isV4: true,
+          hasVisibleMetrics:
+            config.queries.some(
+              (query) =>
+                !query.hidden && query.metrics.some((metric) => !metric.hidden),
+            ) || Boolean(config.formulas?.some((formula) => !formula.hidden)),
+          hiddenSeries,
+          toggleSeries: (id) =>
+            setHiddenSeries((current) => {
+              const next = new Set(current);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            }),
+          refresh: state.type === "error" ? state.onRetry : undefined,
+        }}
+      />
+    </section>
   );
 }

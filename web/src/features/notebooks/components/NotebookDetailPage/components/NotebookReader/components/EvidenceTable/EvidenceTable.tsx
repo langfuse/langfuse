@@ -19,7 +19,7 @@ export function EvidenceTable({
     [columns],
   );
   return (
-    <div className="ph-no-capture bg-background min-w-0 overflow-hidden rounded-lg border">
+    <div className="ph-no-capture bg-background min-w-0 overflow-hidden">
       <Table
         tableName="Notebook evidence"
         columns={tableColumns}

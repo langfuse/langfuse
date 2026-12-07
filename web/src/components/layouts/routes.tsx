@@ -205,6 +205,7 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Notebooks",
+    label: <FeatureReleaseStatus status="internal" />,
     href: "/project/[projectId]/notebooks",
     icon: ClipboardPen,
     projectRbacScopes: ["notebooks:read"],

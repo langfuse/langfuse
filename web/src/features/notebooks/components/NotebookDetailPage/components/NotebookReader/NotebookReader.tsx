@@ -1,4 +1,5 @@
 import { History } from "@langfuse/icons";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Sheet, SheetTrigger } from "@/src/components/ui/sheet";
 import Page from "@/src/components/layouts/Page";
@@ -11,7 +12,6 @@ import { NotebookDocument } from "./components/NotebookDocument/NotebookDocument
 import { NotebookInbox } from "./components/NotebookInbox/NotebookInbox";
 import { NotebookProperties } from "./components/NotebookProperties/NotebookProperties";
 import { getNotebookProperties } from "./fns/getNotebookProperties";
-import { NotebookPublishControls } from "./components/NotebookPublishControls/NotebookPublishControls";
 import { NotebookRevisionHistory } from "./components/NotebookRevisionHistory/NotebookRevisionHistory";
 
 type Notebook = RouterOutputs["notebooks"]["view"];
@@ -29,7 +29,6 @@ type ReaderState =
       history: Revision[];
       refreshFailed?: boolean;
       document?: { id: string; title: string; jsonl: string };
-      publishControls?: ComponentProps<typeof NotebookPublishControls>;
     };
 
 export function NotebookReader({
@@ -60,6 +59,10 @@ export function NotebookReader({
   );
 
   const title = state.type === "ready" ? state.notebook.title : "Notebook";
+  const documentTitle =
+    state.type === "ready" ? state.document?.title : undefined;
+  const showDocumentTitle =
+    documentTitle !== undefined && documentTitle !== title;
   const readingLayout =
     state.type === "ready" && state.notebook.layout.kind === "default";
   const propertyDisplay =
@@ -75,12 +78,6 @@ export function NotebookReader({
   const properties = getNotebookProperties(documentProperties, propertyDisplay);
   const content = (
     <>
-      {state.type === "ready" && state.publishControls && (
-        <div className="flex justify-end border-b px-4 py-2">
-          <NotebookPublishControls {...state.publishControls} />
-        </div>
-      )}
-
       {state.type === "loading" && (
         <div
           className="flex justify-center py-12"
@@ -117,17 +114,21 @@ export function NotebookReader({
                     "py-6 wrap-break-word",
                   )}
                 >
-                  <header className="mb-6 space-y-3">
-                    <h2 className="text-xl font-bold wrap-break-word">
-                      {state.document.title}
-                    </h2>
-                    {properties.length > 0 && (
-                      <NotebookProperties
-                        entries={properties}
-                        placement="header"
-                      />
-                    )}
-                  </header>
+                  {(showDocumentTitle || properties.length > 0) && (
+                    <header className="mb-6 space-y-3">
+                      {showDocumentTitle && (
+                        <h2 className="text-xl font-bold wrap-break-word">
+                          {documentTitle}
+                        </h2>
+                      )}
+                      {properties.length > 0 && (
+                        <NotebookProperties
+                          entries={properties}
+                          placement="header"
+                        />
+                      )}
+                    </header>
+                  )}
                   <NotebookDocument
                     key={`${state.notebook.number}:${state.document.id}`}
                     jsonl={state.document.jsonl}
@@ -152,6 +153,7 @@ export function NotebookReader({
         <Page
           headerProps={{
             title,
+            titleBadges: <FeatureReleaseStatus status="internal" />,
             titleLayout: readingLayout ? "reading" : "full",
             actionButtonsRight: headerActions,
             mobileActionButtons: headerActions,
@@ -175,6 +177,7 @@ export function NotebookReader({
               >
                 {title}
               </h1>
+              <FeatureReleaseStatus status="internal" />
               <div className="ml-auto shrink-0">{headerActions}</div>
             </div>
           </header>

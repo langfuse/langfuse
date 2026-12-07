@@ -13,27 +13,27 @@ describe("createInAppAgentToolPolicy", () => {
     const viewer = createInAppAgentToolPolicy({
       userAccess: { projectRole: "VIEWER" },
     });
-    expect(viewer.available.has("get_notebook")).toBe(true);
-    expect(viewer.available.has("validate_notebook")).toBe(true);
-    expect(viewer.available.has("publish_notebook")).toBe(false);
+    expect(viewer.available.has("getNotebook")).toBe(true);
+    expect(viewer.available.has("validateNotebook")).toBe(true);
+    expect(viewer.available.has("publishNotebook")).toBe(false);
     const owner = createInAppAgentToolPolicy({
       userAccess: { projectRole: "OWNER" },
     });
-    expect(owner.available.has("publish_notebook")).toBe(true);
-    expect(owner.autoApproved.has("publish_notebook")).toBe(false);
+    expect(owner.available.has("publishNotebook")).toBe(true);
+    expect(owner.autoApproved.has("publishNotebook")).toBe(false);
     expect(getInAppAgentMcpAllowedToolNames(owner)).not.toContain(
-      "publish_notebook",
+      "publishNotebook",
     );
     expect(
-      withInAppAgentToolApproval({ langfuse_publish_notebook: {} }, owner)
-        .langfuse_publish_notebook,
+      withInAppAgentToolApproval({ langfuse_publishNotebook: {} }, owner)
+        .langfuse_publishNotebook,
     ).toEqual({ requireApproval: true });
     const granted = createInAppAgentToolPolicy({
       userAccess: { projectRole: "OWNER" },
-      alwaysAllowedTools: ["langfuse_publish_notebook"],
+      alwaysAllowedTools: ["langfuse_publishNotebook"],
     });
     expect(getInAppAgentMcpAllowedToolNames(granted)).toContain(
-      "publish_notebook",
+      "publishNotebook",
     );
   });
   it("lists experiments with promptExperiments:read", () => {

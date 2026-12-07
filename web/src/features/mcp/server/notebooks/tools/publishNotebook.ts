@@ -14,9 +14,9 @@ const schema = z.strictObject({
 });
 
 export const [publishNotebookTool, handlePublishNotebook] = defineHaloOnlyTool({
-  name: "publish_notebook",
+  name: "publishNotebook",
   description:
-    "After approval, publish the exact revision returned by validate_notebook. If the draft changed, validate it and request approval again.",
+    "After approval, publish the exact revision returned by validateNotebook. If the draft changed, validate it and request approval again.",
   action: "notebooks:CUD",
   baseSchema: schema,
   inputSchema: schema,

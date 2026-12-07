@@ -1,5 +1,6 @@
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
+import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
@@ -31,7 +32,12 @@ export default function NotebookDetailPage() {
       !notebookVersion.safeParse(parsedRevision).success)
   ) {
     return (
-      <Page headerProps={{ title: "Notebook" }}>
+      <Page
+        headerProps={{
+          title: "Notebook",
+          titleBadges: <FeatureReleaseStatus status="internal" />,
+        }}
+      >
         <p>Notebook or document unavailable.</p>
       </Page>
     );

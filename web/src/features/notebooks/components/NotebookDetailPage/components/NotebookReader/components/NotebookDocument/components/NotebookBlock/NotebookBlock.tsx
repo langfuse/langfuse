@@ -1,5 +1,6 @@
 import { Fragment, createElement, type ReactNode } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Card } from "@/src/components/ui/card";
 import { assertUnreachable } from "@/src/utils/types";
 import { EvidenceTable } from "../../../EvidenceTable/EvidenceTable";
 import {
@@ -96,7 +97,7 @@ function BlockContent({
   switch (block.schema) {
     case "text@1":
       return (
-        <div className="prose prose-sm dark:prose-invert max-w-none">
+        <div className="prose prose-sm dark:prose-invert prose-li:my-1 prose-li:[&>p]:my-1 max-w-none">
           {block.content.map((node, index) => (
             <Fragment key={index}>{renderText(node)}</Fragment>
           ))}
@@ -104,22 +105,35 @@ function BlockContent({
       );
     case "button@1":
       return (
-        <Button
-          type="button"
-          variant="outline"
-          disabled
-          text={block.props.label}
-        />
+        <Card className="min-w-0 flex-1 p-4">
+          <Button
+            type="button"
+            variant="outline"
+            disabled
+            text={block.props.label}
+          />
+        </Card>
       );
     case "table@1":
-      return "source" in block.props ? (
-        renderLiveBlock(block)
-      ) : (
-        <EvidenceTable {...block.props} />
+      return (
+        <Card className="min-w-0 flex-1 overflow-hidden">
+          {"source" in block.props ? (
+            renderLiveBlock(block)
+          ) : (
+            <EvidenceTable {...block.props} />
+          )}
+        </Card>
       );
     case "chart@1":
+      return (
+        <Card className="min-w-0 flex-1 p-4">{renderLiveBlock(block)}</Card>
+      );
     case "embed@1":
-      return renderLiveBlock(block);
+      return (
+        <Card className="min-w-0 flex-1 overflow-hidden">
+          {renderLiveBlock(block)}
+        </Card>
+      );
   }
   return assertUnreachable(block);
 }

@@ -105,6 +105,15 @@ export const MCP_TOOLS: readonly RegisteredTool[] = MCP_FEATURES.flatMap(
   (feature: McpFeatureModule) => feature.tools,
 );
 
+const invalidToolName = MCP_TOOLS.find(
+  ({ definition }) => !/^[a-z][a-zA-Z0-9]*$/.test(definition.name),
+);
+if (invalidToolName) {
+  throw new Error(
+    `MCP tool '${invalidToolName.definition.name}' must use camelCase`,
+  );
+}
+
 const duplicate = MCP_TOOLS.find(
   (tool, index) =>
     MCP_TOOLS.findIndex(

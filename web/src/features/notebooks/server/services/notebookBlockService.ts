@@ -1,4 +1,9 @@
-import { validateQuery } from "@langfuse/shared/query";
+import {
+  homeScoreInput,
+  homeScoreRows,
+} from "@/src/features/dashboard-blocks/multi-query/homeScoreAggregate";
+import { getScoreAggregateV2 } from "@/src/features/dashboard/server/dashboard-router";
+import { planNotebookChart } from "../../fns/planNotebookChart";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { getObservationsV2FromEventsTableForPublicApi } from "@langfuse/shared/src/server";
 import { TRPCError } from "@trpc/server";
@@ -20,31 +25,48 @@ export async function queryNotebookChart(
   block: Extract<NotebookBlock, { schema: "chart@1" }>,
   plan: AccessPlan,
 ) {
-  const { schema: _schema, ...query } = block.props.query;
+  const { fromTimestamp, toTimestamp } = block.props.timeRange;
   const { effectiveFromTimestamp } = clampToDataAccessDays({
     plan,
-    fromTimestamp: query.fromTimestamp,
+    fromTimestamp,
   });
+  const { queries } = planNotebookChart(block);
   if (
     effectiveFromTimestamp &&
-    effectiveFromTimestamp >= new Date(query.toTimestamp)
+    effectiveFromTimestamp >= new Date(toTimestamp)
   ) {
-    return [];
+    return queries.map(() => []);
   }
-
-  const effectiveQuery = {
-    ...query,
-    fromTimestamp: effectiveFromTimestamp?.toISOString() ?? query.fromTimestamp,
-    config: {
-      ...query.config,
-      row_limit: Math.min(query.config?.row_limit ?? 100, 1000),
-    },
-  };
-  const validation = validateQuery(effectiveQuery, "v2");
-  if (!validation.valid) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: validation.reason });
-  }
-  return executeQuery(projectId, effectiveQuery, "v2", true, queryOptions);
+  return Promise.all(
+    queries.map(async ({ query, version, homeScoreFilters }) => {
+      const effectiveQuery = {
+        ...query,
+        fromTimestamp:
+          effectiveFromTimestamp?.toISOString() ?? query.fromTimestamp,
+      };
+      if (homeScoreFilters) {
+        const { filter } = homeScoreInput(
+          projectId,
+          version,
+          effectiveQuery,
+          homeScoreFilters,
+        );
+        const rows = await getScoreAggregateV2({
+          projectId,
+          filter,
+          executionOptions: queryOptions,
+        });
+        return homeScoreRows(effectiveQuery, rows);
+      }
+      return executeQuery(
+        projectId,
+        effectiveQuery,
+        version,
+        version === "v2",
+        queryOptions,
+      );
+    }),
+  );
 }
 
 export async function queryNotebookTable({

@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { InvalidRequestError } from "@langfuse/shared";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
-import { validateQuery } from "@langfuse/shared/query";
+import { planNotebookChart } from "../../fns/planNotebookChart";
 import { prepareExecuteQuery } from "@langfuse/shared/query/server";
 import { compilePublicApiObservationsFilter } from "@langfuse/shared/src/server";
 import {
@@ -51,17 +51,14 @@ async function validateDocument(jsonl: string, projectId: string) {
     if (typeof value !== "object" || value === null) return;
     for (const child of Object.values(value)) visit(child, depth + 1);
   }
-  const chartQueries: Parameters<typeof prepareExecuteQuery>[0]["query"][] = [];
+  const chartQueries: ReturnType<typeof planNotebookChart>["queries"] = [];
   function checkIds(block: z.output<typeof storedNotebookBlockSchema>): void {
     if (ids.has(block.id)) throw new Error(`Duplicate block ID: ${block.id}`);
     ids.add(block.id);
     if (ids.size > MAX_NOTEBOOK_BLOCKS) throw new Error("Too many blocks.");
     if (block.schema === "row@1") block.props.children.forEach(checkIds);
     if (block.schema === "chart@1") {
-      const { schema: _schema, ...query } = block.props.query;
-      const result = validateQuery(query, "v2");
-      if (!result.valid) throw new Error(result.reason);
-      chartQueries.push(query);
+      chartQueries.push(...planNotebookChart(block).queries);
     }
     if (block.schema === "table@1" && "source" in block.props) {
       const { name, filters } = block.props.source.query;
@@ -93,13 +90,14 @@ async function validateDocument(jsonl: string, projectId: string) {
       });
     }
   }
-  for (const query of chartQueries) {
+  for (const { query, version, homeScoreFilters } of chartQueries) {
+    if (homeScoreFilters) continue;
     try {
       await prepareExecuteQuery({
         projectId,
         query,
-        version: "v2",
-        enableSingleLevelOptimization: true,
+        version,
+        enableSingleLevelOptimization: version === "v2",
       });
     } catch (cause) {
       if (!(cause instanceof InvalidRequestError)) throw cause;

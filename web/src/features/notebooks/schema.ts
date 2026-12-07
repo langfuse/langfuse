@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { eventsTableSingleFilterList } from "@langfuse/shared";
-import { MetricsQueryObjectV2 } from "@/src/features/public-api/types/metrics";
+import { eventsTableSingleFilterList, isoDateTime } from "@langfuse/shared";
+import { multiQueryConfigSaveSchema } from "@langfuse/shared/dashboards";
 
 export const MAIN_NOTEBOOK_DOCUMENT = "main";
 export const MAX_NOTEBOOK_DOCUMENT_BYTES = 512_000;
-const MAX_NOTEBOOK_DOCUMENTS = 50;
+export const MAX_NOTEBOOK_DOCUMENTS = 50;
 export const MAX_NOTEBOOK_BLOCKS = 500;
 export const MAX_NOTEBOOK_NESTING = 64;
 export const notebookDocumentId = z
@@ -258,47 +258,19 @@ const storedTextBlock = z.strictObject({
 const storedChartBlock = z.strictObject({
   id: notebookDocumentId,
   schema: z.literal("chart@1"),
-  props: z
-    .strictObject({
-      title: z.string().max(250).optional(),
-      query: MetricsQueryObjectV2.safeExtend({
-        schema: z.literal("metrics@2"),
-      }).strict(),
-      display: z.discriminatedUnion("kind", [
-        z.strictObject({ kind: z.enum(["line", "bar"]) }),
-        z.strictObject({
-          kind: z.literal("big-number"),
-          format: z.discriminatedUnion("style", [
-            z.strictObject({ style: z.enum(["decimal", "percent"]) }),
-            z.strictObject({
-              style: z.literal("currency"),
-              currency: z.string().regex(/^[A-Z]{3}$/),
-            }),
-          ]),
-          caption: z.string().max(250).optional(),
-        }),
-      ]),
-    })
-    .refine(
-      ({ display, query }) =>
-        display.kind !== "line" || query.timeDimension !== null,
-      {
-        message: "Line charts require a query time dimension.",
-        path: ["query"],
-      },
-    )
-    .refine(
-      ({ display, query }) =>
-        display.kind !== "big-number" ||
-        (query.metrics.length === 1 &&
-          query.dimensions.length === 0 &&
-          query.timeDimension === null),
-      {
-        message:
-          "Big numbers require one metric and no dimensions or time buckets.",
-        path: ["query"],
-      },
-    ),
+  props: z.strictObject({
+    config: multiQueryConfigSaveSchema,
+    timeRange: z
+      .strictObject({
+        fromTimestamp: isoDateTime({ offset: true }),
+        toTimestamp: isoDateTime({ offset: true }),
+      })
+      .refine(
+        ({ fromTimestamp, toTimestamp }) =>
+          new Date(fromTimestamp) < new Date(toTimestamp),
+        "Chart start time must be before its end time.",
+      ),
+  }),
 });
 
 const staticTableProps = z

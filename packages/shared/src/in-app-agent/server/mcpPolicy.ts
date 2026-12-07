@@ -33,20 +33,24 @@ type InAppAgentMcpToolPolicy = {
 // assertions in web's in-app-agent stream servertest, so new MCP tools must be
 // classified before the in-app agent can auto/approval-gate them.
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
-  get_notebook: {
+  getNotebook: {
     approval: "auto",
     availability: { scope: "notebooks:read" },
   },
-  save_notebook_draft: {
+  getNotebookDocument: {
+    approval: "auto",
+    availability: { scope: "notebooks:read" },
+  },
+  patchNotebookDraft: {
     approval: "auto",
     allowWithoutWriteApproval: true,
     availability: { scope: "notebooks:CUD" },
   },
-  validate_notebook: {
+  validateNotebook: {
     approval: "auto",
     availability: { scope: "notebooks:read" },
   },
-  publish_notebook: {
+  publishNotebook: {
     approval: "approval",
     availability: { scope: "notebooks:CUD" },
   },

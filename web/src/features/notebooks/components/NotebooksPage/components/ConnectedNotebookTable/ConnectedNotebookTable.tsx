@@ -4,6 +4,8 @@ import {
   type AsyncTableData,
 } from "@/src/components/design-system/table/Table";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
+import { createBadgeTableColumn } from "@/src/components/design-system/table/columns/createBadgeTableColumn";
+import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { assertUnreachable } from "@/src/utils/types";
@@ -29,6 +31,22 @@ export function ConnectedNotebookTable() {
             value: title ?? "",
           },
         }),
+      }),
+      createBadgeTableColumn<NotebookRow>({
+        id: "status",
+        header: "Status",
+        accessorFn: ({ revisions: [latest] }) =>
+          latest ? (latest.publishedAt ? "Published" : "Draft") : undefined,
+      }),
+      createDateTableColumn<NotebookRow>({
+        accessorKey: "createdAt",
+        header: "Created",
+        mode: "relative",
+      }),
+      createDateTableColumn<NotebookRow>({
+        accessorKey: "updatedAt",
+        header: "Last edited",
+        mode: "relative",
       }),
     ],
     [projectId],

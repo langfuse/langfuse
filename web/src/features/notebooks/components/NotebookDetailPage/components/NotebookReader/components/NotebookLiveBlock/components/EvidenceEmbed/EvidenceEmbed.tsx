@@ -82,7 +82,7 @@ export function EvidenceEmbed({
 }) {
   const key = JSON.stringify([projectId, target.id]);
   return (
-    <div className="ph-no-capture flex h-[36rem] min-w-0 overflow-hidden rounded-lg border">
+    <div className="ph-no-capture flex h-[36rem] min-w-0 overflow-hidden">
       {target.kind === "trace" ? (
         <TraceEmbed key={key} projectId={projectId} traceId={target.id} />
       ) : (

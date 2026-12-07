@@ -32,10 +32,11 @@ export type InAppAgentTrpcInvalidationTarget =
 type InAppAgentMcpToolName = `langfuse_${InAppAgentLangfuseMcpToolName}`;
 
 const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
-  langfuse_get_notebook: [],
-  langfuse_save_notebook_draft: ["notebooks"],
-  langfuse_validate_notebook: [],
-  langfuse_publish_notebook: ["notebooks"],
+  langfuse_getNotebook: [],
+  langfuse_getNotebookDocument: [],
+  langfuse_patchNotebookDraft: ["notebooks"],
+  langfuse_validateNotebook: [],
+  langfuse_publishNotebook: ["notebooks"],
   langfuse_listAnnotationQueues: [],
   langfuse_createAnnotationQueue: ["annotationQueues"],
   langfuse_getAnnotationQueue: [],
