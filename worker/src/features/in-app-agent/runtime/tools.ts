@@ -541,7 +541,7 @@ export function createProductUrlTool({
   return createTool({
     id: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
     description:
-      "Build a verified relative Langfuse in-app URL for a known page so you can include it in your visible response as a standard markdown link [label](url). This does not navigate automatically and is not shown to the user unless you include the returned url in your text answer. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
+      "Build a verified relative Langfuse in-app URL for a known page so you can place it verbatim at the end of your visible response as a clear markdown CTA link [label](url). This does not navigate automatically and is not shown to the user unless you include the returned url in your text answer. Never construct, modify, or guess Langfuse URLs. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
     inputSchema: InAppAgentProductUrlToolInputSchema,
     execute: async (input) => {
       return getProductUrlToolResult({
