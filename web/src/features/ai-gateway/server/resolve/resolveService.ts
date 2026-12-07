@@ -86,9 +86,12 @@ export class GatewayResolveService {
     const { ingestionProjectId, providerModel } = context;
     // Skip requests `resolve` rejects with 403 or 404, so a client looping on
     // an unroutable model cannot turn each rejection into a pricing query.
+    // Virtual models price each surviving target inside `resolve` after
+    // `verifyModelPrice` has finalized the candidate steps.
     if (
       !getIngestionMode(context) ||
       !context.connection ||
+      context.virtualModelRoute ||
       getEnforcedSpendLimits(context).length === 0 ||
       !ingestionProjectId ||
       !providerModel
@@ -277,7 +280,7 @@ export class GatewayResolveService {
       }
     }
 
-    const resolvedConnectionsPromise = Promise.all(
+    const settledConnectionsPromise = Promise.allSettled(
       [...uniqueConnections.values()].map(async (connection) => {
         const decryptedCredential = decrypt(connection.encryptedCredential);
         const upstream = getGatewayUpstream({
@@ -313,49 +316,83 @@ export class GatewayResolveService {
       }),
     );
 
-    const primaryModel = route.steps[0]!.targets[0]!.providerModel;
     const needsPricing =
       spendLimits.length > 0 && Boolean(context.ingestionProjectId);
     const pricingByModelPromise = needsPricing
       ? Promise.all(
           [...uniqueModels].map(async (providerModel) => {
-            const pricing =
-              providerModel === primaryModel
-                ? await params.primaryPricingPromise
-                : await findGatewayModelPricing({
-                    projectId: context.ingestionProjectId!,
-                    providerModel,
-                  });
+            const pricing = await findGatewayModelPricing({
+              projectId: context.ingestionProjectId!,
+              providerModel,
+            });
             return [providerModel, pricing] as const;
           }),
         )
       : params.primaryPricingPromise.then(() => [] as const);
 
-    const [resolvedConnectionEntries, pricingEntries] = await Promise.all([
-      resolvedConnectionsPromise,
+    const [settledConnections, pricingEntries] = await Promise.all([
+      settledConnectionsPromise,
       pricingByModelPromise,
     ]);
-    const connectionById = new Map(resolvedConnectionEntries);
+    const connectionById = new Map<
+      string,
+      Omit<GatewayResolveConnection, "provider_model">
+    >();
+    let firstAuthError: unknown;
+    for (const outcome of settledConnections) {
+      if (outcome.status === "fulfilled") {
+        const [id, resolved] = outcome.value;
+        connectionById.set(id, resolved);
+      } else {
+        if (firstAuthError === undefined) {
+          firstAuthError = outcome.reason;
+        }
+        logger.warn(
+          "Skipping virtual model target whose connection auth failed",
+          {
+            organizationId: context.organizationId,
+            virtualModelId: route.id,
+            error:
+              outcome.reason instanceof Error
+                ? outcome.reason.message
+                : String(outcome.reason),
+          },
+        );
+      }
+    }
     const pricingByModel = new Map<string, GatewayResolvePricing>(
       pricingEntries,
     );
 
-    const allSteps: GatewayResolveRoutingPlan["steps"] = route.steps.map(
-      (step) => ({
+    const allSteps: GatewayResolveRoutingPlan["steps"] = route.steps
+      .map((step) => ({
         strategy: step.strategy,
-        targets: step.targets.map((target) => {
-          const baseConnection = connectionById.get(target.connection.id)!;
-          return {
-            connection: {
-              ...baseConnection,
-              provider_model: target.providerModel,
+        targets: step.targets.flatMap((target) => {
+          const baseConnection = connectionById.get(target.connection.id);
+          if (!baseConnection) return [];
+          return [
+            {
+              connection: {
+                ...baseConnection,
+                provider_model: target.providerModel,
+              },
+              pricing: pricingByModel.get(target.providerModel) ?? null,
+              weight: target.weight,
             },
-            pricing: pricingByModel.get(target.providerModel) ?? null,
-            weight: target.weight,
-          };
+          ];
         }),
-      }),
-    );
+      }))
+      .filter((step) => step.targets.length > 0);
+
+    if (allSteps.length === 0) {
+      if (firstAuthError instanceof GatewayResolveError) {
+        throw firstAuthError;
+      }
+      throw new GatewayResolveError(
+        "The connection's credential could not be exchanged for an access token",
+        503,
+      );
+    }
 
     const steps = needsPricing
       ? allSteps

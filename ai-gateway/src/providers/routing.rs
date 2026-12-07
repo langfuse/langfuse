@@ -1,9 +1,6 @@
 //! Virtual model target ordering and fallback classification.
-//!
-//! Each routing step declares a [`RoutingStrategy`]. Today only `Weighted` is
-//! implemented (deterministic per-session SHA-256 weighted ordering); future
-//! strategies such as TTFT-based or smart routing plug into `order_step_indices`.
 use axum::http::{HeaderMap, StatusCode};
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::resolution::{RoutingPlan, RoutingStep, RoutingStrategy, RoutingTarget};
@@ -13,13 +10,14 @@ use crate::resolution::{RoutingPlan, RoutingStep, RoutingStrategy, RoutingTarget
 ///
 /// Steps execute in order; targets within each weighted step are ordered
 /// deterministically by the caller's session ID (falling back to `fallback_seed`
-/// when no session header is present).
+/// when no session identity is present in headers or body `client_metadata`).
 pub(crate) fn plan_candidate_indices(
     plan: &RoutingPlan,
     headers: &HeaderMap,
+    client_metadata: Option<&Map<String, Value>>,
     fallback_seed: &str,
 ) -> Vec<(usize, usize)> {
-    let session_id = crate::telemetry::session_id_from_headers(headers);
+    let session_id = crate::telemetry::session_id_from_request(headers, client_metadata);
     let routing_key = session_id.as_deref().unwrap_or(fallback_seed);
 
     let mut indices = Vec::new();
@@ -61,7 +59,7 @@ fn order_step_indices(
 }
 
 /// Orders target indices within a weighted step deterministically without
-/// replacement using the same SHA-256 first-4-bytes normalization as Langfuse sampling.
+/// replacement using SHA-256 first-4-bytes normalization.
 fn order_weighted_indices(
     virtual_model_id: &str,
     step_index: usize,
@@ -119,8 +117,8 @@ fn pick_weighted_position(
     remaining.len().saturating_sub(1)
 }
 
-/// Deterministic SHA-256 hash normalized into `[0.0, 1.0]`, matching
-/// `packages/shared/src/server/ingestion/sampling.ts` (`hashInt / 0xffffffff`).
+/// Deterministic SHA-256 hash normalized into `[0.0, 1.0]` (`u32 / u32::MAX`),
+/// matching Langfuse's `isInSample` trace sampling hash.
 fn normalized_hash(seed: &str) -> f64 {
     let digest = Sha256::digest(seed.as_bytes());
     let mut bytes = [0u8; 4];
@@ -185,6 +183,56 @@ mod tests {
             (640..=760).contains(&primary_count),
             "expected ~70% primary picks, got {primary_count}/{total_sessions}"
         );
+    }
+
+    #[test]
+    fn codex_body_client_metadata_pins_session_routing() {
+        let plan: RoutingPlan = serde_json::from_value(serde_json::json!({
+            "virtual_model": { "id": "vm-codex", "slug": "coding" },
+            "steps": [{
+                "strategy": "weighted",
+                "targets": [
+                    {
+                        "connection": {
+                            "id": "conn-a",
+                            "name": "a",
+                            "provider": "openai",
+                            "provider_model": "gpt-5",
+                            "api_format": "openai.responses",
+                            "base_url": "https://api.openai.com/v1",
+                            "extra_headers": {},
+                            "auth": { "type": "Bearer", "token": "sk-test" }
+                        },
+                        "pricing": null,
+                        "weight": 50
+                    },
+                    {
+                        "connection": {
+                            "id": "conn-b",
+                            "name": "b",
+                            "provider": "openai",
+                            "provider_model": "gpt-4.1",
+                            "api_format": "openai.responses",
+                            "base_url": "https://api.openai.com/v1",
+                            "extra_headers": {},
+                            "auth": { "type": "Bearer", "token": "sk-test" }
+                        },
+                        "pricing": null,
+                        "weight": 50
+                    }
+                ]
+            }]
+        }))
+        .expect("valid routing plan");
+
+        let mut headers = HeaderMap::new();
+        headers.insert("user-agent", "codex_cli_rs/0.1.0".parse().unwrap());
+        let mut client_metadata = Map::new();
+        client_metadata.insert("thread_id".into(), Value::String("thread-42".into()));
+
+        let first = plan_candidate_indices(&plan, &headers, Some(&client_metadata), "req-1");
+        let second = plan_candidate_indices(&plan, &headers, Some(&client_metadata), "req-2");
+        assert_eq!(first, second);
     }
 
     #[test]

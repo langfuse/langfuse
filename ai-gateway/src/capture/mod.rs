@@ -468,6 +468,12 @@ impl ExecutionCapture {
             .map(|(_, delivery)| delivery.generation_ids())
     }
 
+    pub(crate) fn client_metadata(&self) -> Option<&Map<String, Value>> {
+        self.protocol
+            .as_ref()
+            .and_then(ProtocolCapture::client_metadata)
+    }
+
     /// Emits a generation for a failed intermediate fallback attempt under the
     /// same trace ID before advancing to the next candidate.
     pub(crate) fn emit_failed_attempt(

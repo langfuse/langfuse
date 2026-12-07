@@ -109,10 +109,13 @@ const AGENT_HEADERS: [&str; 13] = [
     "x-parent-session-id",
 ];
 
-/// Extracts the caller's session ID using the same header/baggage/agent precedence
-/// as Langfuse generation telemetry.
-pub(crate) fn session_id_from_headers(headers: &HeaderMap) -> Option<String> {
-    GenerationContext::from_request(headers, None)
+/// Extracts the caller's session ID using the same header, baggage, and agent
+/// precedence as Langfuse generation telemetry, including body `client_metadata`.
+pub(crate) fn session_id_from_request(
+    headers: &HeaderMap,
+    client_metadata: Option<&Map<String, Value>>,
+) -> Option<String> {
+    GenerationContext::from_request(headers, client_metadata)
         .attributes
         .get("session.id")
         .and_then(Value::as_str)

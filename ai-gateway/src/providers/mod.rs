@@ -351,13 +351,10 @@ impl ProviderTransport {
             reservation,
             parse_growth,
         } = request;
-        if let Some(plan) = context.routing_plan() {
-            let candidate_indices =
-                routing::plan_candidate_indices(plan, headers, correlation.id());
+        if context.routing_plan().is_some() {
             return Box::pin(self.forward_routed(
                 permit,
                 context,
-                candidate_indices,
                 headers,
                 body,
                 model_range,
@@ -511,7 +508,6 @@ impl ProviderTransport {
         &self,
         mut permit: RequestPermit,
         context: ResolvedRequestContext,
-        candidate_indices: Vec<(usize, usize)>,
         headers: &HeaderMap,
         body: Bytes,
         model_range: Range<usize>,
@@ -525,18 +521,6 @@ impl ProviderTransport {
     ) -> Result<Response<Body>, ForwardError> {
         let api_format = route.api_format();
         let redactions = std::mem::take(&mut permit.redactions);
-        let prepared_attempts = self.prepare_routed_attempts(
-            route,
-            api_format,
-            &context,
-            candidate_indices,
-            headers,
-            &body,
-            &model_range,
-            streaming,
-            &stream_options,
-            &redactions,
-        )?;
         let (mut capture, reservation) = self
             .start_capture(
                 route,
@@ -549,12 +533,40 @@ impl ProviderTransport {
                 correlation,
             )
             .await?;
+        let candidate_indices = context
+            .routing_plan()
+            .map(|plan| {
+                routing::plan_candidate_indices(
+                    plan,
+                    headers,
+                    capture.client_metadata(),
+                    correlation.id(),
+                )
+            })
+            .unwrap_or_default();
+        if candidate_indices.is_empty() {
+            return Err(ProviderError::Configuration.into());
+        }
         capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
         capture.record_guardrails(&permit.guardrails);
 
+        let attempts = RoutedAttempts {
+            client: self.client.clone(),
+            custom_base_url_client: self.custom_base_url_client.clone(),
+            policy: Arc::clone(&self.policy),
+            origin_override: self.origin_override.clone(),
+            route,
+            api_format,
+            caller_headers: headers.clone(),
+            body,
+            model_range,
+            stream_options,
+            streaming,
+            redactions,
+            candidate_indices,
+        };
         let started = Instant::now();
         let observation = correlation.observation().clone();
-        let headers_deadline = self.headers_deadline(&permit, streaming, route);
         let execution = InFlight {
             permit,
             context,
@@ -569,16 +581,11 @@ impl ProviderTransport {
             || !execution.capture.records_on_finish()
         {
             execution
-                .send_attempts(prepared_attempts, headers_deadline, &observation, started)
+                .send_attempts(attempts, &observation, started)
                 .await?
         } else {
             execution
-                .send_attempts_detached(
-                    prepared_attempts,
-                    headers_deadline,
-                    observation.clone(),
-                    started,
-                )
+                .send_attempts_detached(attempts, observation.clone(), started)
                 .await?
         };
         if let Some((step_index, target_index)) = execution.served_target
@@ -601,92 +608,6 @@ impl ProviderTransport {
             &observation,
         )
         .await
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "assembles ordered upstream attempts for a virtual model routing plan"
-    )]
-    fn prepare_routed_attempts(
-        &self,
-        route: Route,
-        api_format: ApiFormat,
-        context: &ResolvedRequestContext,
-        candidate_indices: Vec<(usize, usize)>,
-        headers: &HeaderMap,
-        body: &Bytes,
-        model_range: &Range<usize>,
-        streaming: bool,
-        stream_options: &StreamOptions,
-        redactions: &[crate::guardrails::redact::BodyEdit],
-    ) -> Result<Vec<PreparedAttempt>, ProviderError> {
-        let mut prepared = Vec::with_capacity(candidate_indices.len());
-        let mut last_error: Option<ProviderError> = None;
-        for (step_index, target_index) in candidate_indices {
-            let Some(target) = context.routing_target(step_index, target_index) else {
-                continue;
-            };
-            match self.prepare_upstream_request(
-                route,
-                api_format,
-                headers,
-                body.clone(),
-                model_range.clone(),
-                streaming,
-                stream_options,
-                redactions,
-                &target.connection,
-            ) {
-                Ok(upstream) => prepared.push(((step_index, target_index), upstream)),
-                Err(error) => last_error = Some(error),
-            }
-        }
-        if prepared.is_empty() {
-            return Err(last_error.unwrap_or(ProviderError::Configuration));
-        }
-        Ok(prepared)
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "assembles one upstream request attempt from the caller request parts"
-    )]
-    fn prepare_upstream_request(
-        &self,
-        route: Route,
-        api_format: ApiFormat,
-        headers: &HeaderMap,
-        body: Bytes,
-        model_range: Range<usize>,
-        streaming: bool,
-        stream_options: &StreamOptions,
-        redactions: &[crate::guardrails::redact::BodyEdit],
-        connection: &ProviderConnection,
-    ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
-        let (client, url) = self.resolve_destination(route, connection)?;
-        let extra_headers = extra_connection_headers(connection)?;
-        let rewritten_body = upstream_body(
-            route,
-            body,
-            model_range,
-            streaming,
-            stream_options,
-            connection.provider_model(),
-            redactions.to_vec(),
-        )?;
-        let upstream_headers = build_upstream_headers(
-            headers,
-            api_format,
-            extra_headers,
-            &url,
-            &rewritten_body,
-            connection,
-        )?;
-        Ok(client
-            .post(url)
-            .with_extension(DisableOtelPropagation)
-            .headers(upstream_headers)
-            .body(rewritten_body))
     }
 
     /// Relay a gateway-built response body under the execution deadlines, holding
@@ -858,8 +779,84 @@ fn reject_busy_response(mut capture: ExecutionCapture, chunks: &[Bytes]) -> Forw
     ForwardError::Busy
 }
 
-/// An execution forwarded to the provider and waiting for its response headers.
-type PreparedAttempt = ((usize, usize), reqwest_middleware::RequestBuilder);
+/// Holds the request inputs needed to build, sign, and send each virtual model
+/// attempt lazily so at most one rewritten body exists in memory at a time and
+/// `SigV4` signatures are dated right before each upstream send.
+struct RoutedAttempts {
+    client: ClientWithMiddleware,
+    custom_base_url_client: ClientWithMiddleware,
+    policy: Arc<OutboundPolicy>,
+    origin_override: Option<String>,
+    route: Route,
+    api_format: ApiFormat,
+    caller_headers: HeaderMap,
+    body: Bytes,
+    model_range: Range<usize>,
+    stream_options: StreamOptions,
+    streaming: bool,
+    redactions: Vec<crate::guardrails::redact::BodyEdit>,
+    candidate_indices: Vec<(usize, usize)>,
+}
+
+impl RoutedAttempts {
+    fn resolve_destination(
+        &self,
+        connection: &ProviderConnection,
+    ) -> Result<(&ClientWithMiddleware, reqwest::Url), ProviderError> {
+        let base = self
+            .origin_override
+            .as_deref()
+            .unwrap_or_else(|| connection.base_url())
+            .trim_end_matches('/');
+        let mut raw = String::with_capacity(base.len() + self.route.path().len());
+        raw.push_str(base);
+        raw.push_str(self.route.path());
+        let url = reqwest::Url::parse(&raw).map_err(|_| ProviderError::Configuration)?;
+        if connection.has_custom_base_url() {
+            if let Err(error) = self.policy.check_url(&url) {
+                tracing::warn!(%error, "blocked provider destination");
+                return Err(ProviderError::Configuration);
+            }
+            Ok((&self.custom_base_url_client, url))
+        } else {
+            if let Err(error) = self.policy.check_allowed_host(&url) {
+                tracing::warn!(%error, "blocked provider destination");
+                return Err(ProviderError::Configuration);
+            }
+            Ok((&self.client, url))
+        }
+    }
+
+    fn build_request(
+        &self,
+        connection: &ProviderConnection,
+    ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
+        let (client, url) = self.resolve_destination(connection)?;
+        let extra_headers = extra_connection_headers(connection)?;
+        let rewritten_body = upstream_body(
+            self.route,
+            self.body.clone(),
+            self.model_range.clone(),
+            self.streaming,
+            &self.stream_options,
+            connection.provider_model(),
+            self.redactions.clone(),
+        )?;
+        let upstream_headers = build_upstream_headers(
+            &self.caller_headers,
+            self.api_format,
+            extra_headers,
+            &url,
+            &rewritten_body,
+            connection,
+        )?;
+        Ok(client
+            .post(url)
+            .with_extension(DisableOtelPropagation)
+            .headers(upstream_headers)
+            .body(rewritten_body))
+    }
+}
 
 struct InFlight {
     permit: RequestPermit,
@@ -892,21 +889,44 @@ impl InFlight {
 
     async fn send_attempts(
         mut self,
-        attempts: Vec<PreparedAttempt>,
-        headers_deadline: Instant,
+        attempts: RoutedAttempts,
         observation: &RequestObservation,
         started: Instant,
     ) -> Result<(reqwest::Response, Self), ProviderError> {
-        let total = attempts.len();
-        for (index, ((step_index, target_index), upstream)) in attempts.into_iter().enumerate() {
+        let total = attempts.candidate_indices.len();
+        let mut last_prepare_error: Option<ProviderError> = None;
+        for (index, &(step_index, target_index)) in attempts.candidate_indices.iter().enumerate() {
             let is_last = index + 1 == total;
-            if let Some(target) = self.context.routing_target(step_index, target_index) {
-                self.capture.begin_attempt(&target.connection, index + 1);
-                self.capture
-                    .update_spend_target(target.connection.provider(), target.pricing.as_ref());
-                self.served_target = Some((step_index, target_index));
-            }
-            let result = tokio::time::timeout_at(headers_deadline, upstream.send())
+            let Some(target) = self.context.routing_target(step_index, target_index) else {
+                continue;
+            };
+            let upstream = match attempts.build_request(&target.connection) {
+                Ok(upstream) => upstream,
+                Err(error) => {
+                    last_prepare_error = Some(error);
+                    if !is_last {
+                        continue;
+                    }
+                    return Err(error);
+                }
+            };
+            self.capture.begin_attempt(&target.connection, index + 1);
+            self.capture
+                .update_spend_target(target.connection.provider(), target.pricing.as_ref());
+            self.served_target = Some((step_index, target_index));
+
+            // Bound each non-final attempt by `stall_timeout` (capped by the overall
+            // request deadline) so a hanging target falls back instead of exhausting
+            // the request budget.
+            let attempt_deadline =
+                if attempts.streaming || !attempts.route.captures_generation() || !is_last {
+                    self.permit
+                        .deadline
+                        .min(Instant::now() + self.stall_timeout)
+                } else {
+                    self.permit.deadline
+                };
+            let result = tokio::time::timeout_at(attempt_deadline, upstream.send())
                 .await
                 .map_err(|_| ProviderError::Timeout)
                 .and_then(|res| {
@@ -937,7 +957,7 @@ impl InFlight {
                     } else {
                         RelayOutcome::TransportError
                     };
-                    if !is_last && Instant::now() < headers_deadline {
+                    if !is_last && Instant::now() < self.permit.deadline {
                         self.capture.emit_failed_attempt(outcome, None, None);
                         continue;
                     }
@@ -947,22 +967,19 @@ impl InFlight {
                 }
             }
         }
-        Err(ProviderError::Configuration)
+        Err(last_prepare_error.unwrap_or(ProviderError::Configuration))
     }
 
     async fn send_attempts_detached(
         self,
-        attempts: Vec<PreparedAttempt>,
-        headers_deadline: Instant,
+        attempts: RoutedAttempts,
         observation: RequestObservation,
         started: Instant,
     ) -> Result<(reqwest::Response, Self), ProviderError> {
         let (sender, receiver) = tokio::sync::oneshot::channel();
         tokio::spawn(
             async move {
-                let sent = self
-                    .send_attempts(attempts, headers_deadline, &observation, started)
-                    .await;
+                let sent = self.send_attempts(attempts, &observation, started).await;
                 if let Err(Ok((response, execution))) = sender.send(sent) {
                     execution.finish_without_caller(response).await;
                 }

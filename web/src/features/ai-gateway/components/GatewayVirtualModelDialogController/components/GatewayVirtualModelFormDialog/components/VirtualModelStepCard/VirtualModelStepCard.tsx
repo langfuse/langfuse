@@ -2,6 +2,7 @@ import { ChevronDown, ChevronUp, Plus, Trash2, X } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
@@ -11,7 +12,6 @@ import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/for
 import { parseVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/parseVirtualModelTargetValue";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayVirtualModelStep } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
-import { cn } from "@/src/utils/tailwind";
 
 export type VirtualModelSelectableOption = {
   connectionId: string;
@@ -234,13 +234,8 @@ export function VirtualModelStepCard({
 
               {isWeightedSplit ? (
                 <>
-                  <div
-                    className={cn(
-                      "border-input bg-background focus-within:border-foreground/40 focus-within:ring-foreground/10 flex h-8 w-20 shrink-0 items-center rounded-md border px-2 focus-within:ring-3",
-                      weightSumError && "border-destructive",
-                    )}
-                  >
-                    <input
+                  <div className="flex w-20 shrink-0 items-center gap-1">
+                    <Input
                       type="text"
                       inputMode="numeric"
                       aria-label={`Weight percentage for model ${targetIndex + 1}`}
@@ -248,9 +243,9 @@ export function VirtualModelStepCard({
                       onChange={(event) =>
                         handleWeightChange(targetIndex, event.target.value)
                       }
-                      className="text-foreground w-full bg-transparent text-right text-sm tabular-nums outline-hidden"
+                      error={Boolean(weightSumError)}
                     />
-                    <span className="text-muted-foreground ml-1 shrink-0 text-xs">
+                    <span className="text-muted-foreground shrink-0 text-xs">
                       %
                     </span>
                   </div>
