@@ -116,4 +116,5 @@
 - HoverCard "(Test) Delayed" now captures with the card open (the 700ms timing caveat fired) -> skipped. AIAssistedInput "(Test) Retriggers Generation" now leaves its tooltip open -> skipped (no longer focus residue).
 - Overlay content unverified (trigger-only grading) now also covers CustomTooltip, InfoHint, ControlledHoverCard, DropdownMenu, SelectInput, ControlledSelectInput, SelectDropdown, MultiSelectInput, MultiSelectTagInput, FilterBuilderDropdown.
 - Removed upstream: Alert, InlineEditText, LangfuseLogo (no source); AppSidebar (source kept, stories gone).
+- Chart and DataCard captures jitter 1-3px (sub-pixel shifts, line antialiasing) between runs, on either panel - md5-differing pairs there are not deltas; judge with a red diff overlay.
 - Grading triage that held up: offset-crop pixel diff (ds crop at 24,24 vs sb at 0,0) isolates real deltas from the card inset fast.
