@@ -3,7 +3,7 @@ import { InvalidRequestError } from "@langfuse/shared";
 import { type Prisma, prisma } from "@langfuse/shared/src/db";
 import { planNotebookChart } from "../../fns/planNotebookChart";
 import { prepareExecuteQuery } from "@langfuse/shared/query/server";
-import { compilePublicApiObservationsFilter } from "@langfuse/shared/src/server";
+import { validatePublicApiObservationsFilters } from "@langfuse/shared/src/server";
 import {
   auditLog,
   type AuditLogActor,
@@ -63,7 +63,7 @@ async function validateDocument(jsonl: string, projectId: string) {
     }
     if (block.schema === "table@1" && "source" in block.props) {
       const { name, filters } = block.props.source.query;
-      compilePublicApiObservationsFilter({
+      validatePublicApiObservationsFilters({
         projectId,
         params: { name },
         advancedFilters: filters,

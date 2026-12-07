@@ -6,7 +6,6 @@ import { getScoreAggregateV2 } from "@/src/features/dashboard/server/dashboard-r
 import { planNotebookChart } from "../../fns/planNotebookChart";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { getObservationsV2FromEventsTableForPublicApi } from "@langfuse/shared/src/server";
-import { TRPCError } from "@trpc/server";
 import {
   type AccessAuditRecorder,
   observationRefs,

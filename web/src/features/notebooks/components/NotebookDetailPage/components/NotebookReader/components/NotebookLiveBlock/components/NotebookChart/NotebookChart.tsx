@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { singleChart } from "@langfuse/shared/dashboards";
 import { MultiQueryResultView } from "@/src/features/dashboard-blocks/multi-query/MultiQueryResultView";
 import { normalizeMultiQueryResults } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
@@ -22,14 +22,19 @@ export function NotebookChart({
     () => new Set(),
   );
   const config = singleChart(block.props.config);
-  let plan: ReturnType<typeof planNotebookChart> | undefined;
-  let validationError: string | null = null;
-  try {
-    plan = planNotebookChart(block);
-  } catch (error) {
-    validationError =
-      error instanceof Error ? error.message : "Invalid chart configuration";
-  }
+  const { plan, validationError } = useMemo(() => {
+    try {
+      return { plan: planNotebookChart(block), validationError: null };
+    } catch (error) {
+      return {
+        plan: undefined,
+        validationError:
+          error instanceof Error
+            ? error.message
+            : "Invalid chart configuration",
+      };
+    }
+  }, [block]);
   const raw = normalizeMultiQueryResults(
     plan ?? { queries: [], warnings: [] },
     plan?.queries.map((_, index) => ({
@@ -47,7 +52,7 @@ export function NotebookChart({
           : "flex h-80 min-w-0 flex-col"
       }
     >
-      <h3 className="mb-2 shrink-0 text-sm font-semibold">{config.label}</h3>
+      <h3 className="mb-2 shrink-0 text-sm font-bold">{config.label}</h3>
       <MultiQueryResultView
         config={config}
         runtime={{

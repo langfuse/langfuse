@@ -373,11 +373,13 @@ export const SortReplayPrivacy = meta.story({
     await userEvent.click(
       canvas.getByRole("button", { name: "Sort documents" }),
     );
-    await expect(
-      await within(document.body).findByText(
-        "Private sort label sentinel ascending",
-      ),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(document.body).getByText(
+          "Private sort label sentinel ascending",
+        ),
+      ).toBeVisible(),
+    );
 
     const { record, EventType } = await import("posthog-js/dist/rrweb");
     const snapshots: unknown[] = [];
@@ -456,7 +458,7 @@ export const RevisionDocumentLinks = meta.story({
     const body = within(document.body);
     await expect(
       body.getByRole("link", { name: /Draft revision 3/ }),
-    ).toHaveAttribute("href", "/notebook/issue");
+    ).toHaveAttribute("href", "/notebook/issue?revision=3");
     await expect(
       body.getByRole("link", { name: /Published revision 2/ }),
     ).toHaveAttribute("href", "/notebook/issue?revision=2");

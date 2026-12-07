@@ -74,6 +74,8 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   getExternalMediaStorage: "Inspecting external media storage",
   getHealth: "Checking health",
   getMetricsSchema: "Checking metrics",
+  getNotebook: "Inspecting notebook",
+  getNotebookDocument: "Inspecting notebook document",
   getObservationFieldSchema: "Checking observation fields",
   getObservationFilterSchema: "Checking observation filters",
   getObservationFilterValues: "Looking up observation filters",
@@ -88,7 +90,9 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   listSkills: "Browsing skills",
   loadSkill: "Loading skill",
   loadSkillResource: "Loading skill resource",
+  patchNotebookDraft: "Updating notebook draft",
   proposeRedirect: "Opening page",
+  publishNotebook: "Publishing notebook",
   queryMetrics: "Checking metrics",
   read: "Reading file",
   renderWidget: "Charting metrics",
@@ -101,6 +105,7 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   updateDashboardPlacement: "Moving widget",
   updateDashboardWidget: "Updating widget",
   updatePromptLabels: "Updating prompt labels",
+  validateNotebook: "Validating notebook",
   write: "Writing file",
 };
 

@@ -105,7 +105,7 @@ export const [patchNotebookDraftTool, handlePatchNotebookDraft] =
             "The notebook has changed. Reload before patching.",
           );
         }
-        if (!layout && !edits?.length) {
+        if (!layout && (edits?.length ?? 0) === 0) {
           throw new UserInputError(
             "Provide a layout or at least one document edit.",
           );
@@ -144,7 +144,7 @@ export const [patchNotebookDraftTool, handlePatchNotebookDraft] =
             );
           }
           let jsonl = previous?.jsonl ?? "";
-          if (edit.blocks?.length) {
+          if (edit.blocks && edit.blocks.length > 0) {
             const lines = new Map<string, string>();
             for (const line of jsonl.split("\n")) {
               const decoded = decodeNotebookBlockLine(line);
@@ -178,17 +178,20 @@ export const [patchNotebookDraftTool, handlePatchNotebookDraft] =
           });
           documents.set(documentId, document);
         }
+        const draftLayout = (() => {
+          if (!layout) return current?.layout ?? { kind: "default" };
+          if (layout.kind === "default") {
+            return { kind: "default", propertySchema: layout.propertySchema };
+          }
+          return {
+            kind: "inbox",
+            documents: layout.documentIds,
+            propertyDisplay: layout.propertyDisplay,
+            propertySchema: layout.propertySchema,
+          };
+        })();
         const draft = notebookDraftSchema.parse({
-          layout: !layout
-            ? (current?.layout ?? { kind: "default" })
-            : layout.kind === "default"
-              ? { kind: "default", propertySchema: layout.propertySchema }
-              : {
-                  kind: "inbox",
-                  documents: layout.documentIds,
-                  propertyDisplay: layout.propertyDisplay,
-                  propertySchema: layout.propertySchema,
-                },
+          layout: draftLayout,
           documents: [...documents.values()],
         });
         const result = await saveDraft({

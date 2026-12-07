@@ -35,8 +35,10 @@ export function ConnectedNotebookTable() {
       createBadgeTableColumn<NotebookRow>({
         id: "status",
         header: "Status",
-        accessorFn: ({ revisions: [latest] }) =>
-          latest ? (latest.publishedAt ? "Published" : "Draft") : undefined,
+        accessorFn: ({ revisions: [latest] }) => {
+          if (!latest) return undefined;
+          return latest.publishedAt ? "Published" : "Draft";
+        },
       }),
       createDateTableColumn<NotebookRow>({
         accessorKey: "createdAt",
