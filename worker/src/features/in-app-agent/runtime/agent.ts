@@ -1069,6 +1069,40 @@ export async function createAgUiStream(params: {
                   return;
                 }
 
+                for (const agUiEvent of agUiEvents) {
+                  if (
+                    (agUiEvent.type === EventType.TEXT_MESSAGE_CONTENT ||
+                      agUiEvent.type === EventType.TEXT_MESSAGE_CHUNK) &&
+                    typeof agUiEvent.delta === "string" &&
+                    agUiEvent.delta.trim().length > 0
+                  ) {
+                    finalResponseState.hasVisibleText = true;
+                  }
+                }
+
+                // `recordEvents` calls `this.end()` on `RUN_FINISHED` before
+                // the observable `complete()` callback runs, so root turn
+                // metadata must be recorded before `RUN_FINISHED` is handed to
+                // instrumentation.
+                if (
+                  agUiEvents.some(
+                    (agUiEvent) => agUiEvent.type === EventType.RUN_FINISHED,
+                  )
+                ) {
+                  const hasFinalText = finalResponseState.hasVisibleText;
+                  const emptyFinalTextRescued =
+                    hasFinalText &&
+                    finalResponseState.emptyFinalTextRetryTrigger !== undefined;
+                  recordInstrumentation(
+                    "recordTurnMetadata",
+                    (instrumentation) =>
+                      instrumentation.recordTurnMetadata({
+                        has_final_text: hasFinalText,
+                        empty_final_text_rescued: emptyFinalTextRescued,
+                      }),
+                  );
+                }
+
                 recordInstrumentation("recordEvents", (instrumentation) =>
                   instrumentation.recordEvents(
                     withInAppAgentToolApprovalSidecars({
@@ -1080,14 +1114,6 @@ export async function createAgUiStream(params: {
                 );
 
                 for (const agUiEvent of agUiEvents) {
-                  if (
-                    agUiEvent.type === EventType.TEXT_MESSAGE_CONTENT &&
-                    typeof agUiEvent.delta === "string" &&
-                    agUiEvent.delta.trim().length > 0
-                  ) {
-                    finalResponseState.hasVisibleText = true;
-                  }
-
                   if (
                     agUiEvent.type === EventType.RUN_ERROR &&
                     streamedRunError === null
@@ -1154,21 +1180,27 @@ export async function createAgUiStream(params: {
                           hasFinalText &&
                           finalResponseState.emptyFinalTextRetryTrigger !==
                             undefined;
-                        recordInstrumentation("end", (instrumentation) =>
-                          instrumentation.end({
-                            result: {
+                        recordInstrumentation(
+                          "recordTurnMetadata",
+                          (instrumentation) =>
+                            instrumentation.recordTurnMetadata({
                               has_final_text: hasFinalText,
                               empty_final_text_rescued: emptyFinalTextRescued,
-                              ...(truncatedByStepLimit || truncatedByOutputLimit
-                                ? {
+                            }),
+                        );
+                        recordInstrumentation("end", (instrumentation) =>
+                          instrumentation.end(
+                            truncatedByStepLimit || truncatedByOutputLimit
+                              ? {
+                                  result: {
                                     truncatedByStepLimit,
                                     truncatedByOutputLimit,
                                     finishReason:
                                       stepLimitState.lastFinishReason,
-                                  }
-                                : {}),
-                            },
-                          }),
+                                  },
+                                }
+                              : {},
+                          ),
                         );
                         await recordInstrumentation(
                           "flush",
@@ -1765,6 +1797,7 @@ type MastraApprovalStreamChunk = {
   type?: string;
   runId?: string;
   payload?: {
+    retry?: boolean;
     toolCallId?: string;
     toolName?: string;
     args?: unknown;
@@ -1803,6 +1836,12 @@ export function patchMastraToolErrors(adapter: MastraAgent) {
       ...processor,
       handleChunk(chunk: unknown) {
         const mastraChunk = chunk as MastraApprovalStreamChunk;
+
+        // @ag-ui/mastra buffers retry tripwire reasons and flushes them as
+        // visible assistant text when the retry step emits no text-delta.
+        if (mastraChunk?.type === "tripwire" && mastraChunk.payload?.retry) {
+          return false;
+        }
 
         if (mastraChunk?.type === "tool-error") {
           const {

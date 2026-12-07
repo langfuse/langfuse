@@ -190,6 +190,7 @@ export class InAppAgentInstrumentation {
   private openModelObservationId?: string;
   private lastModelObservationId?: string;
   private readonly metadata: Record<string, unknown>;
+  private readonly rootEndMetadata: Record<string, unknown> = {};
   private readonly targetProjectId: string;
   private skillsAvailable: SkillsAvailableInput = [];
   private readonly agentRunOutputMessages: AgentRunChatMessage[] = [];
@@ -473,6 +474,14 @@ export class InAppAgentInstrumentation {
     this.ended = true;
   }
 
+  recordTurnMetadata(metadata: Record<string, unknown>) {
+    if (this.ended) {
+      return;
+    }
+
+    Object.assign(this.rootEndMetadata, metadata);
+  }
+
   end(params?: { aborted?: boolean; result?: unknown }) {
     if (this.ended) {
       return;
@@ -487,6 +496,7 @@ export class InAppAgentInstrumentation {
     this.flushTrailingThinking();
     const metadata = {
       ...this.metadata,
+      ...this.rootEndMetadata,
       ...(params?.aborted ? { aborted: true } : {}),
       ...(params?.result ? { result: params.result } : {}),
     };

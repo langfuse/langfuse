@@ -2200,6 +2200,58 @@ describe("InAppAgentInstrumentation", () => {
       reasoning: "Let me check the traces.",
     });
   });
+
+  it("persists turn metadata recorded before RUN_FINISHED onto the root agent observation only", () => {
+    const instrumentation = createInstrumentation();
+
+    instrumentation.recordModelCallStart({
+      prompt: [{ role: "user", content: "hello" }],
+    });
+    instrumentation.recordModelStreamPart({
+      type: "text-delta",
+      delta: "Rescued answer.",
+    });
+    instrumentation.recordModelStreamPart({
+      type: "finish",
+      finishReason: "stop",
+    });
+
+    instrumentation.recordTurnMetadata({
+      has_final_text: true,
+      empty_final_text_rescued: true,
+    });
+    instrumentation.recordEvents([
+      {
+        type: EventType.RUN_FINISHED,
+        threadId: input.threadId,
+        runId: input.runId,
+      },
+    ]);
+    // Subsequent end() after RUN_FINISHED is a no-op; metadata must already be persisted.
+    instrumentation.end();
+
+    const agentObservations = mocks.recordObservation.mock.calls.filter(
+      ([type]) => type === "AGENT",
+    );
+    // Start emits the initial AGENT observation; RUN_FINISHED emits the final
+    // replacement observation; the subsequent end() is a no-op.
+    expect(agentObservations).toHaveLength(2);
+    expect(agentObservations.at(-1)?.[1]).toEqual(
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          langfuse_project_id: "project-1",
+          has_final_text: true,
+          empty_final_text_rescued: true,
+        }),
+      }),
+    );
+
+    const generation = mocks.recordObservation.mock.calls.find(
+      ([type]) => type === "GENERATION",
+    )?.[1];
+    expect(generation?.metadata).not.toHaveProperty("has_final_text");
+    expect(generation?.metadata).not.toHaveProperty("empty_final_text_rescued");
+  });
 });
 
 function createInstrumentation(

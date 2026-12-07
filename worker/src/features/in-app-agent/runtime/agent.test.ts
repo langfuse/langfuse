@@ -193,6 +193,7 @@ const instrumentationMocks = vi.hoisted(() => {
     recordToolExecutionEnd: vi.fn(),
     recordModelCallStart: vi.fn(),
     recordModelStreamPart: vi.fn(),
+    recordTurnMetadata: vi.fn(),
     end: vi.fn(),
     endWithError: vi.fn(),
     flush: vi.fn(),
@@ -521,6 +522,31 @@ describe("patchMastraToolErrors", () => {
 
     expect(onError).not.toHaveBeenCalled();
     expect(forwardedChunks).toEqual([streamingChunk]);
+  });
+
+  it("drops retry tripwire chunks while forwarding terminal tripwires", () => {
+    const { forwardedChunks, onError, processor } =
+      createPatchedChunkProcessor();
+    const retryTripwire = {
+      type: "tripwire",
+      payload: {
+        retry: true,
+        reason: "Internal retry prompt",
+      },
+    };
+    const terminalTripwire = {
+      type: "tripwire",
+      payload: {
+        retry: false,
+        reason: "Blocked by guardrail",
+      },
+    };
+
+    expect(processor.handleChunk(retryTripwire)).toBe(false);
+    processor.handleChunk(terminalTripwire);
+
+    expect(onError).not.toHaveBeenCalled();
+    expect(forwardedChunks).toEqual([terminalTripwire]);
   });
 });
 
@@ -1175,19 +1201,23 @@ describe("createAgUiStream", () => {
         emptyFinalTextRescued: false,
         emptyFinalTextRetryTrigger: undefined,
       });
-      expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith({
-        result: {
-          has_final_text: false,
-          empty_final_text_rescued: false,
-          ...(byStepLimit || byOutputLimit
-            ? {
+      expect(
+        instrumentationMocks.instrumentation.recordTurnMetadata,
+      ).toHaveBeenCalledWith({
+        has_final_text: false,
+        empty_final_text_rescued: false,
+      });
+      expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith(
+        byStepLimit || byOutputLimit
+          ? {
+              result: {
                 truncatedByStepLimit: byStepLimit,
                 truncatedByOutputLimit: byOutputLimit,
                 finishReason,
-              }
-            : {}),
-        },
-      });
+              },
+            }
+          : {},
+      );
     },
   );
 
@@ -1627,12 +1657,28 @@ describe("createAgUiStream", () => {
       EventType.TOOL_CALL_RESULT,
       EventType.RUN_FINISHED,
     ]);
-    expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith({
-      result: {
-        has_final_text: true,
-        empty_final_text_rescued: false,
-      },
+    expect(
+      instrumentationMocks.instrumentation.recordTurnMetadata,
+    ).toHaveBeenCalledWith({
+      has_final_text: true,
+      empty_final_text_rescued: false,
     });
+    const runFinishedRecordEventsIndex =
+      instrumentationMocks.instrumentation.recordEvents.mock.calls.findIndex(
+        ([events]) =>
+          (events as AgUiEvent[]).some(
+            (event) => event.type === EventType.RUN_FINISHED,
+          ),
+      );
+    expect(runFinishedRecordEventsIndex).toBeGreaterThanOrEqual(0);
+    expect(
+      instrumentationMocks.instrumentation.recordTurnMetadata.mock
+        .invocationCallOrder[0],
+    ).toBeLessThan(
+      instrumentationMocks.instrumentation.recordEvents.mock
+        .invocationCallOrder[runFinishedRecordEventsIndex]!,
+    );
+    expect(instrumentationMocks.instrumentation.end).toHaveBeenCalledWith({});
     expect(instrumentationMocks.instrumentation.flush).toHaveBeenCalled();
   });
 
@@ -3304,6 +3350,7 @@ describe("EnsureFinalResponseProcessor and redirect loop control", () => {
         agentId: "redirect-loop-test",
         agent,
       });
+      patchMastraToolErrors(agUiAgent);
       const events: AgUiEvent[] = [];
       await new Promise<void>((resolve, reject) => {
         agUiAgent
@@ -3485,6 +3532,13 @@ describe("EnsureFinalResponseProcessor and redirect loop control", () => {
     ]);
     expect(exhausted.modelCalls).toHaveLength(2);
     expect(exhausted.visibleText).toBe("");
+    expect(
+      exhausted.events.filter(
+        (event) =>
+          event.type === EventType.TEXT_MESSAGE_CONTENT ||
+          event.type === EventType.TEXT_MESSAGE_CHUNK,
+      ),
+    ).toEqual([]);
     expect(
       exhausted.events.some((event) => event.type === EventType.RUN_ERROR),
     ).toBe(false);
