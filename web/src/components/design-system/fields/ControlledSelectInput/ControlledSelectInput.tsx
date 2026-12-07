@@ -4,7 +4,6 @@ import { clsx } from "clsx";
 import * as React from "react";
 import { Command } from "cmdk";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
-import { ArrowUpRight } from "@langfuse/icons";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
 import type { SelectDropdown } from "../internal/SelectDropdown/SelectDropdown";
@@ -76,10 +75,8 @@ export function ControlledSelectInput<V extends string>({
   callToActionOption?: {
     label: string;
     position: "first" | "last";
-  } & (
-    | { onSelect: () => void; href?: never }
-    | { href: string; onSelect?: never }
-  );
+    onSelect: () => void;
+  };
   virtualized?: boolean;
   align?: "start" | "center" | "end";
   dropdownWidth?: "trigger" | "wide";
@@ -88,12 +85,9 @@ export function ControlledSelectInput<V extends string>({
 }) {
   const container = useLayerContainer("popover");
   const commandRef = React.useRef<HTMLDivElement>(null);
-  const actionLinkRef = React.useRef<HTMLAnchorElement>(null);
   const { open } = openState;
-  const [activeValue, setActiveValue] = React.useState(value?.value ?? "");
   const handleOpenChange = (nextOpen: boolean) => {
-    if (nextOpen) setActiveValue(value?.value ?? "");
-    else if (search) search.onValueChange("");
+    if (!nextOpen && search) search.onValueChange("");
     openState.onOpenChange(nextOpen);
   };
   const listId = React.useId();
@@ -101,6 +95,7 @@ export function ControlledSelectInput<V extends string>({
   const [scrollNode, setScrollNode] = React.useState<HTMLDivElement | null>(
     null,
   );
+  const [activeValue, setActiveValue] = React.useState("");
   type Option = Extract<(typeof options)[number], { value: V }>;
   type Row =
     | { type: "heading"; id: string; label: string }
@@ -170,59 +165,21 @@ export function ControlledSelectInput<V extends string>({
       </InputDropdown.Option>
     );
   };
-  const actionContent = (() => {
-    if (!callToActionOption) return null;
-    if (callToActionOption.href !== undefined) {
-      const isExternal =
-        callToActionOption.href.startsWith("https://") ||
-        callToActionOption.href.startsWith("http://");
-      return (
-        <InputDropdown.Option highlight="aria-selected">
-          <Command.Item
-            value={actionId}
-            onSelect={() => {
-              actionLinkRef.current?.click();
-            }}
-          >
-            <a
-              ref={actionLinkRef}
-              href={callToActionOption.href}
-              target={isExternal ? "_blank" : undefined}
-              rel={isExternal ? "noopener noreferrer" : undefined}
-              onClick={(event) => {
-                event.stopPropagation();
-                handleOpenChange(false);
-              }}
-              className="-mx-1.5 -my-1.5 flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1.5"
-            >
-              <span
-                className="min-w-0 flex-1 truncate"
-                title={callToActionOption.label}
-              >
-                {callToActionOption.label}
-              </span>
-              {isExternal ? <ArrowUpRight size="sm" aria-hidden /> : null}
-            </a>
-          </Command.Item>
-        </InputDropdown.Option>
-      );
-    }
-    return (
-      <InputDropdown.Option highlight="aria-selected">
-        <Command.Item
-          value={actionId}
-          onSelect={() => {
-            callToActionOption.onSelect();
-            handleOpenChange(false);
-          }}
-        >
-          <span className="truncate" title={callToActionOption.label}>
-            {callToActionOption.label}
-          </span>
-        </Command.Item>
-      </InputDropdown.Option>
-    );
-  })();
+  const actionContent = callToActionOption && (
+    <InputDropdown.Option highlight="aria-selected">
+      <Command.Item
+        value={actionId}
+        onSelect={() => {
+          callToActionOption.onSelect();
+          handleOpenChange(false);
+        }}
+      >
+        <span className="truncate" title={callToActionOption.label}>
+          {callToActionOption.label}
+        </span>
+      </Command.Item>
+    </InputDropdown.Option>
+  );
   const Icon = value?.icon;
 
   return (

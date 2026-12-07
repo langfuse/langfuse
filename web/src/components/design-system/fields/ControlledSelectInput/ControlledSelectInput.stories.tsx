@@ -23,25 +23,6 @@ const meta = preview.meta({ component: ExternalSelectStory });
 
 const onSelect = fn();
 
-export const WithLinkCallToAction = meta.story({
-  args: {
-    "aria-label": "Provider",
-    value: { value: "openai", label: "OpenAI" },
-    onValueChange: fn(),
-    placeholder: "Select a provider",
-    search: false,
-    options: [
-      { value: "openai", label: "OpenAI" },
-      { value: "anthropic", label: "Anthropic" },
-    ],
-    callToActionOption: {
-      label: "Request a provider",
-      position: "last",
-      href: "https://github.com/langfuse/langfuse/issues/new",
-    },
-  },
-});
-
 export const ExternalResults = meta.story({
   name: "(Test) Selected option persists outside external search results",
   render: () => {
