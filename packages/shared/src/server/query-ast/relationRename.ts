@@ -189,30 +189,19 @@ function boundNames(
   relationAliases: ReadonlySet<OperationNode>,
 ): { outputs: Set<string>; others: Set<string> } {
   const outputs = new Set<string>();
+  const outputAliases = new Set<OperationNode>(relationAliases);
+  walkNodes(root, (node) => {
+    if (!SelectQueryNode.is(node)) return;
+    for (const { selection } of node.selections ?? []) {
+      if (!isPlainAlias(selection)) continue;
+      outputs.add(selection.alias.name);
+      outputAliases.add(selection);
+    }
+  });
   const others = new Set<string>();
-  const visit = (value: unknown): void =>
-    walkNodes(value, (node) => {
-      if (SelectQueryNode.is(node)) {
-        // A select's own list is read here; the rest of it, the expressions
-        // under each output alias included, by the recursive `visit`.
-        for (const { selection } of node.selections ?? []) {
-          if (isPlainAlias(selection)) {
-            outputs.add(selection.alias.name);
-            visit(selection.node);
-          } else {
-            visit(selection);
-          }
-        }
-        for (const [key, child] of Object.entries(node)) {
-          if (key !== "selections") visit(child);
-        }
-        return false;
-      }
-      for (const name of expressionNames(node, relationAliases)) {
-        others.add(name);
-      }
-    });
-  visit(root);
+  walkNodes(root, (node) => {
+    for (const name of expressionNames(node, outputAliases)) others.add(name);
+  });
   return { outputs, others };
 }
 
