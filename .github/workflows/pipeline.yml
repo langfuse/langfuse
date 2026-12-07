@@ -1037,13 +1037,18 @@ jobs:
       - name: Migrate ClickHouse in background
         # Independent of the build and of Postgres, so let the build overlap
         # the ClickHouse migrations and dev tables. Every deploy mode uses the
-        # same ClickHouse settings as the default .env. "Migrate DB" collects
-        # the result.
+        # same ClickHouse settings as the default .env. The wait is unbounded
+        # here: "Wait for dev containers" and "Migrate DB" bound both
+        # prerequisites and collect the result.
         run: |
           (set +e
-            timeout 300 bash -c 'until [ -f /tmp/compose-up.exit ] && [ -f /tmp/migrate-installed ]; do sleep 1; done' \
-              && [ "$(cat /tmp/compose-up.exit)" = 0 ] \
-              && pnpm --filter=shared ch:up \
+            until [ -f /tmp/compose-up.exit ] && [ -f /tmp/migrate-installed ]; do sleep 1; done
+            if [ "$(cat /tmp/compose-up.exit)" != 0 ]; then
+              echo "Skipped: docker compose up failed"
+              echo 1 > /tmp/ch-migrate.exit
+              exit
+            fi
+            pnpm --filter=shared ch:up \
               && { [ "$SETUP_DEV_TABLES" != true ] || pnpm --filter=shared ch:dev-tables; }
             echo $? > /tmp/ch-migrate.exit) > /tmp/ch-migrate.log 2>&1 &
         env:
