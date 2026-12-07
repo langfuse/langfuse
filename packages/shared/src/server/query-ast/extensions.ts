@@ -477,9 +477,10 @@ export function literal<T extends string | number | boolean | null>(
 }
 
 /**
- * A reference to an alias that is not a schema column, such as a subquery's
- * output (`per_span.name` read as `name`), as an aliasable column reference
- * node. The name is not type-checked.
+ * The bare name `alias` (`aliasRef("name")` → `name`): a reference to an
+ * alias that is not a schema column, such as a subquery's output
+ * (`per_span.name` read as `name`), as an aliasable column reference node.
+ * The name is not type-checked.
  */
 export function aliasRef<T = unknown>(alias: string): ChExpression<T> {
   return new ExpressionWrapper(
@@ -579,6 +580,13 @@ export function arrayLength(
   array: Expression<unknown[]>,
 ): ChExpression<number> {
   return functionCall("length", [array]);
+}
+
+/** ClickHouse `length(map)`: the number of entries in a map. */
+export function mapLength(
+  map: Expression<Record<string, unknown>>,
+): ChExpression<number> {
+  return functionCall("length", [map]);
 }
 
 /** ClickHouse `arrayConcat(a, b, …)`: the elements of each array in turn. */
@@ -806,26 +814,45 @@ export function tupleElement<T>(
 }
 
 /**
- * ClickHouse `arrayExists(x -> predicate, array)`. `predicate` receives the
- * lambda parameter: `x` at the top level, `x1`, `x2`, … inside nested lambdas.
+ * ClickHouse `arrayExists(x -> predicate, array)` for `arrayExists(p, [a])`,
+ * or `arrayExists((x, y) -> predicate, a, b)` for `arrayExists(p, [a, b])`.
+ * `predicate` receives one lambda parameter per array, the elements at the
+ * same position, named as {@link LambdaOptions} says. ClickHouse throws when
+ * the arrays differ in length.
  */
-export function arrayExists<T>(
-  predicate: (element: Expression<T>) => Expression<SqlBool>,
-  array: Expression<T[]>,
+export function arrayExists<A extends LambdaArrays>(
+  predicate: (...elements: LambdaParams<A>) => Expression<SqlBool>,
+  arrays: LambdaArrayArgs<A>,
+  options?: LambdaOptions<A>,
+): ChExpression<SqlBool>;
+export function arrayExists(
+  predicate: LambdaBody<SqlBool>,
+  arrays: readonly Expression<unknown[]>[],
+  options: { params?: readonly string[] } = {},
 ): ChExpression<SqlBool> {
-  return functionCall("arrayExists", [lambda(["x"], predicate), array]);
+  return lambdaCall("arrayExists", predicate, arrays, options.params, "x");
 }
 
 /**
- * ClickHouse `arrayFilter(x -> predicate, array)`: the elements `predicate`
- * keeps. `predicate` receives the lambda parameter named like
- * {@link arrayExists} names its own.
+ * ClickHouse `arrayFilter(x -> predicate, array)` for `arrayFilter(p, [a])`,
+ * or `arrayFilter((x, y) -> predicate, a, b)` for `arrayFilter(p, [a, b])`:
+ * the elements of the first array where `predicate` holds. `predicate`
+ * receives its parameters as in {@link arrayExists}. Keeps the first
+ * occurrence of each value of `a`:
+ *
+ *     arrayFilter((x, y) -> y = 1, a, arrayEnumerateUniq(a))
  */
-export function arrayFilter<T>(
-  predicate: (element: Expression<T>) => Expression<SqlBool>,
-  array: Expression<T[]>,
-): ChExpression<T[]> {
-  return functionCall("arrayFilter", [lambda(["x"], predicate), array]);
+export function arrayFilter<A extends LambdaArrays>(
+  predicate: (...elements: LambdaParams<A>) => Expression<SqlBool>,
+  arrays: LambdaArrayArgs<A>,
+  options?: LambdaOptions<A>,
+): ChExpression<A[0][]>;
+export function arrayFilter(
+  predicate: LambdaBody<SqlBool>,
+  arrays: readonly Expression<unknown[]>[],
+  options: { params?: readonly string[] } = {},
+): ChExpression<unknown[]> {
+  return lambdaCall("arrayFilter", predicate, arrays, options.params, "x");
 }
 
 /** ClickHouse `any(value)`: some value of the group. */
@@ -1086,6 +1113,26 @@ export function tupleArrayField<R, K extends keyof R & string>(
   const node = column.toOperationNode();
   assertQualifiedColumn(node, "tupleArrayField");
   return new ExpressionWrapper(tupleSubcolumn(node, field));
+}
+
+/**
+ * Element count of an array column, read from its `size0` subcolumn without
+ * loading the elements ({@link arrayLength} reads them).
+ *
+ * - `q.embedding` → `q.embedding.size0`.
+ * - `column` must be a qualified column reference (`eb.ref("q.col")`);
+ *   anything else throws.
+ * - A plain number compared to it binds by value (`{p:Int64}`): the registry
+ *   has no type for it, though ClickHouse types it `UInt64`. Pass
+ *   `typedValue(n, "UInt32")` to bind as the Topics reads bind embedding
+ *   dimensions.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function arraySize(column: Expression<unknown[]>): ChExpression<number> {
+  const node = column.toOperationNode();
+  assertQualifiedColumn(node, "arraySize");
+  return new ExpressionWrapper(tupleSubcolumn(node, "size0"));
 }
 
 /** `q.col.field` over the qualified column reference `q.col`. */
@@ -1405,14 +1452,22 @@ let lambdaDepth = 0;
 export const PARAM_NAME = /^[A-Za-z_]([A-Za-z0-9_]*[A-Za-z_])?$/;
 
 /**
+ * A lambda body as {@link lambda} calls it. Its `Expression<never>`
+ * parameters fit a callback typed for its own parameter types
+ * (`(key: Expression<string>, value: Expression<number>) => …`); a helper
+ * whose public signature types the parameters generically
+ * ({@link LambdaParams}) takes this type in its implementation signature.
+ */
+type LambdaBody<U> = (...params: Expression<never>[]) => Expression<U>;
+
+/**
  * `p -> body(p)` for one base, `(a, b) -> body(a, b)` for several; each
  * parameter is named its base plus the nesting depth past zero: `(k, v)` at
- * the top level, `(k1, v1)` one level down. `body` takes `Expression<never>`
- * parameters so a callback typed for its own parameter types fits.
+ * the top level, `(k1, v1)` one level down.
  */
 function lambda<U>(
-  bases: readonly [string, ...string[]],
-  body: (...params: Expression<never>[]) => Expression<U>,
+  bases: readonly string[],
+  body: LambdaBody<U>,
 ): OperationNode {
   const suffix = lambdaDepth === 0 ? "" : `${lambdaDepth}`;
   const params = bases.map((base) => ColumnNode.create(`${base}${suffix}`));
@@ -1438,23 +1493,105 @@ function lambda<U>(
 }
 
 /**
- * ClickHouse `arrayMap(v -> body, array)`. `body` receives the lambda
- * parameter: `v` (or `param`) at the top level, `v1`, `v2`, … inside nested
- * calls. The lambda is built as a `->` binary operation; Kysely has no lambda
- * node. Throws on a `param` ending in a digit: `v1` at the top level would be
- * shadowed by the default `v` one level down (`v` + `1`).
+ * Element types of the one to three arrays a lambda helper walks in step:
+ * `[string]` for `arrayFilter(p, [e.tags])`, `[string, number]` for
+ * `arrayFilter(p, [e.tags, arrayEnumerateUniq(e.tags)])`. Four arrays are
+ * rejected: no caller needs them, and the default names stop at `z`.
  */
-export function arrayMap<T, U>(
-  body: (element: Expression<T>) => Expression<U>,
-  array: Expression<T[]>,
-  param = "v",
-): ChExpression<U[]> {
-  if (!PARAM_NAME.test(param)) {
-    throw new QueryCompileError(
-      `Lambda parameter "${param}" must be a plain identifier that does not end in a digit.`,
-    );
+type LambdaArrays =
+  | [unknown]
+  | [unknown, unknown]
+  | [unknown, unknown, unknown];
+
+/**
+ * `[string, number]` → `[Expression<string>, Expression<number>]`. `NoInfer`:
+ * `A` comes from the arrays alone, and a callback with more parameters than
+ * arrays, or fewer but at least one, fails to compile.
+ */
+type LambdaParams<A extends LambdaArrays> = NoInfer<{
+  [I in keyof A]: Expression<A[I]>;
+}>;
+
+/** `[string, number]` → `[Expression<string[]>, Expression<number[]>]`. */
+type LambdaArrayArgs<A extends LambdaArrays> = {
+  [I in keyof A]: Expression<A[I][]>;
+};
+
+/**
+ * The lambda parameter names of {@link arrayFilter}, {@link arrayExists} and
+ * {@link arrayMap}, one per array: by default `x`, `y`, `z` (`v` for
+ * `arrayMap` over one array), or the names in `params`; inside nested lambdas
+ * each gets the depth as suffix (`x1`, `v1`, `skill1`).
+ *
+ * The helper throws on a name in `params` that ends in a digit (`x1` at the
+ * top level would be shadowed by the default `x` one level down) or that
+ * appears twice.
+ */
+type LambdaOptions<A extends LambdaArrays> = {
+  params?: NoInfer<{ [I in keyof A]: string }>;
+};
+
+/**
+ * `fn(params -> body, ...arrays)`, the call every lambda helper emits, with
+ * the names {@link LambdaOptions} describes:
+ * `lambdaCall("arrayExists", p, [a, b], undefined, "x")` →
+ * `arrayExists((x, y) -> p(x, y), a, b)`.
+ */
+function lambdaCall<T>(
+  fn: string,
+  body: LambdaBody<unknown>,
+  arrays: readonly Expression<unknown[]>[],
+  params: readonly string[] | undefined,
+  oneArrayName: string,
+): ChExpression<T> {
+  if (params) {
+    assertLambdaParamNames(params);
   }
-  return functionCall("arrayMap", [lambda([param], body), array]);
+  const names =
+    params ??
+    (arrays.length === 1
+      ? [oneArrayName]
+      : ["x", "y", "z"].slice(0, arrays.length));
+  return functionCall(fn, [lambda(names, body), ...arrays]);
+}
+
+/**
+ * ClickHouse `arrayMap(v -> body, array)` for `arrayMap(b, [a])`, or
+ * `arrayMap((x, y) -> body, a, b)` for `arrayMap(b, [a, b])`. `body`
+ * receives one lambda parameter per array, named as {@link LambdaOptions}
+ * says. The lambda is built as a `->` binary operation; Kysely has no lambda
+ * node.
+ */
+export function arrayMap<A extends LambdaArrays, U>(
+  body: (...elements: LambdaParams<A>) => Expression<U>,
+  arrays: LambdaArrayArgs<A>,
+  options?: LambdaOptions<A>,
+): ChExpression<U[]>;
+export function arrayMap<U>(
+  body: LambdaBody<U>,
+  arrays: readonly Expression<unknown[]>[],
+  options: { params?: readonly string[] } = {},
+): ChExpression<U[]> {
+  return lambdaCall("arrayMap", body, arrays, options.params, "v");
+}
+
+/**
+ * Throws `QueryCompileError` on a caller-chosen lambda parameter name that
+ * ends in a digit or repeats; see {@link LambdaOptions}.
+ */
+function assertLambdaParamNames(params: readonly string[]): void {
+  for (const [index, param] of params.entries()) {
+    if (!PARAM_NAME.test(param)) {
+      throw new QueryCompileError(
+        `Lambda parameter "${param}" must be a plain identifier that does not end in a digit.`,
+      );
+    }
+    if (params.indexOf(param) !== index) {
+      throw new QueryCompileError(
+        `Lambda parameter "${param}" is named twice; give each array its own name.`,
+      );
+    }
+  }
 }
 
 /**
@@ -1496,7 +1633,11 @@ export function latestNonEmpty(
 /**
  * Lower `metadata[key]` to a subscript of {@link metadataMap} over the events
  * `metadata_names` / `metadata_values` columns, so the last entry of a
- * duplicated key wins. Keys follow {@link mapValue}: a string is bound, a
+ * duplicated key wins:
+ *
+ *     mapFromArrays(arrayReverse(names), arrayReverse(values))[key]
+ *
+ * Keys follow {@link mapValue}: a string is bound, a
  * `literal(...)` is inlined. `names` / `values` must be one relation's
  * `metadata_names` / `metadata_values` refs; anything else throws.
  */
@@ -1693,7 +1834,8 @@ export function arrayJoin<
 
 /**
  * LIMIT BY clause as a `$call` step:
- * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`.
+ * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`
+ * → `limit 1 by e.span_id`, after ORDER BY and before LIMIT.
  * `columns` receives the builder's expression builder, so its references are
  * checked against the query's tables.
  */

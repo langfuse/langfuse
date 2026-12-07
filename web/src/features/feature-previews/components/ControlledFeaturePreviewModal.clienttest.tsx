@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { useSession } from "next-auth/react";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
@@ -89,11 +89,13 @@ describe("ControlledFeaturePreviewModal", () => {
       update: vi.fn(),
     });
     render(<ControlledFeaturePreviewModal open onOpenChange={vi.fn()} />);
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Redesigned Session View Unavailable",
-      }),
-    );
+    const sessionPreviewButton = screen.getByRole("button", {
+      name: /^Redesigned Session View/,
+    });
+    expect(
+      within(sessionPreviewButton).getByText("Unavailable"),
+    ).toBeInTheDocument();
+    fireEvent.click(sessionPreviewButton);
     for (const name of [
       "Toggle Redesigned Session View",
       "Toggle Session Timeline",

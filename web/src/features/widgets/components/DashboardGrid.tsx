@@ -17,7 +17,13 @@ import {
 } from "../components/PresetDashboardWidget";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type FilterState } from "@langfuse/shared";
-import { useState, useEffect, useCallback } from "react";
+import {
+  type CSSProperties,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
 import { useDashboardGridWidth } from "@/src/features/widgets/hooks/useDashboardGridWidth";
 import { type PresetSelection } from "@/src/features/dashboard/components/home-preset-registry";
 import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardChartSyncProvider";
@@ -42,6 +48,29 @@ function useMediaQuery(query: string) {
   }, [query]);
 
   return matches;
+}
+
+const SNAP_GRID_FADE_RADIUS = 360;
+
+const SNAP_GRID_DASH = 3;
+
+/** One dashed line through the middle of each gap between grid cells. */
+function snapGridLines(col: number, row: number, gap: number): CSSProperties {
+  const stepX = col + gap;
+  const stepY = row + gap;
+  const x = col + gap / 2;
+  const y = row + gap / 2;
+  // Whole dashes per tile keep the repeat seamless; the count nearest the
+  // dash length keeps both directions looking the same.
+  const dashes = (length: number) =>
+    Math.max(1, Math.round(length / (SNAP_GRID_DASH * 2)));
+  return {
+    backgroundColor: "var(--color-border-contrast)",
+    maskImage: `url("data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns='http://www.w3.org/2000/svg' width='${stepX}' height='${stepY}'><g stroke='black' stroke-dasharray='0.5 0.5'><line x1='${x}' y1='0' x2='${x}' y2='${stepY}' pathLength='${dashes(stepY)}'/><line x1='0' y1='${y}' x2='${stepX}' y2='${y}' pathLength='${dashes(stepX)}'/></g></svg>`,
+    )}")`,
+    maskSize: `${stepX}px ${stepY}px`,
+  };
 }
 
 export function DashboardGrid({
@@ -183,6 +212,29 @@ export function DashboardGrid({
     onChange(updatedWidgets);
   };
 
+  const [isGestureActive, setIsGestureActive] = useState(false);
+  const handleGestureStart = () => setIsGestureActive(true);
+  const handleGestureStop = (newLayout: Layout[]) => {
+    setIsGestureActive(false);
+    handleLayoutChange(newLayout);
+  };
+  const snapColumnWidth = width === null ? 0 : (width - GRID_GAP * 11) / 12;
+  const snapFadeRef = useRef<HTMLDivElement | null>(null);
+  const followPointer = (
+    _layout: Layout[],
+    _oldItem: Layout,
+    _newItem: Layout,
+    _placeholder: Layout,
+    event: MouseEvent | TouchEvent,
+  ) => {
+    const layer = snapFadeRef.current;
+    const point = "touches" in event ? event.touches[0] : event;
+    if (!layer || !point) return;
+    const box = layer.getBoundingClientRect();
+    layer.style.setProperty("--snap-x", `${point.clientX - box.left}px`);
+    layer.style.setProperty("--snap-y", `${point.clientY - box.top}px`);
+  };
+
   // Dispatch a placement to its renderer: "preset" placements render a
   // registered curated component; "widget" placements render the generic
   // query-backed widget.
@@ -274,7 +326,24 @@ export function DashboardGrid({
 
   // Desktop grid. Small screens render the stacked layout above.
   return (
-    <div ref={containerRef} className="w-full min-w-0">
+    <div ref={containerRef} className="relative w-full min-w-0">
+      {width !== null && isGestureActive && (
+        // The snap grid shows around the pointer and fades out with distance.
+        <div
+          ref={snapFadeRef}
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 h-full"
+          style={{
+            width,
+            maskImage: `radial-gradient(circle ${SNAP_GRID_FADE_RADIUS}px at var(--snap-x, -9999px) var(--snap-y, -9999px), black 25%, transparent 100%)`,
+          }}
+        >
+          <div
+            className="h-full w-full"
+            style={snapGridLines(snapColumnWidth, rowHeight, GRID_GAP)}
+          />
+        </div>
+      )}
       {width !== null && (
         <Responsive
           className="layout"
@@ -288,8 +357,12 @@ export function DashboardGrid({
           isDraggable={canEdit}
           isResizable={canEdit}
           compactType={dashboardGridCompactType}
-          onDragStop={handleLayoutChange} // Save immediately when drag stops
-          onResizeStop={handleLayoutChange} // Save immediately when resize stops
+          onDragStart={handleGestureStart}
+          onResizeStart={handleGestureStart}
+          onDrag={followPointer}
+          onResize={followPointer}
+          onDragStop={handleGestureStop} // Save immediately when drag stops
+          onResizeStop={handleGestureStop} // Save immediately when resize stops
           draggableHandle=".drag-handle"
           useCSSTransforms
         >

@@ -14,9 +14,13 @@ const registrySpelling = (type: string) =>
     .replace(/LowCardinality\(((?:[^()]|\([^()]*\))*)\)/g, "$1")
     .replace(/Decimal\((\d+),\s*(\d+)\)/g, "Decimal($1,$2)");
 
-// Whitespace-insensitive comparison key; every other difference fails.
-const normalizeType = (type: string) =>
-  registrySpelling(type).replace(/\s+/g, "");
+// Whitespace-insensitive comparison key; every other difference fails. An
+// `Enum8(…)` keeps its spacing: `EnumNames` (schema.ts) parses ClickHouse's
+// `'a' = 1, 'b' = 2` form and reads `'a' = 1,'b' = 2` as `"a"` alone.
+const normalizeType = (type: string) => {
+  const spelling = registrySpelling(type);
+  return spelling.includes("Enum8(") ? spelling : spelling.replace(/\s+/g, "");
+};
 
 type PhysicalColumn = { table: string; name: string; type: string };
 
