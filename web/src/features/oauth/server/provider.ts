@@ -12,7 +12,7 @@ import Provider, {
 
 import { env } from "@/src/env.mjs";
 
-import { isApiScope, OIDC_SCOPES } from "../scopes";
+import { API_SCOPE_NAMES, isApiScope, OIDC_SCOPES } from "../scopes";
 import { API_SCOPES_METADATA, clientSecretMatches } from "./applications";
 import { getApiResource, getIssuer, interactionPath } from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
@@ -110,6 +110,8 @@ async function createProvider(): Promise<Provider> {
         }
       },
     },
+    // Applications register with a secret the server stores only as a hash.
+    clientAuthMethods: ["client_secret_basic", "none"],
     routes: {
       authorization: "/authorize",
       token: "/token",
@@ -120,6 +122,8 @@ async function createProvider(): Promise<Provider> {
     },
     features: {
       devInteractions: { enabled: false },
+      // Off until the Langfuse API verifies DPoP proofs for bound tokens.
+      dPoP: { enabled: false },
       introspection: { enabled: true },
       revocation: { enabled: true },
       rpInitiatedLogout: { enabled: false },
@@ -217,6 +221,13 @@ async function createProvider(): Promise<Provider> {
       ? clientSecretMatches(actual, this.clientSecret)
       : false;
   };
+  provider.use(async (ctx, next) => {
+    await next();
+    if (ctx.oidc?.route === "discovery") {
+      const body = ctx.body as { scopes_supported: string[] };
+      body.scopes_supported = [...body.scopes_supported, ...API_SCOPE_NAMES];
+    }
+  });
   provider.on("server_error", (_ctx, error) => {
     logger.error("OAuth authorization server error", error);
   });
