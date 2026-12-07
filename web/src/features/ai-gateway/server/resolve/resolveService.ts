@@ -138,92 +138,27 @@ export class GatewayResolveService {
         );
       }
       const spendLimits = getEnforcedSpendLimits(context);
-      if (context.virtualModelRoute) {
-        const [
-          { routingPlan, primaryConnection, primaryPricing },
-          resolvedGuardrails,
-        ] = await Promise.all([
-          this.resolveVirtualModelRoutingPlan({
-            context,
-            route: context.virtualModelRoute,
-            apiFormat: params.apiFormat,
-            spendLimits,
-            primaryPricingPromise: params.pricing,
-          }),
-          resolveGuardrails(context.guardrails, context.organizationId),
-        ]);
-        return {
-          version: 1 as const,
-          connection: primaryConnection,
-          attribution: {
-            organization_id: context.organizationId,
-            project_id: ingestionProjectId,
-            key_id: context.apiKeyId,
-            user_id: context.userId,
-            key_name: context.apiKeyName,
-            user_name: context.userName,
-            user_email: context.userEmail,
-            key_metadata: context.keyMetadata,
-            provider_connection_id: primaryConnection.id,
-          },
-          ingestion_mode:
-            ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
-          ingestion:
-            deliversToLangfuse && ingestionProjectId
-              ? this.createIngestionResponse({
-                  mode: ingestionMode,
-                  organizationId: context.organizationId,
-                  projectId: ingestionProjectId,
-                })
-              : null,
-          spend_limits: spendLimits,
-          ...resolvedGuardrails,
-          request_limits: {
-            allow_fast_mode: context.requestOptions.allowFastMode,
-            max_reasoning_level: context.requestOptions.maxReasoningLevel,
-          },
-          pricing: primaryPricing,
-          ...(routingPlan ? { routing_plan: routingPlan } : {}),
-        };
-      }
-      const decryptedCredential = decrypt(
-        context.connection.encryptedCredential,
-      );
-      const upstream = getGatewayUpstream({
-        provider: context.connection.provider,
-        apiFormat: params.apiFormat,
-        config: context.connection.config,
-        baseURL: context.connection.baseURL,
-        credential: decryptedCredential,
-      });
-      const [pricing, connectionAuth, resolvedGuardrails] = await Promise.all([
-        params.pricing,
-        this.resolveConnectionAuth({
-          organizationId: context.organizationId,
-          connectionId: context.connection.id,
-          provider: context.connection.provider,
-          config: context.connection.config,
-          baseURL: context.connection.baseURL,
-          credential: decryptedCredential,
-          externalId: context.connection.externalId,
-          authType: upstream.authType,
-        }),
+      const [resolvedTarget, resolvedGuardrails] = await Promise.all([
+        context.virtualModelRoute
+          ? this.resolveVirtualModelRoutingPlan({
+              context,
+              route: context.virtualModelRoute,
+              apiFormat: params.apiFormat,
+              spendLimits,
+              primaryPricingPromise: params.pricing,
+            })
+          : this.resolveDirectTarget({
+              context,
+              connection: context.connection,
+              providerModel: context.providerModel,
+              apiFormat: params.apiFormat,
+              pricingPromise: params.pricing,
+            }),
         resolveGuardrails(context.guardrails, context.organizationId),
       ]);
       return {
         version: 1 as const,
-        connection: {
-          id: context.connection.id,
-          name: context.connection.name,
-          provider:
-            context.connection.provider.toLowerCase() as GatewayProviderId,
-          provider_model: context.providerModel,
-          api_format: params.apiFormat,
-          base_url: upstream.baseUrl,
-          extra_headers:
-            decryptAndParseExtraHeaders(context.connection.extraHeaders) ?? {},
-          auth: connectionAuth,
-        },
+        connection: resolvedTarget.primaryConnection,
         attribution: {
           organization_id: context.organizationId,
           project_id: ingestionProjectId,
@@ -233,7 +168,7 @@ export class GatewayResolveService {
           user_name: context.userName,
           user_email: context.userEmail,
           key_metadata: context.keyMetadata,
-          provider_connection_id: context.connection.id,
+          provider_connection_id: resolvedTarget.primaryConnection.id,
         },
         ingestion_mode:
           ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
@@ -251,9 +186,76 @@ export class GatewayResolveService {
           allow_fast_mode: context.requestOptions.allowFastMode,
           max_reasoning_level: context.requestOptions.maxReasoningLevel,
         },
-        pricing,
+        pricing: resolvedTarget.primaryPricing,
+        ...(resolvedTarget.routingPlan
+          ? { routing_plan: resolvedTarget.routingPlan }
+          : {}),
       };
     });
+  }
+
+  private async resolveDirectTarget(params: {
+    context: GatewayApiKeyAuthContext;
+    connection: NonNullable<GatewayApiKeyAuthContext["connection"]>;
+    providerModel: string;
+    apiFormat: GatewayApiFormat;
+    pricingPromise: ReturnType<GatewayResolveService["findPricing"]>;
+  }): Promise<{
+    routingPlan: GatewayResolveRoutingPlan | undefined;
+    primaryConnection: GatewayResolveConnection;
+    primaryPricing: GatewayResolvePricing;
+  }> {
+    const [baseConnection, primaryPricing] = await Promise.all([
+      this.resolveConnectionBase({
+        organizationId: params.context.organizationId,
+        connection: params.connection,
+        apiFormat: params.apiFormat,
+      }),
+      params.pricingPromise,
+    ]);
+    return {
+      routingPlan: undefined,
+      primaryConnection: {
+        ...baseConnection,
+        provider_model: params.providerModel,
+      },
+      primaryPricing,
+    };
+  }
+
+  private async resolveConnectionBase(params: {
+    organizationId: string;
+    connection: NonNullable<GatewayApiKeyAuthContext["connection"]>;
+    apiFormat: GatewayApiFormat;
+  }): Promise<Omit<GatewayResolveConnection, "provider_model">> {
+    const { connection, apiFormat } = params;
+    const decryptedCredential = decrypt(connection.encryptedCredential);
+    const upstream = getGatewayUpstream({
+      provider: connection.provider,
+      apiFormat,
+      config: connection.config,
+      baseURL: connection.baseURL,
+      credential: decryptedCredential,
+    });
+    const auth = await this.resolveConnectionAuth({
+      organizationId: params.organizationId,
+      connectionId: connection.id,
+      provider: connection.provider,
+      config: connection.config,
+      baseURL: connection.baseURL,
+      credential: decryptedCredential,
+      externalId: connection.externalId,
+      authType: upstream.authType,
+    });
+    return {
+      id: connection.id,
+      name: connection.name,
+      provider: connection.provider.toLowerCase() as GatewayProviderId,
+      api_format: apiFormat,
+      base_url: upstream.baseUrl,
+      extra_headers: decryptAndParseExtraHeaders(connection.extraHeaders) ?? {},
+      auth,
+    };
   }
 
   private async resolveVirtualModelRoutingPlan(params: {
@@ -282,37 +284,12 @@ export class GatewayResolveService {
 
     const settledConnectionsPromise = Promise.allSettled(
       [...uniqueConnections.values()].map(async (connection) => {
-        const decryptedCredential = decrypt(connection.encryptedCredential);
-        const upstream = getGatewayUpstream({
-          provider: connection.provider,
-          apiFormat,
-          config: connection.config,
-          baseURL: connection.baseURL,
-          credential: decryptedCredential,
-        });
-        const auth = await this.resolveConnectionAuth({
+        const resolved = await this.resolveConnectionBase({
           organizationId: context.organizationId,
-          connectionId: connection.id,
-          provider: connection.provider,
-          config: connection.config,
-          baseURL: connection.baseURL,
-          credential: decryptedCredential,
-          externalId: connection.externalId,
-          authType: upstream.authType,
+          connection,
+          apiFormat,
         });
-        return [
-          connection.id,
-          {
-            id: connection.id,
-            name: connection.name,
-            provider: connection.provider.toLowerCase() as GatewayProviderId,
-            api_format: apiFormat,
-            base_url: upstream.baseUrl,
-            extra_headers:
-              decryptAndParseExtraHeaders(connection.extraHeaders) ?? {},
-            auth,
-          },
-        ] as const;
+        return [connection.id, resolved] as const;
       }),
     );
 

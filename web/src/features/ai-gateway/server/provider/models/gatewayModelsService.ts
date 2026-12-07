@@ -115,37 +115,12 @@ export class GatewayModelsService {
       return { connection, models };
     });
 
-    const connectionById = new Map(
-      connections.map((connection) => [connection.id, connection]),
-    );
-    const candidateVirtualModels = virtualModels.flatMap((vm) => {
-      const fullSlug = formatGatewayVirtualModelSlug(vm.slug);
-      if (
-        !matchesGatewayModelPatterns(params.context.keyAllowedModels, fullSlug)
-      ) {
-        return [];
-      }
-      const verdict = policy.evaluate(fullSlug);
-      if (verdict === "denied") return [];
-      const steps = parseGatewayVirtualModelSteps(vm.steps);
-      const compatibleTargets = steps.flatMap((step) =>
-        step.targets.flatMap((target) => {
-          const connection = connectionById.get(target.connectionId);
-          return connection
-            ? [{ model: target.model, provider: connection.provider }]
-            : [];
-        }),
-      );
-      if (compatibleTargets.length === 0) return [];
-      const needsPrice = verdict === "needs_price";
-      if (needsPrice) {
-        for (const target of compatibleTargets) {
-          if (!providerReportsBilledCost(target.provider)) {
-            modelsNeedingPriceCheck.add(target.model);
-          }
-        }
-      }
-      return [{ vm, fullSlug, compatibleTargets, needsPrice }];
+    const candidateVirtualModels = collectCandidateVirtualModels({
+      virtualModels,
+      connections,
+      keyAllowedModels: params.context.keyAllowedModels,
+      policy,
+      modelsNeedingPriceCheck,
     });
 
     const orgPrices =
@@ -157,24 +132,11 @@ export class GatewayModelsService {
           })
         : null;
 
-    const catalogFamily =
-      params.apiFormat === "anthropic.messages" ? "ANTHROPIC" : "OPENAI";
-    const virtualModelEntries = candidateVirtualModels
-      .filter(({ compatibleTargets, needsPrice }) => {
-        if (!needsPrice) return true;
-        return compatibleTargets.some(
-          (target) =>
-            providerReportsBilledCost(target.provider) ||
-            (orgPrices !== null && Object.hasOwn(orgPrices, target.model)),
-        );
-      })
-      .map(({ vm, fullSlug }) => ({
-        id: fullSlug,
-        provider: catalogFamily as GatewayModelCatalogEntry["provider"],
-        canonicalSlug: fullSlug,
-        displayName: fullSlug,
-        createdAt: vm.createdAt.toISOString(),
-      }));
+    const virtualModelEntries = toVirtualModelCatalogEntries({
+      candidates: candidateVirtualModels,
+      apiFormat: params.apiFormat,
+      orgPrices,
+    });
 
     return {
       data: [
@@ -195,6 +157,73 @@ export class GatewayModelsService {
       ].sort(compareModels),
     };
   }
+}
+
+function collectCandidateVirtualModels(params: {
+  virtualModels: Awaited<
+    ReturnType<GatewayVirtualModelRepository["findAllForOrganization"]>
+  >;
+  connections: Awaited<ReturnType<GatewayModelsRepository["getConnections"]>>;
+  keyAllowedModels: readonly string[] | null;
+  policy: ReturnType<typeof compileGatewayModelAccessPolicies>;
+  modelsNeedingPriceCheck: Set<string>;
+}) {
+  const connectionById = new Map(
+    params.connections.map((connection) => [connection.id, connection]),
+  );
+  return params.virtualModels.flatMap((vm) => {
+    const fullSlug = formatGatewayVirtualModelSlug(vm.slug);
+    if (!matchesGatewayModelPatterns(params.keyAllowedModels, fullSlug)) {
+      return [];
+    }
+    const verdict = params.policy.evaluate(fullSlug);
+    if (verdict === "denied") return [];
+    const steps = parseGatewayVirtualModelSteps(vm.steps);
+    const compatibleTargets = steps.flatMap((step) =>
+      step.targets.flatMap((target) => {
+        const connection = connectionById.get(target.connectionId);
+        return connection
+          ? [{ model: target.model, provider: connection.provider }]
+          : [];
+      }),
+    );
+    if (compatibleTargets.length === 0) return [];
+    const needsPrice = verdict === "needs_price";
+    if (needsPrice) {
+      for (const target of compatibleTargets) {
+        if (!providerReportsBilledCost(target.provider)) {
+          params.modelsNeedingPriceCheck.add(target.model);
+        }
+      }
+    }
+    return [{ vm, fullSlug, compatibleTargets, needsPrice }];
+  });
+}
+
+function toVirtualModelCatalogEntries(params: {
+  candidates: ReturnType<typeof collectCandidateVirtualModels>;
+  apiFormat: GatewayApiFormat;
+  orgPrices: Record<string, unknown> | null;
+}) {
+  const catalogFamily =
+    params.apiFormat === "anthropic.messages" ? "ANTHROPIC" : "OPENAI";
+  return params.candidates
+    .filter(({ compatibleTargets, needsPrice }) => {
+      if (!needsPrice) return true;
+      return compatibleTargets.some(
+        (target) =>
+          providerReportsBilledCost(target.provider) ||
+          (params.orgPrices !== null &&
+            Object.hasOwn(params.orgPrices, target.model)),
+      );
+    })
+    .map(({ vm, fullSlug }) => ({
+      id: fullSlug,
+      provider: catalogFamily as GatewayModelCatalogEntry["provider"],
+      canonicalSlug: fullSlug,
+      displayName: fullSlug,
+      createdAt: vm.createdAt.toISOString(),
+    }));
 }
 
 // Like `modelMatchesApiFormat`: OpenAI listings arrive as `openai.responses`,
