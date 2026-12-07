@@ -4,6 +4,7 @@ import { SiOpenai } from "@langfuse/icons/si";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { GatewayRequestNewLink } from "@/src/features/ai-gateway/components/GatewayRequestNewLink/GatewayRequestNewLink";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   type GatewayGuardrailTemplate,
@@ -50,21 +51,27 @@ export function GatewayGuardrailTemplateGallery({
         Choose what to detect.
       </p>
       <Tabs value={activeTab} onValueChange={handleTabChange} layout="fill">
-        <Tabs.List
-          variant="underline"
-          aria-label="Guardrail template categories"
-        >
-          <Tabs.Trigger
-            value="built-in"
-            label="Built-in"
-            count={BUILT_IN_TEMPLATES.length}
-          />
-          <Tabs.Trigger
-            value="integrations"
-            label="Integrations"
-            count={INTEGRATION_TEMPLATES.length}
-          />
-        </Tabs.List>
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b pr-4">
+          <div className="min-w-0 overflow-x-auto">
+            <Tabs.List
+              variant="underline"
+              divider="none"
+              aria-label="Guardrail template categories"
+            >
+              <Tabs.Trigger
+                value="built-in"
+                label="Built-in"
+                count={BUILT_IN_TEMPLATES.length}
+              />
+              <Tabs.Trigger
+                value="integrations"
+                label="Integrations"
+                count={INTEGRATION_TEMPLATES.length}
+              />
+            </Tabs.List>
+          </div>
+          <GatewayRequestNewLink kind="guardrail" />
+        </div>
         <Dialog.Body>
           <div className="grid">
             {/* Hidden sizer keeps modal height constant when switching tabs. */}
