@@ -648,9 +648,9 @@ pub(crate) struct RequestInput {
     /// `None` when the body is larger than `MAX_INPUT_CAPTURE_BYTES`.
     members: Option<BTreeMap<String, Box<RawValue>>>,
     body_bytes: usize,
-    /// Counted only for a streamed request within the capture limit, which can
-    /// end before its usage arrives.
-    /// `None` when the input is unknown: too large to walk, or billing stored context.
+    /// Counted only for a streamed request, which can end before its usage
+    /// arrives. `None` when the input is unknown: not streamed, too large to
+    /// walk, or billing context stored at the provider.
     text: Option<TokenEstimate>,
 }
 

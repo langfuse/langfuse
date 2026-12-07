@@ -77,8 +77,11 @@ impl OpenAiResponsesCapture {
             return false;
         };
         // Usage before a terminal event, such as Vercel's zeros on
-        // `response.created`, is not the final count.
-        let mut usage = Map::new();
+        // `response.created`, is not the final count; its non-zero counts are kept.
+        let mut usage = match self.facts.usage_details.take() {
+            Some(Value::Object(usage)) => usage,
+            _ => Map::new(),
+        };
         estimate::complete_usage(
             &mut usage,
             ("input_tokens", input),

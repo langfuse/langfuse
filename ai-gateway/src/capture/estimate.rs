@@ -60,9 +60,10 @@ impl TokenEstimate {
 }
 
 /// Adds the counts a stream never reported: the input when missing or when
-/// every reported count is zero, and the output when the reported one is lower. An unknown input (`None`) is
-/// recorded as zero, as usage parsing needs every counter to price the output.
-/// `total`, when the format has one, is their sum.
+/// every reported count is zero, and the output when the reported one is
+/// lower. An unknown input (`None`) is recorded as zero, as usage parsing needs
+/// every counter to price the output. `total`, when the format has one, is
+/// their sum.
 pub(super) fn complete_usage(
     usage: &mut Map<String, Value>,
     input: (&str, Option<&TokenEstimate>),
@@ -72,9 +73,7 @@ pub(super) fn complete_usage(
     let count = |usage: &Map<String, Value>, key: &str| usage.get(key).and_then(Value::as_u64);
     // Gateways such as Vercel report all zeros before the real counts; a zero
     // input next to cached input tokens is real.
-    let placeholder = usage
-        .values()
-        .all(|value| value.as_u64().is_none_or(|n| n == 0));
+    let placeholder = !reports_counts(usage);
     let input_tokens = count(usage, input.0)
         .filter(|_| !placeholder)
         .or_else(|| input.1.map(TokenEstimate::tokens));
@@ -88,6 +87,13 @@ pub(super) fn complete_usage(
             json!(input_tokens.saturating_add(output_tokens)),
         );
     }
+}
+
+/// Whether `usage` holds any non-zero count, rather than placeholder zeros.
+pub(super) fn reports_counts(usage: &Map<String, Value>) -> bool {
+    usage
+        .values()
+        .any(|value| value.as_u64().is_some_and(|n| n > 0))
 }
 
 struct Text<'e> {
@@ -159,8 +165,9 @@ impl<'de> Visitor<'de> for Text<'_> {
     }
 
     fn visit_map<A: MapAccess<'de>>(mut self, mut members: A) -> Result<(), A::Error> {
-        // A payload member is counted once the object's `type` is known.
-        let mut payloads = Vec::new();
+        // A payload member is counted once the object's `type` is known. The
+        // members borrow the body, so a large payload is not copied.
+        let mut payloads: Vec<&'de RawValue> = Vec::new();
         let mut opaque_type = false;
         while let Some(key) = members.next_key::<Cow<'de, str>>()? {
             if OPAQUE_KEYS.contains(&key.as_ref()) {
@@ -169,12 +176,16 @@ impl<'de> Visitor<'de> for Text<'_> {
             }
             self.estimate.add(&key);
             if PAYLOAD_KEYS.contains(&key.as_ref()) {
-                payloads.push(members.next_value::<Box<RawValue>>()?);
+                payloads.push(members.next_value()?);
             } else if key == "type" {
-                let kind = members.next_value::<Value>()?;
-                if let Some(kind) = kind.as_str() {
-                    opaque_type |= OPAQUE_TYPES.contains(&kind);
-                    self.estimate.add(kind);
+                let kind: &'de RawValue = members.next_value()?;
+                match serde_json::from_str::<Cow<'de, str>>(kind.get()) {
+                    Ok(kind) => {
+                        opaque_type |= OPAQUE_TYPES.contains(&kind.as_ref());
+                        self.estimate.add(&kind);
+                    }
+                    // A schema property named `type` holds an object, counted as text.
+                    Err(_) => payloads.push(kind),
                 }
             } else {
                 members
