@@ -1,13 +1,25 @@
 //! Token counts for a stream that ended before the provider reported its usage.
 //! Every estimate goes through [`TokenEstimate`], so a tokenizer can replace the
 //! byte heuristic in one place.
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value, json, value::RawValue};
 
-/// Members holding base64 or URL payloads, which providers do not bill as text tokens.
-const MEDIA_KEYS: [&str; 3] = ["data", "file_data", "image_url"];
+/// Members holding base64, URL or encrypted payloads, which providers do not
+/// bill as text tokens: media, a replayed generated image (`result`), and
+/// encrypted reasoning or its signature.
+const OPAQUE_KEYS: [&str; 6] = [
+    "data",
+    "file_data",
+    "image_url",
+    "result",
+    "encrypted_content",
+    "signature",
+];
+/// Top-level Responses members that bill context stored at the provider, which
+/// the request body does not carry.
+const STORED_CONTEXT_KEYS: [&str; 3] = ["previous_response_id", "conversation", "prompt"];
 
 /// Text the model read or wrote, counted as it streams.
 #[derive(Default)]
@@ -25,33 +37,48 @@ impl TokenEstimate {
         u64::try_from(self.bytes.div_ceil(4)).unwrap_or(u64::MAX)
     }
 
-    /// The text a request sends the model: object keys and strings, without media payloads.
-    pub(crate) fn from_request(body: &[u8]) -> Self {
+    /// The text a request sends the model: object keys and strings, without
+    /// opaque payloads. `None` when the request also bills stored context.
+    pub(crate) fn from_request(
+        body: &[u8],
+        members: &BTreeMap<String, Box<RawValue>>,
+    ) -> Option<Self> {
+        let stored_context = STORED_CONTEXT_KEYS
+            .iter()
+            .any(|key| members.get(*key).is_some_and(|value| value.get() != "null"));
+        if stored_context {
+            return None;
+        }
         let mut estimate = Self::default();
         // A body the walk cannot read keeps the text counted before the error.
         let _ = Text(&mut estimate).deserialize(&mut serde_json::Deserializer::from_slice(body));
-        estimate
+        Some(estimate)
     }
 }
 
-/// Adds the counts a stream never reported: the input when missing, and the
-/// output when the reported one is lower. `total`, when the format has one, is
-/// their sum.
+/// Adds the counts a stream never reported: the input when missing or zero,
+/// and the output when the reported one is lower. An unknown input (`None`) is
+/// left out. `total`, when the format has one, is their sum.
 pub(super) fn complete_usage(
     usage: &mut Map<String, Value>,
-    input: (&str, &TokenEstimate),
+    input: (&str, Option<&TokenEstimate>),
     output: (&str, &TokenEstimate),
     total: Option<&str>,
 ) {
     let count = |usage: &Map<String, Value>, key: &str| usage.get(key).and_then(Value::as_u64);
-    let input_tokens = count(usage, input.0).unwrap_or_else(|| input.1.tokens());
+    // Gateways such as Vercel report a zero input before the real count.
+    let input_tokens = count(usage, input.0)
+        .filter(|tokens| *tokens > 0)
+        .or_else(|| input.1.map(TokenEstimate::tokens));
     let output_tokens = count(usage, output.0).unwrap_or(0).max(output.1.tokens());
-    usage.insert(input.0.to_owned(), json!(input_tokens));
+    if let Some(input_tokens) = input_tokens {
+        usage.insert(input.0.to_owned(), json!(input_tokens));
+    }
     usage.insert(output.0.to_owned(), json!(output_tokens));
     if let Some(total) = total {
         usage.insert(
             total.to_owned(),
-            json!(input_tokens.saturating_add(output_tokens)),
+            json!(input_tokens.unwrap_or(0).saturating_add(output_tokens)),
         );
     }
 }
@@ -105,7 +132,7 @@ impl<'de> Visitor<'de> for Text<'_> {
 
     fn visit_map<A: MapAccess<'de>>(self, mut members: A) -> Result<(), A::Error> {
         while let Some(key) = members.next_key::<Cow<'de, str>>()? {
-            if MEDIA_KEYS.contains(&key.as_ref()) {
+            if OPAQUE_KEYS.contains(&key.as_ref()) {
                 members.next_value::<IgnoredAny>()?;
             } else {
                 self.0.add(&key);

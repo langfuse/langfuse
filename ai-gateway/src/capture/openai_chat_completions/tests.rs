@@ -441,7 +441,7 @@ async fn cut_off_stream_is_charged_its_estimated_usage() {
         resolved_request_context_for(ApiFormat::OpenAiChatCompletions, "provider-secret", "usage")
             .await;
     let mut input = RequestInput::from_body(request);
-    input.text = TokenEstimate::from_request(request);
+    input.text = TokenEstimate::from_request(request, input.members.as_ref().unwrap());
     let mut observer = ExecutionCapture::for_request(
         ApiFormat::OpenAiChatCompletions,
         &context,

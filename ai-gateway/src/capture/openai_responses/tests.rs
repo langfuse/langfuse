@@ -1,8 +1,8 @@
 use super::*;
 use crate::capture::{
-    ExecutionCapture, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
+    ExecutionCapture, InferenceFacts, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
     MAX_RESPONSE_PARSE_BYTES, ProtocolCapture, RawRequest, RelayOutcome, RequestInput,
-    sse::SseDecoder,
+    TokenEstimate, sse::SseDecoder,
 };
 use crate::config::ExecutionLimits;
 use crate::resolution::ApiFormat;
@@ -1359,11 +1359,18 @@ fn model_items_between_the_newest_calls_neither_hide_outputs_nor_get_scanned() {
     );
 }
 
-#[tokio::test]
-async fn cut_off_stream_estimates_usage_despite_preliminary_zeros() {
-    let mut observer = observer("usage").await;
+/// A cut-off stream of `request`, after Vercel's zero usage on `response.created`.
+async fn cut_off_stream(request: &[u8]) -> InferenceFacts {
+    let context = resolved_request_context_with_mode("provider-secret", "usage").await;
+    let mut input = RequestInput::from_body(request);
+    input.text = TokenEstimate::from_request(request, input.members.as_ref().unwrap());
+    let mut observer = ExecutionCapture::for_request(
+        ApiFormat::OpenAiResponses,
+        &context,
+        &HeaderMap::new(),
+        input,
+    );
     record_response(&mut observer, "text/event-stream");
-    // Vercel reports zero usage on `response.created`, before any output.
     let created = json!({"type": "response.created", "response": {
         "id": "gen_1", "status": "in_progress", "output": [],
         "usage": {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0},
@@ -1376,8 +1383,33 @@ async fn cut_off_stream_estimates_usage_despite_preliminary_zeros() {
         )
         .as_bytes(),
     );
+    observer.take_facts(RelayOutcome::Cancelled).unwrap()
+}
 
-    let facts = observer.take_facts(RelayOutcome::Cancelled).unwrap();
+#[tokio::test]
+async fn cut_off_stream_estimates_usage_despite_preliminary_zeros() {
+    // A replayed generated image and encrypted reasoning are not billed as text.
+    let request = json!({"model": "m", "stream": true, "input": [
+        {"type": "image_generation_call", "result": "iVBORw0KGgo".repeat(1000)},
+        {"type": "reasoning", "encrypted_content": "gAAAAB".repeat(1000)},
+        {"role": "user", "content": "Hi"},
+    ]});
+    let facts = cut_off_stream(request.to_string().as_bytes()).await;
     assert!(facts.usage_estimated);
-    assert_eq!(facts.inference.usage_details.unwrap()["output_tokens"], 3);
+    assert_eq!(
+        facts.inference.usage_details,
+        Some(json!({"input_tokens": 18, "output_tokens": 3, "total_tokens": 21}))
+    );
+}
+
+#[tokio::test]
+async fn cut_off_stream_with_stored_context_leaves_input_unknown() {
+    let facts = cut_off_stream(
+        br#"{"model":"m","stream":true,"previous_response_id":"resp_1","input":"Hi"}"#,
+    )
+    .await;
+    assert_eq!(
+        facts.inference.usage_details,
+        Some(json!({"output_tokens": 3, "total_tokens": 3}))
+    );
 }

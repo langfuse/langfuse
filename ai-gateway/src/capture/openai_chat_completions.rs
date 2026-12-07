@@ -327,7 +327,7 @@ impl OpenAiChatCompletionsCapture {
         }
     }
 
-    pub(super) fn complete_stream_usage(&mut self, input: &TokenEstimate) -> bool {
+    pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
         let Some(output) = self.unreported_output.as_ref().filter(|_| {
             self.facts.usage_details.is_none()
                 && self.facts.provider_status.as_deref() != Some("failed")

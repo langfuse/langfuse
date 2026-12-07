@@ -68,7 +68,7 @@ impl OpenAiResponsesCapture {
         }
     }
 
-    pub(super) fn complete_stream_usage(&mut self, input: &TokenEstimate) -> bool {
+    pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
         let Some(output) = self
             .unreported_output
             .as_ref()
@@ -268,7 +268,9 @@ impl OpenAiResponsesCapture {
                     self.capture_response_facts(response);
                     if terminal {
                         self.terminal = true;
-                        self.unreported_output = None;
+                        if response.get("usage").is_some_and(Value::is_object) {
+                            self.unreported_output = None;
+                        }
                         self.expected_items = response
                             .get("output")
                             .and_then(Value::as_array)

@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     capture::{
         ExecutionCapture, InputOmission, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES,
-        ProtocolCapture, ProviderFacts, RelayOutcome, RequestInput,
+        ProtocolCapture, ProviderFacts, RelayOutcome, RequestInput, TokenEstimate,
     },
     providers::{ProviderLimits, ProviderTransport, Route},
     resolution::ApiFormat,
@@ -798,4 +798,37 @@ async fn cut_off_stream_keeps_reported_input_and_estimates_output() {
     assert_eq!(usage["input_tokens"], 7);
     assert_eq!(usage["cache_read_input_tokens"], 16399);
     assert_eq!(usage["output_tokens"], 3);
+}
+
+#[tokio::test]
+async fn cut_off_stream_estimates_input_vercel_reported_as_zero() {
+    let context =
+        resolved_request_context_for(ApiFormat::AnthropicMessages, "provider-secret", "usage")
+            .await;
+    let request =
+        br#"{"model":"claude","stream":true,"messages":[{"role":"user","content":"Hi"}]}"#;
+    let mut input = RequestInput::from_body(request);
+    input.text = TokenEstimate::from_request(request, input.members.as_ref().unwrap());
+    let mut observer = ExecutionCapture::for_request(
+        ApiFormat::AnthropicMessages,
+        &context,
+        &HeaderMap::new(),
+        input,
+    );
+    record_response(&mut observer, 200, "text/event-stream");
+    observer.push_bytes(
+        event(
+            "message_start",
+            json!({"message":{"id":"msg_1","model":"claude","content":[],"usage":{"input_tokens":0,"output_tokens":0}}}),
+        )
+        .as_bytes(),
+    );
+
+    let usage = observer
+        .take_facts(RelayOutcome::Cancelled)
+        .unwrap()
+        .inference
+        .usage_details
+        .unwrap();
+    assert_eq!(usage["input_tokens"], 11);
 }

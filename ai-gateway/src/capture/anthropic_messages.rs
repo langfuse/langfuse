@@ -248,7 +248,7 @@ impl AnthropicMessagesCapture {
         }
     }
 
-    pub(super) fn complete_stream_usage(&mut self, input: &TokenEstimate) -> bool {
+    pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
         let Some(output) = self
             .unreported_output
             .as_ref()

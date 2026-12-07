@@ -152,7 +152,7 @@ impl ProtocolCapture {
 
     /// Estimates what a stream that ended before its final usage event never
     /// reported, as the provider still bills it.
-    fn complete_stream_usage(&mut self, input: &TokenEstimate) -> bool {
+    fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
         match self {
             Self::OpenAiResponses(capture) => capture.complete_stream_usage(input),
             Self::OpenAiChatCompletions(capture) => capture.complete_stream_usage(input),
@@ -253,7 +253,7 @@ pub(crate) struct ExecutionCapture {
     http_status: Option<u16>,
     retry_after_ms: Option<u64>,
     request_body_bytes: usize,
-    request_text: TokenEstimate,
+    request_text: Option<TokenEstimate>,
     response_body_bytes: u64,
     metadata: Value,
     provider_model: Option<String>,
@@ -285,7 +285,7 @@ impl ExecutionCapture {
             http_status: None,
             retry_after_ms: None,
             request_body_bytes: 0,
-            request_text: TokenEstimate::default(),
+            request_text: None,
             response_body_bytes: 0,
             metadata: json!({}),
             provider_model: None,
@@ -309,7 +309,7 @@ impl ExecutionCapture {
     ) -> Self {
         let started = Instant::now();
         let request_body_bytes = input.body_bytes;
-        let request_text = std::mem::take(&mut input.text);
+        let request_text = input.text.take();
         let start_time_unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -557,7 +557,7 @@ impl ExecutionCapture {
         let usage_estimated = self
             .http_status
             .is_some_and(|status| (200..300).contains(&status))
-            && protocol.complete_stream_usage(&self.request_text);
+            && protocol.complete_stream_usage(self.request_text.as_ref());
         let (api_format, mut inference) = protocol.into_facts();
         // Only replace a captured input so USAGE mode and existing omissions
         // (size_limit, content_encoding) stay unchanged.
@@ -650,7 +650,8 @@ pub(crate) struct RequestInput {
     body_bytes: usize,
     /// Counted only for a streamed request within the capture limit, which can
     /// end before its usage arrives.
-    text: TokenEstimate,
+    /// `None` when the input is unknown: too large to walk, or billing stored context.
+    text: Option<TokenEstimate>,
 }
 
 impl RequestInput {
@@ -660,7 +661,7 @@ impl RequestInput {
         Self {
             members: None,
             body_bytes,
-            text: TokenEstimate::default(),
+            text: None,
         }
     }
 
@@ -682,7 +683,7 @@ impl RequestInput {
         Self {
             members,
             body_bytes: body.len(),
-            text: TokenEstimate::default(),
+            text: None,
         }
     }
 
@@ -710,8 +711,8 @@ impl RequestInput {
             parse_bytes,
             move || {
                 let mut input = Self::from_body(&body);
-                if count_text {
-                    input.text = TokenEstimate::from_request(&body);
+                if count_text && let Some(members) = &input.members {
+                    input.text = TokenEstimate::from_request(&body, members);
                 }
                 (input, reservation)
             },
