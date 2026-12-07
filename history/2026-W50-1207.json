@@ -1,0 +1,511 @@
+{
+  "isoWeek": "2026-W50",
+  "window": {
+    "from": "2026-11-30T05:33:00Z",
+    "to": "2026-12-07T05:33:00Z"
+  },
+  "analysedAt": "2026-12-07",
+  "chart": "charts/2026-W50-1207.svg",
+  "population": "successful merge_group runs only; weekly aggregate = median of the dense (n>=5) daily medians; 7 runs sampled per day",
+  "denseDays": [
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03",
+    "2026-12-04"
+  ],
+  "emptyDays": [
+    "2026-12-05",
+    "2026-12-06",
+    "2026-12-07"
+  ],
+  "emptyDayNote": "no merge_group runs at all on the weekend or on 12-07 before the window close",
+  "sampledRuns": 35,
+  "totalRuns": {
+    "mergeGroup": 396,
+    "success": 345,
+    "failed": 51,
+    "cancelled": 0,
+    "failureRatePct": 12.9,
+    "infraOnlyRuns": 8,
+    "testOrCodeRuns": 43,
+    "infraSharePct": 15.7
+  },
+  "weeklyAggregate": {
+    "perceived": 295,
+    "gated": 238,
+    "execution": 291,
+    "runnerWait": 6,
+    "webBuildStep": 60,
+    "webRunTestsStep": 94,
+    "webJob": 212,
+    "workerBuildStep": 29,
+    "workerRunTestsStep": 90,
+    "workerJob": 157,
+    "e2eTestsJob": 160,
+    "e2eBuildStep": 47,
+    "e2eRunStep": 53,
+    "storybookJob": 142,
+    "storybookRunStep": 97,
+    "webClientJob": 123,
+    "webClientRunStep": 103,
+    "e2eServerJob": 154,
+    "aiGatewayE2eJob": 165,
+    "fipsMaxJob": 289,
+    "fipsWebJob": 244,
+    "fipsWorkerJob": 289,
+    "unit": "seconds; median of the 5 dense daily medians - do not switch to mean, the series would break"
+  },
+  "pooled": {
+    "n": 35,
+    "gatedP50": 234,
+    "gatedP75": 253,
+    "gatedP90": 298,
+    "perceivedP50": 285,
+    "perceivedP90": 366
+  },
+  "dailyMedians": {
+    "2026-11-30": {
+      "n": 7,
+      "perceived": 264,
+      "execution": 259,
+      "runnerWait": 5,
+      "gated": 227,
+      "webBuild": 60,
+      "webRunTests": 99,
+      "workerBuild": 27,
+      "workerRunTests": 86,
+      "e2eJob": 151,
+      "e2eBuild": 50,
+      "e2eRun": 48,
+      "storybookJob": 113,
+      "storybookRun": 89,
+      "webClientJob": 119,
+      "webClientRun": 102,
+      "e2eServerJob": 158,
+      "aiGatewayE2eJob": 0,
+      "fipsMax": 258,
+      "fipsWeb": 219,
+      "fipsWorker": 258
+    },
+    "2026-12-01": {
+      "n": 7,
+      "perceived": 303,
+      "execution": 296,
+      "runnerWait": 7,
+      "gated": 244,
+      "webBuild": 60,
+      "webRunTests": 94,
+      "workerBuild": 29,
+      "workerRunTests": 91,
+      "e2eJob": 136,
+      "e2eBuild": 28,
+      "e2eRun": 58,
+      "storybookJob": 142,
+      "storybookRun": 96,
+      "webClientJob": 128,
+      "webClientRun": 106,
+      "e2eServerJob": 154,
+      "aiGatewayE2eJob": 0,
+      "fipsMax": 296,
+      "fipsWeb": 244,
+      "fipsWorker": 296
+    },
+    "2026-12-02": {
+      "n": 7,
+      "perceived": 285,
+      "execution": 279,
+      "runnerWait": 7,
+      "gated": 238,
+      "webBuild": 55,
+      "webRunTests": 94,
+      "workerBuild": 26,
+      "workerRunTests": 89,
+      "e2eJob": 162,
+      "e2eBuild": 47,
+      "e2eRun": 53,
+      "storybookJob": 138,
+      "storybookRun": 97,
+      "webClientJob": 123,
+      "webClientRun": 103,
+      "e2eServerJob": 149,
+      "aiGatewayE2eJob": -1,
+      "fipsMax": 278,
+      "fipsWeb": 251,
+      "fipsWorker": 278
+    },
+    "2026-12-03": {
+      "n": 7,
+      "perceived": 321,
+      "execution": 314,
+      "runnerWait": 6,
+      "gated": 240,
+      "webBuild": 63,
+      "webRunTests": 102,
+      "workerBuild": 30,
+      "workerRunTests": 90,
+      "e2eJob": 160,
+      "e2eBuild": 28,
+      "e2eRun": 55,
+      "storybookJob": 161,
+      "storybookRun": 113,
+      "webClientJob": 142,
+      "webClientRun": 124,
+      "e2eServerJob": 152,
+      "aiGatewayE2eJob": 0,
+      "fipsMax": 314,
+      "fipsWeb": 255,
+      "fipsWorker": 314
+    },
+    "2026-12-04": {
+      "n": 7,
+      "perceived": 295,
+      "execution": 291,
+      "runnerWait": 6,
+      "gated": 233,
+      "webBuild": 60,
+      "webRunTests": 94,
+      "workerBuild": 29,
+      "workerRunTests": 90,
+      "e2eJob": 161,
+      "e2eBuild": 51,
+      "e2eRun": 51,
+      "storybookJob": 143,
+      "storybookRun": 100,
+      "webClientJob": 119,
+      "webClientRun": 102,
+      "e2eServerJob": 156,
+      "aiGatewayE2eJob": 0,
+      "fipsMax": 289,
+      "fipsWeb": 236,
+      "fipsWorker": 289
+    }
+  },
+  "vsW49": {
+    "basis": "median of dense daily medians, both weeks",
+    "perceived": "273 -> 295 (+8.1%)",
+    "gated": "227 -> 238 (+4.8%)",
+    "execution": "268 -> 291 (+8.6%)",
+    "webJob": "197 -> 212 (+7.6%)",
+    "webRunTestsStep": "94 -> 94 (0%)",
+    "workerJob": "179 -> 157 (-12.3%)",
+    "workerRunTestsStep": "102 -> 90 (-11.8%)",
+    "workerBuildStep": "37 -> 29 (-21.6%)",
+    "e2eTestsJob": "128 -> 160 (+25.0%) REGRESSION",
+    "e2eBuildStep": "28 -> 47 (+67.9%) REGRESSION",
+    "storybookJob": "119 -> 142 (+19.3%) REGRESSION",
+    "storybookRunStep": "88 -> 97 (+10.2%) REGRESSION",
+    "fipsMaxJob": "267 -> 289 (+8.2%)",
+    "caveat": "W49's 227 includes its anomalous 11-24 (gated 319). Against W49's three clean days the W50 gated median is roughly +11%, so the +4.8% headline is a floor not a ceiling."
+  },
+  "sustainedShiftScan": {
+    "result": "none",
+    "dailyGated": [
+      227,
+      244,
+      238,
+      240,
+      233
+    ],
+    "note": "range 227-244, max/min = 1.075; no 3-consecutive-day window moves 50% or more"
+  },
+  "gateDeterminant": {
+    "method": "last all-ci-passed-required job to finish, over 35 sampled successful runs; tests-fips is NOT in the all-ci-passed needs list",
+    "tests-web (*)": 35,
+    "note": "W49 was tests-web 18/32 plus five other jobs. W50 is tests-web 35/35 - the web matrix is now the sole gate determinant."
+  },
+  "executionPole": {
+    "tests-fips (worker)": 34,
+    "tests-fips (web)": 1,
+    "note": "fipsMax 289 ~= execution 291. tests-fips is the whole execution envelope and gates nothing; gated 238 < execution 291 is entirely this gap."
+  },
+  "aiGatewayConditional": {
+    "ranIn": 5,
+    "of": 35,
+    "medianJobWhenItRan": 165,
+    "note": "path-filtered on llm-connections-filter.outputs.ai_gateway. 10/32 in W49 -> 5/35 here is PR traffic mix, NOT a landed change. pipeline.yml 1768-1769 documents the cache-cold build as deliberate, so W49 followUp[0] is by design - do not re-propose job-scoped caching."
+  },
+  "failuresByJob": {
+    "lint": 15,
+    "tests-web-client": 11,
+    "tests-web (mode-azure, shadow=false)": 9,
+    "tests-web (mode, shadow=true)": 9,
+    "tests-fips (web)": 7,
+    "typecheck and native checks": 6,
+    "tests-web (mode-redis-cluster, shadow=true)": 6,
+    "tests-storybook": 5,
+    "tests-worker (mode-azure)": 3,
+    "e2e-tests": 2,
+    "test-worker-llm-connections": 1,
+    "tests-worker (mode)": 1,
+    "tests-worker (mode-redis-cluster)": 1,
+    "test-docker-build (worker)": 1,
+    "test-docker-build (web)": 1,
+    "format-check": 1,
+    "test-ai-gateway-e2e": 1
+  },
+  "failuresByTest": {
+    "ai-gateway-guardrails.servertest.ts > aiGateway guardrails tRPC > encrypts OpenAI moderation API keys and keeps them out of responses, viewer lists, and audit logs": {
+      "runs": 6,
+      "days": [
+        "2026-11-30"
+      ],
+      "legs": "tests-web all 3 modes + tests-fips (web)",
+      "class": "combination cascade",
+      "retries": 0,
+      "evidence": "TRPCError wrapping a ZodError invalid_union; same test on the same SHA span, every leg"
+    },
+    "oxlint: Unused oxlint-disable directive - packages/shared/src/server/repositories/scores.ts:1:1 and packages/shared/src/server/queries/clickhouse-sql/event-query-builder.ts:1:1": {
+      "runs": 10,
+      "days": [
+        "2026-11-30"
+      ],
+      "job": "lint :: lint web",
+      "class": "merge-queue semantic conflict",
+      "evidence": "Found 2 warnings and 0 errors / Exceeded maximum number of warnings. Found 2."
+    },
+    "oxlint: Avoid font-medium - web/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelQuestionList/DecisionModelQuestionList.tsx:128:22, web/src/features/topics/TopicFacetUpdateDialogView.tsx:121:36 and :209:41": {
+      "runs": 5,
+      "days": [
+        "2026-12-02"
+      ],
+      "job": "lint :: lint web",
+      "class": "merge-queue semantic conflict",
+      "evidence": "Found 3 warnings and 0 errors; the font-weight rule and the font-medium usages were queued concurrently"
+    },
+    "widgetFilterRegistry.clienttest.ts > widget filter search registry > round-trips view-specific names and rejects unsupported search and score joins / allows numeric metadata only where the query backend supports it": {
+      "runs": 10,
+      "days": [
+        "2026-12-03"
+      ],
+      "job": "tests-web-client",
+      "class": "combination cascade",
+      "retries": 0,
+      "evidence": "identical pair of tests, identical pass counts (6101 passed) across all 10 runs, 11:00-11:13"
+    },
+    "otelReplay.properties.providers.test.ts > OTEL replay adversarial properties > stores the same row and gives evaluation the same observation for the attributes the TypeScript processor reads": {
+      "runs": 2,
+      "days": [
+        "2026-11-30",
+        "2026-12-02"
+      ],
+      "job": "tests-worker (mode-azure) and (mode)",
+      "class": "real cross-implementation defect, NOT a flake",
+      "retries": 0,
+      "seeds": [
+        1703431942,
+        1376565321
+      ],
+      "paths": [
+        "46:1:1:2:9:6:6:6",
+        "45:1:1:1:2:1:6:7:6:6:6:6:6"
+      ],
+      "shrunk": [
+        7,
+        12
+      ],
+      "counterexample": "single ai-scope span with langfuse.observation.cost_details = the JSON string {\"__proto__\":0}",
+      "assertion": "comparableOtelReplayRows(rust.storedRows) vs comparableOtelReplayRows(typeScript.storedRows)",
+      "priorWeeks": "2 occurrences in W49 too, total 4 known"
+    },
+    "traceBatchDeleteBatchAction.test.ts > trace delete batch action worker processor > deletes only selected legacy traces from a persisted batch action": {
+      "runs": 2,
+      "days": [
+        "2026-11-30",
+        "2026-12-03"
+      ],
+      "job": "tests-worker (mode-azure)",
+      "class": "timeout flake",
+      "retries": 0,
+      "evidence": "Test timed out in 5000ms at 5003ms and 5006ms; the same test medians 3.07s in sampled successful runs"
+    },
+    "model-definitions.servertest.ts > /models API Endpoints > Create and get custom model": {
+      "runs": 2,
+      "days": [
+        "2026-12-01"
+      ],
+      "legs": "tests-web mode 15:31 and mode-azure 16:12",
+      "class": "probable merge-queue semantic conflict",
+      "retries": 0
+    },
+    "skill-file-contents.servertest.ts > GET /api/public/skills/files/content tenant isolation > only returns content belonging to the authenticated project": {
+      "runs": 1,
+      "days": [
+        "2026-12-01"
+      ],
+      "class": "single occurrence",
+      "retries": 0
+    },
+    "AddCustomModelDialog.stories.tsx > (Test) Flags a model that is already listed": {
+      "runs": 1,
+      "days": [
+        "2026-11-30"
+      ],
+      "job": "tests-storybook",
+      "retries": 0
+    },
+    "SearchComposer.stories.tsx > (Test) Compact values keep exact matching when edited": {
+      "runs": 1,
+      "days": [
+        "2026-12-01"
+      ],
+      "job": "tests-storybook",
+      "retries": 0
+    },
+    "tests-storybook truncated run 2026-12-03 15:31": {
+      "runs": 1,
+      "days": [
+        "2026-12-03"
+      ],
+      "job": "tests-storybook",
+      "class": "browser/runner crash",
+      "evidence": "Test Files 422 passed (450) - 28 files never reported and no FAIL line"
+    },
+    "openai.gatewaye2e.ts > AI gateway OpenAI end-to-end > 'openai.responses' completes 'gpt-6-sol' and is ingested with cost": {
+      "runs": 1,
+      "days": [
+        "2026-12-01"
+      ],
+      "class": "external provider",
+      "retries": 0,
+      "durationMs": 5505
+    },
+    "llmConnections.test.ts > LLM Connection Tests > GoogleAIStudio > multi-part message completion": {
+      "runs": 1,
+      "days": [
+        "2026-12-04"
+      ],
+      "class": "external provider",
+      "retries": 0,
+      "durationMs": 20002,
+      "note": "W49 saw 3 Bedrock failures; #21291 bounded live LLM calls on 12-01 and the count dropped to 1"
+    }
+  },
+  "infraOnlyRuns": [
+    {
+      "day": "2026-12-04",
+      "job": "tests-storybook",
+      "step": "Install playwright"
+    },
+    {
+      "day": "2026-12-04",
+      "job": "e2e-tests",
+      "step": "Wait for playwright install"
+    },
+    {
+      "day": "2026-12-02",
+      "job": "tests-fips (web)",
+      "step": "Run + migrate"
+    },
+    {
+      "day": "2026-12-02",
+      "job": "tests-storybook",
+      "step": "Install playwright"
+    },
+    {
+      "day": "2026-12-01",
+      "job": "test-docker-build (web and worker)",
+      "step": "Login to Iron Bank"
+    },
+    {
+      "day": "2026-12-01",
+      "job": "format-check",
+      "step": "Run pnpm/setup"
+    },
+    {
+      "day": "2026-12-01",
+      "job": "tests-web-client",
+      "step": "Build client test dependencies"
+    },
+    {
+      "day": "2026-11-30",
+      "job": "tests-worker (mode-redis-cluster)",
+      "step": "Wait for dev containers"
+    }
+  ],
+  "retryAccounting": {
+    "retriedTestsSections": 0,
+    "flakyTestsSections": 0,
+    "note": "no vitest run in the window emitted a Retried tests or Flaky tests block, and every Failed tests entry reads retries=0. There is no in-run retry anywhere, so each flake becomes a hard merge-queue failure."
+  },
+  "vitestAnalysis": {
+    "webJobDuration": {
+      "wallS": 96,
+      "transformS": 112.1,
+      "importS": 705,
+      "testsS": 405.1,
+      "note": "import is 1.74x tests; sampled 12-04 run, consistent across all 5 days"
+    },
+    "workerJobDuration": {
+      "wallS": 86.2,
+      "transformS": 7.5,
+      "importS": 234.1,
+      "testsS": 366.1,
+      "note": "import is 0.64x tests"
+    },
+    "webClientJobDuration": {
+      "wallS": 97.4,
+      "transformS": 55.6,
+      "setupS": 19.2,
+      "importS": 342,
+      "testsS": 82.2,
+      "environmentS": 80.6,
+      "note": "import is 4.16x tests - the client suite spends four times longer importing modules than asserting"
+    },
+    "slowestWorkerFiles": {
+      "otelReplay.properties.providers.test.ts": 61.74,
+      "otelReplay.properties.sideEffects.test.ts": 54.39,
+      "otelReplay.properties.test.ts": 43.85,
+      "otelReplay.integration.test.ts": 39.2,
+      "batchExport.test.ts": 13.88,
+      "IngestionService.integration.test.ts": 13.29,
+      "evalService.test.ts": 10.68,
+      "traceBatchDeleteBatchAction.test.ts": 9.1,
+      "note": "the four otelReplay files are 199.2s of the worker's 366s of test time (54%)"
+    },
+    "slowestWebFiles": {
+      "event-repository.servertest.ts": 27.98,
+      "score-comparison-analytics.servertest.ts": 19.54,
+      "queryBuilder.servertest.ts": 15.51,
+      "traces-api.servertest.ts": 15.48,
+      "ingestion-api.servertest.ts": 14,
+      "dataset-service.servertest.ts": 11.98,
+      "scores-api-v3.servertest.ts": 10.87,
+      "note": "flat profile - no single web file dominates, which is why webRunTests held at 94s while the job grew"
+    },
+    "slowestStorybookFiles": {
+      "SessionConversationTimeline (stories)": 17.21,
+      "Timeline.stories.tsx": 10.38,
+      "TopicTreemapView.stories.tsx": 8.45,
+      "InAppAgentWindow.stories.tsx": 8.04
+    },
+    "storybookGrowth": {
+      "2026-11-30": {
+        "files": 422,
+        "tests": 2327
+      },
+      "2026-12-03": {
+        "files": 450,
+        "tests": 2464
+      },
+      "note": "+28 files and +137 tests in four days (+5.9%), which accounts for most of the +19% job time"
+    }
+  },
+  "suggestedDiff": {
+    "file": "worker/src/__tests__/traceBatchDeleteBatchAction.test.ts",
+    "change": "give the one test that times out an explicit 30s budget via vitest's positional timeout argument",
+    "verified": "anchors applied and reverted cleanly in the sandbox; vitest ^4.1.12; no executed run (no node_modules, no DB)",
+    "rationale": "median 3.07s against the default 5000ms = 61% utilisation; both failures landed at 5003ms and 5006ms"
+  },
+  "followUps": [
+    "PRIMARY: otelReplay.properties.providers.test.ts > 'stores the same row...' is a REAL divergence, not a flake. Two independent seeds (1703431942, 1376565321) shrank to the identical counterexample: langfuse.observation.cost_details carrying the JSON string {\"__proto__\":0}. The file already documents at lines 1205-1206 that a __proto__ key is lost when the Rust row crosses into JavaScript, and withoutUnportableText strips it for the evaluation-snapshot comparison - but comparableOtelReplayRows (otelReplayHarness.ts:117) strips only clock fields, so the row comparison still sees the divergence. Either the Rust path should preserve the key or the row comparison should normalise it; this is a human decision, not a CI tuning one. 4 known occurrences across W49+W50.",
+    "Gate determinant moved to tests-web (*) in 35/35 runs, up from 18/32 in W49. Every second cut from the web matrix is now a second off gated. Check next week whether this holds.",
+    "e2e-tests job +25% (128 -> 160) driven by e2eBuildStep +68% (28 -> 47). This step has oscillated 28 / 44.5 / 68.5 / 65.5 / 53.3 / 42 across W42-W49 - it is a cache hit-rate swing, not a code change. Not on the gating path, so it is slack, but worth a cache-key look if it stays high.",
+    "tests-storybook +19% (119 -> 142) is mostly organic: +28 story files and +137 tests in four days. W49 followUp[7] (web/.storybook/vitest.setup.ts global beforeEach commands.resetStorybookPointer() across every test) is now more expensive, not less.",
+    "web-client vitest spends import 342s vs tests 82s (4.16x). The client suite's cost is module graph, not assertions. Standing optimization candidate; no surgical diff found this week.",
+    "lint is the single largest failure bucket (15/51) and EVERY lint failure was warnings, not errors, under oxlint --max-warnings 0: 10 runs on 11-30 from two newly-unused oxlint-disable directives in packages/shared, 5 runs on 12-02 from three font-medium usages after the two-weight font rule entered the queue. Both are merge-queue semantic conflicts - each PR is green alone. No workflow diff proposed (this workflow may not edit .github/workflows).",
+    "No in-run retries anywhere: zero Retried/Flaky reporter blocks, every failure retries=0. Any retry policy change would be visible immediately in these numbers.",
+    "CLOSED from W49: followUp[0] ai-gateway-e2e job-scoped cache is by design - pipeline.yml:1768-1769 documents the cache-cold build deliberately. followUp[4] live Bedrock calls - #21291 (merged 2026-12-01) bounded live LLM calls; the count fell 3 -> 1 and moved to GoogleAIStudio. followUp[6] the otelReplay counterexample is now captured (see PRIMARY).",
+    "STILL OPEN from W49: followUp[1] tests-fips is the whole execution envelope (34/35) and is not in the all-ci-passed needs list. followUp[3] models-trpc flake did not recur, but model-definitions.servertest.ts failed twice on 12-01. followUp[8] the 11-24 anomaly remains unexplained. followUp[9] carried items: merge-queue batching, session-factory migration, correctionScoreBilling, app-shell-overflow.spec.ts."
+  ]
+}

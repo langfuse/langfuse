@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="880" viewBox="0 0 820 880" font-family="ui-sans-serif,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="820" height="880" fill="#ffffff"/>
+<text x="70" y="30" font-size="17" font-weight="600" fill="#111827">Langfuse CI/CD merge-queue runtime - 2026-11-30 to 2026-12-07 (W50)</text>
+<text x="70" y="48" font-size="11" fill="#6b7280">Successful merge_group runs only. Daily medians, n=7 sampled per day. 12-05, 12-06 and 12-07 had 0 merge_group runs - omitted.</text>
+<text x="70" y="86" font-size="13" font-weight="600" fill="#374151">Chart 1 - pipeline totals, daily merge_group medians (s)</text>
+<line x1="70" y1="251.3" x2="790" y2="251.3" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="255.3" font-size="10" fill="#9ca3af" text-anchor="end">90</text>
+<line x1="70" y1="201.5" x2="790" y2="201.5" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="205.5" font-size="10" fill="#9ca3af" text-anchor="end">180</text>
+<line x1="70" y1="151.8" x2="790" y2="151.8" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="155.8" font-size="10" fill="#9ca3af" text-anchor="end">270</text>
+<line x1="70" y1="102.0" x2="790" y2="102.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="106.0" font-size="10" fill="#9ca3af" text-anchor="end">360</text>
+<line x1="70" y1="301" x2="790" y2="301" stroke="#9ca3af" stroke-width="1"/>
+<text x="70.0" y="317" font-size="10" fill="#6b7280" text-anchor="middle">11-30</text>
+<text x="250.0" y="317" font-size="10" fill="#6b7280" text-anchor="middle">12-01</text>
+<text x="430.0" y="317" font-size="10" fill="#6b7280" text-anchor="middle">12-02</text>
+<text x="610.0" y="317" font-size="10" fill="#6b7280" text-anchor="middle">12-03</text>
+<text x="790.0" y="317" font-size="10" fill="#6b7280" text-anchor="middle">12-04</text>
+<path d="M70.0 155.1 L250.0 133.5 L430.0 143.5 L610.0 123.6 L790.0 137.9" fill="none" stroke="#3987e5" stroke-width="2.2"/>
+<circle cx="70.0" cy="155.1" r="3.1" fill="#3987e5"/>
+<circle cx="250.0" cy="133.5" r="3.1" fill="#3987e5"/>
+<circle cx="430.0" cy="143.5" r="3.1" fill="#3987e5"/>
+<circle cx="610.0" cy="123.6" r="3.1" fill="#3987e5"/>
+<circle cx="790.0" cy="137.9" r="3.1" fill="#3987e5"/>
+<rect x="70" y="327" width="12" height="3" fill="#3987e5"/>
+<text x="88" y="332" font-size="11" fill="#374151">perceived (start -&gt; run end)</text>
+<path d="M70.0 157.8 L250.0 137.4 L430.0 146.8 L610.0 127.4 L790.0 140.1" fill="none" stroke="#de5a20" stroke-width="2.2"/>
+<circle cx="70.0" cy="157.8" r="3.1" fill="#de5a20"/>
+<circle cx="250.0" cy="137.4" r="3.1" fill="#de5a20"/>
+<circle cx="430.0" cy="146.8" r="3.1" fill="#de5a20"/>
+<circle cx="610.0" cy="127.4" r="3.1" fill="#de5a20"/>
+<circle cx="790.0" cy="140.1" r="3.1" fill="#de5a20"/>
+<rect x="300" y="327" width="12" height="3" fill="#de5a20"/>
+<text x="318" y="332" font-size="11" fill="#374151">execution (merged job union)</text>
+<path d="M70.0 175.5 L250.0 166.1 L430.0 169.4 L610.0 168.3 L790.0 172.2" fill="none" stroke="#8875e0" stroke-width="2.2"/>
+<circle cx="70.0" cy="175.5" r="3.1" fill="#8875e0"/>
+<circle cx="250.0" cy="166.1" r="3.1" fill="#8875e0"/>
+<circle cx="430.0" cy="169.4" r="3.1" fill="#8875e0"/>
+<circle cx="610.0" cy="168.3" r="3.1" fill="#8875e0"/>
+<circle cx="790.0" cy="172.2" r="3.1" fill="#8875e0"/>
+<rect x="530" y="327" width="12" height="3" fill="#8875e0"/>
+<text x="548" y="332" font-size="11" fill="#374151">gated (start -&gt; all-ci-passed)</text>
+<text x="70" y="386" font-size="13" font-weight="600" fill="#374151">Chart 2 - job segments, daily merge_group medians (s)</text>
+<line x1="70" y1="551.3" x2="790" y2="551.3" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="555.3" font-size="10" fill="#9ca3af" text-anchor="end">50</text>
+<line x1="70" y1="501.5" x2="790" y2="501.5" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="505.5" font-size="10" fill="#9ca3af" text-anchor="end">100</text>
+<line x1="70" y1="451.8" x2="790" y2="451.8" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="455.8" font-size="10" fill="#9ca3af" text-anchor="end">150</text>
+<line x1="70" y1="402.0" x2="790" y2="402.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="406.0" font-size="10" fill="#9ca3af" text-anchor="end">200</text>
+<line x1="70" y1="601" x2="790" y2="601" stroke="#9ca3af" stroke-width="1"/>
+<text x="70.0" y="617" font-size="10" fill="#6b7280" text-anchor="middle">11-30</text>
+<text x="250.0" y="617" font-size="10" fill="#6b7280" text-anchor="middle">12-01</text>
+<text x="430.0" y="617" font-size="10" fill="#6b7280" text-anchor="middle">12-02</text>
+<text x="610.0" y="617" font-size="10" fill="#6b7280" text-anchor="middle">12-03</text>
+<text x="790.0" y="617" font-size="10" fill="#6b7280" text-anchor="middle">12-04</text>
+<path d="M70.0 450.8 L250.0 465.7 L430.0 439.8 L610.0 441.8 L790.0 440.8" fill="none" stroke="#3987e5" stroke-width="2.2"/>
+<circle cx="70.0" cy="450.8" r="3.1" fill="#3987e5"/>
+<circle cx="250.0" cy="465.7" r="3.1" fill="#3987e5"/>
+<circle cx="430.0" cy="439.8" r="3.1" fill="#3987e5"/>
+<circle cx="610.0" cy="441.8" r="3.1" fill="#3987e5"/>
+<circle cx="790.0" cy="440.8" r="3.1" fill="#3987e5"/>
+<rect x="70" y="627" width="12" height="3" fill="#3987e5"/>
+<text x="88" y="632" font-size="11" fill="#374151">e2e-tests job</text>
+<path d="M70.0 488.6 L250.0 459.7 L430.0 463.7 L610.0 440.8 L790.0 458.7" fill="none" stroke="#de5a20" stroke-width="2.2"/>
+<circle cx="70.0" cy="488.6" r="3.1" fill="#de5a20"/>
+<circle cx="250.0" cy="459.7" r="3.1" fill="#de5a20"/>
+<circle cx="430.0" cy="463.7" r="3.1" fill="#de5a20"/>
+<circle cx="610.0" cy="440.8" r="3.1" fill="#de5a20"/>
+<circle cx="790.0" cy="458.7" r="3.1" fill="#de5a20"/>
+<rect x="300" y="627" width="12" height="3" fill="#de5a20"/>
+<text x="318" y="632" font-size="11" fill="#374151">tests-storybook job</text>
+<path d="M70.0 482.6 L250.0 473.6 L430.0 478.6 L610.0 459.7 L790.0 482.6" fill="none" stroke="#8875e0" stroke-width="2.2"/>
+<circle cx="70.0" cy="482.6" r="3.1" fill="#8875e0"/>
+<circle cx="250.0" cy="473.6" r="3.1" fill="#8875e0"/>
+<circle cx="430.0" cy="478.6" r="3.1" fill="#8875e0"/>
+<circle cx="610.0" cy="459.7" r="3.1" fill="#8875e0"/>
+<circle cx="790.0" cy="482.6" r="3.1" fill="#8875e0"/>
+<rect x="530" y="627" width="12" height="3" fill="#8875e0"/>
+<text x="548" y="632" font-size="11" fill="#374151">tests-web-client job</text>
+<text x="70" y="686" font-size="13" font-weight="600" fill="#374151">Chart 3 - weekly gated median (s), W45/W46 not analysed</text>
+<line x1="70" y1="795.0" x2="790" y2="795.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="799.0" font-size="10" fill="#9ca3af" text-anchor="end">90</text>
+<line x1="70" y1="764.0" x2="790" y2="764.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="768.0" font-size="10" fill="#9ca3af" text-anchor="end">180</text>
+<line x1="70" y1="733.0" x2="790" y2="733.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="737.0" font-size="10" fill="#9ca3af" text-anchor="end">270</text>
+<line x1="70" y1="702.0" x2="790" y2="702.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="706.0" font-size="10" fill="#9ca3af" text-anchor="end">360</text>
+<line x1="70" y1="826" x2="790" y2="826" stroke="#9ca3af" stroke-width="1"/>
+<text x="70.0" y="842" font-size="10" fill="#6b7280" text-anchor="middle">W42</text>
+<text x="190.0" y="842" font-size="10" fill="#6b7280" text-anchor="middle">W43</text>
+<text x="310.0" y="842" font-size="10" fill="#6b7280" text-anchor="middle">W44</text>
+<text x="430.0" y="842" font-size="10" fill="#6b7280" text-anchor="middle">W47</text>
+<text x="550.0" y="842" font-size="10" fill="#6b7280" text-anchor="middle">W48</text>
+<text x="670.0" y="842" font-size="10" fill="#6b7280" text-anchor="middle">W49</text>
+<text x="790.0" y="842" font-size="10" fill="#6b7280" text-anchor="middle">W50</text>
+<path d="M70.0 748.1 L190.0 733.2 L310.0 712.0 L430.0 737.8 L550.0 731.8 L670.0 747.8 L790.0 744.0" fill="none" stroke="#3987e5" stroke-width="2.2"/>
+<circle cx="70.0" cy="748.1" r="3.1" fill="#3987e5"/>
+<circle cx="190.0" cy="733.2" r="3.1" fill="#3987e5"/>
+<circle cx="310.0" cy="712.0" r="3.1" fill="#3987e5"/>
+<circle cx="430.0" cy="737.8" r="3.1" fill="#3987e5"/>
+<circle cx="550.0" cy="731.8" r="3.1" fill="#3987e5"/>
+<circle cx="670.0" cy="747.8" r="3.1" fill="#3987e5"/>
+<circle cx="790.0" cy="744.0" r="3.1" fill="#3987e5"/>
+<rect x="70" y="852" width="12" height="3" fill="#3987e5"/>
+<text x="88" y="857" font-size="11" fill="#374151">gated median</text>
+</svg>
