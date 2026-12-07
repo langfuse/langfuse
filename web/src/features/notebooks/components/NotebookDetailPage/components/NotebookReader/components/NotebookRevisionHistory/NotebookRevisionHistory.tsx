@@ -36,7 +36,7 @@ export function NotebookRevisionHistory({
           <li key={number}>
             <SheetClose asChild>
               <Link
-                href={`${notebookPath}${documentId && documentIds?.includes(documentId) ? `/${encodeURIComponent(documentId)}` : ""}${publishedAt ? `?revision=${number}` : ""}`}
+                href={`${notebookPath}${documentId && documentIds?.includes(documentId) ? `/${encodeURIComponent(documentId)}` : ""}?revision=${number}`}
                 aria-current={number === revision ? "page" : undefined}
                 className="hover:bg-accent aria-[current=page]:bg-accent flex min-h-11 items-center justify-between gap-2 rounded-md px-3 py-2 text-sm"
               >

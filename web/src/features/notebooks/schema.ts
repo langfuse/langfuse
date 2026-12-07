@@ -110,21 +110,26 @@ export const notebookLayoutSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+export function hasValidDocumentPropertyDepth(value: unknown) {
+  const pending = [{ value, depth: 0 }];
+  while (pending.length > 0) {
+    const entry = pending.pop();
+    if (!entry) break;
+    if (entry.depth > MAX_NOTEBOOK_NESTING) return false;
+    if (typeof entry.value !== "object" || entry.value === null) continue;
+    for (const child of Object.values(entry.value)) {
+      pending.push({ value: child, depth: entry.depth + 1 });
+    }
+  }
+  return true;
+}
+
 const documentProperties = z
   .unknown()
-  .refine((value) => {
-    const pending = [{ value, depth: 0 }];
-    while (pending.length > 0) {
-      const entry = pending.pop();
-      if (!entry) break;
-      if (entry.depth > MAX_NOTEBOOK_NESTING) return false;
-      if (typeof entry.value !== "object" || entry.value === null) continue;
-      for (const child of Object.values(entry.value)) {
-        pending.push({ value: child, depth: entry.depth + 1 });
-      }
-    }
-    return true;
-  }, "Document properties are nested too deeply.")
+  .refine(
+    hasValidDocumentPropertyDepth,
+    "Document properties are nested too deeply.",
+  )
   .pipe(z.record(z.string(), z.json()));
 
 export const notebookDocumentSchema = z.strictObject({

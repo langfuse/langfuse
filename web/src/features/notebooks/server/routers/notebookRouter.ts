@@ -110,15 +110,6 @@ export const notebookRouter = createTRPCRouter({
       FROM notebook_revisions r
       JOIN notebooks n ON n.id = r.notebook_id
       WHERE n.id = ${input.notebookId} AND n.project_id = ${input.projectId} AND n.owner_id = ${ctx.session.user.id}
-        AND (
-          r.published_at IS NOT NULL OR r.number = (
-            SELECT latest.number
-            FROM notebook_revisions latest
-            WHERE latest.notebook_id = n.id
-            ORDER BY latest.number DESC
-            LIMIT 1
-          )
-        )
       ORDER BY r.number DESC
       `;
     return revisions.map(({ layout, ...revision }) => ({

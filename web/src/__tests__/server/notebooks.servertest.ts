@@ -550,6 +550,7 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
   );
   expect((await caller.history(ref)).map(({ number }) => number)).toEqual([
     approved.revision,
+    approval.revision,
   ]);
   const latest = await save({
     ...ref,
@@ -562,7 +563,15 @@ it("rejects stale approvals and conflicting edits and preserves pinned publicati
   expect((await caller.history(ref)).map(({ number }) => number)).toEqual([
     latest.revision,
     approved.revision,
+    approval.revision,
   ]);
+  await expect(
+    caller.view({ ...ref, revision: approval.revision }),
+  ).resolves.toMatchObject({
+    number: approval.revision,
+    publishedAt: null,
+    document: { title: "Report" },
+  });
   await expect(caller.publish({ ...ref, ...approved })).rejects.toMatchObject({
     code: "CONFLICT",
   });

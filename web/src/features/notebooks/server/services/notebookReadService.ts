@@ -27,9 +27,7 @@ async function resolveNotebook(db: typeof prisma, input: NotebookViewRef) {
       title: true,
       revisions: {
         where:
-          input.revision === undefined
-            ? undefined
-            : { number: input.revision, publishedAt: { not: null } },
+          input.revision === undefined ? undefined : { number: input.revision },
         orderBy: { number: "desc" },
         take: 1,
         select: {

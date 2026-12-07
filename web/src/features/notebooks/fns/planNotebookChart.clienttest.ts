@@ -2,12 +2,8 @@ import { describe, expect, it } from "vitest";
 import { singleChart } from "@langfuse/shared/dashboards";
 import { applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
 import { normalizeMultiQueryResults } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
-import {
-  notebookChartToWidget,
-  widgetToNotebookChart,
-} from "./convertNotebookChart";
 import { planNotebookChart } from "./planNotebookChart";
-import { type NotebookBlock } from "../schema";
+import { storedNotebookBlockSchema, type NotebookBlock } from "../schema";
 
 const chart = {
   id: "calls",
@@ -51,15 +47,12 @@ const chart = {
   },
 } satisfies NotebookBlock;
 
-describe("notebook chart conversion", () => {
-  it("round trips multiple queries and formulas with a fixed notebook time range", () => {
-    const { definition, timeRange } = notebookChartToWidget(chart);
-    const converted = widgetToNotebookChart(definition, {
-      id: chart.id,
-      timeRange,
-    });
-    expect(converted).toEqual(chart);
-    const plan = planNotebookChart(converted);
+describe("notebook chart planning", () => {
+  it("plans multiple queries with a fixed time range and evaluates their formula", () => {
+    const block = storedNotebookBlockSchema.parse(chart);
+    if (block.schema !== "chart@1") throw new Error("Expected a chart block");
+    const { config, timeRange } = block.props;
+    const plan = planNotebookChart(block);
     expect(
       plan.queries.map(({ source, query }) => ({
         id: source.id,
@@ -83,10 +76,9 @@ describe("notebook chart conversion", () => {
       })),
     );
     expect(
-      applyMultiQueryFormulas(
-        singleChart(converted.props.config),
-        results,
-      ).values.find(({ metricId }) => metricId === "ratio")?.value,
+      applyMultiQueryFormulas(singleChart(config), results).values.find(
+        ({ metricId }) => metricId === "ratio",
+      )?.value,
     ).toBe(3);
   });
 });

@@ -11,6 +11,7 @@ import {
 import { type z } from "zod";
 import { decodeNotebookBlockLine } from "../../fns/decodeNotebookBlockLine";
 import {
+  hasValidDocumentPropertyDepth,
   MAIN_NOTEBOOK_DOCUMENT,
   MAX_NOTEBOOK_BLOCKS,
   MAX_NOTEBOOK_DOCUMENT_BYTES,
@@ -165,6 +166,12 @@ async function validatePublication(
 function validateDocumentProperties(
   properties: Draft["documents"][number]["properties"],
 ) {
+  if (!hasValidDocumentPropertyDepth(properties)) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "Document properties are nested too deeply.",
+    });
+  }
   if (
     Buffer.byteLength(JSON.stringify(properties)) > MAX_NOTEBOOK_DOCUMENT_BYTES
   ) {
