@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
@@ -131,13 +131,6 @@ export function GatewayModelAccessPolicyFormDialog({
       .filter((connection) => connection.isCatalogUnknown)
       .map((connection) => connection.name) ?? [];
 
-  const handleOnlyPricedModelsChange = (checked: boolean) => {
-    form.setValue("onlyPricedModels", checked, {
-      shouldDirty: true,
-      shouldValidate: true,
-    });
-  };
-
   const handleValidSubmit = (values: GatewayModelAccessPolicyFormValues) => {
     onSubmit(values);
   };
@@ -217,12 +210,22 @@ export function GatewayModelAccessPolicyFormDialog({
             ) : null}
           </div>
 
-          <PolicyToggleRow
-            label="Only allow models with a price"
-            description="Require configured pricing to call a model."
-            tooltip="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
-            checked={onlyPricedModels}
-            onCheckedChange={handleOnlyPricedModelsChange}
+          <Controller
+            control={form.control}
+            name="onlyPricedModels"
+            render={({ field, fieldState }) => (
+              <PolicyToggleRow
+                label="Only allow models with a price"
+                description="Require configured pricing to call a model."
+                tooltip="Blocks models without an organization or Langfuse price. Providers that report billed cost directly (OpenRouter, Vercel, xAI) are always allowed."
+                name={field.name}
+                checked={field.value}
+                onBlur={field.onBlur}
+                onCheckedChange={field.onChange}
+                ref={field.ref}
+                aria-invalid={Boolean(fieldState.error)}
+              />
+            )}
           />
 
           <FormField control={form.control} name="targets" label="Applies to">
