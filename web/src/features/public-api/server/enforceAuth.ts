@@ -113,6 +113,8 @@ export async function enforceAuth({
       case "admin":
         return enforceAdminAuthz(context, req, span, action);
       case "apiKey":
+      case "oauth":
+        return enforceOAuthAuthz(context, req, action, span);
         return enforceApiKeyAuthz(context, req, span, action);
       default:
         return infrastructureError(`Unexpected principal on the public api`);
@@ -159,6 +161,25 @@ function enforceApiKeyAuthz(
   return enforceProjectAuthz(context, req, span, action);
 }
 
+/** enforceOAuthAuthz authorizes an OAuth access token's request against the one project its grant is bound to; organization actions are out of its reach. */
+function enforceOAuthAuthz(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  action: ApiAction,
+  span: Span,
+): EnforceAuthResult {
+  if (context.principal.kind !== "oauth") {
+    return infrastructureError(`Unexpected principal on the public api`);
+  }
+  addUserToSpan({ userId: context.principal.userId }, span);
+  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
+    return forbiddenError(
+      "OAuth access tokens are bound to one project and cannot perform organization actions",
+    );
+  }
+  return enforceProjectAuthz(context, req, action, span);
+}
+
 /** enforceOrgAuthz authorizes an org action against the api key's bound org. */
 function enforceOrgAuthz(
   context: AuthorizationContext,
@@ -173,6 +194,7 @@ function enforceOrgAuthz(
   return access(context, org.orgId);
 }
 
+/** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key or OAuth request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
 /** enforceProjectAuthz authorizes a project action, or skips authz, on the project the request names within the api key's bound org. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
@@ -217,6 +239,7 @@ function getOrgId(
     return notFoundError("Project not found or you don't have access to it");
   }
 
+  if (!orgId) return infrastructureError(`Missing bound org on credential`);
   addUserToSpan({ orgId }, span);
   return { success: true, orgId };
 }
@@ -385,14 +408,18 @@ async function lookupProjectOrgId(
   }
 }
 
+/** getBoundOrgId returns the org an api key or OAuth token is bound to. */
 /** getBoundOrgId returns the org an api key is bound to. */
 function getBoundOrgId(context: AuthorizationContext): string | undefined {
+  if (!("boundResource" in context.principal)) return undefined;
   if (context.principal.kind !== "apiKey") return undefined;
   return context.principal.boundResource.orgId;
 }
 
+/** getBoundProjectId returns the project an api key or OAuth token is bound to, when it is project-scoped. */
 /** getBoundProjectId returns the project an api key is bound to, when it is project-scoped. */
 function getBoundProjectId(context: AuthorizationContext): string | undefined {
+  if (!("boundResource" in context.principal)) return undefined;
   if (context.principal.kind !== "apiKey") return undefined;
   return context.principal.boundResource.projectId;
 }
