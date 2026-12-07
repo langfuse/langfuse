@@ -333,9 +333,9 @@
         "playground-organizationdropdownmenu--test-search"
       ]
     },
-      "ControlledSelectInput": {
+    "ControlledSelectInput": {
       "skip": [
-          "design-components-controlledselectinput--external-results"
+        "design-components-controlledselectinput--external-results"
       ]
     },
     "TabBar": {
@@ -353,6 +353,12 @@
     },
     "LangfuseWordmark": {
       "cardMode": "column"
+    },
+    "OverflowList": {
+      "cardMode": "column"
+    },
+    "Timeline": {
+      "cardMode": "column"
     }
   },
   "extraFonts": [
@@ -363,17 +369,13 @@
     "ChartTooltip": null,
     "dropdown-menu": null,
     "mobile-page-actions-content": "MobilePageActionsContent",
-    "MarkdownViewer": "MarkdownView",
     "drawer": "Drawer",
     "SortableList": null
   },
   "readmeHeader": ".design-sync/conventions.md",
   "storyImports": {
     "shim": [
-      "/components/ui/ai-assisted-input.tsx",
-      "/components/ui/drawer.tsx",
-      "/components/ui/MarkdownViewer.tsx",
-      "/components/grouped-score-badge.tsx"
+      "/components/ui/drawer.tsx"
     ]
   }
 }
