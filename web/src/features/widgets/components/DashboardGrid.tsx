@@ -179,7 +179,7 @@ export function DashboardGrid({
       isResizable: canEdit,
       isDraggable: canEdit && !isSmallScreen,
       minW: 2,
-      minH: minRows(w.id),
+      minH: Math.min(w.y_size, minRows(w.id)),
     };
   });
 

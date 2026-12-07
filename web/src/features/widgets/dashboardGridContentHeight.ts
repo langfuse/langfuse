@@ -82,9 +82,13 @@ export function persistedGridLayout(
       y_size: staysContentSized(item)
         ? widget.y_size
         : Math.max(
-            textCardIds.has(item.i) || contentSizedIds.has(item.i)
-              ? MIN_TEXT_CARD_ROWS
-              : MIN_CARD_ROWS,
+            // The minimum never grows a card past the rows it was saved with.
+            Math.min(
+              widget.y_size,
+              textCardIds.has(item.i) || contentSizedIds.has(item.i)
+                ? MIN_TEXT_CARD_ROWS
+                : MIN_CARD_ROWS,
+            ),
             Math.round(item.h),
           ),
     };

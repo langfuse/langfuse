@@ -160,6 +160,16 @@ describe("content-sized Markdown grid rows", () => {
       ).find((item) => item.id === "left")!.y_size,
     ).toBe(1);
 
+    // Saved at one row, it stays one row while it is not yet known as a text card.
+    const oneRow = placements.map((item) =>
+      item.id === "left" ? { ...item, y_size: 1 } : item,
+    );
+    expect(
+      persistedGridLayout(oneRow, narrowText, new Set(["text"])).find(
+        (item) => item.id === "left",
+      )!.y_size,
+    ).toBe(1);
+
     expect(contentSizedResizeRows({ w: 12, h: 4 }, text.h)).toBe(text.h);
   });
 });
