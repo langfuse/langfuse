@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary */
 import {
   assertUnreachable,
+  EvalTargetObject,
   EvalTemplateType,
   extractVariables,
   InternalServerError,
@@ -8,6 +9,8 @@ import {
   parseDecisionModelQuestions,
   PersistedEvalOutputDefinitionSchema,
   resolvePersistedEvalOutputDefinition,
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   variableMappingList,
   type FilterState,
   type ObservationVariableMapping,
@@ -37,6 +40,7 @@ import {
   type LegacyPromptVariableMappingType,
   type PromptVariableMappingInputType,
   type PromptVariableMappingReadType,
+  type PublicEvaluationRuleTargetType,
   type PublicEvaluatorOutputDefinitionType,
 } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 
@@ -50,6 +54,7 @@ const PUBLIC_MAPPING_SOURCE_TO_INTERNAL_COLUMN: Record<
   tool_calls: "toolCalls",
   expected_output: "experimentItemExpectedOutput",
   experiment_item_metadata: "experimentItemMetadata",
+  threads: TRACE_TRANSCRIPT_EVAL_COLUMN,
 };
 
 const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
@@ -67,7 +72,30 @@ const INTERNAL_MAPPING_COLUMN_TO_PUBLIC_SOURCE: Record<
   experimentItemExpectedOutput: "expected_output",
   experimentItemMetadata: "experiment_item_metadata",
   experiment_item_metadata: "experiment_item_metadata",
+  [TRACE_TRANSCRIPT_EVAL_COLUMN]: "threads",
 };
+
+type RuleTargetObject = EvalTargetObject | typeof TopicsTargetObject;
+
+const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
+  RuleTargetObject,
+  PublicEvaluationRuleTargetType
+> = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.EXPERIMENT]: "observation",
+  [TopicsTargetObject]: "trace",
+  [EvalTargetObject.TRACE]: "legacy_trace",
+  [EvalTargetObject.DATASET]: "legacy_dataset",
+};
+
+export function toRuleTargetObjects(target: PublicEvaluationRuleTargetType) {
+  return (
+    Object.keys(PUBLIC_RULE_TARGET_BY_TARGET_OBJECT) as RuleTargetObject[]
+  ).filter(
+    (targetObject) =>
+      PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[targetObject] === target,
+  );
+}
 
 export const PUBLIC_API_EVALUATOR_TYPES: EvalTemplateType[] = [
   EvalTemplateType.LLM_AS_JUDGE,
@@ -469,6 +497,7 @@ export function toPublicRule(rule: ServiceRule) {
   return EvaluationRule.parse({
     id: rule.id,
     name: rule.name,
+    target: PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[rule.targetObject],
     createdBy: toCreator(rule.createdByUser),
     enabled: rule.enabled,
     sampling: rule.sampling,

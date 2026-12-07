@@ -4,6 +4,7 @@ import {
   PromptVariableMapping,
   PromptVariableMappingInput,
   PublicEvaluationRuleReadFilter,
+  PublicEvaluationRuleTarget,
   StableEvaluationRuleFilter,
 } from "./publicEvalsContract";
 import {
@@ -33,6 +34,7 @@ export const EvaluationRule = z
   .object({
     id: z.string(),
     name: z.string(),
+    target: PublicEvaluationRuleTarget,
     createdBy: PublicApiCreator.nullable(),
     enabled: z.boolean(),
     sampling: z.number().min(0).max(1),
@@ -85,6 +87,7 @@ export const ListEvaluationRulesQuery = z
   .object({
     limit: publicApiPaginationLimitZod,
     cursor: EncodedResourceCursor.optional(),
+    target: PublicEvaluationRuleTarget.optional(),
   })
   .strict();
 

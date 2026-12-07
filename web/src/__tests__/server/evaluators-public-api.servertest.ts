@@ -3,6 +3,7 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   LLMAdapter,
+  TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
@@ -813,6 +814,82 @@ describe("stable evaluators public API", () => {
     await storeMapping("unknown_column");
     const dropped = await patchPrompt("Judge strictly: {{expected}}");
     expect(dropped.body).toMatchObject({ version: 3, variableMapping: null });
+  });
+
+  it("round-trips threads mappings and exposes trace rule assignments", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const variableMapping = [
+      {
+        variable: "conversation",
+        source: "threads",
+        jsonPath: "$[0].messages",
+      },
+    ];
+    const definition = {
+      type: "llm_as_judge",
+      prompt: "Judge {{conversation}}",
+      outputDefinition: { dataType: "BOOLEAN" },
+    };
+    const created = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      { name: "trace evaluator", ...definition, variableMapping },
+      auth,
+      201,
+    );
+    expect(created.body.variableMapping).toEqual(variableMapping);
+
+    const traceRule = await new RuleService(prisma, async () => undefined, {
+      includeTraceTranscriptRules: true,
+    }).createTraceTranscriptRule(
+      {
+        projectId,
+        name: "trace rule inheriting threads",
+        targetObject: TopicsTargetObject,
+        filter: [],
+        sampling: 1,
+        enabled: true,
+        evaluatorAssignments: [
+          { evaluatorId: created.body.id, variableMapping: null },
+        ],
+      },
+      null,
+    );
+    const traceAssignments = [{ evaluationRuleId: traceRule.id }];
+
+    const fetched = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "GET",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      undefined,
+      auth,
+    );
+    expect(fetched.body.evaluationRuleAssignments).toEqual(traceAssignments);
+    const listed = await makeZodVerifiedAPICall(
+      ListEvaluatorsResponse,
+      "GET",
+      "/api/public/v2/evaluators",
+      undefined,
+      auth,
+    );
+    expect(listed.body.data).toEqual([
+      expect.objectContaining({ evaluationRuleAssignments: traceAssignments }),
+    ]);
+
+    const drifted = await makeAPICall(
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      {
+        ...definition,
+        variableMapping: [{ variable: "conversation", source: "input" }],
+      },
+      auth,
+    );
+    expect(drifted.status).toBe(400);
+    expect(PublicApiError.parse(drifted.body).message).toContain(
+      '"trace rule inheriting threads"',
+    );
   });
 
   it("patches an evaluator", async () => {

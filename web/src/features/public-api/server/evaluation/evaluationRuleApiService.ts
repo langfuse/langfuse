@@ -12,22 +12,27 @@ import {
   encodeResourceCursor,
   type ResourceCursorType,
 } from "@/src/features/public-api/types/evaluation/evaluators";
+import type { PublicEvaluationRuleTargetType } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
   toInternalAssignments,
   toInternalFilters,
   toPublicRule,
+  toRuleTargetObjects,
 } from "./evaluationAdapters";
 
 function ruleService(auditScope: ApiAccessScope) {
-  return new RuleService(prisma, ({ action, ruleId, projectId }) =>
-    auditLog({
-      action,
-      resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-      resourceId: ruleId,
-      projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-    }),
+  return new RuleService(
+    prisma,
+    ({ action, ruleId, projectId }) =>
+      auditLog({
+        action,
+        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: ruleId,
+        projectId,
+        orgId: auditScope.orgId,
+        apiKeyId: auditScope.apiKeyId,
+      }),
+    { includeTraceTranscriptRules: true },
   );
 }
 
@@ -35,11 +40,15 @@ export async function listEvaluationRulesForPublicApi(params: {
   projectId: string;
   limit: number;
   cursor?: ResourceCursorType;
+  target?: PublicEvaluationRuleTargetType;
   auditScope: ApiAccessScope;
 }) {
   const result = await ruleService(params.auditScope).listCursor({
     projectId: params.projectId,
     limit: params.limit,
+    targetObjects: params.target
+      ? toRuleTargetObjects(params.target)
+      : undefined,
     cursor: params.cursor
       ? {
           createdAt: new Date(params.cursor.lastCreatedAt),
