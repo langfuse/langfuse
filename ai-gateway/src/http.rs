@@ -417,15 +417,15 @@ impl<'de> serde::de::Visitor<'de> for MembersSeed {
                 "model" => members.model.record(value),
                 "stream" => members.stream.record(value),
                 "stream_options" => members.stream_options.record(value),
-                "reasoning_effort" => members.reasoning_effort.record(value),
+                "reasoning_effort" | "reasoningEffort" => members.reasoning_effort.record(value),
                 "reasoning" => members.reasoning.record(value),
                 "service_tier" => members.service_tier.record(value),
                 "output_config" => members.output_config.record(value),
                 "thinking" => members.thinking.record(value),
                 "speed" => members.speed.record(value),
-                "extra_body" => members.extra_body.record(value),
+                "extra_body" | "extraBody" => members.extra_body.record(value),
                 "enable_thinking" => members.enable_thinking.record(value),
-                "thinking_budget" => members.thinking_budget.record(value),
+                "thinking_budget" | "thinkingBudget" => members.thinking_budget.record(value),
                 _ => {}
             }
             if let Some(seen) = self

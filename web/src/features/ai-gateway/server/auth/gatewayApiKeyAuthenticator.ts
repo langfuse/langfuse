@@ -63,6 +63,8 @@ export type GatewayApiKeyAuthContext = Omit<
   requestOptions: GatewayPolicyRequestOptions;
   /** True when the caller's policy requires a price check that was deferred to run alongside rate limiting. */
   requiresModelPriceCheck?: boolean;
+  /** Options to apply after `verifyModelPrice` confirms the model has a price, when mixed priced/unpriced policies differ. */
+  deferredPricedRequestOptions?: GatewayPolicyRequestOptions;
 };
 
 type GatewayApiKeyAuthenticatorConfig = {
@@ -111,6 +113,7 @@ export class GatewayApiKeyAuthenticator {
     }
     let requiresModelPriceCheck = false;
     let requestOptions = UNRESTRICTED_REQUEST_OPTIONS;
+    let deferredPricedRequestOptions: GatewayPolicyRequestOptions | undefined;
     // Policies govern which models a caller may use, and a key's own patterns
     // narrow them further; a denial reads the same either way.
     if (route.connection) {
@@ -164,6 +167,9 @@ export class GatewayApiKeyAuthenticator {
           unpricedOptions.maxReasoningLevel === pricedOptions.maxReasoningLevel
         ) {
           requestOptions = unpricedOptions;
+        } else if (params.deferModelPriceCheck) {
+          requestOptions = unpricedOptions;
+          deferredPricedRequestOptions = pricedOptions;
         } else {
           const isPriced = await this.isModelPriced(
             context.organizationId,
@@ -180,24 +186,38 @@ export class GatewayApiKeyAuthenticator {
       connection: route.connection,
       requestOptions,
       requiresModelPriceCheck,
+      deferredPricedRequestOptions,
     };
   }
 
   /**
-   * Verifies `onlyPricedModels` when deferred from `authenticateRequest`.
-   * Starts immediately so /resolve can run it alongside rate limiting.
+   * Verifies `onlyPricedModels` (or resolves deferred mixed-pricing request
+   * options) when deferred from `authenticateRequest`. Starts immediately so
+   * `/resolve` can run it alongside rate limiting.
    */
   verifyModelPrice(context: GatewayApiKeyAuthContext): Promise<void> {
-    if (!context.requiresModelPriceCheck || !context.providerModel) {
-      return Promise.resolve();
+    if (!context.providerModel) return Promise.resolve();
+    if (context.requiresModelPriceCheck) {
+      const check = this.assertModelPriced(
+        context.organizationId,
+        context.providerModel,
+      );
+      // Avoid an unhandled rejection if rate limiting rejects before callers await this.
+      check.catch(() => {});
+      return check;
     }
-    const check = this.assertModelPriced(
-      context.organizationId,
-      context.providerModel,
-    );
-    // Avoid an unhandled rejection if rate limiting rejects before callers await this.
-    check.catch(() => {});
-    return check;
+    if (context.deferredPricedRequestOptions) {
+      const pricedOptions = context.deferredPricedRequestOptions;
+      const check = this.isModelPriced(
+        context.organizationId,
+        context.providerModel,
+      ).then((isPriced) => {
+        if (isPriced) context.requestOptions = pricedOptions;
+      });
+      check.catch(() => {});
+      return check;
+    }
+    return Promise.resolve();
   }
 
   private async isModelPriced(

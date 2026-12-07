@@ -183,31 +183,46 @@ fn check_google_extra_body(
         NestedField::Present(raw) if raw.get() == "null" => return Ok(()),
         NestedField::Present(raw) => raw.get().as_bytes(),
     };
-    let ObjectScan::Members([thinking_config]) =
-        extract_object_members(google_raw, &["thinking_config"])
+    let ObjectScan::Members([snake_config, camel_config]) =
+        extract_object_members(google_raw, &["thinking_config", "thinkingConfig"])
     else {
         return Ok(());
     };
-    let config_raw = match thinking_config {
+    let config_raw = match merge_nested_aliases(snake_config, camel_config) {
         NestedField::Absent => return Ok(()),
         NestedField::Duplicated => return Err(ResolutionError::ReasoningLevelNotAllowed),
         NestedField::Present(raw) if raw.get() == "null" => return Ok(()),
         NestedField::Present(raw) => raw.get().as_bytes(),
     };
-    let ObjectScan::Members([thinking_level, thinking_budget]) =
-        extract_object_members(config_raw, &["thinking_level", "thinking_budget"])
+    let ObjectScan::Members([snake_level, camel_level, snake_budget, camel_budget]) =
+        extract_object_members(
+            config_raw,
+            &[
+                "thinking_level",
+                "thinkingLevel",
+                "thinking_budget",
+                "thinkingBudget",
+            ],
+        )
     else {
         return Ok(());
     };
-    match thinking_level {
+    match merge_nested_aliases(snake_level, camel_level) {
         NestedField::Absent => {}
         NestedField::Duplicated => return Err(ResolutionError::ReasoningLevelNotAllowed),
         NestedField::Present(raw) => check_effort_bytes(raw.get().as_bytes(), cap)?,
     }
-    match thinking_budget {
+    match merge_nested_aliases(snake_budget, camel_budget) {
         NestedField::Absent => Ok(()),
         NestedField::Duplicated => Err(ResolutionError::ReasoningLevelNotAllowed),
         NestedField::Present(raw) => check_budget_bytes(raw.get().as_bytes(), cap),
+    }
+}
+
+fn merge_nested_aliases<'a>(a: NestedField<'a>, b: NestedField<'a>) -> NestedField<'a> {
+    match (a, b) {
+        (NestedField::Absent, other) | (other, NestedField::Absent) => other,
+        _ => NestedField::Duplicated,
     }
 }
 
@@ -485,7 +500,7 @@ mod tests {
     fn fields_from(body: &str) -> PolicyRequestFields {
         struct Locator<'a> {
             bytes: &'a [u8],
-            target: &'a str,
+            targets: &'a [&'a str],
             found: &'a mut RawField,
         }
         impl<'de> Visitor<'de> for Locator<'_> {
@@ -496,7 +511,7 @@ mod tests {
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
                 while let Some(key) = map.next_key::<Cow<'de, str>>()? {
                     let raw: &'de RawValue = map.next_value()?;
-                    if key == self.target {
+                    if self.targets.contains(&key.as_ref()) {
                         let start = raw.get().as_ptr().addr() - self.bytes.as_ptr().addr();
                         let range = start..start + raw.get().len();
                         *self.found = match self.found {
@@ -508,28 +523,28 @@ mod tests {
                 Ok(())
             }
         }
-        fn locate(body: &str, target: &str) -> RawField {
+        fn locate(body: &str, targets: &[&str]) -> RawField {
             let bytes = body.as_bytes();
             let mut found = RawField::Absent;
             let mut de = serde_json::Deserializer::from_slice(bytes);
             let _ = de.deserialize_map(Locator {
                 bytes,
-                target,
+                targets,
                 found: &mut found,
             });
             found
         }
 
         PolicyRequestFields {
-            reasoning_effort: locate(body, "reasoning_effort"),
-            reasoning: locate(body, "reasoning"),
-            service_tier: locate(body, "service_tier"),
-            output_config: locate(body, "output_config"),
-            thinking: locate(body, "thinking"),
-            speed: locate(body, "speed"),
-            extra_body: locate(body, "extra_body"),
-            enable_thinking: locate(body, "enable_thinking"),
-            thinking_budget: locate(body, "thinking_budget"),
+            reasoning_effort: locate(body, &["reasoning_effort", "reasoningEffort"]),
+            reasoning: locate(body, &["reasoning"]),
+            service_tier: locate(body, &["service_tier"]),
+            output_config: locate(body, &["output_config"]),
+            thinking: locate(body, &["thinking"]),
+            speed: locate(body, &["speed"]),
+            extra_body: locate(body, &["extra_body", "extraBody"]),
+            enable_thinking: locate(body, &["enable_thinking"]),
+            thinking_budget: locate(body, &["thinking_budget", "thinkingBudget"]),
         }
     }
 
@@ -694,6 +709,31 @@ mod tests {
                 r#"{"model":"vertex:google/gemini-2.5","extra_body":{"google":{"thinking_config":{"thinking_budget":4096}}}}"#,
             ),
             Ok(())
+        );
+        // Google proto-JSON camelCase aliases and mixed-case duplicates.
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"vertex:google/gemini-2.5","extraBody":{"google":{"thinkingConfig":{"thinkingBudget":24576}}}}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"vertex:google/gemini-3","reasoningEffort":"high"}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"vertex:google/gemini-3","reasoning_effort":"low","reasoningEffort":"low"}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
         );
         // Alibaba Cloud top-level `enable_thinking` and `thinking_budget`.
         assert_eq!(
