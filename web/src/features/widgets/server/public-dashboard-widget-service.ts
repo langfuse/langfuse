@@ -380,9 +380,19 @@ export async function updatePublicDashboardWidget(params: {
   const chartTypeChanged =
     params.input.chartType !== undefined &&
     params.input.chartType !== currentPublic.chartType;
-  const input = normalizePublicDashboardWidgetInput({
+  // Stored filters are only re-checked when the patch sends filters or moves
+  // the widget to another view, so a filter that has since become invalid
+  // does not block unrelated edits such as a rename.
+  const keepStoredFilters =
+    params.input.filters === undefined &&
+    (params.input.view === undefined ||
+      params.input.view === currentPublic.view);
+  const normalized = normalizePublicDashboardWidgetInput({
     ...currentPublic,
     ...params.input,
+    filters: keepStoredFilters
+      ? []
+      : (params.input.filters ?? currentPublic.filters),
     // A chartType change without an explicit chartConfig resets the config
     // to the new type; carrying the stale config type over would always
     // fail validation.
@@ -392,6 +402,9 @@ export async function updatePublicDashboardWidget(params: {
         ? { type: params.input.chartType }
         : currentPublic.chartConfig),
   });
+  const input = keepStoredFilters
+    ? { ...normalized, filters: currentPublic.filters }
+    : normalized;
   const persistedMinVersion =
     current.view === queryViewToDashboardWidgetView[input.view]
       ? current.minVersion
