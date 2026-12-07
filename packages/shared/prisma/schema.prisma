@@ -619,24 +619,37 @@ enum GatewayModelAccessAssignmentScope {
   API_KEY
 }
 
+enum GatewayReasoningLevel {
+  MINIMAL
+  LOW
+  MEDIUM
+  HIGH
+  XHIGH
+  MAX
+}
+
 // A named set of allowed model patterns (glob `*` and `-` excludes) that grants
 // callers access to models. Policies assigned to a group, user, or API key
 // replace any ORGANIZATION ("Everyone") policy for that caller.
 model GatewayModelAccessPolicy {
-  id               String                               @id @default(cuid())
-  organizationId   String                               @map("organization_id")
-  organization     Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name             String
+  id                String                               @id @default(cuid())
+  organizationId    String                               @map("organization_id")
+  organization      Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name              String
   // Model patterns granted by this policy; `[]` grants no models.
-  allowedModels    Json                                 @default("[]") @map("allowed_models") @db.JsonB
+  allowedModels     Json                                 @default("[]") @map("allowed_models") @db.JsonB
   // When true, models without an organization or Langfuse price are denied
   // (unless the connection's provider reports billed cost directly).
-  onlyPricedModels Boolean                              @default(false) @map("only_priced_models")
-  createdBy        String?                              @map("created_by")
-  createdByUser  User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
-  createdAt      DateTime                             @default(now()) @map("created_at")
-  updatedAt      DateTime                             @default(now()) @updatedAt @map("updated_at")
-  assignments    GatewayModelAccessPolicyAssignment[]
+  onlyPricedModels  Boolean                              @default(false) @map("only_priced_models")
+  // When false, requests asking for provider fast or priority tiers are denied.
+  allowFastMode     Boolean                              @default(true) @map("allow_fast_mode")
+  // Null means no cap; when set, explicit reasoning levels above this are denied.
+  maxReasoningLevel GatewayReasoningLevel?               @map("max_reasoning_level")
+  createdBy         String?                              @map("created_by")
+  createdByUser     User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt         DateTime                             @default(now()) @map("created_at")
+  updatedAt         DateTime                             @default(now()) @updatedAt @map("updated_at")
+  assignments       GatewayModelAccessPolicyAssignment[]
 
   @@unique([organizationId, name])
   @@index([organizationId])

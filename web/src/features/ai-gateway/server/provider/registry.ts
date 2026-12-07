@@ -22,6 +22,7 @@ import {
   getVertexAccessToken,
   vertexOpenAICompatibleBaseUrl,
 } from "@/src/features/ai-gateway/server/provider/vertex";
+import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 export { gatewayApiFormats };
 
@@ -368,6 +369,14 @@ export const GatewayResolveResponseSchema = z
     // `guardrails` so gateways predating response guardrails ignore it instead
     // of evaluating output-only guardrails on incoming requests.
     response_guardrails: GatewayResolveGuardrailsSchema,
+    // Checked by the gateway on incoming inference request bodies. Gateways
+    // predating request_limits ignore this field, so deploy the gateway first.
+    request_limits: z
+      .object({
+        allow_fast_mode: z.boolean(),
+        max_reasoning_level: GatewayReasoningLevelSchema.nullable(),
+      })
+      .strict(),
     // Prices of the model the request is priced with; null without spend
     // limits or when no model in the ingestion project matches.
     pricing: z
