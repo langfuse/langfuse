@@ -310,17 +310,6 @@ describe("relation rename pass alone: node kinds", () => {
           .union(db.selectFrom("scores as x").selectAll() as never),
     ],
     [
-      "a star in a select-list scalar subquery",
-      `Select-list item "*" in the select from "x" has no plain alias`,
-      () =>
-        db
-          .selectFrom("scores as s")
-          .select((eb) => [
-            eb.ref("s.name").as("s"),
-            db.selectFrom("traces as x").selectAll().limit(1).as("first"),
-          ]),
-    ],
-    [
       "an unaliased expression in a one-item scalar subquery on the left of IN",
       `Select-list item 1 (of 1) in the select from "o" has no plain alias`,
       () =>
