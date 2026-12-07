@@ -619,7 +619,8 @@ export const UNMODELED_COLUMNS: Record<
 /**
  * Column names of all registry tables together. The shadowing pass rejects a
  * FROM/JOIN alias in this set: ClickHouse may read `<alias>.<field>` as a
- * subcolumn of the column with that name.
+ * subcolumn of the column with that name. The relation-rename pass never
+ * renames a relation of that name, nor picks one as a fresh name.
  */
 export const REGISTRY_COLUMN_NAMES: ReadonlySet<string> = new Set(
   Object.values(TABLE_REGISTRY).flatMap((spec) => Object.keys(spec.columns)),

@@ -97,6 +97,8 @@ import {
   ParametricAggregateNode,
   asOperationNode,
 } from "./nodes";
+import { DuplicateOutputNamePlugin } from "./outputNames";
+import { RelationRenamePlugin } from "./relationRename";
 import type { ClickHouseDatabase } from "./schema";
 import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
@@ -860,6 +862,8 @@ describe("compiler passes in production", () => {
   it("are the passes the pass suites test, in their order", () => {
     expect(compilerPasses(projectId).map((pass) => pass.constructor)).toEqual([
       SchemaReferencePlugin,
+      RelationRenamePlugin,
+      DuplicateOutputNamePlugin,
       CteNamePlugin,
       NameShadowingPlugin,
       FunctionAllowlistPlugin,
