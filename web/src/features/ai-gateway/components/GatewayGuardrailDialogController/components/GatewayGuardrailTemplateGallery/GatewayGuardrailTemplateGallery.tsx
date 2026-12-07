@@ -47,31 +47,30 @@ export function GatewayGuardrailTemplateGallery({
 
   return (
     <>
-      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 border-b px-4 pb-3 text-xs">
-        Choose what to detect.
+      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 px-4 pb-3 text-sm">
+        Choose what to detect, or{" "}
+        <GatewayRequestNewLink
+          kind="guardrail"
+          label="request a new one"
+          variant="inline"
+        />
       </p>
       <Tabs value={activeTab} onValueChange={handleTabChange} layout="fill">
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b pr-4">
-          <div className="min-w-0 overflow-x-auto">
-            <Tabs.List
-              variant="underline"
-              divider="none"
-              aria-label="Guardrail template categories"
-            >
-              <Tabs.Trigger
-                value="built-in"
-                label="Built-in"
-                count={BUILT_IN_TEMPLATES.length}
-              />
-              <Tabs.Trigger
-                value="integrations"
-                label="Integrations"
-                count={INTEGRATION_TEMPLATES.length}
-              />
-            </Tabs.List>
-          </div>
-          <GatewayRequestNewLink kind="guardrail" />
-        </div>
+        <Tabs.List
+          variant="underline"
+          aria-label="Guardrail template categories"
+        >
+          <Tabs.Trigger
+            value="built-in"
+            label="Built-in"
+            count={BUILT_IN_TEMPLATES.length}
+          />
+          <Tabs.Trigger
+            value="integrations"
+            label="Integrations"
+            count={INTEGRATION_TEMPLATES.length}
+          />
+        </Tabs.List>
         <Dialog.Body>
           <div className="grid">
             {/* Hidden sizer keeps modal height constant when switching tabs. */}
