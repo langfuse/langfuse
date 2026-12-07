@@ -614,12 +614,18 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
 
   it("keys a multi-column scalar subquery's tuple by its items' names, not by the generated name", () => {
     // `x.id` is ambiguous across the subquery's relations: left bare,
-    // ClickHouse keys it by its renamed qualifier, `__lf_x.id`.
+    // ClickHouse keys it by its renamed qualifier, `__lf_x.id`. `nested`
+    // and `deep` reach the tuple through one-item scalar subqueries.
     const tuple = () =>
       db
         .selectFrom("scores as s")
         .innerJoin("traces as x", "x.id", "s.id")
         .select(["s.name", "x.id"])
+        .limit(1);
+    const oneItem = (inner: ReturnType<typeof tuple>) =>
+      db
+        .selectFrom("traces as u")
+        .select(() => [inner.as("inner")])
         .limit(1);
     const query = () =>
       db
@@ -628,6 +634,8 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
           eb.ref("t.environment").as("x"),
           tuple().as("first"),
           toJSONString(tuple()).as("j"),
+          oneItem(tuple()).as("nested"),
+          oneItem(oneItem(tuple()) as never).as("deep"),
         ])
         .orderBy("t.id");
     expect(() => compileClickhouseQuery(query(), projectId)).not.toThrow();
@@ -640,8 +648,8 @@ describeWithClickhouseLocal("relation rename pass alone: rows", () => {
     const first = { name: "n1", id: "t1" };
     const j = JSON.stringify(first);
     expect(output.split("\n").map((row) => JSON.parse(row))).toEqual([
-      { x: "prod", first, j },
-      { x: "dev", first, j },
+      { x: "prod", first, j, nested: first, deep: first },
+      { x: "dev", first, j, nested: first, deep: first },
     ]);
   });
 
