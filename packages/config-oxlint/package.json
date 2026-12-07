@@ -11,7 +11,7 @@
     "./eslint-rules": "./eslint-rules.js"
   },
   "dependencies": {
-    "@next/eslint-plugin-next": "16.4.6",
+    "@next/eslint-plugin-next": "16.5.0",
     "@repo/eslint-plugin": "workspace:*",
     "eslint": "10.8.0",
     "eslint-plugin-react": "^7.37.0",
