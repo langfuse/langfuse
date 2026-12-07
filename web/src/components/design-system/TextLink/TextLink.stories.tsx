@@ -32,15 +32,6 @@ export const WithTrailingIcon = meta.story({
   },
 });
 
-export const Underlined = meta.story({
-  args: {
-    path: "mailto:support@langfuse.com",
-    value: "Contact support",
-    size: "sm",
-    underline: true,
-  },
-});
-
 export const External = meta.story({
   args: {
     path: "https://langfuse.com/docs",

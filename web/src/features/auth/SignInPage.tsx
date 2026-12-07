@@ -966,8 +966,6 @@ export default function SignInPage({
                 <TextLink
                   path="mailto:support@langfuse.com"
                   value="Contact support"
-                  size="sm"
-                  underline
                 />
               ) : (
                 "Contact support"
