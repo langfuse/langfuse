@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
@@ -16,6 +17,7 @@ import {
 } from "@/src/features/blobstorage-integration/validation";
 import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
+import { toBlobStorageIntegrationAuditSnapshot } from "@/src/features/analytics-integrations/server/auditSnapshot";
 import { TRPCError } from "@trpc/server";
 import { type Session } from "next-auth";
 import { env } from "@/src/env.mjs";
@@ -210,13 +212,6 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           existingIntegration,
         });
 
-        await auditLog({
-          session: ctx.session,
-          action: "update",
-          resourceType: "blobStorageIntegration",
-          resourceId: input.projectId,
-        });
-
         const { projectId, ...rest } = input;
 
         return await upsertBlobStorageIntegration({
@@ -227,6 +222,10 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
             sessionUser: ctx.session.user,
             projectId,
           }),
+          audit: {
+            actor: { session: ctx.session },
+            request: getAuditRequestContext(ctx.headers),
+          },
           data: {
             type: rest.type,
             bucketName: rest.bucketName,
@@ -277,17 +276,23 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
           projectId: input.projectId,
           requireEntitlement: false,
         });
-        await auditLog({
-          session: ctx.session,
-          action: "delete",
-          resourceType: "blobStorageIntegration",
-          resourceId: input.projectId,
-        });
-
-        await ctx.prisma.blobStorageIntegration.delete({
-          where: {
-            projectId: input.projectId,
-          },
+        await ctx.prisma.$transaction(async (tx) => {
+          const deleted = await tx.blobStorageIntegration.delete({
+            where: {
+              projectId: input.projectId,
+            },
+          });
+          await auditLog(
+            {
+              session: ctx.session,
+              action: "delete",
+              resourceType: "blobStorageIntegration",
+              resourceId: input.projectId,
+              before: toBlobStorageIntegrationAuditSnapshot(deleted),
+              request: getAuditRequestContext(ctx.headers),
+            },
+            tx,
+          );
         });
       } catch (e) {
         if (e instanceof TRPCError) {

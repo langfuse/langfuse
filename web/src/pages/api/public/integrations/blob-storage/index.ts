@@ -21,7 +21,7 @@ import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRo
 import { canPlanUseStorageRoleAuth } from "@/src/ee/features/storage-role-auth/server/storageRoleAuthEntitlement";
 import { upsertBlobStorageIntegration } from "@/src/features/blobstorage-integration/service";
 import { resolveExportSource } from "@/src/features/analytics-integrations/server/exportSource";
-import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { authorizeBlobStorageRequest } from "@/src/features/blobstorage-integration/authorizeBlobStorageRequest";
 
 // Never includes secretAccessKey. The external ID is not a secret: the customer
@@ -181,19 +181,19 @@ async function handleUpsertBlobStorageIntegration(
     (TRACE_EXPORT_FIELD_GROUPS as readonly string[]).includes(group),
   );
 
-  await auditLog({
-    action: "update",
-    resourceType: "blobStorageIntegration",
-    resourceId: validatedData.projectId,
-    apiKeyId: scope.apiKeyId,
-    orgId: scope.orgId,
-  });
-
   const integration = await upsertBlobStorageIntegration({
     prisma,
     projectId: validatedData.projectId,
     createExportSource,
     canUseRoleAuth: canPlanUseStorageRoleAuth(scope.plan),
+    audit: {
+      actor: {
+        apiKeyId: scope.apiKeyId,
+        orgId: scope.orgId,
+        projectId: validatedData.projectId,
+      },
+      request: getAuditRequestContext(req.headers, req.socket.remoteAddress),
+    },
     data: {
       type: validatedData.type,
       bucketName: validatedData.bucketName,

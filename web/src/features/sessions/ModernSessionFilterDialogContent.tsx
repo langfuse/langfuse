@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type ModernSessionFilterDialogViewActions =
   | { type: "none" }
@@ -50,11 +51,13 @@ export function ModernSessionFilterDialogContent({
         <DialogTitle>Filter observations</DialogTitle>
       </DialogHeader>
       <DialogBody className="overflow-y-auto">
-        <FilterBuilderEditor
-          columns={filterColumns}
-          value={filters}
-          onChange={setFilters}
-        />
+        <ScopedPopoverLayer>
+          <FilterBuilderEditor
+            columns={filterColumns}
+            value={filters}
+            onChange={setFilters}
+          />
+        </ScopedPopoverLayer>
       </DialogBody>
       <DialogFooter>
         <Button variant="outline" onClick={onCancel}>
