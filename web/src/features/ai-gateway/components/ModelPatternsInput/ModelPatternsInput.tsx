@@ -167,7 +167,6 @@ export function ModelPatternsInput({
           : undefined
       }
       onEditItem={handleEditItem}
-      clearLabel="Clear models"
       onBlur={handleBlur}
       inputRef={inputRef}
     />

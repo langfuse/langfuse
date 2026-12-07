@@ -11,6 +11,7 @@ import type { TopicsModel } from "./model-config";
 import {
   generateTopicText,
   getTopicTextResponseMetadata,
+  TOPICS_OPENAI_REASONING_OUTPUT_TOKENS,
   TOPICS_REASONING_OUTPUT_TOKENS,
 } from "./text";
 
@@ -702,17 +703,43 @@ describe("generateTopicText", () => {
   });
 
   it.each([
-    [undefined, "gpt-6-luna", "none", true],
-    ["https://eu.api.openai.com/v1", "gpt-5-mini", "minimal", true],
-    ["https://EU.API.OPENAI.COM./v1", "gpt-5.6-terra", "none", true],
-    [undefined, "gpt-6.1-terra", "low", true],
-    ["https://eu.api.openai.com/v1", "gpt-4o", undefined, false],
-    ["https://eu.api.openai.com.example.com/v1", "gpt-6-luna", "none", true],
-    ["https://gateway.example/openai/v1", "Prod:gpt-5-mini", "minimal", true],
-    ["https://maas.example/compatible-mode/v1", "qwen4-max", undefined, false],
+    [undefined, "gpt-6-luna", "none", true, 256],
+    ["https://eu.api.openai.com/v1", "gpt-5-mini", "minimal", true, 256],
+    ["https://EU.API.OPENAI.COM./v1", "gpt-5.6-terra", "none", true, 256],
+    [undefined, "gpt-6.1-terra", "low", true, 256],
+    [undefined, "o3", undefined, true, TOPICS_REASONING_OUTPUT_TOKENS],
+    // OpenAI models such as gpt-4-turbo cap output at 4,096 tokens.
+    [
+      "https://eu.api.openai.com/v1",
+      "gpt-4o",
+      undefined,
+      false,
+      TOPICS_OPENAI_REASONING_OUTPUT_TOKENS,
+    ],
+    [
+      "https://eu.api.openai.com.example.com/v1",
+      "gpt-6-luna",
+      "none",
+      true,
+      256,
+    ],
+    [
+      "https://gateway.example/openai/v1",
+      "Prod:gpt-5-mini",
+      "minimal",
+      true,
+      256,
+    ],
+    [
+      "https://maas.example/compatible-mode/v1",
+      "qwen4-max",
+      undefined,
+      false,
+      TOPICS_REASONING_OUTPUT_TOKENS,
+    ],
   ] as const)(
     "generates and traces Topics on %s / %s",
-    async (baseURL, model, reasoning, completionTokens) => {
+    async (baseURL, model, reasoning, completionTokens, outputTokens) => {
       publishToOtelIngestionQueue.mockRejectedValueOnce(
         Object.assign(new Error("queue rejected secret model input/output"), {
           body: "secret model input/output",
@@ -771,13 +798,11 @@ describe("generateTopicText", () => {
         `${new URL(baseURL ?? "https://api.openai.com/v1")}/chat/completions`,
       );
       const body = (await request.json()) as Record<string, unknown>;
-      expect(body.max_completion_tokens).toBe(
-        completionTokens ? 256 : undefined,
-      );
       // Without a known reasoning setting, the model's own reasoning gets headroom.
-      expect(body.max_tokens).toBe(
-        completionTokens ? undefined : TOPICS_REASONING_OUTPUT_TOKENS,
+      expect(body.max_completion_tokens).toBe(
+        completionTokens ? outputTokens : undefined,
       );
+      expect(body.max_tokens).toBe(completionTokens ? undefined : outputTokens);
       expect(body.reasoning_effort).toBe(reasoning);
       expect(body.response_format).toMatchObject({ type: "json_schema" });
       expect(tracedGeneration()).toMatchObject({
@@ -805,6 +830,63 @@ describe("generateTopicText", () => {
       );
     },
   );
+
+  it("reads the answer from Mistral reasoning content chunks", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          id: "cmpl-1",
+          object: "chat.completion",
+          created: 1,
+          model: "mistral-large-latest",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: [
+                  {
+                    type: "thinking",
+                    thinking: [
+                      { type: "text", text: "The user is locked out." },
+                    ],
+                  },
+                  {
+                    type: "text",
+                    text: JSON.stringify({ summary: "Account access" }),
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 30, completion_tokens: 20, total_tokens: 50 },
+        }),
+      ),
+    );
+
+    const result = await generateTopicText({
+      model: {
+        slot: "summary",
+        provider: "openai-topics",
+        adapter: LLMAdapter.OpenAI,
+        model: "mistral-large-latest",
+        connection: {
+          secretKey: encrypt("sk-test"),
+          baseURL: "https://api.eu.mistral.ai/v1/",
+          config: { useResponsesApi: false },
+        },
+      },
+      system: [{ text: "System prompt and facets." }],
+      input: "I cannot sign in.",
+      schema: z.object({ summary: z.string() }),
+      maxOutputTokens: 256,
+    });
+
+    expect(result.output).toEqual({ summary: "Account access" });
+  });
+
   it("retains SDK usage when no output is generated", async () => {
     vi.stubGlobal(
       "fetch",

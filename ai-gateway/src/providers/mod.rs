@@ -14,6 +14,7 @@ use reqwest::Client;
 use reqwest_middleware::ClientWithMiddleware;
 use reqwest_tracing::DisableOtelPropagation;
 use tokio::time::Instant;
+use tracing::Instrument;
 
 pub use crate::transport::ProviderError;
 use crate::{
@@ -403,32 +404,33 @@ impl ProviderTransport {
         } else {
             permit.deadline
         };
-        let response = send_upstream(
-            upstream,
-            headers_deadline,
-            observation,
-            started,
-            &mut capture,
-        )
-        .await?;
-        if let Some(request_id) = transport::provider_request_id(response.headers(), api_format) {
-            tracing::Span::current().record("provider_request_id", request_id);
-        }
-        let status = response.status();
-        capture.record_response(status.as_u16(), response.headers());
-        record_provider_status(observation, status);
-        let run = ResponseGuardrailRun {
-            status,
-            headers: transport::response_headers(response.headers(), api_format),
-            api_format,
+        let execution = InFlight {
             permit,
             context,
             reservation,
             capture,
+            api_format,
             stall_timeout: self.limits.execution.stall_timeout,
         };
-        if let Some(guardrails) =
-            guardrails.filter(|_| has_active_response_guardrails(status, route, &run.context))
+        let (response, execution) = if streaming
+            || !route.captures_generation()
+            || !execution.capture.records_on_finish()
+        {
+            execution
+                .send(upstream, headers_deadline, observation, started)
+                .await?
+        } else {
+            execution
+                .send_detached(upstream, headers_deadline, observation.clone(), started)
+                .await?
+        };
+        if let Some(request_id) = transport::provider_request_id(response.headers(), api_format) {
+            tracing::Span::current().record("provider_request_id", request_id);
+        }
+        record_provider_status(observation, response.status());
+        let run = execution.into_run(&response);
+        if let Some(guardrails) = guardrails
+            .filter(|_| has_active_response_guardrails(run.status, route, &run.execution.context))
         {
             observation.record_guardrails_evaluated();
             return Box::pin(run.execute(response, guardrails)).await;
@@ -583,15 +585,120 @@ fn reject_busy_response(mut capture: ExecutionCapture, chunks: &[Bytes]) -> Forw
     ForwardError::Busy
 }
 
-struct ResponseGuardrailRun {
-    status: StatusCode,
-    headers: HeaderMap,
-    api_format: ApiFormat,
+/// An execution forwarded to the provider and waiting for its response headers.
+struct InFlight {
     permit: RequestPermit,
     context: ResolvedRequestContext,
     reservation: Option<BodyReservation>,
     capture: ExecutionCapture,
+    api_format: ApiFormat,
     stall_timeout: Duration,
+}
+
+impl InFlight {
+    async fn send(
+        mut self,
+        upstream: reqwest_middleware::RequestBuilder,
+        headers_deadline: Instant,
+        observation: &RequestObservation,
+        started: Instant,
+    ) -> Result<(reqwest::Response, Self), ProviderError> {
+        let response = send_upstream(
+            upstream,
+            headers_deadline,
+            observation,
+            started,
+            &mut self.capture,
+        )
+        .await?;
+        Ok((response, self))
+    }
+
+    /// The provider generates and bills a non-streamed response even when the
+    /// caller hangs up before it arrives, so the call runs in its own task. Without
+    /// a caller, that task reads the response to its end, still holding the
+    /// admission, memory and deadline, to record its usage and spend.
+    async fn send_detached(
+        self,
+        upstream: reqwest_middleware::RequestBuilder,
+        headers_deadline: Instant,
+        observation: RequestObservation,
+        started: Instant,
+    ) -> Result<(reqwest::Response, Self), ProviderError> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        tokio::spawn(
+            async move {
+                let sent = self
+                    .send(upstream, headers_deadline, &observation, started)
+                    .await;
+                if let Err(Ok((response, execution))) = sender.send(sent) {
+                    execution.finish_without_caller(response).await;
+                }
+            }
+            .instrument(tracing::Span::current()),
+        );
+        let mut handoff = Handoff(receiver);
+        // The task only ends without answering if it panicked.
+        (&mut handoff.0)
+            .await
+            .map_err(|_| ProviderError::Transport)?
+    }
+
+    fn into_run(mut self, response: &reqwest::Response) -> ResponseGuardrailRun {
+        let status = response.status();
+        self.capture
+            .record_response(status.as_u16(), response.headers());
+        ResponseGuardrailRun {
+            status,
+            headers: transport::response_headers(response.headers(), self.api_format),
+            execution: self,
+        }
+    }
+
+    /// The caller hung up before the response arrived. The provider still bills
+    /// it, so the response is read to its end to record its usage and spend.
+    async fn finish_without_caller(mut self, response: reqwest::Response) {
+        self.capture.record_client_disconnect();
+        // Response guardrails never ran on this output, so it is not recorded.
+        if self
+            .context
+            .response_guardrails()
+            .iter()
+            .any(Guardrail::is_active)
+        {
+            self.capture.suppress_output();
+        }
+        let body = self.into_run(&response).relay_passthrough(response);
+        let mut body = body.into_body().into_data_stream();
+        while futures_util::StreamExt::next(&mut body).await.is_some() {}
+    }
+}
+
+type Sent = Result<(reqwest::Response, InFlight), ProviderError>;
+
+/// The caller's end of a detached execution. A response sent just before the
+/// caller hung up is still in the channel, so dropping it finishes that response.
+struct Handoff(tokio::sync::oneshot::Receiver<Sent>);
+
+impl Drop for Handoff {
+    fn drop(&mut self) {
+        self.0.close();
+        if let Ok(Ok((response, execution))) = self.0.try_recv()
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
+            runtime.spawn(
+                execution
+                    .finish_without_caller(response)
+                    .instrument(tracing::Span::current()),
+            );
+        }
+    }
+}
+
+struct ResponseGuardrailRun {
+    status: StatusCode,
+    headers: HeaderMap,
+    execution: InFlight,
 }
 
 enum UnreadableSource {
@@ -601,17 +708,21 @@ enum UnreadableSource {
 
 impl ResponseGuardrailRun {
     fn relay_passthrough(self, response: reqwest::Response) -> Response<Body> {
-        let provider = self.api_format.provider().as_str();
+        let provider = self.execution.api_format.provider().as_str();
         build_downstream_response(
             self.status,
             self.headers,
             transport::relay(
                 response,
                 provider,
-                self.permit.deadline,
-                self.stall_timeout,
-                (self.permit, self.context, self.reservation),
-                self.capture,
+                self.execution.permit.deadline,
+                self.execution.stall_timeout,
+                (
+                    self.execution.permit,
+                    self.execution.context,
+                    self.execution.reservation,
+                ),
+                self.execution.capture,
             ),
         )
     }
@@ -635,8 +746,8 @@ impl ResponseGuardrailRun {
             response,
             max_bytes,
             guardrails.memory_budget(),
-            self.permit.deadline,
-            self.stall_timeout,
+            self.execution.permit.deadline,
+            self.execution.stall_timeout,
         )
         .await
         {
@@ -652,11 +763,12 @@ impl ResponseGuardrailRun {
                 );
             }
             BufferedResponse::Busy(partial) => {
-                return Err(reject_busy_response(self.capture, &partial));
+                return Err(reject_busy_response(self.execution.capture, &partial));
             }
             BufferedResponse::UpstreamError(error, partial) => {
-                capture_usage_without_output(&mut self.capture, &partial);
-                self.capture
+                capture_usage_without_output(&mut self.execution.capture, &partial);
+                self.execution
+                    .capture
                     .finish(if matches!(error, ProviderError::Timeout) {
                         RelayOutcome::Timeout
                     } else {
@@ -667,19 +779,24 @@ impl ResponseGuardrailRun {
         };
 
         let outcome = match tokio::time::timeout_at(
-            self.permit.deadline,
-            guardrails.check_response(self.api_format, format, &self.context, raw_bytes.clone()),
+            self.execution.permit.deadline,
+            guardrails.check_response(
+                self.execution.api_format,
+                format,
+                &self.execution.context,
+                raw_bytes.clone(),
+            ),
         )
         .await
         {
             Ok(Ok(outcome)) => outcome,
             Err(_) => {
-                capture_usage_without_output(&mut self.capture, &raw_bytes);
-                self.capture.finish(RelayOutcome::Timeout);
+                capture_usage_without_output(&mut self.execution.capture, &raw_bytes);
+                self.execution.capture.finish(RelayOutcome::Timeout);
                 return Err(ProviderError::Timeout.into());
             }
             Ok(Err(crate::resolution::ResolutionError::Busy)) => {
-                return Err(reject_busy_response(self.capture, &raw_bytes));
+                return Err(reject_busy_response(self.execution.capture, &raw_bytes));
             }
             Ok(Err(_)) => {
                 return self.fail_closed_or_relay(
@@ -699,18 +816,20 @@ impl ResponseGuardrailRun {
         outcome: crate::guardrails::Outcome,
     ) -> Result<Response<Body>, ForwardError> {
         if let Some(rejection) = outcome.rejection() {
-            capture_usage_without_output(&mut self.capture, &raw_bytes);
+            capture_usage_without_output(&mut self.execution.capture, &raw_bytes);
             return Err(reject_blocked_response(
                 rejection,
                 &outcome.into_findings(),
-                self.capture,
+                self.execution.capture,
             ));
         }
 
-        if Instant::now() >= self.permit.deadline {
-            capture_usage_without_output(&mut self.capture, &raw_bytes);
-            self.capture.record_guardrails(&outcome.into_findings());
-            self.capture.finish(RelayOutcome::Timeout);
+        if Instant::now() >= self.execution.permit.deadline {
+            capture_usage_without_output(&mut self.execution.capture, &raw_bytes);
+            self.execution
+                .capture
+                .record_guardrails(&outcome.into_findings());
+            self.execution.capture.finish(RelayOutcome::Timeout);
             return Err(ProviderError::Timeout.into());
         }
 
@@ -725,27 +844,27 @@ impl ResponseGuardrailRun {
             None => (raw_bytes, Some(buffer_reservation)),
         };
         for chunk in &final_bytes {
-            self.capture.push_bytes(chunk);
+            self.execution.capture.push_bytes(chunk);
         }
-        self.capture.end_body();
-        self.capture.record_guardrails(&findings);
+        self.execution.capture.end_body();
+        self.execution.capture.record_guardrails(&findings);
 
         Ok(build_downstream_response(
             self.status,
             self.headers,
             transport::relay_buffered_observed(
                 final_bytes,
-                self.api_format.provider().as_str(),
-                self.permit.deadline,
-                self.stall_timeout,
+                self.execution.api_format.provider().as_str(),
+                self.execution.permit.deadline,
+                self.execution.stall_timeout,
                 (
-                    self.permit,
-                    self.context,
-                    self.reservation,
+                    self.execution.permit,
+                    self.execution.context,
+                    self.execution.reservation,
                     body_reservation,
                     redaction_reservations,
                 ),
-                self.capture,
+                self.execution.capture,
             ),
         ))
     }
@@ -756,40 +875,42 @@ impl ResponseGuardrailRun {
         reason: BlockReason,
     ) -> Result<Response<Body>, ForwardError> {
         let outcome = crate::guardrails::fail_closed_response_outcome(
-            self.context.response_guardrails(),
+            self.execution.context.response_guardrails(),
             reason,
         );
         if let Some(rejection) = outcome.rejection() {
             match &source {
                 UnreadableSource::Stream(_, prefix, _) => {
-                    capture_usage_without_output(&mut self.capture, prefix);
+                    capture_usage_without_output(&mut self.execution.capture, prefix);
                 }
                 UnreadableSource::Buffered(raw_bytes, _) => {
-                    capture_usage_without_output(&mut self.capture, raw_bytes);
+                    capture_usage_without_output(&mut self.execution.capture, raw_bytes);
                 }
             }
             return Err(reject_blocked_response(
                 rejection,
                 &outcome.into_findings(),
-                self.capture,
+                self.execution.capture,
             ));
         }
-        self.capture.record_guardrails(&outcome.into_findings());
-        let provider = self.api_format.provider().as_str();
+        self.execution
+            .capture
+            .record_guardrails(&outcome.into_findings());
+        let provider = self.execution.api_format.provider().as_str();
         let body = match source {
             UnreadableSource::Stream(response, prefix, buffer_reservation) if prefix.is_empty() => {
                 transport::relay(
                     response,
                     provider,
-                    self.permit.deadline,
-                    self.stall_timeout,
+                    self.execution.permit.deadline,
+                    self.execution.stall_timeout,
                     (
-                        self.permit,
-                        self.context,
-                        self.reservation,
+                        self.execution.permit,
+                        self.execution.context,
+                        self.execution.reservation,
                         buffer_reservation,
                     ),
-                    self.capture,
+                    self.execution.capture,
                 )
             }
             UnreadableSource::Stream(response, prefix, buffer_reservation) => {
@@ -797,34 +918,34 @@ impl ResponseGuardrailRun {
                     prefix,
                     response,
                     provider,
-                    self.permit.deadline,
-                    self.stall_timeout,
+                    self.execution.permit.deadline,
+                    self.execution.stall_timeout,
                     (
-                        self.permit,
-                        self.context,
-                        self.reservation,
+                        self.execution.permit,
+                        self.execution.context,
+                        self.execution.reservation,
                         buffer_reservation,
                     ),
-                    self.capture,
+                    self.execution.capture,
                 )
             }
             UnreadableSource::Buffered(raw_bytes, buffer_reservation) => {
                 for chunk in &raw_bytes {
-                    self.capture.push_bytes(chunk);
+                    self.execution.capture.push_bytes(chunk);
                 }
-                self.capture.end_body();
+                self.execution.capture.end_body();
                 transport::relay_buffered_observed(
                     raw_bytes,
                     provider,
-                    self.permit.deadline,
-                    self.stall_timeout,
+                    self.execution.permit.deadline,
+                    self.execution.stall_timeout,
                     (
-                        self.permit,
-                        self.context,
-                        self.reservation,
+                        self.execution.permit,
+                        self.execution.context,
+                        self.execution.reservation,
                         buffer_reservation,
                     ),
-                    self.capture,
+                    self.execution.capture,
                 )
             }
         };

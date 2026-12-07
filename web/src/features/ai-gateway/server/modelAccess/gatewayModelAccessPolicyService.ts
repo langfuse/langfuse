@@ -3,11 +3,16 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
-import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
+import {
+  type GatewayReasoningLevel as PrismaGatewayReasoningLevel,
+  Prisma,
+  type PrismaClient,
+} from "@langfuse/shared/src/db";
 
 import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
+  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
@@ -19,6 +24,7 @@ import type {
   GatewayModelAccessPolicyAssignment,
   GatewayModelAccessPolicyAssignmentInput,
   GatewayModelAccessPolicyRow,
+  GatewayReasoningLevel,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -70,6 +76,8 @@ export class GatewayModelAccessPolicyService {
     return active.map((policy) => ({
       allowedModels: toStoredPatterns(policy.allowedModels),
       onlyPricedModels: policy.onlyPricedModels,
+      allowFastMode: policy.allowFastMode,
+      maxReasoningLevel: fromPrismaReasoningLevel(policy.maxReasoningLevel),
     }));
   }
 
@@ -88,6 +96,8 @@ export class GatewayModelAccessPolicyService {
       .map((policy) => ({
         allowedModels: toStoredPatterns(policy.allowedModels),
         onlyPricedModels: policy.onlyPricedModels,
+        allowFastMode: policy.allowFastMode,
+        maxReasoningLevel: fromPrismaReasoningLevel(policy.maxReasoningLevel),
       }));
   }
 
@@ -116,6 +126,7 @@ export class GatewayModelAccessPolicyService {
       name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
       allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
       onlyPricedModels: true,
+      ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
       assignments: [{ scope: "ORGANIZATION" }],
       createdBy: params.userId,
     });
@@ -146,6 +157,8 @@ export class GatewayModelAccessPolicyService {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
+    allowFastMode: boolean;
+    maxReasoningLevel: GatewayReasoningLevel | null;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
@@ -176,6 +189,8 @@ export class GatewayModelAccessPolicyService {
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
+        allowFastMode: params.allowFastMode,
+        maxReasoningLevel: toPrismaReasoningLevel(params.maxReasoningLevel),
         assignments,
         createdBy: params.session.user.id,
       });
@@ -205,6 +220,8 @@ export class GatewayModelAccessPolicyService {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
+    allowFastMode?: boolean;
+    maxReasoningLevel?: GatewayReasoningLevel | null;
     expectedUpdatedAt?: Date;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     session: OrgAuthedContext["session"];
@@ -247,6 +264,16 @@ export class GatewayModelAccessPolicyService {
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
+        ...(params.allowFastMode !== undefined
+          ? { allowFastMode: params.allowFastMode }
+          : {}),
+        ...(params.maxReasoningLevel !== undefined
+          ? {
+              maxReasoningLevel: toPrismaReasoningLevel(
+                params.maxReasoningLevel,
+              ),
+            }
+          : {}),
         expectedUpdatedAt: params.expectedUpdatedAt,
         assignments,
       });
@@ -484,6 +511,18 @@ function toStoredPatterns(value: unknown): string[] {
   return parseGatewayAllowedModels(value) ?? [];
 }
 
+function toPrismaReasoningLevel(
+  level: GatewayReasoningLevel | null,
+): PrismaGatewayReasoningLevel | null {
+  return level ? (level.toUpperCase() as PrismaGatewayReasoningLevel) : null;
+}
+
+function fromPrismaReasoningLevel(
+  level: PrismaGatewayReasoningLevel | null,
+): GatewayReasoningLevel | null {
+  return level ? (level.toLowerCase() as GatewayReasoningLevel) : null;
+}
+
 function toPolicyDto(
   row: GatewayModelAccessPolicyRecord,
   viewer: { canManageGateway: boolean; userId: string },
@@ -493,6 +532,8 @@ function toPolicyDto(
     name: row.name,
     allowedModels: toStoredPatterns(row.allowedModels),
     onlyPricedModels: row.onlyPricedModels,
+    allowFastMode: row.allowFastMode,
+    maxReasoningLevel: fromPrismaReasoningLevel(row.maxReasoningLevel),
     updatedAt: row.updatedAt,
     assignments: row.assignments.map(
       (assignment): GatewayModelAccessPolicyAssignment => {
@@ -556,6 +597,8 @@ function toAuditSnapshot(row: GatewayModelAccessPolicyRecord) {
     name: row.name,
     allowedModels: toStoredPatterns(row.allowedModels),
     onlyPricedModels: row.onlyPricedModels,
+    allowFastMode: row.allowFastMode,
+    maxReasoningLevel: fromPrismaReasoningLevel(row.maxReasoningLevel),
     assignments: row.assignments.map((a) => ({
       scope: a.scope,
       apiKeyId: a.apiKeyId,
