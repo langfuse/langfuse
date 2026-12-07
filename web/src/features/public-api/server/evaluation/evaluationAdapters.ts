@@ -88,13 +88,17 @@ const PUBLIC_RULE_TARGET_BY_TARGET_OBJECT: Record<
   [EvalTargetObject.DATASET]: "legacy_dataset",
 };
 
-export function toRuleTargetObjects(target: PublicEvaluationRuleTargetType) {
-  return (
-    Object.keys(PUBLIC_RULE_TARGET_BY_TARGET_OBJECT) as RuleTargetObject[]
-  ).filter(
-    (targetObject) =>
-      PUBLIC_RULE_TARGET_BY_TARGET_OBJECT[targetObject] === target,
-  );
+const RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET = {
+  observation: [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT],
+  trace: [TopicsTargetObject],
+  legacy_trace: [EvalTargetObject.TRACE],
+  legacy_dataset: [EvalTargetObject.DATASET],
+} satisfies Record<PublicEvaluationRuleTargetType, RuleTargetObject[]>;
+
+export function toRuleTargetObjects(
+  target: PublicEvaluationRuleTargetType,
+): RuleTargetObject[] {
+  return RULE_TARGET_OBJECTS_BY_PUBLIC_TARGET[target];
 }
 
 export const PUBLIC_API_EVALUATOR_TYPES: EvalTemplateType[] = [

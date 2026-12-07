@@ -169,7 +169,7 @@ types:
       target:
         type: optional<string>
         docs: |
-          What the rule evaluates. Treat unknown values as unsupported rather than failing.
+          What the rule evaluates. One of:
           - `observation`: each matching observation, including experiment observations.
           - `trace`: the messages of each matching trace, read through the `threads` mapping source.
           - `legacy_trace`: a legacy trace rule. Read-only apart from deactivation and deletion.
@@ -183,11 +183,11 @@ types:
       sampling:
         type: double
         docs: |
-          Fraction of matching observations that should be evaluated.
+          Fraction of matching observations, or traces for trace rules, that should be evaluated.
 
           Must be between `0` and `1`.
-          - `1` evaluates every matching observation.
-          - `0.25` evaluates approximately 25% of matching observations.
+          - `1` evaluates every match.
+          - `0.25` evaluates approximately 25% of matches.
       filter:
         type: list<evals.EvaluationRuleReadFilter>
         docs: List of stored filter conditions returned verbatim. Filters with a `key` use the keyed response shape; all others use the base shape. These response shapes are not broken down by internal filter type. An empty list matches every incoming object.
@@ -230,7 +230,7 @@ types:
         docs: New desired live-execution state.
       sampling:
         type: optional<double>
-        docs: New fraction of matching observations to evaluate. Omit to keep the current value.
+        docs: New fraction of matching observations, or traces for trace rules, to evaluate. Omit to keep the current value.
       filter:
         type: optional<list<evals.EvaluationRuleFilter>>
         docs: Complete replacement filter list. An empty list matches every incoming observation, or every trace for trace rules.

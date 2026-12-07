@@ -1,4 +1,8 @@
-import { EvalTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  InvalidRequestError,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -106,14 +110,41 @@ export async function createEvaluationRuleForPublicApi(params: {
   );
 }
 
+// Trace rules accept experiment filters internally, but the public API does
+// not offer them.
+const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
+  "experimentId",
+  "experimentName",
+  "datasetId",
+  "isExperimentItemRootSpan",
+]);
+
 export async function updateEvaluationRuleForPublicApi(params: {
   projectId: string;
   evaluationRuleId: string;
   input: UpdateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
+  const service = ruleService(params.auditScope);
+  if (params.input.filter) {
+    const current = await service.get(
+      params.projectId,
+      params.evaluationRuleId,
+    );
+    const unsupported =
+      current.targetObject === TopicsTargetObject
+        ? params.input.filter.find((filter) =>
+            TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
+          )
+        : undefined;
+    if (unsupported) {
+      throw new InvalidRequestError(
+        `Filter column "${unsupported.column}" is not supported on trace rules.`,
+      );
+    }
+  }
   return toPublicRule(
-    await ruleService(params.auditScope).update({
+    await service.update({
       projectId: params.projectId,
       ruleId: params.evaluationRuleId,
       name: params.input.name,

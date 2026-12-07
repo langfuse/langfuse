@@ -12170,6 +12170,7 @@ components:
         - does not contain
         - starts with
         - ends with
+        - is not empty
     EvaluationRuleStringObjectFilterOperator:
       title: EvaluationRuleStringObjectFilterOperator
       type: string
@@ -12706,7 +12707,7 @@ components:
         Operator quick reference by filter `type`:
 
         - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends
-        with`
+        with`, `is not empty`
 
         - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
 
@@ -12742,6 +12743,14 @@ components:
 
         - `version`: `string`
 
+        - `release`: `string`
+
+        - `statusMessage`: `string`
+
+        - `providedModelName`: `string`
+
+        - `promptName`: `string`
+
         - `traceName`: `stringOptions`
 
         - `userId`: `string`
@@ -12772,10 +12781,11 @@ components:
         Trace rules (`target=trace`) evaluate a whole trace when one of its
         observations satisfies every filter. They accept `traceName`, `userId`,
         `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`,
-        `version`, `level`, `experimentId`, `datasetId`, `isRootObservation`,
-        and `isExperimentItemRootSpan`, with fewer operators:
+        `version`, `release`, `level`, `statusMessage`, `providedModelName`,
+        `promptName`, and `isRootObservation`, with these operators:
 
-        - `string`: `"="`, `contains`, `starts with`, `ends with`
+        - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not
+        empty`
 
         - `stringOptions`: `any of`
 
@@ -12787,7 +12797,9 @@ components:
         - `boolean`: `"="`
 
 
-        Other columns and operators are rejected with `400` on trace rules.
+        Trace rules reject any other column, such as `parentObservationId`,
+        `calledToolNames`, or `toolCalls`, and the negated operators `does not
+        contain`, `none of`, `is not set`, and `"<>"`, with `400`.
     EvaluationRuleReadFilterBase:
       title: EvaluationRuleReadFilterBase
       type: object
@@ -12986,8 +12998,7 @@ components:
           type: string
           nullable: true
           description: >-
-            What the rule evaluates. Treat unknown values as unsupported rather
-            than failing.
+            What the rule evaluates. One of:
 
             - `observation`: each matching observation, including experiment
             observations.
@@ -13010,12 +13021,16 @@ components:
         sampling:
           type: number
           format: double
-          description: |-
-            Fraction of matching observations that should be evaluated.
+          description: >-
+            Fraction of matching observations, or traces for trace rules, that
+            should be evaluated.
+
 
             Must be between `0` and `1`.
-            - `1` evaluates every matching observation.
-            - `0.25` evaluates approximately 25% of matching observations.
+
+            - `1` evaluates every match.
+
+            - `0.25` evaluates approximately 25% of matches.
         filter:
           type: array
           items:
@@ -13107,8 +13122,8 @@ components:
           format: double
           nullable: true
           description: >-
-            New fraction of matching observations to evaluate. Omit to keep the
-            current value.
+            New fraction of matching observations, or traces for trace rules, to
+            evaluate. Omit to keep the current value.
         filter:
           type: array
           items:

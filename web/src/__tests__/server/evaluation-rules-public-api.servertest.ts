@@ -512,7 +512,6 @@ describe("stable evaluation rules public API", () => {
     );
     const codeEvaluator = await createCodeEvaluator("trace code", auth);
     const traceRule = await createTraceRule(projectId, codeEvaluator.body.id);
-    const datasetId = randomUUID();
     const threadsMapping = [
       {
         variable: "conversation",
@@ -530,9 +529,9 @@ describe("stable evaluation rules public API", () => {
         filter: [
           {
             type: "stringOptions",
-            column: "datasetId",
+            column: "traceName",
             operator: "any of",
-            value: [datasetId],
+            value: ["checkout"],
           },
         ],
         evaluatorAssignments: [
@@ -544,31 +543,67 @@ describe("stable evaluation rules public API", () => {
     expect(patched.body).toMatchObject({
       target: "trace",
       enabled: true,
-      filter: [{ column: "datasetId", value: [datasetId] }],
+      filter: [{ column: "traceName", value: ["checkout"] }],
       evaluatorAssignments: [
         { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
       ],
     });
 
-    const unsupportedFilter = await makeAPICall(
+    const resampled = await makeZodVerifiedAPICall(
+      EvaluationRule,
       "PATCH",
       `/api/public/v2/evaluation-rules/${traceRule.id}`,
-      {
-        filter: [
-          {
-            type: "null",
-            column: "parentObservationId",
-            operator: "is null",
-            value: "",
-          },
-        ],
-      },
+      { sampling: 0.5 },
       auth,
     );
-    expect(unsupportedFilter.status).toBe(400);
-    expect(PublicApiError.parse(unsupportedFilter.body).message).toBe(
-      'Filter column "parentObservationId" is not supported on trace rules.',
-    );
+    expect(resampled.body).toMatchObject({
+      sampling: 0.5,
+      filter: [{ column: "traceName", value: ["checkout"] }],
+    });
+
+    for (const filter of [
+      {
+        type: "null",
+        column: "parentObservationId",
+        operator: "is null",
+        value: "",
+      },
+      {
+        type: "stringOptions",
+        column: "experimentId",
+        operator: "any of",
+        value: ["experiment-1"],
+      },
+      {
+        type: "string",
+        column: "experimentName",
+        operator: "=",
+        value: "nightly",
+      },
+      {
+        type: "stringOptions",
+        column: "datasetId",
+        operator: "any of",
+        value: [randomUUID()],
+      },
+      {
+        type: "boolean",
+        column: "isExperimentItemRootSpan",
+        operator: "=",
+        value: true,
+      },
+    ]) {
+      const unsupportedFilter = await makeAPICall(
+        "PATCH",
+        `/api/public/v2/evaluation-rules/${traceRule.id}`,
+        { filter: [filter] },
+        auth,
+      );
+      expect(unsupportedFilter.status).toBe(400);
+      expect(PublicApiError.parse(unsupportedFilter.body).message).toBe(
+        `Filter column "${filter.column}" is not supported on trace rules.`,
+      );
+    }
 
     await makeZodVerifiedAPICall(
       DeleteEvaluationRuleResponse,
