@@ -26,7 +26,7 @@ impl TokenEstimate {
     }
 
     /// The text a request sends the model: object keys and strings, without media payloads.
-    pub(crate) fn of_request(body: &[u8]) -> Self {
+    pub(crate) fn from_request(body: &[u8]) -> Self {
         let mut estimate = Self::default();
         // A body the walk cannot read keeps the text counted before the error.
         let _ = Text(&mut estimate).deserialize(&mut serde_json::Deserializer::from_slice(body));

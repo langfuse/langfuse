@@ -10,6 +10,7 @@ mod sse;
 
 use std::{
     collections::BTreeMap,
+    sync::{Arc, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -253,7 +254,9 @@ pub(crate) struct ExecutionCapture {
     http_status: Option<u16>,
     retry_after_ms: Option<u64>,
     request_body_bytes: usize,
-    request_text: TokenEstimate,
+    /// Set off the forwarding path by [`Self::estimate_request_text`]; a stream
+    /// that ends before the estimate does counts no input.
+    request_text: Arc<OnceLock<TokenEstimate>>,
     response_body_bytes: u64,
     metadata: Value,
     provider_model: Option<String>,
@@ -285,7 +288,7 @@ impl ExecutionCapture {
             http_status: None,
             retry_after_ms: None,
             request_body_bytes: 0,
-            request_text: TokenEstimate::default(),
+            request_text: Arc::default(),
             response_body_bytes: 0,
             metadata: json!({}),
             provider_model: None,
@@ -305,11 +308,10 @@ impl ExecutionCapture {
         api_format: ApiFormat,
         context: &ResolvedRequestContext,
         headers: &HeaderMap,
-        mut input: RequestInput,
+        input: RequestInput,
     ) -> Self {
         let started = Instant::now();
         let request_body_bytes = input.body_bytes;
-        let request_text = std::mem::take(&mut input.text);
         let start_time_unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
@@ -347,7 +349,7 @@ impl ExecutionCapture {
             http_status: None,
             retry_after_ms: None,
             request_body_bytes,
-            request_text,
+            request_text: Arc::default(),
             response_body_bytes: 0,
             metadata: json!({
                 "organization_id": attribution.organization_id().as_str(),
@@ -552,12 +554,35 @@ impl ExecutionCapture {
         self.deliver(facts);
     }
 
+    /// Counts the text of a streamed request in the background, so the estimate
+    /// for a stream cut off before its usage does not delay forwarding.
+    pub(crate) fn estimate_request_text(
+        &self,
+        cpu: &crate::cpu::CpuWork,
+        class: crate::cpu::CpuClass,
+        body: axum::body::Bytes,
+    ) {
+        let (cpu, slot) = (cpu.clone(), Arc::clone(&self.request_text));
+        tokio::spawn(tracing::Instrument::in_current_span(async move {
+            let bytes = body.len();
+            let estimate = cpu
+                .run(crate::cpu::CpuJob::ParseRequest, class, bytes, move || {
+                    TokenEstimate::from_request(&body)
+                })
+                .await;
+            if let Some(estimate) = estimate {
+                let _ = slot.set(estimate);
+            }
+        }));
+    }
+
     pub(crate) fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
         let mut protocol = self.protocol.take()?;
+        let no_text = TokenEstimate::default();
         let usage_estimated = self
             .http_status
             .is_some_and(|status| (200..300).contains(&status))
-            && protocol.complete_stream_usage(&self.request_text);
+            && protocol.complete_stream_usage(self.request_text.get().unwrap_or(&no_text));
         let (api_format, mut inference) = protocol.into_facts();
         // Only replace a captured input so USAGE mode and existing omissions
         // (size_limit, content_encoding) stay unchanged.
@@ -648,8 +673,6 @@ pub(crate) struct RequestInput {
     /// `None` when the body is larger than `MAX_INPUT_CAPTURE_BYTES`.
     members: Option<BTreeMap<String, Box<RawValue>>>,
     body_bytes: usize,
-    /// Counted only for a streamed request, which can end before its usage arrives.
-    text: TokenEstimate,
 }
 
 impl RequestInput {
@@ -659,7 +682,6 @@ impl RequestInput {
         Self {
             members: None,
             body_bytes,
-            text: TokenEstimate::default(),
         }
     }
 
@@ -681,7 +703,6 @@ impl RequestInput {
         Self {
             members,
             body_bytes: body.len(),
-            text: TokenEstimate::default(),
         }
     }
 
@@ -692,11 +713,9 @@ impl RequestInput {
         cpu: &crate::cpu::CpuWork,
         class: crate::cpu::CpuClass,
         body: axum::body::Bytes,
-        streaming: bool,
         reservation: R,
     ) -> Option<(Self, R)> {
-        // A streamed body is walked whole to estimate its input tokens.
-        let parse_bytes = if streaming || body.len() <= MAX_INPUT_CAPTURE_BYTES {
+        let parse_bytes = if body.len() <= MAX_INPUT_CAPTURE_BYTES {
             body.len()
         } else {
             0
@@ -706,10 +725,7 @@ impl RequestInput {
             class,
             parse_bytes,
             move || {
-                let mut input = Self::from_body(&body);
-                if streaming {
-                    input.text = TokenEstimate::of_request(&body);
-                }
+                let input = Self::from_body(&body);
                 (input, reservation)
             },
         )

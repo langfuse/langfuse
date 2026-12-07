@@ -256,8 +256,8 @@ fn reserve(used: &mut usize, bytes: usize) -> Result<(), Gap> {
     }
 }
 
-/// Counts the generated text, refusal, tool or function arguments and audio
-/// transcript in `delta`. Returns whether it carries any generated content,
+/// Counts the generated text, refusal, reasoning, tool input or function
+/// arguments and audio transcript in `delta`. Returns whether it carries any generated content,
 /// audio data included.
 fn count_generated(delta: &Map<String, Value>, mut generated: Option<&mut TokenEstimate>) -> bool {
     fn nonempty(value: Option<&Value>) -> Option<&str> {
@@ -268,18 +268,20 @@ fn count_generated(delta: &Map<String, Value>, mut generated: Option<&mut TokenE
     let texts = [
         delta.get("content"),
         delta.get("refusal"),
+        delta.get("reasoning"),
+        delta.get("reasoning_content"),
         delta
             .get("function_call")
             .and_then(|call| call.get("arguments")),
         audio.and_then(|audio| audio.get("transcript")),
     ]
     .into_iter()
-    .chain(
-        calls
-            .into_iter()
-            .flatten()
-            .map(|call| call.pointer("/function/arguments")),
-    )
+    .chain(calls.into_iter().flatten().flat_map(|call| {
+        [
+            call.pointer("/function/arguments"),
+            call.pointer("/custom/input"),
+        ]
+    }))
     .filter_map(nonempty);
     let mut started = nonempty(audio.and_then(|audio| audio.get("data"))).is_some();
     for text in texts {

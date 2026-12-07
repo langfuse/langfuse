@@ -315,7 +315,6 @@ impl ProviderTransport {
                 &self.cpu,
                 CpuClass::for_context(context),
                 capture_body,
-                streaming,
                 reservation,
             )
             .await
@@ -325,6 +324,9 @@ impl ProviderTransport {
         };
         let mut capture =
             ExecutionCapture::for_request(route.api_format(), context, headers, input);
+        if streaming {
+            capture.estimate_request_text(&self.cpu, CpuClass::for_context(context), body.clone());
+        }
         if let Some(telemetry) = delivery {
             capture.deliver_to(telemetry.clone(), context, headers, correlation);
         }
