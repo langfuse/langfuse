@@ -10,6 +10,7 @@ export function toApiAccessScope(
   target: TargetResource,
 ): ApiAccessScope {
   if (principal.kind === "admin") return adminScope(target);
+  if (principal.kind === "oauth") return oauthScope(principal, target);
   if (principal.kind !== "apiKey") {
     throw new InternalServerError(
       `unexpected principal on the public-API seam: ${principal.kind}`,
@@ -50,6 +51,30 @@ function apiKeyScope(
     publicKey: principal.publicKey,
     isIngestionSuspended: org.isIngestionSuspended,
     isInAppAgentKey: principal.isInAppAgentKey,
+    accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
+  };
+}
+
+/**
+ * oauthScope maps an OAuth principal onto the ApiAccessScope. The legacy
+ * scope names an api key, so the grant and client stand in for it, e.g. as
+ * the actor of audit log entries.
+ */
+function oauthScope(
+  principal: Extract<Principal, { kind: "oauth" }>,
+  target: TargetResource,
+): ApiAccessScope {
+  const [org] = principal.organizations;
+  return {
+    orgId: target.orgId,
+    organizationCreatedAt: org.organizationCreatedAt,
+    projectId: target.projectId,
+    plan: org.plan,
+    rateLimitOverrides: org.rateLimitOverrides,
+    apiKeyId: `oauth-grant:${principal.grantId}`,
+    publicKey: `oauth-client:${principal.clientId}`,
+    isIngestionSuspended: org.isIngestionSuspended,
+    isInAppAgentKey: false,
     accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
   };
 }

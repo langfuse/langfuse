@@ -117,11 +117,60 @@ const API_SCOPES = {
       "llmApiKeys:delete",
     ],
   },
+  "dashboards:read": {
+    description: "Read dashboards and their widgets",
+    actions: ["dashboards:read"],
+  },
+  "dashboards:write": {
+    description: "Create, update and delete dashboards",
+    actions: ["dashboards:read", "dashboards:CUD"],
+  },
+  "evaluators:read": {
+    description: "Read evaluators, evaluation rules and their runs",
+    actions: ["evaluator:read", "evaluationRule:read", "evalJobExecution:read"],
+  },
+  "evaluators:write": {
+    description: "Create, update and delete evaluators and evaluation rules",
+    actions: [
+      "evaluator:read",
+      "evaluationRule:read",
+      "evalJobExecution:read",
+      "evaluator:CUD",
+      "evaluationRule:CUD",
+    ],
+  },
+  "experiments:read": {
+    description: "Read experiments and their items",
+    actions: ["experiments:read"],
+  },
+  "skills:read": {
+    description: "Read skills and their files",
+    actions: ["skills:read"],
+  },
+  "skills:write": {
+    description: "Create, update and delete skills",
+    actions: ["skills:read", "skills:CUD"],
+  },
+  "topics:read": {
+    description: "Read topic maps and summaries",
+    actions: ["topics:read"],
+  },
 } as const satisfies Record<string, ApiScopeDefinition>;
 
 export type ApiScope = keyof typeof API_SCOPES;
 
 export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
+
+/** apiScopeActions lists the project actions a set of granted API scopes allows. */
+export function apiScopeActions(scopes: Iterable<string>): ProjectScope[] {
+  const actions = new Set<ProjectScope>();
+  for (const scope of scopes) {
+    if (isApiScope(scope)) {
+      for (const action of API_SCOPES[scope].actions) actions.add(action);
+    }
+  }
+  return [...actions];
+}
 
 export function isApiScope(scope: string): scope is ApiScope {
   return Object.hasOwn(API_SCOPES, scope);

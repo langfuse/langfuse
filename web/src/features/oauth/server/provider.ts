@@ -14,7 +14,13 @@ import { env } from "@/src/env.mjs";
 
 import { API_SCOPE_NAMES, isApiScope, OIDC_SCOPES } from "../scopes";
 import { API_SCOPES_METADATA, clientSecretMatches } from "./applications";
-import { getApiResource, getIssuer, interactionPath } from "./config";
+import {
+  ACCESS_TOKEN_PREFIX,
+  getApiResource,
+  getIssuer,
+  interactionPath,
+  REFRESH_TOKEN_PREFIX,
+} from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
 
 const HOUR = 60 * 60;
@@ -221,6 +227,19 @@ async function createProvider(): Promise<Provider> {
       ? clientSecretMatches(actual, this.clientSecret)
       : false;
   };
+  for (const [Token, prefix] of [
+    [provider.AccessToken, ACCESS_TOKEN_PREFIX],
+    [provider.RefreshToken, REFRESH_TOKEN_PREFIX],
+  ] as const) {
+    // generateTokenId is the models' undocumented hook for the opaque token value.
+    const proto = Token.prototype as unknown as {
+      generateTokenId(this: unknown): string;
+    };
+    const generateTokenId = proto.generateTokenId;
+    proto.generateTokenId = function () {
+      return `${prefix}${generateTokenId.call(this)}`;
+    };
+  }
   provider.use(async (ctx, next) => {
     await next();
     if (ctx.oidc?.route === "discovery") {

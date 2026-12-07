@@ -102,6 +102,8 @@ export async function enforceAuth({
         return enforceAdminAuthz(context, req, action, span);
       case "apiKey":
         return enforceApiKeyAuthz(context, req, action, span);
+      case "oauth":
+        return enforceOAuthAuthz(context, req, action, span);
       default:
         return infrastructureError(`Unexpected principal on the public api`);
     }
@@ -152,6 +154,25 @@ function enforceApiKeyAuthz(
   return enforceProjectAuthz(context, req, action, span);
 }
 
+/** enforceOAuthAuthz authorizes an OAuth access token's request against the one project its grant is bound to; organization actions are out of its reach. */
+function enforceOAuthAuthz(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  action: ApiAction,
+  span: Span,
+): EnforceAuthResult {
+  if (context.principal.kind !== "oauth") {
+    return infrastructureError(`Unexpected principal on the public api`);
+  }
+  addUserToSpan({ userId: context.principal.userId }, span);
+  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
+    return forbiddenError(
+      "OAuth access tokens are bound to one project and cannot perform organization actions",
+    );
+  }
+  return enforceProjectAuthz(context, req, action, span);
+}
+
 /** enforceOrgAuthz resolves, authorizes, and scopes an organization-scoped api-key request. */
 function enforceOrgAuthz(
   context: AuthorizationContext,
@@ -179,7 +200,7 @@ const ownsProject = (principal: Principal, projectId: string) =>
   "organizations" in principal &&
   principal.organizations.some((o) => o.projectIds.includes(projectId));
 
-/** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
+/** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key or OAuth request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
@@ -195,7 +216,7 @@ function enforceProjectAuthz(
   }
 
   const orgId = getBoundOrgId(context);
-  if (!orgId) return infrastructureError(`Missing bound org on api-key`);
+  if (!orgId) return infrastructureError(`Missing bound org on credential`);
   addUserToSpan({ orgId }, span);
 
   const decision = authorizeAction(
@@ -276,15 +297,15 @@ async function lookupProjectOrgId(
   }
 }
 
-/** getBoundOrgId returns the org an api key is bound to. */
+/** getBoundOrgId returns the org an api key or OAuth token is bound to. */
 function getBoundOrgId(context: AuthorizationContext): string | undefined {
-  if (context.principal.kind !== "apiKey") return undefined;
+  if (!("boundResource" in context.principal)) return undefined;
   return context.principal.boundResource.orgId;
 }
 
-/** getBoundProjectId returns the project an api key is bound to, when it is project-scoped. */
+/** getBoundProjectId returns the project an api key or OAuth token is bound to, when it is project-scoped. */
 function getBoundProjectId(context: AuthorizationContext): string | undefined {
-  if (context.principal.kind !== "apiKey") return undefined;
+  if (!("boundResource" in context.principal)) return undefined;
   return context.principal.boundResource.projectId;
 }
 

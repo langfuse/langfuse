@@ -15,6 +15,7 @@ import {
 } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { Verifier, invalidCredentials } from "@/src/features/apiKey/verifier";
+import { isOAuthAccessToken } from "@/src/features/oauth/server/config";
 import {
   forbiddenError,
   unauthorizedError,
@@ -38,6 +39,12 @@ export class Authenticator {
     const credential = parseAuthorizationHeader(params.headers.authorization);
     if (credential.kind === "malformed") {
       return unauthorizedError(invalidCredentials);
+    }
+    // Uncached, so revoking a grant or changing the user's role applies on the next request.
+    if (credential.kind === "bearer" && isOAuthAccessToken(credential.token)) {
+      const { authenticateOAuthAccessToken } =
+        await import("@/src/features/oauth/server/accessTokens");
+      return authenticateOAuthAccessToken(credential.token);
     }
 
     let authResult: ApiKeyAuthResults | null = await this.cache.get(credential);

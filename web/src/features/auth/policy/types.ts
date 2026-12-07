@@ -25,7 +25,7 @@ export type PrincipalOrganization = {
   accessAuditLogEnabled?: boolean;
 };
 
-/** Principal is an authorized admin, user, or api key, discriminated on kind. */
+/** Principal is an authorized admin, user, api key, or OAuth access token, discriminated on kind. */
 export type Principal =
   | { kind: "admin"; userId: string | null }
   | { kind: "user"; userId: string; organizations: PrincipalOrganization[] }
@@ -39,6 +39,15 @@ export type Principal =
       presentation: "publicKey" | "privateKey";
       organizations: PrincipalOrganization[];
       boundResource: BoundResource;
+    }
+  | {
+      /** An OAuth access token: a user acting through an application, bound to one project. */
+      kind: "oauth";
+      userId: string;
+      clientId: string;
+      grantId: string;
+      organizations: PrincipalOrganization[];
+      boundResource: Required<BoundResource>;
     };
 
 /** OrgResource identifies an org node. */

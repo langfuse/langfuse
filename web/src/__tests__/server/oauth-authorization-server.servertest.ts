@@ -4,8 +4,11 @@ import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-import { Role } from "@langfuse/shared";
-import { createOrgMembership } from "@langfuse/shared/memberships";
+import { Role, UnauthorizedError } from "@langfuse/shared";
+import {
+  createOrgMembership,
+  deleteOrgMembership,
+} from "@langfuse/shared/memberships";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
@@ -16,6 +19,7 @@ import {
   hashClientSecret,
 } from "@/src/features/oauth/server/applications";
 import { getApiResource, getIssuer } from "@/src/features/oauth/server/config";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
@@ -132,7 +136,12 @@ const postJson = (body: Record<string, unknown>): RequestInit => ({
 });
 
 describe("OAuth authorization server", () => {
-  it("issues project-bound tokens limited to the application's scopes through the authorization code flow", async () => {
+  /**
+   * connect registers an application allowed traces:read and prompts:read,
+   * has a member of a new project authorize it for traces:read and
+   * traces:write, and exchanges the code.
+   */
+  async function connect() {
     const { orgId, projectId } = await createOrgProjectAndApiKey();
     const user = await prisma.user.create({
       data: { email: `oauth-${randomUUID()}@example.com`, name: "OAuth User" },
@@ -232,6 +241,27 @@ describe("OAuth authorization server", () => {
       scope: "traces:read",
     });
     expect(tokens.id_token).toEqual(expect.any(String));
+    return {
+      orgId,
+      projectId,
+      user,
+      clientId,
+      basicAuth,
+      tokenRequest,
+      tokens,
+    };
+  }
+
+  it("issues project-bound tokens limited to the application's scopes through the authorization code flow", async () => {
+    const {
+      orgId,
+      projectId,
+      user,
+      clientId,
+      basicAuth,
+      tokenRequest,
+      tokens,
+    } = await connect();
 
     const introspection = await (
       await fetch(`${baseUrl}/api/oauth/introspect`, {
@@ -266,5 +296,46 @@ describe("OAuth authorization server", () => {
       refresh_token: tokens.refresh_token,
     });
     expect((await replay.json()).error).toBe("invalid_grant");
+  });
+
+  it("accepts its access tokens on the public API within their scopes, project and the user's current role", async () => {
+    const { orgId, projectId, user, basicAuth, tokens } = await connect();
+    expect(tokens.access_token).toMatch(/^lf_oat_/);
+    const authorizeAs = (
+      action: "traces:read" | "traces:create" | "prompts:read",
+      token = tokens.access_token,
+    ) =>
+      enforceAuth({
+        req: {
+          headers: { authorization: `Bearer ${token}` },
+          query: {},
+          url: "/api/public/traces",
+        } as unknown as NextApiRequest,
+        action,
+      });
+
+    expect(await authorizeAs("traces:read")).toMatchObject({
+      success: true,
+      scope: { orgId, projectId },
+    });
+    // traces:write was not allowed for the application, prompts:read was not requested.
+    expect((await authorizeAs("traces:create")).success).toBe(false);
+    expect((await authorizeAs("prompts:read")).success).toBe(false);
+
+    await deleteOrgMembership(prisma, { orgId, userId: user.id });
+    expect((await authorizeAs("traces:read")).success).toBe(false);
+
+    await fetch(`${baseUrl}/api/oauth/revoke`, {
+      method: "POST",
+      headers: {
+        authorization: basicAuth,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ token: tokens.access_token }),
+    });
+    expect(await authorizeAs("traces:read")).toMatchObject({
+      success: false,
+      error: expect.any(UnauthorizedError),
+    });
   });
 });

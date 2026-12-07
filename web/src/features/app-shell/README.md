@@ -10,16 +10,16 @@ Authenticated pages use this shell. Project discovery, organization overview, an
 
 ## Owner map
 
-| Concern | Owner |
-| --- | --- |
-| Expansion, viewport and child-menu state | `stores/sidebarStore.ts`, provided by `contexts/AppShellSidebarProvider.tsx` |
-| Persistent surface, gutter and mobile modality | `components/ShellSidebar.tsx` |
-| Width, label and presence transitions | `components/sidebarMotion.module.css`, `components/nav/SidebarNavItem.module.css` |
-| Panel composition and organization header | `components/AppShellSidebarPanel.tsx`, `components/SidebarOrganizationHeader.tsx` |
-| Desktop expansion and mobile opener reference | `components/AppShell.tsx`, `components/SidebarExpansionToggle.tsx`, `components/SidebarBorderToggle.tsx` |
-| Standard hover/focus tooltips | `components/nav/SidebarNavItem.tsx` (context-free, explicit `isCollapsed`) |
-| Filtered links and group separators | `components/SidebarNavigation.tsx`, `components/layouts/routes.tsx` |
-| Keyboard and route lifecycle | `hooks/useSidebarShortcuts.ts`, `contexts/AppShellSidebarProvider.tsx` |
+| Concern                                        | Owner                                                                                                    |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Expansion, viewport and child-menu state       | `stores/sidebarStore.ts`, provided by `contexts/AppShellSidebarProvider.tsx`                             |
+| Persistent surface, gutter and mobile modality | `components/ShellSidebar.tsx`                                                                            |
+| Width, label and presence transitions          | `components/sidebarMotion.module.css`, `components/nav/SidebarNavItem.module.css`                        |
+| Panel composition and organization header      | `components/AppShellSidebarPanel.tsx`, `components/SidebarOrganizationHeader.tsx`                        |
+| Desktop expansion and mobile opener reference  | `components/AppShell.tsx`, `components/SidebarExpansionToggle.tsx`, `components/SidebarBorderToggle.tsx` |
+| Standard hover/focus tooltips                  | `components/nav/SidebarNavItem.tsx` (context-free, explicit `isCollapsed`)                               |
+| Filtered links and group separators            | `components/SidebarNavigation.tsx`, `components/layouts/routes.tsx`                                      |
+| Keyboard and route lifecycle                   | `hooks/useSidebarShortcuts.ts`, `contexts/AppShellSidebarProvider.tsx`                                   |
 
 ## Contracts
 
