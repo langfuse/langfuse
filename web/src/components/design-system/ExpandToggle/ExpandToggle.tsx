@@ -6,28 +6,15 @@ const expandToggleVariants = cva(
   {
     variants: {
       variant: {
-        plain: "",
-        underline: "underline",
-        icon: "",
+        plain: "text-muted-foreground hover:text-foreground",
+        underline: "text-muted-foreground hover:text-foreground underline",
+        icon: "text-muted-foreground hover:text-foreground",
+        section: "text-foreground font-bold",
       },
       size: {
         xs: "text-xs",
         sm: "text-sm",
       },
-      tone: {
-        muted: "text-muted-foreground hover:text-foreground",
-        default: "text-foreground",
-      },
-      weight: {
-        normal: "font-normal",
-        bold: "font-bold",
-      },
-    },
-    defaultVariants: {
-      variant: "plain",
-      size: "xs",
-      tone: "muted",
-      weight: "normal",
     },
   },
 );
@@ -39,16 +26,12 @@ type ExpandToggleProps = {
   label?: string;
   /** Shown while expanded. */
   expandedLabel?: string;
-  /** `plain` is muted text, `underline` adds an underline, `icon` adds a chevron that flips with the state. */
-  variant?: "plain" | "underline" | "icon";
-  /** Which side of the label the icon sits on. */
+  /** `plain` is muted text, `underline` adds an underline, `icon` adds a chevron, `section` styles a bold section header with a trailing chevron. */
+  variant?: "plain" | "underline" | "icon" | "section";
+  /** Which side of the label the icon sits on. Defaults to `right` for `section` and `left` otherwise. */
   iconPosition?: "left" | "right";
-  /** Matches the text size: `xs` 12px (default), `sm` 13px. */
+  /** Matches the text size: `xs` 12px (default), `sm` 13px (default for `section`). */
   size?: "xs" | "sm";
-  /** Text color: `muted` (default) or `default` (`text-foreground`) for section headers. */
-  tone?: "muted" | "default";
-  /** Font weight: `normal` (default) or `bold` for section headers. */
-  weight?: "normal" | "bold";
   /** Id of the element it shows and hides. */
   controls?: string;
 };
@@ -60,30 +43,33 @@ export function ExpandToggle({
   label = "Show more",
   expandedLabel = "Show less",
   variant = "plain",
-  iconPosition = "left",
-  size = "xs",
-  tone = "muted",
-  weight = "normal",
+  iconPosition,
+  size,
   controls,
 }: ExpandToggleProps) {
   const handleClick = () => {
     onExpandedChange(!expanded);
   };
+  const isSection = variant === "section";
+  const resolvedSize = size ?? (isSection ? "sm" : "xs");
+  const resolvedIconPosition = iconPosition ?? (isSection ? "right" : "left");
   const Chevron = expanded ? ChevronUp : ChevronDown;
   const icon =
-    variant === "icon" ? <Chevron color="inherit" aria-hidden /> : null;
+    variant === "icon" || isSection ? (
+      <Chevron color={isSection ? "muted" : "inherit"} aria-hidden />
+    ) : null;
 
   return (
     <button
       type="button"
-      className={expandToggleVariants({ variant, size, tone, weight })}
+      className={expandToggleVariants({ variant, size: resolvedSize })}
       aria-expanded={expanded}
       aria-controls={controls}
       onClick={handleClick}
     >
-      {iconPosition === "left" ? icon : null}
+      {resolvedIconPosition === "left" ? icon : null}
       {expanded ? expandedLabel : label}
-      {iconPosition === "right" ? icon : null}
+      {resolvedIconPosition === "right" ? icon : null}
     </button>
   );
 }

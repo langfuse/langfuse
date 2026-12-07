@@ -327,11 +327,7 @@ function RequestOptionsSection({
           onExpandedChange={setIsExpanded}
           label="Request options"
           expandedLabel="Request options"
-          variant="icon"
-          iconPosition="right"
-          size="sm"
-          tone="default"
-          weight="bold"
+          variant="section"
           controls={panelId}
         />
       </div>
