@@ -1,8 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  AliasNode,
-  IdentifierNode,
   SelectQueryNode,
   type KyselyPlugin,
   type PluginTransformQueryArgs,
@@ -12,7 +10,7 @@ import {
 
 import { QueryCompileError } from "./errors";
 import { walkNodes } from "./nodes";
-import { selectLabel } from "./relations";
+import { isPlainAlias, selectLabel } from "./relations";
 
 /**
  * Rejects, in every select of the tree, two select-list items under one
@@ -49,9 +47,7 @@ function assertOneExpressionPerAlias(select: SelectQueryNode): void {
   const selections = select.selections ?? [];
   const firstByName = new Map<string, { index: number; node: unknown }>();
   for (const [index, { selection }] of selections.entries()) {
-    if (!AliasNode.is(selection) || !IdentifierNode.is(selection.alias)) {
-      continue;
-    }
+    if (!isPlainAlias(selection)) continue;
     const name = selection.alias.name;
     const first = firstByName.get(name);
     if (!first) {

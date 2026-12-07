@@ -54,6 +54,13 @@ export function selectLabel(node: SelectQueryNode): string {
   return from ? `the select from "${from}"` : "a select";
 }
 
+/** A select-list item aliased by a plain name: `<expr> as x`. */
+export function isPlainAlias(
+  selection: OperationNode,
+): selection is AliasNode & { alias: IdentifierNode } {
+  return AliasNode.is(selection) && IdentifierNode.is(selection.alias);
+}
+
 /**
  * The leading name of a reference's table part: `t` for `t.col`, and `e` for
  * `e.skills_available.skillName`, whose table part is `e.skills_available`.

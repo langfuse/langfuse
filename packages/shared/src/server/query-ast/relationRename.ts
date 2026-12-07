@@ -26,6 +26,7 @@ import {
   walkNodes,
 } from "./nodes";
 import {
+  isPlainAlias,
   qualifierOf,
   relationName,
   selectLabel,
@@ -195,7 +196,7 @@ function boundNames(
         // A select's own list is read here; the rest of it, the expressions
         // under each output alias included, by the recursive `visit`.
         for (const { selection } of node.selections ?? []) {
-          if (AliasNode.is(selection) && IdentifierNode.is(selection.alias)) {
+          if (isPlainAlias(selection)) {
             outputs.add(selection.alias.name);
             visit(selection.node);
           } else {
@@ -230,9 +231,7 @@ function assertEveryItemNamed(
     const select = selectLabel(node);
     const reads = unqualifiedReads(node);
     for (const [index, { selection }] of selections.entries()) {
-      if (AliasNode.is(selection) && IdentifierNode.is(selection.alias)) {
-        continue;
-      }
+      if (isPlainAlias(selection)) continue;
       const column = bareColumnName(selection);
       if (column !== undefined) {
         // An unqualified item's alias names what a read of it binds to anyway.
