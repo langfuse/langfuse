@@ -29,6 +29,8 @@ on:
         required: true
       IRONBANK_PASS:
         required: true
+      SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL:
+        required: false
 
 permissions: {}
 
@@ -158,11 +160,14 @@ jobs:
       # block every cloud deploy, so this workflow, which only deploys Langfuse
       # Cloud, falls back to public UBI9 when the login fails and Registry1 is
       # unreachable. Trade-off: that cloud image runs on public UBI9 rather than
-      # the Iron Bank base. OSS release images in pipeline.yml stay strict,
-      # because FIPS and government self-hosters rely on them being Iron Bank.
+      # the Iron Bank base. Staging always may; production and other cloud
+      # environments only while the ALLOW_PUBLIC_UBI9_FALLBACK variable is
+      # 'true', and every such fallback alerts Slack. OSS release images in
+      # pipeline.yml stay strict, because FIPS and government self-hosters rely
+      # on them being Iron Bank.
       - name: Log in to Iron Bank
         id: ironbank-login
-        continue-on-error: true
+        continue-on-error: ${{ inputs.environment == 'staging' || vars.ALLOW_PUBLIC_UBI9_FALLBACK == 'true' }}
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: registry1.dso.mil
@@ -186,6 +191,24 @@ jobs:
           echo "::warning::Iron Bank login failed, building this cloud image on Red Hat's public UBI9 ($PUBLIC_UBI9_BASE, $PUBLIC_UBI9_MICRO) instead of the Iron Bank bases."
           echo "base=$PUBLIC_UBI9_BASE" >> "$GITHUB_OUTPUT"
           echo "micro=$PUBLIC_UBI9_MICRO" >> "$GITHUB_OUTPUT"
+      - name: Explain how to unblock
+        if: failure() && steps.ironbank-login.outcome == 'failure' && steps.fallback-bases.outcome == 'skipped'
+        run: echo "::error::Iron Bank login failed. If Registry1 is down, set the repository variable ALLOW_PUBLIC_UBI9_FALLBACK to 'true' to let cloud deploys build on public UBI9, then re-run."
+      - name: Alert Slack about the public UBI9 fallback
+        if: steps.fallback-bases.outcome == 'success' && inputs.environment != 'staging'
+        continue-on-error: true
+        uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
+        with:
+          webhook: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
+          webhook-type: webhook-trigger
+          # Same keys as .github/actions/notify-slack-failure: the Slack
+          # Workflow Builder trigger rejects requests missing any of them.
+          payload: |
+            message: ${{ toJSON(format('⚠️ Cloud deploy fell back to public UBI9: {0} / {1} ({2})', inputs.environment, inputs.service, steps.authorize.outputs.sha)) }}
+            actor: ${{ toJSON(github.actor) }}
+            commit: ${{ toJSON(steps.authorize.outputs.sha) }}
+            workflow_url: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            failure_reason: "Iron Bank (registry1.dso.mil) was unreachable, so this image was built on registry.access.redhat.com/ubi9 instead of the Iron Bank base. Delete the ALLOW_PUBLIC_UBI9_FALLBACK repository variable once Registry1 is reachable again."
       - name: Resolve image
         id: image
         env:

@@ -150,6 +150,7 @@ jobs:
       SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       IRONBANK_USER: ${{ secrets.IRONBANK_USER }}
       IRONBANK_PASS: ${{ secrets.IRONBANK_PASS }}
+      SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
     strategy:
       matrix:
         service: ${{ fromJson(needs.affected-services.outputs.services) }}
