@@ -30,13 +30,13 @@ export type Principal =
   | { kind: "admin"; userId: string | null }
   | { kind: "user"; userId: string; organizations: PrincipalOrganization[] }
   | {
-      /** A user acting through an OAuth client, within the grant they consented to. */
+      /** A user acting through an OAuth client, within the organization-wide grant they consented to. */
       kind: "oauth";
       userId: string;
       grantId: string;
       clientId: string;
       organizations: PrincipalOrganization[];
-      boundResource: Required<BoundResource>;
+      boundResource: BoundResource;
     }
   | {
       kind: "apiKey";

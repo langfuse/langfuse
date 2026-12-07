@@ -49,26 +49,14 @@ export function ConnectedOAuthConsent() {
     // Redirect URIs are loopback or app-scheme URLs, which the router opens with a full navigation.
     onSuccess: ({ redirectUrl }) => router.push(redirectUrl),
   });
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
-    null,
-  );
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null);
   const [access, setAccess] = useState<OAuthConsentAccess>("read");
 
   const organizations = (session?.user?.organizations ?? []).map(
-    (organization) => ({
-      id: organization.id,
-      name: organization.name,
-      projects: organization.projects.map((project) => ({
-        id: project.id,
-        name: project.name,
-      })),
-    }),
+    (organization) => ({ id: organization.id, name: organization.name }),
   );
-  const allProjects = organizations.flatMap(
-    (organization) => organization.projects,
-  );
-  const projectId =
-    selectedProjectId ?? (allProjects.length === 1 ? allProjects[0].id : null);
+  const orgId =
+    selectedOrgId ?? (organizations.length === 1 ? organizations[0].id : null);
 
   if (!router.isReady || authorizationRequest.isPending) {
     return (
@@ -137,18 +125,18 @@ export function ConnectedOAuthConsent() {
       clientName={data.clientName}
       redirectTarget={data.redirectTarget}
       organizations={organizations}
-      projectId={projectId}
-      onProjectChange={setSelectedProjectId}
+      orgId={orgId}
+      onOrgChange={setSelectedOrgId}
       access={access}
       onAccessChange={setAccess}
       pendingDecision={
         decide.isPending ? decisionKind(decide.variables.decision) : null
       }
       onApprove={() => {
-        if (projectId === null) return;
+        if (orgId === null) return;
         decide.mutate({
           request,
-          decision: { approve: true, projectId, access },
+          decision: { approve: true, orgId, access },
         });
       }}
       onDeny={() => decide.mutate({ request, decision: { approve: false } })}

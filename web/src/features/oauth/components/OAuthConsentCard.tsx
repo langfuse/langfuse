@@ -8,33 +8,27 @@ import { OAuthPageShell } from "./OAuthPageShell";
 
 export type OAuthConsentAccess = "read" | "write";
 
-export type OAuthConsentProjectGroup = {
-  id: string;
-  name: string;
-  projects: { id: string; name: string }[];
-};
+export type OAuthConsentOrganization = { id: string; name: string };
 
 const ACCESS_OPTIONS = [
   { value: "read", label: "Read only" },
   { value: "write", label: "Read and write" },
 ] as const satisfies readonly { value: OAuthConsentAccess; label: string }[];
 
-/** OAuthConsentCard asks the signed-in user which project an OAuth client may use, and how. */
+/** OAuthConsentCard asks the signed-in user which organization an OAuth client may use, and how. */
 export function OAuthConsentCard(props: {
   clientName: string;
   redirectTarget: string;
-  organizations: OAuthConsentProjectGroup[];
-  projectId: string | null;
-  onProjectChange: (projectId: string) => void;
+  organizations: OAuthConsentOrganization[];
+  orgId: string | null;
+  onOrgChange: (orgId: string) => void;
   access: OAuthConsentAccess;
   onAccessChange: (access: OAuthConsentAccess) => void;
   pendingDecision: "approve" | "deny" | null;
   onApprove: () => void;
   onDeny: () => void;
 }) {
-  const hasProjects = props.organizations.some(
-    (organization) => organization.projects.length > 0,
-  );
+  const hasOrganizations = props.organizations.length > 0;
   const isDeciding = props.pendingDecision !== null;
 
   return (
@@ -58,39 +52,32 @@ export function OAuthConsentCard(props: {
         </p>
       </div>
 
-      {hasProjects ? (
+      {hasOrganizations ? (
         <>
           <FormField
-            label="Project"
-            description="The application can only use this project."
+            label="Organization"
+            description="The application can use the projects you can access in this organization."
             required
           >
             {(field) => (
               <SelectInput<string>
                 id={field.id}
                 aria-describedby={field.inputDescribedById}
-                value={props.projectId ?? ""}
-                onValueChange={props.onProjectChange}
-                placeholder="Select a project"
-                search={{ placeholder: "Search projects" }}
-                options={props.organizations
-                  .filter((organization) => organization.projects.length > 0)
-                  .map((organization) => ({
-                    type: "group" as const,
-                    id: organization.id,
-                    label: organization.name,
-                    options: organization.projects.map((project) => ({
-                      value: project.id,
-                      label: project.name,
-                    })),
-                  }))}
+                value={props.orgId ?? ""}
+                onValueChange={props.onOrgChange}
+                placeholder="Select an organization"
+                search={{ placeholder: "Search organizations" }}
+                options={props.organizations.map((organization) => ({
+                  value: organization.id,
+                  label: organization.name,
+                }))}
               />
             )}
           </FormField>
 
           <FormField
             label="Access"
-            description="Access never exceeds your own role in the project, and ends if you lose access."
+            description="Access never exceeds your own role in each project, and ends if you lose access."
           >
             {(field) => (
               <RadioCardGroup<OAuthConsentAccess>
@@ -106,8 +93,8 @@ export function OAuthConsentCard(props: {
         </>
       ) : (
         <p className="text-sm">
-          You don&apos;t have access to any project yet. Create or join a
-          project, then connect again.
+          You aren&apos;t a member of any organization yet. Create or join one,
+          then connect again.
         </p>
       )}
 
@@ -116,7 +103,7 @@ export function OAuthConsentCard(props: {
           text="Allow access"
           shouldFill
           onClick={props.onApprove}
-          disabled={!hasProjects || props.projectId === null || isDeciding}
+          disabled={!hasOrganizations || props.orgId === null || isDeciding}
           loading={props.pendingDecision === "approve"}
         />
         <Button

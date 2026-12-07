@@ -117,9 +117,19 @@ export async function validateAuthorizationRequest(
   };
 }
 
-/** isSameResource compares resource indicators ignoring a trailing slash. */
+/** isSameResource compares resource indicators by origin and path. */
 export function isSameResource(a: string, b: string): boolean {
-  return a.replace(/\/$/, "") === b.replace(/\/$/, "");
+  return canonicalResource(a) === canonicalResource(b);
+}
+
+/** canonicalResource drops the query, which carries per-request selections such as `projectId`, and any trailing slash. */
+function canonicalResource(resource: string): string {
+  try {
+    const url = new URL(resource);
+    return `${url.origin}${url.pathname.replace(/\/$/, "")}`;
+  } catch {
+    return resource;
+  }
 }
 
 /** buildRedirectUrl appends the authorization response to the client's redirect URI, including `iss` (RFC 9207). */

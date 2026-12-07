@@ -19,7 +19,7 @@ import { isOAuthServerEnabled } from "./config";
 const DecisionSchema = z.discriminatedUnion("approve", [
   z.object({
     approve: z.literal(true),
-    projectId: z.string().min(1),
+    orgId: z.string().min(1),
     access: z.enum(["read", "write"]),
   }),
   z.object({ approve: z.literal(false) }),
@@ -106,7 +106,7 @@ export const oauthRouter = createTRPCRouter({
           ? approveAuthorization({
               userId: ctx.session.user.id,
               request,
-              projectId: decision.projectId,
+              orgId: decision.orgId,
               access: decision.access,
             })
           : denyAuthorization(request),

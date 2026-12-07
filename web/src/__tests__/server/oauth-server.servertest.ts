@@ -5,6 +5,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { Role } from "@langfuse/shared";
 import {
   createOrgMembership,
+  createProjectMembership,
   deleteOrgMembership,
 } from "@langfuse/shared/memberships";
 import { prisma } from "@langfuse/shared/src/db";
@@ -42,10 +43,17 @@ async function post(route: Route, body: Record<string, unknown>) {
   return { status: res.statusCode, body: res._getJSONData() };
 }
 
-async function authenticate(accessToken: string, oauthResource?: string) {
+/** authenticate runs public-API auth for a Bearer token, targeting a project through the project header. */
+async function authenticate(
+  accessToken: string,
+  { projectId, oauthResource }: { projectId?: string; oauthResource?: string },
+) {
   const { req } = createMocks<NextApiRequest, NextApiResponse>({
     method: "POST",
-    headers: { authorization: `Bearer ${accessToken}` },
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      ...(projectId ? { "langfuse-project-id": projectId } : {}),
+    },
   });
   return enforceAuth({ req, action: __dangerouslySkipAuthz, oauthResource });
 }
@@ -102,7 +110,7 @@ describe("OAuth authorization server", () => {
         state: "state-1",
         resource: getMcpResourceUrl(),
       },
-      decision: { approve: true, projectId, access: "read" },
+      decision: { approve: true, orgId, access: "read" },
     });
     const callback = new URL(redirectUrl);
     expect(callback.searchParams.get("state")).toBe("state-1");
@@ -124,17 +132,32 @@ describe("OAuth authorization server", () => {
     };
   }
 
-  it("issues project-bound tokens that only opted-in routes accept, and revokes the grant when a rotated refresh token is replayed", async () => {
+  it("issues organization-wide tokens that only opted-in routes accept, and revokes the grant when a rotated refresh token is replayed", async () => {
     const { clientId, accessToken, refreshToken } = await connect();
+    const mcp = getMcpResourceUrl();
+    const secondProject = await prisma.project.create({
+      data: { name: `second-${randomUUID()}`, orgId },
+    });
+    const { projectId: otherOrgProjectId } = await createOrgProjectAndApiKey();
 
-    const mcpAuth = await authenticate(accessToken, getMcpResourceUrl());
-    expect(mcpAuth.success).toBe(true);
-    if (mcpAuth.success) {
-      expect(mcpAuth.scope.projectId).toBe(projectId);
-      expect(mcpAuth.ctx.principal).toMatchObject({ kind: "oauth", userId });
+    for (const target of [projectId, secondProject.id]) {
+      const result = await authenticate(accessToken, {
+        projectId: target,
+        oauthResource: mcp,
+      });
+      expect(result.success).toBe(true);
+      if (result.success) {
+        expect(result.scope).toMatchObject({ orgId, projectId: target });
+        expect(result.ctx.principal).toMatchObject({ kind: "oauth", userId });
+      }
     }
-    const otherRoute = await authenticate(accessToken);
-    expect(otherRoute.success).toBe(false);
+    for (const request of [
+      { projectId: otherOrgProjectId, oauthResource: mcp },
+      { oauthResource: mcp },
+      { projectId },
+    ]) {
+      expect((await authenticate(accessToken, request)).success).toBe(false);
+    }
 
     const refreshed = await post(tokenRoute, {
       grant_type: "refresh_token",
@@ -157,10 +180,10 @@ describe("OAuth authorization server", () => {
       status: 400,
       body: { error: "invalid_grant" },
     });
-    const afterReplay = await authenticate(
-      refreshed.body.access_token,
-      getMcpResourceUrl(),
-    );
+    const afterReplay = await authenticate(refreshed.body.access_token, {
+      projectId,
+      oauthResource: mcp,
+    });
     expect(afterReplay.success).toBe(false);
   });
 
@@ -169,7 +192,44 @@ describe("OAuth authorization server", () => {
 
     await deleteOrgMembership(prisma, { orgId, userId });
 
-    const result = await authenticate(accessToken, getMcpResourceUrl());
+    const result = await authenticate(accessToken, {
+      projectId,
+      oauthResource: getMcpResourceUrl(),
+    });
     expect(result.success).toBe(false);
+  });
+
+  it("limits a member with only project roles to the projects they can read", async () => {
+    const projectOnlyUser = await prisma.user.create({
+      data: { email: `oauth-${randomUUID()}@example.com`, name: "Viewer" },
+    });
+    userId = projectOnlyUser.id;
+    const orgMembership = await createOrgMembership(prisma, {
+      orgId,
+      userId,
+      role: Role.NONE,
+    });
+    await createProjectMembership(prisma, {
+      orgId,
+      orgMembershipId: orgMembership.id,
+      projectId,
+      userId,
+      role: Role.VIEWER,
+    });
+    const hiddenProject = await prisma.project.create({
+      data: { name: `hidden-${randomUUID()}`, orgId },
+    });
+    const { accessToken } = await connect();
+
+    const visible = await authenticate(accessToken, {
+      projectId,
+      oauthResource: getMcpResourceUrl(),
+    });
+    expect(visible.success).toBe(true);
+    const hidden = await authenticate(accessToken, {
+      projectId: hiddenProject.id,
+      oauthResource: getMcpResourceUrl(),
+    });
+    expect(hidden.success).toBe(false);
   });
 });

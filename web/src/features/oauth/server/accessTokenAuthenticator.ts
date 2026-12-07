@@ -6,7 +6,6 @@ import {
   type UnauthorizedError,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { logger } from "@langfuse/shared/src/server";
 
 import { type Authenticated } from "@/src/features/apiKey/authenticator";
@@ -16,14 +15,13 @@ import {
 } from "@/src/features/auth/policy/contextResolver";
 import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { OrganizationRepository } from "@/src/features/auth/policy/organizationRepository";
-import { authorize } from "@/src/features/rbac/authorize";
 import {
   unauthorizedError,
   type ErrorResult,
 } from "@/src/features/auth/policy/types";
 
 import { isSameResource } from "./authorizationRequest";
-import { grantCeilingPolicies } from "./grants";
+import { grantCeilingPolicies, hasRoleInOrg } from "./grants";
 import { ACCESS_TOKEN_PREFIX, hashSecret } from "./tokens";
 
 /** Grant usage timestamps are refreshed at most this often, to avoid a write per request. */
@@ -41,8 +39,9 @@ export type OAuthAuthResult =
 /**
  * authenticateOAuthAccessToken resolves a Bearer access token issued for
  * `resource` into the user's `oauth` principal. Its policies are the user's
- * live roles and the grant's ceiling, so removing the user from the project
- * or revoking the grant takes effect on the next request.
+ * live roles and the grant's ceiling across the grant's organization, so
+ * removing the user or revoking the grant takes effect on the next request.
+ * The route picks the project per request.
  */
 export async function authenticateOAuthAccessToken(
   headers: IncomingHttpHeaders,
@@ -73,23 +72,12 @@ export async function authenticateOAuthAccessToken(
       grant.orgId,
     );
     if (!found.success) return found;
-    if (
-      !found.organization ||
-      !found.organization.projects.some((p) => p.id === grant.projectId)
-    ) {
+    if (!found.organization) return unauthorizedError(invalidToken);
+
+    const userPolicies = await getPoliciesForUser(prisma, grant.userId);
+    if (!hasRoleInOrg(userPolicies, grant.orgId)) {
       return unauthorizedError(invalidToken);
     }
-
-    // Routes that authorize per action (such as MCP tools) still pass
-    // authentication, so a user who lost the project must fail here.
-    const userPolicies = await getPoliciesForUser(prisma, grant.userId);
-    const canReadProject = authorize(
-      { policies: [userPolicies] },
-      OrganizationId(grant.orgId),
-      "project:read",
-      ProjectId(grant.projectId),
-    ).success;
-    if (!canReadProject) return unauthorizedError(invalidToken);
     touchGrant(grant.id, grant.lastUsedAt);
 
     return {
@@ -101,7 +89,7 @@ export async function authenticateOAuthAccessToken(
           grantId: grant.id,
           clientId: grant.client.clientId,
           organizations: [toPrincipalOrganization(found.organization)],
-          boundResource: { orgId: grant.orgId, projectId: grant.projectId },
+          boundResource: { orgId: grant.orgId },
         },
         policies: [userPolicies, grantCeilingPolicies(grant)],
       },
