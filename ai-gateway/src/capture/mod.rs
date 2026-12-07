@@ -535,7 +535,7 @@ impl ExecutionCapture {
         self.deliver(facts);
     }
 
-    fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
+    pub(crate) fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
         let (api_format, mut inference) = self.protocol.take()?.into_facts();
         // Only replace a captured input so USAGE mode and existing omissions
         // (size_limit, content_encoding) stay unchanged.
