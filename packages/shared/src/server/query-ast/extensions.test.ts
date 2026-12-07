@@ -39,6 +39,7 @@ import {
   arrayLength,
   arrayMap,
   arrayReverse,
+  arraySize,
   assumeNotNull,
   avgIf,
   cast,
@@ -122,7 +123,7 @@ describe("schema-typed selection (condition 7)", () => {
     expect(compiled.toLowerCase()).toContain("project_id");
   });
 
-  it("rejects sum() over a String column at the runtime validation pass", () => {
+  it("rejects sum() over a String column when compiling", () => {
     const qb = getClickhouseKysely()
       .selectFrom("events")
       .select((eb) => [eb.fn.sum("environment").as("s")]);
@@ -133,18 +134,46 @@ describe("schema-typed selection (condition 7)", () => {
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(/environment/);
   });
 
-  it("rejects sum() over a column non-numeric on any table, naming each table's type", () => {
+  it("types the argument by its relation: a numeric CTE column named like a registry Map column compiles", () => {
+    const withX = getClickhouseKysely().with("x", (db) =>
+      db.selectFrom("scores").select(["scores.id", "scores.value as metadata"]),
+    );
+    const fromX = withX
+      .selectFrom("x")
+      .select((eb) => [eb.fn.avg("x.metadata").as("a")]);
+    // The qualifier decides: the left-most relation, `scores as t`, has a Map `metadata`.
+    const joined = withX
+      .selectFrom("scores as t")
+      .innerJoin("x", "x.id", "t.id")
+      .select((eb) => [eb.fn.avg("x.metadata").as("a")]);
+
+    expect(() => compileClickhouseQuery(fromX, projectId)).not.toThrow();
+    expect(() => compileClickhouseQuery(joined, projectId)).not.toThrow();
+  });
+
+  it("does not check a subcolumn the registry does not type", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom("scores")
+      .select((eb) => [eb.fn.sum(db.dynamic.ref("metadata.a")).as("s")]);
+
+    expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
+  });
+
+  it("rejects sum() over a column whose relation types it non-numeric, naming that type", () => {
     const qb = getClickhouseKysely()
-      .selectFrom("topics as t")
+      .selectFrom("scores as t")
       .select((eb) => [eb.fn.sum("t.metadata").as("s")]);
 
     expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
-      'Aggregate sum() is not compatible with column "metadata" (map on scores, string on topics, string on topic_facet_summaries)',
+      new TypeCompatibilityError(
+        'Aggregate sum() is not compatible with Map(String, String) column "t.metadata"',
+      ),
     );
   });
 
   it("does not type a column named like an Object prototype key", () => {
-    // `constructor` is no registry column, so the pass has no type to reject.
+    // `constructor` is no registry column, so the check has no type to reject.
     const db = getClickhouseKysely();
     const qb = db
       .selectFrom("scores")
@@ -479,6 +508,37 @@ describe("tupleArrayField", () => {
         .select((eb) => [tupleArrayField(column(eb), "skillName").as("names")]);
     expect(build).toThrow(QueryCompileError);
     expect(build).toThrow(`, got ${passed}.`);
+  });
+});
+
+describe("arraySize", () => {
+  it("compares the size0 subcolumn of an array column to a typed bind", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("topic_facet_summaries as s")
+      .select("s.trace_id")
+      .where((eb) =>
+        eb(
+          arraySize(eb.ref("s.embedding")),
+          "=",
+          typedValue<number>(1536, "UInt32"),
+        ),
+      );
+
+    const { sql: compiled, params } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select s.trace_id from topic_facet_summaries as s where s.project_id = {p1:String} and s.embedding.size0 = {p2:UInt32}",
+    );
+    expect(params).toEqual({ p1: projectId, p2: 1536 });
+  });
+
+  it("rejects an unqualified column: only a qualified column has subcolumns", () => {
+    expect(() =>
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select((eb) => [arraySize(eb.ref("embedding")).as("n")]),
+    ).toThrow(
+      'arraySize reads a subcolumn of a qualified column: pass eb.ref("<alias>.<column>"), got embedding.',
+    );
   });
 });
 
@@ -908,7 +968,7 @@ describe("compileClickhouseCondition", () => {
     });
   });
 
-  it("rejects sum() over a String column at the runtime validation pass", () => {
+  it("rejects sum() over a String column when compiling", () => {
     expect(() =>
       compileClickhouseCondition(
         events().where((eb) => eb(eb.fn.sum("e.environment"), ">", 0)),
