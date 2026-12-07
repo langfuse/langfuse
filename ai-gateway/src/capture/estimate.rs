@@ -3,7 +3,7 @@
 //! byte heuristic in one place.
 use std::{borrow::Cow, collections::BTreeMap};
 
-use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json, value::RawValue};
 
 /// Members that always hold base64, URL or encrypted payloads, which
@@ -19,6 +19,12 @@ const OPAQUE_TYPES: [&str; 4] = [
     "thinking",
     "redacted_thinking",
 ];
+/// Deepest nesting the walk reads. A payload member is re-read with its own
+/// deserializer, whose recursion limit starts over, so the walk keeps its own.
+const MAX_DEPTH: usize = 128;
+/// Deepest nesting of payload members that are read again. Each re-read scans
+/// the rest of its member, so deeper payloads are skipped to keep the walk linear.
+const MAX_PAYLOAD_DEPTH: usize = 4;
 /// Top-level Responses members that bill context stored at the provider, which
 /// the request body does not carry.
 const STORED_CONTEXT_KEYS: [&str; 3] = ["previous_response_id", "conversation", "prompt"];
@@ -101,6 +107,8 @@ struct Text<'e> {
     /// The value sits under `input_audio` or a replayed assistant `audio`,
     /// whose `data` is always audio.
     audio: bool,
+    depth: usize,
+    payload_depth: usize,
 }
 
 impl<'e> Text<'e> {
@@ -108,6 +116,8 @@ impl<'e> Text<'e> {
         Self {
             estimate,
             audio: false,
+            depth: 0,
+            payload_depth: 0,
         }
     }
 
@@ -115,7 +125,22 @@ impl<'e> Text<'e> {
         Text {
             estimate: &mut *self.estimate,
             audio,
+            depth: self.depth + 1,
+            payload_depth: self.payload_depth,
         }
+    }
+
+    fn payload(&mut self) -> Text<'_> {
+        let mut child = self.child(false);
+        child.payload_depth += 1;
+        child
+    }
+
+    fn check_depth<E: Error>(&self) -> Result<(), E> {
+        if self.depth >= MAX_DEPTH {
+            return Err(E::custom("request nested too deep to estimate"));
+        }
+        Ok(())
     }
 }
 
@@ -160,11 +185,13 @@ impl<'de> Visitor<'de> for Text<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(mut self, mut items: A) -> Result<(), A::Error> {
+        self.check_depth()?;
         while items.next_element_seed(self.child(false))?.is_some() {}
         Ok(())
     }
 
     fn visit_map<A: MapAccess<'de>>(mut self, mut members: A) -> Result<(), A::Error> {
+        self.check_depth()?;
         // A payload member is counted once the object's `type` is known. The
         // members borrow the body, so a large payload is not copied.
         let mut payloads: Vec<&'de RawValue> = Vec::new();
@@ -192,13 +219,31 @@ impl<'de> Visitor<'de> for Text<'_> {
                     .next_value_seed(self.child(matches!(key.as_ref(), "input_audio" | "audio")))?;
             }
         }
-        if !(self.audio || opaque_type) {
+        if !(self.audio || opaque_type || self.payload_depth >= MAX_PAYLOAD_DEPTH) {
             for payload in payloads {
                 let mut payload = serde_json::Deserializer::from_str(payload.get());
                 // A payload member is valid JSON the body parse already read.
-                let _ = self.child(false).deserialize(&mut payload);
+                let _ = self.payload().deserialize(&mut payload);
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deeply_nested_payload_members_are_cut_off_without_overflowing_the_stack() {
+        let depth = 200_000;
+        let body = format!(
+            r#"{{"model":"m","x":{}"hi"{}}}"#,
+            r#"{"data":{"type":"#.repeat(depth),
+            "}}".repeat(depth)
+        );
+        let members = serde_json::from_str(r#"{"model":"m"}"#).unwrap();
+        let estimate = TokenEstimate::from_request(body.as_bytes(), &members).unwrap();
+        assert!(estimate.tokens() > 0);
     }
 }
