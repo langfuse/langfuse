@@ -60,6 +60,7 @@ minimumReleaseAgeExclude:
   # CVE-2026-137197/-137198/-137199: Windows cmd.exe escaping fixes in 7.1.1.
   - cross-spawn@7.1.1
   - undici@7.30.5
+  - undici@6.29.2
   - axios@1.22.0
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
@@ -132,7 +133,7 @@ overrides:
   postcss: 8.5.25
   esbuild: "0.28.1"
   # Keep both installed majors on their security-patched releases.
-  "undici@6": 6.29.1
+  "undici@6": 6.29.2
   "undici@7": 7.30.5
   zod: 4.6.6
   nanoid: 3.3.18
