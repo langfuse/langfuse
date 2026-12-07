@@ -15,18 +15,18 @@ import {
 import { clickHouseQueryOutcomeRouteLabel } from "./server/clickhouse/queryOutcome";
 
 /**
- * Two counter pairs, kept apart so neither multiplies the other's cardinality:
+ * Two counters, kept apart so neither multiplies the other's cardinality:
  * route × query on one series would be unbounded in practice. Rank routes by
  * `sum:langfuse.db.route.time_ms{env:…} by {surface,route}.as_count()` and
  * queries by `sum:langfuse.db.query.time_ms{env:…} by {query}.as_count()`.
+ * Query counts are not emitted: ranking needs only time, and each extra
+ * counter is billed per tag combination.
  *
  * The time is measured in the app: it includes waiting for a pooled connection
  * and the network round trip, not only the time Postgres spent on the query.
  */
 const POSTGRES_ROUTE_TIME_METRIC = "langfuse.db.route.time_ms";
-const POSTGRES_ROUTE_QUERIES_METRIC = "langfuse.db.route.queries";
 const POSTGRES_QUERY_TIME_METRIC = "langfuse.db.query.time_ms";
-const POSTGRES_QUERY_QUERIES_METRIC = "langfuse.db.query.queries";
 
 const POSTGRES_QUERY_NAME_CONTEXT_KEY = createContextKey(
   "langfuse.postgres.query_name",
@@ -195,12 +195,13 @@ export type PostgresQueryTiming = {
 };
 
 const recordPostgresQueryTiming = (timing: PostgresQueryTiming): void => {
-  const routeTags = { surface: timing.surface, route: timing.route };
-  const queryTags = { query: timing.query };
-  recordIncrement(POSTGRES_ROUTE_TIME_METRIC, timing.durationMs, routeTags);
-  recordIncrement(POSTGRES_ROUTE_QUERIES_METRIC, 1, routeTags);
-  recordIncrement(POSTGRES_QUERY_TIME_METRIC, timing.durationMs, queryTags);
-  recordIncrement(POSTGRES_QUERY_QUERIES_METRIC, 1, queryTags);
+  recordIncrement(POSTGRES_ROUTE_TIME_METRIC, timing.durationMs, {
+    surface: timing.surface,
+    route: timing.route,
+  });
+  recordIncrement(POSTGRES_QUERY_TIME_METRIC, timing.durationMs, {
+    query: timing.query,
+  });
 };
 
 /**
