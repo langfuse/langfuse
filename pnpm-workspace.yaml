@@ -198,7 +198,9 @@ overrides:
   # put: glob 10 and eslint-plugin-react depend on the older APIs.
   # CVE-2026-140008 (quadratic mergeRows compile) and CVE-2026-140006
   # (escape() leaves a leading ! or # live) are fixed in 11.0.8.
-  "minimatch@10": 11.0.8
+  # CVE-2026-141514 (__proto__ options poison the shared matcher cache) is
+  # fixed in 11.0.10.
+  "minimatch@10": 11.0.10
   # next-auth 4.24.x caps its optional nodemailer peer at ^7 but contains no
   # nodemailer imports (we pass a custom sendVerificationRequest); without this
   # pnpm auto-installs a second, unused nodemailer@7 instance for web.
