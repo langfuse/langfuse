@@ -11,7 +11,6 @@ import {
   type TableCardProps,
 } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { GATEWAY_REASONING_LEVEL_LABELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
@@ -63,25 +62,9 @@ const policyNameColumn = createTableColumn<GatewayModelAccessPolicyRow, string>(
 function toPolicyModelBadges(
   row: GatewayModelAccessPolicyRow,
 ): PolicyModelBadge[] {
-  const {
-    allowedModels: patterns,
-    onlyPricedModels,
-    allowFastMode,
-    maxReasoningLevel,
-  } = row;
-  const requestOptionBadges: PolicyModelBadge[] = [
-    ...(!allowFastMode ? [{ key: "no-fast-mode", value: "No fast mode" }] : []),
-    ...(maxReasoningLevel !== null
-      ? [
-          {
-            key: `max-reasoning:${maxReasoningLevel}`,
-            value: `Max reasoning: ${GATEWAY_REASONING_LEVEL_LABELS[maxReasoningLevel]}`,
-          },
-        ]
-      : []),
-  ];
+  const { allowedModels: patterns, onlyPricedModels } = row;
   if (patterns.length === 0) {
-    return [{ key: "none", value: "No models" }, ...requestOptionBadges];
+    return [{ key: "none", value: "No models" }];
   }
   if (patterns.length === 1 && patterns[0] === "*") {
     return [
@@ -89,7 +72,6 @@ function toPolicyModelBadges(
         key: "all",
         value: onlyPricedModels ? "All priced models" : "All models",
       },
-      ...requestOptionBadges,
     ];
   }
   return [
@@ -98,7 +80,6 @@ function toPolicyModelBadges(
       value: pattern === "*" ? "All models" : pattern,
     })),
     ...(onlyPricedModels ? [{ key: "priced-only", value: "Priced only" }] : []),
-    ...requestOptionBadges,
   ];
 }
 
