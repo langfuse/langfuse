@@ -296,14 +296,13 @@ it("blocks creation and manual runs when organization AI is disabled while allow
 });
 
 it("restricts edits and lifecycle actions to the automation owner", async () => {
-  const updateMany = vi.fn().mockResolvedValue({ count: 1 });
   const update = vi.fn();
   const automation = {
     id: "automation-1",
     projectId,
     creatorId: "user-1",
     pausedAt: new Date(),
-    updatedAt: new Date(),
+    evaluatedThrough: new Date(),
     triggers: [],
   };
   const findFirst = vi.fn(({ where }: { where: { creatorId: string } }) =>
@@ -319,8 +318,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
         organization: { aiFeaturesEnabled: true },
       }),
     },
-    haloAutomation: { findFirst, updateMany, update },
-    inAppAgentRun: { findMany: vi.fn().mockResolvedValue([]) },
+    haloAutomation: { findFirst, update },
     haloAutomationRun: {
       findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn().mockResolvedValue({ id: "run-1" }),
@@ -341,7 +339,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
       (await mutation("lifecycle", { ...input, action }, prisma)).status,
     ).toBe(404);
   }
-  expect(updateMany).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
   expect(tx.haloAutomationRun.create).not.toHaveBeenCalled();
   automation.creatorId = "user-1";
   expect((await mutation("save", input, prisma)).status).toBe(200);
@@ -353,9 +351,18 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
     (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
       .status,
   ).toBe(200);
-  tx.inAppAgentRun.findMany
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce(Array.from({ length: 100 }, () => ({ id: "run" })));
+  tx.haloAutomationRun.findMany.mockResolvedValueOnce([
+    { automationId: automation.id },
+  ]);
+  expect(
+    (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
+      .status,
+  ).toBe(409);
+  tx.haloAutomationRun.findMany.mockResolvedValueOnce([
+    { automationId: "automation-2" },
+    { automationId: "automation-3" },
+    { automationId: "automation-4" },
+  ]);
   expect(
     (await mutation("lifecycle", { ...input, action: "runNow" }, prisma))
       .status,
@@ -369,6 +376,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
   expect(tx.haloAutomationRun.create.mock.calls[0][0].data).toMatchObject({
     automationId: "automation-1",
     triggeredByUserId: "user-1",
+    status: "QUEUED",
   });
   expect(findFirst.mock.calls.at(-1)?.[0].where).toEqual({
     id: "automation-1",
@@ -376,7 +384,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
     creatorId: "user-1",
     deletedAt: null,
   });
-  expect(updateMany.mock.calls[0][0].data).not.toHaveProperty("creatorId");
+  expect(update.mock.calls[0][0].data).not.toHaveProperty("creatorId");
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({ pausedAt: null }),
