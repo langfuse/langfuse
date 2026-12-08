@@ -138,6 +138,7 @@ export async function listEvaluatorsForPublicApi(params: {
     projectId: params.projectId,
     limit: params.limit,
     types: PUBLIC_API_EVALUATOR_TYPES,
+    includeTraceTranscriptAssignments: true,
     cursor: params.cursor
       ? {
           createdAt: new Date(params.cursor.lastCreatedAt),
@@ -168,6 +169,7 @@ export async function getEvaluatorForPublicApi(params: {
     await evaluatorService(params.auditScope).get(
       params.projectId,
       params.evaluatorId,
+      { includeTraceTranscriptAssignments: true },
     ),
   );
 }
@@ -221,6 +223,10 @@ export async function updateEvaluatorForPublicApi(params: {
         definition,
       },
       null,
+      {
+        ruleVisibility: { includeTraceTranscriptRules: true },
+        includeTraceTranscriptAssignments: true,
+      },
     ),
   );
 }

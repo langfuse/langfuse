@@ -41,7 +41,7 @@ service:
       docs: |
         List evaluation rules in newest-first creation order.
 
-        This includes legacy trace and dataset rules so they can be inspected and migrated. Treat the cursor as opaque and return it unchanged.
+        This includes legacy rules, so they can be inspected and migrated. Use `target` to list one kind of rule. Treat the cursor as opaque and return it unchanged.
       method: GET
       path: ""
       request:
@@ -53,6 +53,10 @@ service:
           cursor:
             type: optional<string>
             docs: Opaque cursor returned by the previous page.
+          target:
+            type: optional<string>
+            docs: |
+              Return only rules with this `target`: `observation`, `trace`, `legacy_trace`, or `legacy_dataset`. Any other value is rejected with `400`. Omit to list every rule.
       response: EvaluationRulesPage
       errors:
         - errors.BadRequestError
@@ -63,7 +67,7 @@ service:
         - errors.InternalServerError
 
     get:
-      docs: Get one evaluation rule, including a legacy trace or dataset rule, by its stable identifier.
+      docs: Get one evaluation rule, including a legacy rule, by its stable identifier.
       method: GET
       path: /{evaluationRuleId}
       path-parameters:
@@ -85,7 +89,9 @@ service:
 
         Provide only the fields to change. Providing `evaluatorAssignments` replaces the complete assignment list. Replacing the list with an empty array disables the rule. Setting `enabled=true` is rejected when the resulting assignment list is empty, including when both fields are sent in the same request.
 
-        Legacy trace and dataset rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
+        A rule's `target` cannot be changed. Trace rules accept trace filter columns and only `threads` variable mappings; observation rules reject `threads` mappings. Both are rejected with `400`.
+
+        Legacy rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
       method: PATCH
       path: /{evaluationRuleId}
       path-parameters:
@@ -110,7 +116,7 @@ service:
 
         This removes the live-ingestion rule only. It does not delete associated evaluators or scores already produced by them.
 
-        Legacy trace and dataset rules can also be deleted. Their evaluators and previously produced scores are preserved.
+        Legacy rules can also be deleted. Their evaluators and previously produced scores are preserved.
       method: DELETE
       path: /{evaluationRuleId}
       path-parameters:
@@ -150,9 +156,9 @@ types:
 
   EvaluationRule:
     docs: |
-      Live evaluation rule for incoming observations.
+      Live evaluation rule for incoming observations or traces.
 
-      A rule determines which evaluators should be used, which observations should trigger scoring, how often scoring should run, and which observation fields should populate prompt variables.
+      A rule determines which evaluators should be used, which observations or traces should trigger scoring, how often scoring should run, and which fields should populate prompt variables.
     properties:
       id:
         type: string
@@ -160,6 +166,14 @@ types:
       name:
         type: string
         docs: Human-readable rule name. This is independent from evaluator names and does not need to be unique.
+      target:
+        type: optional<string>
+        docs: |
+          What the rule evaluates. One of:
+          - `observation`: each matching observation, including experiment observations.
+          - `trace`: the messages of each matching trace, read through the `threads` mapping source.
+          - `legacy_trace`: a legacy trace rule. Read-only apart from deactivation and deletion.
+          - `legacy_dataset`: a legacy dataset rule. Read-only apart from deactivation and deletion.
       createdBy:
         type: nullable<evaluators.Creator>
         docs: User who created this rule, or `null` when no user can be resolved.
@@ -169,11 +183,11 @@ types:
       sampling:
         type: double
         docs: |
-          Fraction of matching observations that should be evaluated.
+          Fraction of matching observations, or traces for trace rules, that should be evaluated.
 
           Must be between `0` and `1`.
-          - `1` evaluates every matching observation.
-          - `0.25` evaluates approximately 25% of matching observations.
+          - `1` evaluates every match.
+          - `0.25` evaluates approximately 25% of matches.
       filter:
         type: list<evals.EvaluationRuleReadFilter>
         docs: List of stored filter conditions returned verbatim. Filters with a `key` use the keyed response shape; all others use the base shape. These response shapes are not broken down by internal filter type. An empty list matches every incoming object.
@@ -216,10 +230,10 @@ types:
         docs: New desired live-execution state.
       sampling:
         type: optional<double>
-        docs: New fraction of matching observations to evaluate. Omit to keep the current value.
+        docs: New fraction of matching observations, or traces for trace rules, to evaluate. Omit to keep the current value.
       filter:
         type: optional<list<evals.EvaluationRuleFilter>>
-        docs: Complete replacement filter list. An empty list matches every incoming observation.
+        docs: Complete replacement filter list. An empty list matches every incoming observation, or every trace for trace rules.
       evaluatorAssignments:
         type: optional<list<EvaluationRuleEvaluatorAssignmentInput>>
         docs: Complete replacement assignment list. An empty list disables the rule.

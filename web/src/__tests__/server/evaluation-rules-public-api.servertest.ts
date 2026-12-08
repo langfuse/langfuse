@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { EvalTargetObject, EvalTemplateType } from "@langfuse/shared";
+import type { NextApiRequest, NextApiResponse } from "next";
+import { createMocks } from "node-mocks-http";
+import {
+  EvalTargetObject,
+  EvalTemplateType,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,
@@ -12,6 +18,8 @@ import {
 } from "@/src/__tests__/server/stable-evaluation-public-api-test-utils";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
+import { evaluationRuleApiHandler } from "@/src/features/public-api/server/evaluation/evaluationRuleApiHandler";
+import { evaluationRulesApiHandler } from "@/src/features/public-api/server/evaluation/evaluationRulesApiHandler";
 import {
   DeleteEvaluationRuleResponse,
   EvaluationRule,
@@ -42,7 +50,27 @@ const createLegacyRule = (projectId: string, name: string) =>
     },
   });
 
+const createTraceRule = (projectId: string, evaluatorId: string) =>
+  new RuleService(prisma, async () => undefined, {
+    includeTraceTranscriptRules: true,
+  }).createTraceTranscriptRule(
+    {
+      projectId,
+      name: "trace rule",
+      targetObject: TopicsTargetObject,
+      filter: [],
+      sampling: 1,
+      enabled: false,
+      evaluatorAssignments: [{ evaluatorId, variableMapping: null }],
+    },
+    null,
+  );
+
 describe("stable evaluation rules public API", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("creates evaluation rules", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const evaluator = await createCodeEvaluator("rule evaluator", auth);
@@ -93,6 +121,7 @@ describe("stable evaluation rules public API", () => {
     );
     expect(first.body.id).not.toBe(second.body.id);
     expect(first.body).toMatchObject({
+      target: "observation",
       createdBy: null,
       sampling: 1,
       evaluatorAssignments: [
@@ -102,7 +131,6 @@ describe("stable evaluation rules public API", () => {
         },
       ],
     });
-    expect(first.body).not.toHaveProperty("target");
     expect(first.body.filter).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -427,6 +455,227 @@ describe("stable evaluation rules public API", () => {
         [...firstPage.body.data, ...secondPage.body.data].map(({ id }) => id),
       ),
     ).toEqual(new Set(created.map(({ body: { id } }) => id)));
+  });
+
+  it("reads trace rules and lists rules by target", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const evaluator = await createCodeEvaluator("trace rule evaluator", auth);
+    const traceRule = await createTraceRule(projectId, evaluator.body.id);
+    const observationRule = await createEvaluationRule({
+      name: "observation rule",
+      evaluatorId: evaluator.body.id,
+      auth,
+    });
+    const legacy = await createLegacyRule(projectId, "legacy rule");
+
+    const response = await makeZodVerifiedAPICall(
+      EvaluationRule,
+      "GET",
+      `/api/public/v2/evaluation-rules/${traceRule.id}`,
+      undefined,
+      auth,
+    );
+    expect(response.body).toMatchObject({ id: traceRule.id, target: "trace" });
+
+    const listedIds = async (target: string) =>
+      (
+        await makeZodVerifiedAPICall(
+          ListEvaluationRulesResponse,
+          "GET",
+          `/api/public/v2/evaluation-rules?target=${target}`,
+          undefined,
+          auth,
+        )
+      ).body.data.map(({ id }) => id);
+    await expect(listedIds("trace")).resolves.toEqual([traceRule.id]);
+    await expect(listedIds("observation")).resolves.toEqual([
+      observationRule.body.id,
+    ]);
+    await expect(listedIds("legacy_trace")).resolves.toEqual([legacy.id]);
+
+    const internalTarget = await makeAPICall(
+      "GET",
+      "/api/public/v2/evaluation-rules?target=trace_transcript",
+      undefined,
+      auth,
+    );
+    expect(internalTarget.status).toBe(400);
+  });
+
+  it("skips unknown stored targets in lists and omits them on reads", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const evaluator = await createCodeEvaluator("known target evaluator", auth);
+    const known = await createEvaluationRule({
+      name: "known target",
+      evaluatorId: evaluator.body.id,
+      auth,
+    });
+    const unknown = await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "future target",
+        targetObject: "future_target",
+        status: "INACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+      },
+    });
+    const warn = vi.spyOn(logger, "warn");
+
+    const list = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: "/api/public/v2/evaluation-rules",
+      headers: { authorization: auth },
+    });
+    await evaluationRulesApiHandler(list.req, list.res);
+    expect(list.res._getStatusCode()).toBe(200);
+    expect(
+      ListEvaluationRulesResponse.parse(list.res._getJSONData()).data.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([known.body.id]);
+    expect(warn).toHaveBeenCalledWith("Unknown evaluation rule target object", {
+      projectId,
+      ruleId: unknown.id,
+      targetObject: "future_target",
+    });
+
+    const read = createMocks<NextApiRequest, NextApiResponse>({
+      method: "GET",
+      url: `/api/public/v2/evaluation-rules/${unknown.id}`,
+      query: { evaluationRuleId: unknown.id },
+      headers: { authorization: auth },
+    });
+    await evaluationRuleApiHandler(read.req, read.res);
+    expect(read.res._getStatusCode()).toBe(200);
+    const readBody = EvaluationRule.parse(read.res._getJSONData());
+    expect(readBody.id).toBe(unknown.id);
+    expect(readBody.target).toBeUndefined();
+  });
+
+  it("patches and deletes trace rules", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const evaluator = await makeZodVerifiedAPICall(
+      Evaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      {
+        name: "trace judge",
+        type: "llm_as_judge",
+        prompt: "Judge {{conversation}}",
+        variableMapping: [{ variable: "conversation", source: "input" }],
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+      201,
+    );
+    const codeEvaluator = await createCodeEvaluator("trace code", auth);
+    const traceRule = await createTraceRule(projectId, codeEvaluator.body.id);
+    const threadsMapping = [
+      {
+        variable: "conversation",
+        source: "threads",
+        jsonPath: "$[-1:].messages",
+      },
+    ];
+
+    const patched = await makeZodVerifiedAPICall(
+      EvaluationRule,
+      "PATCH",
+      `/api/public/v2/evaluation-rules/${traceRule.id}`,
+      {
+        enabled: true,
+        filter: [
+          {
+            type: "stringOptions",
+            column: "traceName",
+            operator: "any of",
+            value: ["checkout"],
+          },
+        ],
+        evaluatorAssignments: [
+          { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
+        ],
+      },
+      auth,
+    );
+    expect(patched.body).toMatchObject({
+      target: "trace",
+      enabled: true,
+      filter: [{ column: "traceName", value: ["checkout"] }],
+      evaluatorAssignments: [
+        { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
+      ],
+    });
+
+    const resampled = await makeZodVerifiedAPICall(
+      EvaluationRule,
+      "PATCH",
+      `/api/public/v2/evaluation-rules/${traceRule.id}`,
+      { sampling: 0.5 },
+      auth,
+    );
+    expect(resampled.body).toMatchObject({
+      sampling: 0.5,
+      filter: [{ column: "traceName", value: ["checkout"] }],
+    });
+
+    for (const filter of [
+      {
+        type: "null",
+        column: "parentObservationId",
+        operator: "is null",
+        value: "",
+      },
+      {
+        type: "stringOptions",
+        column: "experimentId",
+        operator: "any of",
+        value: ["experiment-1"],
+      },
+      {
+        type: "string",
+        column: "experimentName",
+        operator: "=",
+        value: "nightly",
+      },
+      {
+        type: "stringOptions",
+        column: "datasetId",
+        operator: "any of",
+        value: [randomUUID()],
+      },
+      {
+        type: "boolean",
+        column: "isExperimentItemRootSpan",
+        operator: "=",
+        value: true,
+      },
+    ]) {
+      const unsupportedFilter = await makeAPICall(
+        "PATCH",
+        `/api/public/v2/evaluation-rules/${traceRule.id}`,
+        { filter: [filter] },
+        auth,
+      );
+      expect(unsupportedFilter.status).toBe(400);
+      expect(PublicApiError.parse(unsupportedFilter.body).message).toBe(
+        `Filter column "${filter.column}" is not supported on trace rules.`,
+      );
+    }
+
+    await makeZodVerifiedAPICall(
+      DeleteEvaluationRuleResponse,
+      "DELETE",
+      `/api/public/v2/evaluation-rules/${traceRule.id}`,
+      undefined,
+      auth,
+    );
+    await expect(
+      prisma.evaluationRule.findUnique({ where: { id: traceRule.id } }),
+    ).resolves.toBeNull();
   });
 
   it("patches an evaluation rule", async () => {
