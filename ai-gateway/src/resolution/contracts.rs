@@ -487,9 +487,6 @@ struct ResolutionResponse {
     routing_plan: Option<Box<RoutingPlan>>,
 }
 
-const MAX_ROUTING_STEPS: usize = 5;
-const MAX_ROUTING_STEP_TARGETS: usize = 5;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum RoutingStrategy {
@@ -789,10 +786,8 @@ fn valid_routing_plan(plan: &RoutingPlan, expected_format: ApiFormat) -> bool {
     !plan.virtual_model.id.trim().is_empty()
         && !plan.virtual_model.slug.trim().is_empty()
         && !plan.steps.is_empty()
-        && plan.steps.len() <= MAX_ROUTING_STEPS
         && plan.steps.iter().all(|step| {
             !step.targets.is_empty()
-                && step.targets.len() <= MAX_ROUTING_STEP_TARGETS
                 && step.targets.iter().all(|target| {
                     target.weight > 0
                         && valid_provider_connection(&target.connection, expected_format)
