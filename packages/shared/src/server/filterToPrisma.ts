@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { Prisma } from "@prisma/client";
+import { DatasetStatus, Prisma } from "@prisma/client";
 import { ColumnDefinition, type TableNames } from "../tableDefinitions/types";
 
 import { FilterState } from "../types";
@@ -66,12 +66,19 @@ export function tableColumnsToSqlFilter(
       logger.error("Invalid filter column", filter.column);
       throw new InvalidRequestError("Invalid filter column: " + filter.column);
     }
-    const colPrisma = Prisma.raw(col.internal);
+    const enumColumn = postgresEnumColumn(col, table);
+    // Only option lists compare as the enum; other filter types keep text semantics.
+    const colPrisma = Prisma.raw(
+      enumColumn && filter.type !== "stringOptions"
+        ? `${col.internal}::text`
+        : col.internal,
+    );
     return {
       condition: filter,
       internalColumn: colPrisma,
       column: col,
       table: table,
+      enumColumn,
     };
   });
 
@@ -120,6 +127,18 @@ export function tableColumnsToSqlFilter(
           : Prisma.sql`${filter.value}`;
         break;
       case "stringOptions":
+        if (filterAndColumn.enumColumn) {
+          const { typeName, values } = filterAndColumn.enumColumn;
+          // Unknown values match no row, and Postgres rejects them as enum literals.
+          const known = filter.value.filter((v) => values.includes(v));
+          if (known.length === 0) {
+            return Prisma.raw(filter.operator === "none of" ? "TRUE" : "FALSE");
+          }
+          valuePrisma = Prisma.sql`(${Prisma.join(
+            known.map((v) => Prisma.sql`${v}::${Prisma.raw(`"${typeName}"`)}`),
+          )})`;
+          break;
+        }
         valuePrisma = Prisma.sql`(${Prisma.join(
           filter.value.map((v) => Prisma.sql`${v}`),
         )})`;
@@ -214,6 +233,27 @@ const castValueToPostgresTypes = (
     ? Prisma.sql`::"ObservationType"`
     : Prisma.empty;
 };
+
+/**
+ * Postgres enum columns that option filters compare as the enum itself. A
+ * `col::text` comparison has no column statistics, so the planner falls back
+ * to a default selectivity and can pick a much worse plan.
+ */
+const postgresEnumColumns: Partial<
+  Record<TableNames, Record<string, { typeName: string; values: string[] }>>
+> = {
+  dataset_item_events: {
+    status: {
+      typeName: "DatasetStatus",
+      values: Object.values(DatasetStatus),
+    },
+  },
+};
+
+const postgresEnumColumn = (column: ColumnDefinition, table: TableNames) =>
+  column.type === "stringOptions"
+    ? postgresEnumColumns[table]?.[column.id]
+    : undefined;
 
 const dateOperators = filterOperators["datetime"];
 
