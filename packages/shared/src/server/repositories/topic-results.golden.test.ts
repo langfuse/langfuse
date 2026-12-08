@@ -120,6 +120,34 @@ describeWithClickhouse("golden: topic-results.getTopicResultCounts", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // Production mix: each read binds its own facet, version and run lists.
+  // A repeated facetId keeps its first version; `version: null` binds 0.
+  it("getTopicResultCounts facets=mixed", async () => {
+    await getTopicResultCounts({
+      projectId: FIXED_PROJECT_ID,
+      window: FIXED_WINDOW,
+      facets: [
+        { facetId: "facet-a", version: 3, runId: "run-a" },
+        {
+          facetId: "facet-a",
+          version: 3,
+          runId: "run-a-rule",
+          ruleId: "rule-1",
+        },
+        { facetId: "facet-b", version: null, runId: null },
+        { facetId: "facet-c", version: 4, runId: "run-c", ruleId: "rule-2" },
+        {
+          facetId: "facet-d",
+          version: 1,
+          runId: "run-d",
+          skipSummaryCounts: true,
+        },
+        { facetId: "facet-b", version: 7, runId: "run-b" },
+      ],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
   it("getTopicResultCounts facets=skip-no-run", async () => {
     const counts = await getTopicResultCounts({
       projectId: FIXED_PROJECT_ID,
