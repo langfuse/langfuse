@@ -475,9 +475,9 @@ describe("relation rename pass alone: node kinds", () => {
     expect(() => compileClickhouseQuery(query, projectId)).not.toThrow();
   });
 
-  // `o.trace_id` stays qualified, so the added alias `o` cannot capture it.
-  // A CTE body cannot correlate: the qualifier check rejects it after.
-  it("keeps a bare column named like a qualifier a CTE body reads", () => {
+  // A CTE body cannot correlate, so `o.trace_id` there never reads the outer
+  // `o`: counting it as a read rejects the shape before it reaches ClickHouse.
+  it("rejects a bare column named like an outer qualifier a CTE body reads", () => {
     const query = db
       .with(
         "c(o)",
@@ -493,11 +493,8 @@ describe("relation rename pass alone: node kinds", () => {
       .innerJoin("scores as o", "o.name", "c.o")
       .select(["c.o", "o.id as c"])
       .where((eb) => eb.exists(eb.selectFrom("d").select("d.x")));
-    expect(() =>
-      applyPassOnly(query, new RelationRenamePlugin()),
-    ).not.toThrow();
-    expect(() => compileClickhouseQuery(query, projectId)).toThrow(
-      'Qualifier "__lf_o" names no relation',
+    expect(() => applyPassOnly(query, new RelationRenamePlugin())).toThrow(
+      'Column "o" is read unqualified',
     );
   });
 
