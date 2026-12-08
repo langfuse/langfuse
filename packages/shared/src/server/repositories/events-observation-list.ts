@@ -103,11 +103,13 @@ export type ObservationListOptions = {
   preferredClickhouseService?: PreferredClickhouseService;
 };
 
+/** The list's `positionInTrace` filter leaf: root, nth from start or end. */
 type PositionInTrace = Extract<
   FilterState[number],
   { type: "positionInTrace" }
 >;
 
+/** A Kysely ORDER BY direction, from the list's `ASC` / `DESC`. */
 type SortDirection = "asc" | "desc";
 
 /** What the list sorts by: a score column, an events field, or nothing. */

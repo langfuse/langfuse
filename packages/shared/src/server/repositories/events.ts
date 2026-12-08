@@ -733,6 +733,13 @@ export const getObservationsCountsFromEventsTable = async (
   };
 };
 
+/**
+ * The observations list rows with model prices and tool counts attached.
+ * With `ioSizeCap`, IO and metadata over the cap come back as previews with
+ * their true lengths. Throws `InvalidRequestError` for an unsortable or
+ * unknown `orderBy` column and for a `positionInTrace` filter combined with a
+ * score filter.
+ */
 export async function getObservationsWithModelDataFromEventsTable(
   opts: EventsObservationListQuery & {
     ioSizeCap: NonNullable<ObservationTableQuery["ioSizeCap"]>;

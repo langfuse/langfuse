@@ -57,6 +57,7 @@ export type TopicFilterResolution =
       negated: boolean;
     };
 
+/** A topic filter that reads `topic_assignments`, not `matchNothing`. */
 type TopicMembership = Extract<TopicFilterResolution, { kind: "membership" }>;
 
 /**
@@ -140,9 +141,11 @@ export const lowerTopicFilter = scopedToEvents(
         ),
 );
 
-// A trace's current topic per map is its newest assignment from each rule's
-// published run; the read keeps the traces whose current topic is one of
-// `topicIds`.
+/**
+ * The trace ids whose current topic in `facetId` is one of `topicIds`. A
+ * trace's current topic per map is its newest assignment from each rule's
+ * published run, within `timeRange`.
+ */
 function currentTopicTraceIds({
   facetId,
   topicIds,
