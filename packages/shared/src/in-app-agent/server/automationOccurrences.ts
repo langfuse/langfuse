@@ -1,4 +1,8 @@
 import type { HaloAutomation, HaloAutomationTrigger, Prisma } from "../../db";
+import type {
+  HaloAutomationRunReason,
+  HaloAutomationRunStatus,
+} from "../automationRunTypes";
 import {
   automationOccurrences,
   compileAutomationTriggers,
@@ -41,7 +45,10 @@ export async function recordHaloAutomationOccurrences(
     (trigger) => trigger.timeZone,
   );
 
-  const pendingRuns: Prisma.HaloAutomationRunCreateManyInput[] = [];
+  const pendingRuns: (Prisma.HaloAutomationRunCreateManyInput & {
+    status: HaloAutomationRunStatus;
+    reason: HaloAutomationRunReason | null;
+  })[] = [];
   const startWindowExpiredThrough =
     through.getTime() - HALO_AUTOMATION_START_WINDOW_MS;
   for (const [timeZone, triggers] of schedulesByTimeZone) {

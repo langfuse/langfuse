@@ -1,8 +1,8 @@
-import {
-  type HaloAutomationRun,
-  type HaloAutomationRunReason,
-  type Prisma,
-} from "../../db";
+import type { HaloAutomationRun, Prisma } from "../../db";
+import type {
+  HaloAutomationRunReason,
+  HaloAutomationRunStatus,
+} from "../automationRunTypes";
 import { ForbiddenError } from "../../errors/ForbiddenError";
 import {
   groupRoleGrants,
@@ -98,7 +98,7 @@ export async function haloAutomationCapacity(
   tx: Prisma.TransactionClient,
   projectId: string,
   automationId: string,
-) {
+): Promise<HaloAutomationRunReason | null> {
   const occupied = await tx.haloAutomationRun.findMany({
     where: {
       automation: { projectId },
@@ -404,7 +404,7 @@ export async function reconcileHaloAutomationRuns(
     const timedOut =
       run.expiresAt !== null &&
       run.leaseExpiresAt?.getTime() === run.expiresAt.getTime();
-    const status = (() => {
+    const status: HaloAutomationRunStatus = (() => {
       if (run.cancelRequestedAt) return "CANCELED";
       if (timedOut) return "TIMED_OUT";
       return "FAILED";
@@ -515,7 +515,9 @@ const transcriptStatuses = {
   CANCELED: InAppAgentRunStatus.CANCELLED,
   FAILED: InAppAgentRunStatus.FAILED,
   TIMED_OUT: InAppAgentRunStatus.FAILED,
-} as const;
+} as const satisfies Partial<
+  Record<HaloAutomationRunStatus, InAppAgentRunStatus>
+>;
 
 export async function cancelHaloAutomationRuns(
   tx: Prisma.TransactionClient,

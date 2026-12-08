@@ -1,12 +1,6 @@
 -- CreateEnum
 CREATE TYPE "HaloAutomationTriggerType" AS ENUM ('SCHEDULE');
 
--- CreateEnum
-CREATE TYPE "HaloAutomationRunStatus" AS ENUM ('QUEUED', 'RESERVED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELED', 'TIMED_OUT', 'SKIPPED');
-
--- CreateEnum
-CREATE TYPE "HaloAutomationRunReason" AS ENUM ('AGENT_ERROR', 'AI_FEATURES_DISABLED', 'AUTOMATION_DELETED', 'AUTOMATION_PAUSED', 'DAYLIGHT_SAVING_TIME', 'NO_WORKER_AVAILABLE', 'ORG_CONCURRENCY_LIMIT', 'ORG_DAILY_BUDGET_EXHAUSTED', 'OWNER_ACCESS_REVOKED', 'PREVIOUS_RUN_STILL_ACTIVE', 'PROJECT_CONCURRENCY_LIMIT', 'PROJECT_UNAVAILABLE', 'SCHEDULER_UNAVAILABLE', 'WORKER_LOST');
-
 -- AlterTable
 ALTER TABLE "in_app_agent_runs" ADD COLUMN     "expires_at" TIMESTAMP(3),
 ADD COLUMN     "halo_automation_run_id" TEXT,
@@ -53,8 +47,8 @@ CREATE TABLE "halo_automation_runs" (
     "instruction" TEXT NOT NULL,
     "requested_duration_seconds" INTEGER NOT NULL,
     "effective_duration_seconds" INTEGER,
-    "status" "HaloAutomationRunStatus" NOT NULL,
-    "reason" "HaloAutomationRunReason",
+    "status" TEXT NOT NULL,
+    "reason" TEXT,
     "dispatched_at" TIMESTAMP(3),
     "started_at" TIMESTAMP(3),
     "finished_at" TIMESTAMP(3),

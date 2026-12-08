@@ -723,34 +723,6 @@ model HaloAutomationTrigger {
   @@map("halo_automation_triggers")
 }
 
-enum HaloAutomationRunStatus {
-  QUEUED
-  RESERVED
-  RUNNING
-  SUCCEEDED
-  FAILED
-  CANCELED
-  TIMED_OUT
-  SKIPPED
-}
-
-enum HaloAutomationRunReason {
-  AGENT_ERROR
-  AI_FEATURES_DISABLED
-  AUTOMATION_DELETED
-  AUTOMATION_PAUSED
-  DAYLIGHT_SAVING_TIME
-  NO_WORKER_AVAILABLE
-  ORG_CONCURRENCY_LIMIT
-  ORG_DAILY_BUDGET_EXHAUSTED
-  OWNER_ACCESS_REVOKED
-  PREVIOUS_RUN_STILL_ACTIVE
-  PROJECT_CONCURRENCY_LIMIT
-  PROJECT_UNAVAILABLE
-  SCHEDULER_UNAVAILABLE
-  WORKER_LOST
-}
-
 model HaloAutomationRun {
   id                       String         @id @default(cuid())
   automationId             String         @map("automation_id")
@@ -763,8 +735,8 @@ model HaloAutomationRun {
   instruction              String
   requestedDurationSeconds Int            @map("requested_duration_seconds")
   effectiveDurationSeconds Int?           @map("effective_duration_seconds")
-  status                   HaloAutomationRunStatus
-  reason                   HaloAutomationRunReason?
+  status                   String
+  reason                   String?
   dispatchedAt             DateTime?      @map("dispatched_at")
   startedAt                DateTime?      @map("started_at")
   finishedAt               DateTime?      @map("finished_at")
