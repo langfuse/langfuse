@@ -319,7 +319,6 @@ async function linkHaloAutomation(
       createdByUserId: user.id,
       name: "Test automation",
       instruction: "Summarize activity",
-      maxDurationSeconds: 600,
       scheduleCursor: new Date(),
     },
   });
@@ -328,7 +327,6 @@ async function linkHaloAutomation(
       id: run.id,
       automationId: automation.id,
       instruction: automation.instruction,
-      requestedDurationSeconds: 600,
       status: "QUEUED",
       agentRunId: run.id,
       agentRunProjectId: projectId,

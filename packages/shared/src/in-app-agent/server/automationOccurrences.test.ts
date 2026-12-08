@@ -12,7 +12,6 @@ describe("recordHaloAutomationOccurrences", () => {
     triggers: [{ type: "SCHEDULE", cron: "0 9 * * *", timeZone: "UTC" }],
     name: "Project activity summary",
     instruction: "Summarize project activity",
-    maxDurationSeconds: 60,
     pausedAt: null,
     deletedAt: null,
     createdAt: new Date("2026-12-01T08:00:00Z"),

@@ -16,20 +16,12 @@ import {
 } from "../../features/inAppAgent/types";
 import { createHaloAutomationToolPolicy } from "./mcpPolicy";
 import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
-
 import {
+  HALO_AUTOMATION_RUN_MAX_DURATION_MS,
   IN_APP_AGENT_HEARTBEAT_STALE_MS,
-  IN_APP_AGENT_RUN_MAX_DURATION_MS,
 } from "./tunables";
 
 export const HALO_AUTOMATION_PROJECT_CONCURRENCY = 3;
-
-function automationDurationMs(requestedDurationSeconds: number) {
-  return Math.min(
-    requestedDurationSeconds * 1_000,
-    IN_APP_AGENT_RUN_MAX_DURATION_MS,
-  );
-}
 
 function heartbeatCutoff(now: Date) {
   return new Date(now.getTime() - IN_APP_AGENT_HEARTBEAT_STALE_MS);
@@ -311,8 +303,7 @@ export async function claimHaloAutomationRun(
     return null;
   }
 
-  const deadline =
-    now.getTime() + automationDurationMs(run.requestedDurationSeconds);
+  const deadline = now.getTime() + HALO_AUTOMATION_RUN_MAX_DURATION_MS;
   const claimedAgent = await tx.inAppAgentRun.updateMany({
     where: {
       id: run.agentRunId,
@@ -367,31 +358,14 @@ export async function renewHaloAutomationLease(
 
 function activeAutomationAgent(now: Date) {
   return {
+    claimedAt: {
+      gt: new Date(now.getTime() - HALO_AUTOMATION_RUN_MAX_DURATION_MS),
+    },
     status: InAppAgentRunStatus.RUNNING,
     finishedAt: null,
     cancelRequestedAt: null,
     heartbeatAt: { gt: heartbeatCutoff(now) },
   };
-}
-
-const automationTimingSelect = {
-  requestedDurationSeconds: true,
-  agentRun: { select: { claimedAt: true } },
-} as const;
-
-function beforeAutomationDeadline(
-  run: {
-    requestedDurationSeconds: number;
-    agentRun: { claimedAt: Date | null } | null;
-  },
-  now: Date,
-) {
-  const claimedAt = run.agentRun?.claimedAt;
-  return (
-    claimedAt != null &&
-    now.getTime() <
-      claimedAt.getTime() + automationDurationMs(run.requestedDurationSeconds)
-  );
 }
 
 export async function hasActiveHaloAutomationLease(
@@ -407,9 +381,9 @@ export async function hasActiveHaloAutomationLease(
       automation: { projectId, deletedAt: null },
       agentRun: { is: activeAutomationAgent(now) },
     },
-    select: automationTimingSelect,
+    select: { id: true },
   });
-  return run != null && beforeAutomationDeadline(run, now);
+  return run != null;
 }
 
 export async function assertHaloAutomationLease(
@@ -440,13 +414,12 @@ export async function authorizeHaloAutomationTools(
       },
     },
     select: {
-      ...automationTimingSelect,
       automation: {
         select: { createdByUserId: true, project: { select: { orgId: true } } },
       },
     },
   });
-  if (!run || !beforeAutomationDeadline(run, now)) {
+  if (!run) {
     throw new ForbiddenError(
       "The Halo automation run is no longer authorized.",
     );
@@ -483,14 +456,12 @@ export async function reconcileHaloAutomationRuns(
       claimedAt: true,
       heartbeatAt: true,
       cancelRequestedAt: true,
-      haloAutomationRun: { select: { requestedDurationSeconds: true } },
     },
   });
   for (const run of running) {
-    if (!run.claimedAt || !run.haloAutomationRun) continue;
+    if (!run.claimedAt) continue;
     const deadline =
-      run.claimedAt.getTime() +
-      automationDurationMs(run.haloAutomationRun.requestedDurationSeconds);
+      run.claimedAt.getTime() + HALO_AUTOMATION_RUN_MAX_DURATION_MS;
     const staleAt =
       (run.heartbeatAt ?? run.claimedAt).getTime() +
       IN_APP_AGENT_HEARTBEAT_STALE_MS;

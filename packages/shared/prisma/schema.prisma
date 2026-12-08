@@ -695,7 +695,6 @@ model HaloAutomation {
   name               String
   instruction        String
   triggers           HaloAutomationTrigger[]
-  maxDurationSeconds Int                     @map("max_duration_seconds")
   scheduleCursor     DateTime                @map("schedule_cursor")
   pausedAt           DateTime?               @map("paused_at")
   deletedAt          DateTime?               @map("deleted_at")
@@ -733,7 +732,6 @@ model HaloAutomationRun {
   manuallyTriggeredByUserId String?        @map("manually_triggered_by_user_id")
   manuallyTriggeredByUser   User?          @relation(fields: [manuallyTriggeredByUserId], references: [id], onDelete: SetNull)
   instruction               String
-  requestedDurationSeconds  Int            @map("requested_duration_seconds")
   status                    String
   reason                    String?
   createdAt                 DateTime       @default(now()) @map("created_at")

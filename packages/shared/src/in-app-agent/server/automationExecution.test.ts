@@ -29,8 +29,6 @@ describe("Halo automation authorization", () => {
     const tx = {
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
-          requestedDurationSeconds: 60,
-          agentRun: { claimedAt: new Date() },
           automation: { createdByUserId: "owner", project: { orgId: "org" } },
         }),
       },
@@ -230,7 +228,6 @@ describe("automation execution ownership", () => {
             id: "run",
             automationId: "automation",
             manuallyTriggeredByUserId: null,
-            requestedDurationSeconds: 60,
             createdAt: now,
             scheduledAt: null,
             automation: {
@@ -364,7 +361,7 @@ describe("automation execution ownership", () => {
     expect(createRun).not.toHaveBeenCalled();
   });
 
-  it("caps manual run duration and uses the owner's current project role", async () => {
+  it("sets a ten-minute deadline and uses the owner's current project role", async () => {
     const now = new Date("2026-12-02T09:00:00Z");
     vi.useFakeTimers();
     vi.setSystemTime(now);
@@ -377,7 +374,6 @@ describe("automation execution ownership", () => {
           findFirst: vi.fn().mockResolvedValue({
             agentRunId: "run",
             id: "run",
-            requestedDurationSeconds: 1800,
             createdAt: now,
             scheduledAt: null,
             automation: {
@@ -404,7 +400,7 @@ describe("automation execution ownership", () => {
       } as unknown as Prisma.TransactionClient;
       const claimed = await claimHaloAutomationRun(tx, "project", "run");
 
-      expect(claimed?.deadline).toBe(now.getTime() + 15 * 60_000);
+      expect(claimed?.deadline).toBe(now.getTime() + 10 * 60_000);
       expect(claimed?.toolPolicy.available).toContain("listDatasets");
       expect(claimed?.toolPolicy.available).toContain("listPrompts");
       expect(claimed?.toolPolicy.available).not.toContain("createTextPrompt");
@@ -583,7 +579,7 @@ describe("automation execution ownership", () => {
   });
 
   it("distinguishes a lost worker from a deadline even when reconciliation is late", async () => {
-    const now = new Date("2026-12-02T09:02:00Z");
+    const now = new Date("2026-12-02T09:11:00Z");
     const claimedAt = new Date("2026-12-02T09:00:00Z");
     const outcomes: string[] = [];
     const tx = {
@@ -594,14 +590,12 @@ describe("automation execution ownership", () => {
             id: "lost",
             claimedAt,
             heartbeatAt: claimedAt,
-            haloAutomationRun: { requestedDurationSeconds: 90 },
             cancelRequestedAt: null,
           },
           {
             id: "timeout",
             claimedAt,
-            heartbeatAt: new Date("2026-12-02T09:01:00Z"),
-            haloAutomationRun: { requestedDurationSeconds: 90 },
+            heartbeatAt: new Date("2026-12-02T09:09:30Z"),
             cancelRequestedAt: null,
           },
         ]),

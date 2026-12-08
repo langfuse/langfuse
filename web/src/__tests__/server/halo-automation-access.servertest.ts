@@ -36,7 +36,6 @@ it("enforces project and owner access against persisted automations and transcri
         createdByUserId: creator.id,
         name: "Shared automation",
         instruction: "Summarize project activity",
-        maxDurationSeconds: 600,
         scheduleCursor: new Date(),
         pausedAt: new Date(),
       },
@@ -55,7 +54,6 @@ it("enforces project and owner access against persisted automations and transcri
         id: runId,
         automationId: automation.id,
         instruction: automation.instruction,
-        requestedDurationSeconds: 600,
         status: "SUCCEEDED",
       },
     });

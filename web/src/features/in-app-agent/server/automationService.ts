@@ -21,7 +21,6 @@ import {
   InAppAgentRunStatus,
 } from "@langfuse/shared/in-app-agent";
 
-const DEFAULT_MAX_DURATION_SECONDS = 600;
 type AutomationSession = ProjectAuthedContext["session"];
 
 export const scheduleTriggers = {
@@ -125,7 +124,6 @@ export async function createHaloAutomation(
         },
         createdByUserId: session.user.id,
         scheduleCursor: new Date(),
-        maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
       },
     });
     await auditLog(
@@ -235,7 +233,6 @@ function queueManualRun(
       automationId: automation.id,
       manuallyTriggeredByUserId: userId,
       instruction: automation.instruction,
-      requestedDurationSeconds: automation.maxDurationSeconds,
       status: "QUEUED",
     },
     select: { id: true },
