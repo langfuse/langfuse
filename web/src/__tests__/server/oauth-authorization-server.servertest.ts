@@ -22,16 +22,21 @@ import {
   getApiResource,
   getIssuer,
   getMcpResource,
+  getMcpResourceMetadataUrl,
 } from "@/src/features/oauth/server/config";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import adminApplicationRoute from "@/src/pages/api/admin/oauth-applications/[clientId]";
+import adminApplicationsRoute from "@/src/pages/api/admin/oauth-applications/index";
+import mcpRoute from "@/src/pages/api/public/mcp/index";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
 import registerRoute from "@/src/pages/api/oauth/register";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
 import interactionRoute from "@/src/pages/api/oauth/interaction/[uid]/index";
 
-const { mockGetServerAuthSession } = vi.hoisted(() => ({
+const { mockGetServerAuthSession, ADMIN_API_KEY } = vi.hoisted(() => ({
   mockGetServerAuthSession: vi.fn(),
+  ADMIN_API_KEY: "test-admin-api-key",
 }));
 
 vi.mock("@/src/server/auth", () => ({
@@ -43,7 +48,11 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
   const actual = await importOriginal<{ env: typeof env }>();
   return {
     ...actual,
-    env: { ...actual.env, LANGFUSE_OAUTH_SERVER_ENABLED: "true" },
+    env: {
+      ...actual.env,
+      LANGFUSE_OAUTH_SERVER_ENABLED: "true",
+      ADMIN_API_KEY: ADMIN_API_KEY,
+    },
   };
 });
 
@@ -54,6 +63,26 @@ const INTERACTION_STEPS: Record<string, Route> = {
   "/details": detailsRoute,
   "/decision": decisionRoute,
 };
+
+const JSON_ROUTES: Record<string, Route> = {
+  "/api/oauth/register": registerRoute,
+  "/api/public/mcp": mcpRoute,
+  "/api/admin/oauth-applications": adminApplicationsRoute,
+};
+
+function jsonRouteFor(
+  pathname: string,
+): { route: Route; query: Record<string, string> } | null {
+  if (pathname in JSON_ROUTES) {
+    return { route: JSON_ROUTES[pathname], query: {} };
+  }
+  const clientId = pathname.match(
+    /^\/api\/admin\/oauth-applications\/([^/]+)$/,
+  )?.[1];
+  return clientId
+    ? { route: adminApplicationRoute, query: { clientId } }
+    : null;
+}
 
 // Serves the routes as Next.js would: /api/oauth/interaction/<uid>[/<step>]
 // with a parsed JSON body, everything else under /api/oauth unparsed.
@@ -91,12 +120,14 @@ beforeAll(async () => {
       await INTERACTION_STEPS[interaction[2]](nextReq, nextRes);
       return;
     }
-    if (url.pathname === "/api/oauth/register") {
+    const jsonRoute = jsonRouteFor(url.pathname);
+    if (jsonRoute) {
       let raw = "";
       for await (const chunk of req) raw += chunk;
       const nextReq = req as unknown as NextApiRequest;
+      nextReq.query = jsonRoute.query;
       nextReq.body = raw ? JSON.parse(raw) : undefined;
-      await registerRoute(nextReq, nextRes);
+      await jsonRoute.route(nextReq, nextRes);
       return;
     }
     const nextReq = req as unknown as NextApiRequest;
@@ -171,15 +202,22 @@ async function registerExampleApp(): Promise<TestClient> {
 }
 
 describe("OAuth authorization server", () => {
+  type ConnectOptions = {
+    client?: TestClient;
+    scope?: string;
+    resource?: string;
+  };
+
   /**
-   * connect has a member of a new project authorize a client, by default the
-   * example app asking for traces:read and traces:write, and exchanges the code.
+   * openConsent has a member of a new project start authorizing a client, by
+   * default the example app asking for traces:read and traces:write, up to the
+   * consent page.
    */
-  async function connect({
+  async function openConsent({
     client,
     scope = "openid email traces:read traces:write",
     resource,
-  }: { client?: TestClient; scope?: string; resource?: string } = {}) {
+  }: ConnectOptions = {}) {
     const { orgId, projectId } = await createOrgProjectAndApiKey();
     const user = await prisma.user.create({
       data: { email: `oauth-${randomUUID()}@example.com`, name: "OAuth User" },
@@ -241,7 +279,25 @@ describe("OAuth authorization server", () => {
     const view = await (
       await go(`/api/oauth/interaction/${uid}/details`)
     ).json();
-    expect(view.kind).toBe("consent");
+    return {
+      go,
+      uid,
+      view,
+      orgId,
+      projectId,
+      user,
+      clientId,
+      redirectUri,
+      verifier,
+      basicAuth,
+      tokenRequest,
+    };
+  }
+
+  /** connect approves the consent for the user's project and exchanges the code. */
+  async function connect(options: ConnectOptions = {}) {
+    const consent = await openConsent(options);
+    const { go, uid, projectId, redirectUri, verifier, tokenRequest } = consent;
 
     // The consent page navigates to the URL the decision returns.
     const { redirectTo } = await (
@@ -250,7 +306,7 @@ describe("OAuth authorization server", () => {
         postJson({ approve: true, projectId }),
       )
     ).json();
-    response = await go(redirectTo);
+    const response = await go(redirectTo);
 
     const callback = new URL(response.headers.get("location")!);
     expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
@@ -265,16 +321,7 @@ describe("OAuth authorization server", () => {
       })
     ).json();
     expect(tokens.token_type).toBe("Bearer");
-    return {
-      view,
-      orgId,
-      projectId,
-      user,
-      clientId,
-      basicAuth,
-      tokenRequest,
-      tokens,
-    };
+    return { ...consent, tokens };
   }
 
   it("issues project-bound tokens limited to the application's scopes through the authorization code flow", async () => {
@@ -372,7 +419,32 @@ describe("OAuth authorization server", () => {
     });
   });
 
-  it("lets MCP clients register themselves and get tokens that only work at the MCP endpoint", async () => {
+  it("lets MCP clients discover the server, register themselves and get tokens that only work at the MCP endpoint", async () => {
+    const initializeMcp = (authorization?: string) =>
+      fetch(`${baseUrl}/api/public/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          ...(authorization ? { authorization } : {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-06-18",
+            capabilities: {},
+            clientInfo: { name: "oauth-test", version: "1.0.0" },
+          },
+        }),
+      });
+    const unauthenticated = await initializeMcp();
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.headers.get("www-authenticate")).toContain(
+      `Bearer resource_metadata="${getMcpResourceMetadataUrl()}"`,
+    );
+
     const discovery = await (
       await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
     ).json();
@@ -407,18 +479,122 @@ describe("OAuth authorization server", () => {
       scope: "prompts:read",
       resource: getMcpResource(),
     });
-    const authorizeFor = (oauthResource?: string) =>
+    expect((await initializeMcp(`Bearer ${tokens.access_token}`)).status).toBe(
+      200,
+    );
+    expect(
+      await enforceAuth({
+        req: {
+          headers: { authorization: `Bearer ${tokens.access_token}` },
+          query: {},
+          url: "/api/public/prompts",
+        } as unknown as NextApiRequest,
+        action: "prompts:read",
+      }),
+    ).toMatchObject({
+      success: false,
+      error: expect.any(UnauthorizedError),
+    });
+  });
+
+  it("sends signed-out users to sign in, refuses projects the user cannot read and reports a denial to the client", async () => {
+    const { go, uid, redirectUri } = await openConsent();
+
+    mockGetServerAuthSession.mockResolvedValueOnce(null);
+    const signedOut = await fetch(`${baseUrl}/api/oauth/interaction/${uid}`, {
+      redirect: "manual",
+    });
+    expect(signedOut.headers.get("location")).toBe(
+      `/auth/sign-in?targetPath=${encodeURIComponent(`/api/oauth/interaction/${uid}`)}`,
+    );
+
+    const otherProject = await createOrgProjectAndApiKey();
+    const forbidden = await go(
+      `/api/oauth/interaction/${uid}/decision`,
+      postJson({ approve: true, projectId: otherProject.projectId }),
+    );
+    expect(forbidden.status).toBe(403);
+
+    const { redirectTo } = await (
+      await go(
+        `/api/oauth/interaction/${uid}/decision`,
+        postJson({ approve: false }),
+      )
+    ).json();
+    const callback = new URL((await go(redirectTo)).headers.get("location")!);
+    expect(`${callback.origin}${callback.pathname}`).toBe(redirectUri);
+    expect(callback.searchParams.get("error")).toBe("access_denied");
+    expect(callback.searchParams.get("state")).toBe("state-1");
+  });
+
+  it("registers, lists and deletes applications through the admin API", async () => {
+    const admin = (path: string, init: RequestInit = {}) =>
+      fetch(`${baseUrl}/api/admin/oauth-applications${path}`, {
+        ...init,
+        headers: {
+          authorization: `Bearer ${ADMIN_API_KEY}`,
+          "content-type": "application/json",
+        },
+      });
+    const create = (body: Record<string, unknown>) =>
+      admin("", { method: "POST", body: JSON.stringify(body) });
+
+    expect(
+      (
+        await create({
+          name: "Bad app",
+          redirectUris: ["https://app.example.com/callback"],
+          scopes: ["everything:write"],
+        })
+      ).status,
+    ).toBe(400);
+
+    const created = await create({
+      name: "Admin registered app",
+      redirectUris: ["https://app.example.com/callback"],
+      scopes: ["traces:read"],
+    });
+    expect(created.status).toBe(201);
+    const application = await created.json();
+    expect(application.clientSecret).toMatch(/^lf_oauth_secret_/);
+
+    const listed = await (await admin("")).json();
+    expect(
+      listed.data.find(
+        (app: { clientId: string }) => app.clientId === application.clientId,
+      ),
+    ).toEqual({
+      clientId: application.clientId,
+      name: "Admin registered app",
+      redirectUris: ["https://app.example.com/callback"],
+      scopes: ["traces:read"],
+      confidential: true,
+      createdAt: expect.any(String),
+    });
+
+    const { tokens } = await connect({
+      client: {
+        clientId: application.clientId,
+        clientSecret: application.clientSecret,
+        redirectUri: "https://app.example.com/callback",
+      },
+      scope: "traces:read",
+    });
+    const authorizeTraces = () =>
       enforceAuth({
         req: {
           headers: { authorization: `Bearer ${tokens.access_token}` },
           query: {},
-          url: "/api/public/mcp",
+          url: "/api/public/traces",
         } as unknown as NextApiRequest,
-        action: "prompts:read",
-        oauthResource,
+        action: "traces:read",
       });
-    expect((await authorizeFor(getMcpResource())).success).toBe(true);
-    expect(await authorizeFor()).toMatchObject({
+    expect((await authorizeTraces()).success).toBe(true);
+
+    expect(
+      (await admin(`/${application.clientId}`, { method: "DELETE" })).status,
+    ).toBe(200);
+    expect(await authorizeTraces()).toMatchObject({
       success: false,
       error: expect.any(UnauthorizedError),
     });
