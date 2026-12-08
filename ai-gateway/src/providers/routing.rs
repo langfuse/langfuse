@@ -3,13 +3,45 @@ use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::resolution::{RoutingPlan, RoutingStep, RoutingStrategy, RoutingTarget};
+use crate::resolution::{RoutingPlan, RoutingStrategy, RoutingTarget};
+
+struct StepRoutingContext<'a> {
+    virtual_model_id: &'a str,
+    step_index: usize,
+    routing_key: &'a str,
+}
+
+trait StepRouter {
+    fn order_targets(&self, ctx: &StepRoutingContext<'_>, targets: &[RoutingTarget]) -> Vec<usize>;
+}
+
+struct WeightedRouter;
+
+impl StepRouter for WeightedRouter {
+    fn order_targets(&self, ctx: &StepRoutingContext<'_>, targets: &[RoutingTarget]) -> Vec<usize> {
+        if targets.len() <= 1 {
+            return (0..targets.len()).collect();
+        }
+        let seed = format!(
+            "{}:{}:{}",
+            ctx.virtual_model_id, ctx.step_index, ctx.routing_key
+        );
+        let start = pick_weighted_start(targets, normalized_hash(&seed));
+        (start..targets.len()).chain(0..start).collect()
+    }
+}
+
+fn router_for(strategy: RoutingStrategy) -> &'static dyn StepRouter {
+    match strategy {
+        RoutingStrategy::Weighted => &WeightedRouter,
+    }
+}
 
 /// Resolves the ordered sequence of `(step_index, target_index)` pairs to try
 /// for a virtual model routing plan.
 ///
-/// Steps execute in order; targets within each weighted step are ordered
-/// deterministically by the caller's session ID (falling back to `fallback_seed`
+/// Steps execute in order; targets within each step are ordered by that step's
+/// [`StepRouter`] using the caller's session ID (falling back to `fallback_seed`
 /// when no session identity is present in headers or body `client_metadata`).
 pub(crate) fn plan_candidate_indices(
     plan: &RoutingPlan,
@@ -22,9 +54,12 @@ pub(crate) fn plan_candidate_indices(
 
     let mut indices = Vec::new();
     for (step_index, step) in plan.steps.iter().enumerate() {
-        for target_index in
-            order_step_indices(&plan.virtual_model.id, step_index, step, routing_key)
-        {
+        let ctx = StepRoutingContext {
+            virtual_model_id: &plan.virtual_model.id,
+            step_index,
+            routing_key,
+        };
+        for target_index in router_for(step.strategy).order_targets(&ctx, &step.targets) {
             indices.push((step_index, target_index));
         }
     }
@@ -45,76 +80,24 @@ pub(crate) fn should_fallback_status(status: StatusCode) -> bool {
         )
 }
 
-fn order_step_indices(
-    virtual_model_id: &str,
-    step_index: usize,
-    step: &RoutingStep,
-    routing_key: &str,
-) -> Vec<usize> {
-    match step.strategy {
-        RoutingStrategy::Weighted => {
-            order_weighted_indices(virtual_model_id, step_index, &step.targets, routing_key)
-        }
-    }
-}
-
-/// Orders target indices within a weighted step deterministically without
-/// replacement using SHA-256 first-4-bytes normalization.
-fn order_weighted_indices(
-    virtual_model_id: &str,
-    step_index: usize,
-    targets: &[RoutingTarget],
-    routing_key: &str,
-) -> Vec<usize> {
-    if targets.len() <= 1 {
-        return (0..targets.len()).collect();
-    }
-
-    let mut remaining: Vec<usize> = (0..targets.len()).collect();
-    let mut ordered = Vec::with_capacity(targets.len());
-    let mut round = 0usize;
-
-    while remaining.len() > 1 {
-        let total_weight: u64 = remaining
-            .iter()
-            .filter_map(|&index| targets.get(index))
-            .map(|target| u64::from(target.weight))
-            .sum();
-        if total_weight == 0 {
-            break;
-        }
-        let seed = format!("{virtual_model_id}:{step_index}:{round}:{routing_key}");
-        let sample = normalized_hash(&seed);
-        let picked_pos = pick_weighted_position(&remaining, targets, total_weight, sample);
-        ordered.push(remaining.remove(picked_pos));
-        round += 1;
-    }
-    ordered.extend(remaining);
-    ordered
-}
-
 #[expect(
     clippy::cast_precision_loss,
-    reason = "step weights are small integers (<= 5 * 100) so u64 to f64 is exact"
+    reason = "step weights are small integers so u64 to f64 is exact"
 )]
-fn pick_weighted_position(
-    remaining: &[usize],
-    targets: &[RoutingTarget],
-    total_weight: u64,
-    sample: f64,
-) -> usize {
+fn pick_weighted_start(targets: &[RoutingTarget], sample: f64) -> usize {
+    let total_weight: u64 = targets.iter().map(|target| u64::from(target.weight)).sum();
+    if total_weight == 0 {
+        return 0;
+    }
     let mut cumulative = 0u64;
     let total = total_weight as f64;
-    for (position, &target_index) in remaining.iter().enumerate() {
-        let Some(target) = targets.get(target_index) else {
-            continue;
-        };
+    for (index, target) in targets.iter().enumerate() {
         cumulative = cumulative.saturating_add(u64::from(target.weight));
         if sample < (cumulative as f64) / total {
-            return position;
+            return index;
         }
     }
-    remaining.len().saturating_sub(1)
+    targets.len().saturating_sub(1)
 }
 
 /// Deterministic SHA-256 hash normalized into `[0.0, 1.0]` (`u32 / u32::MAX`),
@@ -154,9 +137,14 @@ mod tests {
     #[test]
     fn weighted_selection_is_deterministic_per_session() {
         let targets = vec![dummy_target("gpt-5", 70), dummy_target("gpt-4.1", 30)];
+        let ctx = StepRoutingContext {
+            virtual_model_id: "vm-1",
+            step_index: 0,
+            routing_key: "session-abc",
+        };
 
-        let first = order_weighted_indices("vm-1", 0, &targets, "session-abc");
-        let second = order_weighted_indices("vm-1", 0, &targets, "session-abc");
+        let first = WeightedRouter.order_targets(&ctx, &targets);
+        let second = WeightedRouter.order_targets(&ctx, &targets);
 
         assert_eq!(first, second);
         assert_eq!(first.len(), 2);
@@ -172,7 +160,13 @@ mod tests {
         let total_sessions = 1000usize;
 
         for i in 0..total_sessions {
-            let ordered = order_weighted_indices("vm-split", 0, &targets, &format!("sess-{i}"));
+            let key = format!("sess-{i}");
+            let ctx = StepRoutingContext {
+                virtual_model_id: "vm-split",
+                step_index: 0,
+                routing_key: &key,
+            };
+            let ordered = WeightedRouter.order_targets(&ctx, &targets);
             if ordered[0] == 0 {
                 primary_count += 1;
             }
