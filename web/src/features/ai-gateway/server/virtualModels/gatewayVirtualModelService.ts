@@ -9,11 +9,11 @@ import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-ga
 import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/formatGatewayVirtualModelSlug";
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
-import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSteps";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
-import type {
-  GatewayVirtualModelRow,
-  GatewayVirtualModelStep,
+import {
+  type GatewayVirtualModelRow,
+  type GatewayVirtualModelStep,
+  GatewayVirtualModelStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -175,7 +175,8 @@ export class GatewayVirtualModelService {
       action: "update",
       before: {
         slug: existing.slug,
-        steps: parseGatewayVirtualModelSteps(existing.steps),
+        steps:
+          GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
       },
       after: {
         slug: updated.slug,
@@ -209,7 +210,8 @@ export class GatewayVirtualModelService {
       action: "delete",
       before: {
         slug: existing.slug,
-        steps: parseGatewayVirtualModelSteps(existing.steps),
+        steps:
+          GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
       },
     });
 
@@ -283,7 +285,8 @@ function toVirtualModelRow(
   record: GatewayVirtualModelRecord,
   connectionById: ConnectionLookup,
 ): GatewayVirtualModelRow {
-  const steps = parseGatewayVirtualModelSteps(record.steps);
+  const steps =
+    GatewayVirtualModelStepsSchema.safeParse(record.steps).data ?? [];
   return {
     id: record.id,
     slug: record.slug,

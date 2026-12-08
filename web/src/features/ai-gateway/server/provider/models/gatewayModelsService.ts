@@ -14,7 +14,6 @@ import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/v
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
-import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSteps";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -24,6 +23,7 @@ import {
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayVirtualModelRepository } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelRepository";
+import { GatewayVirtualModelStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import {
   type GatewayModelCatalogEntry,
   GatewayModelCatalogService,
@@ -181,7 +181,7 @@ function collectCandidateVirtualModels(params: {
     }
     const verdict = params.policy.evaluate(fullSlug);
     if (verdict === "denied") return [];
-    const steps = parseGatewayVirtualModelSteps(vm.steps);
+    const steps = GatewayVirtualModelStepsSchema.safeParse(vm.steps).data ?? [];
     const compatibleTargets = steps.flatMap((step) =>
       step.targets.flatMap((target) => {
         const connection = connectionById.get(target.connectionId);

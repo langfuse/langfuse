@@ -23,7 +23,6 @@ import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/vir
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { parseGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSlug";
-import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSteps";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -53,7 +52,10 @@ import {
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
 import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import type { GatewayVirtualModelStepStrategy } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import {
+  type GatewayVirtualModelStepStrategy,
+  GatewayVirtualModelStepsSchema,
+} from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 type GatewayVirtualModelResolvedTarget = {
   connection: CachedResolveContext["connections"][number];
@@ -533,8 +535,10 @@ export class GatewayApiKeyAuthenticator {
           GatewayProviderConfigSchema.safeParse(connection.config).data ?? null,
       })),
       virtualModels: (organization.gatewayVirtualModels ?? []).flatMap((vm) => {
-        const steps = parseGatewayVirtualModelSteps(vm.steps);
-        return steps.length > 0 ? [{ id: vm.id, slug: vm.slug, steps }] : [];
+        const steps = GatewayVirtualModelStepsSchema.safeParse(vm.steps).data;
+        return steps && steps.length > 0
+          ? [{ id: vm.id, slug: vm.slug, steps }]
+          : [];
       }),
     };
 
