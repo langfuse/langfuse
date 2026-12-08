@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { formatDistanceToNowStrict } from "date-fns";
+import capitalize from "lodash/capitalize";
 import {
   type OrderByState,
   TableViewPresetTableName,
@@ -31,6 +32,9 @@ import {
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+import { getTargetDisplayName } from "@/src/features/evals/utils/evaluator-form-utils";
 import { Button } from "@/src/components/ui/button";
 import { EvaluatorsEmptyState } from "../components/EvaluatorsEmptyState/EvaluatorsEmptyState";
 import { PopoverTrigger } from "@/src/components/ui/popover";
@@ -103,6 +107,42 @@ function RelativeDate({ date }: { date: Date }) {
     <span className="text-muted-foreground" title={date.toLocaleString()}>
       {formatDistanceToNowStrict(date, { addSuffix: true })}
     </span>
+  );
+}
+
+function RuleScopesCell({ assignments }: Pick<EvaluatorRow, "assignments">) {
+  const scopes = [
+    ...new Set(
+      assignments.map(({ evaluationRule }) =>
+        capitalize(getTargetDisplayName(evaluationRule.targetObject)),
+      ),
+    ),
+  ].toSorted();
+
+  if (scopes.length === 0) return "—";
+
+  return (
+    <OverflowList
+      items={scopes}
+      additionalOverflowCount={0}
+      getKey={(scope) => scope}
+      renderItem={(scope, { getItemProps }) => (
+        <span {...getItemProps()}>
+          <Badge color="filled" text={scope} />
+        </span>
+      )}
+      renderOverflow={({ hiddenItems, overflowItemCount }) => (
+        <Tooltip label={hiddenItems.join(", ")}>
+          {({ getTriggerProps }) => (
+            <Badge
+              color="filled"
+              text={`+${overflowItemCount}`}
+              {...getTriggerProps()}
+            />
+          )}
+        </Tooltip>
+      )}
+    />
   );
 }
 
@@ -462,6 +502,20 @@ function EvaluatorsPageContent({
         enableHiding: true,
         enableSorting: true,
         cell: ({ row }) => <EvaluatorTypeBadge type={row.original.type} />,
+      },
+      {
+        accessorKey: "ruleScopes",
+        id: "ruleScopes",
+        header: "Scope",
+        headerTooltip: {
+          description: "What the rules attached to this evaluator evaluate.",
+        },
+        size: 200,
+        enableHiding: true,
+        enableSorting: false,
+        cell: ({ row }) => (
+          <RuleScopesCell assignments={row.original.assignments} />
+        ),
       },
       createNumberTableColumn<EvaluatorRow>({
         accessorFn: (row) => costs.data?.[row.id],
