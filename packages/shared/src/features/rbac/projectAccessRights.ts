@@ -14,8 +14,9 @@ export const projectScopes = [
   "apiKeys:read",
 
   "automations:CUD",
-  "haloAutomations:CUD",
   "automations:read",
+
+  "haloAutomations:CUD",
   "haloAutomations:read",
 
   "batchExports:create",
@@ -133,8 +134,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "apiKeys:CUD",
     "apiKeys:read",
     "automations:CUD",
-    "haloAutomations:CUD",
     "automations:read",
+    "haloAutomations:CUD",
     "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
@@ -213,8 +214,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "apiKeys:CUD",
     "apiKeys:read",
     "automations:CUD",
-    "haloAutomations:CUD",
     "automations:read",
+    "haloAutomations:CUD",
     "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
