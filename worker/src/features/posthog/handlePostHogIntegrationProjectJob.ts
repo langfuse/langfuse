@@ -33,6 +33,7 @@ import { recordExportVolume } from "../../services/exportVolumeMetric";
 import { isExportCaughtUp } from "../../services/exportStalenessMetric";
 import { assertExportSourceWritable } from "../exportWriteModeGuard";
 import { classifyCustomerFault } from "../integrations/customerFaultClassification";
+import { isFinalBullmqAttempt } from "../integrations/bullmqAttempts";
 import { env, v4WritesToLegacyTables } from "../../env";
 
 // Counter for PostHog integrations auto-disabled after a deterministic
@@ -451,14 +452,21 @@ export const handlePostHogIntegrationProjectJob = async (
       await enqueuePostHogFollowUpSync(projectId, maxTimestamp);
     }
   } catch (error) {
-    // A deterministic customer-config fault (a bad/malicious hostname rejected
-    // by validateWebhookURL) can't succeed until the customer fixes it.
+    // A deterministic customer-config fault (a blocked hostname, a rejected
+    // API key, or a host that is not a PostHog endpoint) can't succeed until
+    // the customer fixes it.
     // Classify it, disable the integration, persist the error, notify once,
     // and RESOLVE (return) — a throw would increment the BullMQ `type:failed`
     // metric on every attempt and keep the Failures monitor lit for a fault
     // that will never clear on its own. Transient/infra faults stay on the
     // retry+alert path unchanged.
-    const reason = classifyCustomerFault(error);
+    const faultReason = classifyCustomerFault(error);
+    // A self-hosted PostHog can 404 briefly while it redeploys, so a 404
+    // disables only once every retry has failed.
+    const reason =
+      faultReason === "endpoint_not_found" && !isFinalBullmqAttempt(job, error)
+        ? undefined
+        : faultReason;
     // Bounded like blob's extractStorageErrorMessage: today's classified
     // messages are short static strings, but persisted error text should not
     // grow unbounded if a future classified path carries a large SDK body.

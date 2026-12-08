@@ -29,6 +29,7 @@ const h = vi.hoisted(() => {
     emittedError: false,
     emitErrorOnShutdown: false,
     shutdownError: undefined as Error | undefined,
+    sendError: undefined as Error | undefined,
     rowCounts: {
       scores: 2,
       traces: 2,
@@ -220,7 +221,7 @@ vi.mock("posthog-node", () => ({
         this.capture.mock.calls.length > 0
       ) {
         h.state.emittedError = true;
-        this.errorHandler?.(new Error("send failed"));
+        this.errorHandler?.(h.state.sendError ?? new Error("send failed"));
       }
     });
     shutdown = vi.fn(async () => {
@@ -262,10 +263,11 @@ vi.mock("../env", () => ({
 import { handlePostHogIntegrationProjectJob } from "../features/posthog/handlePostHogIntegrationProjectJob";
 import { env } from "../env";
 
-function makeJob() {
+function makeJob({ attemptsMade = 0 }: { attemptsMade?: number } = {}) {
   return {
     data: { id: "job-1", payload: { projectId: "project-1" } },
-    attemptsMade: 0,
+    attemptsMade,
+    opts: { attempts: 5 },
   } as unknown as Parameters<typeof handlePostHogIntegrationProjectJob>[0];
 }
 
@@ -277,6 +279,7 @@ function resetSharedState() {
   h.state.emittedError = false;
   h.state.emitErrorOnShutdown = false;
   h.state.shutdownError = undefined;
+  h.state.sendError = undefined;
   h.state.rowCounts.scores = 2;
   h.state.rowCounts.traces = 2;
   h.state.rowCounts.generations = 2;
@@ -689,6 +692,37 @@ describe("handlePostHogIntegrationProjectJob customer-fault auto-disable", () =>
       expect(h.dispatchProjectNotification).not.toHaveBeenCalled();
     },
   );
+
+  // A 404 from the capture route means the host is not a PostHog endpoint, but
+  // a self-hosted PostHog can 404 briefly while it redeploys, so only the
+  // final attempt disables.
+  it.each([
+    ["rethrows and keeps the integration on a non-final attempt", 0, false],
+    ["disables on the final attempt", 4, true],
+  ] as const)("PostHog 404: %s", async (_label, attemptsMade, disables) => {
+    class PostHogFetchHttpError extends Error {
+      name = "PostHogFetchHttpError";
+      get status() {
+        return 404;
+      }
+    }
+    h.state.emitErrorAfterNonEmptyFlush = true;
+    h.state.sendError = new PostHogFetchHttpError("status=404");
+
+    const run = handlePostHogIntegrationProjectJob(makeJob({ attemptsMade }));
+
+    if (disables) {
+      await run;
+    } else {
+      await expect(run).rejects.toThrow("status=404");
+    }
+    expect(disableWrites().length).toBe(disables ? 1 : 0);
+    expect(disableMetrics()).toEqual(
+      disables
+        ? [[expect.any(String), 1, { reason: "endpoint_not_found" }]]
+        : [],
+    );
+  });
 
   // Cheap addition (Semantics table success row): a healthy run clears any
   // prior error state so a fixed + re-enabled integration reads as healthy.
