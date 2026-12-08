@@ -130,7 +130,7 @@ export function TopicTraceFilterSection({
             onRequestColumns={model.requestColumns}
             registry={topicsFilterRegistry}
             onApplyFilters={model.search.applyFilters}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
           <>

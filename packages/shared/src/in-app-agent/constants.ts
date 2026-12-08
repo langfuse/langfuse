@@ -4,6 +4,9 @@ export const IN_APP_AGENT_REDIRECT_TOOL_NAME = "langfuse_proposeRedirect";
 // Persisted in transcripts like the redirect tool name; do not rename.
 export const IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME = "langfuse_askUserQuestions";
 
+// The drawer renders this tool's results as charts from their `_meta.widget`.
+export const IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME = "langfuse_renderWidget";
+
 export const IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE = "tool_call_rejected";
 
 export const IN_APP_AGENT_GENERIC_ERROR_MESSAGE =

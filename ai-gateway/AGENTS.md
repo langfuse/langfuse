@@ -20,3 +20,7 @@
   `apply_baggage`, `parse_claude_code`.
 - Do not name a mutating method after the payload it consumes (`response`,
   `bytes`, `event`, `item`).
+
+## Billing
+
+- Providers bill a forwarded request even when the client disconnects, so every forwarded request must end in a recorded charge or an explicit `gateway.spend.uncharged` reason, never a silent $0.

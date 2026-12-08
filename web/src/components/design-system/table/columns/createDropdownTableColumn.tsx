@@ -1,8 +1,8 @@
-/* eslint-disable boundaries/dependencies */
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { MoreVertical } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+// eslint-disable-next-line boundaries/dependencies -- Existing row action menu controller.
 import { DropdownMenuController } from "@/src/components/ui/dropdown-menu";
 import {
   createTableColumn,

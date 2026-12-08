@@ -11,6 +11,7 @@ import {
   type TableCardProps,
 } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
+import { GATEWAY_REASONING_LEVEL_LABELS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
@@ -101,6 +102,41 @@ const modelsColumn = createBadgeListTableColumn<
   }),
 });
 
+function toPolicyRequestOptionBadges(
+  row: GatewayModelAccessPolicyRow,
+): PolicyModelBadge[] {
+  return [
+    ...(!row.allowFastMode
+      ? [{ key: "no-fast-mode", value: "No fast mode" }]
+      : []),
+    ...(row.maxReasoningLevel !== null
+      ? [
+          {
+            key: `max-reasoning:${row.maxReasoningLevel}`,
+            value: `Reasoning ≤ ${GATEWAY_REASONING_LEVEL_LABELS[row.maxReasoningLevel]}`,
+          },
+        ]
+      : []),
+  ];
+}
+
+const requestOptionsColumn = createBadgeListTableColumn<
+  GatewayModelAccessPolicyRow,
+  PolicyModelBadge
+>({
+  accessorFn: toPolicyRequestOptionBadges,
+  id: "requestOptions",
+  header: "Request options",
+  size: 220,
+  minSize: 160,
+  enableResizing: false,
+  getBadge: (item) => ({
+    key: item.key,
+    value: item.value,
+    variant: "secondary",
+  }),
+});
+
 const appliesToColumn =
   createGatewayAppliesToColumn<GatewayModelAccessPolicyRow>({
     size: 280,
@@ -153,6 +189,7 @@ export function GatewayModelAccessPoliciesTable({
         sizedSelectColumn,
         policyNameColumn,
         modelsColumn,
+        requestOptionsColumn,
         appliesToColumn,
       ]}
       data={data}

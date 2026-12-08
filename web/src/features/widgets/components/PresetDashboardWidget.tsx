@@ -114,6 +114,7 @@ export function PresetDashboardWidget({
     Boolean(onLockedEditAttempt);
 
   const renderPreset = getHomePreset(placement.presetId);
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const onHeightChange =
     heightBehavior.mode === "content"
@@ -123,13 +124,17 @@ export function PresetDashboardWidget({
   useEffect(() => {
     if (!onHeightChange) return;
 
-    const element = contentRef.current;
+    const element = contentRef.current ?? wrapperRef.current;
     if (!element) return;
 
     const reportHeight = () => {
+      const parent = contentRef.current ? element.parentElement : null;
+      const chromeHeight = parent
+        ? Math.max(0, parent.offsetHeight - parent.clientHeight)
+        : 0;
       onHeightChange(
         placement.id,
-        Math.max(element.offsetHeight, element.scrollHeight),
+        Math.max(element.offsetHeight, element.scrollHeight) + chromeHeight,
       );
     };
     const resizeObserver = new ResizeObserver(reportHeight);
@@ -180,16 +185,15 @@ export function PresetDashboardWidget({
       schedulerId,
       syncId: dashboardId,
       sync: chartSync,
-      // Fixed presets need a definite height so their flex children can grow.
-      // Score Analytics is measured because each selected score adds a row.
-      className: heightBehavior.mode === "content" ? "min-h-full" : "h-full",
+      // Fill the grid cell in both fixed and content-sized modes; content-sized
+      // presets measure their intrinsic inner content via contentRef.
+      className: "h-full",
     };
   }, [
     dashboardId,
     chartSync,
     dateRange,
     filterState,
-    heightBehavior.mode,
     metricsVersion,
     projectId,
     schedulerId,
@@ -322,19 +326,19 @@ export function PresetDashboardWidget({
   };
 
   return (
-    <div
-      className={`group relative w-full ${heightBehavior.mode === "content" ? "" : "h-full"}`}
-    >
+    <div className="group relative h-full w-full">
       <div
-        ref={contentRef}
+        ref={wrapperRef}
         className={
           heightBehavior.mode === "content"
-            ? "w-full"
+            ? "h-full w-full"
             : "h-full w-full overflow-y-auto"
         }
       >
         {renderPreset({
           ...ctx,
+          contentRef:
+            heightBehavior.mode === "content" ? contentRef : undefined,
           actions: actionsForSelection({}),
           actionsForSelection,
         })}

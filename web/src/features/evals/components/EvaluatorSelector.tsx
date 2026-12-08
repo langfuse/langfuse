@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import {
   EvalTemplateSourceCodeLanguage,
   EvalTemplateType,
@@ -15,15 +14,11 @@ import {
   InputCommandSeparator,
 } from "@/src/components/ui/input-command";
 import { useState } from "react";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { MissingModelHoverCard } from "@/src/features/evals/components/MissingModelHoverCard/MissingModelHoverCard";
 import { useSingleTemplateValidation } from "@/src/features/evals/hooks/useSingleTemplateValidation";
 import { getMaintainer } from "@/src/features/evals/utils/typeHelpers";
 import { MaintainerTooltip } from "@/src/features/evals/components/MaintainerTooltip";
-import Link from "next/link";
 import { useIsCodeEvalEnabled } from "@/src/features/evals/hooks/useIsCodeEvalEnabled";
 import { shouldShowEvalTemplate } from "@/src/features/evals/utils/code-eval-template-utils";
 import { SiPython, SiTypescript } from "@langfuse/icons/si";
@@ -181,9 +176,22 @@ export function EvaluatorSelector({
                       );
                     }}
                   >
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <div className="flex min-w-0 items-center">
+                    <CustomTooltip
+                      hideWhenDetached
+                      width="responsiveFixed"
+                      overflow="scrollBoth"
+                      placement="right"
+                      content={
+                        <div className="ph-no-capture">
+                          <TemplatePreviewTooltipContent template={template} />
+                        </div>
+                      }
+                    >
+                      {({ getTriggerProps }) => (
+                        <div
+                          {...getTriggerProps()}
+                          className="flex min-w-0 items-center"
+                        >
                           <span className="truncate" title={template.name}>
                             {template.name}
                           </span>
@@ -197,34 +205,35 @@ export function EvaluatorSelector({
                             />
                           ) : null}
                         </div>
-                      </TooltipTrigger>
-                      <TooltipContent
-                        side="right"
-                        className="max-h-[70dvh] w-[720px] max-w-[calc(100vw-3rem)] overflow-y-auto"
-                      >
-                        <TemplatePreviewTooltipContent template={template} />
-                      </TooltipContent>
-                    </Tooltip>
+                      )}
+                    </CustomTooltip>
                     {isInvalid && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <AlertCircle
-                            size="base"
-                            __rawClassName="ml-1 text-yellow-500"
-                          />
-                        </TooltipTrigger>
-                        <TooltipContent className="max-h-[50dvh] overflow-y-auto text-sm break-normal whitespace-normal">
-                          <p>Requires project-level evaluation model</p>
-                          <Link
-                            href={`/project/${projectId}/evals/default-model`}
-                            className="mt-2 block text-blue-600 hover:underline"
-                            target="_blank"
-                            rel="noopener noreferrer"
+                      <MissingModelHoverCard projectId={projectId}>
+                        {({ getTriggerProps }) => (
+                          <button
+                            type="button"
+                            className="rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
+                            aria-label="Why is an evaluation model required?"
+                            {...getTriggerProps({
+                              onClick: (event) => event.stopPropagation(),
+                              onKeyDown: (event) => {
+                                if (
+                                  event.key === "Enter" ||
+                                  event.key === " "
+                                ) {
+                                  event.stopPropagation();
+                                }
+                              },
+                            })}
                           >
-                            Configure default model
-                          </Link>
-                        </TooltipContent>
-                      </Tooltip>
+                            <AlertCircle
+                              size="base"
+                              __rawClassName="ml-1 text-yellow-500"
+                              aria-hidden="true"
+                            />
+                          </button>
+                        )}
+                      </MissingModelHoverCard>
                     )}
                   </InputCommandItem>
                 );
@@ -251,51 +260,64 @@ export function EvaluatorSelector({
                     );
                   }}
                 >
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <div className="mr-1 flex min-w-0 items-center">
-                        <span className="truncate" title={template.name}>
-                          {template.name}
-                        </span>
-                        {template.type === EvalTemplateType.CODE &&
-                        (template.sourceCodeLanguage ===
-                          EvalTemplateSourceCodeLanguage.TYPESCRIPT ||
-                          template.sourceCodeLanguage ===
-                            EvalTemplateSourceCodeLanguage.PYTHON) ? (
-                          <CodeTemplateLanguageIcon
-                            sourceCodeLanguage={template.sourceCodeLanguage}
-                          />
-                        ) : null}
-                      </div>
-                    </TooltipTrigger>
-                    <TooltipContent
-                      side="right"
-                      className="max-h-[70dvh] w-[720px] max-w-[calc(100vw-3rem)] overflow-y-auto"
+                  <div className="mr-1 flex min-w-0">
+                    <CustomTooltip
+                      hideWhenDetached
+                      width="responsiveFixed"
+                      overflow="scrollBoth"
+                      placement="right"
+                      content={
+                        <div className="ph-no-capture">
+                          <TemplatePreviewTooltipContent template={template} />
+                        </div>
+                      }
                     >
-                      <TemplatePreviewTooltipContent template={template} />
-                    </TooltipContent>
-                  </Tooltip>
+                      {({ getTriggerProps }) => (
+                        <div
+                          {...getTriggerProps()}
+                          className="flex min-w-0 items-center"
+                        >
+                          <span className="truncate" title={template.name}>
+                            {template.name}
+                          </span>
+                          {template.type === EvalTemplateType.CODE &&
+                          (template.sourceCodeLanguage ===
+                            EvalTemplateSourceCodeLanguage.TYPESCRIPT ||
+                            template.sourceCodeLanguage ===
+                              EvalTemplateSourceCodeLanguage.PYTHON) ? (
+                            <CodeTemplateLanguageIcon
+                              sourceCodeLanguage={template.sourceCodeLanguage}
+                            />
+                          ) : null}
+                        </div>
+                      )}
+                    </CustomTooltip>
+                  </div>
                   <MaintainerTooltip maintainer={getMaintainer(template)} />
                   {isInvalid && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <AlertCircle
-                          size="base"
-                          __rawClassName="ml-1 text-yellow-500"
-                        />
-                      </TooltipTrigger>
-                      <TooltipContent className="max-h-[50dvh] overflow-y-auto text-sm break-normal whitespace-normal">
-                        <p>Requires project-level evaluation model</p>
-                        <Link
-                          href={`/project/${projectId}/evals/default-model`}
-                          className="mt-2 block text-blue-600 hover:underline"
-                          target="_blank"
-                          rel="noopener noreferrer"
+                    <MissingModelHoverCard projectId={projectId}>
+                      {({ getTriggerProps }) => (
+                        <button
+                          type="button"
+                          className="rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
+                          aria-label="Why is an evaluation model required?"
+                          {...getTriggerProps({
+                            onClick: (event) => event.stopPropagation(),
+                            onKeyDown: (event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.stopPropagation();
+                              }
+                            },
+                          })}
                         >
-                          Configure default model
-                        </Link>
-                      </TooltipContent>
-                    </Tooltip>
+                          <AlertCircle
+                            size="base"
+                            __rawClassName="ml-1 text-yellow-500"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      )}
+                    </MissingModelHoverCard>
                   )}
                 </InputCommandItem>
               );
