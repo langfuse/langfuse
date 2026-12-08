@@ -12,7 +12,6 @@ import { executeQuery } from "@langfuse/shared/query/server";
 import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
 import type { GatewayTimeSeriesInterval } from "@/src/features/ai-gateway/constants/gatewayTimeSeriesIntervals";
 import { GATEWAY_TRAFFIC_FILTER } from "@/src/features/ai-gateway/constants/gatewayTrafficFilter";
-import { GatewayAnalyticsLabelsRepository } from "@/src/features/ai-gateway/server/analytics/gatewayAnalyticsLabelsRepository";
 import type { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import {
   getKeyOwnerFilter,
@@ -27,17 +26,6 @@ export class GatewayAnalyticsService {
     private readonly configService: GatewayConfigService,
     private readonly prisma?: PrismaClient,
   ) {}
-
-  getLabels(params: {
-    organizationId: string;
-    usageScope: GatewayUsageScope;
-    includeGroups: boolean;
-  }) {
-    if (!this.prisma) {
-      throw new Error("Prisma client is required for analytics labels");
-    }
-    return new GatewayAnalyticsLabelsRepository(this.prisma).getLabels(params);
-  }
 
   /**
    * The project comes from the gateway config, never from the caller. With an

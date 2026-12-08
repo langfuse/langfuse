@@ -317,6 +317,43 @@ describe("v2 observations registry", () => {
       "langfuse.gateway.groups.group-1",
       "langfuse.gateway.groups.group-2",
     ]);
+
+    const notNullBuilt = eventsObservationsAstView.build(
+      {
+        view: "observations",
+        dimensions: [],
+        metrics: [{ measure: "count", aggregation: "count" }],
+        filters: [
+          {
+            column: "aiGatewayGroupId",
+            type: "null",
+            operator: "is not null",
+            value: "",
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: "2026-12-01T00:00:00.000Z",
+        toTimestamp: "2026-12-08T00:00:00.000Z",
+        orderBy: null,
+      },
+      eventsObservationsView,
+      {
+        projectId: "project-1",
+        version: "v2",
+        chartConfig: undefined,
+        enableSingleLevelOptimization: true,
+        skipScoresFinal: false,
+        rootEventConditionMaxWindowHours: 24,
+      },
+    );
+    expect(notNullBuilt.query).toContain("from events_core as e");
+    expect(notNullBuilt.query).toContain("arrayExists(");
+    expect(notNullBuilt.query).toContain(
+      "startsWith(name, 'langfuse.gateway.groups.')",
+    );
+    expect(notNullBuilt.query).toContain(
+      "e.service_name = 'langfuse-ai-gateway'",
+    );
   });
 
   it("rejects a slot the measure does not declare", () => {

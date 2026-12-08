@@ -40,6 +40,7 @@ import { QueryCompileError } from "../query-ast/errors";
 import type { ClickHouseDatabase } from "../query-ast/schema";
 import {
   arrayDistinct,
+  arrayExists,
   arraySlice,
   empty,
   endsWith,
@@ -643,6 +644,27 @@ function lowerNull<B>(
   // empty, since ClickHouse arrays are never NULL.
   if (lowering.kind === "array") {
     const value = lowering.value(eb);
+    const guard = lowering.guard?.(eb);
+    if (lowering.valuePrefix !== undefined || guard) {
+      const hasElement =
+        lowering.valuePrefix !== undefined
+          ? arrayExists(
+              (element) =>
+                startsWith(
+                  element as Expression<string>,
+                  literal(lowering.valuePrefix!),
+                ),
+              [value],
+              { params: ["name"] },
+            )
+          : notEmpty(value);
+      if (op === "is not null") {
+        return guard ? ops.and([guard, hasElement]) : hasElement;
+      }
+      return guard
+        ? ops.or([ops.not(ops.parens(guard)), ops.not(hasElement)])
+        : ops.not(hasElement);
+    }
     return op === "is null" ? empty(value) : notEmpty(value);
   }
   const value = lowering.value(eb);

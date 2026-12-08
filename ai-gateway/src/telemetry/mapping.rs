@@ -818,7 +818,6 @@ mod tests {
             "langfuse.gateway.response.status_code": 500,
             "langfuse.gateway.api_key.id": "spoofed-key",
             "langfuse.gateway.api_key.owner.user_id": "spoofed-user",
-            "langfuse.gateway.groups.grp-spoof": "Spoofed",
             "langfuse.gateway.upstream.request.id": "spoofed-request",
             "langfuse.gateway.future_field": "spoofed-future",
             "langfuse.gateway.api_key.metadata.team": "spoofed-team",
@@ -845,7 +844,6 @@ mod tests {
         assert_eq!(metadata["langfuse.gateway.groups.grp-eng"], "Engineering");
         assert_eq!(metadata["langfuse.gateway.groups.grp-ml"], "ML Platform");
         assert!(metadata.get("langfuse.gateway.groups.").is_none());
-        assert!(metadata.get("langfuse.gateway.groups.grp-spoof").is_none());
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],

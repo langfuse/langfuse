@@ -333,10 +333,13 @@ impl ExecutionCapture {
                 (key.clone(), value)
             })
             .collect();
+        // Matches Web's `MAX_GATEWAY_USER_GROUPS` so per-span metadata stays bounded.
+        const MAX_USER_GROUPS: usize = 64;
         let key_owner_groups: Vec<Value> = attribution
             .user_groups()
             .iter()
             .filter(|group| !group.id().is_empty())
+            .take(MAX_USER_GROUPS)
             .map(|group| {
                 json!({
                     "id": group.id(),

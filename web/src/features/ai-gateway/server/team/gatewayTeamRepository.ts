@@ -1,3 +1,4 @@
+import { MAX_GATEWAY_USER_GROUPS } from "@langfuse/shared";
 import type { Prisma, PrismaClient, Role } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
@@ -53,6 +54,7 @@ export class GatewayTeamRepository {
       },
       select: { group: { select: { id: true, displayName: true } } },
       orderBy: { groupId: "asc" },
+      take: MAX_GATEWAY_USER_GROUPS,
     });
     return memberships.map(({ group }) => ({
       id: group.id,

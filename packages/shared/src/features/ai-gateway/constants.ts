@@ -53,6 +53,13 @@ export const AI_GATEWAY_BUDGET_METADATA_PREFIX = "langfuse.gateway.budgets.";
  */
 export const AI_GATEWAY_GROUP_METADATA_PREFIX = "langfuse.gateway.groups.";
 
+/**
+ * Maximum number of organization groups attached to one gateway request's
+ * resolve attribution and generation span metadata. Matches the Rust
+ * gateway's per-request group cap (`MAX_USER_GROUPS`).
+ */
+export const MAX_GATEWAY_USER_GROUPS = 64;
+
 /** gatewayApiFormats are the API formats the AI gateway resolves keys for */
 export const gatewayApiFormats = [
   "openai.responses",

@@ -44,6 +44,7 @@ import {
   MAX_MEMBER_SEARCH_LENGTH,
   MAX_TEAM_INVITES,
 } from "@/src/features/ai-gateway/constants/gatewayTeamInvites";
+import { GatewayAnalyticsLabelsRepository } from "./analytics/gatewayAnalyticsLabelsRepository";
 import { GatewayAnalyticsService } from "./analytics/gatewayAnalyticsService";
 import { GatewayConfigService } from "./config/gatewayConfigService";
 import { getKeyOwnerFilter } from "./gatewayUsageScope";
@@ -205,6 +206,22 @@ function assertCanUseEntityFilters(
   }
 }
 
+function queryUsesGroupDimension(query: {
+  filters: { column: string }[];
+  dimensions?: { field: string }[];
+  orderBy?: { field: string }[] | null;
+  entityDimension?: { field: string } | null;
+}) {
+  return (
+    query.filters.some((f) => f.column === GATEWAY_GROUP_SPEND_DIMENSION) ||
+    (query.dimensions?.some((d) => d.field === GATEWAY_GROUP_SPEND_DIMENSION) ??
+      false) ||
+    (query.orderBy?.some((o) => o.field === GATEWAY_GROUP_SPEND_DIMENSION) ??
+      false) ||
+    query.entityDimension?.field === GATEWAY_GROUP_SPEND_DIMENSION
+  );
+}
+
 function hasGroupsEntitlement(session: AuthedSession, orgId: string) {
   return Boolean(
     hasEntitlement({
@@ -271,10 +288,7 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
-      return new GatewayAnalyticsService(
-        new GatewayConfigService(ctx.prisma),
-        ctx.prisma,
-      ).getLabels({
+      return new GatewayAnalyticsLabelsRepository(ctx.prisma).getLabels({
         organizationId: input.orgId,
         usageScope,
         includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
@@ -290,13 +304,10 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
-      if (
-        input.query.filters.some(
-          (filter) => filter.column === GATEWAY_GROUP_SPEND_DIMENSION,
-        )
-      ) {
-        requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-        requireGroupsEntitlement(ctx.session, input.orgId);
+      if (queryUsesGroupDimension(input.query)) {
+        assertCanUseEntityFilters(ctx.session, input.orgId, usageScope, {
+          groupIds: [GATEWAY_GROUP_SPEND_DIMENSION],
+        });
       }
       return new GatewayAnalyticsService(
         new GatewayConfigService(ctx.prisma),
