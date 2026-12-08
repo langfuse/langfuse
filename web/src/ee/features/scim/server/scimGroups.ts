@@ -297,7 +297,7 @@ async function createScimGroup(
   const { orgId } = actor;
   const { displayName, externalId, memberIds } = readScimGroup(body);
 
-  return transactOrConflict(async (tx) => {
+  const created = await transactOrConflict(async (tx) => {
     const group = await tx.group.create({
       data: { orgId, displayName, externalId, source: GroupSource.SCIM },
     });
@@ -315,6 +315,8 @@ async function createScimGroup(
     );
     return created;
   });
+  await evictUserAccessCaches(prisma, { orgId, userIds: memberIds });
+  return created;
 }
 
 async function replaceScimGroup(
