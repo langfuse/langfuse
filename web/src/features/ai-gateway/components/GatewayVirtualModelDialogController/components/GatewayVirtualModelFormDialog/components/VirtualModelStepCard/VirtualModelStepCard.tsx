@@ -9,7 +9,6 @@ import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { distributeVirtualModelWeights } from "@/src/features/ai-gateway/fns/virtualModels/distributeVirtualModelWeights";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
-import { parseVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/parseVirtualModelTargetValue";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayVirtualModelStep } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -59,6 +58,13 @@ export function VirtualModelStepCard({
       ? `Weights add up to ${totalWeight}% — must total 100%.`
       : undefined;
 
+  const optionByValue = new Map(
+    modelOptions.map((option) => [
+      formatVirtualModelTargetValue(option.connectionId, option.model),
+      option,
+    ]),
+  );
+
   const selectOptions = modelOptions.map((option) => ({
     value: formatVirtualModelTargetValue(option.connectionId, option.model),
     label: option.model,
@@ -80,16 +86,16 @@ export function VirtualModelStepCard({
   );
 
   const handleTargetModelChange = (targetIndex: number, rawValue: string) => {
-    const parsed = parseVirtualModelTargetValue(rawValue);
-    if (!parsed) return;
+    const selected = optionByValue.get(rawValue);
+    if (!selected) return;
     onChange({
       ...step,
       targets: step.targets.map((target, index) =>
         index === targetIndex
           ? {
               ...target,
-              connectionId: parsed.connectionId,
-              model: parsed.model,
+              connectionId: selected.connectionId,
+              model: selected.model,
             }
           : target,
       ),
