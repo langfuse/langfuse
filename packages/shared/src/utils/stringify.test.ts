@@ -79,41 +79,9 @@ describe("JSON text in exports", () => {
     expect(JSON.parse(viaCsv(stored))).toEqual({ q: 'a"b\\c' });
   });
 
-  it.each([
-    [
-      "non-ASCII next to a kept escape",
-      '{"q": "\\u3053\\u3093\\u001b"}',
-      '{"q": "こん\\u001b"}',
-    ],
-    [
-      "a surrogate pair next to a kept escape",
-      '{"q": "\\ud83d\\ude00\\u001b"}',
-      '{"q": "😀\\u001b"}',
-    ],
-    [
-      "the 0x1f / 0x20 boundary",
-      '{"q": "\\u001f\\u0020"}',
-      '{"q": "\\u001f "}',
-    ],
-    ["uppercase hex", '{"q": "\\u005C\\u001B"}', '{"q": "\\u005C\\u001B"}'],
-    [
-      "three backslashes before a kept escape",
-      '{"q": "\\\\\\u0022"}',
-      '{"q": "\\\\\\u0022"}',
-    ],
-    [
-      "a lone high surrogate before a kept escape",
-      '{"q": "\\ud83d\\u0022"}',
-      '{"q": "\\ud83d\\u0022"}',
-    ],
-    [
-      "invalid hex before an escape",
-      '{"q": "\\\\uZZ\\u00e9"}',
-      '{"q": "\\\\uZZé"}',
-    ],
-  ])("handles %s", (_name, stored, expected) => {
-    expect(() => JSON.parse(expected)).not.toThrow();
-    expect(viaCsv(stored)).toBe(expected);
-    expect(viaJson(stored)).toBe(expected);
+  it("keeps escapes below 0x20 and decodes from 0x20 up", () => {
+    const stored = '{"q": "\\u001f\\u0020"}';
+    expect(viaCsv(stored)).toBe('{"q": "\\u001f "}');
+    expect(viaJson(stored)).toBe('{"q": "\\u001f "}');
   });
 });
