@@ -472,13 +472,13 @@ async function enrichObservationsWithModelData(
       // Use ClickHouse-calculated latency/timeToFirstToken if available, otherwise use what converter calculated
       latency:
         o.latency !== undefined
-          ? o.latency
+          ? o.latency !== null && o.latency !== ""
             ? Number(o.latency) / 1000
             : null
           : (converted.latency ?? null),
       timeToFirstToken:
         o.time_to_first_token !== undefined
-          ? o.time_to_first_token
+          ? o.time_to_first_token !== null && o.time_to_first_token !== ""
             ? Number(o.time_to_first_token) / 1000
             : null
           : (converted.timeToFirstToken ?? null),

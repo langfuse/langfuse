@@ -595,10 +595,8 @@ export async function getObservationListRows(opts: ObservationListOptions) {
   );
   const { query: selection, scores } = await listRowSelection(opts, {
     scoreSort: sort.kind === "score" ? sort.column : undefined,
-    // Accepted deviation: truncated I/O and metadata without I/O read
-    // `events_truncated` even when a filter routes the read to `events_full`,
-    // so values come capped at 200 chars, not at the server-side I/O limit
-    // or uncut. No production caller combines them with such a filter.
+    // Truncated I/O and metadata without I/O read `events_truncated`, so
+    // values cap at 200 chars even when a filter routes to `events_full`.
     fullIo: selectIOAndMetadata && (sizeCapped || !truncatedIo),
   });
   const page = pageOf(opts.limit, cursorPagination ? undefined : opts.offset);
