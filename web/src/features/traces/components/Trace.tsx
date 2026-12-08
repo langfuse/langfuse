@@ -35,7 +35,6 @@ import { TraceTimeline } from "@/src/features/traces/components/TraceTimeline/Tr
 import { useIsMobile } from "@/src/hooks/use-mobile";
 import { useTraceComments } from "@/src/features/traces/hooks/useTraceComments";
 import { TraceGraphView } from "@/src/features/traces/components/TraceGraphView/TraceGraphView";
-import { TraceGraphViewLoading } from "@/src/features/traces/components/TraceGraphView/TraceGraphViewLoading";
 
 import { useMemo, type ReactNode } from "react";
 import { useRouter } from "next/router";
@@ -919,7 +918,7 @@ function MobileTraceContent() {
       return null;
     }
     if (isGraphLoading) {
-      return <TraceGraphViewLoading />;
+      return <TraceGraphView.Loading />;
     }
     return <TraceGraphView />;
   }, [hasGraphContent, isGraphLoading]);

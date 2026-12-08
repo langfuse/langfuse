@@ -25,7 +25,6 @@ import { TraceTree } from "./TraceTree";
 import { TraceSearchList } from "./TraceSearchList";
 import { TraceTimeline } from "./TraceTimeline/TraceTimeline";
 import { TraceGraphView } from "./TraceGraphView/TraceGraphView";
-import { TraceGraphViewLoading } from "./TraceGraphView/TraceGraphViewLoading";
 import { useMemo } from "react";
 
 export function TracePanelNavigation() {
@@ -61,7 +60,7 @@ export function TracePanelNavigation() {
     // change.
     if (isGraphView) {
       if (isGraphLoading) {
-        return <TraceGraphViewLoading />;
+        return <TraceGraphView.Loading />;
       }
       return <TraceGraphView />;
     }
