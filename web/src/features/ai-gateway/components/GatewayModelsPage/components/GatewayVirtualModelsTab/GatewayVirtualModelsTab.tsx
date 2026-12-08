@@ -73,6 +73,7 @@ export function GatewayVirtualModelsTab({
                     totalCount,
                     ...table.pagination,
                   }}
+                  onCreateVirtualModel={() => openDialog({ mode: "create" })}
                   onEditVirtualModel={(row) =>
                     openDialog({ mode: "edit", virtualModel: row })
                   }

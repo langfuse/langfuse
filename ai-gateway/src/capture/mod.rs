@@ -257,6 +257,13 @@ pub(crate) fn policy_limit_rules(
     }
 }
 
+/// Whether capture parsed the request body's top-level members.
+#[derive(Clone, Copy)]
+enum BodyParseState {
+    Parsed,
+    Omitted,
+}
+
 /// Owned before dispatch and moved into the response body. Drop also covers a
 /// cancelled provider future before response headers have arrived.
 pub(crate) struct ExecutionCapture {
@@ -284,6 +291,7 @@ pub(crate) struct ExecutionCapture {
     suppress_output: bool,
     /// The caller left before the response; the execution still ran to its end.
     client_disconnected: bool,
+    body_parse_state: BodyParseState,
 }
 
 impl ExecutionCapture {
@@ -314,6 +322,7 @@ impl ExecutionCapture {
             suppress_input: false,
             suppress_output: false,
             client_disconnected: false,
+            body_parse_state: BodyParseState::Omitted,
         }
     }
 
@@ -325,6 +334,11 @@ impl ExecutionCapture {
     ) -> Self {
         let started = Instant::now();
         let request_body_bytes = input.body_bytes;
+        let body_parse_state = if input.members.is_some() {
+            BodyParseState::Parsed
+        } else {
+            BodyParseState::Omitted
+        };
         let request_text = input.text.take();
         let start_time_unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -391,6 +405,7 @@ impl ExecutionCapture {
             suppress_input: false,
             suppress_output: false,
             client_disconnected: false,
+            body_parse_state,
         }
     }
 
@@ -493,6 +508,10 @@ impl ExecutionCapture {
         self.protocol
             .as_ref()
             .and_then(ProtocolCapture::client_metadata)
+    }
+
+    pub(crate) fn body_was_parsed(&self) -> bool {
+        matches!(self.body_parse_state, BodyParseState::Parsed)
     }
 
     /// Emits a generation for a failed intermediate fallback attempt under the

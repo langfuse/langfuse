@@ -62,6 +62,7 @@ const meta = preview.meta({
       onChange: fn(),
       pageSizeOptions: [20, 50],
     },
+    onCreateVirtualModel: fn(),
     onEditVirtualModel: fn(),
     onDeleteVirtualModel: fn(),
   },

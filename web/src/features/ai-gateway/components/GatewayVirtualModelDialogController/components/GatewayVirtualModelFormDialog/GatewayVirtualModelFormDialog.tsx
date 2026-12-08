@@ -157,38 +157,9 @@ export function GatewayVirtualModelFormDialog({
                 />
               </span>{" "}
               as the model
-              {!hasIncompatibleApiFormats &&
-              sharedApiFormats &&
-              sharedApiFormats.length > 0 ? (
-                <>
-                  {" via "}
-                  {sharedApiFormats.map((format, index) => (
-                    <span key={format}>
-                      {index > 0 ? ", " : null}
-                      <Tooltip
-                        label={`${FULL_API_FORMAT_LABELS[format]} API — supported by all selected models.`}
-                      >
-                        {({ getTriggerProps }) => (
-                          <span
-                            {...getTriggerProps()}
-                            className="inline-flex cursor-help align-middle"
-                          >
-                            <Badge
-                              color="filled"
-                              size="sm"
-                              text={SHORT_API_FORMAT_LABELS[format]}
-                              title=""
-                            />
-                          </span>
-                        )}
-                      </Tooltip>
-                    </span>
-                  ))}
-                  .
-                </>
-              ) : (
-                "."
-              )}
+              <SharedApiFormatSuffix
+                formats={hasIncompatibleApiFormats ? null : sharedApiFormats}
+              />
             </p>
           </div>
 
@@ -310,6 +281,44 @@ export function GatewayVirtualModelFormDialog({
         </Form>
       </Dialog.Body>
     </Dialog>
+  );
+}
+
+function SharedApiFormatSuffix({
+  formats,
+}: {
+  formats: readonly GatewayApiFormat[] | null;
+}) {
+  if (!formats || formats.length === 0) {
+    return <>.</>;
+  }
+  return (
+    <>
+      {" via "}
+      {formats.map((format, index) => (
+        <span key={format}>
+          {index > 0 && ", "}
+          <Tooltip
+            label={`${FULL_API_FORMAT_LABELS[format]} API — supported by all selected models.`}
+          >
+            {({ getTriggerProps }) => (
+              <span
+                {...getTriggerProps()}
+                className="inline-flex cursor-help align-middle"
+              >
+                <Badge
+                  color="filled"
+                  size="sm"
+                  text={SHORT_API_FORMAT_LABELS[format]}
+                  title=""
+                />
+              </span>
+            )}
+          </Tooltip>
+        </span>
+      ))}
+      .
+    </>
   );
 }
 

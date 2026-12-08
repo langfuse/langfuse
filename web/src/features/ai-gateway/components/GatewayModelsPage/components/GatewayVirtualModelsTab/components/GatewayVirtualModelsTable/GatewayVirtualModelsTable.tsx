@@ -12,10 +12,13 @@ import type {
   GatewayVirtualModelStepSummary,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
+import { GatewayVirtualModelsEmptyState } from "./components/GatewayVirtualModelsEmptyState/GatewayVirtualModelsEmptyState";
+
 export type GatewayVirtualModelsTableProps = {
   data: AsyncTableData<GatewayVirtualModelRow[]>;
   search: { value: string; onChange: (value: string) => void };
   pagination: PaginationBarProps;
+  onCreateVirtualModel: () => void;
   onEditVirtualModel: (virtualModel: GatewayVirtualModelRow) => void;
   onDeleteVirtualModel: (virtualModel: GatewayVirtualModelRow) => void;
 };
@@ -101,10 +104,13 @@ export function GatewayVirtualModelsTable({
   data,
   search,
   pagination,
+  onCreateVirtualModel,
   onEditVirtualModel,
   onDeleteVirtualModel,
 }: GatewayVirtualModelsTableProps) {
   const isFiltered = search.value.trim().length > 0;
+  const hasNoVirtualModels =
+    !isFiltered && data.status === "success" && data.data.length === 0;
 
   const getRowActions = (row: GatewayVirtualModelRow) => [
     {
@@ -140,7 +146,14 @@ export function GatewayVirtualModelsTable({
       noResultsMessage={
         isFiltered
           ? "No virtual models match your search."
-          : "No virtual models yet. Create one to route across fallback steps or split traffic by weight."
+          : "No virtual models yet."
+      }
+      emptyState={
+        hasNoVirtualModels ? (
+          <GatewayVirtualModelsEmptyState
+            onCreateVirtualModel={onCreateVirtualModel}
+          />
+        ) : undefined
       }
     />
   );

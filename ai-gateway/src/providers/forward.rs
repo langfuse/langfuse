@@ -106,7 +106,7 @@ pub(super) async fn forward(
         route,
         headers,
         &body,
-        capture.client_metadata(),
+        &capture,
         correlation.id(),
     )
     .await?;
@@ -252,7 +252,7 @@ async fn prepare_candidates(
     route: Route,
     headers: &HeaderMap,
     body: &Bytes,
-    captured_client_metadata: Option<&Map<String, Value>>,
+    capture: &crate::capture::ExecutionCapture,
     correlation_id: &str,
 ) -> Result<CandidateCursor, ProviderError> {
     let Some(plan) = context.routing_plan() else {
@@ -263,10 +263,12 @@ async fn prepare_candidates(
     }
     let needs_weighted_key = plan.steps.iter().any(|step| step.targets.len() > 1);
     let routing_key = if needs_weighted_key {
+        let captured_client_metadata = capture.client_metadata();
         // When capture skipped body parsing (e.g. IngestionMode::None or >5 MiB),
         // still inspect Codex's `client_metadata` on Responses routes if headers
         // carried no session ID so weighted routing stays session-pinned.
-        let extracted_client_metadata = if captured_client_metadata.is_none()
+        let extracted_client_metadata = if !capture.body_was_parsed()
+            && captured_client_metadata.is_none()
             && matches!(route, Route::OpenAiResponses)
             && crate::telemetry::session_id_from_request(headers, None).is_none()
         {
