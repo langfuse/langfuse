@@ -104,7 +104,10 @@ import { ClickHouseOperationNodeTransformer } from "./transformer";
  *   reading `id` binds the alias as well), even one that resolves in its
  *   own scope, and so do reads in every CTE body of the query, wherever
  *   declared; CTE names and column lists do not. Qualify the read or alias
- *   the item.
+ *   the item;
+ * - in those selects, a bare column named like an explicit alias of its
+ *   select (`s.id, s.trace_id as id`): its added alias would be a second
+ *   `id`. Alias the bare column.
  *
  * A query with no collision comes back as the same node.
  */
@@ -233,9 +236,19 @@ function assertEveryItemNamed(
     const selections = node.selections ?? [];
     const select = selectLabel(node);
     const reads = new Set([...unqualifiedReads(node), ...cteReads]);
+    const aliases = new Set(
+      selections.flatMap(({ selection }) =>
+        isPlainAlias(selection) ? [selection.alias.name] : [],
+      ),
+    );
     for (const [index, { selection }] of selections.entries()) {
       if (isPlainAlias(selection)) continue;
       const column = bareColumnName(selection);
+      if (column !== undefined && aliases.has(column)) {
+        throw new UnscopedRelationError(
+          `Select-list item ${index + 1} (of ${selections.length}) in ${select} is a bare column the compiler aliases as "${column}" in a query that renames a relation (${renamed}), and another item of that select is aliased "${column}". Alias the bare column (\`<expr> as <name>\`).`,
+        );
+      }
       if (column !== undefined) {
         // An unqualified item's alias names what a read of it binds to anyway.
         const qualified = ReferenceNode.is(selection) && selection.table;

@@ -292,6 +292,14 @@ describe("relation rename pass alone: node kinds", () => {
   // whose added alias would rebind an unqualified read.
   it.each<[string, string, () => ClickhouseCompilable]>([
     [
+      "a bare column named like an explicit alias of its select",
+      `Select-list item 2 (of 3) in the select from "s" is a bare column the compiler aliases as "id"`,
+      () =>
+        db
+          .selectFrom("scores as s")
+          .select(["s.name as s", "s.id", "s.trace_id as id"]),
+    ],
+    [
       "a star in a CTE body",
       `Select-list item "*" in the select from "x" has no plain alias`,
       () =>
