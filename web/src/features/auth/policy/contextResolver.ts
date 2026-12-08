@@ -57,12 +57,27 @@ export class ContextResolver {
 
   /** resolve turns a verified credential into its context, collapsing a missing org to a 500 invariant break and a failed policy load to a generic infrastructure error. */
   async resolve(params: ResolveContextParams): Promise<Resolved> {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-    if (params.authorization === "admin") return this.resolveAdmin();
-    if (params.authorization === "ephemeral") {
-      return this.resolveEphemeral(params);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
+      switch (params.authorization) {
+        case "admin":
+          return this.resolveAdmin();
+        case "ephemeral":
+          return await this.resolveEphemeral(params);
+        case "publicKey":
+        case "privateKey":
+          return await this.resolveApiKey(params);
+        default: {
+          const exhaustiveCheck: never = params;
+          throw new Error(`unknown credential: ${String(exhaustiveCheck)}`);
+        }
+      }
+    } catch (error) {
+      return infrastructureError(
+        `failed to resolve authorization context for ${credentialLabel(params)}`,
+        error,
+      );
     }
-    return this.resolveApiKey(params);
   }
 
   /** resolveAdmin grants the admin key its OWNER context. */
@@ -76,29 +91,22 @@ export class ContextResolver {
     actions,
     resources,
   }: EphemeralCredential): Promise<Resolved> {
-    try {
-      const [found, userPolicies] = await Promise.all([
-        this.orgs.getOrganizationsByUserId(userId),
-        getPoliciesForUser(this.prisma, userId),
-      ]);
-      if (!found.success) return found;
-      const organizations = found.organizations.map(toPrincipalOrganization);
-      return {
-        success: true,
-        context: {
-          principal: { kind: "ephemeral", userId, organizations },
-          policies: [
-            ephemeralPolicies(actions, resources, organizations),
-            userPolicies,
-          ],
-        },
-      };
-    } catch (error) {
-      return infrastructureError(
-        `failed to resolve authorization context for ephemeral credential of user ${userId}`,
-        error,
-      );
-    }
+    const [found, userPolicies] = await Promise.all([
+      this.orgs.getOrganizationsByUserId(userId),
+      getPoliciesForUser(this.prisma, userId),
+    ]);
+    if (!found.success) return found;
+    const organizations = found.organizations.map(toPrincipalOrganization);
+    return {
+      success: true,
+      context: {
+        principal: { kind: "ephemeral", userId, organizations },
+        policies: [
+          ephemeralPolicies(actions, resources, organizations),
+          userPolicies,
+        ],
+      },
+    };
   }
 
   /** resolveApiKey materializes an api key's context from its org and stored roles. */
@@ -107,24 +115,17 @@ export class ContextResolver {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
     authorization,
   }: ApiKeyCredential): Promise<Resolved> {
-    try {
-      const org = await this.getPrincipalOrganization(apiKey);
-      if (!org.success) return org;
-      return {
-        success: true,
-        context: await materialize(
-          apiKey,
-          authorization,
-          org.organization,
-          this.prisma,
-        ),
-      };
-    } catch (error) {
-      return infrastructureError(
-        `failed to resolve authorization context for api key ${apiKey.id}`,
-        error,
-      );
-    }
+    const org = await this.getPrincipalOrganization(apiKey);
+    if (!org.success) return org;
+    return {
+      success: true,
+      context: await materialize(
+        apiKey,
+        authorization,
+        org.organization,
+        this.prisma,
+      ),
+    };
   }
 
   /** getPrincipalOrganization loads and derives the key's `PrincipalOrganization`, collapsing a null miss to a 500 invariant break. */
@@ -321,6 +322,14 @@ function tenantOf(
   return OrganizationId(owner.orgId);
 }
 
+/** credentialLabel names a credential in diagnostics by its id, never its secret. */
+function credentialLabel(params: ResolveContextParams): string {
+  if ("apiKey" in params) return `api key ${params.apiKey.id}`;
+  if ("userId" in params)
+    return `ephemeral credential of user ${params.userId}`;
+  return "the admin key";
+}
+
 /** toPolicies flattens a principal's roles into its one policy set. */
 function toPolicies(roles: Role[]): Policy[] {
   return roles.flatMap((role) => role.policies);
@@ -362,7 +371,7 @@ function getCloudConfig(
 export type ResolveContextParams =
   | ApiKeyCredential
   | EphemeralCredential
-  | { authorization: "admin" };
+  | AdminCredential;
 
 /** ApiKeyCredential is a verified api key with how it was presented. */
 export type ApiKeyCredential = {
@@ -378,6 +387,9 @@ export type EphemeralCredential = {
   actions: Action[];
   resources: ResourceId[];
 };
+
+/** AdminCredential is the verified self-host admin key. */
+export type AdminCredential = { authorization: "admin" };
 
 /** Resolved is the materialized context, or a generic 500/503 when the key's org or policies cannot be loaded. */
 export type Resolved =
