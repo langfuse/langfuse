@@ -129,7 +129,8 @@ export const AssistantTextWithRedirectAction = meta.story({
   },
 });
 
-// Only top-level paragraphs that hold nothing but an in-project link become buttons.
+// Only top-level lines that hold nothing but an in-project link become buttons,
+// including lines after a single line break.
 export const AssistantTextWithCallToActionLinks = meta.story({
   name: "(Test) Call To Action Links",
   parameters: {
@@ -156,8 +157,8 @@ export const AssistantTextWithCallToActionLinks = meta.story({
         "",
         "[Other project](/project/project-2/traces)",
         "",
+        "The dashboard is ready.",
         "[Open dashboard](/project/project-1/dashboards/dashboard-1)",
-        "",
         "[Open tracing](/project/project-1/traces)",
       ].join("\n"),
     },
@@ -170,6 +171,7 @@ export const AssistantTextWithCallToActionLinks = meta.story({
         .filter((link) => link.hasAttribute("data-in-app-agent-cta"))
         .map((link) => link.textContent),
     ).toEqual(["Open dashboard", "Open tracing"]);
+    await expect(canvas.getByText("The dashboard is ready.")).toBeVisible();
   },
 });
 

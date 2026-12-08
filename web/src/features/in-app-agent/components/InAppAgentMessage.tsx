@@ -166,7 +166,8 @@ const PENDING_LINK_LINE = /(^|\n)[ \t]*\[[^\]\n]*(\](\([^)\n]*)?)?$/;
 // List items and blockquotes wrap loose text in <p>; their links stay inline.
 const NestedBlockContext = createContext(false);
 
-// A top-level paragraph holding only a link into the current project is a call to action.
+// Each line of a top-level paragraph that holds only a link into the current
+// project is a call to action. Markdown keeps "text\n[link](url)" in one paragraph.
 function MarkdownParagraph({
   children,
 }: {
@@ -174,34 +175,83 @@ function MarkdownParagraph({
 } & ExtraProps) {
   const isNested = useContext(NestedBlockContext);
   const currentProjectId = useProjectIdFromURL();
-  const parts = Children.toArray(children).filter(
-    (part) => typeof part !== "string" || part.trim() !== "",
-  );
-  const [link] = parts;
-  if (
-    isNested ||
-    parts.length !== 1 ||
-    !isValidElement<ComponentProps<typeof SmartLink>>(link) ||
-    link.type !== SmartLink
-  ) {
+  if (isNested) {
     return <p>{children}</p>;
   }
 
-  const ctaPath = getCurrentProjectPath(link.props.href, currentProjectId);
-  if (!ctaPath) {
+  const lines: ReactNode[][] = [[]];
+  for (const part of Children.toArray(children)) {
+    if (typeof part !== "string") {
+      lines.at(-1)?.push(part);
+      continue;
+    }
+    part.split("\n").forEach((segment, index) => {
+      if (index > 0) {
+        lines.push([]);
+      }
+      lines.at(-1)?.push(segment);
+    });
+  }
+
+  const blocks = lines.map((line) => {
+    const parts = line.filter(
+      (part) => typeof part !== "string" || part.trim() !== "",
+    );
+    const [link] = parts;
+    if (
+      parts.length === 1 &&
+      isValidElement<ComponentProps<typeof SmartLink>>(link) &&
+      link.type === SmartLink
+    ) {
+      const path = getCurrentProjectPath(link.props.href, currentProjectId);
+      if (path) {
+        return { type: "cta" as const, path, label: link.props.children };
+      }
+    }
+    return { type: "text" as const, line };
+  });
+
+  if (blocks.every((block) => block.type === "text")) {
     return <p>{children}</p>;
   }
 
-  return (
-    <p>
-      <Button asChild size="sm" variant="outline">
-        <Link href={ctaPath} data-in-app-agent-cta>
-          {link.props.children}
-          <ArrowRight size="base" color="default" __rawClassName="ml-1" />
-        </Link>
-      </Button>
-    </p>
-  );
+  const rendered: ReactNode[] = [];
+  let textLines: ReactNode[][] = [];
+  const flushText = () => {
+    const hasText = textLines.some((line) =>
+      line.some((part) => typeof part !== "string" || part.trim() !== ""),
+    );
+    if (hasText) {
+      rendered.push(
+        <p key={rendered.length}>
+          {textLines.flatMap((line, index) =>
+            index === 0 ? line : ["\n", ...line],
+          )}
+        </p>,
+      );
+    }
+    textLines = [];
+  };
+  for (const block of blocks) {
+    if (block.type === "text") {
+      textLines.push(block.line);
+      continue;
+    }
+    flushText();
+    rendered.push(
+      <p key={rendered.length}>
+        <Button asChild size="sm" variant="outline">
+          <Link href={block.path} data-in-app-agent-cta>
+            {block.label}
+            <ArrowRight size="base" color="default" __rawClassName="ml-1" />
+          </Link>
+        </Button>
+      </p>,
+    );
+  }
+  flushText();
+
+  return rendered;
 }
 
 export type InAppAgentMessageProps = {
