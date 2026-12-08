@@ -198,7 +198,6 @@ describe("buildEventsStreamQuery", () => {
   });
 
   it("ignores a positionInTrace filter, which only the observations list applies", () => {
-    // Each build draws a random parameter prefix; mask it to compare shapes.
     const build = (filter: FilterCondition[]) =>
       JSON.stringify(
         buildEventsStreamQuery({
@@ -209,7 +208,7 @@ describe("buildEventsStreamQuery", () => {
         })
           .queryBuilder.selectFieldSet("eval")
           .buildWithParams(),
-      ).replace(/pred[A-Za-z0-9]+_/g, "pred_");
+      );
 
     expect(
       build([
