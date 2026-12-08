@@ -8,6 +8,11 @@ import type { InAppAgentMessageSource } from "@/src/features/in-app-agent/schema
 import type { InAppAgentToolCallContent } from "@/src/features/in-app-agent/components/utils/utils";
 import { parseQuestionnaireToolResult } from "@/src/features/in-app-agent/fns/parseQuestionnaireToolResult";
 import { deduplicateBy } from "@/src/utils/arrays";
+import type { WidgetPayload } from "@/src/features/mcp/core/widget-payload";
+import {
+  IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME,
+  readWidgetPayloadFromToolResult,
+} from "@/src/features/in-app-agent/widgets/widgetPayload";
 
 export type ConversationDisplayItem =
   | {
@@ -37,6 +42,12 @@ export type ConversationDisplayItem =
       type: "questionnaire";
       key: string;
       answers: InAppAgentQuestionnaireResult["answers"];
+    }
+  | {
+      /** A `renderWidget` chart, shown outside the collapsed activity group. */
+      type: "widget";
+      key: string;
+      payload: WidgetPayload;
     };
 
 type QuestionnaireDisplayItem = Extract<
@@ -211,6 +222,8 @@ export function buildConversationDisplayItems(
       });
     }
 
+    items.push(...getWidgetItems(turnMessages));
+
     if (joinedAnswer) {
       items.push({
         type: "assistant",
@@ -239,6 +252,35 @@ export function buildConversationDisplayItems(
     });
   }
 
+  return items;
+}
+
+/** The turn's successful `renderWidget` results, as charts. */
+function getWidgetItems(
+  turnMessages: InAppAgentWindowMessage[],
+): ConversationDisplayItem[] {
+  const items: ConversationDisplayItem[] = [];
+  for (const message of turnMessages) {
+    if (message.content.type !== "toolGroup") {
+      continue;
+    }
+    message.content.tools.forEach((tool, index) => {
+      if (
+        tool.name !== IN_APP_AGENT_RENDER_WIDGET_TOOL_NAME ||
+        tool.status !== "succeeded"
+      ) {
+        return;
+      }
+      const payload = readWidgetPayloadFromToolResult(tool.result);
+      if (payload) {
+        items.push({
+          type: "widget",
+          key: `${message.id}-widget-${index}`,
+          payload,
+        });
+      }
+    });
+  }
   return items;
 }
 

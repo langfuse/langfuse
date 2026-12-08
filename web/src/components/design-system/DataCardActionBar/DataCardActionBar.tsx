@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import {
   GripVerticalIcon,
   MoreVerticalIcon,
@@ -9,7 +10,6 @@ import {
 } from "../DropdownMenu/DropdownMenu";
 import { IconButton } from "../IconButton/IconButton";
 import { Tooltip } from "../Tooltip/Tooltip";
-import { cn } from "@/src/utils/tailwind";
 
 /** Actions for a containing `group` card, revealed by hover or keyboard focus. */
 export function DataCardActionBar({
@@ -31,15 +31,15 @@ export function DataCardActionBar({
 }) {
   return (
     <div
-      className={cn(
-        "text-muted-foreground flex shrink-0 items-center gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100",
+      className={clsx(
+        "text-muted-foreground flex shrink-0 items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100",
         noCapture && "ph-no-capture",
       )}
     >
       {actions.draggable && (
         <GripVerticalIcon
-          size="sm"
-          __rawClassName="drag-handle hidden cursor-grab active:cursor-grabbing lg:block"
+          size="base"
+          __rawClassName="drag-handle mr-1 hidden cursor-grab active:cursor-grabbing lg:block"
         />
       )}
       {actions.buttons?.map(({ id, label, icon, onClick, disabled }) => (
@@ -48,7 +48,7 @@ export function DataCardActionBar({
             <IconButton
               label={label}
               icon={icon}
-              size="xsTouch"
+              size="sm"
               disabled={disabled}
               {...getTriggerProps({ onClick })}
             />
@@ -65,7 +65,7 @@ export function DataCardActionBar({
             <IconButton
               label="Card actions"
               icon={MoreVerticalIcon}
-              size="xsTouch"
+              size="sm"
               {...getTriggerProps()}
             />
           )}

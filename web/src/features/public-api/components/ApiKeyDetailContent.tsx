@@ -2,16 +2,20 @@
 import { type ReactNode, useState } from "react";
 import { Braces, FileCode, Plug, type IconComponent } from "@langfuse/icons";
 
+import { type SystemRole } from "@langfuse/shared";
+
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Label } from "@/src/components/ui/label";
 import { MaskedGatewayKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GeneratedKeyContent/components/MaskedGatewayKey";
 import { StepCodeSection } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/components/StepCodeSection";
 import { GatewaySecretKeyContext } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/contexts/gatewaySecretKeyContext";
 import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import {
   getLangfuseEnvCode,
   projectIdPlaceholder,
 } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
+import { RolePermissionsLink } from "@/src/features/rbac/components/RolePermissionsLink";
 import { cn } from "@/src/utils/tailwind";
 
 /** bearerCurl starts a curl call authenticated with the secret key. */
@@ -19,7 +23,8 @@ const bearerCurl = `curl -H "Authorization: Bearer ${GATEWAY_KEY_PLACEHOLDER}"`;
 
 /** ApiKeyDetailContent shows a new secret key and how to use it with the SDK, the API and MCP. */
 export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
-  const { scope, secretKey, baseUrl, className, showApiAndMcpTabs } = props;
+  const { scope, secretKey, baseUrl, role, className, showApiAndMcpTabs } =
+    props;
   const [activeTab, setActiveTab] = useState<string>("sdk");
   const projectId = exampleProjectId(props);
   const tabs = [
@@ -38,6 +43,7 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
         </p>
         <MaskedGatewayKey secretKey={secretKey} />
       </div>
+      {role && <ApiKeyRoleSection role={role} />}
       <hr />
       <div className="flex flex-col gap-2">
         <h3 className="font-bold">Usage instructions</h3>
@@ -58,6 +64,25 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
             </Tabs.Content>
           ))}
         </Tabs>
+      </div>
+    </div>
+  );
+}
+
+/** ApiKeyRoleSection shows the role a key was created with and links to its permissions. */
+function ApiKeyRoleSection({ role }: { role: SystemRole }) {
+  const { name, description, Icon } = apiKeyRoleDisplay(role);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h4 className="text-sm font-bold">Permissions</h4>
+      <div className="flex items-center gap-2 rounded-md border px-3 py-2">
+        <Icon size="base" __rawClassName="shrink-0" aria-hidden="true" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="text-sm font-bold">{name}</span>
+          <span className="text-muted-foreground text-xs">{description}</span>
+        </div>
+        <RolePermissionsLink role={role} display={apiKeyRoleDisplay} />
       </div>
     </div>
   );
@@ -234,6 +259,8 @@ function exampleProjectId(props: ApiKeyDetailContentProps): string {
 export type ApiKeyDetailContentProps = {
   secretKey: string;
   baseUrl: string;
+  /** role is the role chosen when the key was created; omit it when no role was chosen. */
+  role?: SystemRole;
   className?: string;
   showApiAndMcpTabs: boolean;
 } & ({ scope: "project"; projectId: string } | { scope: "organization" });

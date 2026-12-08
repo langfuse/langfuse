@@ -1,12 +1,12 @@
 "use client";
 
+import { clsx } from "clsx";
 import { type ReactNode, useState } from "react";
 import { useMediaQuery } from "react-responsive";
 
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
 import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
-import { cn } from "@/src/utils/tailwind";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 
 export type ChartLegendItem = {
@@ -23,8 +23,6 @@ export type ChartLegendItem = {
     onClick: () => void;
   };
 };
-
-const LEGEND_PADDING = "min-w-0 shrink-0 px-4 pt-4";
 
 function LegendItem({
   item,
@@ -60,7 +58,7 @@ function LegendItem({
         swatch
       )}
       <span
-        className={cn(
+        className={clsx(
           "text-muted-foreground",
           inList ? "min-w-0 break-words" : "truncate",
         )}
@@ -76,23 +74,21 @@ function LegendItem({
       </span>
     </>
   );
-  const className = cn(
+  const className = clsx(
     "flex min-w-0 gap-1.5 text-xs transition-opacity",
     inList
       ? "w-full items-start rounded-sm px-2 py-0.5 text-left"
       : "max-w-full items-center whitespace-nowrap",
     item.muted && "opacity-40",
+    item.action && "cursor-pointer",
+    item.action && (inList ? "hover:bg-muted" : "hover:opacity-80"),
   );
 
   return item.action ? (
     <button
       type="button"
       onClick={item.action.onClick}
-      className={cn(
-        className,
-        "cursor-pointer",
-        inList ? "hover:bg-muted" : "hover:opacity-80",
-      )}
+      className={className}
       style={{ transitionDuration: CHART_TRANSITION_DURATION }}
       aria-pressed={item.action.pressed}
       aria-label={item.action.label}
@@ -182,7 +178,7 @@ export function ChartLegend({
   selection?: ChartLegendSelection;
 }) {
   return (
-    <div className={cn(LEGEND_PADDING, "flex justify-center")}>
+    <div className="flex min-w-0 shrink-0 justify-center px-4 pt-4">
       <OverflowList
         alignment="center"
         additionalOverflowCount={0}

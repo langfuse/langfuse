@@ -51,6 +51,7 @@ import {
   normalizeToolsForObservation,
   hasNoEvalConfigsCache,
   buildClickHouseLogComment,
+  recordSummaryOnSpan,
   sanitizeSdkMetricTagValue,
   type IngestionAttribution,
 } from "@langfuse/shared/src/server";
@@ -497,6 +498,16 @@ export class IngestionService {
   ): Promise<EventRecordInsertType> {
     const { event_bytes: _eventBytes, ...persistedRecord } =
       await applyObservationFieldOverflow(eventRecord);
+
+    // JSONEachRow can preserve a lone surrogate and the next newline as literal
+    // escape text. Overflow already encodes uploaded fields as UTF-8, so only
+    // normalize the strings that will actually reach ClickHouse.
+    if (typeof persistedRecord.input === "string") {
+      persistedRecord.input = persistedRecord.input.toWellFormed();
+    }
+    if (typeof persistedRecord.output === "string") {
+      persistedRecord.output = persistedRecord.output.toWellFormed();
+    }
 
     const recordToInsert = clickhouseComputesEventBytes()
       ? persistedRecord
@@ -1562,23 +1573,7 @@ export class IngestionService {
         });
 
         span.setAttribute("ch.queryId", queryResult.query_id);
-        const summaryHeader =
-          queryResult.response_headers["x-clickhouse-summary"];
-        if (summaryHeader) {
-          try {
-            const summary = Array.isArray(summaryHeader)
-              ? JSON.parse(summaryHeader[0])
-              : JSON.parse(summaryHeader);
-            for (const key in summary) {
-              span.setAttribute(`ch.${key}`, summary[key]);
-            }
-          } catch (error) {
-            logger.debug(
-              `Failed to parse clickhouse summary header ${summaryHeader}`,
-              error,
-            );
-          }
-        }
+        recordSummaryOnSpan(span, queryResult.response_headers);
 
         const result = await queryResult.json();
 

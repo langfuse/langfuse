@@ -30,12 +30,8 @@ export function CreateApiKeyButton(props: {
   const [open, setOpen] = useState(false);
   // Kept with the entity it was created for, so a creation that resolves
   // after switching entities never shows under the new one.
-  const [createdKey, setCreatedKey] = useState<{
-    entityId: string;
-    secretKey: string;
-  } | null>(null);
-  const secretKey =
-    createdKey?.entityId === props.entityId ? createdKey.secretKey : null;
+  const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null);
+  const shownKey = keyForEntity(createdKey, props.entityId);
   const baseUrl = useLangfuseBaseUrl();
 
   const handleOpenChange = (newOpen: boolean) => {
@@ -54,7 +50,11 @@ export function CreateApiKeyButton(props: {
           expiresAt: values.expiresAt,
         })
         .then((created) => {
-          setCreatedKey({ entityId, secretKey: created.secretKey });
+          setCreatedKey({
+            entityId,
+            secretKey: created.secretKey,
+            role: values.role,
+          });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -70,7 +70,11 @@ export function CreateApiKeyButton(props: {
           expiresAt: values.expiresAt,
         })
         .then((created) => {
-          setCreatedKey({ entityId, secretKey: created.secretKey });
+          setCreatedKey({
+            entityId,
+            secretKey: created.secretKey,
+            role: values.role,
+          });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -81,7 +85,7 @@ export function CreateApiKeyButton(props: {
   };
 
   const dialogContent = () => {
-    if (secretKey === null) {
+    if (shownKey === null) {
       return (
         <ApiKeyCreateDialogContent
           type="form"
@@ -99,7 +103,8 @@ export function CreateApiKeyButton(props: {
           type="detail"
           scope="project"
           projectId={props.entityId}
-          secretKey={secretKey}
+          secretKey={shownKey.secretKey}
+          role={shownKey.role}
           baseUrl={baseUrl}
         />
       );
@@ -108,7 +113,8 @@ export function CreateApiKeyButton(props: {
       <ApiKeyCreateDialogContent
         type="detail"
         scope="organization"
-        secretKey={secretKey}
+        secretKey={shownKey.secretKey}
+        role={shownKey.role}
         baseUrl={baseUrl}
       />
     );
@@ -130,3 +136,19 @@ export function CreateApiKeyButton(props: {
     </Dialog>
   );
 }
+
+/** keyForEntity returns the created key when it belongs to entityId. */
+function keyForEntity(
+  createdKey: CreatedKey | null,
+  entityId: string,
+): CreatedKey | null {
+  if (createdKey?.entityId !== entityId) return null;
+  return createdKey;
+}
+
+/** CreatedKey is a new key's secret and chosen role, kept with the entity it was created for. */
+type CreatedKey = {
+  entityId: string;
+  secretKey: string;
+  role: ApiKeyCreateValues["role"];
+};

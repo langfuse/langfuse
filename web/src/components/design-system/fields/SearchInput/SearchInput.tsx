@@ -1,4 +1,3 @@
-/* eslint-disable boundaries/dependencies */
 "use client";
 
 import * as React from "react";
@@ -10,6 +9,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
+  // eslint-disable-next-line boundaries/dependencies -- Existing search filter menu.
 } from "@/src/components/ui/dropdown-menu";
 
 const searchInputVariants = cva(
@@ -36,6 +36,7 @@ type SearchInputProps = {
   onChange: (value: string) => void;
   onSubmit: (value: string) => void;
   placeholder: string;
+  "aria-label"?: string;
   disabled?: boolean;
   autoFocus?: boolean;
   onBlur?: (value: string) => void;
@@ -53,6 +54,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       onChange,
       onSubmit,
       placeholder,
+      "aria-label": ariaLabel,
       disabled = false,
       autoFocus = false,
       onBlur,
@@ -81,6 +83,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           data-1p-ignore
           value={value}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           disabled={disabled}
           autoFocus={autoFocus}
           onChange={(event) => onChange(event.currentTarget.value)}
@@ -88,6 +91,18 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               onSubmit(value);
+            }
+            // A typed query takes the first Escape, so handlers around the
+            // field only see the key once it is empty. Layers that dismiss
+            // from a document capture listener still close on that keystroke.
+            if (
+              event.key === "Escape" &&
+              value !== "" &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              onChange("");
             }
           }}
           className="placeholder:text-muted-foreground disabled:bg-muted/50 min-w-0 flex-1 appearance-none border-0 bg-transparent py-1 pr-2 pl-0 font-mono text-xs shadow-none outline-hidden focus:border-0 focus:shadow-none focus:ring-0 focus:ring-offset-0 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 [&::-webkit-search-cancel-button]:hidden"

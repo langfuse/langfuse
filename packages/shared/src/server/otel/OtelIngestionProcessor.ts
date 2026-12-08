@@ -1712,7 +1712,7 @@ export class OtelIngestionProcessor {
         return -1;
       }
       if (typeof intValue.high === "number") {
-        return intValue.high * Math.pow(2, 32) + intValue.low;
+        return intValue.high * 2 ** 32 + intValue.low;
       }
     }
     return undefined;
@@ -3599,12 +3599,13 @@ export class OtelIngestionProcessor {
     return {};
   }
 
-  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency. */
+  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency, and a `__proto__` key. */
   private toNumericEntries(
     details: Record<string, unknown>,
   ): Record<string, number> {
     const result: Record<string, number> = {};
     for (const [key, value] of Object.entries(details)) {
+      if (key === "__proto__") continue;
       const numeric = this.toFiniteNumber(value);
       if (Number.isFinite(numeric)) result[key] = numeric;
     }

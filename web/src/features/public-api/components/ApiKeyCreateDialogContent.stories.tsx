@@ -142,3 +142,14 @@ export const CreatedOrganizationKey = meta.story({
     );
   },
 });
+
+export const CreatedWithRole = meta.story({
+  args: {
+    type: "detail",
+    scope: "project",
+    secretKey: SECRET_KEY,
+    projectId: PROJECT_ID,
+    baseUrl: "https://cloud.langfuse.com",
+    role: "MEMBER",
+  },
+});

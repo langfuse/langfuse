@@ -35,8 +35,69 @@ ruleTester.run("no-raw-font-weight", rule, {
     `const style = { fontWeight: weight };`,
     `const style = { [fontWeight]: 600 };`,
     `const style = { fontSize: 12 };`,
+    // Branches that resolve to a weight token or to nothing.
+    `const style = { fontWeight: active ? "var(--font-weight-bold)" : "var(--font-weight-normal)" };`,
+    `const style = { fontWeight: active ? "var(--font-weight-bold)" : undefined };`,
+    `const style = { fontWeight: active ? weight : null };`,
+    // JSX attributes.
+    `<text fontWeight="var(--font-weight-bold)" />`,
+    `<text fontWeight={"var(--font-weight-normal)"} />`,
+    `<text fontWeight={weight} />`,
+    `<text fontWeight={active ? "var(--font-weight-bold)" : undefined} />`,
+    `<text fontWeight={active && "var(--font-weight-bold)"} />`,
+    `<text fontWeight />`,
+    `<text fontSize={12} />`,
   ],
   invalid: [
+    // JSX attributes, as SVG text sets weight.
+    {
+      code: `<text fontWeight="700" />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `<text fontWeight={700} />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `<text font-weight="bold" />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    // Literal branches of conditional and logical expressions.
+    {
+      code: `<text fontWeight={active ? 700 : undefined} />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `<text fontWeight={active && 700} />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `<text fontWeight={active ? 700 : 400} />`,
+      errors: [
+        { messageId: "unexpectedInline" },
+        { messageId: "unexpectedInline" },
+      ],
+    },
+    {
+      code: `<text fontWeight={active ? (strong ? 700 : "var(--font-weight-bold)") : weight} />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `<text fontWeight={(active ? 700 : undefined) as number} />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `const style = { fontWeight: active ? 600 : undefined };`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `const style = { fontWeight: weight ?? "bold" };`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `const style = { "font-weight": active ? "var(--font-weight-bold)" : 400 };`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
     {
       code: `<div style={{ fontWeight: 600 }} />`,
       errors: [{ messageId: "unexpectedInline" }],
