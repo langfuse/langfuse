@@ -72,6 +72,7 @@ pub(super) async fn forward(
             &redactions,
             reservation,
             permit.charges_spend(),
+            streaming,
             correlation,
         )
         .await?;

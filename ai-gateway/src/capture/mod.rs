@@ -530,6 +530,7 @@ impl ExecutionCapture {
             outcome,
             client_disconnected: false,
             charged_cost_details: None,
+            usage_estimated: false,
             rejection: None,
             inference,
         };
