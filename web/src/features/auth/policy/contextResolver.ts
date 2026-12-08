@@ -12,11 +12,18 @@ import {
 } from "@langfuse/shared";
 import {
   ApiKeyId,
+  GrantRoleId,
   OrganizationId,
   ProjectId,
   SystemRoleId,
   UserId,
+  hasOrganizationKind,
+  isOrgAction,
   systemRoleAccessRights,
+  untag,
+  type Action,
+  type ResourceId,
+  type TenantId,
 } from "@langfuse/shared/rbac";
 
 import {
@@ -41,6 +48,9 @@ import {
   type Success,
 } from "./types";
 
+/** grantRoleId tags every policy an ephemeral grant binds. */
+const grantRoleId = GrantRoleId("ephemeral");
+
 /** ContextResolver materializes an authenticated credential into its `AuthorizationContext`, loading and enriching the org it implies. */
 export class ContextResolver {
   constructor(
@@ -54,6 +64,7 @@ export class ContextResolver {
     if (params.authorization === "admin") {
       return { success: true, context: adminContext() };
     }
+    if (params.authorization === "grant") return this.resolveGrant(params);
     try {
       const org = await this.getPrincipalOrganization(params.apiKey);
       if (!org.success) return org;
@@ -70,6 +81,37 @@ export class ContextResolver {
     } catch (error) {
       return infrastructureError(
         `failed to resolve authorization context for api key ${params.apiKey.id}`,
+        error,
+      );
+    }
+  }
+
+  /** resolveGrant narrows a user to a grant's actions on its resources, as the intersection of the grant's and the user's policy sets. */
+  private async resolveGrant({
+    userId,
+    actions,
+    resources,
+  }: GrantCredential): Promise<Resolved> {
+    try {
+      const [found, userPolicies] = await Promise.all([
+        this.orgs.getOrganizationsByUserId(userId),
+        getPoliciesForUser(this.prisma, userId),
+      ]);
+      if (!found.success) return found;
+      const organizations = found.organizations.map(toPrincipalOrganization);
+      return {
+        success: true,
+        context: {
+          principal: { kind: "grant", userId, organizations },
+          policies: [
+            grantPolicies(actions, resources, organizations),
+            userPolicies,
+          ],
+        },
+      };
+    } catch (error) {
+      return infrastructureError(
+        `failed to resolve authorization context for grant to user ${userId}`,
         error,
       );
     }
@@ -230,6 +272,45 @@ export function adminContext(): AuthorizationContext {
   return { principal, policies: [policies] };
 }
 
+/** grantPolicies binds a grant's actions to each of its resources, dropping resources outside the user's orgs and actions of the other resource kind. */
+function grantPolicies(
+  actions: Action[],
+  resources: ResourceId[],
+  organizations: PrincipalOrganization[],
+): Policy[] {
+  return resources.flatMap((resource) => {
+    const tenantId = tenantOf(resource, organizations);
+    const scoped = actions.filter(
+      (action) => isOrgAction(action) === hasOrganizationKind(resource),
+    );
+    if (!tenantId || scoped.length === 0) return [];
+    return [
+      {
+        id: `${grantRoleId}:${resource}`,
+        roleId: grantRoleId,
+        tenantId,
+        effect: "ALLOW",
+        actions: scoped,
+        resources: [resource],
+      },
+    ];
+  });
+}
+
+/** tenantOf is the tenant of the user org owning resource, or undefined for a wildcard or a resource outside them. */
+function tenantOf(
+  resource: ResourceId,
+  organizations: PrincipalOrganization[],
+): TenantId | undefined {
+  const id = untag(resource);
+  const owner = organizations.find((org) => {
+    if (hasOrganizationKind(resource)) return org.orgId === id;
+    return org.projectIds.includes(id);
+  });
+  if (!owner) return undefined;
+  return OrganizationId(owner.orgId);
+}
+
 /** toPolicies flattens a principal's roles into its one policy set. */
 function toPolicies(roles: Role[]): Policy[] {
   return roles.flatMap((role) => role.policies);
@@ -267,14 +348,23 @@ function getCloudConfig(
   return org.cloudConfig ? CloudConfigSchema.parse(org.cloudConfig) : undefined;
 }
 
-/** ResolveContextParams is a verified credential: an api key with how it was presented, or the admin key. */
+/** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral grant, or the admin key. */
 export type ResolveContextParams =
   | {
       /** @deprecated Remove in the next major version when all API-key authentication is private. */
       authorization: "publicKey" | "privateKey";
       apiKey: ApiKey;
     }
+  | GrantCredential
   | { authorization: "admin" };
+
+/** GrantCredential is a verified ephemeral grant of actions on resources, on behalf of a user. */
+export type GrantCredential = {
+  authorization: "grant";
+  userId: string;
+  actions: Action[];
+  resources: ResourceId[];
+};
 
 /** Resolved is the materialized context, or a generic 500/503 when the key's org or policies cannot be loaded. */
 export type Resolved =

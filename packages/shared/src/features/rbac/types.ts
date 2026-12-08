@@ -30,6 +30,10 @@ export const SystemRoleId = (role: SystemRole): SystemRoleId =>
 export type CustomRoleId = `custom/${string}`;
 export const CustomRoleId = (id: string): CustomRoleId => `custom/${id}`;
 
+/** GrantRoleId tags the policies an ephemeral grant binds, which no stored role backs. */
+export type GrantRoleId = `grant/${string}`;
+export const GrantRoleId = (id: string): GrantRoleId => `grant/${id}`;
+
 /** PrincipalKind is the tag of a principal id. */
 export type PrincipalKind = "user" | "apiKey" | "group";
 
@@ -49,8 +53,8 @@ export type OwnerId = OrganizationId | ProjectId;
 /** TenantId scopes roles and assignments to one organization. */
 export type TenantId = OrganizationId;
 
-/** RoleId is either an in-code system role or a DB-stored custom role. */
-export type RoleId = SystemRoleId | CustomRoleId;
+/** RoleId is an in-code system role, a DB-stored custom role, or an ephemeral grant. */
+export type RoleId = SystemRoleId | CustomRoleId | GrantRoleId;
 
 /** untag strips the leading `kind/` prefix from a tagged id. */
 export const untag = (tagged: `${string}/${string}`): string =>

@@ -106,6 +106,7 @@ const mockPrisma = (row: OrganizationWithProjects | null): PrismaClient =>
     organization: {
       findUnique: async () => row,
       findFirst: async () => row,
+      findMany: async () => (row ? [row] : []),
     },
     roleAssignment: {
       findMany: async ({ where }: { where: { principalId?: string } }) =>
@@ -422,6 +423,31 @@ describe("expansion table: scope USER, privateKey", () => {
     if (!resolved.success) {
       expect(resolved.error).toBeInstanceOf(InternalServerError);
     }
+  });
+});
+
+describe("resolves an ephemeral grant", () => {
+  it("allows only what both the grant and its user allow, on the granted resources", async () => {
+    const ctx = await contextFor({
+      authorization: "grant",
+      userId: MEMBER_USER,
+      actions: ["prompts:read", "organization:CRUD_apiKeys"],
+      resources: [ProjectId(PRJ), OrganizationId(ORG)],
+    });
+    expect(ctx.principal).toMatchObject({ kind: "grant", userId: MEMBER_USER });
+    expect(authorize(ctx, TENANT, "prompts:read", ProjectId(PRJ)).success).toBe(
+      true,
+    );
+    expect(
+      authorize(ctx, TENANT, "prompts:read", ProjectId(OTHER_PRJ)).success,
+    ).toBe(false);
+    expect(
+      authorize(ctx, TENANT, "datasets:read", ProjectId(PRJ)).success,
+    ).toBe(false);
+    expect(
+      authorize(ctx, TENANT, "organization:CRUD_apiKeys", OrganizationId(ORG))
+        .success,
+    ).toBe(false);
   });
 });
 
