@@ -34,7 +34,7 @@ export function GatewaySetupHero({ providers }: GatewaySetupHeroProps) {
             Langfuse. Each call becomes a full trace, along with who made it and
             what it cost.
           </p>
-          <div>
+          <div className="text-sm">
             <InlineButton
               text="How to set up the gateway"
               href={GATEWAY_SETUP.docsUrl}
