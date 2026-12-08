@@ -1,7 +1,6 @@
 import {
   EvalTargetObject,
   observationVariableMappingList,
-  TopicsTargetObject,
   paginationLimitZod,
   singleFilterList,
 } from "@langfuse/shared";
@@ -45,7 +44,7 @@ export const ListRulesSchema = z.object({
       z.enum([
         EvalTargetObject.EVENT,
         EvalTargetObject.EXPERIMENT,
-        TopicsTargetObject,
+        EvalTargetObject.TRACE_TRANSCRIPT,
       ]),
     )
     .min(1)
@@ -87,7 +86,7 @@ export const CreateRuleSchema = RuleMetadataSchema.extend({
 /** Assignment shape matches CreateRuleSchema; trace mapping checks live in RuleService.prepareAssignments. */
 export const CreateTraceTranscriptRuleSchema = RuleMetadataSchema.extend({
   projectId: z.string(),
-  targetObject: z.literal(TopicsTargetObject),
+  targetObject: z.literal(EvalTargetObject.TRACE_TRANSCRIPT),
   enabled: z.boolean(),
   evaluatorAssignments: z.array(RuleAssignmentInputSchema).max(100),
 });
@@ -156,7 +155,7 @@ export const ExperimentDatasetRulesSchema = z.object({
 });
 
 const RuleFilterTargetSchema = z
-  .enum([EvalTargetObject.EVENT, TopicsTargetObject])
+  .enum([EvalTargetObject.EVENT, EvalTargetObject.TRACE_TRANSCRIPT])
   .optional();
 
 export const SuggestRuleNameSchema = z.object({

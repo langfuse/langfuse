@@ -1,4 +1,4 @@
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { compactNumberFormatter } from "@/src/utils/numbers";
@@ -62,7 +62,7 @@ export function TraceSampleSelectorContainer({
       }
       mapObservedOptions={preserveObservedOptions}
       samplePresentation="detail"
-      targetObject={TopicsTargetObject}
+      targetObject={EvalTargetObject.TRACE_TRANSCRIPT}
     />
   );
 }

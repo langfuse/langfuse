@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import {
+  EvalTargetObject,
   EvalTemplateType,
   JobConfigState,
-  TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_TYPES,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
@@ -100,7 +100,7 @@ function ruleEvaluatorTypes(
       where: {
         projectId,
         status: JobConfigState.ACTIVE,
-        targetObject: TopicsTargetObject,
+        targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
       },
       select: {
         id: true,

@@ -22,7 +22,7 @@ import {
 } from "./clickhouse";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
-import { TopicsTargetObject } from "../../features/evals/types";
+import { EvalTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
 import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
@@ -368,7 +368,7 @@ export async function writeTopicRule(
     filter: JSON.parse(JSON.stringify(config.filter)) as Prisma.InputJsonValue,
     sampling: config.sampling,
     delay: 0,
-    targetObject: TopicsTargetObject,
+    targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
     timeScope: ["NEW"],
   };
   const assignments = facetIds.map((evaluatorId) => ({

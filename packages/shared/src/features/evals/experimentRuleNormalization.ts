@@ -1,9 +1,6 @@
 import type { FilterState } from "../../types";
 import { eventsEvalFilterColumns } from "./spanFilters";
-import {
-  EvalTargetObject,
-  type EvalTargetObject as EvalTargetObjectType,
-} from "./types";
+import { EvalTargetObject, type NonTranscriptEvalTargetObject } from "./types";
 
 const EXPERIMENT_ROOT_FILTER_COLUMN = "isExperimentItemRootSpan";
 
@@ -22,7 +19,7 @@ const experimentRootFilter = {
 };
 
 export function isExperimentEvaluationRule(params: {
-  targetObject: EvalTargetObjectType;
+  targetObject: NonTranscriptEvalTargetObject;
   filter: FilterState;
 }) {
   return (
@@ -67,7 +64,7 @@ function normalizeEventFilterColumns(filter: FilterState): FilterState {
 }
 
 export function normalizeEvaluationRuleTarget(params: {
-  targetObject: EvalTargetObjectType;
+  targetObject: NonTranscriptEvalTargetObject;
   filter: FilterState;
 }) {
   const normalizedParams =

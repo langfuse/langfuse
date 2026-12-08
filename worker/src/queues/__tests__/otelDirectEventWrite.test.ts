@@ -22,7 +22,7 @@ import { fetchEvalRules } from "../../features/evaluation/fetchEvalRules";
 import { scheduleObservationEvals } from "../../features/evaluation/observationEval/scheduleObservationEvals";
 import { createObservationEvalSchedulerDeps } from "../../features/evaluation/observationEval/createSchedulerDeps";
 import { Prisma } from "@langfuse/shared/src/db";
-import { observationForEvalSchema, TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, observationForEvalSchema } from "@langfuse/shared";
 import {
   getTraceEvalsProcessingSampling,
   isTraceEvalsProcessingActive,
@@ -689,7 +689,7 @@ describe("trace-rule recording at the evaluation stage", () => {
               id: "trace-rule",
               ruleId: "trace-rule",
               projectId,
-              targetObject: TopicsTargetObject,
+              targetObject: EvalTargetObject.TRACE_TRANSCRIPT,
               status: "ACTIVE",
               sampling: new Prisma.Decimal(1),
               filter: [

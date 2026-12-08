@@ -1,4 +1,4 @@
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject } from "@langfuse/shared";
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
@@ -37,7 +37,7 @@ describe("useRuleCostEstimate", () => {
           },
         ],
       },
-      { targetObject: TopicsTargetObject },
+      { targetObject: EvalTargetObject.TRACE_TRANSCRIPT },
     );
 
     const { result } = renderHook(
