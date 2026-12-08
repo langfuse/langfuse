@@ -1524,7 +1524,6 @@ describe("createAgUiStream", () => {
       expect.objectContaining({
         currentDate: "",
         productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-        redirectToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
         sandboxFilesystem: expect.stringContaining("<sandbox_filesystem>"),
         screenContext: "",
         userContext: "",

@@ -295,9 +295,6 @@ export async function createAgUiStream(params: {
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
       productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-      // Kept so pre-sync managed prompt versions do not leave an unresolved
-      // {{redirectToolName}} placeholder; managed prompts are synced on deploy.
-      redirectToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
@@ -1562,7 +1559,6 @@ async function getSystemPromptInstructions(params: {
   variables: {
     currentDate: string;
     productUrlToolName: string;
-    redirectToolName: string;
     sandboxFilesystem: string;
     screenContext: string;
     userContext: string;

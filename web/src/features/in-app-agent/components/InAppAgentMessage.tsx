@@ -13,7 +13,6 @@ import {
   ThumbsUp,
 } from "@langfuse/icons";
 import Link from "next/link";
-import { useRouter } from "next/router";
 import type { ExtraProps } from "react-markdown";
 import { Streamdown } from "streamdown";
 import { Button } from "@/src/components/ui/button";
