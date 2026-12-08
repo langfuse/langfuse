@@ -28,6 +28,7 @@ import {
   buildScoresPath,
   buildSessionPath,
   buildSessionsPath,
+  buildTopicsPath,
   buildTracePath,
   buildTracesPath,
 } from "@langfuse/shared/src/server";
@@ -38,7 +39,7 @@ import {
   InAppAgentSandboxEditArgsSchema,
   InAppAgentSandboxReadArgsSchema,
   InAppAgentSandboxWriteArgsSchema,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_SILENT_MCP_OUTPUT_TYPE,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_OPTIONS,
   IN_APP_AGENT_QUESTIONNAIRE_MAX_QUESTIONS,
@@ -320,6 +321,7 @@ const InAppAgentRedirectDestinationSchema = z.enum([
   "scores",
   "session",
   "sessions",
+  "topics",
   "trace",
   "traces",
 ]);
@@ -409,6 +411,12 @@ const InAppAgentTracesParamsSchema = z.object({
   timeRange: InAppAgentTableTimeRangeSchema.optional(),
 });
 
+// Public topic map id as returned by the Topics tools.
+const InAppAgentTopicMapIdSchema = z
+  .string()
+  .max(200)
+  .regex(/^(live|snapshot)_.+$/, "Use a `live_<id>` or `snapshot_<id>` map id");
+
 const InAppAgentProjectSettingsPageSchema = z.enum([
   "index",
   "api-keys",
@@ -478,6 +486,15 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
     }),
     InAppAgentRedirectBaseSchema.extend({ destination: z.literal("sessions") }),
     InAppAgentRedirectBaseSchema.extend({
+      destination: z.literal("topics"),
+      params: z
+        .object({
+          mapId: InAppAgentTopicMapIdSchema.optional(),
+          facetId: z.string().min(1).max(200).optional(),
+        })
+        .optional(),
+    }),
+    InAppAgentRedirectBaseSchema.extend({
       destination: z.literal("trace"),
       params: z.object({
         timestamp: isoDateTime().optional(),
@@ -493,7 +510,9 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
 
 const InAppAgentRedirectParamsSchema = z.object({
   dashboardId: z.string().min(1).max(200).optional(),
+  facetId: z.string().min(1).max(200).optional(),
   folder: z.string().min(1).max(200).optional(),
+  mapId: InAppAgentTopicMapIdSchema.optional(),
   page: InAppAgentProjectSettingsPageSchema.optional(),
   sessionId: z.string().min(1).max(200).optional(),
   timestamp: isoDateTime().optional(),
@@ -507,25 +526,31 @@ const InAppAgentRedirectParamsSchema = z.object({
 
 // Mastra's OpenAI compat layer duplicates each optional level; at three nested
 // optionals OpenAI silently rejects the tool set. Keep `params` required.
-const InAppAgentRedirectToolInputSchema = InAppAgentRedirectBaseSchema.extend({
-  destination: InAppAgentRedirectDestinationSchema,
-  params: InAppAgentRedirectParamsSchema,
-}).superRefine((value, ctx) => {
+const InAppAgentProductUrlToolInputSchema = InAppAgentRedirectBaseSchema.extend(
+  {
+    destination: InAppAgentRedirectDestinationSchema,
+    params: InAppAgentRedirectParamsSchema,
+  },
+).superRefine((value, ctx) => {
   const result = InAppAgentRedirectToolInputStrictSchema.safeParse(value);
 
   if (!result.success) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Invalid redirect destination parameters.",
-    });
+    for (const issue of result.error.issues) {
+      const pathLabel = issue.path.length > 0 ? issue.path.join(".") : "params";
+      ctx.addIssue({
+        code: "custom",
+        path: issue.path,
+        message: `Invalid parameter for destination "${value.destination}" (${pathLabel}): ${issue.message}`,
+      });
+    }
   }
 }) as z.ZodType<z.infer<typeof InAppAgentRedirectToolInputStrictSchema>>;
 
-type InAppAgentRedirectToolInput = z.infer<
+type InAppAgentProductUrlToolInput = z.infer<
   typeof InAppAgentRedirectToolInputStrictSchema
 >;
 
-export function createRedirectActionTool({
+export function createProductUrlTool({
   projectId,
   isV4Enabled,
 }: {
@@ -533,12 +558,12 @@ export function createRedirectActionTool({
   isV4Enabled: boolean;
 }) {
   return createTool({
-    id: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+    id: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
     description:
-      "Propose a user-confirmed navigation action to a known Langfuse page. This does not navigate automatically. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
-    inputSchema: InAppAgentRedirectToolInputSchema,
+      "Build a verified relative Langfuse in-app URL for a known page so you can place it verbatim at the end of your visible response as a clear markdown CTA link [label](url). This does not navigate automatically and is not shown to the user unless you include the returned url in your text answer. Never construct, modify, or guess Langfuse URLs. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
+    inputSchema: InAppAgentProductUrlToolInputSchema,
     execute: async (input) => {
-      return getRedirectActionToolResult({
+      return getProductUrlToolResult({
         input,
         projectId,
         isV4Enabled,
@@ -596,7 +621,7 @@ function getQuestionnaireResumeAnswers(resumeData: unknown) {
   return parsed.success ? parsed.data?.answers : undefined;
 }
 
-function getRedirectActionToolResult({
+function getProductUrlToolResult({
   input,
   projectId,
   isV4Enabled,
@@ -605,18 +630,21 @@ function getRedirectActionToolResult({
   projectId: string;
   isV4Enabled: boolean;
 }) {
-  const parsedInput = InAppAgentRedirectToolInputSchema.parse(input);
-  const href = getRedirectHref(parsedInput, projectId, isV4Enabled);
+  const parsedInput = InAppAgentProductUrlToolInputSchema.parse(input);
+  // Percent-encode parentheses so arbitrary IDs in path segments stay valid
+  // inside markdown `[label](url)` link destinations.
+  const url = getProductUrlHref(parsedInput, projectId, isV4Enabled)
+    .replaceAll("(", "%28")
+    .replaceAll(")", "%29");
 
   return {
-    type: "redirectAction" as const,
+    url,
     label: parsedInput.label,
-    href,
   };
 }
 
-function getRedirectHref(
-  input: InAppAgentRedirectToolInput,
+function getProductUrlHref(
+  input: InAppAgentProductUrlToolInput,
   projectId: string,
   isV4Enabled: boolean,
 ): string {
@@ -697,6 +725,14 @@ function getRedirectHref(
 
   if (input.destination === "sessions") {
     return buildSessionsPath({ projectId });
+  }
+
+  if (input.destination === "topics") {
+    return buildTopicsPath({
+      projectId,
+      mapId: input.params?.mapId,
+      facetId: input.params?.facetId,
+    });
   }
 
   if (input.destination === "trace") {

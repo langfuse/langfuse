@@ -10,10 +10,8 @@ import {
 } from "@langfuse/shared/query";
 import {
   getWidgetImportFilterConfig,
-  normalizeStoredWidgetFiltersForEditor,
   partitionStoredUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import startCase from "lodash/startCase";
 import {
   ChartConfigSchema,
   DimensionSchema,
@@ -79,16 +77,6 @@ const widgetImportSchema = widgetImportBaseSchema.superRefine((widget, ctx) => {
 
 export type WidgetImport = z.infer<typeof widgetImportSchema>;
 
-/** Check the complete batch before creating any imported widget rows. */
-export function getWidgetImportAccessError(
-  widgets: readonly Pick<WidgetImport, "definition">[],
-  authoringEnabled: boolean,
-): string | undefined {
-  if (!authoringEnabled && widgets.some((widget) => widget.definition))
-    return "Enable the New dashboards feature preview to edit this widget.";
-  return undefined;
-}
-
 /**
  * True when a parsed JSON payload carries the Langfuse widget envelope.
  * Clipboard and drag-drop flows use this to distinguish "not a widget at all"
@@ -112,35 +100,6 @@ export type WidgetImportOptionSets = {
   calledToolNames?: string[];
   modelNames?: string[];
   observationLevels: string[];
-};
-
-export type ImportedWidgetFormSnapshot = {
-  widgetMinVersion: number;
-  widgetName: string;
-  widgetDescription: string;
-  selectedView: WidgetImport["view"];
-  selectedChartType: WidgetImport["chartType"];
-  selectedMeasure: string;
-  selectedAggregation: z.infer<typeof metricAggregations>;
-  selectedMetrics: {
-    id: string;
-    measure: string;
-    aggregation: z.infer<typeof metricAggregations>;
-    label: string;
-  }[];
-  selectedDimension: string;
-  pivotDimensions: string[];
-  userFilterState: FilterState;
-  rowLimit: number;
-  histogramBins: number;
-  defaultSortColumn: string;
-  defaultSortOrder: "ASC" | "DESC";
-};
-
-export type ImportedWidgetResult = {
-  snapshot: ImportedWidgetFormSnapshot;
-  removedValues: boolean;
-  removedFilters: boolean;
 };
 
 /** @internal */
@@ -408,58 +367,6 @@ function validateImportedWidget(params: {
   }
 }
 
-function toImportedWidgetFormSnapshot(
-  widget: WidgetImport,
-): ImportedWidgetFormSnapshot {
-  const importedMetrics =
-    widget.metrics.length > 0
-      ? widget.metrics
-      : [{ measure: "count", agg: "count" as const }];
-  const importedDimensions =
-    widget.chartType === "PIVOT_TABLE"
-      ? widget.dimensions
-      : widget.dimensions.slice(0, 1);
-  const importedChartConfig = widget.chartConfig;
-
-  return {
-    widgetMinVersion: widget.minVersion ?? 1,
-    widgetName: widget.name,
-    widgetDescription: widget.description,
-    selectedView: widget.view,
-    selectedChartType: widget.chartType,
-    selectedMeasure: importedMetrics[0]?.measure ?? "count",
-    selectedAggregation: importedMetrics[0]?.agg ?? "count",
-    selectedMetrics: importedMetrics.map((metric) => ({
-      id: `${metric.agg}_${metric.measure}`,
-      measure: metric.measure,
-      aggregation: metric.agg,
-      label: `${startCase(metric.agg)} ${startCase(metric.measure)}`,
-    })),
-    selectedDimension: importedDimensions[0]?.field ?? "none",
-    pivotDimensions: importedDimensions.map((dimension) => dimension.field),
-    userFilterState: normalizeStoredWidgetFiltersForEditor(
-      widget.view,
-      widget.filters,
-    ).editorFilters,
-    rowLimit:
-      "row_limit" in importedChartConfig
-        ? (importedChartConfig.row_limit ?? 100)
-        : 100,
-    histogramBins:
-      importedChartConfig.type === "HISTOGRAM"
-        ? (importedChartConfig.bins ?? 10)
-        : 10,
-    defaultSortColumn:
-      importedChartConfig.type === "PIVOT_TABLE"
-        ? (importedChartConfig.defaultSort?.column ?? "none")
-        : "none",
-    defaultSortOrder:
-      importedChartConfig.type === "PIVOT_TABLE"
-        ? (importedChartConfig.defaultSort?.order ?? "DESC")
-        : "DESC",
-  };
-}
-
 function normalizeImportedWidgetVersion(widget: WidgetImport): WidgetImport {
   if (widget.view !== "traces") {
     return widget;
@@ -525,33 +432,6 @@ export function parseImportedWidgetJson(params: {
   });
 
   return { widget: normalizedWidget, removedValues, removedFilters };
-}
-
-export async function importWidgetFile(params: {
-  file: File;
-  optionSets: WidgetImportOptionSets;
-  isV4: boolean;
-}): Promise<ImportedWidgetResult> {
-  const rawContent = await params.file.text();
-  const parsedJson: unknown = JSON.parse(rawContent);
-
-  const { widget, removedValues, removedFilters } = parseImportedWidgetJson({
-    parsedJson,
-    optionSets: params.optionSets,
-    isV4: params.isV4,
-  });
-
-  if (widget.definition) {
-    throw new Error(
-      "Open this widget with the new widget editor to preserve its complete definition.",
-    );
-  }
-
-  return {
-    snapshot: toImportedWidgetFormSnapshot(widget),
-    removedValues,
-    removedFilters,
-  };
 }
 
 export type PastedWidgetParseResult =

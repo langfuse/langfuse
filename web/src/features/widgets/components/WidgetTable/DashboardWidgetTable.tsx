@@ -1,4 +1,3 @@
-import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 import { type WidgetDefinition } from "@langfuse/shared/dashboards";
 import { useCallback, useMemo } from "react";
 import { Copy, CopyPlus, FileJson, Trash } from "@langfuse/icons";
@@ -101,7 +100,6 @@ export function DashboardWidgetTable({
   onDownload: (widget: WidgetTableRow) => void;
   onDuplicate: (widget: WidgetTableRow) => void;
 }) {
-  const authoring = useCanAuthorDashboardWidgets(projectId);
   const columns = useMemo<LangfuseColumnDef<WidgetTableRow>[]>(
     () => [
       createLinkTableColumn<WidgetTableRow>({
@@ -225,11 +223,6 @@ export function DashboardWidgetTable({
             };
           if (!hasCUDAccess)
             return { reason: "You do not have permission to clone widgets" };
-          if (row.definition && !authoring)
-            return {
-              reason:
-                "Enable the New dashboards feature preview to edit this widget.",
-            };
           return undefined;
         })(),
         onClick: () => onDuplicate(row),
@@ -260,7 +253,7 @@ export function DashboardWidgetTable({
         onClick: () => onDelete(row),
       },
     ],
-    [hasCUDAccess, authoring, onCopy, onDelete, onDownload, onDuplicate],
+    [hasCUDAccess, onCopy, onDelete, onDownload, onDuplicate],
   );
 
   return (

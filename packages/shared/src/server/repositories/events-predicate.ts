@@ -68,7 +68,6 @@ import {
   toJsonUnicodeEscaped,
 } from "../utils/searchText";
 import { escapeSqlLikePattern } from "../utils/sqlLike";
-import { clickhouseCompliantRandomCharacters } from "./clickhouse";
 import {
   eventsFieldLowering,
   type EventsFieldLowering,
@@ -119,7 +118,13 @@ export const lowerEventsSearch = scopedToEvents(
   },
 );
 
-const paramPrefix = () => `pred${clickhouseCompliantRandomCharacters()}_`;
+/**
+ * One placeholder prefix per splice point, so the same filter yields the same
+ * SQL text on every call and the predicate and the search, spliced into one
+ * query, never share a name. A host query splices at most one of each.
+ */
+const PREDICATE_PARAM_PREFIX = "evpred_";
+const SEARCH_PARAM_PREFIX = "evsearch_";
 
 /**
  * A builder typed like the one of `selectFrom("events as e")`, for the
@@ -145,7 +150,7 @@ const eventsConditionQuery = () =>
  * `FilterList` text for a conjunction of conditions, or `true` for an empty
  * one. Never empty, so callers splice `AND ${sql}`.
  * `requiresEventsFull` is the routing pass's verdict.
- * Placeholder names are unique per call.
+ * Placeholders are named `evpred_<n>`.
  */
 export function compileEventsPredicate(
   predicate: Predicate,
@@ -159,7 +164,7 @@ export function compileEventsPredicate(
   for (const part of parts.length === 0 ? [literal(true)] : parts) {
     query = query.where(part);
   }
-  return compileClickhouseCondition(query, projectId, paramPrefix());
+  return compileClickhouseCondition(query, projectId, PREDICATE_PARAM_PREFIX);
 }
 
 /**
@@ -167,7 +172,7 @@ export function compileEventsPredicate(
  * builders: the project condition the tenancy pass injects, then the
  * parenthesized disjunction `eventSearchCondition` emits after its `AND`.
  * `requiresEventsFull` is the routing pass's verdict.
- * Placeholder names are unique per call.
+ * Placeholders are named `evsearch_<n>`.
  */
 export function compileEventsSearch(
   search: PredicateSearch,
@@ -176,7 +181,7 @@ export function compileEventsSearch(
   const query = eventsConditionQuery().where((eb) =>
     lowerEventsSearch(eb, search),
   );
-  return compileClickhouseCondition(query, projectId, paramPrefix());
+  return compileClickhouseCondition(query, projectId, SEARCH_PARAM_PREFIX);
 }
 
 /**

@@ -348,8 +348,8 @@ The old kind-specific `version` envelopes and saved tabbed-chart prototypes were
 | Stored content                         | Read               | Save                                                  |
 | -------------------------------------- | ------------------ | ----------------------------------------------------- |
 | `definition: null`                     | Classic columns    | Classic write path, or upgrade through the new editor |
-| `schemaVersion: 1, kind: "multiQuery"` | One chart          | New editor or gated Halo tool                         |
-| `schemaVersion: 1, kind: "markdown"`   | Markdown           | New editor or gated Halo tool                         |
+| `schemaVersion: 1, kind: "multiQuery"` | One chart          | Widget editor or MCP                                  |
+| `schemaVersion: 1, kind: "markdown"`   | Markdown           | Widget editor or MCP                                  |
 | Old experimental `version` envelopes   | Unsupported widget | Recreate using the current schema                     |
 
 Unknown or malformed saved definitions are returned with `invalid: true` and their stored fields preserved. The dashboard shows a broken-widget card in the original placement. It does not erase the JSON or silently remove the widget. Unsupported dashboard layouts are likewise rejected without rewriting them.
@@ -537,13 +537,13 @@ The adapter maps `width`/`height` to stored `x_size`/`y_size`. Classic public wi
 
 REST and MCP read paths expose rich definitions and revisions alongside classic fields. That does not make the legacy public widget write contract a rich authoring endpoint. A non-null `definition` in public widget POST/PATCH is rejected. An omitted or null definition does not opt into rich writes; null is ignored by the classic input shape, and a PATCH still needs an actual supported update field. Classic PATCH against an already rich widget is rejected with a conflict.
 
-Halo has a separate gated `saveDashboardWidget` path and a widget guide. The normal project authorization, feature access, and write approval apply there. The external MCP Apps renderer can render saved or supplied definitions, including Markdown and formulas. Halo does not have that visual preview tool; it verifies data through its available metrics-query tool. Reading/rendering a rich widget and authoring one are separate capabilities.
+MCP provides `saveDashboardWidget` and a widget guide for versioned definitions. Project API keys require dashboard write permission. Halo rechecks its key creator's dashboard permissions and requires explicit write approval. When the deployment exposes analytics tools, `renderWidget` renders saved or supplied definitions, including Markdown and formulas. External MCP Apps hosts display its widget view; Halo renders the returned widget payload natively in the conversation. These previews show the data returned for that call. Reading/rendering a rich widget and authoring one are separate capabilities.
 
 ## Deployment and rollback: additive does not mean identical
 
 Apply the schema migration before deploying code that reads the new columns. Update all readers before enabling rich authoring. Existing classic widgets need no content migration.
 
-With the new application and authoring disabled, authorized readers can still see complete saved rich widgets; they simply cannot edit them through the gated editor. Untouched classic widgets retain their classic editing path.
+All authorized readers can see complete saved rich widgets. Project edit permission controls authoring. Classic widgets open in the same editor and acquire a versioned definition only when saved; the classic REST write path remains available for unconverted widgets.
 
 A binary rollback is more limited. An old renderer can use a chart's first-query projection, but it cannot reconstruct the other queries, formulas, or full Markdown presentation. The database guard blocks old content writes to rich rows, potentially surfacing an old application's generic save error. Keep both new columns and the trigger during a rollback. Dropping the definition column would destroy the richer content.
 

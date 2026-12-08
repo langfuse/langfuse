@@ -1,4 +1,5 @@
 import {
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_REDIRECT_TOOL_NAME,
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
@@ -195,6 +196,15 @@ describe("getInAppAgentToolProgressLabel", () => {
         "langfuse_getObservationFilterValues",
       ]),
     ).toBe("Looking up observation filters");
+  });
+
+  it("keeps the previous headline while a page link is built", () => {
+    expect(
+      getInAppAgentActivityProgressLabel([
+        "langfuse_createDashboard",
+        IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+      ]),
+    ).toBe(getInAppAgentActivityProgressLabel(["langfuse_createDashboard"]));
   });
 
   it("keeps a readable headline for every known tool", () => {
