@@ -12,7 +12,8 @@ import {
   mapKeys,
   mapValues,
   uniq,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "./extensions";
 import { defineView, fromView } from "./views";
 import { type WireRow } from "./wireRow";
@@ -65,6 +66,12 @@ export function schemaTypeAssertions(): void {
   db.selectFrom("events_core");
   // @ts-expect-error physical events tables are reached through `events` / `events_truncated`
   db.selectFrom("events_full as e");
+
+  withoutDedup(["scores", "traces"], "reads every row version");
+  // @ts-expect-error only a perRead table's reads choose their dedup
+  withoutDedup(["events"], "events is immutable");
+  // @ts-expect-error billable_events is declared none
+  withoutDedup(["billable_events"], "plain MergeTree");
 
   const view = defineView("environments_view")<{ environment: string }>(() =>
     db.selectFrom("events").select("environment").distinct(),
@@ -161,7 +168,7 @@ export function topicsColumnTypeAssertions(): void {
 /**
  * Compile-time assertions that the `$call` extension helpers infer correctly:
  * `arrayJoin` widens the output row type with each declared alias, and `limitBy`
- * / `useFinal` preserve it. `tsc` is the test.
+ * / `dedup` preserve it. `tsc` is the test.
  */
 export function extensionTypeAssertions(): void {
   const db = getClickhouseKysely();
@@ -210,15 +217,24 @@ export function extensionTypeAssertions(): void {
     mapKeys(eb.ref("environment")).as("k"),
   );
 
-  // useFinal preserves the row type: it declares no new columns.
+  // dedup preserves the row type: it declares no new columns.
   const _final = db
     .selectFrom("scores as s")
     .select("s.id")
-    .$call(useFinal(["scores"]));
+    .$call(dedup(["scores"], "final"));
   type FinalRow = InferResult<typeof _final>[number];
   type _Id = FinalRow["id"];
-  // @ts-expect-error useFinal adds no columns
+  // @ts-expect-error dedup adds no columns
   type _NoFinalExtra = FinalRow["cost_key"];
+
+  // "latest" takes only tables that declare a latest key in `schema.ts`.
+  db.selectFrom("scores").$call(dedup(["scores"], "latest"));
+  db.selectFrom("topic_assignments").$call(
+    // @ts-expect-error topic_assignments declares no latest key
+    dedup(["topic_assignments"], "latest"),
+  );
+  // @ts-expect-error events is not a perRead table
+  db.selectFrom("events").$call(dedup(["events"], "final"));
 }
 
 /**

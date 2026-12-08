@@ -8,7 +8,7 @@
  *     (`ArrayJoinNode` / `LimitByNode` / `WithFillNode`) onto the select node
  *     during query transformation; the ClickHouse compiler renders them.
  *   - `$call` helpers ({@link arrayJoin}, {@link limitBy}, {@link withFill},
- *     {@link useFinal}) that apply those plugins while extending the builder's
+ *     {@link dedup}) that apply those plugins while extending the builder's
  *     output row type, so produced aliases are type-checked and misspelled
  *     references are compile errors.
  *   - Typed expression helpers (`mapKeys`, `metadataValue`,
@@ -20,15 +20,12 @@
  */
 import {
   expressionBuilder,
-  FromNode,
   IdentifierNode,
-  JoinNode,
   SelectQueryNode,
   ValueNode,
   type Expression,
   type ExpressionBuilder,
   type KyselyPlugin,
-  type OperationNode,
   type PluginTransformQueryArgs,
   type PluginTransformResultArgs,
   type RootOperationNode,
@@ -37,16 +34,15 @@ import {
 
 import {
   ArrayJoinNode,
-  FinalTableNode,
   LimitByNode,
   WithFillNode,
-  finalTable,
+  DedupNode,
   type ArrayJoinVariant,
   type ClickHouseSelectQueryNode,
+  type DedupEntry,
 } from "./nodes";
 import { QueryCompileError } from "./errors";
-import { describeRelation } from "./relations";
-import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
+import { type LatestDedupTable, type PerReadDedupTable } from "./schema";
 import { ClickHouseOperationNodeTransformer } from "./transformer";
 import { type OperationNodeSource, toNode } from "./extensions/builders";
 import { type IntervalValue } from "./extensions/dates";
@@ -366,47 +362,25 @@ export function withFill(spec: {
   ): SelectQueryBuilder<DB, TB, O> => qb.withPlugin(new WithFillPlugin(node));
 }
 
-function wrapFinal(
-  node: OperationNode,
-  tables: ReadonlySet<string>,
-): OperationNode {
-  if (FinalTableNode.is(node)) return node;
-  const name = describeRelation(node).table?.table.identifier.name;
-  return name && tables.has(name) ? finalTable(node) : node;
-}
-
 /**
- * Plugin that marks named physical tables for `FINAL`. Walks this select's
- * FROM/JOIN table expressions only — apply it on the builder that owns the
- * scores (or other ReplacingMergeTree) relation, including a CTE body.
+ * Plugin that appends `entries` to this select's {@link DedupNode}, after the
+ * ones an earlier `withoutDedup` or `dedup` step added.
  */
-class FinalPlugin implements KyselyPlugin {
-  constructor(private readonly tables: ReadonlySet<string>) {}
+class DedupPlugin implements KyselyPlugin {
+  constructor(private readonly entries: ReadonlyArray<DedupEntry>) {}
 
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
-    if (args.node.kind !== "SelectQueryNode") return args.node;
-    const transformer = new ClickHouseOperationNodeTransformer();
-    const node = transformer.transformNode(
-      args.node,
-    ) as ClickHouseSelectQueryNode;
-    const froms = (node.from?.froms ?? []).map((from) =>
-      wrapFinal(from, this.tables),
-    );
-    // `join <table> final on <caller on>`, the ON kept as-is.
-    const joins = (node.joins ?? []).map((join) => {
-      const table = wrapFinal(join.table, this.tables);
-      if (table === join.table) return join;
-      return join.on
-        ? JoinNode.createWithOn(join.joinType, table, join.on.on)
-        : JoinNode.create(join.joinType, table);
-    });
-    return {
+    if (!SelectQueryNode.is(args.node)) return args.node;
+    const node: ClickHouseSelectQueryNode =
+      new ClickHouseOperationNodeTransformer().transformNode(args.node);
+    const withEntries: ClickHouseSelectQueryNode = {
       ...node,
-      // cloneWithFroms appends; replacing the list avoids
-      // `FROM scores AS s, scores AS s FINAL`.
-      ...(node.from ? { from: FromNode.create(froms) } : {}),
-      ...(joins.length > 0 ? { joins } : {}),
-    } as RootOperationNode;
+      dedup: DedupNode.create([
+        ...(node.dedup?.entries ?? []),
+        ...this.entries,
+      ]),
+    };
+    return withEntries;
   }
 
   async transformResult(args: PluginTransformResultArgs) {
@@ -414,21 +388,72 @@ class FinalPlugin implements KyselyPlugin {
   }
 }
 
+/** A `$call` step that keeps the builder's type. */
+type SelectStep = <DB, TB extends keyof DB, O>(
+  qb: SelectQueryBuilder<DB, TB, O>,
+) => SelectQueryBuilder<DB, TB, O>;
+
 /**
- * `FROM <table> FINAL` / `JOIN <table> AS alias FINAL` as a `$call` step:
- * `qb.$call(useFinal(["scores"]))`. Tables declared `dedup: none` (immutable
- * at read time, including the events relations) cannot take FINAL.
+ * States how this select collapses the row versions of `perRead` tables
+ * (`schema.ts`), as a `$call` step:
+ * - `"final"` — `from scores as s final`: `qb.$call(dedup(["scores"],
+ *   "final"))`. Any `perRead` table.
+ * - `"latest"` — each FROM or JOIN item of the table becomes a subquery that
+ *   keeps the latest version per engine key; the caller's WHERE and ON then
+ *   filter those rows. Only tables that declare a `latest` key.
+ *
+ * Both record an entry that `dedup.ts` lowers. Every select reading a
+ * `perRead` table states one of these or {@link withoutDedup}. A caller's
+ * own `LIMIT BY` states nothing. `dedupChoice.ts` rejects an entry on a
+ * table that is not `perRead`, that this select does not read, or that
+ * another statement of this select also names. Any other mode, reached past
+ * the types, throws `QueryCompileError`.
  */
-export function useFinal(tables: ReadonlyArray<keyof ClickHouseDatabase>) {
-  for (const table of tables) {
-    if (DEDUP_SPECS[table]?.strategy === "none") {
-      throw new QueryCompileError(
-        `Cannot apply FINAL to ${table}: declared immutable (dedup strategy none).`,
-      );
+export function dedup(
+  tables: ReadonlyArray<PerReadDedupTable>,
+  mode: "final",
+): SelectStep;
+export function dedup(
+  tables: ReadonlyArray<LatestDedupTable>,
+  mode: "latest",
+): SelectStep;
+export function dedup(
+  tables: ReadonlyArray<PerReadDedupTable>,
+  mode: "final" | "latest",
+): SelectStep {
+  switch (mode) {
+    case "final":
+    case "latest": {
+      const entries = tables.map((table) => ({ table, mode }));
+      return (qb) => qb.withPlugin(new DedupPlugin(entries));
     }
+    default:
+      throw new QueryCompileError(
+        `dedup(…, ${JSON.stringify(mode)}): the mode is "final" or "latest".`,
+      );
   }
-  const names = new Set<string>(tables);
-  return <DB, TB extends keyof DB, O>(
-    qb: SelectQueryBuilder<DB, TB, O>,
-  ): SelectQueryBuilder<DB, TB, O> => qb.withPlugin(new FinalPlugin(names));
+}
+
+/**
+ * States that this select reads `tables` without collapsing their row
+ * versions, and why duplicates are fine there:
+ * `qb.$call(withoutDedup(["scores"], "distinct environments"))`. Emits no
+ * SQL; the other statements are {@link dedup}'s.
+ *
+ * `dedupChoice.ts` rejects an entry with:
+ * - a blank reason;
+ * - a table that is not `perRead`;
+ * - a table this select does not read;
+ * - a table this select also names in {@link dedup}.
+ */
+export function withoutDedup(
+  tables: ReadonlyArray<PerReadDedupTable>,
+  reason: string,
+): SelectStep {
+  const entries = tables.map((table) => ({
+    table,
+    mode: "none" as const,
+    reason,
+  }));
+  return (qb) => qb.withPlugin(new DedupPlugin(entries));
 }

@@ -28,8 +28,10 @@ import {
   notEmpty,
   tuple,
   typedValue,
-  useFinal,
+  dedup,
+  withoutDedup,
 } from "../query-ast/extensions";
+import { SKIP_SCORES_DEDUP_REASON } from "../clickhouse/queryOptions";
 import type { ClickHouseDatabase } from "../query-ast/schema";
 import {
   OBSERVATIONS_TO_TRACE_INTERVAL_DAYS,
@@ -243,7 +245,11 @@ export function observationScoresAggregate(
     .selectFrom((eb) =>
       eb
         .selectFrom("scores")
-        .$if(!skipDedup, useFinal(["scores"]))
+        .$call(
+          skipDedup
+            ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+            : dedup(["scores"], "final"),
+        )
         .select([
           "observation_id",
           "trace_id",
@@ -292,7 +298,11 @@ export function traceScoresAggregate(
     .selectFrom((eb) =>
       eb
         .selectFrom("scores")
-        .$if(!skipDedup, useFinal(["scores"]))
+        .$call(
+          skipDedup
+            ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON)
+            : dedup(["scores"], "final"),
+        )
         .select([
           "project_id",
           "trace_id",

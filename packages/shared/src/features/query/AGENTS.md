@@ -39,7 +39,7 @@ The compiler's rules live in `../../server/query-ast/README.md` ("Using it") and
 - Read events through the logical relations: `events_truncated` for dashboard dimensions (the truncated copy `events_core` holds), `events` for full values. Routing picks `events_core` or `events_full`; naming either physical table is a compile error.
 - Qualify every column in a select that reads more than one relation (a view with a join). ClickHouse binds a bare column to the left-most relation that has it, so the compiler rejects bare columns there.
 - Bind caller values. Use `literal(...)` only for code constants, never for user input. Bind dates as JS `Date` values.
-- Leave dedup to the registry; don't add FINAL or LIMIT BY in a view. The observations view opts the `scores` join into FINAL with `$call(useFinal(["scores"]))`.
+- Leave dedup to the registry; don't add FINAL or LIMIT BY in a view. The observations view opts the `scores` join into FINAL with `$call(dedup(["scores"], "final"))`.
 - A helper that takes a column takes an `Expression<T>` (`eb.ref("e.col")`), never a column-name string. Group and order by a SELECT alias with `aliasRef(...)`.
 - Don't cast or `@ts-expect-error` a query past the types. Add the missing column to the registry or the missing helper instead.
 - Registry types are logical, not wire types: rows arrive as JSON (dates as strings). Run a fixed select list with `queryClickhouseAst(builder, { projectId, … })`, which types its rows `WireRow<typeof builder>`, never the builder's bare `InferResult`.
