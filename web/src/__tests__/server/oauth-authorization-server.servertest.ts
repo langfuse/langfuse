@@ -373,8 +373,13 @@ describe("OAuth authorization server", () => {
   });
 
   it("lets MCP clients register themselves and get tokens that only work at the MCP endpoint", async () => {
+    const discovery = await (
+      await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
+    ).json();
+    const registrationPath = new URL(discovery.registration_endpoint).pathname;
+    expect(registrationPath).toBe("/api/oauth/register");
     const register = (redirectUris: string[]) =>
-      fetch(`${baseUrl}/api/oauth/register`, {
+      fetch(`${baseUrl}${registrationPath}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

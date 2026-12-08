@@ -20,8 +20,6 @@ import {
   getIssuer,
   getMcpResource,
   interactionPath,
-  OAUTH_MOUNT_PATH,
-  withBasePath,
   REFRESH_TOKEN_PREFIX,
 } from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
@@ -254,7 +252,10 @@ async function createProvider(): Promise<Provider> {
         registration_endpoint?: string;
       };
       body.scopes_supported = [...body.scopes_supported, ...API_SCOPE_NAMES];
-      body.registration_endpoint = `${ctx.origin}${withBasePath(`${OAUTH_MOUNT_PATH}/register`)}`;
+      body.registration_endpoint = new URL(
+        "register",
+        ctx.oidc.urlFor("token"),
+      ).toString();
     }
   });
   provider.on("server_error", (_ctx, error) => {
