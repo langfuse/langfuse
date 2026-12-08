@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { DatasetStatus, Prisma } from "@prisma/client";
-import { ColumnDefinition, type TableNames } from "../tableDefinitions/types";
+import { Prisma } from "@prisma/client";
+import {
+  ColumnDefinition,
+  type PostgresEnum,
+  type TableNames,
+} from "../tableDefinitions/types";
 
 import { FilterState } from "../types";
 import { filterOperators, timeFilter } from "../interfaces/filters";
@@ -66,10 +70,11 @@ export function tableColumnsToSqlFilter(
       logger.error("Invalid filter column", filter.column);
       throw new InvalidRequestError("Invalid filter column: " + filter.column);
     }
-    const enumColumn = postgresEnumColumn(col, table);
+    const postgresEnum =
+      col.type === "stringOptions" ? col.postgresEnum : undefined;
     // Only option lists compare as the enum; other filter types keep text semantics.
     const colPrisma = Prisma.raw(
-      enumColumn && filter.type !== "stringOptions"
+      postgresEnum && filter.type !== "stringOptions"
         ? `${col.internal}::text`
         : col.internal,
     );
@@ -78,7 +83,7 @@ export function tableColumnsToSqlFilter(
       internalColumn: colPrisma,
       column: col,
       table: table,
-      enumColumn,
+      postgresEnum,
     };
   });
 
@@ -91,6 +96,13 @@ export function tableColumnsToSqlFilter(
 
   const statements = activeFilters.map((filterAndColumn) => {
     const filter = filterAndColumn.condition;
+    if (filter.type === "stringOptions" && filterAndColumn.postgresEnum) {
+      return enumOptionsFilterToSql(
+        filterAndColumn.internalColumn,
+        filter,
+        filterAndColumn.postgresEnum,
+      );
+    }
     const operatorPrisma = (() => {
       if (filter.type === "arrayOptions") {
         return Prisma.raw(
@@ -127,18 +139,6 @@ export function tableColumnsToSqlFilter(
           : Prisma.sql`${filter.value}`;
         break;
       case "stringOptions":
-        if (filterAndColumn.enumColumn) {
-          const { typeName, values } = filterAndColumn.enumColumn;
-          // Unknown values match no row, and Postgres rejects them as enum literals.
-          const known = filter.value.filter((v) => values.includes(v));
-          if (known.length === 0) {
-            return Prisma.raw(filter.operator === "none of" ? "TRUE" : "FALSE");
-          }
-          valuePrisma = Prisma.sql`(${Prisma.join(
-            known.map((v) => Prisma.sql`${v}::${Prisma.raw(`"${typeName}"`)}`),
-          )})`;
-          break;
-        }
         valuePrisma = Prisma.sql`(${Prisma.join(
           filter.value.map((v) => Prisma.sql`${v}`),
         )})`;
@@ -235,25 +235,25 @@ const castValueToPostgresTypes = (
 };
 
 /**
- * Postgres enum columns that option filters compare as the enum itself. A
- * `col::text` comparison has no column statistics, so the planner falls back
- * to a default selectivity and can pick a much worse plan.
+ * Compares an enum column with each option cast to the enum. Prisma binds
+ * values as text, and Postgres has no `enum = text` operator.
  */
-const postgresEnumColumns: Partial<
-  Record<TableNames, Record<string, { typeName: string; values: string[] }>>
-> = {
-  dataset_item_events: {
-    status: {
-      typeName: "DatasetStatus",
-      values: Object.values(DatasetStatus),
-    },
-  },
+const enumOptionsFilterToSql = (
+  column: Prisma.Sql,
+  filter: Extract<FilterState[number], { type: "stringOptions" }>,
+  postgresEnum: PostgresEnum,
+): Prisma.Sql => {
+  // Unknown values match no row, and Postgres rejects them as enum literals.
+  const known = filter.value.filter((v) => postgresEnum.values.includes(v));
+  if (known.length === 0) {
+    return Prisma.raw(filter.operator === "none of" ? "TRUE" : "FALSE");
+  }
+  const enumType = Prisma.raw(`"${postgresEnum.typeName}"`);
+  const operator = Prisma.raw(filter.operator === "none of" ? "NOT IN" : "IN");
+  return Prisma.sql`${column} ${operator} (${Prisma.join(
+    known.map((v) => Prisma.sql`${v}::${enumType}`),
+  )})`;
 };
-
-const postgresEnumColumn = (column: ColumnDefinition, table: TableNames) =>
-  column.type === "stringOptions"
-    ? postgresEnumColumns[table]?.[column.id]
-    : undefined;
 
 const dateOperators = filterOperators["datetime"];
 

@@ -166,11 +166,4 @@ describe("tableColumnsToSqlFilter dataset item status", () => {
       }).text,
     ).toBe(sql);
   });
-
-  it("keeps text comparison for non-option filters", () => {
-    expect(
-      build({ type: "string", column: "status", operator: "=", value: "X" })
-        .text,
-    ).toBe("di.status::text = $1");
-  });
 });

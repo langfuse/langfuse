@@ -52,6 +52,12 @@ export type MultiValueOption = {
 
 export type OptionsDefinition = SingleValueOption | MultiValueOption;
 
+/**
+ * A Postgres enum type. Comparing the column itself, rather than `col::text`,
+ * lets the planner use the column's statistics.
+ */
+export type PostgresEnum = { typeName: string; values: readonly string[] };
+
 export type ColumnDefinition =
   | {
       name: string;
@@ -83,6 +89,8 @@ export type ColumnDefinition =
       internal: string;
       nullable?: boolean;
       aliases?: string[]; // Used for backward compatibility with legacy column names, e.g. "traces.name" → "traces.traceName"
+      /** Set when `internal` is a Postgres enum column; option filters then compare it as the enum. */
+      postgresEnum?: PostgresEnum;
     }
   | {
       name: string;

@@ -34,6 +34,10 @@ export const datasetItemsFilterCols: ColumnDefinition[] = [
     type: "stringOptions",
     internal: "di.status",
     options: Object.values(DatasetStatus).map((value) => ({ value })),
+    postgresEnum: {
+      typeName: "DatasetStatus",
+      values: Object.values(DatasetStatus),
+    },
   },
   {
     name: "Metadata",
