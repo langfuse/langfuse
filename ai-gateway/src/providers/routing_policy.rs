@@ -3,7 +3,7 @@ use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::resolution::{RoutingPlan, RoutingStrategy, RoutingTarget};
+use crate::resolution::{RoutingPlan, RoutingStrategy};
 
 struct StepRoutingContext<'a> {
     virtual_model_id: &'a str,
@@ -12,22 +12,22 @@ struct StepRoutingContext<'a> {
 }
 
 trait StepRouter {
-    fn order_targets(&self, ctx: &StepRoutingContext<'_>, targets: &[RoutingTarget]) -> Vec<usize>;
+    fn order_targets(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Vec<usize>;
 }
 
 struct WeightedRouter;
 
 impl StepRouter for WeightedRouter {
-    fn order_targets(&self, ctx: &StepRoutingContext<'_>, targets: &[RoutingTarget]) -> Vec<usize> {
-        if targets.len() <= 1 {
-            return (0..targets.len()).collect();
+    fn order_targets(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Vec<usize> {
+        if weights.len() <= 1 {
+            return (0..weights.len()).collect();
         }
         let seed = format!(
             "{}:{}:{}",
             ctx.virtual_model_id, ctx.step_index, ctx.routing_key
         );
-        let start = pick_weighted_start(targets, normalized_hash(&seed));
-        (start..targets.len()).chain(0..start).collect()
+        let start = pick_weighted_start(weights, normalized_hash(&seed));
+        (start..weights.len()).chain(0..start).collect()
     }
 }
 
@@ -55,7 +55,7 @@ pub(crate) fn order_step_targets(
     step_index: usize,
     routing_key: &str,
 ) -> Vec<usize> {
-    let Some(step) = plan.steps.get(step_index) else {
+    let Some((strategy, weights)) = plan.step_strategy_and_weights(step_index) else {
         return Vec::new();
     };
     let ctx = StepRoutingContext {
@@ -63,7 +63,7 @@ pub(crate) fn order_step_targets(
         step_index,
         routing_key,
     };
-    router_for(step.strategy).order_targets(&ctx, &step.targets)
+    router_for(strategy).order_targets(&ctx, &weights)
 }
 
 /// Whether an upstream HTTP response status should trigger fallback to the next
@@ -84,20 +84,20 @@ pub(crate) fn should_fallback_status(status: StatusCode) -> bool {
     clippy::cast_precision_loss,
     reason = "step weights are small integers so u64 to f64 is exact"
 )]
-fn pick_weighted_start(targets: &[RoutingTarget], sample: f64) -> usize {
-    let total_weight: u64 = targets.iter().map(|target| u64::from(target.weight)).sum();
+fn pick_weighted_start(weights: &[u32], sample: f64) -> usize {
+    let total_weight: u64 = weights.iter().map(|&weight| u64::from(weight)).sum();
     if total_weight == 0 {
         return 0;
     }
     let mut cumulative = 0u64;
     let total = total_weight as f64;
-    for (index, target) in targets.iter().enumerate() {
-        cumulative = cumulative.saturating_add(u64::from(target.weight));
+    for (index, &weight) in weights.iter().enumerate() {
+        cumulative = cumulative.saturating_add(u64::from(weight));
         if sample < (cumulative as f64) / total {
             return index;
         }
     }
-    targets.len().saturating_sub(1)
+    weights.len().saturating_sub(1)
 }
 
 /// Deterministic SHA-256 hash normalized into `[0.0, 1.0]` (`u32 / u32::MAX`),
@@ -115,36 +115,19 @@ fn normalized_hash(seed: &str) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn dummy_target(model: &str, weight: u32) -> RoutingTarget {
-        let json = serde_json::json!({
-            "connection": {
-                "id": format!("conn-{model}"),
-                "name": format!("conn-{model}"),
-                "provider": "openai",
-                "provider_model": model,
-                "api_format": "openai.chat-completions",
-                "base_url": "https://api.openai.com/v1",
-                "extra_headers": {},
-                "auth": { "type": "Bearer", "token": "sk-test" }
-            },
-            "pricing": null,
-            "weight": weight
-        });
-        serde_json::from_value(json).expect("valid routing target")
-    }
+    use crate::resolution::{RoutingStep, VirtualModelInfo};
 
     #[test]
     fn weighted_selection_is_deterministic_per_session() {
-        let targets = vec![dummy_target("gpt-5", 70), dummy_target("gpt-4.1", 30)];
+        let weights = [70, 30];
         let ctx = StepRoutingContext {
             virtual_model_id: "vm-1",
             step_index: 0,
             routing_key: "session-abc",
         };
 
-        let first = WeightedRouter.order_targets(&ctx, &targets);
-        let second = WeightedRouter.order_targets(&ctx, &targets);
+        let first = WeightedRouter.order_targets(&ctx, &weights);
+        let second = WeightedRouter.order_targets(&ctx, &weights);
 
         assert_eq!(first, second);
         assert_eq!(first.len(), 2);
@@ -152,10 +135,7 @@ mod tests {
 
     #[test]
     fn weighted_selection_approximates_configured_split_across_sessions() {
-        let targets = vec![
-            dummy_target("primary-70", 70),
-            dummy_target("secondary-30", 30),
-        ];
+        let weights = [70, 30];
         let mut primary_count = 0usize;
         let total_sessions = 1000usize;
 
@@ -166,7 +146,7 @@ mod tests {
                 step_index: 0,
                 routing_key: &key,
             };
-            let ordered = WeightedRouter.order_targets(&ctx, &targets);
+            let ordered = WeightedRouter.order_targets(&ctx, &weights);
             if ordered[0] == 0 {
                 primary_count += 1;
             }
@@ -181,43 +161,48 @@ mod tests {
 
     #[test]
     fn codex_body_client_metadata_pins_session_routing() {
-        let plan: RoutingPlan = serde_json::from_value(serde_json::json!({
-            "virtual_model": { "id": "vm-codex", "slug": "coding" },
-            "steps": [{
-                "strategy": "weighted",
-                "targets": [
-                    {
-                        "connection": {
-                            "id": "conn-a",
-                            "name": "a",
-                            "provider": "openai",
-                            "provider_model": "gpt-5",
-                            "api_format": "openai.responses",
-                            "base_url": "https://api.openai.com/v1",
-                            "extra_headers": {},
-                            "auth": { "type": "Bearer", "token": "sk-test" }
-                        },
-                        "pricing": null,
-                        "weight": 50
+        let steps: Vec<RoutingStep> = serde_json::from_value(serde_json::json!([{
+            "strategy": "weighted",
+            "targets": [
+                {
+                    "connection": {
+                        "id": "conn-a",
+                        "name": "a",
+                        "provider": "openai",
+                        "provider_model": "gpt-5",
+                        "api_format": "openai.responses",
+                        "base_url": "https://api.openai.com/v1",
+                        "extra_headers": {},
+                        "auth": { "type": "Bearer", "token": "sk-test" }
                     },
-                    {
-                        "connection": {
-                            "id": "conn-b",
-                            "name": "b",
-                            "provider": "openai",
-                            "provider_model": "gpt-4.1",
-                            "api_format": "openai.responses",
-                            "base_url": "https://api.openai.com/v1",
-                            "extra_headers": {},
-                            "auth": { "type": "Bearer", "token": "sk-test" }
-                        },
-                        "pricing": null,
-                        "weight": 50
-                    }
-                ]
-            }]
-        }))
-        .expect("valid routing plan");
+                    "pricing": null,
+                    "weight": 50
+                },
+                {
+                    "connection": {
+                        "id": "conn-b",
+                        "name": "b",
+                        "provider": "openai",
+                        "provider_model": "gpt-4.1",
+                        "api_format": "openai.responses",
+                        "base_url": "https://api.openai.com/v1",
+                        "extra_headers": {},
+                        "auth": { "type": "Bearer", "token": "sk-test" }
+                    },
+                    "pricing": null,
+                    "weight": 50
+                }
+            ]
+        }]))
+        .expect("valid routing steps");
+        let plan = RoutingPlan::from_wire(
+            VirtualModelInfo {
+                id: "vm-codex".into(),
+                slug: "coding".into(),
+            },
+            steps,
+        )
+        .expect("non-empty routing plan");
 
         let mut headers = HeaderMap::new();
         headers.insert("user-agent", "codex_cli_rs/0.1.0".parse().unwrap());

@@ -411,6 +411,17 @@ impl SpendRecording {
             self.model = model;
         }
     }
+    /// Records an abandoned intermediate routing attempt (timeout or transport
+    /// error before response headers) whose upstream processing may still be billed.
+    pub(crate) fn record_abandoned_attempt(&self, reason: &'static str) {
+        crate::observability::spend_uncharged(reason, self.provider);
+        tracing::warn!(
+            reason,
+            provider = self.provider,
+            model_id = self.model.model.as_ref().map(|model| model.id.as_str()),
+            "spend-limited routing attempt abandoned before response headers"
+        );
+    }
     /// Price the finished generation and add it to the counters in the background.
     /// `metadata` is the generation's metadata as ingestion stores it, so metadata
     /// pricing-tier conditions match the tier ingestion will charge. Returns the

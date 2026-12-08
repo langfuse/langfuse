@@ -35,16 +35,15 @@ export function useGatewayEnabledModels(
       { enabled: enabled && filterByViewerPolicies },
     );
 
+  const virtualModelRows = virtualModels.data?.virtualModels ?? [];
   const enabledModels =
     connections.data && catalog.results
       ? {
           ...listGatewayEnabledModels(connections.data, catalog.results),
-          virtualModels: (virtualModels.data?.virtualModels ?? []).map(
-            (vm) => ({
-              slug: vm.slug,
-              fullSlug: vm.fullSlug,
-            }),
-          ),
+          virtualModels: virtualModelRows.map((vm) => ({
+            slug: vm.slug,
+            fullSlug: vm.fullSlug,
+          })),
         }
       : undefined;
 
@@ -54,9 +53,24 @@ export function useGatewayEnabledModels(
   );
   const nonBilledModels =
     needsPricing && enabledModels
-      ? enabledModels.models
-          .filter((model) => !providerReportsBilledCost(model.provider))
-          .map((model) => model.model)
+      ? [
+          ...new Set([
+            ...enabledModels.models
+              .filter((model) => !providerReportsBilledCost(model.provider))
+              .map((model) => model.model),
+            ...virtualModelRows.flatMap((vm) =>
+              vm.steps.flatMap((step) =>
+                step.targets
+                  .filter(
+                    (target) =>
+                      target.provider !== null &&
+                      !providerReportsBilledCost(target.provider),
+                  )
+                  .map((target) => target.model),
+              ),
+            ),
+          ]),
+        ]
       : [];
   const pricedModels = useGatewayPricedModels({
     organizationId,
@@ -78,6 +92,22 @@ export function useGatewayEnabledModels(
   const policyMatcher = compileGatewayModelAccessPolicies(
     viewerPolicies.data ?? null,
   );
+  const pricedVirtualModelSlugs = needsPricing
+    ? new Set(
+        virtualModelRows
+          .filter((vm) =>
+            vm.steps.some((step) =>
+              step.targets.some(
+                (target) =>
+                  (target.provider !== null &&
+                    providerReportsBilledCost(target.provider)) ||
+                  (pricedModels.pricedModels?.has(target.model) ?? false),
+              ),
+            ),
+          )
+          .map((vm) => vm.fullSlug),
+      )
+    : null;
   return {
     ...enabledModels,
     models: enabledModels.models.filter((model) => {
@@ -90,7 +120,12 @@ export function useGatewayEnabledModels(
       );
     }),
     virtualModels: (enabledModels.virtualModels ?? []).filter((vm) =>
-      policyMatcher.matches(vm.fullSlug),
+      policyMatcher.matches(
+        vm.fullSlug,
+        pricedVirtualModelSlugs
+          ? { isPriced: pricedVirtualModelSlugs.has(vm.fullSlug) }
+          : undefined,
+      ),
     ),
   };
 }

@@ -31,7 +31,7 @@ export function GatewayVirtualModelsEmptyState({
         />
       </GatewayPlaceholder.Actions>
       <GatewayPlaceholder.Diagram>
-        <div className="mx-auto aspect-[470/160] w-full max-w-lg">
+        <div className="mx-auto aspect-[720/150] w-full max-w-3xl">
           <GatewayVirtualModelRoutingDiagram />
         </div>
       </GatewayPlaceholder.Diagram>
@@ -39,12 +39,12 @@ export function GatewayVirtualModelsEmptyState({
         <GatewayPlaceholder.Benefit
           icon={Split}
           title="Load balancing"
-          description="Split traffic across models by weight, e.g. 70% Claude, 30% GPT."
+          description="Split traffic across models by weight, e.g. 70% Sonnet, 30% Haiku."
         />
         <GatewayPlaceholder.Benefit
           icon={ArrowDownToLine}
           title="Fallback"
-          description="Try the next step when a model errors or is rate limited."
+          description="Try the next step when a provider errors or is rate limited, e.g. the same model on Amazon Bedrock."
         />
       </GatewayPlaceholder.Benefits>
     </GatewayPlaceholder.Frame>

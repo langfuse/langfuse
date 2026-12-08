@@ -2269,7 +2269,7 @@ fn decodes_v2_steps_only_direct_and_virtual_model_responses() {
         .routing_plan()
         .expect("v2 virtual model carries routing_plan");
     assert_eq!(plan.virtual_model.slug, "coding");
-    assert_eq!(plan.steps.len(), 2);
+    assert_eq!(plan.step_count(), 2);
     assert_eq!(virtual_ctx.connection().id(), "connection-1");
     assert_eq!(
         virtual_ctx

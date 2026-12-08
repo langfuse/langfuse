@@ -230,7 +230,7 @@ impl CandidateCursor {
                         break target_index;
                     }
                     let step_index = *next_step_index;
-                    if step_index >= plan.steps.len() {
+                    if step_index >= plan.step_count() {
                         return None;
                     }
                     *next_step_index += 1;
@@ -240,10 +240,7 @@ impl CandidateCursor {
                             .into_iter();
                 };
                 let has_more = current_step_targets.len() > 0
-                    || plan
-                        .steps
-                        .get(*next_step_index..)
-                        .is_some_and(|rest| rest.iter().any(|step| !step.targets.is_empty()));
+                    || plan.has_non_empty_step_from(*next_step_index);
                 Some((
                     CandidateTarget::Routed {
                         step_index: *current_step_index,
@@ -268,10 +265,7 @@ async fn prepare_candidates(
     let Some(plan) = context.routing_plan() else {
         return Ok(CandidateCursor::Direct { done: false });
     };
-    if !plan.steps.iter().any(|step| !step.targets.is_empty()) {
-        return Err(ProviderError::Configuration);
-    }
-    let needs_weighted_key = plan.steps.iter().any(|step| step.targets.len() > 1);
+    let needs_weighted_key = plan.has_weighted_step();
     let routing_key = if needs_weighted_key {
         if let Some(session_id) = capture.session_id() {
             session_id.to_owned()

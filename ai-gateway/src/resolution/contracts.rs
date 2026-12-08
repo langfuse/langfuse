@@ -539,10 +539,107 @@ pub(crate) struct RoutingStep {
     pub targets: Vec<RoutingTarget>,
 }
 
-#[derive(Deserialize)]
+pub(crate) struct NonEmptyRoutingStep {
+    pub strategy: RoutingStrategy,
+    first_target: RoutingTarget,
+    other_targets: Vec<RoutingTarget>,
+}
+
+impl NonEmptyRoutingStep {
+    fn len(&self) -> usize {
+        1 + self.other_targets.len()
+    }
+
+    fn target(&self, index: usize) -> Option<&RoutingTarget> {
+        if index == 0 {
+            Some(&self.first_target)
+        } else {
+            self.other_targets.get(index - 1)
+        }
+    }
+
+    fn weights(&self) -> Vec<u32> {
+        std::iter::once(self.first_target.weight)
+            .chain(self.other_targets.iter().map(|target| target.weight))
+            .collect()
+    }
+}
+
 pub(crate) struct RoutingPlan {
     pub virtual_model: VirtualModelInfo,
-    pub steps: Vec<RoutingStep>,
+    first_step: NonEmptyRoutingStep,
+    fallback_steps: Vec<RoutingStep>,
+}
+
+impl RoutingPlan {
+    pub(crate) fn from_wire(
+        virtual_model: VirtualModelInfo,
+        steps: Vec<RoutingStep>,
+    ) -> Option<Self> {
+        let mut steps_iter = steps.into_iter();
+        let first_step = steps_iter.next()?;
+        let mut targets_iter = first_step.targets.into_iter();
+        let first_target = targets_iter.next()?;
+        Some(Self {
+            virtual_model,
+            first_step: NonEmptyRoutingStep {
+                strategy: first_step.strategy,
+                first_target,
+                other_targets: targets_iter.collect(),
+            },
+            fallback_steps: steps_iter.collect(),
+        })
+    }
+
+    pub(crate) fn primary_target(&self) -> &RoutingTarget {
+        &self.first_step.first_target
+    }
+
+    pub(crate) fn step_count(&self) -> usize {
+        1 + self.fallback_steps.len()
+    }
+
+    pub(crate) fn has_weighted_step(&self) -> bool {
+        self.first_step.len() > 1
+            || self
+                .fallback_steps
+                .iter()
+                .any(|step| step.targets.len() > 1)
+    }
+
+    pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {
+        if step_index == 0 {
+            return true;
+        }
+        self.fallback_steps
+            .get(step_index - 1..)
+            .is_some_and(|rest| rest.iter().any(|step| !step.targets.is_empty()))
+    }
+
+    pub(crate) fn step_strategy_and_weights(
+        &self,
+        step_index: usize,
+    ) -> Option<(RoutingStrategy, Vec<u32>)> {
+        if step_index == 0 {
+            return Some((self.first_step.strategy, self.first_step.weights()));
+        }
+        let step = self.fallback_steps.get(step_index - 1)?;
+        Some((
+            step.strategy,
+            step.targets.iter().map(|target| target.weight).collect(),
+        ))
+    }
+
+    pub(crate) fn target(&self, step_index: usize, target_index: usize) -> Option<&RoutingTarget> {
+        if step_index == 0 {
+            self.first_step.target(target_index)
+        } else {
+            self.fallback_steps
+                .get(step_index - 1)?
+                .targets
+                .get(target_index)
+        }
+    }
 }
 
 fn default_true() -> bool {
@@ -669,19 +766,6 @@ fn option_reasoning_level_cap<'de, D: Deserializer<'de>>(
     )))
 }
 
-impl RoutingPlan {
-    fn primary_target(&self) -> &RoutingTarget {
-        #[expect(
-            clippy::expect_used,
-            reason = "decode guarantees virtual routing plans have a primary target"
-        )]
-        self.steps
-            .first()
-            .and_then(|step| step.targets.first())
-            .expect("virtual routing plan has primary target")
-    }
-}
-
 impl ResolvedRequestContext {
     pub fn connection(&self) -> &ProviderConnection {
         match &self.0.target {
@@ -704,11 +788,7 @@ impl ResolvedRequestContext {
     pub(crate) fn pricing(&self) -> Option<&ModelPricing> {
         match &self.0.target {
             ResolvedTarget::Direct { pricing, .. } => pricing.as_ref(),
-            ResolvedTarget::Virtual(plan) => plan
-                .steps
-                .first()
-                .and_then(|step| step.targets.first())
-                .and_then(|target| target.pricing.as_ref()),
+            ResolvedTarget::Virtual(plan) => plan.primary_target().pricing.as_ref(),
         }
     }
     pub(crate) fn guardrails(&self) -> &[crate::guardrails::Guardrail] {
@@ -731,11 +811,7 @@ impl ResolvedRequestContext {
         step_index: usize,
         target_index: usize,
     ) -> Option<&RoutingTarget> {
-        self.routing_plan()?
-            .steps
-            .get(step_index)?
-            .targets
-            .get(target_index)
+        self.routing_plan()?.target(step_index, target_index)
     }
     pub(crate) fn has_active_guardrails(&self) -> bool {
         self.0
@@ -864,10 +940,9 @@ pub(super) fn decode(
                 return Err(ResolutionError::InvalidResponse);
             }
             if let Some(virtual_model) = wire.virtual_model {
-                ResolvedTarget::Virtual(Box::new(RoutingPlan {
-                    virtual_model,
-                    steps,
-                }))
+                let plan = RoutingPlan::from_wire(virtual_model, steps)
+                    .ok_or(ResolutionError::InvalidResponse)?;
+                ResolvedTarget::Virtual(Box::new(plan))
             } else {
                 let first_step = steps
                     .into_iter()

@@ -528,6 +528,20 @@ impl ExecutionCapture {
         http_status: Option<u16>,
         headers: Option<&HeaderMap>,
     ) {
+        // An intermediate attempt abandoned on timeout or transport error before
+        // headers may have started billable upstream processing; record an
+        // explicit uncharged reason before switching spend accounting to the
+        // next candidate.
+        if http_status.is_none()
+            && let Some(spend_limits) = &self.spend_limits
+        {
+            let reason = if outcome == RelayOutcome::Timeout {
+                "attempt_timeout"
+            } else {
+                "attempt_transport_error"
+            };
+            spend_limits.record_abandoned_attempt(reason);
+        }
         let Some((telemetry, delivery)) = &self.delivery else {
             return;
         };
