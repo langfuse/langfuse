@@ -97,6 +97,13 @@ export function GatewayVirtualModelFormDialog({
   const hasIncompatibleApiFormats =
     sharedApiFormats !== null && sharedApiFormats.length === 0;
 
+  const submitDisabledReason = getSubmitDisabledReason({
+    slug: slugValue,
+    steps: watchedSteps,
+    hasIncompatibleApiFormats,
+    isFormValid: form.formState.isValid,
+  });
+
   return (
     <Dialog
       title={mode === "create" ? "Add virtual model" : "Edit virtual model"}
@@ -108,7 +115,8 @@ export function GatewayVirtualModelFormDialog({
           type: "submit",
           form: formId,
           loading: isSubmitting,
-          disabled: !form.formState.isValid || hasIncompatibleApiFormats,
+          disabled: Boolean(submitDisabledReason),
+          disabledReason: submitDisabledReason,
         },
       ]}
     >
@@ -315,4 +323,49 @@ export function GatewayVirtualModelFormDialog({
       </Dialog.Body>
     </Dialog>
   );
+}
+
+function getSubmitDisabledReason(params: {
+  slug: string;
+  steps: readonly GatewayVirtualModelStep[];
+  hasIncompatibleApiFormats: boolean;
+  isFormValid: boolean;
+}): string | undefined {
+  if (!params.slug) {
+    return "Enter a slug for the virtual model";
+  }
+  if (!GatewayVirtualModelSlugSchema.safeParse(params.slug).success) {
+    return "Slug must use lowercase letters, numbers, and hyphens only";
+  }
+  for (const [stepIndex, step] of params.steps.entries()) {
+    const stepLabel = `step ${stepIndex + 1}`;
+    if (step.targets.some((target) => !target.connectionId || !target.model)) {
+      return `Select a model for ${stepLabel}`;
+    }
+    const keys = new Set(
+      step.targets.map((target) =>
+        formatVirtualModelTargetValue(target.connectionId, target.model),
+      ),
+    );
+    if (keys.size !== step.targets.length) {
+      return `Remove duplicate models in ${stepLabel}`;
+    }
+    if (step.targets.length > 1) {
+      const totalWeight = step.targets.reduce(
+        (sum, target) =>
+          sum + (Number.isFinite(target.weight) ? target.weight : 0),
+        0,
+      );
+      if (totalWeight !== 100) {
+        return `Weights in ${stepLabel} must add up to 100%`;
+      }
+    }
+  }
+  if (params.hasIncompatibleApiFormats) {
+    return "All selected models must share a common API format";
+  }
+  if (!params.isFormValid) {
+    return "Complete all required fields to continue";
+  }
+  return undefined;
 }
