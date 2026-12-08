@@ -89,6 +89,86 @@ pub fn exact_knn(data: &[f32], n_features: usize, k: usize, metric: Metric) -> K
     Knn { k, indices, dists }
 }
 
+/// Cosine kNN in `f32` for the reductions' neighbour graph: rows are normalised once,
+/// then `1 − dot` is computed in cache tiles. Same `(distance, index)` order and self-slot
+/// rule as [`exact_knn`]; lists differ from it only where `f32` rounding reorders near-ties.
+pub fn cosine_knn(data: &[f32], n_features: usize, k: usize) -> Knn {
+    let n = data.len() / n_features;
+    let mut unit = data.to_vec();
+    for row in unit.chunks_exact_mut(n_features) {
+        let norm = row.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if norm > 0.0 {
+            row.iter_mut().for_each(|x| *x /= norm);
+        }
+    }
+    let sel = k.min(n);
+    let order =
+        |x: &(f32, u32), y: &(f32, u32)| -> Ordering { x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)) };
+    let insert = |row: &mut Vec<(f32, u32)>, cand: (f32, u32)| {
+        if row.len() == sel && order(&cand, &row[sel - 1]) != Ordering::Less {
+            return;
+        }
+        let pos = row
+            .binary_search_by(|e| order(e, &cand))
+            .unwrap_or_else(|p| p);
+        row.insert(pos, cand);
+        if row.len() > sel {
+            row.pop();
+        }
+    };
+    let mut rows: Vec<Vec<(f32, u32)>> = (0..n)
+        .map(|i| {
+            let mut row = Vec::with_capacity(sel + 1);
+            if sel > 0 {
+                row.push((0.0, i as u32));
+            }
+            row
+        })
+        .collect();
+    const TILE: usize = 64;
+    for ib in (0..n).step_by(TILE) {
+        for jb in (ib..n).step_by(TILE) {
+            for i in ib..(ib + TILE).min(n) {
+                let a = &unit[i * n_features..(i + 1) * n_features];
+                for j in jb.max(i + 1)..(jb + TILE).min(n) {
+                    let b = &unit[j * n_features..(j + 1) * n_features];
+                    let d = (1.0 - dot(a, b)).max(0.0);
+                    // Rounding leaves exact duplicates a residue above zero, which would become rho.
+                    let d = if d < 1e-6 && a == b { 0.0 } else { d };
+                    insert(&mut rows[i], (d, j as u32));
+                    insert(&mut rows[j], (d, i as u32));
+                }
+            }
+        }
+    }
+    let mut indices = Vec::with_capacity(n * sel);
+    let mut dists = Vec::with_capacity(n * sel);
+    for row in rows {
+        for (d, j) in row {
+            indices.push(j);
+            dists.push(d);
+        }
+    }
+    Knn { k, indices, dists }
+}
+
+// Eight independent lanes let the compiler vectorise the sum; the summation order is fixed.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let (ca, ra) = a.as_chunks::<8>();
+    let (cb, rb) = b.as_chunks::<8>();
+    let mut acc = [0.0f32; 8];
+    for (x, y) in ca.iter().zip(cb) {
+        for ((lane, x), y) in acc.iter_mut().zip(x).zip(y) {
+            *lane += x * y;
+        }
+    }
+    let mut sum = acc.iter().sum::<f32>();
+    for (x, y) in ra.iter().zip(rb) {
+        sum += x * y;
+    }
+    sum
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +217,27 @@ mod tests {
         let knn = exact_knn(&data, 2, 3, Metric::Cosine);
         assert_eq!(&knn.indices[0..3], &[0, 1, 2]);
         assert!(knn.dists[1] < knn.dists[2]);
+    }
+
+    #[test]
+    fn cosine_knn_matches_exact_knn_without_near_ties() {
+        // 300 pseudo-random 20-d points (with a duplicate pair), far from f32 near-ties
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut data: Vec<f32> = (0..300 * 20)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+            })
+            .collect();
+        let duplicate = data[..20].to_vec();
+        data[40..60].copy_from_slice(&duplicate);
+        let exact = exact_knn(&data, 20, 15, Metric::Cosine);
+        let fast = cosine_knn(&data, 20, 15);
+        assert_eq!(fast.indices, exact.indices);
+        for (a, b) in fast.dists.iter().zip(&exact.dists) {
+            assert!((a - b).abs() < 1e-5);
+        }
     }
 }
