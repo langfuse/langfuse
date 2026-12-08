@@ -431,6 +431,7 @@ export class EvaluatorService {
     options?: {
       forceNewVersion?: boolean;
       ruleVisibility?: RuleVisibility;
+      includeTraceTranscriptAssignments?: boolean;
     },
   ) {
     const block = await validateEvaluatorForPersistence(input);
@@ -442,6 +443,8 @@ export class EvaluatorService {
         forceNewVersion: options?.forceNewVersion ?? false,
         block,
         ruleVisibility: options?.ruleVisibility,
+        includeTraceTranscriptAssignments:
+          options?.includeTraceTranscriptAssignments,
       }),
     );
     await invalidateProjectEvalConfigCaches(input.projectId);
@@ -900,6 +903,7 @@ async function updateEvaluator(params: {
   forceNewVersion: boolean;
   block: Awaited<ReturnType<typeof validateEvaluatorForPersistence>>;
   ruleVisibility?: RuleVisibility;
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   const { tx, input, createdByUserId } = params;
   const current = await repository.findEvaluator({
@@ -963,6 +967,7 @@ async function updateEvaluator(params: {
     prisma: tx,
     projectId: input.projectId,
     evaluatorId: input.evaluatorId,
+    includeTraceTranscriptAssignments: params.includeTraceTranscriptAssignments,
   });
   if (!updated) throw new LangfuseNotFoundError("Evaluator not found");
   return updated;

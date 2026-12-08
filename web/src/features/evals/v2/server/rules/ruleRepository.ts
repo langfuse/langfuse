@@ -35,8 +35,8 @@ export type RulePrisma = PrismaClient | Prisma.TransactionClient;
 const MAX_REUSABLE_FILTER_CANDIDATES = 20;
 
 /**
- * Opt-in for trace transcript rules. The gated rule router and the public
- * REST API set it; MCP leaves it off.
+ * Opt-in for trace transcript rules. The gated rule router, the public REST
+ * API, and the MCP rule tools set it.
  */
 export type RuleVisibility = { includeTraceTranscriptRules?: boolean };
 
@@ -162,9 +162,13 @@ function ruleWhere(params: {
   };
 }
 
+export type ListRulesPageInput = Omit<ListRulesInput, "targetObjects"> & {
+  targetObjects?: (EvalTargetObject | typeof TopicsTargetObject)[];
+};
+
 export async function listRules(params: {
   prisma: PrismaClient;
-  input: ListRulesInput;
+  input: ListRulesPageInput;
   visibility?: RuleVisibility;
 }) {
   const where = ruleWhere({ ...params.input, visibility: params.visibility });
@@ -187,11 +191,7 @@ export async function listRules(params: {
   return { rules, totalItems };
 }
 
-export type ListRulesCursorInput = Omit<
-  ListRulesInput,
-  "page" | "targetObjects"
-> & {
-  targetObjects?: (EvalTargetObject | typeof TopicsTargetObject)[];
+export type ListRulesCursorInput = Omit<ListRulesPageInput, "page"> & {
   cursor?: { createdAt: Date; id: string };
 };
 

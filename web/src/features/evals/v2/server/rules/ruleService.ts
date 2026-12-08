@@ -34,7 +34,6 @@ import type {
   CreateOrAttachFromEvaluatorFiltersInput,
   CreateRuleInput,
   CreateTraceTranscriptRuleInput,
-  ListRulesInput,
   RuleAssignmentInput,
   RuleSelectionInput,
   UpdateRuleInput,
@@ -69,8 +68,8 @@ type RuleServiceUpdateInput = UpdateRuleInput & {
 
 export class RuleService {
   /**
-   * The rule router (behind the evals gate) and the public REST API opt into
-   * trace transcript rules; MCP leaves it off and never reaches them.
+   * The rule router (behind the evals gate), the public REST API, and the MCP
+   * rule tools opt into trace transcript rules.
    */
   constructor(
     private readonly prisma: PrismaClient,
@@ -78,7 +77,7 @@ export class RuleService {
     private readonly visibility: repository.RuleVisibility = {},
   ) {}
 
-  async list(input: ListRulesInput) {
+  async list(input: repository.ListRulesPageInput) {
     const { rules, totalItems } = await repository.listRules({
       prisma: this.prisma,
       input,
@@ -308,7 +307,7 @@ export class RuleService {
     return response;
   }
 
-  /** The only writer of trace transcript rules; reached via the gated router and the public REST API. */
+  /** The only writer of trace transcript rules; reached via the gated router, the public REST API, and MCP. */
   async createTraceTranscriptRule(
     input: CreateTraceTranscriptRuleInput,
     createdByUserId: string | null,
