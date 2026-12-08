@@ -423,7 +423,11 @@ describe("executeInAppAgentRun", () => {
       await completingScenario(params);
     };
 
-    await executeInAppAgentRun({ projectId, runId: run.id });
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
     expect((await getRun(projectId, run.id)).status).toBe("SUCCEEDED");
     expect(
       (
@@ -439,15 +443,21 @@ describe("executeInAppAgentRun", () => {
     const seeded = await seedBackgroundRun();
     const { projectId, orgId, user, run } = seeded;
     await linkHaloAutomation(seeded);
-    scenarioRef.current = async ({ options }) => {
+    const execute = vi.fn(async ({ options }: Parameters<AgentScenario>[0]) => {
       expect(options.automation).toBeDefined();
       await options.automation!.assertActive();
       await deleteOrgMembership(prisma, { orgId, userId: user.id });
       await expect(options.automation!.assertActive()).rejects.toThrow();
       await options.onError(new Error("owner access revoked"));
       await options.onFinish();
-    };
-    await executeInAppAgentRun({ projectId, runId: run.id });
+    });
+    scenarioRef.current = execute;
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
+    expect(execute).toHaveBeenCalledOnce();
     expect((await getRun(projectId, run.id)).status).toBe("FAILED");
   });
 
@@ -461,7 +471,11 @@ describe("executeInAppAgentRun", () => {
       executed();
     };
 
-    await executeInAppAgentRun({ projectId, runId: run.id });
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
     expect(executed).not.toHaveBeenCalled();
     expect((await getRun(projectId, run.id)).status).not.toBe("RUNNING");
     expect(
@@ -487,7 +501,11 @@ describe("executeInAppAgentRun", () => {
       await options.onFinish();
     };
 
-    await executeInAppAgentRun({ projectId, runId: run.id });
+    await executeInAppAgentRun({
+      projectId,
+      runId: run.id,
+      automationRunId: run.id,
+    });
     expect((await getRun(projectId, run.id)).status).toBe("RUNNING");
     expect(
       (

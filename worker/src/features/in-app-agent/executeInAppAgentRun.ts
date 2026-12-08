@@ -162,7 +162,6 @@ export async function executeInAppAgentRun(
   const abortController = new AbortController();
   activeRunAborts.add(abortController);
 
-  let heartbeatTimer: NodeJS.Timeout | undefined;
   let deadlineTimer: NodeJS.Timeout | undefined;
   if (automation) {
     deadlineTimer = setTimeout(
@@ -222,7 +221,7 @@ export async function executeInAppAgentRun(
     );
 
   let heartbeatInFlight = false;
-  heartbeatTimer = setInterval(
+  const heartbeatTimer = setInterval(
     () => {
       if (heartbeatInFlight || abortController.signal.aborted) return;
       heartbeatInFlight = true;
@@ -781,7 +780,7 @@ export async function executeInAppAgentRun(
       traceException(error);
     }
   } finally {
-    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    clearInterval(heartbeatTimer);
     if (deadlineTimer) clearTimeout(deadlineTimer);
     activeRunAborts.delete(abortController);
   }
