@@ -90,26 +90,33 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
 
   const warningMessage = getWarningMessage();
 
-  // The formats wait for the row limits, so an export never goes out without one.
+  // The formats wait for the row limits while they load. If they fail to load,
+  // exports go out without one and the worker's BATCH_EXPORT_ROW_LIMIT applies.
   const getItems = (): DropdownMenuItemDefinition[] => {
     if (props.disabledReason) return [];
-    if (!rowLimits.data || rowLimit === undefined) {
+    if (rowLimits.isPending) {
       return [{ type: "loading", id: "row-limits-loading" }];
     }
+    const rowLimitItems: DropdownMenuItemDefinition[] =
+      rowLimits.data && rowLimit !== undefined
+        ? [
+            {
+              type: "submenu",
+              id: "row-limit",
+              title: `Row limit: ${rowLimit.toLocaleString("en-US")}`,
+              items: rowLimits.data.options.map((option) => ({
+                type: "radio",
+                id: `row-limit-${option}`,
+                title: `${option.toLocaleString("en-US")} rows`,
+                checked: option === rowLimit,
+                onSelect: () => setPickedRowLimit(option),
+              })),
+            },
+            { type: "separator", id: "row-limit-separator" },
+          ]
+        : [];
     return [
-      {
-        type: "submenu",
-        id: "row-limit",
-        title: `Row limit: ${rowLimit.toLocaleString("en-US")}`,
-        items: rowLimits.data.options.map((option) => ({
-          type: "radio",
-          id: `row-limit-${option}`,
-          title: `${option.toLocaleString("en-US")} rows`,
-          checked: option === rowLimit,
-          onSelect: () => setPickedRowLimit(option),
-        })),
-      },
-      { type: "separator", id: "row-limit-separator" },
+      ...rowLimitItems,
       ...Object.entries(exportOptions).map(
         ([key, options]): DropdownMenuItemDefinition => ({
           type: "item",
