@@ -67,16 +67,19 @@ export function VirtualModelStepCard({
     ]),
   );
 
-  const selectOptions = modelOptions.map((option) => ({
-    value: formatVirtualModelTargetValue(option.connectionId, option.model),
-    label: option.model,
-    secondaryLabel:
-      option.connectionName.toLowerCase() ===
-      providerLabels[option.provider].toLowerCase()
-        ? providerLabels[option.provider]
-        : `${providerLabels[option.provider]} · ${option.connectionName}`,
-    icon: providerIcons[option.provider],
-  }));
+  const selectOptions = modelOptions.map((option) => {
+    const providerLabel = providerLabels[option.provider];
+    const isDefaultConnectionName =
+      normalizeLabel(option.connectionName) === normalizeLabel(providerLabel);
+    return {
+      value: formatVirtualModelTargetValue(option.connectionId, option.model),
+      label: option.model,
+      secondaryLabel: isDefaultConnectionName
+        ? providerLabel
+        : `${providerLabel} · ${option.connectionName}`,
+      icon: providerIcons[option.provider],
+    };
+  });
 
   const selectedKeys = new Set(
     step.targets
@@ -319,4 +322,8 @@ export function VirtualModelStepCard({
       </div>
     </Card>
   );
+}
+
+function normalizeLabel(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }

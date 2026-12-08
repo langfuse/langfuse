@@ -405,11 +405,14 @@ impl SpendRecording {
         &self.group_limit_ids
     }
     /// Updates the charged provider and pricing to the target that served a virtual model request.
+    /// Clears previous pricing when the served target has no usable price so fallback
+    /// usage is never billed at an earlier target's rates.
     pub(crate) fn set_served_target(&mut self, provider: Provider, pricing: Option<&ModelPricing>) {
         self.provider = provider.as_str();
-        if let Some(model) = model_with_prices(provider, pricing) {
-            self.model = model;
-        }
+        self.model = model_with_prices(provider, pricing).unwrap_or(ModelWithPrices {
+            model: None,
+            pricing_tiers: Vec::new(),
+        });
     }
     /// Records an abandoned intermediate routing attempt (timeout or transport
     /// error before response headers) whose upstream processing may still be billed.
