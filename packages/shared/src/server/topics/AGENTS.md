@@ -1,6 +1,6 @@
 # Topics ClickHouse reads
 
-New Topics ClickHouse reads are repository functions, like every new ClickHouse read ([shared package guide](../../../AGENTS.md)). Build each one on the query AST: `getClickhouseKysely()`, run with `queryClickhouseAst`. Don't add raw SQL strings. Read the [query-AST README](../query-ast/README.md) for usage and the [query-AST agent guide](../query-ast/AGENTS.md) before adding a ClickHouse function or helper.
+New Topics ClickHouse reads are repository functions, like every new ClickHouse read ([shared package guide](../../../AGENTS.md)): add them to a Topics module in the repository layer, such as [topic results](../repositories/topic-results.ts). Build each one on the query AST: `getClickhouseKysely()`, run with `queryClickhouseAst`. Don't add raw SQL strings. Read the [query-AST README](../query-ast/README.md) for usage and the [query-AST agent guide](../query-ast/AGENTS.md) before adding a ClickHouse function or helper.
 
 Copy from these reads in `clickhouse.ts`:
 
