@@ -48,6 +48,8 @@ pub(crate) const MAX_RESPONSE_PARSE_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) type ResponseParseGrowth =
     Box<dyn FnOnce() -> Option<Box<dyn Send + Sync>> + Send + Sync>;
 const MAX_ITEMS: usize = 256;
+/// Matches Web's `MAX_GATEWAY_USER_GROUPS` so per-span metadata stays bounded.
+const MAX_USER_GROUPS: usize = 64;
 const MAX_FACT_STRING: usize = 512;
 const MAX_PROJECTED_BYTES: usize = 64 * 1024;
 
@@ -333,8 +335,6 @@ impl ExecutionCapture {
                 (key.clone(), value)
             })
             .collect();
-        // Matches Web's `MAX_GATEWAY_USER_GROUPS` so per-span metadata stays bounded.
-        const MAX_USER_GROUPS: usize = 64;
         let key_owner_groups: Vec<Value> = attribution
             .user_groups()
             .iter()
