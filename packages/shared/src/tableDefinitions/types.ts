@@ -1,3 +1,5 @@
+import type { EventsScalarFieldId } from "../server/repositories/events-predicate-fields";
+
 export type UiColumnMatchable = Readonly<{
   uiTableName: string;
   uiTableId: string;
@@ -17,7 +19,7 @@ export type UiColumnMapping = UiColumnMatchable &
      * Field id of the events predicate whose lowering this column reads; its
      * null filter takes the field's emptiness rule.
      */
-    eventsFieldId?: string;
+    eventsFieldId?: EventsScalarFieldId;
   }>;
 
 export const matchesUiColumnMapping = (
