@@ -4,8 +4,7 @@ import {
   InAppAgentRunStatus,
   InAppAgentRunStatusSchema,
 } from "../../features/inAppAgent/types";
-import { Prisma } from "../../db";
-import type { InAppAgentRun, PrismaClient } from "../../db";
+import type { InAppAgentRun, Prisma, PrismaClient } from "../../db";
 import { logger } from "../../server";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
@@ -33,13 +32,9 @@ import {
 
 /** Postgres-owned CAS transitions shared by web and worker execution. */
 
-// Interactive runs retain their request even if their conversation owner is deleted.
-// Older interactive rows may have no request; automation rows have neither.
+// Legacy interactive runs can have neither a request nor a conversation owner.
 export const interactiveRunWhere = {
-  OR: [
-    { conversation: { createdByUserId: { not: null } } },
-    { request: { not: Prisma.DbNull } },
-  ],
+  haloAutomationRun: { is: null },
 } satisfies Prisma.InAppAgentRunWhereInput;
 
 export async function claimQueuedRun(params: {

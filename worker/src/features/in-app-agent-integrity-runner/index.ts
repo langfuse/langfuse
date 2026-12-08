@@ -97,6 +97,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
         OR: [
           { status: "RESERVED", createdAt: { lte: cutoff } },
           { status: "QUEUED", scheduledAt: { lte: cutoff } },
+          { status: "QUEUED", scheduledAt: null, createdAt: { lte: cutoff } },
           { status: "RUNNING" },
         ],
       },
