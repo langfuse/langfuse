@@ -505,14 +505,9 @@ async function clusterFacet(
           summaries: group.members.slice(0, 3).map((member) => member.summary),
         });
     }
-    for (const group of evidence) {
-      const retained = reused.get(group.id);
-      if (retained) {
-        topics.push(retained);
-        continue;
-      }
+    const nameGroup = async (group: (typeof evidence)[number]) => {
       const costDetails: Record<string, number> = {};
-      const label = await instrumentAsync(
+      const outcome = await instrumentAsync(
         { name: "topics.naming", traceScope: "topics" },
         (span) => {
           span.setAttributes({
@@ -575,14 +570,54 @@ async function clusterFacet(
             };
           });
         },
-      ).catch((error: unknown) => {
-        if (
-          error instanceof TopicsProviderUnavailable &&
-          error.reason === "content_filter"
-        )
-          return null;
-        throw error;
-      });
+      ).then(
+        (label) => ({ label, failure: null, error: null as unknown }),
+        (error: unknown) => {
+          const failure = topicNamingFailure(error);
+          if (!failure) throw error;
+          metrics.error("naming", error);
+          return { label: null, failure, error };
+        },
+      );
+      return { ...outcome, costDetails };
+    };
+    // A few topics are named at once. Each name is registered for conflicts as soon as it returns.
+    const unnamed = evidence.filter((group) => !reused.has(group.id));
+    const results = new Map<string, Awaited<ReturnType<typeof nameGroup>>>();
+    let nextGroup = 0;
+    let stopped = false;
+    await Promise.all(
+      Array.from(
+        { length: Math.min(NAMING_CONCURRENCY, unnamed.length) },
+        async () => {
+          while (!stopped && nextGroup < unnamed.length) {
+            const group = unnamed[nextGroup++];
+            // A run-failing error stops the other workers from starting new calls.
+            const result = await nameGroup(group).catch((error: unknown) => {
+              stopped = true;
+              throw error;
+            });
+            results.set(group.id, result);
+          }
+        },
+      ),
+    );
+    const failures = [...results.values()].filter((result) => !result.label);
+    // Every name failing for another reason than the content filter means the model is down: keep the previous map.
+    if (
+      unnamed.length > 0 &&
+      failures.length === unnamed.length &&
+      failures.some((result) => result.failure !== "content_filter")
+    )
+      throw failures.find((result) => result.failure !== "content_filter")!
+        .error;
+    for (const group of evidence) {
+      const retained = reused.get(group.id);
+      if (retained) {
+        topics.push(retained);
+        continue;
+      }
+      const { label, failure, costDetails } = results.get(group.id)!;
       const candidate = candidates.find(
         (topic) => topic.topicVersionId === group.id,
       )!;
@@ -596,7 +631,9 @@ async function clusterFacet(
         name: label?.name ?? `Unnamed topic ${topics.length + 1}`,
         description:
           label?.description ??
-          "The model's content filter prevented naming this topic. Its traces and assignments were preserved.",
+          (failure === "content_filter"
+            ? "The model's content filter prevented naming this topic. Its traces and assignments were preserved."
+            : "Naming this topic failed. Its traces and assignments were preserved, and the next update retries naming."),
         representativeSummaries: label?.representativeSummaries ?? [],
         metadata: {
           ...candidate.metadata,
@@ -606,7 +643,7 @@ async function clusterFacet(
             namingSampled: label.namingSampled,
           }),
           namingModel: models.clustering.model,
-          ...(!label && { namingFailure: "content_filter" }),
+          ...(failure && { namingFailure: failure }),
         },
       });
       if (label) metrics.result("naming", "generated");
@@ -624,15 +661,26 @@ async function clusterFacet(
       run,
       coordinates,
     );
-    const unnamed = run.topics.filter(
+    const namingFailures = run.topics.filter(
+      (topic) => typeof topic.metadata.namingFailure === "string",
+    );
+    const filtered = namingFailures.filter(
       (topic) => topic.metadata.namingFailure === "content_filter",
     ).length;
+    const failedNaming = namingFailures.length - filtered;
+    const plural = (count: number) => `${count} topic${count === 1 ? "" : "s"}`;
     run = await saveTopicRun({
       ...run,
       status: "completed",
-      error: unnamed
-        ? `The model's content filter prevented naming ${unnamed} topic${unnamed === 1 ? "" : "s"}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`
-        : null,
+      error:
+        [
+          filtered &&
+            `The model's content filter prevented naming ${plural(filtered)}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`,
+          failedNaming &&
+            `Naming failed for ${plural(failedNaming)}. Traces and assignments were preserved; the next update retries naming.`,
+        ]
+          .filter(Boolean)
+          .join(" ") || null,
       finishedAt: new Date().toISOString(),
     });
     progress.outcome = "published";
@@ -655,6 +703,18 @@ async function clusterFacet(
 }
 
 type NamedTopics = Map<string, NamingConflict>;
+
+/** Naming calls in flight per map; first maps and rebuilds name hundreds of topics. */
+const NAMING_CONCURRENCY = 4;
+
+/** Errors that affect only one topic's name; the topic keeps a placeholder and the next refit names it. */
+function topicNamingFailure(error: unknown): string | null {
+  return error instanceof TopicsProviderUnavailable &&
+    !isRejectedConnection(error) &&
+    error.reason !== "configuration"
+    ? error.reason
+    : null;
+}
 
 /** Groups are named independently, so a name taken in the run gets one conflict-aware retry. */
 async function nameGroupAvoidingConflicts(
