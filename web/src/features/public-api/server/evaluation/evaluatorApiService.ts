@@ -1,30 +1,42 @@
 import {
   EvalTemplateType,
   InvalidRequestError,
+  jsonSchema,
   ZodModelConfig,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
-import { auditLog } from "@/src/features/audit-logs/server";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { EVAL_TEMPLATE_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
+import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import {
-  EVAL_TEMPLATE_AUDIT_LOG_RESOURCE_TYPE,
-  EvaluatorService,
-} from "@/src/features/evals/server";
+  assertCompleteEvaluatorVariableMapping,
+  extractEvaluatorPromptVariables,
+} from "@/src/features/evals/v2/server/evaluators/evaluatorValidation";
 import {
   encodeResourceCursor,
   type CreateEvaluatorBodyType,
+  type EvaluatorDefinitionType,
   type ResourceCursorType,
   type UpdateEvaluatorBodyType,
 } from "@/src/features/public-api/types/evaluation/evaluators";
+import { PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
   isPublicApiEvaluatorType,
   PUBLIC_API_EVALUATOR_TYPES,
   toEvaluatorServiceDefinition,
   toPublicEvaluator,
   toPublicEvaluatorVersion,
+  toRoundTrippedStoredMappingList,
 } from "./evaluationAdapters";
 
-async function assertPublicApiEvaluator(
+type ServiceEvaluator = Awaited<ReturnType<EvaluatorService["get"]>>;
+type ServiceEvaluatorVersion = ServiceEvaluator["versions"][number];
+type ServiceEvaluatorDefinition = ReturnType<
+  typeof toEvaluatorServiceDefinition
+>;
+
+async function getPublicApiEvaluator(
   service: EvaluatorService,
   projectId: string,
   evaluatorId: string,
@@ -34,6 +46,72 @@ async function assertPublicApiEvaluator(
     throw new InvalidRequestError(
       "This evaluator type is experimental and not available through the public API",
     );
+  }
+  return evaluator;
+}
+
+function withCurrentLlmJudgeDefaults(
+  definition: ServiceEvaluatorDefinition,
+  input: EvaluatorDefinitionType,
+  current: ServiceEvaluator,
+): ServiceEvaluatorDefinition {
+  const latestVersion = current.versions[0];
+  if (
+    definition.type !== EvalTemplateType.LLM_AS_JUDGE ||
+    input.type !== PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE ||
+    current.type !== EvalTemplateType.LLM_AS_JUDGE ||
+    !latestVersion
+  ) {
+    return definition;
+  }
+  return {
+    ...definition,
+    ...(input.modelConfig === undefined
+      ? {
+          provider: latestVersion.provider,
+          model: latestVersion.model,
+          modelParams: ZodModelConfig.nullable().parse(
+            latestVersion.modelParams,
+          ),
+        }
+      : {}),
+    ...(input.variableMapping === undefined
+      ? { variableMapping: writableStoredVariableMapping(latestVersion) }
+      : {}),
+  };
+}
+
+// The caller never sent the stored mapping, so a legacy one it cannot write
+// back, even with aliased columns normalized, falls back to no default.
+function writableStoredVariableMapping(version: ServiceEvaluatorVersion) {
+  const stored = jsonSchema.nullable().parse(version.variableMapping);
+  if (stored === null) return null;
+  const promptVariables = extractEvaluatorPromptVariables(
+    version.promptMessages ?? [],
+  );
+  const candidates = [stored, toRoundTrippedStoredMappingList(stored)];
+  return (
+    candidates.find(
+      (variableMapping) =>
+        variableMapping !== null &&
+        isWritableVariableMapping(promptVariables, variableMapping),
+    ) ?? null
+  );
+}
+
+function isWritableVariableMapping(
+  promptVariables: string[],
+  variableMapping: unknown,
+) {
+  try {
+    assertCompleteEvaluatorVariableMapping({
+      promptVariables,
+      variableMapping,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof InvalidRequestError) return false;
+    throw error;
   }
 }
 
@@ -119,29 +197,19 @@ export async function updateEvaluatorForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   const service = evaluatorService(params.auditScope);
-  await assertPublicApiEvaluator(service, params.projectId, params.evaluatorId);
-  let definition =
+  const current = await getPublicApiEvaluator(
+    service,
+    params.projectId,
+    params.evaluatorId,
+  );
+  const definition =
     "type" in params.input
-      ? toEvaluatorServiceDefinition(params.input)
+      ? withCurrentLlmJudgeDefaults(
+          toEvaluatorServiceDefinition(params.input),
+          params.input,
+          current,
+        )
       : undefined;
-
-  if (
-    definition?.type === EvalTemplateType.LLM_AS_JUDGE &&
-    "type" in params.input &&
-    params.input.type === "llm_as_judge" &&
-    params.input.modelConfig === undefined
-  ) {
-    const current = await service.get(params.projectId, params.evaluatorId);
-    const latestVersion = current.versions[0];
-    if (current.type === EvalTemplateType.LLM_AS_JUDGE && latestVersion) {
-      definition = {
-        ...definition,
-        provider: latestVersion.provider,
-        model: latestVersion.model,
-        modelParams: ZodModelConfig.nullable().parse(latestVersion.modelParams),
-      };
-    }
-  }
 
   return toPublicEvaluator(
     await service.patch(
@@ -163,7 +231,7 @@ export async function deleteEvaluatorForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   const service = evaluatorService(params.auditScope);
-  await assertPublicApiEvaluator(service, params.projectId, params.evaluatorId);
+  await getPublicApiEvaluator(service, params.projectId, params.evaluatorId);
   await service.delete(params.projectId, params.evaluatorId);
   return { id: params.evaluatorId };
 }

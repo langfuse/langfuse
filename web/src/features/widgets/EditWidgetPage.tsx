@@ -1,13 +1,19 @@
+import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { INVALID_WIDGET_MESSAGE } from "./components/InvalidWidgetCard";
+import { SavedWidgetEditor } from "./components/SavedWidgetEditor";
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
+import { ErrorPage } from "@/src/components/ErrorPage";
 import { api } from "@/src/utils/api";
 import { ConnectedWidgetForm } from "@/src/features/widgets/components/ConnectedWidgetForm";
 import { type WidgetSavePayload } from "@/src/features/widgets/components/widgetFormSchema";
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { type metricAggregations, type views } from "@langfuse/shared/query";
 import { type z } from "zod";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { useReadPath } from "@/src/features/events";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 export default function EditWidgetPage() {
@@ -17,6 +23,8 @@ export default function EditWidgetPage() {
     widgetId: string;
     dashboardId?: string;
   };
+  const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
+  const canEdit = useHasProjectAccess({ projectId, scope: "dashboards:CUD" });
 
   // Fetch the widget details
   const utils = api.useUtils();
@@ -24,16 +32,20 @@ export default function EditWidgetPage() {
   // The form derives its view/version declaration from the read path at
   // mount — an unresolved session would seed a v4 user's editor as v3.
   const { isResolved } = useReadPath();
-  const { data: widgetData, isLoading: isWidgetLoading } =
-    api.dashboardWidgets.get.useQuery(
-      {
-        projectId,
-        widgetId,
-      },
-      {
-        enabled: Boolean(projectId) && Boolean(widgetId),
-      },
-    );
+  const {
+    data: widgetData,
+    isLoading: isWidgetLoading,
+    isError: isWidgetError,
+    isSuccess: isWidgetSuccess,
+  } = api.dashboardWidgets.get.useQuery(
+    {
+      projectId,
+      widgetId,
+    },
+    {
+      enabled: Boolean(projectId) && Boolean(widgetId),
+    },
+  );
 
   // Update widget mutation
   const updateWidgetMutation = api.dashboardWidgets.update.useMutation({
@@ -94,11 +106,52 @@ export default function EditWidgetPage() {
     });
   };
 
+  if (isWidgetError || (isWidgetSuccess && !widgetData))
+    return (
+      <Page withPadding headerProps={{ title: "Edit widget" }}>
+        <ErrorPage
+          title="Widget unavailable"
+          message="This widget could not be loaded. It may have been removed, use an unsupported format, or be unavailable to your account."
+          additionalButton={{
+            label: "Back to widgets",
+            href: `/project/${projectId}/widgets`,
+          }}
+        />
+      </Page>
+    );
+
+  if (widgetData?.invalid)
+    return (
+      <Page withPadding headerProps={{ title: widgetData.name }}>
+        <ErrorPage
+          title="Invalid widget configuration"
+          message={INVALID_WIDGET_MESSAGE}
+          additionalButton={{
+            label: "Back to widgets",
+            href: `/project/${projectId}/widgets`,
+          }}
+        />
+      </Page>
+    );
+
+  if (
+    widgetData &&
+    isResolved &&
+    ((authoringEnabled && canEdit) || widgetData.definition)
+  )
+    return (
+      <SavedWidgetEditor
+        projectId={projectId}
+        dashboardId={dashboardId}
+        widget={widgetData}
+      />
+    );
+
   return (
     <Page
       withPadding
       headerProps={{
-        title: "Edit Widget",
+        title: "Edit widget",
         help: {
           description: "Edit an existing widget",
         },

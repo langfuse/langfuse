@@ -12,7 +12,7 @@ export function ChartTypeIllustration({
   type,
   className,
 }: {
-  type: DashboardWidgetChartType | "CUSTOM";
+  type: DashboardWidgetChartType | "CUSTOM" | "MARKDOWN";
   className?: string;
 }) {
   return (
@@ -54,6 +54,23 @@ const illustrations: Record<string, React.ReactNode> = {
         className="text-primary"
         stroke="currentColor"
         strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </>
+  ),
+  MARKDOWN: (
+    <>
+      <path
+        d="M10 12 H34"
+        className="text-primary"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M10 22 H62 M10 30 H62 M10 38 H44"
+        stroke="currentColor"
+        strokeWidth="1.5"
         strokeLinecap="round"
       />
     </>
@@ -212,10 +229,9 @@ const illustrations: Record<string, React.ReactNode> = {
         x="36"
         y="28"
         textAnchor="middle"
-        className="text-primary"
+        className="text-primary font-bold"
         fill="currentColor"
         fontSize="22"
-        fontWeight="700"
         fontFamily="inherit"
       >
         128

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import {
   forwardRef,
   type ComponentPropsWithoutRef,
@@ -6,11 +5,7 @@ import {
 } from "react";
 import { X } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 
 type FacetHeaderProps = Pick<
@@ -54,12 +49,14 @@ export const FacetHeader = forwardRef<HTMLButtonElement, FacetHeaderProps>(
         ref={ref}
         className={cn(
           // Reserve the Clear control's height before a selection is active.
-          "group/facet text-foreground-secondary hover:bg-accent aria-expanded:bg-muted relative flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-bold transition-colors [&[aria-expanded=true]>svg:first-child]:rotate-90",
+          "group/facet text-foreground-secondary hover:bg-accent aria-expanded:bg-muted relative flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-bold transition-colors",
           isDisabled &&
             "text-muted-foreground/60 hover:text-muted-foreground/60 cursor-not-allowed hover:bg-transparent aria-expanded:bg-transparent",
         )}
       >
-        <DropdownIndicator direction="right" nudge />
+        <span className="flex size-4 shrink-0 translate-y-px items-center justify-center transition-transform group-aria-expanded/facet:rotate-90">
+          <DropdownIndicator direction="right" />
+        </span>
         <div className="flex min-w-0 grow items-center gap-1.5">
           {children}
           {summary && (
@@ -82,33 +79,36 @@ export const FacetHeader = forwardRef<HTMLButtonElement, FacetHeaderProps>(
           )}
         </div>
         {isActive && onReset && (
-          <Tooltip delayDuration={80}>
-            <TooltipTrigger asChild>
-              {/* The accordion trigger is already a button. */}
+          <Tooltip
+            delay={80}
+            placement="right"
+            label={`Clear ${label.toLowerCase()} filter`}
+          >
+            {({ getTriggerProps }) => (
+              // The accordion trigger is already a button.
               <div
                 role="button"
                 tabIndex={0}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onReset();
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
+                {...getTriggerProps({
+                  onClick: (event) => {
                     event.stopPropagation();
-                    event.preventDefault();
                     onReset();
-                  }
-                }}
+                  },
+                  onKeyDown: (event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.stopPropagation();
+                      event.preventDefault();
+                      onReset();
+                    }
+                  },
+                })}
                 className="text-muted-foreground hover:text-foreground flex shrink-0 cursor-pointer items-center gap-0.5 rounded-sm px-1 py-0.5 text-[11px] leading-4 font-normal transition-colors hover:underline focus-visible:underline focus-visible:outline-none"
                 aria-label={`Clear ${label} filter`}
               >
                 <X size="sm" />
                 Clear
               </div>
-            </TooltipTrigger>
-            <TooltipContent side="right" className="text-xs">
-              Clear {label.toLowerCase()} filter
-            </TooltipContent>
+            )}
           </Tooltip>
         )}
       </button>

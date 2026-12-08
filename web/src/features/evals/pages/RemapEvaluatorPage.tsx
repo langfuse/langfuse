@@ -9,8 +9,7 @@ import {
   isTraceTarget,
 } from "@/src/features/evals/utils/typeHelpers";
 import { type PartialConfig } from "@/src/features/evals/types";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/ui/button";
 import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { DismissController } from "@/src/components/DismissController";
@@ -21,8 +20,8 @@ import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilit
 import {
   useIsInAppAgentLauncherVisible,
   useInAppAiAgent,
-} from "@/src/features/in-app-agent";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+} from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useEvalUpgradeAssistantPlan } from "@/src/features/v4-migration/useV4UpgradeAssistantSupport";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useProjectV4SdkData } from "@/src/features/v4-migration/hooks/useV4MigrationData";
@@ -31,7 +30,7 @@ import {
   DEFAULT_OBSERVATION_FILTER_WHEN_REMAPPING,
 } from "@/src/features/evals/utils/evaluator-constants";
 import { buildModernEvaluatorsUrl } from "@/src/features/v4-migration/evaluatorMigrationUrls";
-import { useReadPath } from "@/src/features/events";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 
 const V4_DOCS_URL = "https://langfuse.com/docs/v4";
 const EVAL_MIGRATION_DOCS_URL =
@@ -179,6 +178,7 @@ export default function RemapEvaluatorPage() {
               <Callout
                 variant="info"
                 align="top"
+                icon={Zap}
                 actions={[
                   ...(isInAppAgentLauncherVisible
                     ? [
@@ -194,26 +194,23 @@ export default function RemapEvaluatorPage() {
                 ]}
                 onDismiss={onDismiss}
               >
-                <div className="flex items-start gap-2">
-                  <Zap size="base" __rawClassName="mt-0.5" />
-                  <span>
-                    <span className="font-bold">
-                      This evaluator needs an upgrade for Langfuse v4.
-                    </span>{" "}
-                    Evaluators are moving to observation-level. Upgrade this
-                    configuration to keep its scores aligned with the v4 data
-                    model.{" "}
-                    <a
-                      href={EVAL_MIGRATION_DOCS_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline"
-                    >
-                      Learn more about evaluator upgrades
-                    </a>
-                    .
-                  </span>
-                </div>
+                <span>
+                  <span className="font-bold">
+                    This evaluator needs an upgrade for Langfuse v4.
+                  </span>{" "}
+                  Evaluators are moving to observation-level. Upgrade this
+                  configuration to keep its scores aligned with the v4 data
+                  model.{" "}
+                  <a
+                    href={EVAL_MIGRATION_DOCS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    Learn more about evaluator upgrades
+                  </a>
+                  .
+                </span>
               </Callout>
             )}
           </DismissController>
@@ -237,15 +234,13 @@ export default function RemapEvaluatorPage() {
         <div>
           {isLoading ? (
             <div className="grid grid-cols-2 gap-6">
-              <Skeleton className="h-[600px] w-full" />
-              <Skeleton className="h-[600px] w-full" />
+              <div className="bg-skeleton h-[600px] w-full rounded-md" />
+              <div className="bg-skeleton h-[600px] w-full rounded-md" />
             </div>
           ) : !oldConfig || !evalTemplate ? (
-            <Alert variant="destructive">
-              <Alert.Description>
-                Failed to load eval configuration or template.
-              </Alert.Description>
-            </Alert>
+            <Banner variant="error">
+              Failed to load eval configuration or template.
+            </Banner>
           ) : (
             <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_2px_minmax(0,1fr)] items-start">
               {/* LEFT: Read-only old config */}

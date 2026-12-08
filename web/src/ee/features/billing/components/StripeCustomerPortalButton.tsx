@@ -1,7 +1,8 @@
 import { Button } from "@/src/components/ui/button";
+import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 import { api } from "@/src/utils/api";
 import { useEffect, useState } from "react";
-import { showToast } from "@/src/features/notifications";
+import { showToast } from "@/src/features/notifications/showToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 export const StripeCustomerPortalButton = ({
@@ -11,7 +12,8 @@ export const StripeCustomerPortalButton = ({
 }: {
   orgId: string | undefined;
   title: string;
-  variant: "secondary" | "default";
+  /** "inline-link" reads as a link inside a line of text, without a button's box. */
+  variant: "secondary" | "default" | "inline-link";
 }) => {
   const [loading, setLoading] = useState(false);
 
@@ -49,8 +51,10 @@ export const StripeCustomerPortalButton = ({
     try {
       setLoading(true);
       const { data, error } = await portalQuery.refetch();
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrown here and handled by the local catch + showToast below
       if (error) throw error;
       if (data) {
+        // eslint-disable-next-line @repo/no-location-navigation -- Stripe Customer Portal is an external URL
         window.location.href = data;
       } else {
         showToast({
@@ -74,6 +78,17 @@ export const StripeCustomerPortalButton = ({
       // setLoading(false);
     }
   };
+
+  if (variant === "inline-link") {
+    return (
+      <DesignSystemButton
+        variant="text"
+        text={loading ? "Opening…" : title}
+        onClick={onClick}
+        disabled={!orgId || loading}
+      />
+    );
+  }
 
   return (
     <Button

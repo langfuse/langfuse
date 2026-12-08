@@ -1,12 +1,17 @@
+import { useRouter } from "next/router";
+import { asSingleQueryParam } from "@/src/hooks/useReadyRouteParams";
+import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
 /* eslint-disable no-nested-ternary */
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useSession } from "next-auth/react";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
-import { useReadPath, V4_PREVIEW_LABEL } from "@/src/features/events";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
+import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import {
   featurePreviewLabels,
-  useInternalFeaturesEnabled,
-} from "@/src/features/feature-flags";
+  isFeaturePreviewAvailable,
+} from "@/src/features/feature-flags/available-flags";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
@@ -26,13 +31,20 @@ export function ControlledFeaturePreviewModal({
   onOpenChange,
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
-  const internalViewEnabled = useInternalFeaturesEnabled();
+  const router = useRouter();
   const { isV4 } = useReadPath();
   const capture = usePostHogClientCapture();
+  const utils = api.useUtils();
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
         await authSession.update();
+        if (variables.flag === "dashboardWidgets") {
+          await Promise.all([
+            utils.dashboard.invalidate(),
+            utils.dashboardWidgets.invalidate(),
+          ]);
+        }
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
@@ -60,38 +72,46 @@ export function ControlledFeaturePreviewModal({
     (authSession.data?.user?.featureFlags.sessionViewV2 === true ||
       authSession.data?.environment.enableExperimentalFeatures === true);
 
+  const enableExperimentalFeatures =
+    authSession.data?.environment.enableExperimentalFeatures === true;
+  const unifiedViewWarningReason = (() => {
+    if (!isV4) {
+      return `Unified Trace and Session View requires ${V4_PREVIEW_LABEL}.`;
+    }
+    if (enableExperimentalFeatures) {
+      return "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it.";
+    }
+    return undefined;
+  })();
+
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
-    skillManagement: {
-      enabled:
-        isV4 &&
-        (authSession.data?.user?.featureFlags.skillManagement === true ||
-          authSession.data?.environment.enableExperimentalFeatures === true),
-      disabled:
-        !isV4 ||
-        authSession.data?.environment.enableExperimentalFeatures === true,
-      warningReason: !isV4
-        ? `Skill Management requires ${V4_PREVIEW_LABEL}. Turn it on to enable this preview.`
-        : authSession.data?.environment.enableExperimentalFeatures === true
-          ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
-          : undefined,
-      onToggle: onToggle("skillManagement"),
-      isToggling: setFeaturePreviewEnabled.isPending,
-    },
-    ...(authSession.data?.user?.admin === true
+    ...(isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: isV4 })
       ? {
-          langfuseTopics: {
-            enabled:
-              internalViewEnabled ||
-              authSession.data.user.featureFlags.langfuseTopics === true,
-            disabled: internalViewEnabled,
-            warningReason: internalViewEnabled
-              ? "Topics is enabled by Internal view. Switch to External view to manage this preview separately."
+          dashboardWidgets: {
+            enabled: canAuthorDashboardBlocks(
+              authSession.data,
+              asSingleQueryParam(router.query.projectId),
+            ),
+            disabled: enableExperimentalFeatures,
+            warningReason: enableExperimentalFeatures
+              ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
               : undefined,
-            onToggle: onToggle("langfuseTopics"),
+            onToggle: onToggle("dashboardWidgets"),
             isToggling: setFeaturePreviewEnabled.isPending,
           },
         }
       : {}),
+    unifiedTraceSessionView: {
+      enabled:
+        isV4 &&
+        (authSession.data?.user?.featureFlags.unifiedTraceSessionView ===
+          true ||
+          enableExperimentalFeatures),
+      disabled: !isV4 || enableExperimentalFeatures,
+      warningReason: unifiedViewWarningReason,
+      onToggle: onToggle("unifiedTraceSessionView"),
+      isToggling: setFeaturePreviewEnabled.isPending,
+    },
     sessionViewV2: {
       enabled: isModernSessionEnabled,
       disabled:
@@ -111,7 +131,6 @@ export function ControlledFeaturePreviewModal({
         (authSession.data?.user?.featureFlags.sessionViewV2Timeline === true ||
           authSession.data?.environment.enableExperimentalFeatures === true),
       disabled:
-        !isV4 ||
         !isModernSessionEnabled ||
         authSession.data?.environment.enableExperimentalFeatures === true,
       warningReason: !isV4

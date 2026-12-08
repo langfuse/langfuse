@@ -1,23 +1,29 @@
+import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
+import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
-import {
-  PopoverFilterBuilder,
-  useQueryFilterState,
-  MultiSelect,
-} from "@/src/features/filters";
+import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
+import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
+import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 
 import {
   LANGFUSE_HOME_DASHBOARD_DEFINITION,
   LANGFUSE_HOME_DASHBOARD_ID,
-  type ColumnDefinition,
   type FilterState,
 } from "@langfuse/shared";
 
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 import { StringParam, useQueryParam } from "use-query-params";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
@@ -25,17 +31,18 @@ import {
 } from "@/src/utils/date-range-utils";
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import { useDebounce } from "@/src/hooks/useDebounce";
-import { useEntitlementLimit } from "@/src/features/entitlements";
+import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
 import Page from "@/src/components/layouts/Page";
 
+import { useEnvironmentFilter } from "@/src/hooks/useEnvironmentFilter";
+import { convertSelectedEnvironmentsToFilter } from "@/src/utils/environmentFilter";
 import {
-  convertSelectedEnvironmentsToFilter,
-  useEnvironmentFilter,
-} from "@/src/hooks/useEnvironmentFilter";
-import { useReadPath, type ResolvedReadPath } from "@/src/features/events";
+  useReadPath,
+  type ResolvedReadPath,
+} from "@/src/features/events/hooks/useReadPath";
+
 import { type ViewVersion } from "@langfuse/shared/query";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
-import { NoDataOrLoading } from "@/src/components/NoDataOrLoading";
 import {
   DashboardQuerySchedulerProvider,
   getDashboardQuerySchedulerMaxConcurrent,
@@ -43,15 +50,18 @@ import {
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import Link from "next/link";
 import { LockIcon, PencilIcon } from "@langfuse/icons";
-import { showErrorToast } from "@/src/features/notifications";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
-import { useHasProjectAccess } from "@/src/features/rbac";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Button } from "@/src/components/ui/button";
-import { DashboardGrid } from "@/src/features/widgets/components/DashboardGrid";
-import { HomeDashboardSelect } from "@/src/features/dashboard/components/HomeDashboardSelect";
-import { useQueryProjectOrOrganization } from "@/src/features/projects";
-import { setupTracingRoute } from "@/src/features/setup";
+import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/DashboardBlocksProvider";
+import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
+import { ConnectedHomeDashboardSelect } from "@/src/features/dashboard/components/ConnectedHomeDashboardSelect";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
+import { setupTracingRoute } from "@/src/features/setup/setupRoutes";
+
+const WIDGET_FILTER_DEBOUNCE_MS = 600;
 
 // Controller: no widget query may fire before the session resolves the v3/v4
 // read path — an unresolved session used to read as v3, fire a full wave of
@@ -62,7 +72,9 @@ export default function ProjectHomePage() {
   if (readPath === "unknown") {
     return (
       <Page withPadding scrollable headerProps={{ title: "Home" }}>
-        <NoDataOrLoading isLoading />
+        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+          <div className="bg-skeleton h-full w-full rounded-md" />
+        </div>
       </Page>
     );
   }
@@ -73,6 +85,10 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   const router = useRouter();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
+  const onFilterAnalyticsEvent = useFilterBuilderAnalytics(
+    "home-dashboard",
+    false,
+  );
   const projectId = router.query.projectId as string;
   const { project } = useQueryProjectOrOrganization();
   const { data: hasTracingConfigured, isLoading: isTracingCheckLoading } =
@@ -112,6 +128,17 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     "dashboard",
     projectId,
   );
+  const [widgetFilters, setWidgetFilters] = useState(userFilterState);
+  useEffect(() => {
+    const timeout = setTimeout(
+      () =>
+        setWidgetFilters((current) =>
+          isEqual(current, userFilterState) ? current : userFilterState,
+        ),
+      WIDGET_FILTER_DEBOUNCE_MS,
+    );
+    return () => clearTimeout(timeout);
+  }, [userFilterState]);
 
   const { nameOptions, tagsOptions } = useDashboardFilterOptions({
     projectId,
@@ -129,9 +156,8 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   const { selectedEnvironments, setSelectedEnvironments } =
     useEnvironmentFilter(environmentOptions, projectId);
   const setSelectedEnvironmentsDebounced = useDebounce(setSelectedEnvironments);
-  const setUserFilterStateDebounced = useDebounce(setUserFilterState);
 
-  const filterColumns: ColumnDefinition[] = [
+  const filterColumns: ComponentProps<typeof FilterInput>["columns"] = [
     {
       name: "Trace Name",
       id: "traceName",
@@ -266,8 +292,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     capture,
   ]);
 
-  // Home is a viewing surface: no in-place editing (that lives in the
-  // Dashboards section, one pencil click away).
   const definition =
     displayedDashboard?.definition ?? LANGFUSE_HOME_DASHBOARD_DEFINITION;
 
@@ -276,10 +300,10 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   const gridFilterState: FilterState = useMemo(
     () => [
       ...(displayedDashboard?.filters ?? []),
-      ...userFilterState,
+      ...widgetFilters,
       ...environmentFilter,
     ],
-    [displayedDashboard?.filters, userFilterState, environmentFilter],
+    [displayedDashboard?.filters, widgetFilters, environmentFilter],
   );
 
   const getWidgetSchedulerId = useCallback(
@@ -295,7 +319,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
       metricsVersion,
       absoluteTimeRange?.from?.toISOString() ?? "",
       absoluteTimeRange?.to?.toISOString() ?? "",
-      JSON.stringify(userFilterState),
+      JSON.stringify(widgetFilters),
       selectedEnvironments.join(","),
     ].join("|");
   }, [
@@ -305,7 +329,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
     metricsVersion,
     projectId,
     selectedEnvironments,
-    userFilterState,
+    widgetFilters,
   ]);
 
   const schedulerStore = useDashboardQueryScheduler({
@@ -352,30 +376,22 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           title: "Home",
           actionButtonsLeft: (
             <>
-              <MultiSelect
-                title="Environment"
-                label="Env"
-                values={selectedEnvironments}
+              <EnvironmentSelect
+                value={selectedEnvironments}
                 onValueChange={setSelectedEnvironmentsDebounced}
-                options={environmentOptions.map((env) => ({
-                  value: env,
-                }))}
-                className="my-0 w-auto overflow-hidden"
+                options={environmentOptions}
               />
-              <PopoverFilterBuilder
+              <FilterInput
+                value={userFilterState}
+                onChange={setUserFilterState}
+                onAnalyticsEvent={onFilterAnalyticsEvent}
                 columns={filterColumns}
-                filterState={userFilterState}
-                onChange={setUserFilterStateDebounced}
-                // Analytics (LFE-10781): project-home dashboard filter — a
-                // v3/legacy surface (not the v4 events table).
-                tableName="home-dashboard"
-                isV4={false}
               />
             </>
           ),
           actionButtonsRight: (
             <>
-              <HomeDashboardSelect
+              <ConnectedHomeDashboardSelect
                 projectId={projectId}
                 value={dashboardId}
                 defaultDashboardId={appliedDefaultId}
@@ -435,7 +451,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                   Dashboard
                 </span>
                 <div className="[&_[role=combobox]]:w-full [&_[role=combobox]]:max-w-none">
-                  <HomeDashboardSelect
+                  <ConnectedHomeDashboardSelect
                     projectId={projectId}
                     value={dashboardId}
                     defaultDashboardId={appliedDefaultId}
@@ -502,23 +518,18 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 <span className="text-muted-foreground col-span-2 px-2 text-xs">
                   Data
                 </span>
-                <MultiSelect
-                  title="Environment"
+                <EnvironmentSelect
                   label="Environment"
-                  values={selectedEnvironments}
+                  value={selectedEnvironments}
                   onValueChange={setSelectedEnvironmentsDebounced}
-                  options={environmentOptions.map((env) => ({ value: env }))}
-                  className="my-0 w-full overflow-hidden"
+                  options={environmentOptions}
                 />
-                <div className="[&_button]:w-full [&_button]:justify-between [&>div]:w-full">
-                  <PopoverFilterBuilder
-                    columns={filterColumns}
-                    filterState={userFilterState}
-                    onChange={setUserFilterStateDebounced}
-                    tableName="home-dashboard"
-                    isV4={false}
-                  />
-                </div>
+                <FilterInput
+                  value={userFilterState}
+                  onChange={setUserFilterState}
+                  onAnalyticsEvent={onFilterAnalyticsEvent}
+                  columns={filterColumns}
+                />
               </div>
             </>
           ),
@@ -543,24 +554,42 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
             }
           />
         </PageHeaderControlsPortal>
-        {!isDashboardDataReady || isResolvingDashboard ? (
-          <NoDataOrLoading isLoading />
-        ) : (
-          <DashboardGrid
-            widgets={definition.widgets}
-            onChange={() => undefined}
-            canEdit={false}
-            dashboardId={dashboardId}
-            projectId={projectId}
-            readPath={readPath}
-            dateRange={absoluteTimeRange}
-            filterState={gridFilterState}
-            onDeleteWidget={() => undefined}
-            dashboardOwner={dashboardOwner}
-            getWidgetSchedulerId={getWidgetSchedulerId}
-            readOnly
-          />
-        )}
+        <DashboardBlocksProvider
+          key={`${projectId}:${dashboardId}`}
+          projectId={projectId}
+          dashboardId={dashboardId}
+          canEdit={dashboardOwner === "PROJECT" && hasRbacCUDAccess}
+          canCloneToEdit={dashboardOwner === "LANGFUSE" && hasRbacCUDAccess}
+          readPath={readPath}
+          dateRange={absoluteTimeRange}
+          filterState={gridFilterState}
+          widgets={definition.widgets}
+          dashboardReady={!isResolvingDashboard}
+        >
+          {!isDashboardDataReady || isResolvingDashboard ? (
+            <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+              <div className="bg-skeleton h-full w-full rounded-md" />
+            </div>
+          ) : (
+            <DashboardWidgetsGrid
+              dashboardName={dashboardName}
+              gridProps={{
+                widgets: definition.widgets,
+                onChange: () => undefined,
+                canEdit: false,
+                dashboardId,
+                projectId,
+                readPath,
+                dateRange: absoluteTimeRange,
+                filterState: gridFilterState,
+                onDeleteWidget: () => undefined,
+                dashboardOwner,
+                getWidgetSchedulerId,
+                readOnly: true,
+              }}
+            />
+          )}
+        </DashboardBlocksProvider>
       </Page>
     </DashboardQuerySchedulerProvider>
   );

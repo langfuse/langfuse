@@ -15,7 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import {
@@ -24,7 +24,7 @@ import {
   type Prompt,
 } from "@langfuse/shared";
 import { LabelCommandItem } from "./LabelCommandItem";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   isReservedPromptLabel,
   toPromptLabelListItems,
@@ -37,13 +37,11 @@ export function SetPromptVersionLabels({
   prompt,
   isOpen,
   setIsOpen,
-  maxVisibleLabels = 8,
 }: {
   promptLabels: string[];
   prompt: Prompt;
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
-  maxVisibleLabels?: number;
 }) {
   const projectId = useProjectIdFromURL();
   const utils = api.useUtils();
@@ -176,7 +174,7 @@ export function SetPromptVersionLabels({
           <LabelList
             labels={toPromptLabelListItems(promptLabels)}
             layout="inline"
-            maxVisible={maxVisibleLabels}
+            maxVisible={8}
           />
         )}
         <PopoverTrigger asChild>

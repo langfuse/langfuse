@@ -1,25 +1,31 @@
+import { cn } from "@/src/utils/tailwind";
 import {
   DECISION_MODEL_LIMITS,
   DecisionModelQuestionType,
+  EvalTargetObject,
+  TopicsTargetObject,
 } from "@langfuse/shared";
 import { Sparkles } from "@langfuse/icons";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Label } from "@/src/components/ui/label";
 import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
 import { DecisionModelQuestionCard } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelQuestionCard/DecisionModelQuestionCard";
 import { QUESTION_TYPE_COPY } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/QuestionTypeSelector/QuestionTypeSelector";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import type {
   DecisionModelQuestionDraft,
   DecisionModelQuestionDraftErrors,
 } from "@/src/features/evals/v2/types/decisionModel";
 
-export const QUESTION_EXAMPLES: Record<
+type QuestionExamples = Record<
   DecisionModelQuestionType,
   Omit<DecisionModelQuestionDraft, "id">
-> = {
+>;
+
+const OBSERVATION_QUESTION_EXAMPLES: QuestionExamples = {
   [DecisionModelQuestionType.CHOICE]: {
     type: DecisionModelQuestionType.CHOICE,
     scoreName: "send_readiness",
@@ -65,22 +71,25 @@ export const QUESTION_EXAMPLES: Record<
   },
 };
 
-/** OpenAI questions cannot name state fields, so these examples stay plain. */
-export const OPENAI_QUESTION_EXAMPLES: Record<
-  DecisionModelQuestionType,
-  Omit<DecisionModelQuestionDraft, "id">
+/** Examples only reference the starter state keys of their test target. */
+export const QUESTION_EXAMPLES: Record<
+  EvaluatorTargetObject,
+  QuestionExamples
 > = {
-  [DecisionModelQuestionType.CHOICE]: {
-    ...QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
-    instructions: "Is the reply ready to send to the customer?",
-  },
-  [DecisionModelQuestionType.SCORE]: {
-    ...QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
-    instructions: "How frustrated is the customer?",
-  },
-  [DecisionModelQuestionType.NOUL]: {
-    ...QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL],
-    instructions: "Does the customer request a refund?",
+  [EvalTargetObject.EVENT]: OBSERVATION_QUESTION_EXAMPLES,
+  [TopicsTargetObject]: {
+    [DecisionModelQuestionType.CHOICE]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
+      instructions: "Is the last reply in `messages` ready to send?",
+    },
+    [DecisionModelQuestionType.SCORE]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
+      instructions: "How frustrated is the customer in `messages`?",
+    },
+    [DecisionModelQuestionType.NOUL]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL],
+      instructions: "Does the customer request a refund in `messages`?",
+    },
   },
 };
 
@@ -100,8 +109,7 @@ export function DecisionModelQuestionList({
   onAddExample,
   onRemove,
   onReorder,
-  plainInstructions = false,
-  examples = QUESTION_EXAMPLES,
+  examples = QUESTION_EXAMPLES[EvalTargetObject.EVENT],
 }: {
   questions: DecisionModelQuestionDraft[];
   expandedId: string | null;
@@ -113,29 +121,22 @@ export function DecisionModelQuestionList({
   onAddExample: (type: DecisionModelQuestionType) => void;
   onRemove: (id: string) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
-  plainInstructions?: boolean;
-  examples?: Record<
-    DecisionModelQuestionType,
-    Omit<DecisionModelQuestionDraft, "id">
-  >;
+  examples?: QuestionExamples;
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <Label className="flex items-baseline gap-1.5">
-        Questions
-        <span className="inline-flex self-center">
-          <InfoTooltip label="About questions">
-            Each question is one snap judgment about the state and writes one
-            score. All questions are answered in a single model call, so a
-            second or tenth question costs only its own tokens.
-          </InfoTooltip>
-        </span>
+      <div className="text-muted-foreground flex items-baseline gap-1.5 text-sm font-bold">
+        <Label>Questions</Label>
+        <InfoHint
+          label="About questions"
+          content="Each question is one snap judgment about the state and writes one score. All questions are answered in a single model call, so a second or tenth question costs only its own tokens."
+        />
         {questions.length > 40 ? (
-          <span className="text-muted-foreground text-xs leading-none font-normal">
+          <span className="text-xs leading-none font-normal">
             {questions.length} of {DECISION_MODEL_LIMITS.maxQuestions}
           </span>
         ) : null}
-      </Label>
+      </div>
 
       {questions.length === 0 ? (
         <div className="text-muted-foreground flex flex-col items-start gap-3 rounded-md border border-dashed p-4 text-sm">
@@ -183,18 +184,19 @@ export function DecisionModelQuestionList({
                 questions.length > 1 ? () => onRemove(question.id) : null
               }
               errors={errorsById[question.id]}
-              plainInstructions={plainInstructions}
             />
           )}
         />
       )}
 
-      <div className="flex items-center gap-1.5">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-1.5",
+          // Flush with the question cards, which sit after the drag handle.
+          questions.length > 0 && "pl-6",
+        )}
+      >
         <TextActionButton text="Add question" onClick={onAdd} />
-        <InfoTooltip label="About extra questions">
-          Answered together in one call; extra questions add only their own
-          tokens.
-        </InfoTooltip>
       </div>
     </div>
   );

@@ -302,13 +302,13 @@ for (const m of plan.values()) {
 
 const hasCaseOnly = pending.some(isCaseOnly);
 
-if (!pending.length) {
+if (pending.length === 0) {
   console.log(
     `${green("already applied")} — ${done.length} path${done.length === 1 ? "" : "s"} already at ${toDir}`,
   );
   process.exit(0);
 }
-if (done.length)
+if (done.length > 0)
   console.log(
     dim(`${done.length} of ${plan.size} already at ${toDir} — moving the rest`),
   );
@@ -327,25 +327,28 @@ console.log();
 
 // --- language service over a mutable in-memory layout ------------------------
 const t0 = Date.now();
-const parsed = ts.getParsedCommandLineOfConfigFile(
-  `${webRoot}/tsconfig.json`,
-  {},
-  {
-    useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
-    readDirectory: ts.sys.readDirectory,
-    fileExists: ts.sys.fileExists,
-    readFile: ts.sys.readFile,
-    getCurrentDirectory: () => webRoot,
-    onUnRecoverableConfigFileDiagnostic: (dg) => {
-      console.error(ts.flattenDiagnosticMessageText(dg.messageText, "\n"));
-      process.exit(1);
+const projects = ["tsconfig.json"].map((configName) => {
+  const parsed = ts.getParsedCommandLineOfConfigFile(
+    `${webRoot}/${configName}`,
+    {},
+    {
+      useCaseSensitiveFileNames: ts.sys.useCaseSensitiveFileNames,
+      readDirectory: ts.sys.readDirectory,
+      fileExists: ts.sys.fileExists,
+      readFile: ts.sys.readFile,
+      getCurrentDirectory: () => webRoot,
+      onUnRecoverableConfigFileDiagnostic: (dg) => {
+        console.error(ts.flattenDiagnosticMessageText(dg.messageText, "\n"));
+        process.exit(1);
+      },
     },
-  },
-);
-if (!parsed) {
-  console.error("could not read web/tsconfig.json");
-  process.exit(1);
-}
+  );
+  if (!parsed) {
+    console.error(`could not read web/${configName}`);
+    process.exit(1);
+  }
+  return parsed;
+});
 
 /** @type {(p: string) => string} */
 const norm = (p) => p.replace(/\\/g, "/");
@@ -356,7 +359,9 @@ const removed = new Set();
 /** @type {Map<string, number>} */
 const versions = new Map();
 /** @type {Set<string>} */
-const scriptFileNames = new Set(parsed.fileNames.map(norm));
+const scriptFileNames = new Set(
+  projects.flatMap((project) => project.fileNames).map(norm),
+);
 let projectVersion = 0;
 
 /** @type {(p: string) => string | undefined} */
@@ -394,7 +399,7 @@ const lsHost = {
   },
   getProjectVersion: () => String(projectVersion),
   getCurrentDirectory: () => webRoot,
-  getCompilationSettings: () => parsed.options,
+  getCompilationSettings: () => projects[0].options,
   getDefaultLibFileName: (o) => ts.getDefaultLibFilePath(o),
   // a case-only rename is only a rename under case-sensitive comparison
   useCaseSensitiveFileNames: () =>
@@ -606,7 +611,7 @@ for (const [dest, original] of movedOriginal) {
     const resolved = ts.resolveModuleName(
       spec,
       dest,
-      parsed.options,
+      projects[0].options,
       overlayResolutionHost,
     ).resolvedModule?.resolvedFileName;
     const bucket =
@@ -667,14 +672,14 @@ if (followed.size) {
 const git = (cmd, cmdArgs) =>
   execFileSync("git", [cmd, ...cmdArgs], { cwd: webRoot, encoding: "utf8" });
 
-// Rewriting a file that already has uncommitted work in it also runs prettier
+// Rewriting a file that already has uncommitted work in it also runs Oxfmt
 // over that work — worth saying out loud before it happens.
-if (importerFiles.length) {
+if (importerFiles.length > 0) {
   const rels = importerFiles.map((f) => relative(webRoot, f));
   const dirty = git("status", ["--porcelain", "--", ...rels])
     .split("\n")
     .filter(Boolean);
-  if (dirty.length) {
+  if (dirty.length > 0) {
     console.log(
       red(
         `${dirty.length} file${dirty.length === 1 ? "" : "s"} to rewrite already ha${dirty.length === 1 ? "s" : "ve"} uncommitted changes:`,
@@ -695,7 +700,7 @@ if (dryRun) {
 // that rather than a reset — including when the apply itself dies halfway.
 /** @type {(moves: Move[]) => void} */
 function printRevert(moves) {
-  if (!moves.length) return;
+  if (moves.length === 0) return;
   console.log();
   console.log(dim("revert:"));
   // a renamed file's inverse is a rename, not a move into its old directory —
@@ -746,16 +751,15 @@ try {
   }
   const rewritten = [...new Set([...importerFiles, ...followed.keys()])];
   for (const f of rewritten) writeFileSync(f, currentText(f) ?? "", "utf8");
-  if (rewritten.length)
-    // a specifier gets longer or shorter, so prettier may want to re-wrap the line
+  if (rewritten.length > 0)
+    // A specifier gets longer or shorter, so Oxfmt may re-wrap the line.
     execFileSync(
       "pnpm",
       [
         "exec",
-        "prettier",
+        "oxfmt",
         "--write",
-        "--log-level",
-        "warn",
+        "--",
         ...rewritten.map((f) => relative(webRoot, f)),
       ],
       { cwd: webRoot, stdio: "inherit" },
@@ -810,7 +814,7 @@ for (const m of pending) {
   }
 }
 console.log();
-if (dangling.length) {
+if (dangling.length > 0) {
   console.log(
     red(
       `${dangling.length} reference${dangling.length === 1 ? "" : "s"} to the old path survive as strings — tsc cannot see these:`,

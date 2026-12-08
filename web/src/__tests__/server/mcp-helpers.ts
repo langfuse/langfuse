@@ -6,17 +6,44 @@
  */
 
 import { randomUUID } from "crypto";
+import type { EditableWidgetDefinition } from "@langfuse/shared/dashboards";
 import { prisma, type Role } from "@langfuse/shared/src/db";
+import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
+  allProjectActions,
   OrganizationId,
   ProjectId,
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
 import type { ServerContext } from "@/src/features/mcp/types";
-import { authenticator } from "@/src/features/apiKey/server";
+import type { AuthorizationContext } from "@/src/features/auth/policy/types";
+import type { RegisteredTool } from "@/src/features/mcp/server/tools";
+import { authenticator } from "@/src/features/apiKey/authenticator";
+
+export const mcpWidgetDefinition = (
+  title: string,
+): Extract<EditableWidgetDefinition, { kind: "multiQuery" }> => ({
+  schemaVersion: 1,
+  kind: "multiQuery",
+  config: {
+    title,
+    description: "Created by MCP",
+    queries: [
+      {
+        id: "A",
+        label: "Observations",
+        view: "observations",
+        metrics: [{ id: "count", measure: "count", aggregation: "count" }],
+        dimensions: [],
+        filters: [],
+      },
+    ],
+    display: { chartType: "NUMBER" },
+  },
+});
 
 /**
  * Creates a complete MCP test setup including:
@@ -54,10 +81,10 @@ export async function createMcpTestSetup(): Promise<{
     projectId,
     orgId,
     apiKeyId: apiKey.id,
-    accessLevel: "project",
     publicKey: result.publicKey,
     plan: "oss",
     rateLimitOverrides: [],
+    accessAuditLogEnabled: false,
     auth: authenticated.context,
   };
 
@@ -85,12 +112,10 @@ export async function createUserWithOrgRole(params: {
     },
   });
 
-  await prisma.organizationMembership.create({
-    data: {
-      orgId: params.orgId,
-      userId: user.id,
-      role: params.role,
-    },
+  await createOrgMembership(prisma, {
+    orgId: params.orgId,
+    userId: user.id,
+    role: params.role,
   });
 
   return { userId: user.id };
@@ -134,10 +159,10 @@ export async function createInAppAgentMcpContext(params: {
       projectId: params.projectId,
       orgId: params.orgId,
       apiKeyId: apiKey.id,
-      accessLevel: "project",
       publicKey: apiKey.publicKey,
       plan: "oss",
       rateLimitOverrides: [],
+      accessAuditLogEnabled: false,
       auth: authenticated.context,
     },
   };
@@ -162,15 +187,66 @@ export async function protectPromptLabel(params: {
 export function mockServerContext(
   overrides?: Partial<ServerContext>,
 ): ServerContext {
+  const projectId = overrides?.projectId ?? "test-project-id";
+  const orgId = overrides?.orgId ?? "test-org-id";
+  const apiKeyId = overrides?.apiKeyId ?? "test-api-key-id";
+  const publicKey = overrides?.publicKey ?? "pk-lf-test";
   return {
-    projectId: overrides?.projectId ?? "test-project-id",
-    orgId: overrides?.orgId ?? "test-org-id",
-    apiKeyId: overrides?.apiKeyId ?? "test-api-key-id",
-    accessLevel: "project",
-    publicKey: overrides?.publicKey ?? "pk-lf-test",
+    projectId,
+    orgId,
+    apiKeyId,
+    publicKey,
     plan: overrides?.plan ?? "oss",
     rateLimitOverrides: overrides?.rateLimitOverrides ?? [],
+    accessAuditLogEnabled: overrides?.accessAuditLogEnabled ?? false,
+    auth: mockAuthorizationContext({ projectId, orgId, apiKeyId, publicKey }),
     ...overrides,
+  };
+}
+
+/**
+ * Creates a mock policy context for a legacy project API key, allowed every
+ * project action on its project.
+ */
+export function mockAuthorizationContext(params: {
+  projectId: string;
+  orgId: string;
+  apiKeyId: string;
+  publicKey: string;
+}): AuthorizationContext {
+  return {
+    principal: {
+      kind: "apiKey",
+      apiKeyId: params.apiKeyId,
+      userId: null,
+      isInAppAgentKey: false,
+      publicKey: params.publicKey,
+      scope: "PROJECT",
+      presentation: "privateKey",
+      organizations: [
+        {
+          orgId: params.orgId,
+          projectIds: [params.projectId],
+          organizationCreatedAt: "2026-01-01T00:00:00.000Z",
+          plan: "oss",
+          rateLimitOverrides: [],
+          isIngestionSuspended: false,
+        },
+      ],
+      boundResource: { orgId: params.orgId, projectId: params.projectId },
+    },
+    policies: [
+      [
+        {
+          id: "system/LEGACY_PROJECT_API_KEY:project",
+          tenantId: OrganizationId(params.orgId),
+          roleId: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+          effect: "ALLOW",
+          actions: allProjectActions,
+          resources: [ProjectId(params.projectId)],
+        },
+      ],
+    ],
   };
 }
 
@@ -268,11 +344,10 @@ export async function createPromptInDb(params: {
  * Helper to check if a tool has the correct MCP annotations.
  */
 export function verifyToolAnnotations(
-  toolDefinition: { annotations?: Record<string, boolean> },
+  toolDefinition: { annotations?: Record<string, unknown> },
   expectedAnnotations: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
-    expensiveHint?: boolean;
   },
 ): void {
   const annotations = toolDefinition.annotations ?? {};
@@ -286,10 +361,20 @@ export function verifyToolAnnotations(
       expectedAnnotations.destructiveHint,
     );
   }
+}
 
-  if (expectedAnnotations.expensiveHint !== undefined) {
-    expect(annotations.expensiveHint).toBe(expectedAnnotations.expensiveHint);
-  }
+/** The tool with this name, when the context may list and call it. */
+export async function findCallableTool(
+  name: string,
+  context: ServerContext,
+): Promise<RegisteredTool | undefined> {
+  // Imported on use: the tool list loads every feature module, which fails in
+  // tests that import these helpers while partially mocking their dependencies
+  // (such as `@langfuse/shared/src/db` in the v4 migration tests).
+  const { canCallTool, getEnabledTool } =
+    await import("@/src/features/mcp/server/tools");
+  const tool = await getEnabledTool(name, context);
+  return tool && canCallTool(tool, context) ? tool : undefined;
 }
 
 /**

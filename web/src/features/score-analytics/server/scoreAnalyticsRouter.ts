@@ -6,6 +6,7 @@ import {
 } from "@/src/server/api/trpc";
 import {
   getScoresGroupedByNameSourceType,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   convertDateToClickhouseDateTime,
   shouldSkipScoresDedup,
@@ -13,6 +14,7 @@ import {
 import { buildEstimateQuery } from "./buildEstimateQuery";
 import { buildScoreComparisonQuery } from "./buildScoreComparisonQuery";
 
+/** @internal */
 export const createScoreAnalyticsRouter = ({
   adaptiveFinalThreshold = 100_000,
   samplingThreshold = 100_000,

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /**
  * Per-table dedup lowering. Always-on: every compile walks this pass.
  * The physical idiom is the one already used in production SQL for that
@@ -66,8 +67,9 @@ export class DedupLoweringPlugin implements KyselyPlugin {
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     const transformer = new DedupLoweringTransformer();
     const lowered = transformer.transformNode(args.node) as RootOperationNode;
-    // A rewritten root is a new object; restamp so the compiler will emit.
-    return stampCompiledTree(lowered);
+    // A rewritten root is a new object; it carries over the tenancy stamp
+    // only when the input root has one.
+    return stampCompiledTree(args.node, lowered);
   }
 
   async transformResult(args: PluginTransformResultArgs) {
@@ -229,6 +231,7 @@ function wrapPhysicalFrom(
   from: PhysicalFrom,
   spec: LimitBySpec,
 ): ClickHouseSelectQueryNode {
+  // `select * from <table> where … order by <version> desc limit 1 by <key>`
   const inner: ClickHouseSelectQueryNode = {
     kind: "SelectQueryNode",
     from: FromNode.create([from.fromItem]),
@@ -237,6 +240,7 @@ function wrapPhysicalFrom(
     orderBy: versionOrderBy(from, spec),
     limitBy: limitByNode(from, spec),
   };
+  // The caller's select over `from (<inner>) as <alias>`; its WHERE moved inside.
   const alias = IdentifierNode.create(from.alias ?? from.tableName);
   return {
     ...node,
@@ -260,6 +264,7 @@ function versionOrderBy(from: PhysicalFrom, spec: LimitBySpec): OrderByNode {
   return OrderByNode.create([versionOrderItem(from, spec)]);
 }
 
+/** `<alias>.<version> desc` */
 function versionOrderItem(
   from: PhysicalFrom,
   spec: LimitBySpec,
@@ -270,6 +275,7 @@ function versionOrderItem(
   );
 }
 
+/** `limit 1 by <alias>.<key>, …` */
 function limitByNode(from: PhysicalFrom, spec: LimitBySpec): LimitByNode {
   return LimitByNode.create(
     ValueNode.createImmediate(1),
@@ -277,6 +283,7 @@ function limitByNode(from: PhysicalFrom, spec: LimitBySpec): LimitByNode {
   );
 }
 
+/** `<alias>.<column>`, or bare `<column>` for an unaliased table. */
 function qualifyColumn(from: PhysicalFrom, column: string): OperationNode {
   const col = ColumnNode.create(column);
   return from.alias

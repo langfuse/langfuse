@@ -1,11 +1,16 @@
-import { showErrorToast, showSuccessToast } from "@/src/features/notifications";
+import {
+  widgetDefinitionSchema,
+  toEditableWidgetDefinition,
+} from "@langfuse/shared/dashboards";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
-import { useOrderByState } from "@/src/features/orderBy";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { NumberParam, useQueryParams, withDefault } from "use-query-params";
 import { api } from "@/src/utils/api";
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
-import { useHasProjectAccess } from "@/src/features/rbac";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   buildWidgetExport,
   downloadWidgetJson,
@@ -14,7 +19,7 @@ import {
 } from "@/src/features/widgets/utils/import-export-utils";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useRouter } from "next/router";
 import { type metricAggregations } from "@langfuse/shared/query";
 import { type z } from "zod";
@@ -98,6 +103,8 @@ function ConnectedDashboardWidgetTableContent({
     projectId,
     scope: "dashboards:CUD",
   });
+  const { mutateAsync: saveDefinitionAsync } =
+    api.dashboardWidgets.saveDefinition.useMutation();
   const { mutateAsync: createWidgetAsync } =
     api.dashboardWidgets.create.useMutation();
 
@@ -110,7 +117,12 @@ function ConnectedDashboardWidgetTableContent({
         { staleTime: 30_000 },
       );
 
+      if (widget.invalid)
+        throw new Error(
+          "This widget's configuration is invalid or unsupported.",
+        );
       return {
+        definition: widget.definition ?? undefined,
         name: widget.name,
         description: widget.description,
         view: widget.view,
@@ -189,11 +201,30 @@ function ConnectedDashboardWidgetTableContent({
         if (!projectId) throw new Error("Project ID is missing");
 
         const exportSource = await fetchExportSource(widgetId);
-        await createWidgetAsync({
-          projectId,
-          ...toWidgetCreateFields(exportSource),
-          name: `${exportSource.name} (Copy)`,
-        });
+        if (exportSource.definition) {
+          await saveDefinitionAsync({
+            projectId,
+            definition: toEditableWidgetDefinition(
+              widgetDefinitionSchema.parse({
+                ...exportSource.definition,
+                config: {
+                  ...exportSource.definition.config,
+                  title:
+                    exportSource.definition.kind === "markdown" &&
+                    !exportSource.definition.config.title
+                      ? ""
+                      : `${exportSource.definition.config.title.slice(0, 190)} (Copy)`,
+                },
+              }),
+            ),
+          });
+        } else {
+          await createWidgetAsync({
+            projectId,
+            ...toWidgetCreateFields(exportSource),
+            name: `${exportSource.name} (Copy)`,
+          });
+        }
         capture("dashboard:widget_duplicated", {
           surface: "widget_table",
           kind: "widget",
@@ -204,7 +235,7 @@ function ConnectedDashboardWidgetTableContent({
         showSuccessToast({
           operation: "widget.clone",
           title: "Widget cloned",
-          description: `Created "${exportSource.name} (Copy)".`,
+          description: `Created a copy of "${exportSource.name}".`,
         });
       } catch (error) {
         showErrorToast(
@@ -214,7 +245,14 @@ function ConnectedDashboardWidgetTableContent({
         );
       }
     },
-    [capture, createWidgetAsync, fetchExportSource, projectId, utils],
+    [
+      capture,
+      createWidgetAsync,
+      saveDefinitionAsync,
+      fetchExportSource,
+      projectId,
+      utils,
+    ],
   );
 
   const [orderByState, setOrderByState] = useOrderByState({
@@ -276,7 +314,13 @@ function ConnectedDashboardWidgetTableContent({
       return { status: "error", error: widgetError.message };
     }
     if (widgetStatus === "success") {
-      return { status: "success", data: widgetData.widgets };
+      return {
+        status: "success",
+        data: widgetData.widgets.map((widget) => ({
+          ...widget,
+          definition: widget.invalid ? undefined : widget.definition,
+        })),
+      };
     }
 
     return assertUnreachable(widgetStatus);

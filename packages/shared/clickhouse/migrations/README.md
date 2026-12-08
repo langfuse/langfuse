@@ -12,9 +12,10 @@ cluster name is rendered from `canonical/` into a temporary directory at
 runtime. Source checkouts contain only `canonical/`, so the migration scripts
 render a temporary directory for every mode during local development.
 
-Do not edit or treat the generated `clustered/` and `unclustered/` directories
-as migration sources. Migrations 0001-0047 render byte-for-byte identically to
-the files shipped before the canonical template was introduced.
+The compatibility test pins the rendered SQL for migrations 0001–0047.
+The only differences from the originally shipped SQL are `alter_sync = 2`
+settings on metadata ALTERs in both modes. A later statement can reach a
+replica before it has applied the preceding ALTER, even with `ON CLUSTER`.
 
 Use these explicit placeholders:
 
@@ -24,8 +25,8 @@ Use these explicit placeholders:
 - `{CLICKHOUSE_REPLICATION_PREFIX}` only on engines that should render as
   `Replicated*MergeTree` in clustered mode and `*MergeTree` in unclustered
   mode. Some tables intentionally remain non-replicated in both modes.
-- `{CLICKHOUSE_CLUSTERED_ONLY:...}` for settings required only by replicated
-  migrations, such as `alter_sync = 2` and `mutations_sync = 2`.
+- `{CLICKHOUSE_CLUSTERED_ONLY:...}` for SQL specific to clustered mode.
+  Use a literal setting when the migration needs it in both modes.
 - `{CLICKHOUSE_UNCLUSTERED_ONLY:...}` only for an intentional mode-specific
   difference. Existing uses preserve historical migration behavior.
 - `{CLICKHOUSE_HISTORICAL_FINAL_NEWLINES:...}` only in already-shipped
@@ -62,6 +63,14 @@ Always run the clean command after the migration, including after a failed
 migration. Do not edit the materialized files. They are intentionally not
 ignored by Git so an incomplete cleanup or stale generated tree remains visible
 in `git status`.
+
+## Migrations with JWT authentication
+
+With `CLICKHOUSE_AUTH_MODE=jwt` the scripts run `clickhouse-jwt-migrate` (`clickhouse/jwt-migrate`) in place of the `migrate` CLI, which cannot send an access token. It opens the connection with the configured token source and hands it to the same `golang-migrate` driver, so both tools read and write the same `schema_migrations` table and can be used on the same database.
+
+- `CLICKHOUSE_MIGRATION_SSL=true` is required and the server certificate is verified. For a private CA set `SSL_CERT_FILE` to its bundle; `NODE_EXTRA_CA_CERTS` does not apply to this binary.
+- Setting `CLICKHOUSE_MIGRATION_USER` and `CLICKHOUSE_MIGRATION_PASSWORD` keeps migrations on the `migrate` CLI with that user.
+- The web image contains the binary. In a source checkout, build it with `go build -o clickhouse-jwt-migrate .` in `clickhouse/jwt-migrate` and put it on `PATH`; run its tests with `go test ./...`.
 
 ## Helm chart with a custom cluster name
 

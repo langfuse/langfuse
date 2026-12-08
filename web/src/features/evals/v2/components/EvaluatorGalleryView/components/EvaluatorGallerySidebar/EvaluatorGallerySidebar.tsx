@@ -1,5 +1,5 @@
 import { Button } from "@/src/components/ui/button";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import {
   Select,
   SelectContent,
@@ -46,7 +46,7 @@ export function EvaluatorGallerySidebar({
               type="button"
               variant={isActive ? "secondary" : "ghost"}
               className={cn(
-                "font-regular h-8 justify-start px-3",
+                "font-normal h-8 justify-start px-3",
                 isActive
                   ? "bg-sidebar-accent text-sidebar-accent-foreground hover:bg-sidebar-accent"
                   : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",

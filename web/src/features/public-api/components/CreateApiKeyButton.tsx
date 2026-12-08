@@ -4,7 +4,7 @@ import { Dialog, DialogTrigger } from "@/src/components/ui/dialog";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 import {
   ApiKeyCreateDialogContent,
@@ -12,6 +12,12 @@ import {
 } from "@/src/features/public-api/components/ApiKeyCreateDialogContent";
 
 type ApiKeyScope = "project" | "organization";
+
+type GeneratedKeys = {
+  secretKey: string;
+  publicKey: string;
+  role: ApiKeyCreateValues["role"];
+};
 
 export function CreateApiKeyButton(props: {
   entityId: string;
@@ -28,19 +34,14 @@ export function CreateApiKeyButton(props: {
   });
 
   const [open, setOpen] = useState(false);
-  const [generatedKeys, setGeneratedKeys] = useState<{
-    secretKey: string;
-    publicKey: string;
-  } | null>(null);
+  const [generatedKeys, setGeneratedKeys] = useState<GeneratedKeys | null>(
+    null,
+  );
   const baseUrl = useLangfuseBaseUrl();
 
   const handleOpenChange = (newOpen: boolean) => {
     setOpen(newOpen);
     if (!newOpen) setGeneratedKeys(null);
-  };
-
-  const onCreated = (keys: { secretKey: string; publicKey: string }) => {
-    setGeneratedKeys(keys);
   };
 
   const createApiKey = (values: ApiKeyCreateValues) => {
@@ -53,7 +54,7 @@ export function CreateApiKeyButton(props: {
           expiresAt: values.expiresAt,
         })
         .then(({ secretKey, publicKey }) => {
-          onCreated({ secretKey, publicKey });
+          setGeneratedKeys({ secretKey, publicKey, role: values.role });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -69,7 +70,7 @@ export function CreateApiKeyButton(props: {
           expiresAt: values.expiresAt,
         })
         .then(({ secretKey, publicKey }) => {
-          onCreated({ secretKey, publicKey });
+          setGeneratedKeys({ secretKey, publicKey, role: values.role });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -98,6 +99,7 @@ export function CreateApiKeyButton(props: {
               type: "detail" as const,
               secretKey: generatedKeys.secretKey,
               publicKey: generatedKeys.publicKey,
+              role: generatedKeys.role,
               baseUrl,
               showMcpSection: true,
             }

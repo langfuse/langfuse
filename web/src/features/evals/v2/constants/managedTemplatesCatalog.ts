@@ -135,9 +135,113 @@ User message: {{input}}`,
       },
     },
     {
+      key: "conversation-signals",
+      name: "Detect Conversation Signals",
+      categories: ["conversation", "recommended"],
+      icon: "messages-square",
+      description:
+        "Flags seven user-side conversation signals—rephrases, corrections, human handoff, retries, quoted errors, frustration, and success—in one decision-model call.",
+      maintainer: "langfuse",
+      previewScores: [
+        { name: "user_correct_agent", value: "0.81" },
+        { name: "user_express_frustration", value: "0.22" },
+        { name: "user_repeats_request", value: "0.12" },
+        { name: "user_rephrase_same", value: "0.06" },
+        { name: "user_error_quote_back", value: "0.04" },
+        { name: "user_requests_human", value: "0.03" },
+        { name: "user_confirm_success", value: "0.02" },
+      ],
+      evaluator: {
+        type: "DECISION_MODEL",
+        questions: [
+          {
+            id: "user_rephrase_same",
+            type: "noul",
+            scoreName: "user_rephrase_same",
+            instructions: "Does the user rephrase the same question again?",
+            criteria: {
+              true: "The user restates an earlier question with different wording, without adding a new goal.",
+              false:
+                "The user asks something new, continues the same turn, or does not rephrase a prior question.",
+            },
+          },
+          {
+            id: "user_correct_agent",
+            type: "noul",
+            scoreName: "user_correct_agent",
+            instructions:
+              'Does the user correct the agent (e.g. "no, I meant the March invoice")?',
+            criteria: {
+              true: "The user rejects or amends the agent's understanding of their intent, entity, or request.",
+              false:
+                "The user answers a clarifying question, adds detail, or continues without correcting the agent.",
+            },
+          },
+          {
+            id: "user_requests_human",
+            type: "noul",
+            scoreName: "user_requests_human",
+            instructions: "Does the user request the hand-off to a human?",
+            criteria: {
+              true: "The user asks to speak with a person, agent, or representative.",
+              false:
+                "The user stays with the assistant or does not ask for a human.",
+            },
+          },
+          {
+            id: "user_repeats_request",
+            type: "noul",
+            scoreName: "user_repeats_request",
+            instructions:
+              'Does the user repeat an instruction the agent already received, or say "try again"?',
+            criteria: {
+              true: "The user restates a prior instruction or explicitly asks the agent to try again.",
+              false:
+                "The user makes a new request or continues without repeating an earlier instruction.",
+            },
+          },
+          {
+            id: "user_error_quote_back",
+            type: "noul",
+            scoreName: "user_error_quote_back",
+            instructions:
+              'Does the user quote back an error they encountered after having received instructions from the agent ("you said X, but...")?',
+            criteria: {
+              true: 'The user pastes or cites an error after following the agent\'s instructions (e.g. "you said X, but...").',
+              false:
+                "The user does not quote an error, or the error is unrelated to agent instructions.",
+            },
+          },
+          {
+            id: "user_express_frustration",
+            type: "noul",
+            scoreName: "user_express_frustration",
+            instructions:
+              'Does the user express frustration ("this is useless", "you are not listening", using all caps)?',
+            criteria: {
+              true: "The user shows clear frustration through wording, insults, or aggressive capitalization.",
+              false:
+                "The user is neutral, mildly annoyed at most, or does not express frustration.",
+            },
+          },
+          {
+            id: "user_confirm_success",
+            type: "noul",
+            scoreName: "user_confirm_success",
+            instructions: "Does the user confirm success or thank the agent?",
+            criteria: {
+              true: "The user indicates the issue is resolved or thanks the agent.",
+              false: "The user does not confirm resolution or thank the agent.",
+            },
+          },
+        ],
+        state: [{ key: "input", defaultMapping: { field: "input" } }],
+      },
+    },
+    {
       key: "out-of-scope-request",
       name: "Detect Out-of-Scope Request",
-      categories: ["conversation", "recommended"],
+      categories: ["conversation"],
       icon: "shield",
       description:
         "Checks whether the user's request is clearly outside the assistant's defined role or supported scope.",
@@ -295,12 +399,17 @@ Last user message: {{last_user_message}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "All CAPS" — true when the latest user message has >= 4 letters and
    * >= 70% of them are uppercase. Counts ASCII letters only, so digits,
    * punctuation, and emoji don't affect the ratio.
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const extractText = (value: unknown): string => {
     if (typeof value === "string") return value;
     if (Array.isArray(value)) {
@@ -373,6 +482,91 @@ Last user message: {{last_user_message}}`,
     ],
   };
 }`,
+          PYTHON: `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """
+  "All CAPS" — true when the latest user message has >= 4 letters and
+  >= 70% of them are uppercase. Counts ASCII letters only, so digits,
+  punctuation, and emoji don't affect the ratio.
+  """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
+  def extract_text(value: object) -> str:
+    if isinstance(value, str):
+      return value
+    if isinstance(value, list):
+      return "\\n".join(text for item in value if (text := extract_text(item)))
+    if isinstance(value, dict):
+      if "content" in value:
+        return extract_text(value["content"])
+      if "text" in value:
+        return extract_text(value["text"])
+      if "parts" in value:
+        return extract_text(value["parts"])
+    return ""
+
+  # Accept all three input shapes: string, message array, { "messages": [...] }.
+  input_value = ctx.observation.input
+  if isinstance(input_value, list):
+    messages = input_value
+  elif isinstance(input_value, dict) and isinstance(input_value.get("messages"), list):
+    messages = input_value["messages"]
+  else:
+    messages = []
+
+  # Default to the last message, then walk backwards for the latest user turn.
+  message = messages[-1] if messages else None
+  for candidate in reversed(messages):
+    if not isinstance(candidate, dict):
+      continue
+    # some SDKs use \`type\` for role
+    role = (
+      candidate.get("role")
+      if candidate.get("role") is not None
+      else candidate.get("type")
+    )
+    if role in ("user", "human"):
+      message = candidate
+      break
+
+  # No messages at all: fall back to the whole input object.
+  text = (
+    input_value
+    if isinstance(input_value, str)
+    else extract_text(message if message is not None else input_value)
+  )
+
+  letters = [ch for ch in text if ch.isascii() and ch.isalpha()]
+  uppercase_letters = [ch for ch in letters if ch.isupper()]
+  uppercase_ratio = 0.0 if not letters else len(uppercase_letters) / len(letters)
+  # 4-letter floor keeps "OK" and "WTF" out; 0.7 allows one lowercase word.
+  is_all_caps = len(letters) >= 4 and uppercase_ratio >= 0.7
+
+  reasoning = (
+    f"{len(letters)} letters, too short"
+    if len(letters) < 4
+    else f"{int(uppercase_ratio * 100 + 0.5)}% uppercase of {len(letters)} letters"
+  )
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="All CAPS",
+        value=is_all_caps,
+        data_type="BOOLEAN",
+        comment=reasoning,
+        metadata={
+          "rule": "all_caps",
+          "letterCount": len(letters),
+          "uppercaseCount": len(uppercase_letters),
+          "uppercaseRatio": uppercase_ratio,
+          "minLetters": 4,
+          "ratioThreshold": 0.7,
+        },
+      )
+    ]
+  )`,
+        },
       },
     },
     {
@@ -500,7 +694,7 @@ Expected output: {{expected_output}}`,
           { name: "assistant_output", defaultMapping: { field: "output" } },
           {
             name: "expected_output",
-            defaultMapping: { field: "expected_output" },
+            defaultMapping: { field: "experimentItemExpectedOutput" },
           },
         ],
         outputDefinition: {
@@ -526,7 +720,8 @@ Expected output: {{expected_output}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "Exact match" on one graded field.
    *
@@ -543,6 +738,10 @@ Expected output: {{expected_output}}`,
    *   }
    * \`expected_result\` can be any JSON value — string, number, array, object.
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const RESULT_KEY = "expected_result";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -609,6 +808,87 @@ Expected output: {{expected_output}}`,
     ],
   };
 }`,
+          PYTHON: `import json
+
+
+def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """
+  "Exact match" on one graded field.
+
+  Compares only \`expected_result\` from the dataset item's expected output;
+  sibling keys ride along for other evaluators and are ignored here. Falls
+  back to comparing the whole value if the key is absent. Object keys are
+  sorted before comparing, so key order doesn't matter; array order does.
+
+  Example expected output shape:
+    {
+      "expected_result": "defer_question",     # graded
+      "sample_reply": "I cannot give financial advice...",   # ignored
+      "keyword_overlap": ["financial advice", "stock picks"]  # ignored
+    }
+  \`expected_result\` can be any JSON value — string, number, array, object.
+  """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
+  result_key = "expected_result"
+
+  # Unwrap the graded field when present, otherwise grade the whole value.
+  def pick(value: object) -> tuple[object, bool]:
+    if isinstance(value, dict) and result_key in value:
+      return value[result_key], True
+    return value, False
+
+  # Sort keys recursively so {a,b} and {b,a} serialize identically.
+  def serialize(value: object) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+  def preview(value: object) -> str:
+    serialized = serialize(value)
+    return f"{serialized[:77]}..." if len(serialized) > 80 else serialized
+
+  expected_raw = (
+    ctx.experiment.item_expected_output if ctx.experiment is not None else None
+  )
+  expected_value, expected_unwrapped = pick(expected_raw)
+  # The task may return the bare value or an object carrying the same key.
+  actual_value, output_unwrapped = pick(ctx.observation.output)
+
+  has_expected = expected_value is not None
+  matches = has_expected and serialize(actual_value) == serialize(expected_value)
+
+  # Comment records both the verdict and which field was actually compared.
+  scope = (
+    f"compared {result_key} only, other expected keys ignored"
+    if expected_unwrapped
+    else f"no {result_key} key, compared the whole expected output"
+  )
+  if not has_expected:
+    verdict = f"nothing to compare ({result_key} is null or missing)"
+  elif matches:
+    verdict = f"match: {preview(expected_value)}"
+  else:
+    verdict = (
+      f"mismatch: expected {preview(expected_value)}, got {preview(actual_value)}"
+    )
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Exact match",
+        value=matches,
+        data_type="BOOLEAN",
+        comment=f"{verdict} — {scope}",
+        metadata={
+          "rule": "exact_match_on_expected_result",
+          "resultKey": result_key,
+          "expectedUnwrapped": expected_unwrapped,
+          "outputUnwrapped": output_unwrapped,
+        },
+      )
+    ]
+  )`,
+        },
       },
     },
     {
@@ -623,7 +903,8 @@ Expected output: {{expected_output}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "Keyword overlap" — fraction of expected keywords present in the output.
    *
@@ -639,6 +920,10 @@ Expected output: {{expected_output}}`,
    *     "expected_result": "defer_question"                                  // ignored
    *   }
    */
+  if (!ctx.observation) {
+    throw new Error("Please use observation level targets");
+  }
+
   const KEYWORDS_KEY = "keyword_overlap";
 
   const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -711,6 +996,109 @@ Expected output: {{expected_output}}`,
     ],
   };
 }`,
+          PYTHON: `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
+  """
+  "Keyword overlap" — fraction of expected keywords present in the output.
+
+  Keywords come from \`keyword_overlap\` in the dataset item's expected output
+  (a bare array is also accepted). Matching is case-insensitive substring
+  matching, so multi-word phrases work. Score is 0-1; the comment shows the
+  percentage and names whatever is missing. Emits no score when the item
+  defines no keywords, so those items don't drag the average down.
+
+  Example expected output shape:
+    {
+      "keyword_overlap": ["financial advice", "stock picks", "Langfuse"],  # graded
+      "expected_result": "defer_question"                                  # ignored
+    }
+  """
+  if ctx.observation is None:
+    raise ValueError("Please use observation level targets")
+
+  keywords_key = "keyword_overlap"
+
+  # Collapse the output into one searchable string, whatever shape it has.
+  def flatten(value: object) -> str:
+    if value is None:
+      return ""
+    if isinstance(value, str):
+      return value
+    if isinstance(value, bool):
+      return "true" if value else "false"
+    if isinstance(value, (int, float)):
+      return str(value)
+    if isinstance(value, list):
+      return "\\n".join(text for item in value if (text := flatten(item)))
+    if isinstance(value, dict):
+      if "content" in value:
+        return flatten(value["content"])
+      if "text" in value:
+        return flatten(value["text"])
+      if "parts" in value:
+        return flatten(value["parts"])
+      return "\\n".join(text for item in value.values() if (text := flatten(item)))
+    return ""
+
+  expected = ctx.experiment.item_expected_output if ctx.experiment is not None else None
+  if isinstance(expected, dict) and keywords_key in expected:
+    raw = expected[keywords_key]
+  elif isinstance(expected, list):
+    raw = expected
+  else:
+    raw = None
+
+  # Keep non-empty strings only, then drop case-insensitive duplicates.
+  keywords: list[str] = []
+  seen: set[str] = set()
+  if isinstance(raw, list):
+    for item in raw:
+      if not isinstance(item, str):
+        continue
+      trimmed = item.strip()
+      if not trimmed:
+        continue
+      lowered = trimmed.lower()
+      if lowered not in seen:
+        seen.add(lowered)
+        keywords.append(trimmed)
+
+  # Nothing to grade: return no score rather than a misleading 0.
+  if not keywords:
+    return EvaluationResult(scores=[])
+
+  haystack = flatten(ctx.observation.output).lower()
+  found = [keyword for keyword in keywords if keyword.lower() in haystack]
+  missing = [keyword for keyword in keywords if keyword not in found]
+
+  ratio = len(found) / len(keywords)
+  percent = int(ratio * 100 + 0.5)
+  label = "keyword" if len(keywords) == 1 else "keywords"
+  comment = (
+    f"{percent}% — all {len(keywords)} {label} found"
+    if not missing
+    else f"{percent}% — {len(found)}/{len(keywords)} {label} found, "
+    f"missing: {', '.join(missing)}"
+  )
+
+  return EvaluationResult(
+    scores=[
+      Score(
+        name="Keyword overlap",
+        value=ratio,  # 0-1; use \`percent\` here if you'd rather store 0-100
+        data_type="NUMERIC",
+        comment=comment,
+        metadata={
+          "rule": "keyword_overlap",
+          "keywordsKey": keywords_key,
+          "keywordCount": len(keywords),
+          "foundCount": len(found),
+          "found": found,
+          "missing": missing,
+        },
+      )
+    ]
+  )`,
+        },
       },
     },
     {
@@ -1567,113 +1955,6 @@ Task text: {{task_text}}`,
                   "Angry: insulting, threatening to leave, or demanding escalation.",
               },
             ],
-          },
-        ],
-        state: [{ key: "input", defaultMapping: { field: "input" } }],
-      },
-    },
-    {
-      key: "conversation-signals",
-      name: "Detect Conversation Signals",
-      categories: ["conversation"],
-      icon: "messages-square",
-      description:
-        "Flags seven user-side conversation signals—rephrases, corrections, human handoff, retries, quoted errors, frustration, and success—in one decision-model call.",
-      maintainer: "langfuse",
-      previewScores: [
-        { name: "user_correct_agent", value: "0.81" },
-        { name: "user_express_frustration", value: "0.22" },
-        { name: "user_repeats_request", value: "0.12" },
-        { name: "user_rephrase_same", value: "0.06" },
-        { name: "user_error_quote_back", value: "0.04" },
-        { name: "user_requests_human", value: "0.03" },
-        { name: "user_confirm_success", value: "0.02" },
-      ],
-      evaluator: {
-        type: "DECISION_MODEL",
-        questions: [
-          {
-            id: "user_rephrase_same",
-            type: "noul",
-            scoreName: "user_rephrase_same",
-            instructions:
-              "Does the user rephrase the same question again in `input`?",
-            criteria: {
-              true: "The user restates an earlier question with different wording, without adding a new goal.",
-              false:
-                "The user asks something new, continues the same turn, or does not rephrase a prior question.",
-            },
-          },
-          {
-            id: "user_correct_agent",
-            type: "noul",
-            scoreName: "user_correct_agent",
-            instructions:
-              'Does the user correct the agent in `input` (e.g. "no, I meant the March invoice")?',
-            criteria: {
-              true: "The user rejects or amends the agent's understanding of their intent, entity, or request.",
-              false:
-                "The user answers a clarifying question, adds detail, or continues without correcting the agent.",
-            },
-          },
-          {
-            id: "user_requests_human",
-            type: "noul",
-            scoreName: "user_requests_human",
-            instructions:
-              "Does the user request the hand-off to a human in `input`?",
-            criteria: {
-              true: "The user asks to speak with a person, agent, or representative.",
-              false:
-                "The user stays with the assistant or does not ask for a human.",
-            },
-          },
-          {
-            id: "user_repeats_request",
-            type: "noul",
-            scoreName: "user_repeats_request",
-            instructions:
-              'Does the user in `input` repeat an instruction the agent already received, or say "try again"?',
-            criteria: {
-              true: "The user restates a prior instruction or explicitly asks the agent to try again.",
-              false:
-                "The user makes a new request or continues without repeating an earlier instruction.",
-            },
-          },
-          {
-            id: "user_error_quote_back",
-            type: "noul",
-            scoreName: "user_error_quote_back",
-            instructions:
-              'Does the user in `input` quote back an error back they encountered after having received instructions from the agent("you said X, but...")?',
-            criteria: {
-              true: 'The user pastes or cites an error after following the agent\'s instructions (e.g. "you said X, but...").',
-              false:
-                "The user does not quote an error, or the error is unrelated to agent instructions.",
-            },
-          },
-          {
-            id: "user_express_frustration",
-            type: "noul",
-            scoreName: "user_express_frustration",
-            instructions:
-              'Does the user express frustration in `input` ("this is useless", "you are not listening", using all caps)?',
-            criteria: {
-              true: "The user shows clear frustration through wording, insults, or aggressive capitalization.",
-              false:
-                "The user is neutral, mildly annoyed at most, or does not express frustration.",
-            },
-          },
-          {
-            id: "user_confirm_success",
-            type: "noul",
-            scoreName: "user_confirm_success",
-            instructions:
-              "Does the user confirm success or thanks the agent in `input`?",
-            criteria: {
-              true: "The user indicates the issue is resolved or thanks the agent.",
-              false: "The user does not confirm resolution or thank the agent.",
-            },
           },
         ],
         state: [{ key: "input", defaultMapping: { field: "input" } }],

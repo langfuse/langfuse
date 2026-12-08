@@ -1,6 +1,5 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- Used via typeof
 const DATASET_RUN_FIELDS = ["output", "scores", "resourceMetrics"] as const;
 export type DatasetRunField = (typeof DATASET_RUN_FIELDS)[number];
 
@@ -17,15 +16,16 @@ const DatasetCompareFieldsContext = createContext<
 
 interface DatasetCompareFieldsProviderProps {
   children: ReactNode;
-  defaultFields?: DatasetRunField[];
 }
 
 export function DatasetCompareFieldsProvider({
   children,
-  defaultFields = ["output", "scores", "resourceMetrics"],
 }: DatasetCompareFieldsProviderProps) {
-  const [selectedFields, setSelectedFields] =
-    useState<DatasetRunField[]>(defaultFields);
+  const [selectedFields, setSelectedFields] = useState<DatasetRunField[]>([
+    "output",
+    "scores",
+    "resourceMetrics",
+  ]);
 
   const toggleField = (field: DatasetRunField) => {
     setSelectedFields((prev) =>

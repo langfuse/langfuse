@@ -9,14 +9,15 @@ import {
 } from "@/src/components/table/data-table-controls";
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { useColumnVisibility } from "@/src/features/column-visibility";
+import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { EvaluatorFilterCell } from "@/src/features/evals/components/EvaluatorFilterCell";
-import { useDetailPageLists } from "@/src/features/navigate-detail-pages";
-import { TableSearchBar, toObservedOptions } from "@/src/features/search-bar";
+import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
+import { toObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 
 import { LEGACY_EVALUATORS_FIELD_REGISTRY } from "@/src/features/evals/constants/tableSearchRegistry";
 import { evaluatorFilterConfig } from "@/src/features/filters/config/evaluators-config";
-import { useSidebarFilterState } from "@/src/features/filters";
+import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFilterState";
 import { api } from "@/src/utils/api";
 import { createColumnHelper } from "@tanstack/react-table";
 import { useCallback, useEffect, useState, useMemo } from "react";
@@ -24,9 +25,9 @@ import { useQueryParam, StringParam, withDefault } from "use-query-params";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { isEventTarget } from "@/src/features/evals/utils/typeHelpers";
 import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
-import { useOrderByState } from "@/src/features/orderBy";
+import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { IdTableCell } from "@/src/components/design-system/table/components/IdTableCell/IdTableCell";
-import { ExternalLinkIcon, Pen } from "@langfuse/icons";
+import { Pen } from "@langfuse/icons";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewEvaluatorConfigDetail } from "@/src/components/table/peek/TablePeekViewEvaluatorConfigDetail";
 import {
@@ -35,7 +36,7 @@ import {
 } from "@/src/server/api/definitions/evalConfigsTable";
 import { Button } from "@/src/components/ui/button";
 import { IconOnlyButton } from "@/src/components/IconOnlyButton";
-import { showSuccessToast } from "@/src/features/notifications";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import {
   Dialog,
   DialogContent,
@@ -49,8 +50,7 @@ import {
 import { useRouter } from "next/router";
 import { DeleteEvalConfigButton } from "@/src/components/deleteButton";
 import { MaintainerTooltip } from "@/src/features/evals/components/MaintainerTooltip";
-import { useHasProjectAccess } from "@/src/features/rbac";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { usdFormatter } from "@/src/utils/numbers";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
@@ -61,7 +61,7 @@ import {
   useEvaluatorTableData,
 } from "@/src/features/evals/hooks/useEvaluatorTableData";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useV4UpgradeUiEnabled } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { V4MigrationBadgeContent } from "@/src/features/v4-migration/V4MigrationBadgeContent";
 import { buildEvaluatorUpgradeUrl } from "@/src/features/v4-migration/evaluatorMigrationUrls";
@@ -260,7 +260,7 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       id: "logs",
       enableSorting: false,
       size: 150,
-      loadingCell: <Skeleton className="h-6 w-16 rounded-md" />,
+      loadingCell: <div className="bg-skeleton h-6 w-16 rounded-md" />,
       cell: ({ row }) => {
         const id = row.original.id;
         return (
@@ -275,11 +275,6 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
               );
             }}
           >
-            <ExternalLinkIcon
-              size="base"
-              color="default"
-              __rawClassName="mr-1"
-            />
             View
           </Button>
         );
@@ -292,8 +287,8 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       size: 200,
       loadingCell: (
         <div className="flex items-center gap-2">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-5 w-6 shrink-0 rounded-sm" />
+          <div className="bg-skeleton h-4 w-32 rounded-md" />
+          <div className="bg-skeleton h-5 w-6 shrink-0 rounded-sm" />
         </div>
       ),
       cell: ({ row }) => {
@@ -374,7 +369,9 @@ export default function EvaluatorTable({ projectId }: { projectId: string }) {
       id: "actions",
       enableSorting: false,
       size: 100,
-      loadingCell: <Skeleton className="h-5 w-5 shrink-0 rounded-full" />,
+      loadingCell: (
+        <div className="bg-skeleton h-5 w-5 shrink-0 rounded-full" />
+      ),
       cell: ({ row }) => {
         const id = row.original.id;
         return (

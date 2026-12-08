@@ -69,14 +69,14 @@ SELECT
 FROM events_full
 SETTINGS enable_full_text_index = 1;
 
-ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_version SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_name SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_version SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_name SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_api_key SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
 
-ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_version SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_name SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_version SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_name SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_api_key SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
 
-ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_version SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
-ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_name SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_version SETTINGS enable_full_text_index = 1, alter_sync = 2;
+ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_sdk_name SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE} DROP COLUMN IF EXISTS ingestion_api_key SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};

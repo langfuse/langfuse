@@ -3,7 +3,12 @@ import {
   toAbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 import { api, type RouterInputs, type RouterOutputs } from "@/src/utils/api";
-import { hashKey, useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import {
+  hashKey,
+  useQuery,
+  useQueryClient,
+  type UseQueryOptions,
+} from "@tanstack/react-query";
 import {
   createContext,
   type ReactNode,
@@ -180,6 +185,16 @@ type ScheduledDashboardExecuteQueryOptions = Omit<
   queryId: string;
   refreshKey?: unknown;
   useSSE?: boolean;
+  /**
+   * Runs the query instead of dashboard.executeQuery, which then ignores
+   * `input.projectId`. `key` separates its cache entries. It never streams.
+   */
+  fetchQuery?: {
+    key: string;
+    fetch: (
+      query: DashboardExecuteQueryInput["query"],
+    ) => Promise<DashboardExecuteQueryOutput>;
+  };
 };
 
 const getDashboardExecuteQueryDurationMs = (
@@ -287,7 +302,8 @@ export const useScheduledDashboardExecuteQuery = (
     priority = 1000,
     queryId,
     refreshKey,
-    useSSE = false,
+    useSSE: requestedSSE = false,
+    fetchQuery,
     ...queryOptions
   }: ScheduledDashboardExecuteQueryOptions,
 ): {
@@ -300,8 +316,10 @@ export const useScheduledDashboardExecuteQuery = (
   progress: QueryProgress | null;
   error: string | null;
 } => {
+  const useSSE = requestedSSE && !fetchQuery;
   const context = useContext(DashboardQuerySchedulerContext);
   const utils = api.useUtils();
+  const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;
   const { actions } = store.getState();
   const shouldBucketQueriesByTimeRange =
@@ -320,9 +338,14 @@ export const useScheduledDashboardExecuteQuery = (
         : input,
     [cachePolicy.staleTime, input, shouldBucketQueriesByTimeRange],
   );
+  const fetchQueryKey = fetchQuery?.key;
   const queryCacheKey = useMemo(
-    () => ["dashboard.executeQuery", cacheKeyInput, refreshKey ?? null],
-    [cacheKeyInput, refreshKey],
+    () => [
+      fetchQueryKey ?? "dashboard.executeQuery",
+      cacheKeyInput,
+      refreshKey ?? null,
+    ],
+    [fetchQueryKey, cacheKeyInput, refreshKey],
   );
   const effectiveRunKey = useMemo(
     () => hashKey(queryCacheKey),
@@ -344,24 +367,35 @@ export const useScheduledDashboardExecuteQuery = (
   // opens — never the page or its siblings.
   const canFetch = useStore(
     store,
-    (state) => state.items[queryId]?.status === "running",
+    (state) =>
+      state.items[queryId]?.status === "running" &&
+      state.items[queryId].runKey === effectiveRunKey,
   );
 
   // tRPC path (default)
+  const queryMeta = {
+    ...meta,
+    toastOperation: "dashboard.query" as const,
+  };
   const trpcResult = useQuery<DashboardExecuteQueryOutput, Error>({
     ...reactQueryOptions,
     queryKey: queryCacheKey,
-    queryFn: async () =>
-      utils.dashboard.executeQuery.fetch(input, {
-        trpc,
-      }),
+    queryFn: () =>
+      actions.runNonAbortable(effectiveRunKey, () =>
+        fetchQuery
+          ? fetchQuery.fetch(input.query)
+          : utils.dashboard.executeQuery.fetch(input, {
+              trpc,
+              meta: queryMeta,
+            }),
+      ),
     staleTime: queryOptions.staleTime ?? cachePolicy.staleTime,
     gcTime: queryOptions.gcTime ?? cachePolicy.gcTime,
     refetchOnWindowFocus: queryOptions.refetchOnWindowFocus ?? false,
     refetchOnReconnect: queryOptions.refetchOnReconnect ?? false,
     refetchOnMount: queryOptions.refetchOnMount ?? false,
     enabled: enabled && canFetch && !useSSE,
-    meta: { ...meta, toastOperation: "dashboard.query" },
+    meta: queryMeta,
   });
 
   // SSE path (opt-in) — same cache key as the tRPC path, so identical widgets
@@ -379,6 +413,15 @@ export const useScheduledDashboardExecuteQuery = (
 
   const activeResult = useSSE ? sseResult : trpcResult;
 
+  // An inactive query can still retry. Cancel the shared entry only when its
+  // last enabled observer leaves. Non-abortable requests keep their own slots.
+  useEffect(() => {
+    if (enabled) return;
+    const query = queryClient.getQueryCache().get(effectiveRunKey);
+    if (query?.state.fetchStatus !== "fetching" || query.isActive()) return;
+    query.cancel({ revert: true });
+  }, [effectiveRunKey, enabled, queryClient]);
+
   // Release the scheduler slot whenever this query stops fetching for ANY
   // reason — success, error, stall timeout, or abort. Holding a slot on a
   // failed stream would freeze the whole dashboard at low concurrency.
@@ -387,7 +430,7 @@ export const useScheduledDashboardExecuteQuery = (
     if (activeResult.fetchStatus !== "idle") return;
     if (activeResult.isPending) return;
 
-    actions.markDone(queryId);
+    actions.markDone(queryId, effectiveRunKey);
   }, [
     canFetch,
     enabled,
@@ -395,6 +438,7 @@ export const useScheduledDashboardExecuteQuery = (
     queryId,
     activeResult.fetchStatus,
     activeResult.isPending,
+    effectiveRunKey,
   ]);
 
   return {
@@ -405,6 +449,6 @@ export const useScheduledDashboardExecuteQuery = (
     fetchStatus: activeResult.fetchStatus,
     isPending: activeResult.isPending,
     progress: useSSE ? sseResult.progress : null,
-    error: useSSE ? sseResult.error : null,
+    error: useSSE ? sseResult.error : (trpcResult.error?.message ?? null),
   };
 };

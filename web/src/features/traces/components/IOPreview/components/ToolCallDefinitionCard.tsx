@@ -1,7 +1,7 @@
-/* eslint-disable @repo/no-style-props */
+import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
 import { ChevronDown, ChevronRight, Wrench } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
-import { PrettyJsonView } from "@/src/components/ui/PrettyJsonView";
+
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useState } from "react";
@@ -19,7 +19,6 @@ export interface ToolCallDefinitionCardProps {
   /** Rendered in order and numbered from 1. */
   tools: ToolDefinition[];
   toolCallsByName?: Map<string, ToolCallInvocation[]>;
-  className?: string;
 }
 
 function parseToolCallArguments(argumentsValue: unknown): unknown {
@@ -44,13 +43,11 @@ function hasToolCallArguments(argumentsValue: unknown): boolean {
 
 function ToolCallArgumentsList({
   toolCalls,
-  className,
 }: {
   toolCalls: ToolCallInvocation[];
-  className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col gap-3", className)}>
+    <div className="flex flex-col gap-3">
       {toolCalls.map((toolCall) => {
         const hasArguments = hasToolCallArguments(toolCall.arguments);
 
@@ -76,7 +73,6 @@ function ToolCallArgumentsList({
               <PrettyJsonView
                 json={parseToolCallArguments(toolCall.arguments)}
                 currentView="pretty"
-                codeClassName="text-xs"
               />
             ) : (
               <div className="text-muted-foreground rounded-sm border px-2 py-1.5 text-xs">
@@ -169,7 +165,6 @@ function ToolDefinitionRow({
                 <PrettyJsonView
                   json={tool.parameters}
                   currentView={currentView === "json" ? "json" : "pretty"}
-                  codeClassName="text-xs"
                 />
               </div>
             )}
@@ -200,12 +195,11 @@ function ToolDefinitionRow({
 /**
  * ToolCallDefinitionCard renders tools as expandable rows numbered from 1.
  * The section header, its collapse and the Called / Not called switch
- * belong to the hosting IOSection (see SectionToolDefinitions).
+ * belong to the hosting IOSection in IOPreviewPretty.
  */
 export function ToolCallDefinitionCard({
   tools,
   toolCallsByName,
-  className,
 }: ToolCallDefinitionCardProps) {
   const [expandedToolKey, setExpandedToolKey] = useState<string | null>(null);
   const [currentView, setCurrentView] = useLocalStorage<"formatted" | "json">(
@@ -214,7 +208,7 @@ export function ToolCallDefinitionCard({
   );
 
   return (
-    <div className={cn("divide-border flex flex-col divide-y", className)}>
+    <div className="divide-border flex flex-col divide-y">
       {tools.map((tool, index) => {
         const toolKey = `${tool.name}-${index}`;
 

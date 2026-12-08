@@ -8,9 +8,9 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { showSuccessToast } from "@/src/features/notifications";
+import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api, getTrpcErrorCode, type RouterOutputs } from "@/src/utils/api";
 
@@ -138,7 +138,7 @@ export function ImportSkillsDialog({
   };
 
   const importSelected = async (closeDialog: () => void) => {
-    if (inFlight.current || !discovery || !selectedSkills.length) return;
+    if (inFlight.current || !discovery || selectedSkills.length === 0) return;
     inFlight.current = true;
     setIsImporting(true);
     const source = discovery;
@@ -378,8 +378,8 @@ export function ImportSkillsDialog({
                                         }
                                         color={
                                           skill.exists && !skill.hasChanges
-                                            ? "yellow"
-                                            : "blue"
+                                            ? "warning"
+                                            : "info"
                                         }
                                         size="sm"
                                       />
@@ -387,7 +387,7 @@ export function ImportSkillsDialog({
                                     {!skill.error ? (
                                       <Badge
                                         text={`${skill.files.length} ${skill.files.length === 1 ? "file" : "files"}`}
-                                        color="primary"
+                                        color="outline"
                                         size="sm"
                                       />
                                     ) : null}

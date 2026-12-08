@@ -3,15 +3,27 @@ import type {
   EvalTemplateSourceCodeLanguage,
   EvalTemplateType,
   EvaluatorPromptMessage,
+  experimentTargetEvalVariableColumns,
   PersistedEvalOutputDefinition,
 } from "@langfuse/shared";
 
 import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
 
+/** Observation column a managed template variable maps to by default. */
+type ObservationColumnId =
+  (typeof experimentTargetEvalVariableColumns)[number]["id"];
+
+type ManagedCodeEvaluator = {
+  type: Extract<EvalTemplateType, "CODE">;
+  language: EvalTemplateSourceCodeLanguage;
+  sourceByLanguage: Record<EvalTemplateSourceCodeLanguage, string>;
+};
+
 export type EvaluatorSetupDraft = {
   name: string;
   description: string | null;
   definition: NormalizedEvaluatorDefinition;
+  sourceCodeDrafts?: Partial<Record<EvalTemplateSourceCodeLanguage, string>>;
 };
 
 export type ManagedTemplate = {
@@ -29,19 +41,18 @@ export type ManagedTemplate = {
         promptMessages: EvaluatorPromptMessage[];
         variables: Array<{
           name: string;
-          defaultMapping: { field: string };
+          defaultMapping: { field: ObservationColumnId };
         }>;
         outputDefinition: PersistedEvalOutputDefinition;
       }
-    | {
-        type: Extract<EvalTemplateType, "CODE">;
-        language: EvalTemplateSourceCodeLanguage;
-        source: string;
-      }
+    | ManagedCodeEvaluator
     | {
         type: Extract<EvalTemplateType, "DECISION_MODEL">;
         questions: DecisionModelQuestions;
-        state: Array<{ key: string; defaultMapping: { field: string } }>;
+        state: Array<{
+          key: string;
+          defaultMapping: { field: ObservationColumnId };
+        }>;
       };
 };
 

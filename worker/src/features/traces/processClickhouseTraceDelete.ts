@@ -1,4 +1,5 @@
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   deleteEventsByTraceIds,
   deleteObservationsByTraceIds,
@@ -6,6 +7,7 @@ import {
   deleteTraces,
   getS3MediaStorageClient,
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   removeIngestionEventsFromS3AndDeleteClickhouseRefsForTraces,
   traceException,
@@ -19,10 +21,14 @@ const deleteTopicResultsForTraces = async (
   projectId: string,
   traceIds: string[],
 ): Promise<void> => {
-  if (!traceIds.length) return;
+  if (traceIds.length === 0) return;
 
   await Promise.all(
-    ["topic_facet_summaries", "topic_assignments"].map(async (table) => {
+    [
+      "topic_facet_summaries",
+      "topic_assignments",
+      "topic_assignments_by_trace",
+    ].map(async (table) => {
       const params = { projectId, traceIds };
       const clickhouseConfigs = {
         request_timeout: sharedEnv.LANGFUSE_CLICKHOUSE_DELETION_TIMEOUT_MS,
@@ -55,11 +61,6 @@ const deleteTopicResultsForTraces = async (
           maxTimestamp: bounds.max_timestamp,
         },
         clickhouseConfigs,
-        // Patch parts disable the summary projection until they are materialized.
-        clickhouseSettings:
-          table === "topic_facet_summaries"
-            ? { lightweight_delete_mode: "alter_update" }
-            : undefined,
         tags: { projectId },
       });
     }),

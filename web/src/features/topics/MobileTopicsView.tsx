@@ -1,24 +1,43 @@
-import { useMemo, useState, type ComponentProps } from "react";
+import { useContext, useMemo, useState, type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   type Facet,
+  type UseTopicTraces,
   orderedFacetTopics,
   topicTracesHref,
+  useTracesWithSelection,
 } from "./facet-topics";
-import { selectTopicTraceFilters } from "./topic-trace-filters";
+import {
+  filterTopicTraces,
+  partitionTopicTraceFilters,
+  pickedTopicFilters,
+  topicTracingFilters,
+} from "./topic-trace-filters";
 import { TopicMobileList } from "./TopicMobileList";
+import { TopicsEmptyActions } from "./TopicsEmptyActions";
+import { type TopicsActions } from "./prepare-topics-actions";
 import { TopicMobileTraceList } from "./TopicMobileTraceList";
 import { MobileTopicVisualization } from "./MobileTopicVisualization";
 import { TopicsTraceToolbar } from "./TopicsTraceToolbar";
 import { prepareMobileTopics } from "./prepare-mobile-topics";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
+import { FacetTraceSource } from "./useFacetTopicTraces";
+import { type MobileTopicsVisualization } from "./TopicsResultsViewSelect";
+import { useTopicsCapture } from "./useTopicsCapture";
+
+const VISUALIZATIONS = [
+  { value: "map", label: "Scatter" },
+  { value: "treemap", label: "Treemap" },
+] as const;
 
 type MobileTopicsViewProps = {
   projectId: string;
   facet: Facet;
   view: ComponentProps<typeof MobileTopicVisualization>["view"];
+  onViewChange: (view: MobileTopicsVisualization) => void;
   mapResult: ComponentProps<typeof MobileTopicVisualization>["mapResult"];
   filters: FilterState;
   searchQuery: string | null;
@@ -27,9 +46,11 @@ type MobileTopicsViewProps = {
   selectedTraceId: string | null;
   onSelectTrace: (traceId: string | null) => void;
   onOpenTrace: (traceId: string) => void;
-  onGenerateTopics: () => void;
-  canGenerateTopics: boolean;
   isV4: boolean;
+  useTraces: UseTopicTraces;
+  showUnassigned: boolean;
+  /** Offered under an empty topic list. */
+  mapActions: TopicsActions;
 };
 
 /** Local navigation only; query data and persisted filters stay with the caller. */
@@ -37,6 +58,7 @@ export function MobileTopicsView({
   projectId,
   facet,
   view,
+  onViewChange,
   mapResult,
   filters,
   searchQuery,
@@ -45,10 +67,12 @@ export function MobileTopicsView({
   selectedTraceId,
   onSelectTrace,
   onOpenTrace,
-  onGenerateTopics,
-  canGenerateTopics,
   isV4,
+  useTraces,
+  showUnassigned,
+  mapActions,
 }: MobileTopicsViewProps) {
+  const capture = useTopicsCapture();
   const [navigation, setNavigation] = useState({
     view,
     panel: filters.length > 0 || searchQuery ? "traces" : "topics",
@@ -59,12 +83,31 @@ export function MobileTopicsView({
   function showPanel(panel: string) {
     setNavigation({ view, panel });
   }
-  const { topics, selectedTopicId, selectedTopic, visible } =
-    prepareMobileTopics(facet, view, filters, searchQuery);
-  const matchingTraceKey =
-    filters.length > 0 || searchQuery?.trim()
-      ? JSON.stringify([...new Set(visible.map((row) => row.traceId))].sort())
-      : null;
+  const { topics, selectedTopicId, selectedTopic, traceQuery } =
+    prepareMobileTopics(facet, view, filters, searchQuery, showUnassigned);
+  const traces = useTracesWithSelection(useTraces, traceQuery, selectedTraceId);
+  const visible = traces.rows;
+  const mapPoints =
+    mapResult.data?.status === "ready" ? mapResult.data.points : null;
+  // The map highlights its own points that match the filters.
+  const searchTopics = useMemo(() => orderedFacetTopics(facet), [facet]);
+  const matchingTraceKey = useMemo(() => {
+    if (!(filters.length > 0 || searchQuery?.trim()) || !mapPoints) return null;
+    const names = new Map(searchTopics.map((topic) => [topic.id, topic.name]));
+    return JSON.stringify(
+      filterTopicTraces(
+        mapPoints.map((point) => ({
+          ...point,
+          topicName: point.topicId ? (names.get(point.topicId) ?? null) : null,
+        })),
+        filters,
+        searchQuery,
+        { name: facet.name, topics: searchTopics },
+      )
+        .map((row) => row.traceId)
+        .sort(),
+    );
+  }, [filters, searchQuery, mapPoints, searchTopics, facet.name]);
   // Map frame identity follows matching IDs, preserving tap previews across refreshes.
   const matchingTraceIds = useMemo(
     () =>
@@ -73,36 +116,65 @@ export function MobileTopicsView({
         : new Set<string>(JSON.parse(matchingTraceKey)),
     [matchingTraceKey],
   );
-  const tracingHref = topicTracesHref(projectId, visible, isV4);
+  const traceSource = useContext(FacetTraceSource);
+  // Mobile lists the active facet only, so sibling-facet filters stay out of the link too.
+  const isAnalysis = Boolean(traceSource?.analysisId);
+  const { activeFacetFilters, traceFieldFilters } = partitionTopicTraceFilters(
+    filters,
+    facet,
+    [facet],
+  );
+  const tracingFilters = isAnalysis
+    ? undefined
+    : topicTracingFilters(
+        [...activeFacetFilters, ...traceFieldFilters],
+        searchQuery,
+        facet,
+        [facet],
+        { assignedOnly: !showUnassigned },
+      );
+  const tracingHref = topicTracesHref(
+    projectId,
+    isV4,
+    tracingFilters ? { facet, filters: tracingFilters } : undefined,
+    traceSource?.defaultToRootObservations,
+  );
 
   function showAllTraces() {
     onFiltersChange([]);
     onSearchQueryChange(null);
     showPanel("traces");
   }
-  function selectTopic(topicId: string | null) {
+  function selectTopic(
+    topicId: string | null,
+    surface: "tile" | "row" | "map",
+  ) {
     if (topicId === null) {
       onFiltersChange([]);
       onSearchQueryChange(null);
       return;
     }
+    capture("topics:topic_selected", {
+      view: view === "map" ? "mobile_map" : "mobile_treemap",
+      surface,
+      isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
+    });
     onFiltersChange(
-      topicId === UNASSIGNED_TOPIC_ID
-        ? [
-            {
-              column: "assignment",
-              type: "stringOptions",
-              operator: "none of",
-              value: ["assigned"],
-            },
-          ]
-        : selectTopicTraceFilters([], topicId),
+      pickedTopicFilters(
+        facet.name,
+        topicId === UNASSIGNED_TOPIC_ID ? null : topicId,
+      ),
     );
     onSearchQueryChange(null);
     showPanel("traces");
   }
   function selectTrace(traceId: string | null) {
-    if (traceId !== null && !visible.some((row) => row.traceId === traceId)) {
+    // A point outside the filters clears them; one inside is pinned once loaded.
+    if (
+      traceId !== null &&
+      matchingTraceIds &&
+      !matchingTraceIds.has(traceId)
+    ) {
       onFiltersChange([]);
       onSearchQueryChange(null);
     }
@@ -125,16 +197,16 @@ export function MobileTopicsView({
         <Tabs.Content value="topics" layout="fill">
           <TopicMobileList
             topics={topics}
-            totalCount={facet.rows.length}
+            totalCount={facet.counts.total}
             selectedTopicId={selectedTopicId}
-            onSelectTopic={selectTopic}
+            onSelectTopic={(topicId) => selectTopic(topicId, "row")}
             onShowAllTraces={showAllTraces}
           />
-          {facet.topics.length === 0 && canGenerateTopics && (
+          {facet.topics.length === 0 ? (
             <div className="shrink-0 border-t p-3">
-              <Button text="Generate topics" onClick={onGenerateTopics} />
+              <TopicsEmptyActions actions={mapActions} />
             </div>
-          )}
+          ) : null}
         </Tabs.Content>
         <Tabs.Content value="traces" layout="fill">
           <section
@@ -144,7 +216,7 @@ export function MobileTopicsView({
             <TopicMobileTraceList
               key={facet.facetId}
               filterKey={JSON.stringify([filters, searchQuery])}
-              rows={visible}
+              traces={traces}
               selectedTraceId={selectedTraceId}
               onOpenTrace={openTrace}
             >
@@ -154,7 +226,11 @@ export function MobileTopicsView({
                     {selectedTopic?.name ?? "Trace summaries"}
                   </h3>
                   <span className="text-muted-foreground text-xs tabular-nums">
-                    {visible.length.toLocaleString()} traces
+                    ~
+                    {(
+                      selectedTopic?.count ?? facet.counts.total
+                    ).toLocaleString()}{" "}
+                    traces
                   </span>
                 </div>
                 {selectedTopic?.description && (
@@ -183,7 +259,8 @@ export function MobileTopicsView({
               </div>
               <TopicsTraceToolbar
                 projectId={projectId}
-                topics={orderedFacetTopics(facet)}
+                facetName={facet.name}
+                topics={searchTopics}
                 filters={filters}
                 onFiltersChange={onFiltersChange}
                 searchQuery={searchQuery}
@@ -193,6 +270,18 @@ export function MobileTopicsView({
           </section>
         </Tabs.Content>
         <Tabs.Content value="visualization" layout="fill">
+          <div className="flex shrink-0 items-center border-b p-2">
+            <div className="w-40">
+              <SelectInput
+                aria-label="Visualization"
+                placeholder="Visualization"
+                value={view}
+                onValueChange={onViewChange}
+                options={[...VISUALIZATIONS]}
+                noCapture
+              />
+            </div>
+          </div>
           <MobileTopicVisualization
             facet={facet}
             treemapTopics={topics}
@@ -205,7 +294,9 @@ export function MobileTopicsView({
                 : null
             }
             matchingTraceIds={matchingTraceIds}
-            onSelectTopic={selectTopic}
+            onSelectTopic={(topicId) =>
+              selectTopic(topicId, view === "map" ? "map" : "tile")
+            }
             onSelectTrace={selectTrace}
           />
         </Tabs.Content>

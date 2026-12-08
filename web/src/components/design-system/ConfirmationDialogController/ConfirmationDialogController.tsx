@@ -1,11 +1,13 @@
-/* eslint-disable boundaries/dependencies */
 "use client";
 
 import * as React from "react";
 
+import { Banner } from "../Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+// eslint-disable-next-line boundaries/dependencies -- Existing confirmation input.
 import { Input } from "@/src/components/ui/input";
+// eslint-disable-next-line boundaries/dependencies -- Existing confirmation input label.
 import { Label } from "@/src/components/ui/label";
 
 type ConfirmationDialogValueCallback<TValue, TResult> = [TValue] extends [
@@ -24,7 +26,8 @@ function ConfirmationDialogController<TValue = undefined>({
   confirmLabel,
   disabled = false,
   error,
-  loading = false,
+  loading: externalLoading = false,
+  noCapture = false,
   onAfterDismiss,
   onConfirm,
   text,
@@ -35,11 +38,13 @@ function ConfirmationDialogController<TValue = undefined>({
     isOpen: boolean;
     openDialog: ConfirmationDialogValueCallback<TValue, void>;
   }) => React.ReactNode;
-  confirmationText?: string;
+  confirmationText?: ConfirmationDialogContent<TValue>;
   confirmLabel: string;
   disabled?: boolean;
   error?: string;
   loading?: boolean;
+  /** Blocks the dialog from session replay, for titles or text with customer data. */
+  noCapture?: boolean;
   onAfterDismiss?: () => void;
   onConfirm: ConfirmationDialogValueCallback<TValue, void | Promise<void>>;
   text: ConfirmationDialogContent<TValue>;
@@ -47,11 +52,18 @@ function ConfirmationDialogController<TValue = undefined>({
   variant: "default" | "destructive";
 }) {
   const [confirmationInput, setConfirmationInput] = React.useState("");
+  const [confirming, setConfirming] = React.useState(false);
+  const loading = externalLoading || confirming;
 
   const [selectedValue, setSelectedValue] = React.useState<TValue>();
 
   const confirmationInputId = React.useId();
-  const requiresConfirmationInput = Boolean(confirmationText);
+  const resolvedConfirmationText = React.useMemo(() => {
+    if (typeof confirmationText !== "function") return confirmationText;
+    if (selectedValue === undefined) return undefined;
+    return (confirmationText as (value: TValue) => string)(selectedValue);
+  }, [confirmationText, selectedValue]);
+  const requiresConfirmationInput = Boolean(resolvedConfirmationText);
 
   const resolvedTitle = React.useMemo(() => {
     if (typeof title === "string") return title;
@@ -69,22 +81,23 @@ function ConfirmationDialogController<TValue = undefined>({
     <DialogController
       onBeforeClose={() => !loading}
       onDismiss={() => {
-        setConfirmationInput("");
-        setSelectedValue(undefined);
         onAfterDismiss?.();
       }}
       renderDialog={({ closeDialog }) => (
         <Dialog
+          noCapture={noCapture}
           title={resolvedTitle}
           actions={[
             {
               disabled:
                 disabled ||
                 (requiresConfirmationInput &&
-                  confirmationInput !== confirmationText),
+                  confirmationInput !== resolvedConfirmationText),
               label: confirmLabel,
               loading,
               onClick: async () => {
+                if (loading) return;
+                setConfirming(true);
                 try {
                   await (
                     onConfirm as (
@@ -93,9 +106,10 @@ function ConfirmationDialogController<TValue = undefined>({
                   )(selectedValue);
                 } catch {
                   return;
+                } finally {
+                  setConfirming(false);
                 }
                 closeDialog();
-                setConfirmationInput("");
               },
               variant,
             },
@@ -104,10 +118,9 @@ function ConfirmationDialogController<TValue = undefined>({
           <Dialog.Body>
             <p className="text-muted-foreground text-sm">{resolvedText}</p>
             {error ? (
-              <div className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                <p className="font-bold">Error:</p>
+              <Banner variant="error" title="Error">
                 <p className="whitespace-pre-wrap">{error}</p>
-              </div>
+              </Banner>
             ) : null}
             {requiresConfirmationInput ? (
               <div className="grid gap-2">
@@ -117,7 +130,7 @@ function ConfirmationDialogController<TValue = undefined>({
                 >
                   <span>To confirm, enter the required value:</span>
                   <code className="bg-muted text-foreground rounded px-1.5 py-0.5 font-mono text-sm leading-none">
-                    {confirmationText}
+                    {resolvedConfirmationText}
                   </code>
                 </Label>
                 <Input
@@ -136,6 +149,7 @@ function ConfirmationDialogController<TValue = undefined>({
         children({
           isOpen: control.isOpen,
           openDialog: ((value?: TValue) => {
+            setConfirmationInput("");
             setSelectedValue(() => value);
             control.openDialog();
           }) as ConfirmationDialogValueCallback<TValue, void>,

@@ -2,13 +2,19 @@ import { LangfuseNotFoundError } from "@langfuse/shared";
 import { validateCommentReferenceObject } from "@/src/features/comments/validateCommentReferenceObject";
 
 const mocks = vi.hoisted(() => ({
-  getObservationById: vi.fn(),
-  getObservationByIdFromEventsTable: vi.fn(),
+  checkObservationExists: vi.fn(),
+  getObservationIdentityByIdFromEventsTable: vi.fn(),
 }));
 
 vi.mock("@langfuse/shared/src/server", () => ({
-  getObservationById: mocks.getObservationById,
-  getObservationByIdFromEventsTable: mocks.getObservationByIdFromEventsTable,
+  checkObservationExists: mocks.checkObservationExists,
+  getObservationIdentityByIdFromEventsTable:
+    mocks.getObservationIdentityByIdFromEventsTable,
+  logger: { warn: vi.fn() },
+}));
+
+vi.mock("@/src/env.mjs", () => ({
+  env: { LANGFUSE_MIGRATION_V4_WRITE_MODE: "dual" },
 }));
 
 const input = {
@@ -22,17 +28,15 @@ const v4Context = { session: { user: { v4BetaEnabled: true } } };
 
 describe("comment reference validation", () => {
   beforeEach(() => {
-    mocks.getObservationById.mockReset();
-    mocks.getObservationByIdFromEventsTable.mockReset();
-    mocks.getObservationById.mockRejectedValue(
-      new LangfuseNotFoundError("Observation not found"),
-    );
+    mocks.checkObservationExists.mockReset();
+    mocks.getObservationIdentityByIdFromEventsTable.mockReset();
+    mocks.checkObservationExists.mockResolvedValue(false);
   });
 
   it.each(["root-observation", "t-mirrored-trace"])(
     "accepts the v4 observation %s without a legacy observation row",
     async (objectId) => {
-      mocks.getObservationByIdFromEventsTable.mockResolvedValue({
+      mocks.getObservationIdentityByIdFromEventsTable.mockResolvedValue({
         id: objectId,
       });
 
@@ -44,42 +48,18 @@ describe("comment reference validation", () => {
       ).resolves.toEqual({});
 
       expect(
-        mocks.getObservationByIdFromEventsTable,
+        mocks.getObservationIdentityByIdFromEventsTable,
       ).toHaveBeenCalledExactlyOnceWith({
         id: objectId,
         projectId: input.projectId,
         startTime: input.objectStartTime,
       });
-      expect(mocks.getObservationById).not.toHaveBeenCalled();
+      expect(mocks.checkObservationExists).not.toHaveBeenCalled();
     },
   );
 
-  it.each([
-    {
-      name: "legacy session",
-      ctx: { session: { user: { v4BetaEnabled: false } } },
-    },
-    {
-      name: "public API context",
-      ctx: { auth: { scope: { projectId: input.projectId } } },
-    },
-  ])("retains the routing wrapper for $name", async ({ ctx }) => {
-    mocks.getObservationById.mockResolvedValue({ id: input.objectId });
-
-    await expect(
-      validateCommentReferenceObject({ ctx, input }),
-    ).resolves.toEqual({});
-
-    expect(mocks.getObservationById).toHaveBeenCalledExactlyOnceWith({
-      id: input.objectId,
-      projectId: input.projectId,
-      startTime: input.objectStartTime,
-    });
-    expect(mocks.getObservationByIdFromEventsTable).not.toHaveBeenCalled();
-  });
-
   it("retries a stale start-time hint on the same v4 read path", async () => {
-    mocks.getObservationByIdFromEventsTable
+    mocks.getObservationIdentityByIdFromEventsTable
       .mockRejectedValueOnce(new LangfuseNotFoundError("Observation not found"))
       .mockResolvedValueOnce({ id: input.objectId });
 
@@ -87,7 +67,7 @@ describe("comment reference validation", () => {
       validateCommentReferenceObject({ ctx: v4Context, input }),
     ).resolves.toEqual({});
 
-    expect(mocks.getObservationByIdFromEventsTable.mock.calls).toEqual([
+    expect(mocks.getObservationIdentityByIdFromEventsTable.mock.calls).toEqual([
       [
         {
           id: input.objectId,
@@ -97,18 +77,49 @@ describe("comment reference validation", () => {
       ],
       [{ id: input.objectId, projectId: input.projectId }],
     ]);
-    expect(mocks.getObservationById).not.toHaveBeenCalled();
+    expect(mocks.checkObservationExists).not.toHaveBeenCalled();
   });
 
   it("propagates a v4 lookup failure without retrying or changing read paths", async () => {
     const error = new Error("Lookup timed out");
-    mocks.getObservationByIdFromEventsTable.mockRejectedValue(error);
+    mocks.getObservationIdentityByIdFromEventsTable.mockRejectedValue(error);
 
     await expect(
       validateCommentReferenceObject({ ctx: v4Context, input }),
     ).rejects.toBe(error);
 
-    expect(mocks.getObservationByIdFromEventsTable).toHaveBeenCalledTimes(1);
-    expect(mocks.getObservationById).not.toHaveBeenCalled();
+    expect(
+      mocks.getObservationIdentityByIdFromEventsTable,
+    ).toHaveBeenCalledTimes(1);
+    expect(mocks.checkObservationExists).not.toHaveBeenCalled();
   });
+
+  it.each([true, false])(
+    "in dual mode, falls back to legacy after an events lookup failure (legacy holds it: %s)",
+    async (legacyHoldsObservation) => {
+      const error = new Error("Lookup timed out");
+      mocks.getObservationIdentityByIdFromEventsTable.mockRejectedValue(error);
+      mocks.checkObservationExists.mockResolvedValue(legacyHoldsObservation);
+
+      const result = validateCommentReferenceObject({
+        ctx: { auth: { scope: { projectId: input.projectId } } },
+        input,
+      });
+
+      if (legacyHoldsObservation) {
+        await expect(result).resolves.toEqual({});
+      } else {
+        // Without a legacy row the failure surfaces instead of a 404.
+        await expect(result).rejects.toBe(error);
+      }
+      expect(
+        mocks.getObservationIdentityByIdFromEventsTable,
+      ).toHaveBeenCalledTimes(1);
+      expect(mocks.checkObservationExists).toHaveBeenCalledWith({
+        id: input.objectId,
+        projectId: input.projectId,
+        startTime: input.objectStartTime,
+      });
+    },
+  );
 });

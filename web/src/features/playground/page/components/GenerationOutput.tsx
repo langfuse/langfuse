@@ -5,7 +5,7 @@ import { ChatMessageRole, ChatMessageType } from "@langfuse/shared";
 import { BracesIcon, Check, Copy, Plus } from "@langfuse/icons";
 import { ToolCallCard } from "@/src/components/ChatMessages/ToolCallCard";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
-import { ThinkingBlock } from "@/src/features/traces";
+import { ThinkingBlock } from "@/src/features/traces/components/ThinkingBlock";
 
 export const GenerationOutput = () => {
   const [isCopied, setIsCopied] = useState(false);
@@ -64,7 +64,7 @@ export const GenerationOutput = () => {
   const plusIcon = <Plus size="sm" />;
 
   const copyButton =
-    output || outputToolCalls.length ? (
+    output || outputToolCalls.length > 0 ? (
       <div className="absolute top-2 right-3 flex space-x-1 opacity-50">
         <Button
           size="icon"

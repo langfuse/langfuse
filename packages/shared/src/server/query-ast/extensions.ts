@@ -3,34 +3,27 @@
  *
  * Kysely has no native representation for several ClickHouse constructs, so
  * this file supplies them in three forms:
- *   - Plugins ({@link ArrayJoinPlugin}, {@link LimitByPlugin}) that attach a
- *     custom operation node (`ArrayJoinNode` / `LimitByNode`) onto the select
- *     node during query transformation; the ClickHouse compiler renders them.
- *   - `$call` helpers ({@link arrayJoin}, {@link limitBy}, {@link useFinal},
- *     {@link includeDeleted})
- *     that apply those plugins while extending the builder's output row type,
- *     so produced aliases are type-checked and misspelled references are
- *     compile errors.
- *   - Typed expression helpers ({@link mapKeys}, {@link metadataValue},
- *     {@link medianExact}, …) that build ClickHouse aggregates, map/array
+ *   - Plugins ({@link ArrayJoinPlugin}, {@link LimitByPlugin},
+ *     {@link WithFillPlugin}) that attach a custom operation node
+ *     (`ArrayJoinNode` / `LimitByNode` / `WithFillNode`) onto the select node
+ *     during query transformation; the ClickHouse compiler renders them.
+ *   - `$call` helpers ({@link arrayJoin}, {@link limitBy}, {@link withFill},
+ *     {@link useFinal}) that apply those plugins while extending the builder's
+ *     output row type, so produced aliases are type-checked and misspelled
+ *     references are compile errors.
+ *   - Typed expression helpers (`mapKeys`, `metadataValue`,
+ *     `medianExact`, …) that build ClickHouse aggregates, map/array
  *     function calls and `metadata[key]` subscripts as real, parameter-bound
  *     nodes — never raw SQL strings — so they escape and compose like any other
- *     expression.
+ *     expression. They live in the topic modules under `extensions/` and are
+ *     re-exported here.
  */
-import type { TupleParam } from "@clickhouse/client";
 import {
-  AggregateFunctionNode,
-  BinaryOperationNode,
-  ColumnNode,
-  ExpressionWrapper,
   expressionBuilder,
   FromNode,
-  FunctionNode,
   IdentifierNode,
   JoinNode,
-  OperatorNode,
-  ReferenceNode,
-  TableNode,
+  SelectQueryNode,
   ValueNode,
   type Expression,
   type ExpressionBuilder,
@@ -40,14 +33,13 @@ import {
   type PluginTransformResultArgs,
   type RootOperationNode,
   type SelectQueryBuilder,
-  type SqlBool,
 } from "kysely";
 
 import {
-  ArrayIndexNode,
   ArrayJoinNode,
   FinalTableNode,
   LimitByNode,
+  WithFillNode,
   finalTable,
   type ArrayJoinVariant,
   type ClickHouseSelectQueryNode,
@@ -56,18 +48,141 @@ import { QueryCompileError } from "./errors";
 import { describeRelation } from "./relations";
 import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
 import { ClickHouseOperationNodeTransformer } from "./transformer";
+import { type OperationNodeSource, toNode } from "./extensions/builders";
+import { type IntervalValue } from "./extensions/dates";
 
-type OperationNodeSource = OperationNode | { toOperationNode(): OperationNode };
-
-function toNode(source: OperationNodeSource): OperationNode {
-  if (
-    "toOperationNode" in source &&
-    typeof source.toOperationNode === "function"
-  ) {
-    return source.toOperationNode();
-  }
-  return source as OperationNode;
-}
+export { typedValue } from "./extensions/values";
+export { utcDateTime } from "./extensions/values";
+export { literal } from "./extensions/values";
+export { aliasRef } from "./extensions/values";
+export { toBool } from "./extensions/values";
+export { toStringValue } from "./extensions/values";
+export { toFloat64OrNull } from "./extensions/values";
+export { toNullable } from "./extensions/values";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { assumeNotNull } from "./extensions/values";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { cast } from "./extensions/values";
+export { typedNull } from "./extensions/values";
+export { toFloat64 } from "./extensions/values";
+export { ifElse } from "./extensions/conditionals";
+export { multiIf } from "./extensions/conditionals";
+export { nullIf } from "./extensions/conditionals";
+export { nullIfEmpty } from "./extensions/conditionals";
+export { ifNull } from "./extensions/conditionals";
+export { isNull } from "./extensions/conditionals";
+export { greatest } from "./extensions/conditionals";
+export { concat } from "./extensions/strings";
+export { startsWith } from "./extensions/strings";
+export { position } from "./extensions/strings";
+export { positionCaseInsensitive } from "./extensions/strings";
+export { endsWith } from "./extensions/strings";
+export { lower } from "./extensions/strings";
+export { lowerUTF8 } from "./extensions/strings";
+export { tokens } from "./extensions/strings";
+export { hasAllTokens } from "./extensions/strings";
+export { leftUTF8 } from "./extensions/strings";
+export { byteLength } from "./extensions/strings";
+export { lengthUTF8 } from "./extensions/strings";
+export { xxHash32 } from "./extensions/strings";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { cityHash64 } from "./extensions/strings";
+export { arrayLength } from "./extensions/arrays";
+export { arrayConcat } from "./extensions/arrays";
+export { arraySort } from "./extensions/arrays";
+export { notEmpty } from "./extensions/arrays";
+export { empty } from "./extensions/arrays";
+export { has } from "./extensions/arrays";
+export { hasAny } from "./extensions/arrays";
+export { hasAll } from "./extensions/arrays";
+export { arrayDistinct } from "./extensions/arrays";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { arrayEnumerateUniq } from "./extensions/arrays";
+export { arraySlice } from "./extensions/arrays";
+export { arraySum } from "./extensions/arrays";
+export { flatten } from "./extensions/arrays";
+export { countEqual } from "./extensions/arrays";
+export { arrayJoinElements } from "./extensions/arrays";
+/** @knipignore Part of the query compiler's helper surface for repository reads. */
+export { arrayReverse } from "./extensions/arrays";
+export { mapExists } from "./extensions/lambdas";
+export { mapFilter } from "./extensions/lambdas";
+export { arrayExists } from "./extensions/lambdas";
+export { arrayFilter } from "./extensions/lambdas";
+export { PARAM_NAME } from "./extensions/lambdas";
+export { arrayMap } from "./extensions/lambdas";
+export { tupleElement } from "./extensions/tuples";
+export { tupleArrayField } from "./extensions/tuples";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { arraySize } from "./extensions/tuples";
+export { tuple } from "./extensions/tuples";
+export { tupleIn } from "./extensions/tuples";
+export { mapKeys } from "./extensions/maps";
+export { mapValues } from "./extensions/maps";
+export { mapContains } from "./extensions/maps";
+export { mapValue } from "./extensions/maps";
+export { sumMapValuesWhereKeyContains } from "./extensions/maps";
+export { mapLength } from "./extensions/maps";
+export { toJSONString } from "./extensions/maps";
+export { mapFromArrays } from "./extensions/maps";
+export { emptyMap } from "./extensions/maps";
+export { uniq } from "./extensions/aggregates";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { uniqCombined } from "./extensions/aggregates";
+export { count } from "./extensions/aggregates";
+export { medianExact } from "./extensions/aggregates";
+export { anyValue } from "./extensions/aggregates";
+export { anyIf } from "./extensions/aggregates";
+export { argMax } from "./extensions/aggregates";
+export { countIf } from "./extensions/aggregates";
+export { uniqIf } from "./extensions/aggregates";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { uniqCombinedIf } from "./extensions/aggregates";
+export { avgIf } from "./extensions/aggregates";
+export { minIf } from "./extensions/aggregates";
+export { maxIf } from "./extensions/aggregates";
+export { sumIf } from "./extensions/aggregates";
+export { sumMapIf } from "./extensions/aggregates";
+export { groupArray } from "./extensions/aggregates";
+export { groupArrayIf } from "./extensions/aggregates";
+export { groupUniqArray } from "./extensions/aggregates";
+export { groupUniqArrayIf } from "./extensions/aggregates";
+export { groupUniqArrayArray } from "./extensions/aggregates";
+export { groupUniqArrayArrayIf } from "./extensions/aggregates";
+export { sum } from "./extensions/aggregates";
+export { sumMap } from "./extensions/aggregates";
+export type { TemplateAggregate } from "./extensions/aggregates";
+export type { TemplateAggregateResult } from "./extensions/aggregates";
+export { templateAggregate } from "./extensions/aggregates";
+export { quantile } from "./extensions/aggregates";
+export { histogram } from "./extensions/aggregates";
+export { argMaxIf } from "./extensions/aggregates";
+export { latestNonEmpty } from "./extensions/aggregates";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { groupingSets } from "./extensions/grouping";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { rollup } from "./extensions/grouping";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { cube } from "./extensions/grouping";
+/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
+export { grouping } from "./extensions/grouping";
+export { dateDiff } from "./extensions/dates";
+export { formatDateTime } from "./extensions/dates";
+export { toDate } from "./extensions/dates";
+export { toStartOfMinute } from "./extensions/dates";
+export { toStartOfHour } from "./extensions/dates";
+export { toMonday } from "./extensions/dates";
+export { toStartOfMonth } from "./extensions/dates";
+export type { IntervalUnit } from "./extensions/dates";
+export type { IntervalValue } from "./extensions/dates";
+export { interval } from "./extensions/dates";
+export { minusInterval } from "./extensions/dates";
+export { toStartOfInterval } from "./extensions/dates";
+export { metadataMap } from "./extensions/metadata";
+export { metadataValue } from "./extensions/metadata";
+export { firstMetadataValue } from "./extensions/metadata";
+export { metadataTokenPrefilter } from "./extensions/metadata";
+export { metadataSubstringPrefilter } from "./extensions/metadata";
 
 type ArrayJoinItem = {
   expression: OperationNodeSource;
@@ -87,6 +202,7 @@ class ArrayJoinPlugin implements KyselyPlugin {
     const node = transformer.transformNode(
       args.node,
     ) as ClickHouseSelectQueryNode;
+    // `array join <expression> as <alias>, …`
     const arrayJoinNode = ArrayJoinNode.create(
       this.items.map((item) => ({
         expression: toNode(item.expression),
@@ -127,6 +243,7 @@ class LimitByPlugin implements KyselyPlugin {
     ) as ClickHouseSelectQueryNode;
     return {
       ...node,
+      // `limit <count> by <column>, …`
       limitBy: LimitByNode.create(
         ValueNode.createImmediate(this.count),
         this.columns.map(toNode),
@@ -137,597 +254,6 @@ class LimitByPlugin implements KyselyPlugin {
   async transformResult(args: PluginTransformResultArgs) {
     return args.result;
   }
-}
-
-// Build a `table.column` reference straight from its parts. Prefer this
-// whenever the caller already holds the table and column separately.
-function qualifiedColumn(table: string, column: string): OperationNode {
-  return ReferenceNode.create(
-    ColumnNode.create(column),
-    TableNode.create(table),
-  );
-}
-
-/** ClickHouse `mapKeys(map)`. */
-export function mapKeys(
-  map: Expression<Record<string, unknown>>,
-): ChExpression<string[]> {
-  return functionCall("mapKeys", [map]);
-}
-
-/** ClickHouse `mapValues(map)`. */
-export function mapValues<V>(
-  map: Expression<Record<string, V>>,
-): ChExpression<V[]> {
-  return functionCall("mapValues", [map]);
-}
-
-/** ClickHouse `uniq(value)`, an approximate distinct count. */
-export function uniq(value: Expression<unknown>): ChExpression<number> {
-  return aggregate("uniq", [value]);
-}
-
-/** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
-export function count(): ExpressionWrapper<
-  ClickHouseDatabase,
-  keyof ClickHouseDatabase,
-  number
-> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("count", []) as unknown as OperationNode,
-  );
-}
-
-/** ClickHouse `medianExact(expression)`. */
-export function medianExact(
-  expression: Expression<unknown>,
-): ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, number> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("medianExact", [
-      expression.toOperationNode(),
-    ]) as unknown as OperationNode,
-  );
-}
-
-type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
-
-/** ClickHouse `dateDiff(unit, start, end)`. */
-export function dateDiff(
-  unit: DateDiffUnit,
-  start: Expression<unknown>,
-  end: Expression<unknown>,
-): ChExpression<number> {
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    // ClickHouse requires the unit to be a constant, so it is inlined rather
-    // than bound. `DateDiffUnit` keeps it to known keywords.
-    FunctionNode.create("dateDiff", [
-      ValueNode.createImmediate(unit),
-      start.toOperationNode(),
-      end.toOperationNode(),
-    ]) as unknown as OperationNode,
-  );
-}
-
-/**
- * `map[key]` subscript. A string key is bound; pass `literal(...)` for a code
- * constant so it is inlined.
- */
-export function mapValue<V = number>(
-  map: Expression<Record<string, V>>,
-  key: string | Expression<string>,
-): ChExpression<V> {
-  return subscript(map, key, false);
-}
-
-function subscript<V>(
-  map: Expression<Record<string, V>>,
-  key: string | Expression<string>,
-  metadataLookup: boolean,
-): ChExpression<V> {
-  return new ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, V>(
-    ArrayIndexNode.create(
-      map.toOperationNode(),
-      typeof key === "string" ? ValueNode.create(key) : key.toOperationNode(),
-      metadataLookup,
-    ) as unknown as OperationNode,
-  );
-}
-
-/**
- * Sum of the map values whose key contains `needle`, case-insensitively:
- * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`.
- * The lambda is built as a `->` binary operation; Kysely has no lambda node.
- * Pass a code constant as `literal(...)` so it is inlined.
- */
-export function sumMapValuesWhereKeyContains(
-  map: Expression<Record<string, unknown>>,
-  needle: Expression<string>,
-): ChExpression<number> {
-  const keyMatches = BinaryOperationNode.create(
-    FunctionNode.create("positionCaseInsensitive", [
-      qualifiedColumn("x", "1"),
-      needle.toOperationNode(),
-    ]),
-    OperatorNode.create(">"),
-    ValueNode.createImmediate(0),
-  );
-  const lambda = BinaryOperationNode.create(
-    ColumnNode.create("x"),
-    OperatorNode.create("->"),
-    keyMatches,
-  );
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    FunctionNode.create("arraySum", [
-      FunctionNode.create("mapValues", [
-        FunctionNode.create("mapFilter", [lambda, map.toOperationNode()]),
-      ]),
-    ]) as unknown as OperationNode,
-  );
-}
-
-/**
- * A helper's result. Its table scope is every table: Kysely doesn't check an
- * expression's scope where it is used (`ExpressionWrapper<DB, "e", T>` is
- * assignable to `ExpressionWrapper<DB, "t", T>`), so a narrower type would
- * catch nothing. Scope is checked where references are written, so shared
- * expressions take the calling query's `eb` (README, "Using it").
- */
-type ChExpression<T> = ExpressionWrapper<
-  ClickHouseDatabase,
-  keyof ClickHouseDatabase,
-  T
->;
-
-function functionCall<T>(
-  fn: string,
-  args: ReadonlyArray<OperationNodeSource>,
-): ChExpression<T> {
-  return new ExpressionWrapper(
-    FunctionNode.create(fn, args.map(toNode)) as unknown as OperationNode,
-  );
-}
-
-function aggregate<T>(
-  fn: string,
-  args: ReadonlyArray<OperationNodeSource>,
-): ChExpression<T> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create(
-      fn,
-      args.map(toNode),
-    ) as unknown as OperationNode,
-  );
-}
-
-/**
- * A constant inlined into the SQL text rather than bound, so code-defined
- * constants (`level = 'ERROR'`, `span_id != ''`) render as literals. Never
- * pass user input; bind it instead.
- */
-export function literal<T extends string | number | boolean | null>(
-  value: T,
-): ChExpression<T> {
-  // Kysely doubles single quotes but leaves backslashes, which ClickHouse
-  // reads as escapes.
-  if (typeof value === "string" && value.includes("\\")) {
-    throw new QueryCompileError(
-      `literal does not accept backslashes, got ${value}.`,
-    );
-  }
-  return new ExpressionWrapper(
-    ValueNode.createImmediate(value) as unknown as OperationNode,
-  );
-}
-
-/** ClickHouse `if(condition, then, otherwise)`. */
-export function ifElse<A, B>(
-  condition: Expression<SqlBool>,
-  then: Expression<A>,
-  otherwise: Expression<B>,
-): ChExpression<A | B> {
-  return functionCall("if", [condition, then, otherwise]);
-}
-
-/** ClickHouse `multiIf(c1, v1, c2, v2, …, otherwise)`. */
-export function multiIf<T>(
-  branches: ReadonlyArray<readonly [Expression<SqlBool>, Expression<T>]>,
-  otherwise: Expression<T>,
-): ChExpression<T> {
-  return functionCall("multiIf", [...branches.flat(), otherwise]);
-}
-
-/** ClickHouse `nullIf(value, other)`. */
-export function nullIf<T>(
-  value: Expression<T>,
-  other: Expression<T>,
-): ChExpression<T | null> {
-  return functionCall("nullIf", [value, other]);
-}
-
-/** ClickHouse `ifNull(value, fallback)`. */
-export function ifNull<T>(
-  value: Expression<T | null>,
-  fallback: Expression<T>,
-): ChExpression<T> {
-  return functionCall("ifNull", [value, fallback]);
-}
-
-/** ClickHouse `toBool(value)`. */
-export function toBool(value: Expression<SqlBool>): ChExpression<boolean> {
-  return functionCall("toBool", [value]);
-}
-
-/** ClickHouse `isNull(value)`. */
-export function isNull(value: Expression<unknown>): ChExpression<SqlBool> {
-  return functionCall("isNull", [value]);
-}
-
-/** ClickHouse `greatest(a, b, …)`. */
-export function greatest<T>(...values: Expression<T>[]): ChExpression<T> {
-  return functionCall("greatest", values);
-}
-
-/** ClickHouse `concat(a, b, …)`. */
-export function concat(...values: Expression<string>[]): ChExpression<string> {
-  return functionCall("concat", values);
-}
-
-/**
- * ClickHouse `startsWith(haystack, prefix)`. A string prefix is bound; pass
- * `literal(...)` for a code constant so it is inlined.
- */
-export function startsWith(
-  haystack: Expression<string>,
-  prefix: string | Expression<string>,
-): ChExpression<SqlBool> {
-  return functionCall("startsWith", [
-    haystack,
-    typeof prefix === "string" ? ValueNode.create(prefix) : prefix,
-  ]);
-}
-
-/** ClickHouse `length(array)`. */
-export function arrayLength(
-  array: Expression<unknown[]>,
-): ChExpression<number> {
-  return functionCall("length", [array]);
-}
-
-/** ClickHouse `arraySort(array)`: the elements in ascending order. */
-export function arraySort<T>(array: Expression<T[]>): ChExpression<T[]> {
-  return functionCall("arraySort", [array]);
-}
-
-/** ClickHouse `notEmpty(array)`. */
-export function notEmpty(array: Expression<unknown[]>): ChExpression<SqlBool> {
-  return functionCall("notEmpty", [array]);
-}
-
-/**
- * ClickHouse `arrayExists(x -> predicate, array)`. `predicate` receives the
- * lambda parameter: `x` at the top level, `x1`, `x2`, … inside nested lambdas.
- */
-export function arrayExists<T>(
-  predicate: (element: Expression<T>) => Expression<SqlBool>,
-  array: Expression<T[]>,
-): ChExpression<SqlBool> {
-  return functionCall("arrayExists", [lambda("x", predicate), array]);
-}
-
-/** ClickHouse `any(value)`: some value of the group. */
-export function anyValue<T>(value: Expression<T>): ChExpression<T> {
-  return aggregate("any", [value]);
-}
-
-/** ClickHouse `anyIf(value, condition)`: some value among the matching rows. */
-export function anyIf<T>(
-  value: Expression<T>,
-  condition: Expression<SqlBool>,
-): ChExpression<T> {
-  return aggregate("anyIf", [value, condition]);
-}
-
-/** ClickHouse `argMax(value, by)`: `value` of the row with the largest `by`. */
-export function argMax<T>(
-  value: Expression<T>,
-  by: Expression<unknown>,
-): ChExpression<T> {
-  return aggregate("argMax", [value, by]);
-}
-
-/** ClickHouse `countIf(condition)`. */
-export function countIf(condition: Expression<SqlBool>): ChExpression<number> {
-  return aggregate("countIf", [condition]);
-}
-
-/** ClickHouse `uniqIf(value, condition)`, an approximate distinct count. */
-export function uniqIf(
-  value: Expression<unknown>,
-  condition: Expression<SqlBool>,
-): ChExpression<number> {
-  return aggregate("uniqIf", [value, condition]);
-}
-
-/** ClickHouse `avgIf(value, condition)`. */
-export function avgIf(
-  value: Expression<number>,
-  condition: Expression<SqlBool>,
-): ChExpression<number> {
-  return aggregate("avgIf", [value, condition]);
-}
-
-/** ClickHouse `groupArray(value)`. */
-export function groupArray<T>(value: Expression<T>): ChExpression<T[]> {
-  return aggregate("groupArray", [value]);
-}
-
-/** ClickHouse `groupUniqArray(value)`. */
-export function groupUniqArray<T>(value: Expression<T>): ChExpression<T[]> {
-  return aggregate("groupUniqArray", [value]);
-}
-
-/** ClickHouse `groupUniqArrayIf(value, condition)`. */
-export function groupUniqArrayIf<T>(
-  value: Expression<T>,
-  condition: Expression<SqlBool>,
-): ChExpression<T[]> {
-  return aggregate("groupUniqArrayIf", [value, condition]);
-}
-
-/** ClickHouse `groupUniqArrayArray(array)`: the distinct elements of all arrays. */
-export function groupUniqArrayArray<T>(
-  array: Expression<T[]>,
-): ChExpression<T[]> {
-  return aggregate("groupUniqArrayArray", [array]);
-}
-
-/** ClickHouse `groupUniqArrayArrayIf(array, condition)`. */
-export function groupUniqArrayArrayIf<T>(
-  array: Expression<T[]>,
-  condition: Expression<SqlBool>,
-): ChExpression<T[]> {
-  return aggregate("groupUniqArrayArrayIf", [array, condition]);
-}
-
-/** ClickHouse `sumMap(map)`: per-key sums over the group. */
-export function sumMap<V>(
-  map: Expression<Record<string, V>>,
-): ChExpression<Record<string, V>> {
-  return aggregate("sumMap", [map]);
-}
-
-/**
- * ClickHouse `leftUTF8(expression, length)`. The length is inlined as an
- * integer literal; it must be a positive integer.
- */
-export function leftUTF8(
-  expression: Expression<string>,
-  length: number,
-): ChExpression<string> {
-  if (!Number.isInteger(length) || length < 1) {
-    throw new QueryCompileError(
-      `leftUTF8 length must be a positive integer, got ${length}.`,
-    );
-  }
-  return functionCall("leftUTF8", [
-    expression,
-    ValueNode.createImmediate(length),
-  ]);
-}
-
-/** ClickHouse `length(expression)`: byte length of a String. */
-export function byteLength(
-  expression: Expression<string>,
-): ChExpression<number> {
-  return functionCall("length", [expression]);
-}
-
-/** ClickHouse `xxHash32(expression)`. */
-export function xxHash32(expression: Expression<string>): ChExpression<number> {
-  return functionCall("xxHash32", [expression]);
-}
-
-/** ClickHouse `toJSONString(expression)`. */
-export function toJSONString(
-  expression: Expression<unknown>,
-): ChExpression<string> {
-  return functionCall("toJSONString", [expression]);
-}
-
-function dateArg(value: Expression<Date> | Date): OperationNodeSource {
-  return value instanceof Date ? ValueNode.create(value) : value;
-}
-
-/** ClickHouse `toDate(value)`; a JS `Date` is bound. */
-export function toDate(value: Expression<Date> | Date): ChExpression<Date> {
-  return functionCall("toDate", [dateArg(value)]);
-}
-
-/** ClickHouse `toStartOfMinute(value)`; a JS `Date` is bound. */
-export function toStartOfMinute(
-  value: Expression<Date> | Date,
-): ChExpression<Date> {
-  return functionCall("toStartOfMinute", [dateArg(value)]);
-}
-
-/** ClickHouse `tuple(a, b, …)`. */
-export function tuple<T extends unknown[]>(
-  ...values: { [K in keyof T]: Expression<T[K]> }
-): ChExpression<T> {
-  return functionCall("tuple", values);
-}
-
-/** ClickHouse `arrayReverse(array)`. */
-function arrayReverse<T>(array: Expression<T[]>): ChExpression<T[]> {
-  return functionCall("arrayReverse", [array]);
-}
-
-/** ClickHouse `mapFromArrays(keys, values)`. */
-export function mapFromArrays<V>(
-  keys: Expression<string[]>,
-  values: Expression<V[]>,
-): ChExpression<Record<string, V>> {
-  return functionCall("mapFromArrays", [keys, values]);
-}
-
-/**
- * Events metadata as a map: `mapFromArrays(arrayReverse(names),
- * arrayReverse(values))`. Both arrays are reversed so that, for a key stored
- * twice, the last entry wins.
- */
-export function metadataMap(
-  names: Expression<string[]>,
-  values: Expression<string[]>,
-): ChExpression<Record<string, string>> {
-  return mapFromArrays(arrayReverse(names), arrayReverse(values));
-}
-
-// Nesting depth of lambda bodies under construction. Each nesting level
-// names its lambda parameter differently, so an inner lambda never shadows
-// an outer one. Zero outside any lambda.
-// Module state is safe here: `body` runs synchronously inside `lambda`, and
-// JavaScript never interleaves another synchronous call with it, so concurrent
-// requests cannot observe each other's depth.
-let lambdaDepth = 0;
-
-/** `p -> body(p)`, with `p` named `base` plus the nesting depth past zero. */
-function lambda<T, U>(
-  base: string,
-  body: (element: Expression<T>) => Expression<U>,
-): OperationNode {
-  const param = ColumnNode.create(
-    lambdaDepth === 0 ? base : `${base}${lambdaDepth}`,
-  );
-  lambdaDepth++;
-  let bodyNode: OperationNode;
-  try {
-    bodyNode = body(
-      new ExpressionWrapper(param as unknown as OperationNode),
-    ).toOperationNode();
-  } finally {
-    lambdaDepth--;
-  }
-  return BinaryOperationNode.create(param, OperatorNode.create("->"), bodyNode);
-}
-
-/**
- * ClickHouse `arrayMap(v -> body, array)`. `body` receives the lambda
- * parameter: `v` at the top level, `v1`, `v2`, … inside nested calls. The
- * lambda is built as a `->` binary operation; Kysely has no lambda node.
- */
-export function arrayMap<T, U>(
-  body: (element: Expression<T>) => Expression<U>,
-  array: Expression<T[]>,
-): ChExpression<U[]> {
-  return functionCall("arrayMap", [lambda("v", body), array]);
-}
-
-/**
- * `(a, b, …) IN {p:Array(Tuple(…))}`: a column tuple against a list of
- * `TupleParam`s, bound as a single array parameter.
- */
-export function tupleIn(
-  columns: Expression<unknown>,
-  tuples: ReadonlyArray<TupleParam>,
-): ChExpression<SqlBool> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      columns.toOperationNode(),
-      OperatorNode.create("in"),
-      ValueNode.create(tuples),
-    ) as unknown as OperationNode,
-  );
-}
-
-/** `expression != ''`, with the empty string inlined rather than bound. */
-function nonEmpty(expression: Expression<string>): ChExpression<SqlBool> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      expression.toOperationNode(),
-      OperatorNode.create("!="),
-      ValueNode.createImmediate(""),
-    ) as unknown as OperationNode,
-  );
-}
-
-/** ClickHouse `argMaxIf(value, by, condition)`. */
-export function argMaxIf<T>(
-  value: Expression<T>,
-  by: Expression<unknown>,
-  condition: Expression<SqlBool>,
-): ChExpression<T> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("argMaxIf", [
-      value.toOperationNode(),
-      by.toOperationNode(),
-      condition.toOperationNode(),
-    ]) as unknown as OperationNode,
-  );
-}
-
-/**
- * The latest non-empty `value` by `by` across the group:
- * `argMaxIf(value, by, value != '')`.
- */
-export function latestNonEmpty(
-  value: Expression<string>,
-  by: Expression<unknown>,
-): ChExpression<string> {
-  return argMaxIf(value, by, nonEmpty(value));
-}
-
-/**
- * Lower `metadata[key]` to a subscript of {@link metadataMap} over the events
- * `metadata_names` / `metadata_values` columns, so the last entry of a
- * duplicated key wins. Keys follow {@link mapValue}: a string is bound, a
- * `literal(...)` is inlined. `names` / `values` must be one relation's
- * `metadata_names` / `metadata_values` refs; anything else throws.
- */
-export function metadataValue(
-  names: Expression<string[]>,
-  values: Expression<string[]>,
-  key: string | Expression<string>,
-): ChExpression<string> {
-  assertMetadataColumns(names, values);
-  return subscript<string>(metadataMap(names, values), key, true);
-}
-
-/**
- * Throws unless `names` / `values` are `q.metadata_names` / `q.metadata_values`
- * of one qualifier `q`. The routing pass trusts the lookup's marker and does
- * not walk these arguments, so they may read nothing else.
- */
-function assertMetadataColumns(
-  names: Expression<string[]>,
-  values: Expression<string[]>,
-): void {
-  const namesOf = qualifierOf(names.toOperationNode(), "metadata_names");
-  const valuesOf = qualifierOf(values.toOperationNode(), "metadata_values");
-  if (namesOf === undefined || namesOf !== valuesOf) {
-    throw new QueryCompileError(
-      'metadataValue reads the metadata columns of one relation: pass eb.ref("e.metadata_names") and eb.ref("e.metadata_values").',
-    );
-  }
-}
-
-/** `e` for the reference `e.<column>`; undefined for anything else. */
-function qualifierOf(node: OperationNode, column: string): string | undefined {
-  if (
-    !ReferenceNode.is(node) ||
-    !ColumnNode.is(node.column) ||
-    node.column.column.name !== column
-  ) {
-    return undefined;
-  }
-  return node.table?.table.identifier.name;
 }
 
 // Extract the element type `T` from an array-typed `Expression<T[]>`. `arrayJoin`
@@ -787,7 +313,8 @@ export function arrayJoin<
 
 /**
  * LIMIT BY clause as a `$call` step:
- * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`.
+ * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`
+ * → `limit 1 by e.span_id`, after ORDER BY and before LIMIT.
  * `columns` receives the builder's expression builder, so its references are
  * checked against the query's tables.
  */
@@ -798,6 +325,45 @@ export function limitBy<DB, TB extends keyof DB>(spec: LimitBySpec<DB, TB>) {
     qb.withPlugin(
       new LimitByPlugin(spec.count, spec.columns(expressionBuilder(qb))),
     );
+}
+
+/** Plugin that attaches a {@link WithFillNode} onto the select node. */
+class WithFillPlugin implements KyselyPlugin {
+  constructor(private readonly node: WithFillNode) {}
+
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    if (!SelectQueryNode.is(args.node)) return args.node;
+    const node: ClickHouseSelectQueryNode = {
+      ...new ClickHouseOperationNodeTransformer().transformNode(args.node),
+      withFill: this.node,
+    };
+    return node;
+  }
+
+  async transformResult(args: PluginTransformResultArgs) {
+    return args.result;
+  }
+}
+
+/**
+ * WITH FILL on the last ORDER BY item as a `$call` step:
+ * `qb.orderBy(…).$call(withFill({ from: toDate(a), to: toDate(b), step: interval(1, "day") }))`
+ * → `order by … with fill from toDate(a) to toDate(b) step toIntervalDay(1)`.
+ * Compiling it without an ORDER BY throws.
+ */
+export function withFill(spec: {
+  from: Expression<unknown>;
+  to: Expression<unknown>;
+  step: Expression<IntervalValue>;
+}) {
+  const node = WithFillNode.create(
+    spec.from.toOperationNode(),
+    spec.to.toOperationNode(),
+    spec.step.toOperationNode(),
+  );
+  return <DB, TB extends keyof DB, O>(
+    qb: SelectQueryBuilder<DB, TB, O>,
+  ): SelectQueryBuilder<DB, TB, O> => qb.withPlugin(new WithFillPlugin(node));
 }
 
 function wrapFinal(
@@ -826,6 +392,7 @@ class FinalPlugin implements KyselyPlugin {
     const froms = (node.from?.froms ?? []).map((from) =>
       wrapFinal(from, this.tables),
     );
+    // `join <table> final on <caller on>`, the ON kept as-is.
     const joins = (node.joins ?? []).map((join) => {
       const table = wrapFinal(join.table, this.tables);
       if (table === join.table) return join;
@@ -838,7 +405,7 @@ class FinalPlugin implements KyselyPlugin {
       // cloneWithFroms appends; replacing the list avoids
       // `FROM scores AS s, scores AS s FINAL`.
       ...(node.from ? { from: FromNode.create(froms) } : {}),
-      ...(joins.length ? { joins } : {}),
+      ...(joins.length > 0 ? { joins } : {}),
     } as RootOperationNode;
   }
 
@@ -864,49 +431,4 @@ export function useFinal(tables: ReadonlyArray<keyof ClickHouseDatabase>) {
   return <DB, TB extends keyof DB, O>(
     qb: SelectQueryBuilder<DB, TB, O>,
   ): SelectQueryBuilder<DB, TB, O> => qb.withPlugin(new FinalPlugin(names));
-}
-
-/**
- * Read soft-deleted rows too: `qb.$call(includeDeleted())`. Applies to this
- * select's FROM/JOIN relations only; nested selects are still filtered. A
- * select that reads no soft-delete table fails to compile.
- */
-export function includeDeleted() {
-  return <DB, TB extends keyof DB, O>(
-    qb: SelectQueryBuilder<DB, TB, O>,
-  ): SelectQueryBuilder<DB, TB, O> =>
-    qb.withPlugin(new SoftDeleteMarkerPlugin("includeDeleted"));
-}
-
-/**
- * Drop soft-deleted rows after this select's ORDER BY / LIMIT / LIMIT BY
- * instead of before: `qb.$call(softDeleteAfterLimit())`. For a latest-version
- * pick, where a deletion is a newer version with the flag set; filtering
- * first would return the older live version. Compiles to
- * `select latest.<output>, … from (<this select, flag added>) as latest where
- * latest.<flag> = 0`. The select reads exactly one soft-delete table, has a
- * LIMIT or LIMIT BY, has no GROUP BY or set operation, names every output (no
- * `*`, unaliased expressions), and does not select the flag itself.
- */
-export function softDeleteAfterLimit() {
-  return <DB, TB extends keyof DB, O>(
-    qb: SelectQueryBuilder<DB, TB, O>,
-  ): SelectQueryBuilder<DB, TB, O> =>
-    qb.withPlugin(new SoftDeleteMarkerPlugin("softDeleteAfterLimit"));
-}
-
-/** Sets a soft-delete marker on the select; the soft-delete pass reads it. */
-class SoftDeleteMarkerPlugin implements KyselyPlugin {
-  constructor(
-    private readonly marker: "includeDeleted" | "softDeleteAfterLimit",
-  ) {}
-
-  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
-    if (args.node.kind !== "SelectQueryNode") return args.node;
-    return { ...args.node, [this.marker]: true } as RootOperationNode;
-  }
-
-  async transformResult(args: PluginTransformResultArgs) {
-    return args.result;
-  }
 }

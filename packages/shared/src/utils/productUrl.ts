@@ -167,6 +167,20 @@ export const buildProjectPath = (params: { projectId: string }) =>
 export const buildDashboardsPath = (params: { projectId: string }) =>
   `${buildProjectPath(params)}/dashboards`;
 
+export const buildDashboardPath = (params: {
+  projectId: string;
+  dashboardId: string;
+  timeRange?: { from: string; to: string };
+}) =>
+  appendProductPathQuery(
+    `${buildDashboardsPath(params)}/${encodeURIComponent(params.dashboardId)}`,
+    {
+      dateRange: params.timeRange
+        ? getDateRangeQueryValue(params.timeRange)
+        : undefined,
+    },
+  );
+
 export const buildDashboardWidgetsPath = (params: { projectId: string }) =>
   `${buildProjectPath(params)}/widgets`;
 
@@ -239,11 +253,13 @@ export const buildTracePath = (params: {
   traceId: string;
   observationId?: string | null;
   timestamp?: Date | string | null;
+  aggregation?: "trace" | "session";
 }) =>
   appendProductPathQuery(
     `${buildProjectPath(params)}/traces/${encodeURIComponent(params.traceId)}`,
     {
       observation: params.observationId,
+      aggregation: params.aggregation === "session" ? "session" : undefined,
       timestamp:
         params.timestamp instanceof Date
           ? params.timestamp.toISOString()
