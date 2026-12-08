@@ -1,10 +1,10 @@
-export const REFRESH_MARGIN_MS = 10 * 60 * 1000;
+const REFRESH_MARGIN_MS = 10 * 60 * 1000;
 const MAX_CACHED_SESSIONS = 10_000;
-export const FAILURE_BACKOFF_MS = 30 * 1000;
+const FAILURE_BACKOFF_MS = 30 * 1000;
 // Callers presign URLs that live up to 5 minutes, so a session must outlive
 // them. A session closer to expiry than this is not served, even while its
 // refresh is pending or backing off.
-export const MIN_REMAINING_MS = 6 * 60 * 1000;
+const MIN_REMAINING_MS = 6 * 60 * 1000;
 
 /**
  * Caches one session per key. Concurrent callers share the in-flight request,
