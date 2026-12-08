@@ -264,6 +264,7 @@ import {
   handlePostHogIntegrationProjectJob,
   POSTHOG_NOT_FOUND_DISABLE_AFTER_MS,
   postHogNotFoundError,
+  postHogNotFoundDisabledError,
 } from "../features/posthog/handlePostHogIntegrationProjectJob";
 import { env } from "../env";
 
@@ -742,6 +743,13 @@ describe("handlePostHogIntegrationProjectJob customer-fault auto-disable", () =>
         expected: "record",
       },
       {
+        label: "restarts the window after a disable and re-enable",
+        attemptsMade: 4,
+        lastError: postHogNotFoundDisabledError(host),
+        lastErrorAt: longAgo(),
+        expected: "record",
+      },
+      {
         label: "disables once the 404 outlasted the window",
         attemptsMade: 4,
         lastError: postHogNotFoundError(host),
@@ -786,7 +794,7 @@ describe("handlePostHogIntegrationProjectJob customer-fault auto-disable", () =>
             : [],
         );
         expect(disableWrites().map((write) => write.data?.lastError)).toEqual(
-          expected === "disable" ? [postHogNotFoundError(host)] : [],
+          expected === "disable" ? [postHogNotFoundDisabledError(host)] : [],
         );
         expect(disableMetrics()).toEqual(
           expected === "disable"
@@ -795,6 +803,28 @@ describe("handlePostHogIntegrationProjectJob customer-fault auto-disable", () =>
         );
       },
     );
+  });
+
+  it("clears the 404 record when a final attempt fails for another reason", async () => {
+    const host = "https://us.posthog.com";
+    h.db.integration = {
+      ...h.db.integration,
+      posthogHostName: host,
+      lastError: postHogNotFoundError(host),
+      lastErrorAt: new Date(Date.now() - POSTHOG_NOT_FOUND_DISABLE_AFTER_MS),
+    };
+    h.state.emitErrorAfterNonEmptyFlush = true;
+    h.state.sendError = new Error("status=503");
+
+    await expect(
+      handlePostHogIntegrationProjectJob(makeJob({ attemptsMade: 4 })),
+    ).rejects.toThrow("status=503");
+
+    expect(h.posthogIntegrationUpdateMany).toHaveBeenCalledWith({
+      where: { projectId: "project-1", lastError: postHogNotFoundError(host) },
+      data: { lastError: null, lastErrorAt: null },
+    });
+    expect(disableWrites()).toEqual([]);
   });
 
   // Cheap addition (Semantics table success row): a healthy run clears any

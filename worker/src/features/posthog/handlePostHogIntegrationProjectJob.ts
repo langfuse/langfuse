@@ -55,6 +55,13 @@ export const POSTHOG_NOT_FOUND_DISABLE_AFTER_MS = 6 * 60 * 60 * 1000;
 export const postHogNotFoundError = (host: string) =>
   `PostHog returned 404 for ${host}. This host does not accept PostHog events; check the PostHog host setting.`;
 
+// Written on disable. It must not equal postHogNotFoundError(host): the
+// re-enable keeps lastError, and time spent disabled must not count toward
+// the next window.
+/** @internal */
+export const postHogNotFoundDisabledError = (host: string) =>
+  `${postHogNotFoundError(host)} The export was disabled after the host kept returning 404 for ${POSTHOG_NOT_FOUND_DISABLE_AFTER_MS / 3_600_000} hours.`;
+
 type PostHogExecutionConfig = {
   projectId: string;
   projectName: string;
@@ -481,11 +488,15 @@ export const handlePostHogIntegrationProjectJob = async (
     // grow unbounded if a future classified path carries a large SDK body.
     const message =
       reason === "endpoint_not_found"
-        ? postHogNotFoundError(postHogIntegration.posthogHostName)
+        ? postHogNotFoundDisabledError(postHogIntegration.posthogHostName)
         : (error instanceof Error ? error.message : String(error)).slice(
             0,
             1000,
           );
+
+    if (faultReason === undefined) {
+      await endNotFoundWindow(job, error, postHogIntegration);
+    }
 
     if (reason === undefined) {
       // Defensive fallback: every code today either classifies above and
@@ -583,6 +594,27 @@ async function confirmPersistentNotFound(
     data: { lastError: marker, lastErrorAt: new Date() },
   });
   return undefined;
+}
+
+// Only an unbroken series of 404 runs counts toward the window, so a run that
+// ends on any other unclassified failure discards the recorded 404 start.
+async function endNotFoundWindow(
+  job: Job,
+  error: unknown,
+  integration: {
+    projectId: string;
+    posthogHostName: string;
+    lastError: string | null;
+  },
+): Promise<void> {
+  const marker = postHogNotFoundError(integration.posthogHostName);
+  if (!isFinalBullmqAttempt(job, error) || integration.lastError !== marker) {
+    return;
+  }
+  await prisma.posthogIntegration.updateMany({
+    where: { projectId: integration.projectId, lastError: marker },
+    data: { lastError: null, lastErrorAt: null },
+  });
 }
 
 // Best effort: lastSyncAt has already advanced, so a failed enqueue only delays
