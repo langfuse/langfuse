@@ -58,31 +58,16 @@ export class ContextResolver {
   /** resolve turns a verified credential into its context, collapsing a missing org to a 500 invariant break and a failed policy load to a generic infrastructure error. */
   async resolve(params: ResolveContextParams): Promise<Resolved> {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-    if (params.authorization === "admin") {
-      return { success: true, context: adminContext() };
-    }
+    if (params.authorization === "admin") return this.resolveAdmin();
     if (params.authorization === "ephemeral") {
       return this.resolveEphemeral(params);
     }
-    try {
-      const org = await this.getPrincipalOrganization(params.apiKey);
-      if (!org.success) return org;
-      return {
-        success: true,
-        context: await materialize(
-          params.apiKey,
-          // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-          params.authorization,
-          org.organization,
-          this.prisma,
-        ),
-      };
-    } catch (error) {
-      return infrastructureError(
-        `failed to resolve authorization context for api key ${params.apiKey.id}`,
-        error,
-      );
-    }
+    return this.resolveApiKey(params);
+  }
+
+  /** resolveAdmin grants the admin key its OWNER context. */
+  private resolveAdmin(): Resolved {
+    return { success: true, context: adminContext() };
   }
 
   /** resolveEphemeral narrows a user to an ephemeral credential's actions on its resources, as the intersection of its and the user's policy sets. */
@@ -111,6 +96,32 @@ export class ContextResolver {
     } catch (error) {
       return infrastructureError(
         `failed to resolve authorization context for ephemeral credential of user ${userId}`,
+        error,
+      );
+    }
+  }
+
+  /** resolveApiKey materializes an api key's context from its org and stored roles. */
+  private async resolveApiKey({
+    apiKey,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
+    authorization,
+  }: ApiKeyCredential): Promise<Resolved> {
+    try {
+      const org = await this.getPrincipalOrganization(apiKey);
+      if (!org.success) return org;
+      return {
+        success: true,
+        context: await materialize(
+          apiKey,
+          authorization,
+          org.organization,
+          this.prisma,
+        ),
+      };
+    } catch (error) {
+      return infrastructureError(
+        `failed to resolve authorization context for api key ${apiKey.id}`,
         error,
       );
     }
@@ -349,13 +360,16 @@ function getCloudConfig(
 
 /** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral credential, or the admin key. */
 export type ResolveContextParams =
-  | {
-      /** @deprecated Remove in the next major version when all API-key authentication is private. */
-      authorization: "publicKey" | "privateKey";
-      apiKey: ApiKey;
-    }
+  | ApiKeyCredential
   | EphemeralCredential
   | { authorization: "admin" };
+
+/** ApiKeyCredential is a verified api key with how it was presented. */
+export type ApiKeyCredential = {
+  /** @deprecated Remove in the next major version when all API-key authentication is private. */
+  authorization: "publicKey" | "privateKey";
+  apiKey: ApiKey;
+};
 
 /** EphemeralCredential is a verified short-lived grant of actions on resources, on behalf of a user. */
 export type EphemeralCredential = {
