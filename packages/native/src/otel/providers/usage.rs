@@ -501,37 +501,53 @@ fn normalize_xai_chat_completion_usage(
     model: Option<&str>,
     object: &JsonObject,
 ) -> Option<JsonObject> {
-    if !model.is_some_and(is_xai_model) {
+    if !model.is_some_and(is_xai_model) || !is_chat_completion_usage(object) {
         return None;
     }
-    let count = |key: &str| nonnegative_integer(object.get(key));
-    let (prompt, completion, total) = (
-        count("prompt_tokens")?,
-        count("completion_tokens")?,
-        count("total_tokens")?,
-    );
-
     let mut normalized = object.clone();
-    if let Some(details) = normalized
+    drop_prompt_text_tokens(&mut normalized);
+    count_reasoning_as_completion(&mut normalized);
+    Some(normalized)
+}
+
+fn is_chat_completion_usage(object: &JsonObject) -> bool {
+    ["prompt_tokens", "completion_tokens", "total_tokens"]
+        .iter()
+        .all(|key| nonnegative_integer(object.get(*key)).is_some())
+}
+
+fn drop_prompt_text_tokens(usage: &mut JsonObject) {
+    if let Some(details) = usage
         .get_mut("prompt_tokens_details")
         .and_then(Value::as_object_mut)
     {
         details.shift_remove("text_tokens");
     }
+}
+
+fn count_reasoning_as_completion(usage: &mut JsonObject) {
+    let count = |key: &str| nonnegative_integer(usage.get(key));
+    let (Some(prompt), Some(completion), Some(total)) = (
+        count("prompt_tokens"),
+        count("completion_tokens"),
+        count("total_tokens"),
+    ) else {
+        return;
+    };
     let reasoning = nonnegative_integer(
-        object
+        usage
             .get("completion_tokens_details")
             .and_then(|details| details.get("reasoning_tokens")),
     );
     // The gateway uploads usage it already normalized under the Grok model name;
     // only a total that still counts reasoning apart from the completion is xAI's.
-    if let Some(reasoning) = reasoning.filter(|reasoning| total >= prompt + completion + reasoning)
-    {
-        if let Some(count) = Number::from_f64(completion + reasoning) {
-            normalized.insert("completion_tokens".into(), Value::Number(count));
-        }
+    let Some(reasoning) = reasoning.filter(|reasoning| total >= prompt + completion + reasoning)
+    else {
+        return;
+    };
+    if let Some(count) = Number::from_f64(completion + reasoning) {
+        usage.insert("completion_tokens".into(), Value::Number(count));
     }
-    Some(normalized)
 }
 
 fn is_xai_model(model: &str) -> bool {
