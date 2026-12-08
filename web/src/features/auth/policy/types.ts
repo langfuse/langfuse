@@ -26,11 +26,15 @@ export type PrincipalOrganization = {
   accessAuditLogEnabled?: boolean;
 };
 
-/** Principal is an authorized admin, user, ephemeral grant, or api key, discriminated on kind. */
+/** Principal is an authorized admin, user, ephemeral credential, or api key, discriminated on kind. */
 export type Principal =
   | { kind: "admin"; userId: string | null }
   | { kind: "user"; userId: string; organizations: PrincipalOrganization[] }
-  | { kind: "grant"; userId: string; organizations: PrincipalOrganization[] }
+  | {
+      kind: "ephemeral";
+      userId: string;
+      organizations: PrincipalOrganization[];
+    }
   | {
       kind: "apiKey";
       apiKeyId: string;

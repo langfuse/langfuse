@@ -65,7 +65,7 @@ function toAuditActor({
   if (principal.kind === "apiKey") {
     return { apiKeyId: principal.apiKeyId, ...scope };
   }
-  if (principal.kind === "user" || principal.kind === "grant") {
+  if (principal.kind === "user" || principal.kind === "ephemeral") {
     return { userId: principal.userId, ...scope };
   }
   return { apiKeyId: adminApiKeyId, ...scope };

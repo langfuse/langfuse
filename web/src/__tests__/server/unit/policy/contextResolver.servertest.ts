@@ -426,15 +426,18 @@ describe("expansion table: scope USER, privateKey", () => {
   });
 });
 
-describe("resolves an ephemeral grant", () => {
-  it("allows only what both the grant and its user allow, on the granted resources", async () => {
+describe("resolves an ephemeral credential", () => {
+  it("allows only what both the credential and its user allow, on the granted resources", async () => {
     const ctx = await contextFor({
-      authorization: "grant",
+      authorization: "ephemeral",
       userId: MEMBER_USER,
       actions: ["prompts:read", "organization:CRUD_apiKeys"],
       resources: [ProjectId(PRJ), OrganizationId(ORG)],
     });
-    expect(ctx.principal).toMatchObject({ kind: "grant", userId: MEMBER_USER });
+    expect(ctx.principal).toMatchObject({
+      kind: "ephemeral",
+      userId: MEMBER_USER,
+    });
     expect(authorize(ctx, TENANT, "prompts:read", ProjectId(PRJ)).success).toBe(
       true,
     );

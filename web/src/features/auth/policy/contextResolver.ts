@@ -12,11 +12,11 @@ import {
 } from "@langfuse/shared";
 import {
   ApiKeyId,
-  GrantRoleId,
   OrganizationId,
   ProjectId,
   SystemRoleId,
   UserId,
+  ephemeralRoleId,
   hasOrganizationKind,
   isOrgAction,
   systemRoleAccessRights,
@@ -48,9 +48,6 @@ import {
   type Success,
 } from "./types";
 
-/** grantRoleId tags every policy an ephemeral grant binds. */
-const grantRoleId = GrantRoleId("ephemeral");
-
 /** ContextResolver materializes an authenticated credential into its `AuthorizationContext`, loading and enriching the org it implies. */
 export class ContextResolver {
   constructor(
@@ -64,7 +61,9 @@ export class ContextResolver {
     if (params.authorization === "admin") {
       return { success: true, context: adminContext() };
     }
-    if (params.authorization === "grant") return this.resolveGrant(params);
+    if (params.authorization === "ephemeral") {
+      return this.resolveEphemeral(params);
+    }
     try {
       const org = await this.getPrincipalOrganization(params.apiKey);
       if (!org.success) return org;
@@ -86,12 +85,12 @@ export class ContextResolver {
     }
   }
 
-  /** resolveGrant narrows a user to a grant's actions on its resources, as the intersection of the grant's and the user's policy sets. */
-  private async resolveGrant({
+  /** resolveEphemeral narrows a user to an ephemeral credential's actions on its resources, as the intersection of its and the user's policy sets. */
+  private async resolveEphemeral({
     userId,
     actions,
     resources,
-  }: GrantCredential): Promise<Resolved> {
+  }: EphemeralCredential): Promise<Resolved> {
     try {
       const [found, userPolicies] = await Promise.all([
         this.orgs.getOrganizationsByUserId(userId),
@@ -102,16 +101,16 @@ export class ContextResolver {
       return {
         success: true,
         context: {
-          principal: { kind: "grant", userId, organizations },
+          principal: { kind: "ephemeral", userId, organizations },
           policies: [
-            grantPolicies(actions, resources, organizations),
+            ephemeralPolicies(actions, resources, organizations),
             userPolicies,
           ],
         },
       };
     } catch (error) {
       return infrastructureError(
-        `failed to resolve authorization context for grant to user ${userId}`,
+        `failed to resolve authorization context for ephemeral credential of user ${userId}`,
         error,
       );
     }
@@ -272,8 +271,8 @@ export function adminContext(): AuthorizationContext {
   return { principal, policies: [policies] };
 }
 
-/** grantPolicies binds a grant's actions to each of its resources, dropping resources outside the user's orgs and actions of the other resource kind. */
-function grantPolicies(
+/** ephemeralPolicies binds an ephemeral credential's actions to each of its resources, dropping resources outside the user's orgs and actions of the other resource kind. */
+function ephemeralPolicies(
   actions: Action[],
   resources: ResourceId[],
   organizations: PrincipalOrganization[],
@@ -286,8 +285,8 @@ function grantPolicies(
     if (!tenantId || scoped.length === 0) return [];
     return [
       {
-        id: `${grantRoleId}:${resource}`,
-        roleId: grantRoleId,
+        id: `${ephemeralRoleId}:${resource}`,
+        roleId: ephemeralRoleId,
         tenantId,
         effect: "ALLOW",
         actions: scoped,
@@ -348,19 +347,19 @@ function getCloudConfig(
   return org.cloudConfig ? CloudConfigSchema.parse(org.cloudConfig) : undefined;
 }
 
-/** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral grant, or the admin key. */
+/** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral credential, or the admin key. */
 export type ResolveContextParams =
   | {
       /** @deprecated Remove in the next major version when all API-key authentication is private. */
       authorization: "publicKey" | "privateKey";
       apiKey: ApiKey;
     }
-  | GrantCredential
+  | EphemeralCredential
   | { authorization: "admin" };
 
-/** GrantCredential is a verified ephemeral grant of actions on resources, on behalf of a user. */
-export type GrantCredential = {
-  authorization: "grant";
+/** EphemeralCredential is a verified short-lived grant of actions on resources, on behalf of a user. */
+export type EphemeralCredential = {
+  authorization: "ephemeral";
   userId: string;
   actions: Action[];
   resources: ResourceId[];
