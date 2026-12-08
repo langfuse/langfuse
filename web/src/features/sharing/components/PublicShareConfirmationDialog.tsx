@@ -1,4 +1,4 @@
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 
 /** The confirmation itself; `onInvite` is set only for someone who may invite. */
@@ -22,9 +22,7 @@ export function PublicShareConfirmationDialog({
           {onInvite && (
             <p className="flex flex-wrap items-center gap-x-1.5">
               <span className="font-bold">Only teammates need to view it?</span>
-              <Button
-                type="button"
-                variant="text"
+              <InlineButton
                 text="Invite viewers instead"
                 onClick={(event) => onInvite(event.currentTarget)}
               />

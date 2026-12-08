@@ -1,6 +1,6 @@
 import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { Button as DsButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
@@ -284,20 +284,20 @@ export function CategoricalFilterSelect({
               {(canShowMore || canShowFewer) && (
                 <div className="mt-1 flex flex-col items-start gap-1 py-1 pl-2">
                   {canShowFewer && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show fewer values"
-                      onClick={handleShowFewerValues}
-                    />
+                    <span className="inline-flex text-xs">
+                      <InlineButton
+                        text="Show fewer values"
+                        onClick={handleShowFewerValues}
+                      />
+                    </span>
                   )}
                   {canShowMore && (
-                    <DsButton
-                      variant="text"
-                      size="sm"
-                      text="Show more values"
-                      onClick={handleShowMoreValues}
-                    />
+                    <span className="inline-flex text-xs">
+                      <InlineButton
+                        text="Show more values"
+                        onClick={handleShowMoreValues}
+                      />
+                    </span>
                   )}
                 </div>
               )}
