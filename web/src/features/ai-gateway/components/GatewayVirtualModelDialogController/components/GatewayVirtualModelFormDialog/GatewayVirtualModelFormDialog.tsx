@@ -1,6 +1,6 @@
 import { useId, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Info, Plus } from "@langfuse/icons";
+import { Plus } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
@@ -146,46 +146,43 @@ export function GatewayVirtualModelFormDialog({
                 />
               )}
             </FormField>
-            <p className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
-              <span>Callers pass</span>
+            <p className="text-muted-foreground text-xs leading-5">
+              Callers pass{" "}
               <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
                 {GATEWAY_VIRTUAL_MODEL_PREFIX}
                 {displaySlug}
-              </code>
-              <span>as the model</span>
+              </code>{" "}
+              as the model
               {!hasIncompatibleApiFormats &&
               sharedApiFormats &&
               sharedApiFormats.length > 0 ? (
                 <>
-                  <span>via</span>
+                  {" via "}
                   {sharedApiFormats.map((format, index) => (
-                    <span key={format} className="inline-flex items-center">
-                      {index > 0 ? <span className="mr-1">,</span> : null}
-                      <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
-                        {SHORT_API_FORMAT_LABELS[format]}
-                      </code>
+                    <span key={format}>
+                      {index > 0 ? ", " : null}
+                      <CustomTooltip
+                        content={
+                          <span>
+                            {`${FULL_API_FORMAT_LABELS[format]} API — supported by all selected models.`}
+                          </span>
+                        }
+                      >
+                        {({ getTriggerProps }) => (
+                          <code
+                            {...getTriggerProps()}
+                            className="bg-muted cursor-help rounded px-1 py-0.5 font-mono text-xs"
+                          >
+                            {SHORT_API_FORMAT_LABELS[format]}
+                          </code>
+                        )}
+                      </CustomTooltip>
                     </span>
                   ))}
-                  <CustomTooltip
-                    content={
-                      <span>
-                        {`Available APIs shared by all selected models: ${sharedApiFormats.map((format) => FULL_API_FORMAT_LABELS[format]).join(", ")}.`}
-                      </span>
-                    }
-                  >
-                    {({ getTriggerProps }) => (
-                      <span
-                        {...getTriggerProps()}
-                        className="text-muted-foreground inline-flex cursor-help items-center"
-                      >
-                        <Info size="sm" aria-label="Supported API formats" />
-                      </span>
-                    )}
-                  </CustomTooltip>
-                  <span>.</span>
+                  .
                 </>
               ) : (
-                <span>.</span>
+                "."
               )}
             </p>
           </div>
