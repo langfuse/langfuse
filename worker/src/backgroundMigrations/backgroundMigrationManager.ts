@@ -1,3 +1,4 @@
+/* oxlint-disable no-unmodified-loop-condition -- baseline before rule enablement */
 import { randomUUID } from "crypto";
 import { IBackgroundMigration } from "./IBackgroundMigration";
 import { prisma, Prisma } from "@langfuse/shared/src/db";

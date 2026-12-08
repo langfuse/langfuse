@@ -1,3 +1,4 @@
+/* oxlint-disable no-unmodified-loop-condition -- baseline before rule enablement */
 import { useState } from "react";
 import { hashKey, useQuery, type QueryKey } from "@tanstack/react-query";
 import { type RouterInputs } from "@/src/utils/api";

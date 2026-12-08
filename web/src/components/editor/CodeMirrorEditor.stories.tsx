@@ -1,3 +1,4 @@
+/* oxlint-disable no-unmodified-loop-condition -- baseline before rule enablement */
 import { useState } from "react";
 import { StateEffect } from "@codemirror/state";
 import { EditorView } from "@uiw/react-codemirror";

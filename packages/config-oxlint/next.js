@@ -193,6 +193,7 @@ export default {
         radix: "warn",
         "default-param-last": "warn",
         "guard-for-in": "warn",
+        "no-unmodified-loop-condition": "warn",
         "prefer-const": "warn",
         "prefer-object-has-own": "warn",
         "no-self-compare": "warn",
