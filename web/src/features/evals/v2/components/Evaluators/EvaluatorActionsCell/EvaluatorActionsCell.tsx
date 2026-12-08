@@ -7,8 +7,9 @@ import {
   Trash2,
 } from "@langfuse/icons";
 
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 export function EvaluatorActionsCell({
@@ -37,14 +38,12 @@ export function EvaluatorActionsCell({
     <div className="flex w-full min-w-0 items-center justify-start gap-1">
       <Button
         type="button"
-        variant="link"
+        variant="text"
         size="sm"
-        className="text-foreground hover:text-foreground h-auto px-0 py-0"
+        text="View scores"
+        icon={SquarePercent}
         onClick={handlePrimaryAction}
-      >
-        View scores
-        <SquarePercent size="base" __rawClassName="ml-1" />
-      </Button>
+      />
       <DropdownMenu
         placement="bottom-end"
         items={[
@@ -83,17 +82,16 @@ export function EvaluatorActionsCell({
         ]}
       >
         {({ getTriggerProps }) => (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Evaluator actions"
-            className="shrink-0"
-            {...getTriggerProps()}
-          >
-            <span className="sr-only">Open menu</span>
-            <MoreVertical size="sm" color="default" />
-          </Button>
+          <span className="shrink-0">
+            <IconButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              icon={MoreVertical}
+              label="Evaluator actions"
+              {...getTriggerProps()}
+            />
+          </span>
         )}
       </DropdownMenu>
     </div>
