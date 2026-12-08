@@ -1,10 +1,10 @@
-/* eslint-disable boundaries/dependencies */
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import {
   type Status,
   StatusBadge,
+  // eslint-disable-next-line boundaries/dependencies -- Existing status cell badge.
 } from "@/src/components/ui/StatusBadge/StatusBadge";
 import {
   createTableColumn,

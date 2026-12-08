@@ -29,12 +29,10 @@ export function SessionTraceTrack({
   traces,
   activeIndex,
   onSelect,
-  clicksDisabled = false,
 }: {
   traces: readonly SessionTraceTrackTrace[];
   activeIndex: number;
   onSelect?: (index: number) => void;
-  clicksDisabled?: boolean;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const width = useElementWidth(trackRef);
@@ -42,7 +40,6 @@ export function SessionTraceTrack({
   const pieces = layout.pieces;
   const tracePieces = pieces.filter((piece) => piece.trace);
   const clickable =
-    !clicksDisabled &&
     Boolean(onSelect) &&
     tracesFitHitTarget(
       pieces.map((piece) => piece.width),

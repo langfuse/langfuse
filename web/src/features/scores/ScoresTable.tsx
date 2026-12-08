@@ -220,8 +220,7 @@ export default function ScoresTable({
   const { isV4 } = useReadPath();
   // In v4beta, scores must exclusively use events-backed endpoints (no traces-table route).
   const useEventsBackedScores = isV4;
-  // Same derivation `WidgetForm.tsx`/`ChartScores` use (`activeVersion`/
-  // `metricsVersion`) — the chart/outlier strip must read the same version
+  // The chart/outlier strip must read the same version
   // as the table's own data, or a non-beta project's trace/observation
   // breakdown would run against the events-backed view and come back empty.
   const chartViewVersion: ViewVersion = isV4 ? "v2" : "v1";

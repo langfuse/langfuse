@@ -55,7 +55,7 @@ services:
   floci:
     profiles:
       - worker-tests
-    image: docker.io/floci/floci:2.4.0-compat
+    image: docker.io/floci/floci:2.6.0-compat
     user: "0"
     container_name: ${FLOCI_CONTAINER_NAME:-langfuse-floci}
     environment:
@@ -96,7 +96,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 10
-    command: ["postgres", "-c", "log_statement=all"]
+    command: ["postgres", "-c", "log_statement=all", "-c", "max_connections=300"]
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}

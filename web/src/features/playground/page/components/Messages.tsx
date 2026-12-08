@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Button } from "@/src/components/ui/button";
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
 import {
@@ -22,27 +21,6 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/src/components/ui/resizable";
-
-export const Messages: React.FC<MessagesContext> = (props) => {
-  return (
-    <div className="flex h-full flex-col space-y-4 pt-2">
-      <ResizablePanelGroup orientation="vertical">
-        <ResizablePanel minSize="10%">
-          <ChatMessages {...props} />
-        </ResizablePanel>
-        <ResizableHandle withHandle className="bg-transparent" />
-        <ResizablePanel
-          minSize="20%"
-          defaultSize="20%"
-          className="flex flex-col space-y-4"
-        >
-          <GenerationOutput />
-        </ResizablePanel>
-      </ResizablePanelGroup>
-      <SubmitButton />
-    </div>
-  );
-};
 
 const SubmitButton = () => {
   const { handleSubmit, isStreaming } = usePlaygroundContext();
@@ -97,6 +75,27 @@ const SubmitButton = () => {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+    </div>
+  );
+};
+
+export const Messages: React.FC<MessagesContext> = (props) => {
+  return (
+    <div className="flex h-full flex-col space-y-4 pt-2">
+      <ResizablePanelGroup orientation="vertical">
+        <ResizablePanel minSize="10%">
+          <ChatMessages {...props} />
+        </ResizablePanel>
+        <ResizableHandle withHandle className="bg-transparent" />
+        <ResizablePanel
+          minSize="20%"
+          defaultSize="20%"
+          className="flex flex-col space-y-4"
+        >
+          <GenerationOutput />
+        </ResizablePanel>
+      </ResizablePanelGroup>
+      <SubmitButton />
     </div>
   );
 };

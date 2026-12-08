@@ -2,7 +2,10 @@ import { z } from "zod";
 import { defineTool } from "../../../core/define-tool";
 import { buildEvaluatorUrl } from "@langfuse/shared/src/server";
 import { runMcpTool } from "../../../core/run-mcp-tool";
-import { createMcpEvaluatorService } from "../evaluator-service";
+import {
+  createMcpEvaluatorService,
+  toMcpEvaluator,
+} from "../evaluator-service";
 import { EVALUATOR_ID_DESCRIPTION } from "./evaluatorInput";
 
 const GetEvaluatorInput = z.object({
@@ -12,7 +15,7 @@ const GetEvaluatorInput = z.object({
 export const [getEvaluatorTool, handleGetEvaluator] = defineTool({
   name: "getEvaluator",
   description:
-    "Fetch a single evaluator by id, including its LLM prompt, code, or decision-model questions and state mapping, plus how many evaluation rules reference it. The latest definition is the entry in `versions`; resend it with updateEvaluator to change the evaluator.",
+    "Fetch a single evaluator by id, including its LLM prompt, code, or decision-model questions and state mapping, plus the observation and trace evaluation rules that reference it, each with its `target`. The latest definition is the entry in `versions`; resend it with updateEvaluator to change the evaluator.",
   action: "evaluator:read",
   baseSchema: GetEvaluatorInput,
   inputSchema: GetEvaluatorInput,
@@ -25,10 +28,11 @@ export const [getEvaluatorTool, handleGetEvaluator] = defineTool({
         const evaluator = await createMcpEvaluatorService(context).get(
           context.projectId,
           input.evaluatorId,
+          { includeTraceTranscriptAssignments: true },
         );
 
         return {
-          ...evaluator,
+          ...toMcpEvaluator(evaluator, context.projectId),
           url: buildEvaluatorUrl({
             projectId: context.projectId,
             evaluatorId: evaluator.id,

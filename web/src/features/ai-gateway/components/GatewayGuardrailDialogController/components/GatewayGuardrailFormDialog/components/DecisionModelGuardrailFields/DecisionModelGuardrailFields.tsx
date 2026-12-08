@@ -23,12 +23,10 @@ import { Button } from "@/src/components/ui/button";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import {
   toDecisionModelQuestionDrafts,
   type DecisionModelQuestionFormDraft,
 } from "@/src/features/ai-gateway/fns/toDecisionModelQuestionDrafts";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import {
   GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
   GATEWAY_DECISION_MODEL_MAX_QUESTIONS,
@@ -129,14 +127,6 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
     hasLoadedConnections &&
     connections.length === 0 &&
     !isSavedConnectionUnavailable;
-  const isSavedModelDisabled =
-    isEditMode &&
-    Boolean(selectedConnection) &&
-    selectedModel.length > 0 &&
-    !isGatewayModelAllowed(
-      toGatewayAllowedModelsSet(selectedConnection?.allowedModels ?? null),
-      selectedModel,
-    );
 
   const hasDiscoveredModels = Boolean(
     connections?.some((connection) => connection.models.length > 0),
@@ -149,7 +139,6 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
   const isSavedCustomOrUnavailable =
     hasLoadedConnections &&
     (isSavedConnectionUnavailable ||
-      isSavedModelDisabled ||
       (selectedConnectionId.length > 0 &&
         selectedModel.length > 0 &&
         !selectedMatchesDiscovered));
@@ -286,13 +275,6 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
         >
           The saved gateway connection is disabled or deleted. This guardrail
           fails closed until you select an enabled connection.
-        </Banner>
-      ) : null}
-
-      {isSavedModelDisabled ? (
-        <Banner variant="warning">
-          The saved model is disabled on this connection. This guardrail fails
-          closed until you enable the model or select another one.
         </Banner>
       ) : null}
 

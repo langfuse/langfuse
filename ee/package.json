@@ -15,7 +15,7 @@
     }
   },
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "scripts": {
     "build": "tsc",
@@ -31,7 +31,7 @@
   "devDependencies": {
     "@repo/oxlint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
-    "@types/node": "^24.3.0",
+    "@types/node": "^26.6.11",
     "typescript": "catalog:"
   }
 }

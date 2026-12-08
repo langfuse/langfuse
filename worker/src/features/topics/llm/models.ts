@@ -733,9 +733,7 @@ export async function nameTopicGroup(
 ) {
   const memberIds = new Set(group.members.map((member) => member.id));
   const schema = namingSchema.extend({
-    // Keep the provider schema bounded; validate submitted citations locally.
-    // Anthropic and Bedrock do not enforce maxItems, so extra citations are
-    // dropped rather than failing an otherwise usable name.
+    // No maxItems: Anthropic rejects it; the prompt asks for 1-3 and extra citations are dropped here.
     evidenceSummaryIds: z.preprocess(
       (ids) => (Array.isArray(ids) ? ids.slice(0, 3) : ids),
       z
@@ -747,8 +745,7 @@ export async function nameTopicGroup(
               "Evidence must cite a submitted cluster member.",
             ),
         )
-        .min(1)
-        .max(3),
+        .min(1),
     ),
   });
   const conflictingTopic = conflict

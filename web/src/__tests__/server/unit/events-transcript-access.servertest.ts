@@ -13,7 +13,6 @@ import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const mocks = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
-  process.env.LANGFUSE_TRACE_EVALS_ENABLED_PROJECT_IDS = "listed-project-id";
   return {
     getObservationsForTraceFromEventsTable: vi.fn(async () => ({
       observations: [],
@@ -64,11 +63,7 @@ function createCaller({
         featureFlags: parseFlagsWithOrganizationDefaults(flags, defaults, {
           v4BetaEnabled: true,
         }),
-        projects: [
-          { id: "project-id", role },
-          { id: "listed-project-id", role },
-          { id: "unlisted-project-id", role },
-        ],
+        projects: [{ id: "project-id", role }],
       },
     ],
   });
@@ -81,6 +76,7 @@ describe("events transcript access", () => {
   const originalExperimentalFeatures =
     env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES;
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+  const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
   beforeEach(() => {
     mocks.getObservationsForTraceFromEventsTable.mockClear();
     mocks.getTraceByIdFromEventsTable.mockClear();
@@ -95,6 +91,7 @@ describe("events transcript access", () => {
     Object.assign(env, {
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: originalExperimentalFeatures,
       LANGFUSE_MIGRATION_V4_WRITE_MODE: originalWriteMode,
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
     });
   });
 
@@ -113,11 +110,21 @@ describe("events transcript access", () => {
       allowed: true,
     },
     {
-      name: "external user opt-out",
+      name: "external user opt-out without evaluator access on self-hosted",
       email: "user@example.com",
       flags: [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
       defaults: ["sessionViewV2", "sessionViewV2Timeline"],
+      role: "NONE" as const,
+      selfHosted: true,
       allowed: false,
+    },
+    {
+      name: "trace evals access on self-hosted despite the opt-out",
+      email: "user@example.com",
+      flags: [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
+      defaults: [],
+      selfHosted: true,
+      allowed: true,
     },
     {
       name: "staff access without the timeline preview",
@@ -127,11 +134,22 @@ describe("events transcript access", () => {
       allowed: true,
     },
   ])("transcriptByTraceId respects $name", async (testCase) => {
-    const { flags, defaults, allowed, email = "user@example.com" } = testCase;
+    const {
+      flags,
+      defaults,
+      allowed,
+      email = "user@example.com",
+      role,
+      selfHosted = false,
+    } = testCase;
+    if (selfHosted) {
+      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+    }
     const result = createCaller({
       email,
       flags,
       defaults,
+      role,
     }).events.transcriptByTraceId({
       context: "session",
       projectId: "project-id",
@@ -153,43 +171,6 @@ describe("events transcript access", () => {
     );
   });
 
-  it.each([
-    {
-      name: "a project on the trace evals list",
-      projectId: "listed-project-id",
-      allowed: true,
-    },
-    {
-      name: "a project not on the trace evals list",
-      projectId: "unlisted-project-id",
-      allowed: false,
-    },
-  ])(
-    "transcriptByTraceId lets the traceTranscriptEvals preview read $name",
-    async ({ projectId, allowed }) => {
-      const result = createCaller({
-        email: "user@example.com",
-        flags: [
-          "traceTranscriptEvals",
-          getFeaturePreviewOptOutFlag("sessionViewV2Timeline"),
-        ],
-        defaults: [],
-      }).events.transcriptByTraceId({
-        context: "session",
-        projectId,
-        traceId: "trace-id",
-      });
-      if (!allowed) {
-        await expect(result).rejects.toMatchObject({ code: "FORBIDDEN" });
-        return;
-      }
-      await expect(result).resolves.toEqual({
-        transcript: null,
-        cutoff: false,
-      });
-    },
-  );
-
   it("transcriptByTraceId checks TRACE_TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
     const startTime = new Date("2026-01-01T00:00:00.000Z");
     const makeGeneration = (content: string) => ({
@@ -207,7 +188,7 @@ describe("events transcript access", () => {
 
     const caller = createCaller({
       email: "user@example.com",
-      flags: ["traceTranscriptEvals"],
+      flags: [],
       defaults: [],
     });
 
@@ -218,7 +199,7 @@ describe("events transcript access", () => {
     });
     const uncheckedResult = await caller.events.transcriptByTraceId({
       context: "other",
-      projectId: "listed-project-id",
+      projectId: "project-id",
       traceId: "trace-id",
     });
     expect(uncheckedResult.tooLarge).toBeUndefined();
@@ -226,7 +207,7 @@ describe("events transcript access", () => {
 
     const smallResult = await caller.events.transcriptByTraceId({
       context: "other",
-      projectId: "listed-project-id",
+      projectId: "project-id",
       traceId: "trace-id",
       checkSizeLimit: true,
     });
@@ -242,7 +223,7 @@ describe("events transcript access", () => {
     });
     const oversizedResult = await caller.events.transcriptByTraceId({
       context: "other",
-      projectId: "listed-project-id",
+      projectId: "project-id",
       traceId: "trace-id",
       checkSizeLimit: true,
     });
@@ -271,7 +252,7 @@ describe("events transcript access", () => {
     });
     const toolWarningResult = await caller.events.transcriptByTraceId({
       context: "other",
-      projectId: "listed-project-id",
+      projectId: "project-id",
       traceId: "trace-id",
       checkSizeLimit: true,
     });

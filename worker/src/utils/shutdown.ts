@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { ClickHouseClientManager, logger } from "@langfuse/shared/src/server";
 import { disconnectAllRedisInstances } from "@langfuse/shared/src/server";
 
@@ -41,7 +42,7 @@ import {
 // the worker would otherwise loop across the fleet without ever failing.
 let drainStartedBySignal = false;
 
-export const onShutdown: NodeJS.SignalsListener = async (signal) => {
+export const onShutdown = async (signal: NodeJS.Signals) => {
   logger.info(`Received ${signal}, closing server...`);
   if (!drainPromise) drainStartedBySignal = true;
   await drainAndClose();

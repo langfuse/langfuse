@@ -19,7 +19,6 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { createInAppAgentConversationId } from "../ids";
 import {
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   AgUiMessageSchema,
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
@@ -99,6 +98,7 @@ export type InAppAgentEntryPoint =
   | "keyboard_shortcut"
   | "command_menu"
   | "dashboard_widget"
+  | "new_dashboard"
   | "v4_migration"
   | "evaluators_empty_state"
   | "evaluator_gallery"
@@ -588,9 +588,8 @@ function InAppAiAgentProviderInner({
             : false) ||
           (message.toolCalls?.some(
             (toolCall) =>
-              toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME &&
-              (loadingEventIds.has(toolCall.id) ||
-                unresolvedActiveRunToolCallIds.has(toolCall.id)),
+              loadingEventIds.has(toolCall.id) ||
+              unresolvedActiveRunToolCallIds.has(toolCall.id),
           ) ??
             false),
       };

@@ -16,7 +16,8 @@ export type CustomerFaultReason =
   | "ssrf_blocked_endpoint"
   | "invalid_endpoint_url"
   | "credentials"
-  | "bucket_or_container";
+  | "bucket_or_container"
+  | "endpoint_not_found";
 
 // AWS SDK v3 sets `.name`/`.Code`; Azure RestError sets `.code`. S3-compatible
 // providers (incl. GCS S3-interop) surface the S3 codes.
@@ -169,8 +170,18 @@ function classifyCustomerFaultLink(
     return "bucket_or_container";
 
   // 401 = credentials rejected: unambiguous, so it trips without a code. A bare
-  // 403/404 does not (e.g. clock-skew RequestTimeTooSkewed is a 403).
-  if (extractHttpStatus(err) === 401) return "credentials";
+  // 403/404 does not (e.g. clock-skew RequestTimeTooSkewed is a 403, a missing
+  // S3 object is a 404).
+  const status = extractHttpStatus(err);
+  if (status === 401) return "credentials";
+  // PostHog only: a 404 on the capture route means the configured host is not
+  // a PostHog ingestion endpoint.
+  if (
+    status === 404 &&
+    (err as { name?: unknown }).name === "PostHogFetchHttpError"
+  ) {
+    return "endpoint_not_found";
+  }
   if (extractGcsReasons(err).some((r) => CUSTOMER_FAULT_GCS_REASONS.has(r))) {
     return "credentials";
   }

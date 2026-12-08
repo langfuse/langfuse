@@ -10,32 +10,34 @@ import { Spinner as SpinnerLib } from "@/src/components/design-system/Spinner/Sp
 const buttonVariants = cva(
   // No font-* here: buttons follow the text-sm token weight (one weight per
   // token; heavier text must be an explicit, deliberate exception).
-  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm transition-colors focus-visible:ring-3 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        default:
+          "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
         "destructive-secondary":
-          "bg-secondary text-secondary-foreground border border-destructive disabled:hover:bg-secondary disabled:hover:text-secondary-foreground hover:bg-destructive/90 hover:text-destructive-foreground",
+          "bg-secondary text-secondary-foreground border border-destructive disabled:hover:bg-secondary disabled:hover:text-secondary-foreground hover:bg-destructive/90 hover:text-destructive-foreground focus-visible:ring-foreground/20",
         outline:
           // border-contrast, not border-input: on dark surfaces the filled
           // primary reads optically larger than an outlined twin of the same
           // geometry — a brighter border lets the shape assert itself.
-          "border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground border",
+          "border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground border focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         "outline-success":
-          "border border-accent-dark-green bg-background text-accent-dark-green hover:bg-accent-light-green hover:text-accent-dark-green dark:border-dark-green dark:text-dark-green dark:hover:bg-light-green dark:hover:text-dark-green",
+          "border border-accent-dark-green bg-background text-accent-dark-green hover:bg-accent-light-green hover:text-accent-dark-green dark:border-dark-green dark:text-dark-green dark:hover:bg-light-green dark:hover:text-dark-green focus-visible:ring-foreground/20",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         tertiary:
-          "bg-tertiary text-tertiary-foreground hover:bg-tertiary/80 text-xs",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+          "bg-tertiary text-tertiary-foreground hover:bg-tertiary/80 text-xs focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+        ghost:
+          "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         // Same color as real hyperlinks (--link pair), not text-primary —
         // one link color across the app.
-        link: "text-link hover:text-link-hover underline-offset-4 hover:underline",
+        link: "text-link hover:text-link-hover underline-offset-4 hover:underline focus-visible:ring-foreground/20",
         errorNotification:
-          "bg-destructive-foreground/90 text-destructive hover:bg-destructive-foreground/80",
+          "bg-destructive-foreground/90 text-destructive hover:bg-destructive-foreground/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
       },
       size: {
         default: "h-8 px-3 py-1",

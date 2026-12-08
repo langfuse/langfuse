@@ -57,6 +57,7 @@ import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useR
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { ScopedPopoverLayer } from "@/src/context/LayerContext/ScopedPopoverLayer";
 
 export type SampleObservation =
   RouterOutputs["events"]["all"]["observations"][number];
@@ -118,7 +119,6 @@ const EXAMPLES = [
 ] as const;
 
 const TRACE_EXAMPLES = [
-  EXAMPLES.find((example) => example.label === "Experiments")!,
   {
     label: "Errors",
     icon: CircleAlert,
@@ -305,9 +305,15 @@ export function SampleObservationSelectorBase(
     activeRegistry,
     datasetOptions,
     mapObservedOptions,
+    targetObject,
   });
-  const { searchRegistry, observed, builderColumns, queryOnlyColumnIds } =
-    options;
+  const {
+    searchRegistry,
+    observed,
+    builderColumns,
+    builderOperators,
+    queryOnlyColumnIds,
+  } = options;
   const reusableRuleFilters = useReusableRuleFilterPresets(
     projectId,
     searchRegistry,
@@ -650,6 +656,7 @@ export function SampleObservationSelectorBase(
             tableName={tableName}
             store={search.store}
             commit={search.commit}
+            hiddenFilters={search.hiddenFilters}
             observed={observed}
             erroredColumns={options.erroredColumns}
             registry={searchRegistry}
@@ -659,15 +666,18 @@ export function SampleObservationSelectorBase(
             onQueryPresetPick={onQueryPresetPick}
             aiDataContext={aiDataContext}
             aiScoreNames={aiScoreNames}
-            className="p-0"
+            spacing="flush"
           />
         ) : (
-          <ObservationFilterBuilder
-            columns={builderColumns}
-            filterState={filterState}
-            onChange={setFilters}
-            queryOnlyColumnIds={queryOnlyColumnIds}
-          />
+          <ScopedPopoverLayer>
+            <ObservationFilterBuilder
+              columns={builderColumns}
+              filterState={filterState}
+              onChange={setFilters}
+              queryOnlyColumnIds={queryOnlyColumnIds}
+              operators={builderOperators}
+            />
+          </ScopedPopoverLayer>
         )}
         {showTraceDetail && (
           <div className="flex items-center gap-2">

@@ -1,4 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
+import { clsx } from "clsx";
+import { cva, type VariantProps } from "class-variance-authority";
 import { Slot } from "@radix-ui/react-slot";
 import { Check, LoaderCircle, Search as SearchIcon } from "@langfuse/icons";
 import {
@@ -8,7 +10,7 @@ import {
 } from "react";
 
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
-import { cn } from "@/src/utils/tailwind";
+import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
 import { Checkbox } from "../../../Checkbox/Checkbox";
 import { Badge } from "../../../Badge/Badge";
 import { DropdownIndicator } from "../../../DropdownIndicator/DropdownIndicator";
@@ -16,31 +18,30 @@ import { markerColors } from "../../../Tag/Tag";
 
 type SlottedProps = Omit<ComponentPropsWithoutRef<typeof Slot>, "className">;
 
+const contentVariants = cva(
+  "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 relative overflow-hidden rounded-md border shadow-md outline-hidden",
+  {
+    variants: {
+      width: {
+        "popover-trigger": "min-w-32 w-(--radix-popover-trigger-width)",
+        "popover-wide":
+          "min-w-0 w-[min(max(24rem,var(--radix-popover-trigger-width)),var(--radix-popover-content-available-width))]",
+        "popover-extra-wide":
+          "min-w-0 w-[min(max(32rem,var(--radix-popover-trigger-width)),var(--radix-popover-content-available-width))]",
+        "select-trigger":
+          "min-w-32 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-(--radix-select-trigger-width)",
+      },
+    },
+  },
+);
+
 function Content({
   width,
   ...props
 }: SlottedProps & {
-  width:
-    | "popover-trigger"
-    | "popover-wide"
-    | "popover-extra-wide"
-    | "select-trigger";
+  width: NonNullable<VariantProps<typeof contentVariants>["width"]>;
 }) {
-  return (
-    <Slot
-      className={cn(
-        "bg-popover text-popover-foreground data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 relative min-w-32 overflow-hidden rounded-md border shadow-md outline-hidden",
-        width === "popover-trigger" && "w-(--radix-popover-trigger-width)",
-        width === "popover-wide" &&
-          "w-[min(max(24rem,var(--radix-popover-trigger-width)),var(--radix-popover-content-available-width))] min-w-0",
-        width === "popover-extra-wide" &&
-          "w-[min(max(32rem,var(--radix-popover-trigger-width)),var(--radix-popover-content-available-width))] min-w-0",
-        width === "select-trigger" &&
-          "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 w-(--radix-select-trigger-width)",
-      )}
-      {...props}
-    />
-  );
+  return <Slot className={contentVariants({ width })} {...props} />;
 }
 
 function Root({ ...props }: SlottedProps) {
@@ -81,13 +82,13 @@ function List({ ...props }: SlottedProps) {
         {...props}
       />
       <div
-        className={cn(
+        className={clsx(
           "from-popover pointer-events-none absolute inset-x-0 top-0 z-2 h-6 bg-linear-to-b to-transparent",
           top ? "opacity-100" : "opacity-0",
         )}
       />
       <div
-        className={cn(
+        className={clsx(
           "from-popover pointer-events-none absolute inset-x-0 bottom-0 z-2 h-6 bg-linear-to-t to-transparent",
           bottom ? "opacity-100" : "opacity-0",
         )}
@@ -107,7 +108,7 @@ function Option({
   return (
     <Slot
       data-checked={checked}
-      className={cn(
+      className={clsx(
         "relative flex w-full cursor-pointer items-center gap-2 rounded-sm px-1.5 py-1.5 text-sm outline-hidden select-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
         highlight === "aria-selected"
           ? "aria-selected:bg-accent aria-selected:text-accent-foreground"
@@ -196,6 +197,7 @@ function Loading({ message }: { message: string }) {
 type OptionContentProps = {
   label: ReactNode;
   secondaryLabel?: string;
+  count?: number;
   markerColor?: keyof typeof markerColors;
   /** Trailing metadata pills that truncate to preserve room for the label. */
   badges?: readonly Pick<ComponentProps<typeof Badge>, "text" | "title">[];
@@ -211,7 +213,7 @@ function SingleSelectOptionContent({ checked, ...props }: OptionContentProps) {
         <Check
           aria-hidden="true"
           size="base"
-          __rawClassName={cn(checked ? "opacity-100" : "opacity-0")}
+          __rawClassName={checked ? "opacity-100" : "opacity-0"}
         />
       </OptionIndicator>
     </>
@@ -237,6 +239,7 @@ function MultiSelectOptionContent({ checked, ...props }: OptionContentProps) {
 function OptionLabel({
   label,
   secondaryLabel,
+  count,
   markerColor,
   badges,
   title,
@@ -245,15 +248,15 @@ function OptionLabel({
     <>
       <span className="@container flex min-w-0 flex-1 items-center gap-2">
         <span
-          className={cn(
-            "flex min-w-0 flex-initial items-center gap-1.5",
-            Boolean(badges?.length) && "min-w-[min(50%,12ch)]",
+          className={clsx(
+            "flex flex-initial items-center gap-1.5",
+            badges?.length ? "min-w-[min(50%,12ch)]" : "min-w-0",
           )}
         >
           {markerColor && (
             <span
               aria-hidden="true"
-              className={cn(
+              className={clsx(
                 "size-2 shrink-0 rounded-full",
                 markerColors[markerColor],
               )}
@@ -281,6 +284,14 @@ function OptionLabel({
           {secondaryLabel}
         </span>
       )}
+      {count !== undefined && (
+        <span
+          className="bg-muted text-muted-foreground shrink-0 self-start rounded-full px-1.5 text-xs whitespace-nowrap tabular-nums"
+          title={numberFormatter(count, 0)}
+        >
+          {compactNumberFormatter(count, 1).toLowerCase()}
+        </span>
+      )}
     </>
   );
 }
@@ -296,7 +307,7 @@ function OptionIndicator({
 }) {
   return (
     <span
-      className={cn(
+      className={clsx(
         "pointer-events-none flex w-3.5 shrink-0 items-center justify-center",
         // A badged row can wrap to two or three lines. Centring the indicator
         // against the whole block would float it down level with the badges,

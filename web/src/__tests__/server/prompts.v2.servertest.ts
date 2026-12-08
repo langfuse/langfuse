@@ -1416,8 +1416,7 @@ describe("/api/public/v2/prompts API Endpoint", () => {
 
     beforeAll(async () => {
       // Create a prompt in a different project
-      ({ projectId: projectId, auth: auth } =
-        await createOrgProjectAndApiKey());
+      ({ projectId, auth } = await createOrgProjectAndApiKey());
 
       ({ projectId: otherProjectId } = await createOrgProjectAndApiKey());
 

@@ -87,7 +87,7 @@ const MODEL_CACHE_TTL_SECONDS = 5 * 60;
 const MODEL_CACHE_REFRESH_WINDOW_SECONDS = 30;
 /**
  * Codex sends its auto-review requests as `codex-auto-review`, which OpenAI serves but does not list in `/v1/models`.
- * Listing it here keeps it allowed by default on every OpenAI connection while admins can still disable it.
+ * Listing it here keeps it allowed by default on official OpenAI connections while admins can still disable it.
  */
 const CUSTOM_MODELS: Partial<Record<GatewayProviderName, string[]>> = {
   OPENAI: ["codex-auto-review"],
@@ -330,27 +330,27 @@ export class GatewayModelCatalogService {
 
   /**
    * Read-only roles reach the provider at most once per refresh window, even when discovery fails,
-   * because a failure keeps the connection ENABLED and is not cached. Otherwise they see the allowlist.
+   * because a failure keeps the connection ENABLED and is not cached. Otherwise they see custom models.
    */
   private async discoverModelsReadOnly(
     connection: ConnectionWithCredential,
     params: CatalogRefreshParams,
   ): Promise<ModelCatalogRefreshResult> {
-    const allowedModels = {
+    const fallbackModels = {
       connectionId: connection.id,
       success: true as const,
-      models: (connection.allowedModels ?? []).map((id) =>
+      models: connection.customModels.map(({ id }) =>
         toCatalogEntry(connection.provider as GatewayProviderName, id),
       ),
       catalogUnavailable: true,
     };
     if (!(await this.claimRefresh(params.organizationId, connection.id))) {
-      return allowedModels;
+      return fallbackModels;
     }
     const result = await this.discoverModels(connection, params);
     if (result.success) return result;
     logDiscoveryFailure(params, result.error);
-    return allowedModels;
+    return fallbackModels;
   }
 
   private async refreshInBackground(params: CatalogRefreshParams) {
@@ -424,6 +424,7 @@ export class GatewayModelCatalogService {
     }
     const catalog = addCustomModels(
       provider,
+      connection.baseURL,
       models.models,
       connection.customModels.map(({ id }) => id),
     );
@@ -529,18 +530,38 @@ export class GatewayModelCatalogService {
 
 function addCustomModels(
   provider: GatewayProviderName,
+  baseURL: string | null,
   models: GatewayModelCatalogEntry[],
   connectionCustomModels: readonly string[],
 ): GatewayModelCatalogEntry[] {
   const discoveredIds = new Set(models.map(({ id }) => id));
+  const providerCustomModels =
+    provider === "OPENAI" && !isOfficialOpenAiBaseUrl(baseURL)
+      ? []
+      : (CUSTOM_MODELS[provider] ?? []);
   const customIds = new Set([
-    ...(CUSTOM_MODELS[provider] ?? []),
+    ...providerCustomModels,
     ...connectionCustomModels,
   ]);
   const customModels = [...customIds]
     .filter((id) => !discoveredIds.has(id))
     .map((id) => toCatalogEntry(provider, id));
   return models.concat(customModels);
+}
+
+function isOfficialOpenAiBaseUrl(baseURL: string | null) {
+  if (!baseURL?.trim()) return true;
+  try {
+    const { protocol, hostname } = new URL(baseURL);
+    const normalizedHost = hostname.toLowerCase();
+    return (
+      protocol === "https:" &&
+      (normalizedHost === "api.openai.com" ||
+        normalizedHost.endsWith(".api.openai.com"))
+    );
+  } catch {
+    return false;
+  }
 }
 
 function logDiscoveryFailure(params: CatalogRefreshParams, error: unknown) {

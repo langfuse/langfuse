@@ -178,7 +178,7 @@ const streamingInvestigations = [
       },
     ],
     conclusion:
-      "The slowest traces are retrieval-heavy. The expensive step is document reranking, not the initial vector search.",
+      "The slowest traces are retrieval-heavy. The expensive step is document reranking, not the initial vector search.\n\n[Open slow retrieval traces](/project/storybook-project/traces?search=retrieval)",
   },
   {
     prompt: "Compare the same window against quality scores.",
@@ -994,15 +994,6 @@ export const Conversation = meta.story({
         },
       },
       {
-        id: "assistant-redirect-1",
-        role: "assistant",
-        content: {
-          type: "redirectAction",
-          label: "Open slow traces",
-          href: "/project/project-1/traces?dateRange=1d&orderBy=column-latency_order-DESC",
-        },
-      },
-      {
         id: "user-2",
         role: "user",
         content: {
@@ -1411,11 +1402,6 @@ export const MultiBlockAnswer = meta.story({
         content: {
           type: "text",
           text: "The traces are synthetic seed data, not real traffic. Error volume is concentrated on the ingestion path.",
-          redirectAction: {
-            type: "redirectAction",
-            label: "Open error traces",
-            href: "/project/project-1/traces?level=ERROR",
-          },
         },
       },
       {
@@ -1451,6 +1437,9 @@ export const DarkConversation = meta.story({
 });
 
 export const Streaming = meta.story({
+  parameters: {
+    nextjs: { router: { query: { projectId: "storybook-project" } } },
+  },
   args: {
     isAssistantTurnInProgress: true,
     selectedConversationId: "conversation-1",
@@ -2675,87 +2664,6 @@ export const ContinuedToolResultRendersOnce = meta.story({
     await expect(
       canvas.queryByText(/Changed by continuation/),
     ).not.toBeInTheDocument();
-  },
-});
-
-export const RedirectStaysActionableAfterMoreThinking = meta.story({
-  name: "(Test) Redirect Stays Actionable After More Thinking",
-  args: {
-    selectedConversationId: "conversation-1",
-    messages: [
-      {
-        id: "user-1",
-        role: "user",
-        content: { type: "text", text: "Take me to the failing traces." },
-      },
-      {
-        id: "assistant-reasoning-1",
-        timestamp: new Date("2026-08-06T15:26:26.000Z").getTime(),
-        role: "assistant",
-        content: {
-          type: "reasoning",
-          text: "The error traces view is the right destination.",
-          isStreaming: false,
-        },
-      },
-      {
-        id: "assistant-redirect",
-        role: "assistant",
-        content: {
-          type: "redirectAction",
-          label: "Open error traces",
-          href: "/project/project-1/traces?level=ERROR",
-        },
-      },
-      {
-        // A redirect tool result merges into a preceding text block rather than
-        // arriving standalone whenever there is one to merge into.
-        id: "assistant-ack",
-        role: "assistant",
-        content: {
-          type: "text",
-          text: "The dashboard shows the same spike.",
-          redirectAction: {
-            type: "redirectAction",
-            label: "Open the latency dashboard",
-            href: "/project/project-1/dashboards/latency",
-          },
-        },
-      },
-      {
-        id: "assistant-reasoning-2",
-        role: "assistant",
-        content: {
-          type: "reasoning",
-          text: "I should also explain what they will see.",
-          isStreaming: false,
-        },
-      },
-      {
-        id: "assistant-answer",
-        runId: "run-1",
-        timestamp: new Date("2026-08-06T15:27:17.000Z").getTime(),
-        role: "assistant",
-        content: { type: "text", text: "These are all timeouts." },
-      },
-    ],
-  },
-  play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-    const canvas = within(canvasElement);
-
-    // The drawer stays collapsed, so a redirect parked inside it would be lost,
-    // whether it arrived standalone or merged into a mid-turn text block.
-    const drawer = canvas.getByRole("button", { name: /Worked for/ });
-    await expect(drawer).toHaveAttribute("aria-expanded", "false");
-    await expect(
-      canvas.getByRole("button", { name: "Open the latency dashboard" }),
-    ).toBeVisible();
-
-    // ...and opening the drawer must not offer the same action a second time.
-    await userEvent.click(drawer);
-    await expect(
-      canvas.getAllByRole("button", { name: "Open the latency dashboard" }),
-    ).toHaveLength(1);
   },
 });
 

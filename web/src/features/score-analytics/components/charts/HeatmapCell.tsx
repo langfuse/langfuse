@@ -1,11 +1,7 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/no-style-props, @repo/component-file-structure -- Legacy UI usage retained during migration to design-system components. */
 import { type HeatmapCell } from "@/src/features/score-analytics/lib/heatmap-utils";
 import { getContrastColor } from "@/src/features/score-analytics/lib/color-scales";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { cn } from "@/src/utils/tailwind";
 import { useState } from "react";
 
@@ -105,50 +101,59 @@ function CellWithData({
     onHover?.(null);
   };
 
-  const cellContent = hasInteraction ? (
-    <button
-      type="button"
-      className={cn(
-        sharedClassName,
-        "focus-visible:ring-ring focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2",
-      )}
-      style={sharedStyle}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      onClick={() => onClick?.(cell)}
-      aria-label={cell.displayValue || `Value: ${cell.value}`}
-    >
-      {showValues && (
-        <span className="text-[10px] sm:text-xs">{cell.displayValue}</span>
-      )}
-    </button>
-  ) : (
-    <div
-      className={sharedClassName}
-      style={sharedStyle}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      aria-label={cell.displayValue || `Value: ${cell.value}`}
-    >
-      {showValues && (
-        <span className="text-[10px] sm:text-xs">{cell.displayValue}</span>
-      )}
-    </div>
-  );
+  const renderCell = (
+    getTriggerProps?: Parameters<
+      React.ComponentProps<typeof CustomTooltip>["children"]
+    >[0]["getTriggerProps"],
+  ) => {
+    const handlers = {
+      onMouseEnter: handleMouseEnter,
+      onMouseLeave: handleMouseLeave,
+    };
+    const triggerProps = getTriggerProps?.(handlers) ?? handlers;
+    return hasInteraction ? (
+      <button
+        type="button"
+        className={cn(
+          sharedClassName,
+          "focus-visible:ring-ring focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2",
+        )}
+        style={sharedStyle}
+        {...triggerProps}
+        onClick={() => onClick?.(cell)}
+        aria-label={cell.displayValue || `Value: ${cell.value}`}
+      >
+        {showValues && (
+          <span className="text-[10px] sm:text-xs">{cell.displayValue}</span>
+        )}
+      </button>
+    ) : (
+      <div
+        className={sharedClassName}
+        style={sharedStyle}
+        {...triggerProps}
+        aria-label={cell.displayValue || `Value: ${cell.value}`}
+      >
+        {showValues && (
+          <span className="text-[10px] sm:text-xs">{cell.displayValue}</span>
+        )}
+      </div>
+    );
+  };
 
   // Only wrap with tooltip if renderTooltip is provided
   if (renderTooltip) {
     return (
-      <Tooltip>
-        <TooltipTrigger asChild>{cellContent}</TooltipTrigger>
-        <TooltipContent className="max-w-xs">
-          {renderTooltip(cell)}
-        </TooltipContent>
-      </Tooltip>
+      <CustomTooltip
+        delay={0}
+        content={<div className="ph-no-capture">{renderTooltip(cell)}</div>}
+      >
+        {({ getTriggerProps }) => renderCell(getTriggerProps)}
+      </CustomTooltip>
     );
   }
 
-  return cellContent;
+  return renderCell();
 }
 
 /**

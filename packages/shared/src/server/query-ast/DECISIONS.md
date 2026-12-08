@@ -48,7 +48,7 @@ Decided: 2026-10-20 · PRs: #18865, #19040, #20194
 
 **Decision:** A CTE may not take a registry table's name or reuse a sibling's or an enclosing CTE's name. Every FROM/JOIN name is an unqualified registry table or a CTE declared before it. Names ClickHouse could read before a relation (an alias or lambda parameter named like a relation) are rejected too. Later passes then read every registry name as its table.
 
-**Consequences:** Rename or reorder the CTEs; add a physical table to the registry to read it. Recursive CTEs are out. See [Using it](./README.md#using-it).
+**Consequences:** Rename or reorder the CTEs; add a physical table to the registry to read it. Recursive CTEs are out. A caller whose output names come from user data keeps its relation names out of that namespace: the events batch export prefixes every relation with `__lf_` and drops a user name equal to one of them. See [Using it](./README.md#using-it).
 
 **Enforced in:** `ctes.ts:CteNamePlugin`, `shadowing.ts:NameShadowingPlugin`; `nodes.test.ts` ("CTE names", "names that shadow a relation").
 
@@ -110,7 +110,7 @@ Decided: 2026-10-20 · PRs: #18868, #19038
 
 **Consequences:** Widening a marked helper's parameters needs a helper guard or a pass that walks them, plus a test with a truncated column per new parameter.
 
-**Enforced in:** `nodes.ts:ArrayIndexNode`, `extensions.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
+**Enforced in:** `nodes.ts:ArrayIndexNode`, `metadata.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
 
 ## DR-010 · A new node kind joins `CustomNode` and adds one `CUSTOM_NODE_OPS` entry
 

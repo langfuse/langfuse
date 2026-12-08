@@ -1,9 +1,7 @@
 import { operatorSelectValue } from "@/src/utils/filterOperators/operatorSelectValue";
 import { parseOperatorSelectValue } from "@/src/utils/filterOperators/parseOperatorSelectValue";
 import { textAndNumericOperatorOptions } from "@/src/utils/filterOperators/textAndNumericOperatorOptions";
-import { useState, type ReactNode } from "react";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { type ReactNode } from "react";
 import { Plus, X } from "@langfuse/icons";
 import {
   filterOperators,
@@ -11,6 +9,7 @@ import {
   singleFilter,
   type ColumnDefinition,
   type FilterState,
+  type SingleValueOption,
 } from "@langfuse/shared";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -19,7 +18,12 @@ import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 
-type Option = { value: string; label: string; secondaryLabel?: string };
+type Option = {
+  value: string;
+  label: string;
+  secondaryLabel?: string;
+  count?: number;
+};
 
 function matchingOptions(options: Option[], search: string) {
   const query = search.trim();
@@ -79,7 +83,7 @@ export type FilterPickerState =
 export type FilterBuilderColumn = ColumnDefinition & {
   /** Enables key and value suggestions for stringObject columns. */
   valueSuggestionsByKey?: Readonly<
-    Record<string, readonly { value: string; displayValue?: string }[]>
+    Record<string, readonly SingleValueOption[]>
   >;
   hiddenUnlessSelected?: boolean;
   optionsLoading?: boolean;
@@ -125,8 +129,6 @@ export function ControlledFilterBuilderEditor({
   disabled?: boolean;
   onAnalyticsEvent?: (event: FilterBuilderAnalyticsEvent) => void;
 }) {
-  const [optionLayer, setOptionLayer] = useState<HTMLDivElement | null>(null);
-  const inheritedPopoverLayer = useLayerContainer("popover");
   const picker = pickerState.status === "open" ? pickerState : null;
   const findColumn = (identifier: string | undefined) =>
     columns.find((column) => column.name === identifier) ??
@@ -189,67 +191,60 @@ export function ControlledFilterBuilderEditor({
       disabled={disabled}
       className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[min(25%,9rem)_fit-content(20%)_6rem_minmax(0,1fr)_2rem] gap-y-2"
     >
-      <PopoverLayerProvider
-        container={layout === "indented" ? inheritedPopoverLayer : optionLayer}
-      >
-        {draft.map((filter, index) => (
-          <FilterRow
-            key={index}
-            index={index}
-            filter={filter}
-            column={findColumn(filter.column)}
-            columns={columns}
-            layout={layout}
-            getOperators={getOperators}
-            picker={picker?.rowIndex === index ? picker : null}
-            setPickerState={onPickerStateChange}
-            updateRow={(next) =>
-              updateDraft(
-                draft.map((row, rowIndex) => (rowIndex === index ? next : row)),
-                { type: "edit", index },
-              )
-            }
-            onRemove={() => {
-              if (picker) onPickerStateChange({ status: "closed" });
-              updateDraft(
-                draft.filter((_, rowIndex) => rowIndex !== index),
-                { type: "remove" },
-              );
-            }}
+      {draft.map((filter, index) => (
+        <FilterRow
+          key={index}
+          index={index}
+          filter={filter}
+          column={findColumn(filter.column)}
+          columns={columns}
+          layout={layout}
+          getOperators={getOperators}
+          picker={picker?.rowIndex === index ? picker : null}
+          setPickerState={onPickerStateChange}
+          updateRow={(next) =>
+            updateDraft(
+              draft.map((row, rowIndex) => (rowIndex === index ? next : row)),
+              { type: "edit", index },
+            )
+          }
+          onRemove={() => {
+            if (picker) onPickerStateChange({ status: "closed" });
+            updateDraft(
+              draft.filter((_, rowIndex) => rowIndex !== index),
+              { type: "remove" },
+            );
+          }}
+        />
+      ))}
+      {layout === "indented" ? (
+        <div className="col-span-full pt-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            text="Add filter"
+            icon={Plus}
+            onClick={addFilter}
           />
-        ))}
-        {layout === "indented" ? (
-          <div className="col-span-full pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              text="Add filter"
-              icon={Plus}
-              onClick={addFilter}
-            />
-          </div>
-        ) : (
-          <div
-            className={
-              draft.length > 0
-                ? "col-span-full border-t pt-2"
-                : "col-span-full border-t-0"
-            }
+        </div>
+      ) : (
+        <div
+          className={
+            draft.length > 0
+              ? "col-span-full border-t pt-2"
+              : "col-span-full border-t-0"
+          }
+        >
+          <button
+            type="button"
+            className="hover:bg-accent focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-sm focus-visible:ring-2"
+            onClick={addFilter}
           >
-            <button
-              type="button"
-              className="hover:bg-accent focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-sm focus-visible:ring-2"
-              onClick={addFilter}
-            >
-              <Plus size="base" color="default" />
-              Add filter
-            </button>
-          </div>
-        )}
-      </PopoverLayerProvider>
-      {layout === "compact" && (
-        <div ref={setOptionLayer} className="contents" />
+            <Plus size="base" color="default" />
+            Add filter
+          </button>
+        </div>
       )}
     </fieldset>
   );
@@ -667,9 +662,10 @@ function FilterValueFields({
       ).map((value) => ({ value, label: value }));
     }
     if (column?.type === "arrayOptions" || column?.type === "stringOptions") {
-      return column.options.map(({ value, displayValue }) => ({
+      return column.options.map(({ value, displayValue, count }) => ({
         value,
         label: displayValue ?? value,
+        count,
       }));
     }
     return undefined;
@@ -720,9 +716,10 @@ function FilterValueFields({
                 aria-label="Value"
                 placeholder="Value"
                 {...searchableOptions(
-                  valueSuggestions.map(({ value, displayValue }) => ({
+                  valueSuggestions.map(({ value, displayValue, count }) => ({
                     value,
                     label: displayValue ?? value,
+                    count,
                     secondaryLabel:
                       column?.id === "evaluatorId" && displayValue
                         ? value
@@ -833,6 +830,7 @@ function FilterValueFields({
             }
             options={matchingValues}
             value={selectedOptions}
+            noCapture
             onValueChange={(options) =>
               onValueChange(options.map(({ value }) => value))
             }

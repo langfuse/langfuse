@@ -47,6 +47,8 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::InvalidRequest => (ErrorOrigin::Client, "invalid_request"),
         R::Forbidden => (ErrorOrigin::Client, "forbidden"),
         R::ModelNotAllowed => (ErrorOrigin::Client, "model_not_allowed"),
+        R::ReasoningLevelNotAllowed => (ErrorOrigin::Client, "reasoning_level_not_allowed"),
+        R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
         R::RateLimited(limit) => (ErrorOrigin::Client, rate_limited_reason(limit.kind())),
         R::SpendLimitExceeded(_) => (ErrorOrigin::Client, "spend_limit_exceeded"),
@@ -416,31 +418,19 @@ impl InferenceService {
             }
             let context = resolved?;
             correlation.record_resolution(&context);
-            let spend_limits = if route.captures_generation() {
-                match self
-                    .spend_limits
-                    .check(&context, gateway_key, correlation.id())
-                    .await
-                {
-                    Ok(spend_limits) => spend_limits,
-                    Err(error) => {
-                        self.refuse(
-                            &context,
-                            route,
-                            headers,
-                            request,
-                            reservation.take(),
-                            correlation,
-                            &error,
-                            &[],
-                        )
-                        .await;
-                        return Err(error);
-                    }
-                }
-            } else {
-                None
-            };
+            self.enforce_policy_limits(&context, route, headers, request, reservation, correlation)
+                .await?;
+            let spend_limits = self
+                .check_spend_limits(
+                    &context,
+                    gateway_key,
+                    route,
+                    headers,
+                    request,
+                    reservation,
+                    correlation,
+                )
+                .await?;
             let guardrails = self
                 .guardrails
                 .check(api_format, &context, request, correlation.observation())
@@ -470,6 +460,74 @@ impl InferenceService {
         }
         .instrument(span)
         .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "forwards request context from resolve_and_admit to spend checks and refusal capture"
+    )]
+    async fn check_spend_limits(
+        &self,
+        context: &ResolvedRequestContext,
+        gateway_key: &str,
+        route: Route,
+        headers: &HeaderMap,
+        request: &ParsedRequest,
+        reservation: &mut Option<MemoryReservation>,
+        correlation: &mut RequestCorrelation,
+    ) -> Result<Option<crate::spend::SpendRecording>, ResolutionError> {
+        if !route.captures_generation() {
+            return Ok(None);
+        }
+        match self
+            .spend_limits
+            .check(context, gateway_key, correlation.id())
+            .await
+        {
+            Ok(spend_limits) => Ok(spend_limits),
+            Err(error) => {
+                self.refuse(
+                    context,
+                    route,
+                    headers,
+                    request,
+                    reservation.take(),
+                    correlation,
+                    &error,
+                    &[],
+                )
+                .await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn enforce_policy_limits(
+        &self,
+        context: &ResolvedRequestContext,
+        route: Route,
+        headers: &HeaderMap,
+        request: &ParsedRequest,
+        reservation: &mut Option<MemoryReservation>,
+        correlation: &mut RequestCorrelation,
+    ) -> Result<(), ResolutionError> {
+        if let Err(error) =
+            crate::policy_limits::check_request(route, context.request_limits(), request.body())
+        {
+            self.refuse(
+                context,
+                route,
+                headers,
+                request,
+                reservation.take(),
+                correlation,
+                &error,
+                &[],
+            )
+            .await;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Records a refusal on the resolution span and, for a generation, as a
@@ -506,6 +564,7 @@ impl InferenceService {
             &self.cpu,
             CpuClass::for_context(context),
             request.body().clone(),
+            None,
             reservation,
         )
         .await

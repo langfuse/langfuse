@@ -23,8 +23,8 @@ import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
@@ -45,9 +45,10 @@ import {
 import {
   createSandboxTools,
   createQuestionnaireTool,
-  createRedirectActionTool,
+  createProductUrlTool,
   getToolCallId,
   hasCallableExecute,
+  withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
 } from "./tools";
 import {
@@ -263,7 +264,7 @@ type CreateAgUiStreamOptions = {
     toolPolicy: InAppAgentToolPolicy;
     runOverride?: string;
   };
-  redirectAction: {
+  productUrl: {
     projectId: string;
     isV4Enabled: boolean;
   };
@@ -293,16 +294,11 @@ export async function createAgUiStream(params: {
     langfuseClient: params.options.langfuseClient,
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
-      redirectToolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+      productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
       ).join(", "),
-      // Older managed prompt versions still interpolate these slots.
-      // Keep them empty so they do not leak into the cached system prefix.
-      currentDate: "",
-      screenContext: "",
-      userContext: "",
     },
   });
   const instrumentation = createInAppAgentInstrumentation({
@@ -1197,18 +1193,20 @@ async function createMastraAdapter(params: {
         ...withInAppAgentToolApproval(
           {
             ...withOptionalSilentMcpOutput({
-              tools: withLangfuseMcpRateLimitWait({
-                tools: prefixToolsetTools(
-                  "langfuse",
-                  filterInAppAgentAvailableLangfuseMcpTools({
-                    tools: toolsets.langfuse,
-                    policy: params.options.langfuseMcp.toolPolicy,
-                  }),
-                ),
-                signal: params.signal,
-                runId: params.input.runId,
-                threadId: params.input.threadId,
-              }),
+              tools: withModelHiddenMcpResultMeta(
+                withLangfuseMcpRateLimitWait({
+                  tools: prefixToolsetTools(
+                    "langfuse",
+                    filterInAppAgentAvailableLangfuseMcpTools({
+                      tools: toolsets.langfuse,
+                      policy: params.options.langfuseMcp.toolPolicy,
+                    }),
+                  ),
+                  signal: params.signal,
+                  runId: params.input.runId,
+                  threadId: params.input.threadId,
+                }),
+              ),
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
@@ -1217,9 +1215,9 @@ async function createMastraAdapter(params: {
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
-            [IN_APP_AGENT_REDIRECT_TOOL_NAME]: createRedirectActionTool({
-              projectId: params.options.redirectAction.projectId,
-              isV4Enabled: params.options.redirectAction.isV4Enabled,
+            [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
+              projectId: params.options.productUrl.projectId,
+              isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
             ...(params.options.sandbox
@@ -1339,7 +1337,7 @@ async function createMastraAdapter(params: {
 
         if (!tool?.execute) {
           throw new Error(
-            `Approved in-app agent tool is not executable: ${approvalRequest.toolName}`,
+            "This action is no longer available. Your access or enabled features may have changed. The approved action was not run.",
           );
         }
 
@@ -1554,11 +1552,8 @@ async function getSystemPromptInstructions(params: {
   langfuseClient?: LangfuseClient;
   useLocalPrompt: boolean;
   variables: {
-    currentDate: string;
-    redirectToolName: string;
+    productUrlToolName: string;
     sandboxFilesystem: string;
-    screenContext: string;
-    userContext: string;
     sidebarHiddenEnvironments: string;
   };
 }): Promise<{ instructions: string; prompt: InAppAgentPromptMetadata }> {

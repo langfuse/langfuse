@@ -5,17 +5,19 @@ import { scaleLinear } from "d3-scale";
 
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import {
+  BAR_RADIUS,
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
-import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout";
+import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
 import {
   ChartLegend,
   type ChartLegendItem,
 } from "@/src/components/design-system/charts/internal/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
-import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale";
+import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale.pure";
 import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";
 
@@ -63,9 +65,6 @@ export function BarChartCore(
   }
   return <MultiSeriesBarChart {...props} />;
 }
-
-/** Matches rounded-xs. */
-const BAR_RADIUS = 2;
 
 /** Bar outline with only the corners away from the baseline rounded. */
 function barPath({
@@ -116,6 +115,7 @@ function SingleBarChart({
         <ChartContainer>
           {({ width, height }) => (
             <CartesianLayout
+              measureYTickLabel={measureYTickLabelWidth}
               width={width}
               height={height}
               showXAxisLabels={!hideXAxisLabels}
@@ -272,7 +272,7 @@ function SingleBarChart({
                             value: valueFormatter(datum.value ?? 0),
                             heading: tooltipHeading?.(datum.label),
                             color: hasDistinctColors ? barColor : undefined,
-                            hint: "Click or press Enter to copy label",
+                            hint: "Click to copy",
                             copyLabel: datum.label,
                           };
                           const { onPointerLeave, ...referenceProps } =
@@ -477,6 +477,7 @@ function MultiSeriesBarChart({
         <ChartContainer>
           {({ width, height }) => (
             <CartesianLayout
+              measureYTickLabel={measureYTickLabelWidth}
               width={width}
               height={height}
               showXAxisLabels={!hideXAxisLabels}
@@ -882,24 +883,21 @@ function MultiSeriesBarChart({
       </div>
       {showLegend ? (
         <ChartLegend
-          selectionActions={
+          selection={
             legend.interaction === "toggle"
               ? {
                   allSelected: hiddenIds.size === 0,
-                  onSelectAll: () =>
+                  onAllSelectedChange: (selected) => {
                     setLegendState({
                       ...effectiveState,
                       visibilityOverrides: new Map(
-                        series.map((item) => [item.id, false]),
+                        series.map((item) => [item.id, !selected]),
                       ),
-                    }),
-                  onDeselectAll: () =>
-                    setLegendState({
-                      ...effectiveState,
-                      visibilityOverrides: new Map(
-                        series.map((item) => [item.id, true]),
-                      ),
-                    }),
+                    });
+                    legend.onAfterInteraction?.(
+                      selected ? "select_all" : "clear_all",
+                    );
+                  },
                 }
               : undefined
           }
@@ -937,12 +935,13 @@ function MultiSeriesBarChart({
                       ...effectiveState,
                       visibilityOverrides: next,
                     });
-                    return;
+                  } else {
+                    setLegendState({
+                      ...effectiveState,
+                      highlightedId: focused ? undefined : item.id,
+                    });
                   }
-                  setLegendState({
-                    ...effectiveState,
-                    highlightedId: focused ? undefined : item.id,
-                  });
+                  legend.onAfterInteraction?.("toggle");
                 },
               },
             };

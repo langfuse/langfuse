@@ -9,13 +9,12 @@ import {
 } from "@langfuse/shared";
 import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import type { RuleNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { getRuleNavigationUrl } from "@/src/features/evals/v2/utils/ruleNavigation";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Button } from "@/src/components/ui/button";
 import { PopoverTrigger } from "@/src/components/ui/popover";
-import { selectTriggerClassName } from "@/src/components/ui/select";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import {
   EvaluatorSavedDialog,
   type EvaluatorSavedMode,
@@ -502,10 +501,9 @@ export function EvaluatorSavedDialogContainer({
     >
       {() => (
         <PopoverTrigger asChild>
-          <Button
+          <button
             type="button"
-            variant="outline"
-            className={cn(selectTriggerClassName, "w-full min-w-0")}
+            className={cn(selectTriggerButtonClassName, "w-full min-w-0")}
           >
             <span
               className="truncate"
@@ -518,7 +516,7 @@ export function EvaluatorSavedDialogContainer({
                 (selectedRuleId === null ? "New rule" : "Select a rule")}
             </span>
             <DropdownIndicator />
-          </Button>
+          </button>
         </PopoverTrigger>
       )}
     </EvaluationRulePicker>
@@ -649,16 +647,21 @@ export function EvaluatorSavedDialogContainer({
           <ul className="mt-1 list-disc pl-4">
             {rulesNeedingOverride.map((rule) => (
               <li key={rule.id}>
-                <TextLink
-                  path={getRuleNavigationUrl({
+                <Link
+                  className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                  href={getRuleNavigationUrl({
                     projectId,
                     ruleId: rule.id,
                     targetObject: rule.targetObject,
                     enabled: rule.enabled,
                   })}
-                  value={rule.name}
-                  external
-                />
+                  title={rule.name}
+                  prefetch={false}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {rule.name}
+                </Link>
               </li>
             ))}
           </ul>

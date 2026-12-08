@@ -1,11 +1,11 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Command as CommandPrimitive } from "cmdk";
 
-import { cn } from "@/src/utils/tailwind";
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
@@ -15,6 +15,7 @@ type MultiSelectOption<V> = {
   value: V;
   label: string;
   secondaryLabel?: string;
+  count?: number;
   disabled?: boolean;
 };
 
@@ -83,7 +84,7 @@ export function ControlledMultiSelectInput<V extends string>({
           {...triggerProps}
         >
           <span
-            className={cn(
+            className={clsx(
               "min-w-0 flex-1 truncate text-left",
               value.length === 0 && "text-muted-foreground",
             )}
@@ -192,6 +193,7 @@ export function ControlledMultiSelectInput<V extends string>({
                               <InputDropdown.MultiSelectOptionContent
                                 label={option.label}
                                 title={option.label}
+                                count={option.count}
                                 secondaryLabel={option.secondaryLabel}
                                 checked={isSelected}
                               />

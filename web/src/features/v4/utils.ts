@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-length-as-boolean */
 export const normalizeLegacyApiEntrypoint = (entrypoint: string) =>
   entrypoint.replace(/^publicapi:\s*/, "");
 
@@ -7,7 +6,8 @@ const NON_ACTIONABLE_API_CALLER_USER_AGENT = /(claude|codex|curl)/i;
 export const isActionableLegacyApiUsage = (row: {
   callers?: { userAgent?: string; isOther?: true }[];
 }) =>
-  !row.callers?.length ||
+  row.callers === undefined ||
+  row.callers.length === 0 ||
   row.callers.some(
     (caller) =>
       caller.isOther ||

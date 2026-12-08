@@ -19,16 +19,14 @@ export interface PeriodSelectorProps {
   setPeriod: (m: Period) => void;
   date: Date | undefined;
   setDate: (date: Date | undefined) => void;
-  onRightFocus?: () => void;
   onLeftFocus?: () => void;
 }
 
 export const TimePeriodSelect = React.forwardRef<
   HTMLButtonElement,
   PeriodSelectorProps
->(({ period, setPeriod, date, setDate, onLeftFocus, onRightFocus }, ref) => {
+>(({ period, setPeriod, date, setDate, onLeftFocus }, ref) => {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === "ArrowRight") onRightFocus?.();
     if (e.key === "ArrowLeft") onLeftFocus?.();
   };
 

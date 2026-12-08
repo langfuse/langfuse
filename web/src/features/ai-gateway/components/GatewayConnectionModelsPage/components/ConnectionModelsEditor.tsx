@@ -1,13 +1,16 @@
-import { type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Plus, RefreshCw } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { AddCustomModelDialogController } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/AddCustomModelDialogController/AddCustomModelDialogController";
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
-import { useGatewayModelAccess } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayModelAccess";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
+import { useGatewayViewerModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayViewerModelAccess";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
@@ -25,10 +28,6 @@ type ConnectionModelsEditorProps = {
   onSetModelPrice?: (modelId: string) => void;
 };
 
-/**
- * Mounted once the connection and its models are loaded, which seeds the
- * toggle store. Keyed by connection so another connection gets a fresh store.
- */
 export function ConnectionModelsEditor({
   organizationId,
   connection,
@@ -46,13 +45,8 @@ export function ConnectionModelsEditor({
     isSaving,
     removeCustomModel,
     retryDiscovery,
-    setModelsEnabled,
   } = connectionModels;
-  const modelAccess = useGatewayModelAccess({
-    organizationId,
-    connectionId: connection.id,
-    allowedModels: connection.allowedModels,
-  });
+  const viewerAccess = useGatewayViewerModelAccess(organizationId);
   const isProviderReportedPricing = providerReportsBilledCost(
     connection.provider,
   );
@@ -66,8 +60,67 @@ export function ConnectionModelsEditor({
     ? ("provider-reported" as const)
     : getTableModelPrices(modelPrices);
 
+  const viewerNeedsPrice = Boolean(
+    !isProviderReportedPricing &&
+    viewerAccess.patterns?.some((policy) => policy.onlyPricedModels),
+  );
+  const fallbackPricedModels = useGatewayPricedModels({
+    organizationId,
+    models,
+    enabled:
+      !isProviderReportedPricing &&
+      !modelPrices.canReadOrganizationModels &&
+      viewerNeedsPrice &&
+      models.length > 0,
+    silentErrorToast: true,
+  });
+
+  const pricingReady = modelPrices.canReadOrganizationModels
+    ? modelPrices.prices !== undefined
+    : fallbackPricedModels.pricedModels !== undefined;
+
+  const availableModels = useMemo(() => {
+    const matchesModel = viewerAccess.matchesModel;
+    if (!matchesModel) return undefined;
+    if (viewerNeedsPrice && !pricingReady) return undefined;
+    return new Set(
+      models.filter((model) => {
+        const isPriced =
+          isProviderReportedPricing ||
+          (modelPrices.canReadOrganizationModels
+            ? modelPrices.prices !== undefined &&
+              getGatewayModelPrice(modelPrices.prices, model) !== undefined
+            : (fallbackPricedModels.pricedModels?.has(model) ?? false));
+        return matchesModel(formatGatewayModelSlug(connection.name, model), {
+          isPriced,
+        });
+      }),
+    );
+  }, [
+    connection.name,
+    fallbackPricedModels.pricedModels,
+    isProviderReportedPricing,
+    modelPrices.canReadOrganizationModels,
+    modelPrices.prices,
+    models,
+    pricingReady,
+    viewerAccess.matchesModel,
+    viewerNeedsPrice,
+  ]);
+
+  const isAvailabilityLoading =
+    viewerAccess.isPending ||
+    (viewerNeedsPrice &&
+      (modelPrices.canReadOrganizationModels
+        ? modelPrices.isPending
+        : fallbackPricedModels.isPending));
+
   function handleRetryModelPrices() {
     modelPrices.refetch();
+  }
+
+  function handleRetryAccess() {
+    viewerAccess.refetch();
   }
 
   return (
@@ -78,6 +131,16 @@ export function ConnectionModelsEditor({
     >
       {({ openDialog: openAddCustomModelDialog }) => (
         <>
+          {viewerAccess.isError ? (
+            <Banner
+              variant="error"
+              title="Model access policies could not be loaded"
+              actions={[{ text: "Retry", onClick: handleRetryAccess }]}
+            >
+              Retry to load which models are available under your access
+              policies.
+            </Banner>
+          ) : null}
           {modelPrices.isError ? (
             <Banner
               variant="error"
@@ -98,7 +161,11 @@ export function ConnectionModelsEditor({
             onPriceFilterChange={onPriceFilterChange}
             onSetModelPrice={onSetModelPrice}
             customModels={connection.customModels}
-            modelAccessStore={modelAccess.store}
+            availableModels={
+              isAvailabilityLoading
+                ? "loading"
+                : (availableModels ?? "unavailable")
+            }
             isSaving={isSaving}
             filters={filters}
             toolbarActions={[
@@ -121,9 +188,7 @@ export function ConnectionModelsEditor({
                 onClick: retryDiscovery,
               },
             ]}
-            onToggleModel={modelAccess.toggleModel}
             onRemoveCustomModel={removeCustomModel}
-            onSetModelsEnabled={setModelsEnabled}
           />
         </>
       )}

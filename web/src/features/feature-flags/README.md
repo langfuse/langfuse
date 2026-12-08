@@ -19,8 +19,6 @@ Ordinary feature flags respect preferences regardless of admin status. The deplo
 
 Internal view is available to users with an account email ending exactly in `@langfuse.com` or `@clickhouse.com` (case-insensitive, no subdomains), and deployments with experimental features enabled. Eligible users can switch view modes through their account menu, including on self-hosted deployments without Fast (Preview). Authenticated users can always opt out of Internal view. Email eligibility grants access to internal surfaces only; it does not change project membership or RBAC permissions.
 
-`traceTranscriptEvals` is an internal personal preview, excluded from organization defaults and member management, but its toggle is visible to anyone who belongs to at least one project on the trace evals allowlist, so those users can opt in and out themselves. It is still visible in Internal view or with an existing personal grant. Internal view shows it as enabled and disables editing; otherwise a project member can turn it on and off. Feature access also requires the [trace evals access gate](../evals/transcriptEvalsAccess.ts).
-
 Internal personal previews are registered in `internalFeaturePreviewFlags`; the personal modal and self-toggle mutation use `personalFeaturePreviewFlags`. Keep `featurePreviewFlags` limited to previews organizations may manage.
 
 Unified Trace and Session View uses the same Internal view or existing personal grant access for its preview toggle. It remains an explicit opt-in, including in Internal view and experimental deployments, and requires the events-backed read path.
