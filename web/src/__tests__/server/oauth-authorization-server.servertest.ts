@@ -161,7 +161,7 @@ describe("OAuth authorization server", () => {
     await prisma.oAuthApplication.create({
       data: {
         clientId,
-        clientSecretHash: hashClientSecret(clientSecret!),
+        clientSecretHash: await hashClientSecret(clientSecret!),
         name: "Example app",
         redirectUris: [redirectUri],
         scopes: ["traces:read", "prompts:read"],

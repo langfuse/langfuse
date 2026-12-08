@@ -1,9 +1,8 @@
-import { createHmac, randomBytes, timingSafeEqual } from "crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "crypto";
+import { promisify } from "util";
 
 import { prisma, type OAuthApplication } from "@langfuse/shared/src/db";
 import { type ClientMetadata } from "oidc-provider";
-
-import { env } from "@/src/env.mjs";
 
 const CLIENT_ID_PREFIX = "lf_oauth_";
 const CLIENT_SECRET_PREFIX = "lf_oauth_secret_";
@@ -11,26 +10,45 @@ const CLIENT_SECRET_PREFIX = "lf_oauth_secret_";
 /** API_SCOPES_METADATA is the client metadata property that lists the Langfuse API scopes an application may request. */
 export const API_SCOPES_METADATA = "langfuse_api_scopes";
 
+const scryptAsync = promisify(scrypt) as (
+  password: string,
+  salt: Buffer,
+  keylen: number,
+) => Promise<Buffer>;
+
+const SECRET_HASH_SCHEME = "scrypt";
+const SECRET_HASH_BYTES = 32;
+
 /**
- * hashClientSecret derives the stored form of a client secret: an HMAC-SHA256
- * keyed with SALT, like API key hashes. Secrets are 256 random bits, so a fast
- * hash cannot be brute-forced and no slow password hash is needed.
+ * hashClientSecret derives the stored form of a client secret with scrypt and
+ * a random salt, as `scrypt$<salt>$<hash>`. Secrets are only checked when an
+ * application calls the token endpoint, so the slow hash stays off the API's
+ * request path.
  */
-export function hashClientSecret(secret: string): string {
-  return createHmac("sha256", env.SALT).update(secret).digest("hex");
+export async function hashClientSecret(secret: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(secret, salt, SECRET_HASH_BYTES);
+  return [
+    SECRET_HASH_SCHEME,
+    salt.toString("base64url"),
+    hash.toString("base64url"),
+  ].join("$");
 }
 
-/** clientSecretMatches compares a presented secret with a stored hash in constant time. */
-export function clientSecretMatches(
+/** clientSecretMatches checks a presented secret against a stored hash in constant time. */
+export async function clientSecretMatches(
   presented: string,
   storedHash: string,
-): boolean {
-  const presentedHash = Buffer.from(hashClientSecret(presented), "hex");
-  const stored = Buffer.from(storedHash, "hex");
-  return (
-    presentedHash.length === stored.length &&
-    timingSafeEqual(presentedHash, stored)
+): Promise<boolean> {
+  const [scheme, salt, hash] = storedHash.split("$");
+  if (scheme !== SECRET_HASH_SCHEME || !salt || !hash) return false;
+  const expected = Buffer.from(hash, "base64url");
+  const actual = await scryptAsync(
+    presented,
+    Buffer.from(salt, "base64url"),
+    expected.length,
   );
+  return timingSafeEqual(actual, expected);
 }
 
 /**
