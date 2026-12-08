@@ -106,10 +106,11 @@ import {
   buildEventsObservationRowSelection,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   rowConditionClause,
-  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
-  withoutPositionInTrace,
-  type EventsObservationFilterGroups,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+import {
+  type EventsObservationFilterGroups,
+  withoutPositionInTrace,
+} from "./events-row-selection";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { extractTimeFilter } from "../queries/clickhouse-sql/filter-utils";
 import {
