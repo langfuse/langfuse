@@ -1,10 +1,7 @@
-/* eslint-disable @repo/no-style-props */
 import { cn } from "@/src/utils/tailwind";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import React from "react";
-
-interface RainbowButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {}
 
 const rainbowButtonVariants = cva(
   cn(
@@ -34,28 +31,33 @@ const rainbowButtonVariants = cva(
         lg: "h-11 rounded-xl px-8",
         icon: "size-9",
       },
+      fullWidth: {
+        true: "w-full",
+        false: "",
+      },
     },
     defaultVariants: {
       variant: "default",
       size: "default",
+      fullWidth: false,
     },
   },
 );
 
 interface RainbowButtonProps
   extends
-    React.ButtonHTMLAttributes<HTMLButtonElement>,
+    Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "className">,
     VariantProps<typeof rainbowButtonVariants> {
   asChild?: boolean;
 }
 
 const RainbowButton = React.forwardRef<HTMLButtonElement, RainbowButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  ({ variant, size, fullWidth, asChild = false, ...props }, ref) => {
     const Comp = asChild ? Slot : "button";
     return (
       <Comp
         data-slot="button"
-        className={cn(rainbowButtonVariants({ variant, size, className }))}
+        className={cn(rainbowButtonVariants({ variant, size, fullWidth }))}
         ref={ref}
         {...props}
       />
