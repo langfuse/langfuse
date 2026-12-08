@@ -61,13 +61,6 @@ export const exportOptions: Record<
   },
 } as const;
 
-/** Row limits a user can pick for an export, smallest first. */
-export const BATCH_EXPORT_ROW_LIMIT_OPTIONS = [
-  10_000, 50_000, 100_000, 500_000, 1_000_000, 1_500_000,
-] as const;
-
-export const DEFAULT_BATCH_EXPORT_ROW_LIMIT: (typeof BATCH_EXPORT_ROW_LIMIT_OPTIONS)[number] = 100_000;
-
 export const BatchExportQuerySchema = z
   .object({
     tableName: z.enum(BatchTableNames),
@@ -128,22 +121,9 @@ export const CreateBatchExportSchema = z
     query: BatchExportQuerySchema,
     format: z.enum(BatchExportFileFormat),
   })
+  // Only on create: the worker parses stored jobs with BatchExportQuerySchema
+  // and rejects this filter in the events export builder, with this message.
   .superRefine(({ query }, ctx) => {
-    // Only on create, so stored jobs stay valid; the worker caps the limit itself.
-    if (
-      query.rowLimit !== undefined &&
-      !BATCH_EXPORT_ROW_LIMIT_OPTIONS.some(
-        (option) => option === query.rowLimit,
-      )
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["query", "rowLimit"],
-        message: `Row limit must be one of ${BATCH_EXPORT_ROW_LIMIT_OPTIONS.join(", ")}`,
-      });
-    }
-
-    // The worker's events export builder rejects stored jobs with this message.
     if (
       query.tableName === BatchTableNames.Events &&
       (query.filter ?? []).some((leaf) => leaf.type === "positionInTrace")

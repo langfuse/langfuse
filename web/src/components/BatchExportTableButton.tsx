@@ -11,8 +11,6 @@ import {
   type BatchExportFileFormat,
   type OrderByState,
   BatchTableNames,
-  BATCH_EXPORT_ROW_LIMIT_OPTIONS,
-  DEFAULT_BATCH_EXPORT_ROW_LIMIT,
 } from "@langfuse/shared";
 import React from "react";
 import { api } from "@/src/utils/api";
@@ -32,9 +30,12 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
   props,
 ) => {
   const [isExporting, setIsExporting] = React.useState(false);
-  const [rowLimit, setRowLimit] = React.useState<number>(
-    DEFAULT_BATCH_EXPORT_ROW_LIMIT,
+  const rowLimits = api.batchExport.rowLimits.useQuery(
+    { projectId: props.projectId },
+    { enabled: !props.disabledReason, staleTime: Infinity },
   );
+  const [pickedRowLimit, setPickedRowLimit] = React.useState<number>();
+  const rowLimit = pickedRowLimit ?? rowLimits.data?.defaultRowLimit;
   const createExport = api.batchExport.create.useMutation({
     onSettled: () => {
       setIsExporting(false);
@@ -89,39 +90,44 @@ export const BatchExportTableButton: React.FC<BatchExportTableButtonProps> = (
 
   const warningMessage = getWarningMessage();
 
+  // The formats wait for the row limits, so an export never goes out without one.
+  const getItems = (): DropdownMenuItemDefinition[] => {
+    if (props.disabledReason) return [];
+    if (!rowLimits.data || rowLimit === undefined) {
+      return [{ type: "loading", id: "row-limits-loading" }];
+    }
+    return [
+      {
+        type: "submenu",
+        id: "row-limit",
+        title: `Row limit: ${rowLimit.toLocaleString("en-US")}`,
+        items: rowLimits.data.options.map((option) => ({
+          type: "radio",
+          id: `row-limit-${option}`,
+          title: `${option.toLocaleString("en-US")} rows`,
+          checked: option === rowLimit,
+          onSelect: () => setPickedRowLimit(option),
+        })),
+      },
+      { type: "separator", id: "row-limit-separator" },
+      ...Object.entries(exportOptions).map(
+        ([key, options]): DropdownMenuItemDefinition => ({
+          type: "item",
+          id: key,
+          title: `As ${options.label}`,
+          onClick: () => handleExport(key as BatchExportFileFormat),
+        }),
+      ),
+    ];
+  };
+
   return (
     <DropdownMenu
       title="Export"
       description={warningMessage ?? undefined}
       emptyText={props.disabledReason}
       width="wide"
-      items={
-        props.disabledReason
-          ? []
-          : [
-              {
-                type: "submenu",
-                id: "row-limit",
-                title: `Row limit: ${rowLimit.toLocaleString("en-US")}`,
-                items: BATCH_EXPORT_ROW_LIMIT_OPTIONS.map((option) => ({
-                  type: "radio",
-                  id: `row-limit-${option}`,
-                  title: `${option.toLocaleString("en-US")} rows`,
-                  checked: option === rowLimit,
-                  onSelect: () => setRowLimit(option),
-                })),
-              },
-              { type: "separator", id: "row-limit-separator" },
-              ...Object.entries(exportOptions).map(
-                ([key, options]): DropdownMenuItemDefinition => ({
-                  type: "item",
-                  id: key,
-                  title: `As ${options.label}`,
-                  onClick: () => handleExport(key as BatchExportFileFormat),
-                }),
-              ),
-            ]
-      }
+      items={getItems()}
     >
       {({ getTriggerProps }) => (
         <Button

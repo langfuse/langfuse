@@ -1,4 +1,5 @@
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { prisma, type Role } from "@langfuse/shared/src/db";
@@ -493,6 +494,38 @@ describe("batchExport tRPC – row limit", () => {
       where: { projectId: project.id, name: "traces export 50k" },
     });
     expect(job?.query).toMatchObject({ rowLimit: 50_000 });
+  });
+
+  it.each([
+    { case: "between two options", rowLimit: 20_000 },
+    { case: "above the maximum", rowLimit: env.BATCH_EXPORT_ROW_LIMIT + 1 },
+  ])("rejects a row limit $case with BAD_REQUEST", async ({ rowLimit }) => {
+    const { project, org } = await createOrgProjectAndApiKey();
+    __orgIds.push(org.id);
+
+    const caller = appRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: makeSession(org.id, org.name, project.id, project.name, {
+          projectRole: "OWNER",
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+
+    await expect(
+      caller.batchExport.create({
+        projectId: project.id,
+        name: "traces export",
+        query: {
+          tableName: BatchTableNames.Traces,
+          filter: null,
+          orderBy: null,
+          rowLimit,
+        },
+        format: BatchExportFileFormat.CSV,
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
 
