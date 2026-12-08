@@ -7,7 +7,7 @@ import { type ClientMetadata } from "oidc-provider";
 const CLIENT_ID_PREFIX = "lf_oauth_";
 const CLIENT_SECRET_PREFIX = "lf_oauth_secret_";
 
-/** API_SCOPES_METADATA is the client metadata property that lists the Langfuse API scopes an application may request. */
+/** API_SCOPES_METADATA is the client metadata listing the API scopes an application may request. */
 export const API_SCOPES_METADATA = "langfuse_api_scopes";
 
 const scryptAsync = promisify(scrypt) as (
@@ -19,12 +19,7 @@ const scryptAsync = promisify(scrypt) as (
 const SECRET_HASH_SCHEME = "scrypt";
 const SECRET_HASH_BYTES = 32;
 
-/**
- * hashClientSecret derives the stored form of a client secret with scrypt and
- * a random salt, as `scrypt$<salt>$<hash>`. Secrets are only checked when an
- * application calls the token endpoint, so the slow hash stays off the API's
- * request path.
- */
+// Secrets are only checked at the token endpoint, so the slow hash stays off API requests.
 export async function hashClientSecret(secret: string): Promise<string> {
   const salt = randomBytes(16);
   const hash = await scryptAsync(secret, salt, SECRET_HASH_BYTES);
@@ -35,7 +30,6 @@ export async function hashClientSecret(secret: string): Promise<string> {
   ].join("$");
 }
 
-/** clientSecretMatches checks a presented secret against a stored hash in constant time. */
 export async function clientSecretMatches(
   presented: string,
   storedHash: string,
@@ -51,11 +45,7 @@ export async function clientSecretMatches(
   return timingSafeEqual(actual, expected);
 }
 
-/**
- * toClientMetadata describes an application to oidc-provider. Public
- * applications are native clients: no secret, loopback or app-scheme
- * redirects, PKCE. Confidential ones authenticate with HTTP Basic.
- */
+/** toClientMetadata maps public applications to native PKCE clients and confidential ones to HTTP Basic web clients. */
 export function toClientMetadata(
   application: Pick<
     OAuthApplication,

@@ -13,21 +13,17 @@ import { getOAuthProvider } from "./provider";
 
 type Http = { req: IncomingMessage; res: ServerResponse };
 
-/** InteractionView is what the consent page renders for an interaction. */
-export type InteractionView =
-  | { kind: "login"; clientName: string }
-  | {
-      kind: "consent";
-      clientName: string;
-      redirectTarget: string;
-      oidcScopes: string[];
-      apiScopes: string[];
-    };
+export type ConsentRequest = {
+  clientName: string;
+  redirectTarget: string;
+  oidcScopes: string[];
+  apiScopes: string[];
+};
 
-/** InteractionMismatchError means the browser's interaction cookie belongs to a different request than the page. */
+/** InteractionMismatchError means the browser's interaction cookie belongs to another request or account than the page. */
 export class InteractionMismatchError extends Error {}
 
-/** requestedApiScopes lists the Langfuse API scopes asked for across resources: the API and the MCP endpoint, whichever the client named. */
+/** requestedApiScopes collects API scopes across resources, as clients name either the API or the MCP endpoint. */
 function requestedApiScopes(
   missingResourceScopes: Record<string, string[]> | undefined,
 ): string[] {
@@ -50,7 +46,6 @@ async function loadInteraction({ req, res }: Http, uid: string) {
   return { provider, interaction };
 }
 
-/** describeRedirectTarget names where the browser is sent back to: a web host, a loopback port or an app scheme. */
 function describeRedirectTarget(redirectUri: unknown): string {
   try {
     const url = new URL(String(redirectUri));
@@ -62,41 +57,30 @@ function describeRedirectTarget(redirectUri: unknown): string {
   }
 }
 
-/**
- * readInteraction tells the page what the interaction needs from the signed-in
- * user: to be signed in to the authorization server first, or to consent.
- */
-export async function readInteraction(
+export async function readConsentRequest(
   http: Http,
   uid: string,
   userId: string,
-): Promise<InteractionView> {
+): Promise<ConsentRequest> {
   const { provider, interaction } = await loadInteraction(http, uid);
+  if (needsLogin(interaction, userId)) {
+    throw new InteractionMismatchError("Sign in again from the application");
+  }
   const clientId = String(interaction.params.client_id);
   const client = await provider.Client.find(clientId);
-  const clientName = client?.clientName ?? clientId;
-  if (needsLogin(interaction, userId)) {
-    return { kind: "login", clientName };
-  }
   const details = interaction.prompt.details as {
     missingOIDCScope?: string[];
     missingResourceScopes?: Record<string, string[]>;
   };
   return {
-    kind: "consent",
-    clientName,
+    clientName: client?.clientName ?? clientId,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
     oidcScopes: details.missingOIDCScope ?? [],
     apiScopes: requestedApiScopes(details.missingResourceScopes),
   };
 }
 
-/**
- * resumeInteraction is where the browser goes when the provider hands an
- * interaction over: a request that needs the Langfuse user signed in to the
- * authorization server is signed in and resumed, anything else goes to the
- * consent page.
- */
+/** resumeInteraction signs the Langfuse user in to the authorization server when needed, otherwise sends them to the consent page. */
 export async function resumeInteraction(
   http: Http,
   uid: string,
@@ -128,11 +112,7 @@ async function canReadProject(
   ).success;
 }
 
-/**
- * decideInteraction records the user's answer. Approving grants every scope
- * the client asked for and may request; API scopes are bound to the project
- * the user picked, which they must be able to read.
- */
+/** decideInteraction records the user's answer. API scopes are bound to the picked project, which the user must be able to read. */
 export async function decideInteraction(
   http: Http,
   uid: string,

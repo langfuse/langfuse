@@ -18,16 +18,7 @@ export default function OAuthConsentPage() {
           <LangfuseWordmark />
         </div>
         <div className="mx-auto w-full max-w-md">
-          {uid ? (
-            <ConnectedOAuthConsent
-              uid={uid}
-              errorCode={
-                typeof router.query.error === "string"
-                  ? router.query.error
-                  : undefined
-              }
-            />
-          ) : null}
+          {uid ? <ConnectedOAuthConsent uid={uid} /> : null}
         </div>
       </div>
     </>

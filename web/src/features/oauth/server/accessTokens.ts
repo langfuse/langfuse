@@ -16,16 +16,13 @@ import { apiScopeActions } from "../scopes";
 import { getApiResource, isOAuthServerEnabled } from "./config";
 import { getOAuthProvider } from "./provider";
 
-/** scopeRoleId names the policy set a token's scopes grant, which no stored role shares. */
 const scopeRoleId = CustomRoleId("oauth-scopes");
 
 /**
- * authenticateOAuthAccessToken resolves an OAuth access token issued for the
- * resource the caller serves into an authorization context with two policy sets that must
- * both allow an action: the user's current roles, and the actions the
- * token's scopes grant on its bound project. Each request reads the token,
- * its grant and the user's roles, so revocation and role changes apply
- * immediately.
+ * authenticateOAuthAccessToken resolves a token issued for `resource` into a
+ * context whose two policy sets must both allow an action: the user's current
+ * roles and the token's scopes on its project. Nothing is cached, so
+ * revocation and role changes apply on the next request.
  */
 export async function authenticateOAuthAccessToken(
   token: string,
