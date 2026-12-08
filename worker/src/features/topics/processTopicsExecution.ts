@@ -404,7 +404,10 @@ async function clusterFacet(
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true" &&
       previous !== null &&
       compatiblePrevious &&
-      previous.topics.length > 0
+      previous.topics.length > 0 &&
+      // A small-sample map is replaced by the next standard fit, not carried.
+      !previous.config.provisional &&
+      !previous.config.exploratory
     )
       candidates = await carryClaimedTopics(
         summaries.map((summary) => summary.embedding),

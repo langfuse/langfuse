@@ -278,11 +278,16 @@ function isDominantSuccessor(
 }
 
 type ClaimPrototype = { id: string; centroid: number[]; radius: number };
+type Classification = ReturnType<typeof classifyTopic>;
 
 /**
- * Claim rule for continued maps: every previous topic continues, and a fit topic is added only when it is
- * novel (cosine similarity below 0.9 to every previous centroid) and at least half of its members are not
- * claimed by a previous topic within that topic's tight radius (75th percentile of its members' distances).
+ * Claim rule for continued maps: previous topics continue unchanged, and each fit topic is
+ * - added when it is novel (cosine similarity below 0.9 to every previous centroid) and at least half of its
+ *   members are not claimed by a previous topic within that topic's tight radius (75th percentile of its
+ *   members' distances);
+ * - a new version of its nearest previous topic when it is not novel but at least half of its members fall
+ *   outside every previous radius, so a topic that drifts or widens keeps its traces;
+ * - dropped otherwise, as a re-cut of topics that already cover its members.
  */
 export async function carryClaimedTopics(
   embeddings: number[][],
@@ -295,8 +300,42 @@ export async function carryClaimedTopics(
     centroid: topic.centroid,
     radius: topic.radius,
   }));
-  const fit = [...fitTopics];
-  const claims: ReturnType<typeof classifyTopic>[] = [];
+  const { claims, fitIds } = await classifyRows(embeddings, previous, [
+    ...fitTopics,
+  ]);
+  const claimed = claimedRows(claims);
+  const { added, successors } = reconcileFitTopics(
+    fitTopics,
+    previous,
+    fitIds,
+    claims,
+    claimed,
+  );
+  return [
+    ...previousTopics.map((topic) =>
+      continuePreviousTopic(
+        topic,
+        successors.get(topic.topicVersionId),
+        newVersionId,
+      ),
+    ),
+    ...added.map((topic) => ({
+      topicVersionId: topic.id,
+      topicId: topic.id,
+      centroid: topic.centroid,
+      radius: topic.radius,
+      metadata: { continuity: { status: "new", rule: "claim" } },
+    })),
+  ];
+}
+
+/** Every row's previous topic (within its radius) and fit topic. */
+async function classifyRows(
+  embeddings: number[][],
+  previous: ClaimPrototype[],
+  fit: ClaimPrototype[],
+) {
+  const claims: Classification[] = [];
   const fitIds: (string | null)[] = [];
   const yieldIfNeeded = createEventLoopYielder();
   for (const embedding of embeddings) {
@@ -305,6 +344,11 @@ export async function carryClaimedTopics(
     const pause = yieldIfNeeded();
     if (pause) await pause;
   }
+  return { claims, fitIds };
+}
+
+/** Rows within their previous topic's tight radius: the 75th percentile of its members' distances. */
+function claimedRows(claims: Classification[]) {
   const memberDistances = new Map<string, number[]>();
   for (const { topicId, distance } of claims) {
     if (topicId === null) continue;
@@ -318,44 +362,80 @@ export async function carryClaimedTopics(
       quantile(distances, 0.75),
     ]),
   );
-  const claimed = claims.map(
+  return claims.map(
     ({ topicId, distance }) =>
       topicId !== null && distance! <= tight.get(topicId)!,
   );
-  const added = fitTopics.filter((topic) => {
-    const novel = previous.every(
-      (old) => 1 - cosineDistance(topic.centroid, old.centroid) < 0.9,
-    );
+}
+
+/** Splits fit topics into added topics and successors of drifted previous topics. */
+function reconcileFitTopics(
+  fitTopics: readonly ClaimPrototype[],
+  previous: ClaimPrototype[],
+  fitIds: (string | null)[],
+  claims: Classification[],
+  claimed: boolean[],
+) {
+  const added: ClaimPrototype[] = [];
+  // The largest drifted fit topic succeeds its nearest previous topic; any other one is added.
+  const successors = new Map<string, { topic: ClaimPrototype; size: number }>();
+  for (const topic of fitTopics) {
     const members = fitIds.flatMap((id, index) =>
       id === topic.id ? [index] : [],
     );
-    const unclaimed = members.filter((index) => !claimed[index]).length;
-    return novel && members.length > 0 && unclaimed * 2 >= members.length;
-  });
-  return [
-    ...previousTopics.map(
-      ({ topicVersionId, topicId, centroid, radius, metadata }) => {
-        // A topic whose naming failed is named again, which needs a new version of the same topic.
-        const { namingFailure, ...rest } = metadata;
-        return {
-          topicVersionId: namingFailure
-            ? newVersionId(topicVersionId)
-            : topicVersionId,
-          topicId,
-          centroid,
-          radius,
-          metadata: rest,
-        };
-      },
-    ),
-    ...added.map((topic) => ({
-      topicVersionId: topic.id,
-      topicId: topic.id,
-      centroid: topic.centroid,
-      radius: topic.radius,
-      metadata: { continuity: { status: "new", rule: "claim" } },
-    })),
-  ];
+    if (members.length === 0) continue;
+    const share = (test: (index: number) => boolean) =>
+      members.filter(test).length / members.length;
+    const nearest = previous.reduce((best, old) =>
+      cosineDistance(topic.centroid, old.centroid) <
+      cosineDistance(topic.centroid, best.centroid)
+        ? old
+        : best,
+    );
+    if (1 - cosineDistance(topic.centroid, nearest.centroid) < 0.9) {
+      if (share((index) => !claimed[index]) >= 0.5) added.push(topic);
+      continue;
+    }
+    if (share((index) => claims[index].topicId === null) < 0.5) continue;
+    const current = successors.get(nearest.id);
+    if (current && current.size >= members.length) {
+      added.push(topic);
+      continue;
+    }
+    if (current) added.push(current.topic);
+    successors.set(nearest.id, { topic, size: members.length });
+  }
+  return {
+    added,
+    successors: new Map([...successors].map(([id, { topic }]) => [id, topic])),
+  };
+}
+
+/** A previous topic as it continues: unchanged, a new version after a naming failure, or its drifted successor. */
+function continuePreviousTopic(
+  { topicVersionId, topicId, centroid, radius, metadata }: TopicDefinition,
+  successor: ClaimPrototype | undefined,
+  newVersionId: (topicVersionId: string) => string,
+) {
+  if (successor)
+    return {
+      topicVersionId: successor.id,
+      topicId,
+      centroid: successor.centroid,
+      radius: successor.radius,
+      metadata: { continuity: { status: "continued", rule: "claim" } },
+    };
+  // A topic whose naming failed is named again, which needs a new version of the same topic.
+  const { namingFailure, ...rest } = metadata;
+  return {
+    topicVersionId: namingFailure
+      ? newVersionId(topicVersionId)
+      : topicVersionId,
+    topicId,
+    centroid,
+    radius,
+    metadata: rest,
+  };
 }
 
 function quantile(values: number[], q: number) {

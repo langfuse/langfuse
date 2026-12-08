@@ -1068,6 +1068,70 @@ describe("Topics execution", () => {
     }
   });
 
+  it("with the claim rule, publishes a drifted topic as a new version that keeps its traces", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const drifted = first.topics.find((topic) => topic.centroid[1] > 0.5)!;
+
+      // The second group moves outside its frozen radius but stays at least 0.9 similar.
+      for (const summary of state.summaries.values())
+        if (summary.embedding[1] > 0.5) summary.embedding[5] = 0.4;
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(2);
+      expect(second.topics).toContainEqual(
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      );
+      const successor = second.topics.find(
+        (topic) => topic.topicId === drifted.topicId,
+      )!;
+      expect(successor.topicVersionId).not.toBe(drifted.topicVersionId);
+      expect(state.name.mock.calls[2][0]).toMatchObject({
+        previousTopic: { name: drifted.name },
+      });
+      const assignments = [...state.assignments.values()].filter(
+        (row) => row.runId === second.id,
+      );
+      expect(assignments.filter((row) => row.topicVersionId === null)).toEqual(
+        [],
+      );
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the claim rule, names a carried topic whose naming failed again under a new version", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      state.name.mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Filtered.", "content_filter"),
+      );
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const failed = first.topics.find(
+        (topic) => topic.metadata.namingFailure === "content_filter",
+      )!;
+
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      const renamed = second.topics.find(
+        (topic) => topic.topicId === failed.topicId,
+      )!;
+      expect(renamed.topicVersionId).not.toBe(failed.topicVersionId);
+      expect(renamed.metadata.namingFailure).toBeUndefined();
+      expect(renamed.name).not.toBe(failed.name);
+      expect(state.name).toHaveBeenCalledTimes(3);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
   it.each(["renamed", "repeated", "failed"] as const)(
     "publishes a changed definition whose name repeats a reused topic (retry %s)",
     async (retry) => {
