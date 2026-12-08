@@ -44,7 +44,7 @@ export type RuleVisibility = { includeTraceTranscriptRules?: boolean };
  * FACET (Topics) rules are always excluded; trace transcript rules too, unless
  * the caller opts in through `RuleVisibility`.
  */
-function visibleRuleWhere(visibility?: RuleVisibility) {
+export function visibleRuleWhere(visibility?: RuleVisibility) {
   return {
     assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
     ...(visibility?.includeTraceTranscriptRules
