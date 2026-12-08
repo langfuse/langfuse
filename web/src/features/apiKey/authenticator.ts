@@ -42,8 +42,10 @@ export class Authenticator {
     if (credential.kind === "bearer" && isOAuthAccessToken(credential.token)) {
       const { authenticateOAuthAccessToken } =
         await import("@/src/features/oauth/server/accessTokens");
-      return authenticateOAuthAccessToken(credential.token);
-    }
+      return authenticateOAuthAccessToken(
+        credential.token,
+        params.oauthResource,
+      );
     }
 
     if (authResult.success) {
@@ -109,6 +111,8 @@ type ApiKeyAuthParams = {
   headers: IncomingHttpHeaders;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
+  /** The resource OAuth access tokens must be issued for; the Langfuse API by default. */
+  oauthResource?: string;
 };
 
 /** ApiKeyAuthResults is the pipeline's outcome: the resolved context, or a typed failure. */
