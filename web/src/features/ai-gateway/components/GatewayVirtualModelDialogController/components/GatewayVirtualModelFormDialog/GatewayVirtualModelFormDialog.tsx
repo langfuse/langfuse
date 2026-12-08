@@ -1,11 +1,12 @@
 import { useId, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus } from "@langfuse/icons";
+import { Info, Plus } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
@@ -15,7 +16,6 @@ import {
   GATEWAY_VIRTUAL_MODEL_PREFIX,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/formatVirtualModelTargetValue";
-import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/intersectGatewayApiFormats";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import {
   GatewayVirtualModelSlugSchema,
@@ -27,7 +27,15 @@ import {
   type VirtualModelSelectableOption,
 } from "./components/VirtualModelStepCard/VirtualModelStepCard";
 
-const API_FORMAT_LABELS: Record<GatewayApiFormat, string> = {
+const SHORT_API_FORMAT_LABELS: Record<GatewayApiFormat, string> = {
+  "openai.responses": "Responses",
+  "openai.chat-completions": "Completions",
+  "openai.decisions": "Decisions",
+  "openai.embeddings": "Embeddings",
+  "anthropic.messages": "Messages",
+};
+
+const FULL_API_FORMAT_LABELS: Record<GatewayApiFormat, string> = {
   "openai.responses": "OpenAI Responses",
   "openai.chat-completions": "OpenAI Chat Completions",
   "openai.decisions": "OpenAI Decisions",
@@ -81,21 +89,12 @@ export function GatewayVirtualModelFormDialog({
     [modelOptions],
   );
 
-  const sharedApiFormats = useMemo(() => {
-    const selectedFormatLists = watchedSteps.flatMap((step) =>
-      step.targets.flatMap((target) => {
-        if (!target.connectionId || !target.model) return [];
-        const formats = optionFormatsByKey.get(
-          formatVirtualModelTargetValue(target.connectionId, target.model),
-        );
-        return formats ? [formats] : [];
-      }),
-    );
-    return intersectGatewayApiFormats(selectedFormatLists);
-  }, [watchedSteps, optionFormatsByKey]);
+  const { sharedApiFormats, targetApiErrors } = useMemo(
+    () => analyzeTargetApiCompatibility(watchedSteps, optionFormatsByKey),
+    [watchedSteps, optionFormatsByKey],
+  );
 
-  const hasIncompatibleApiFormats =
-    sharedApiFormats !== null && sharedApiFormats.length === 0;
+  const hasIncompatibleApiFormats = Object.keys(targetApiErrors).length > 0;
 
   const submitDisabledReason = getSubmitDisabledReason({
     slug: slugValue,
@@ -147,13 +146,47 @@ export function GatewayVirtualModelFormDialog({
                 />
               )}
             </FormField>
-            <p className="text-muted-foreground text-xs">
-              Callers pass{" "}
+            <p className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+              <span>Callers pass</span>
               <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
                 {GATEWAY_VIRTUAL_MODEL_PREFIX}
                 {displaySlug}
-              </code>{" "}
-              as the model.
+              </code>
+              <span>as the model</span>
+              {!hasIncompatibleApiFormats &&
+              sharedApiFormats &&
+              sharedApiFormats.length > 0 ? (
+                <>
+                  <span>via</span>
+                  {sharedApiFormats.map((format, index) => (
+                    <span key={format} className="inline-flex items-center">
+                      {index > 0 ? <span className="mr-1">,</span> : null}
+                      <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
+                        {SHORT_API_FORMAT_LABELS[format]}
+                      </code>
+                    </span>
+                  ))}
+                  <CustomTooltip
+                    content={
+                      <span>
+                        {`Available APIs shared by all selected models: ${sharedApiFormats.map((format) => FULL_API_FORMAT_LABELS[format]).join(", ")}.`}
+                      </span>
+                    }
+                  >
+                    {({ getTriggerProps }) => (
+                      <span
+                        {...getTriggerProps()}
+                        className="text-muted-foreground inline-flex cursor-help items-center"
+                      >
+                        <Info size="sm" aria-label="Supported API formats" />
+                      </span>
+                    )}
+                  </CustomTooltip>
+                  <span>.</span>
+                </>
+              ) : (
+                <span>.</span>
+              )}
             </p>
           </div>
 
@@ -206,22 +239,9 @@ export function GatewayVirtualModelFormDialog({
                     </span>
                     <p className="text-muted-foreground text-xs">
                       Steps are tried in order. Models within a step share
-                      traffic by weight. All models must share a common API
-                      format.
+                      traffic by weight.
                     </p>
-                    {sharedApiFormats && sharedApiFormats.length > 0 ? (
-                      <p className="text-muted-foreground text-xs">
-                        {`Supported APIs: ${sharedApiFormats.map((format) => API_FORMAT_LABELS[format]).join(", ")}`}
-                      </p>
-                    ) : null}
                   </div>
-
-                  {hasIncompatibleApiFormats ? (
-                    <Banner variant="error">
-                      Selected models do not share a common API format. Choose
-                      models that support the same API format.
-                    </Banner>
-                  ) : null}
 
                   <div className="flex flex-col">
                     {steps.map((step, stepIndex) => {
@@ -230,38 +250,6 @@ export function GatewayVirtualModelFormDialog({
                         ? (stepErrors[stepIndex]?.targets?.message ??
                           stepErrors[stepIndex]?.targets?.root?.message)
                         : undefined;
-
-                      const getRequiredApiFormatsForTarget = (
-                        targetIndex: number,
-                      ) => {
-                        const otherFormatLists = steps.flatMap(
-                          (otherStep, otherStepIndex) =>
-                            otherStep.targets.flatMap(
-                              (otherTarget, otherTargetIndex) => {
-                                if (
-                                  otherStepIndex === stepIndex &&
-                                  otherTargetIndex === targetIndex
-                                ) {
-                                  return [];
-                                }
-                                if (
-                                  !otherTarget.connectionId ||
-                                  !otherTarget.model
-                                ) {
-                                  return [];
-                                }
-                                const formats = optionFormatsByKey.get(
-                                  formatVirtualModelTargetValue(
-                                    otherTarget.connectionId,
-                                    otherTarget.model,
-                                  ),
-                                );
-                                return formats ? [formats] : [];
-                              },
-                            ),
-                        );
-                        return intersectGatewayApiFormats(otherFormatLists);
-                      };
 
                       return (
                         <div key={stepIndex} className="flex flex-col">
@@ -277,9 +265,7 @@ export function GatewayVirtualModelFormDialog({
                             totalSteps={steps.length}
                             step={step}
                             modelOptions={modelOptions}
-                            getRequiredApiFormatsForTarget={
-                              getRequiredApiFormatsForTarget
-                            }
+                            targetErrors={targetApiErrors[stepIndex]}
                             errorMessage={
                               typeof stepError === "string"
                                 ? stepError
@@ -323,6 +309,55 @@ export function GatewayVirtualModelFormDialog({
       </Dialog.Body>
     </Dialog>
   );
+}
+
+function formatShortApiList(formats: readonly GatewayApiFormat[]): string {
+  const labels = formats.map((format) => SHORT_API_FORMAT_LABELS[format]);
+  if (labels.length <= 1) return labels[0] ?? "";
+  if (labels.length === 2) return `${labels[0]} or ${labels[1]}`;
+  return `${labels.slice(0, -1).join(", ")}, or ${labels[labels.length - 1]}`;
+}
+
+function analyzeTargetApiCompatibility(
+  steps: readonly GatewayVirtualModelStep[],
+  optionFormatsByKey: ReadonlyMap<string, readonly GatewayApiFormat[]>,
+): {
+  sharedApiFormats: GatewayApiFormat[] | null;
+  targetApiErrors: Record<number, Record<number, string>>;
+} {
+  let baselineFormats: GatewayApiFormat[] | null = null;
+  const targetApiErrors: Record<number, Record<number, string>> = {};
+
+  for (const [stepIndex, step] of steps.entries()) {
+    for (const [targetIndex, target] of step.targets.entries()) {
+      if (!target.connectionId || !target.model) continue;
+      const formats = optionFormatsByKey.get(
+        formatVirtualModelTargetValue(target.connectionId, target.model),
+      );
+      if (!formats || formats.length === 0) continue;
+      if (baselineFormats === null) {
+        baselineFormats = [...formats];
+        continue;
+      }
+      const overlap: GatewayApiFormat[] = baselineFormats.filter((format) =>
+        formats.includes(format),
+      );
+      if (overlap.length > 0) {
+        baselineFormats = overlap;
+      } else {
+        const stepErrors = targetApiErrors[stepIndex] ?? {};
+        stepErrors[targetIndex] =
+          `Only supports ${formatShortApiList(formats)}, other models need ${formatShortApiList(baselineFormats)}.`;
+        targetApiErrors[stepIndex] = stepErrors;
+      }
+    }
+  }
+
+  return {
+    sharedApiFormats:
+      Object.keys(targetApiErrors).length > 0 ? [] : baselineFormats,
+    targetApiErrors,
+  };
 }
 
 function getSubmitDisabledReason(params: {

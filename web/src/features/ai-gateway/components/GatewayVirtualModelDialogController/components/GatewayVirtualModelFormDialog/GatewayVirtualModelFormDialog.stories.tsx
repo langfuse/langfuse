@@ -38,6 +38,13 @@ const SAMPLE_MODEL_OPTIONS: VirtualModelSelectableOption[] = [
     model: "claude-sonnet-4-5",
     apiFormats: ["anthropic.messages"],
   },
+  {
+    connectionId: "conn-openai",
+    connectionName: "OpenAI",
+    provider: "OPENAI",
+    model: "text-embedding-3-small",
+    apiFormats: ["openai.embeddings"],
+  },
 ];
 
 const meta = preview.meta({
@@ -115,6 +122,42 @@ export const EditWithError = meta.story({
             {
               connectionId: "conn-openai",
               model: "gpt-5",
+              weight: 100,
+            },
+          ],
+        },
+      ],
+    },
+  },
+});
+
+export const IncompatibleModelFormat = meta.story({
+  args: {
+    mode: "create",
+    initialValues: {
+      slug: "coding-v2",
+      steps: [
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-openrouter",
+              model: "anthropic/claude-sonnet-4-5",
+              weight: 70,
+            },
+            {
+              connectionId: "conn-openai",
+              model: "gpt-5",
+              weight: 30,
+            },
+          ],
+        },
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connectionId: "conn-openai",
+              model: "text-embedding-3-small",
               weight: 100,
             },
           ],

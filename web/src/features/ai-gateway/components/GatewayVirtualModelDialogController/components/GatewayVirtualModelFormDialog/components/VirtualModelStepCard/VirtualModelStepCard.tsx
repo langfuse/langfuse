@@ -27,9 +27,7 @@ export type VirtualModelStepCardProps = {
   totalSteps: number;
   step: GatewayVirtualModelStep;
   modelOptions: readonly VirtualModelSelectableOption[];
-  getRequiredApiFormatsForTarget?: (
-    targetIndex: number,
-  ) => readonly GatewayApiFormat[] | null;
+  targetErrors?: Readonly<Record<number, string>>;
   errorMessage?: string;
   onChange: (nextStep: GatewayVirtualModelStep) => void;
   onMoveUp: () => void;
@@ -42,7 +40,7 @@ export function VirtualModelStepCard({
   totalSteps,
   step,
   modelOptions,
-  getRequiredApiFormatsForTarget,
+  targetErrors,
   errorMessage,
   onChange,
   onMoveUp,
@@ -187,10 +185,10 @@ export function VirtualModelStepCard({
           {isWeightedSplit ? (
             <div className="flex items-center gap-2">
               <span className="text-muted-foreground min-w-0 flex-1 text-xs">
-                Split by weight
+                Model
               </span>
               <span className="text-muted-foreground w-20 text-left text-xs">
-                Weight
+                Traffic
               </span>
               <span className="w-6 shrink-0" aria-hidden />
             </div>
@@ -205,12 +203,9 @@ export function VirtualModelStepCard({
                       target.model,
                     )
                   : "";
-              const requiredFormats =
-                getRequiredApiFormatsForTarget?.(targetIndex) ?? null;
-              const requiredFormatSet =
-                requiredFormats !== null ? new Set(requiredFormats) : null;
+              const targetError = targetErrors?.[targetIndex];
               const rowOptions = selectOptions.map(
-                ({ apiFormats, ...option }) => {
+                ({ apiFormats: _apiFormats, ...option }) => {
                   if (
                     option.value !== currentValue &&
                     selectedKeys.has(option.value)
@@ -219,18 +214,6 @@ export function VirtualModelStepCard({
                       ...option,
                       disabled: true as const,
                       disabledReason: "Already added to this step",
-                    };
-                  }
-                  if (
-                    option.value !== currentValue &&
-                    requiredFormatSet !== null &&
-                    !apiFormats.some((format) => requiredFormatSet.has(format))
-                  ) {
-                    return {
-                      ...option,
-                      disabled: true as const,
-                      disabledReason:
-                        "No shared API format with the other selected models",
                     };
                   }
                   return option;
@@ -251,49 +234,58 @@ export function VirtualModelStepCard({
                 : rowOptions;
 
               return (
-                <div key={targetIndex} className="flex items-center gap-2">
-                  <div className="min-w-0 flex-1">
-                    <SelectInput
-                      value={currentValue}
-                      options={effectiveOptions}
-                      placeholder="Select a model"
-                      search={{ placeholder: "Search models..." }}
-                      emptyMessage="No models available."
-                      noCapture
-                      onValueChange={(value) =>
-                        handleTargetModelChange(targetIndex, value)
-                      }
-                    />
-                  </div>
-
-                  {isWeightedSplit ? (
-                    <>
-                      <div className="flex w-20 shrink-0 items-center gap-1">
-                        <Input
-                          type="text"
-                          inputMode="numeric"
-                          aria-label={`Weight percentage for model ${targetIndex + 1}`}
-                          value={
-                            target.weight === 0 ? "" : String(target.weight)
-                          }
-                          onChange={(event) =>
-                            handleWeightChange(targetIndex, event.target.value)
-                          }
-                          error={Boolean(weightSumError)}
-                        />
-                        <span className="text-muted-foreground shrink-0 text-xs">
-                          %
-                        </span>
-                      </div>
-                      <IconButton
-                        type="button"
-                        icon={X}
-                        label="Remove model from step"
-                        variant="plain"
-                        size="sm"
-                        onClick={() => handleRemoveTarget(targetIndex)}
+                <div key={targetIndex} className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <SelectInput
+                        value={currentValue}
+                        options={effectiveOptions}
+                        placeholder="Select a model"
+                        search={{ placeholder: "Search models..." }}
+                        emptyMessage="No models available."
+                        error={Boolean(targetError)}
+                        noCapture
+                        onValueChange={(value) =>
+                          handleTargetModelChange(targetIndex, value)
+                        }
                       />
-                    </>
+                    </div>
+
+                    {isWeightedSplit ? (
+                      <>
+                        <div className="flex w-20 shrink-0 items-center gap-1">
+                          <Input
+                            type="text"
+                            inputMode="numeric"
+                            aria-label={`Traffic percentage for model ${targetIndex + 1}`}
+                            value={
+                              target.weight === 0 ? "" : String(target.weight)
+                            }
+                            onChange={(event) =>
+                              handleWeightChange(
+                                targetIndex,
+                                event.target.value,
+                              )
+                            }
+                            error={Boolean(weightSumError)}
+                          />
+                          <span className="text-muted-foreground shrink-0 text-xs">
+                            %
+                          </span>
+                        </div>
+                        <IconButton
+                          type="button"
+                          icon={X}
+                          label="Remove model from step"
+                          variant="plain"
+                          size="sm"
+                          onClick={() => handleRemoveTarget(targetIndex)}
+                        />
+                      </>
+                    ) : null}
+                  </div>
+                  {targetError ? (
+                    <p className="text-destructive text-xs">{targetError}</p>
                   ) : null}
                 </div>
               );
