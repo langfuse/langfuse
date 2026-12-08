@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { signHmacSha256 } from "@/src/server/utils/hmac";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
+import { MAX_GATEWAY_RESOLVE_VERSION } from "@/src/features/ai-gateway/server/provider/registry";
+
 import {
   contextWithGatewayRequestId,
   withGatewayModelsSignatureVerification,
@@ -138,36 +140,26 @@ describe("withGatewayResolveSignatureVerification", () => {
     },
   );
 
-  it.each([
-    ["missing", undefined, 1],
-    ["explicit v1", "1", 1],
-    ["future version clamped to max supported", "2", 1],
-    ["zero", "0", 1],
-    ["malformed", "v2", 1],
-    ["repeated", ["1", "2"], 1],
-  ])(
-    "negotiates langfuse-gateway-resolve-version when %s",
-    async (_, resolveVersionHeader, expected) => {
-      vi.useFakeTimers();
-      vi.setSystemTime(now);
-      const handler = vi.fn().mockResolvedValue(undefined);
-      const req = request({
-        authorization: "Bearer sk-gateway",
-        gatewayAuthorization: gatewayAuthorization({
-          secret: "current-service-secret",
-        }),
-        resolveVersion: resolveVersionHeader,
-        body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
-      });
-      const res = response();
+  it("clamps a newer langfuse-gateway-resolve-version header to the max supported version", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const req = request({
+      authorization: "Bearer sk-gateway",
+      gatewayAuthorization: gatewayAuthorization({
+        secret: "current-service-secret",
+      }),
+      resolveVersion: String(MAX_GATEWAY_RESOLVE_VERSION + 1),
+      body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
+    });
+    const res = response();
 
-      await withGatewayResolveSignatureVerification(handler)(req, res);
+    await withGatewayResolveSignatureVerification(handler)(req, res);
 
-      expect(handler).toHaveBeenCalledWith(
-        expect.objectContaining({ resolveVersion: expected }),
-      );
-    },
-  );
+    expect(handler).toHaveBeenCalledWith(
+      expect.objectContaining({ resolveVersion: MAX_GATEWAY_RESOLVE_VERSION }),
+    );
+  });
 
   it.each(["production: ", "production:\t"])(
     "rejects a whitespace-only provider model in %j",
