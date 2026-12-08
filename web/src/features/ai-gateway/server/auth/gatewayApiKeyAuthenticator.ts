@@ -17,12 +17,11 @@ import {
 } from "@langfuse/shared/src/server";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/formatGatewayVirtualModelSlug";
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
-import { parseGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSlug";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -38,7 +37,10 @@ import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-ga
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
-import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
+import {
+  GatewayModelRoutingService,
+  parseGatewayModelSlug,
+} from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
 import {
   type CachedResolveContext,
   GATEWAY_RESOLVE_KEY_NON_EXISTENT,
@@ -217,9 +219,17 @@ export class GatewayApiKeyAuthenticator {
     virtualModel: { id: string; slug: string } | null;
   } {
     const { context, policyMatcher, model, apiFormat } = params;
-    const virtualModelSlug = parseGatewayVirtualModelSlug(model);
-    if (virtualModelSlug !== null) {
-      const fullSlug = formatGatewayVirtualModelSlug(virtualModelSlug);
+    const parsedSlug = parseGatewayModelSlug(model);
+    if (
+      parsedSlug &&
+      parsedSlug.connectionName.toLowerCase() ===
+        GATEWAY_VIRTUAL_MODEL_NAMESPACE
+    ) {
+      const virtualModelSlug = parsedSlug.providerModel.toLowerCase();
+      const fullSlug = formatGatewayModelSlug(
+        GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+        virtualModelSlug,
+      );
       // Enforce policy before existence check so denied callers cannot probe slugs.
       assertModelSlugAllowed({
         slug: fullSlug,

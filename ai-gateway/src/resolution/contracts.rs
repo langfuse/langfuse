@@ -482,7 +482,7 @@ struct ResolutionResponse {
     /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
     #[serde(default)]
     request_limits: RequestPolicyLimits,
-    /// Ordered routing steps for virtual model (`router/<slug>`) requests.
+    /// Ordered routing steps for virtual model (`router:<slug>`) requests.
     #[serde(default)]
     routing_plan: Option<Box<RoutingPlan>>,
 }

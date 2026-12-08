@@ -13,9 +13,7 @@ export function toTypedGatewayModelPattern(text: string) {
   const prefix = trimmed.startsWith(EXCLUDE_PREFIX) ? EXCLUDE_PREFIX : "";
   const term = trimmed.slice(prefix.length);
   if (!term) return null;
-  return term.includes("*") ||
-    term.includes(":") ||
-    term.toLowerCase().startsWith(GATEWAY_VIRTUAL_MODEL_PREFIX)
+  return term.includes("*") || term.includes(":")
     ? `${prefix}${term}`
     : `${prefix}*${term}*`;
 }

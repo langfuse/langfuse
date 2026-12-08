@@ -349,30 +349,30 @@ describe("getGatewayModelPatternSuggestions", () => {
     ).toEqual([{ kind: "all-models", pattern: null }]);
   });
 
-  it("suggests router/* and individual router/<slug> virtual models", () => {
+  it("suggests router:* and individual router:<slug> virtual models", () => {
     const withVirtualModels: GatewayEnabledModels = {
       ...enabledModels,
       virtualModels: [
-        { slug: "coding-v2", fullSlug: "router/coding-v2" },
-        { slug: "fast-chat", fullSlug: "router/fast-chat" },
+        { slug: "coding-v2", fullSlug: "router:coding-v2" },
+        { slug: "fast-chat", fullSlug: "router:fast-chat" },
       ],
     };
 
     const empty = getGatewayModelPatternSuggestions("", withVirtualModels, []);
     expect(empty).toContainEqual({
       kind: "virtual-model",
-      pattern: "router/*",
+      pattern: "router:*",
     });
 
     const typedPrefix = getGatewayModelPatternSuggestions(
-      "router/",
+      "router:",
       withVirtualModels,
       [],
     );
     expect(typedPrefix.map((s) => s.pattern)).toEqual([
-      "router/*",
-      "router/coding-v2",
-      "router/fast-chat",
+      "router:*",
+      "router:coding-v2",
+      "router:fast-chat",
     ]);
 
     const excludePrefix = getGatewayModelPatternSuggestions(
@@ -382,7 +382,7 @@ describe("getGatewayModelPatternSuggestions", () => {
     );
     expect(excludePrefix).toContainEqual({
       kind: "virtual-model",
-      pattern: "-router/*",
+      pattern: "-router:*",
     });
   });
 });

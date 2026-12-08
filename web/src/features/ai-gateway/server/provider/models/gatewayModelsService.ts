@@ -7,9 +7,9 @@ import {
 import type { Cluster, Redis } from "ioredis";
 
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/formatGatewayVirtualModelSlug";
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
@@ -175,7 +175,10 @@ function collectCandidateVirtualModels(params: {
     params.connections.map((connection) => [connection.id, connection]),
   );
   return params.virtualModels.flatMap((vm) => {
-    const fullSlug = formatGatewayVirtualModelSlug(vm.slug);
+    const fullSlug = formatGatewayModelSlug(
+      GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+      vm.slug,
+    );
     if (!matchesGatewayModelPatterns(params.keyAllowedModels, fullSlug)) {
       return [];
     }

@@ -464,7 +464,7 @@ export const GatewayResolveResponseSchema = z
     // Prices of the model the request is priced with; null without spend
     // limits or when no model in the ingestion project matches.
     pricing: GatewayResolvePricingSchema,
-    // Ordered routing steps for virtual model (`router/<slug>`) requests.
+    // Ordered routing steps for virtual model (`router:<slug>`) requests.
     // Omitted for direct connection/model requests.
     routing_plan: GatewayResolveRoutingPlanSchema.optional(),
   })

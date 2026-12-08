@@ -7,7 +7,7 @@ export type GatewayEnabledVirtualModel = {
 
 /**
  * The organization's enabled connections, their admin-enabled models, and any
- * configured virtual models (`router/<slug>`). A connection whose catalog
+ * configured virtual models (`router:<slug>`). A connection whose catalog
  * couldn't be loaded lists no models, though keys can still call them.
  */
 export type GatewayEnabledModels = {

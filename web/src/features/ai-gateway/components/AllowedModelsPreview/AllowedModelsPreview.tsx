@@ -9,9 +9,9 @@ import { cn } from "@/src/utils/tailwind";
 export type AllowedModelsPreviewProps = {
   /** All candidate models across connections. */
   models: readonly GatewayEnabledModel[];
-  /** Configured virtual models (`router/<slug>`). */
+  /** Configured virtual models (`router:<slug>`). */
   virtualModels?: readonly GatewayEnabledVirtualModel[];
-  /** Slugs (`connection:model` or `router/<slug>`) allowed by the current patterns and pricing filter. */
+  /** Slugs (`connection:model` or `router:<slug>`) allowed by the current patterns and pricing filter. */
   allowedSlugs: ReadonlySet<string>;
   /** Connections whose models couldn't be loaded, so none of theirs are listed. */
   unknownCatalogConnectionNames: string[];

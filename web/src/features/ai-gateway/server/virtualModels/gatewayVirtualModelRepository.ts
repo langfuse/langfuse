@@ -32,7 +32,7 @@ export class GatewayVirtualModelRepository {
         ? {
             slug: {
               contains: escapeSqlLikePattern(
-                params.searchQuery.replace(/^router\//i, ""),
+                params.searchQuery.replace(/^router:/i, ""),
               ),
               mode: "insensitive",
             },

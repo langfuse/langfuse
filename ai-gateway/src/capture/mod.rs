@@ -377,7 +377,7 @@ impl ExecutionCapture {
                 "provider": context.connection().provider().as_str(),
                 "virtual_model": context
                     .routing_plan()
-                    .map(|plan| format!("router/{}", plan.virtual_model.slug)),
+                    .map(|plan| format!("router:{}", plan.virtual_model.slug)),
                 "key_metadata": key_metadata,
                 "ingestion_mode": context.ingestion_mode().as_str(),
             }),

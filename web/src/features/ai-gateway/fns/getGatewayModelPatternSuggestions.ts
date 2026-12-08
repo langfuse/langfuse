@@ -172,10 +172,7 @@ export function getGatewayModelPatternSuggestions(
     ],
     hasWildcard ? typedPattern : null,
   );
-  if (
-    (term.endsWith(":") || needle === GATEWAY_VIRTUAL_MODEL_PREFIX) &&
-    matches.length > 0
-  ) {
+  if (term.endsWith(":") && matches.length > 0) {
     return matches;
   }
   const typed = { kind: "typed-pattern" as const, pattern: typedPattern };

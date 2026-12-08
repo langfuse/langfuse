@@ -7,4 +7,5 @@ export const GATEWAY_CONNECTION_NAME_ERRORS = {
   invalidCharacters:
     "Use only letters, numbers, hyphens, and underscores, starting with a letter or number.",
   reserved: "“ft” is reserved for OpenAI fine-tuned model IDs.",
+  reservedRouter: "“router” is reserved for virtual models.",
 } as const;
