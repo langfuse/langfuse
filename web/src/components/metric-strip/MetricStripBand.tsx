@@ -35,8 +35,6 @@ export const MetricStripBand = forwardRef<
      */
     measured?: boolean;
     status: MetricStripStatus;
-    /** Shown at `status: "empty"`. */
-    emptyMessage?: string;
     /**
      * Height of the loading / empty box, for a strip whose ready content is
      * taller than the default. Must equal that content's height, or the band —
@@ -54,7 +52,6 @@ export const MetricStripBand = forwardRef<
     {
       measured = true,
       status,
-      emptyMessage = "No Data",
       contentHeightClass = DEFAULT_CONTENT_HEIGHT_CLASS,
       stale = false,
       header,
@@ -72,7 +69,7 @@ export const MetricStripBand = forwardRef<
           {status === "loading" && <div className={contentHeightClass} />}
           {status === "empty" && (
             <div className={contentHeightClass}>
-              <MetricStripMessage message={emptyMessage} />
+              <MetricStripMessage message="No Data" />
             </div>
           )}
           {status === "ready" && (

@@ -309,6 +309,9 @@ export type GatewayResolveGuardrails = z.infer<
   typeof GatewayResolveGuardrailsSchema
 >;
 
+export const MAX_GATEWAY_RESOLVE_VERSION = 1;
+export type GatewayResolveVersion = 1;
+
 export const GatewayResolveResponseSchema = z
   .object({
     version: z.literal(1),

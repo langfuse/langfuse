@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Session } from "next-auth";
-import { EvalTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
 import {
   JobConfigState,
   prisma,
@@ -30,7 +30,10 @@ function callerFor(callerSession: Session) {
   return appRouter.createCaller({ ...ctx, prisma });
 }
 
-function sessionWithProjectRole(role: Role) {
+function sessionWithProjectRole(
+  role: Role,
+  environment: Partial<Session["environment"]> = {},
+) {
   return createSession({
     user: {
       id: userId,
@@ -54,7 +57,7 @@ function sessionWithProjectRole(role: Role) {
         ],
       },
     ],
-    environment: { selfHostedInstancePlan: "cloud:hobby" },
+    environment: { selfHostedInstancePlan: "cloud:hobby", ...environment },
   });
 }
 
@@ -439,22 +442,9 @@ describe("evaluation rule v2 tRPC", () => {
     });
   });
 
-  it("saves the project idle time only inside the trace evals gate and the idle bounds", async () => {
+  it("saves the project idle time on Cloud and self-hosted, only inside the idle bounds", async () => {
     const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     try {
-      await expect(
-        caller.evalsV2.rules.saveTracingReadinessSettings({
-          projectId,
-          traceIdleMs: 120_000,
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      expect(
-        await prisma.tracingReadinessSettings.findUnique({
-          where: { projectId },
-        }),
-      ).toBeNull();
-
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
       await expect(
         caller.evalsV2.rules.saveTracingReadinessSettings({
@@ -492,6 +482,17 @@ describe("evaluation rule v2 tRPC", () => {
         },
       });
       expect(log?.after).toContain("120000");
+
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      await expect(
+        caller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 300_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 300_000 });
     } finally {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
       await prisma.tracingReadinessSettings.deleteMany({
@@ -519,5 +520,65 @@ describe("evaluation rule v2 tRPC", () => {
         projectId: otherProjectId,
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+  });
+
+  it("rejects creating or enabling trace rules in legacy write mode", async () => {
+    const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
+    try {
+      const evaluator = await createEvaluator("Trace transcript evaluator");
+      const traceRuleInput = {
+        ...ruleInput(),
+        targetObject: TopicsTargetObject,
+        evaluatorAssignments: [
+          {
+            evaluatorId: evaluator.id,
+            variableMapping: [
+              {
+                templateVariable: "output",
+                selectedColumnId: "threads",
+                jsonSelector: null,
+              },
+            ],
+          },
+        ],
+      };
+      const leftoverRule = await caller.evalsV2.rules.createTraceTranscriptRule(
+        { ...traceRuleInput, enabled: false },
+      );
+
+      (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = "legacy";
+      const legacyCaller = callerFor(
+        sessionWithProjectRole("ADMIN", { v4WriteMode: "legacy" }),
+      );
+
+      await expect(
+        legacyCaller.evalsV2.rules.createTraceTranscriptRule(traceRuleInput),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: expect.stringContaining(
+          "LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy",
+        ),
+      });
+      await expect(
+        legacyCaller.evalsV2.rules.setEnabled({
+          projectId,
+          ruleId: leftoverRule.id,
+          enabled: true,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(
+        prisma.evaluationRule.findMany({
+          where: { projectId },
+          select: { id: true, status: true },
+        }),
+      ).resolves.toEqual([
+        { id: leftoverRule.id, status: JobConfigState.INACTIVE },
+      ]);
+    } finally {
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
+      (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
+    }
   });
 });

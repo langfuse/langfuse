@@ -1,0 +1,539 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facets=mixed 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        3,
+        0,
+      ],
+      "param2": [
+        "facet-a",
+        "facet-b",
+      ],
+      "param3": "golden-project",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.000",
+      "param6": "langfuse",
+      "param7": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    uniqCombined(unit_hash) AS total,
+    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    uniqCombinedIf(
+        unit_hash,
+        (
+            processing_state = 'complete'
+        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+    ) AS usable,
+    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries
+WHERE (project_id = {param3:String})
+    AND (unit_start_time >= {param4:DateTime64(3)})
+    AND (unit_start_time < {param5:DateTime64(3)})
+    AND (unit_type = 'trace')
+    AND (facet_id IN ({param2:Array(String)}))
+    AND (NOT startsWith(environment, {param6:String}))
+    AND (environment NOT IN ({param7:Array(String)}))
+GROUP BY facet_id",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        3,
+        4,
+      ],
+      "param2": [
+        "facet-a",
+        "facet-c",
+      ],
+      "param3": [
+        "rule-1",
+        "rule-2",
+      ],
+      "param4": "golden-project",
+      "param5": "2026-01-01 00:00:00.000",
+      "param6": "2026-01-02 00:00:00.000",
+      "param7": "langfuse",
+      "param8": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+      "param9": [
+        "run-a-rule",
+        "run-c",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    rule_id,
+    uniqCombined(unit_hash) AS total,
+    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    uniqCombinedIf(
+        unit_hash,
+        (
+            processing_state = 'complete'
+        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+    ) AS usable,
+    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries
+ARRAY JOIN {param3:Array(String)} AS rule_id
+WHERE (project_id = {param4:String})
+    AND (unit_start_time >= {param5:DateTime64(3)})
+    AND (unit_start_time < {param6:DateTime64(3)})
+    AND (unit_type = 'trace')
+    AND (facet_id IN ({param2:Array(String)}))
+    AND (NOT startsWith(environment, {param7:String}))
+    AND (environment NOT IN ({param8:Array(String)}))
+    AND (has(rule_ids, rule_id) OR ((facet_id, unit_hash, rule_id) IN (
+        SELECT
+            facet_id,
+            unit_hash,
+            rule_id
+        FROM topic_assignments
+        WHERE (project_id = {param4:String})
+            AND (unit_start_time >= {param5:DateTime64(3)})
+            AND (unit_start_time < {param6:DateTime64(3)})
+            AND (trace_id != '')
+            AND (facet_id IN ({param2:Array(String)}))
+            AND (NOT startsWith(environment, {param7:String}))
+            AND (environment NOT IN ({param8:Array(String)}))
+            AND (clustering_run_id IN ({param9:Array(String)}))
+    )))
+GROUP BY
+    facet_id,
+    rule_id",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "facet-a",
+        "facet-b",
+        "facet-c",
+        "facet-d",
+      ],
+      "param5": "langfuse",
+      "param6": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+      "param7": [
+        "run-a",
+        "run-a-rule",
+        "run-c",
+        "run-d",
+        "run-b",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    clustering_run_id,
+    topic_stable_id,
+    grouping(topic_stable_id) AS is_facet_total,
+    uniqCombined(unit_hash) AS count,
+    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
+FROM topic_assignments
+WHERE (project_id = {param1:String})
+    AND (unit_start_time >= {param2:DateTime64(3)})
+    AND (unit_start_time < {param3:DateTime64(3)})
+    AND (trace_id != '')
+    AND (facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(environment, {param5:String}))
+    AND (environment NOT IN ({param6:Array(String)}))
+    AND (clustering_run_id != '')
+    AND (clustering_run_id IN ({param7:Array(String)}))
+GROUP BY
+    GROUPING SETS (
+        (facet_id, clustering_run_id, topic_stable_id),
+        (facet_id, clustering_run_id))",
+  },
+]
+`;
+
+exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facets=scoped-no-run 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        2,
+      ],
+      "param2": [
+        "golden-facet",
+      ],
+      "param3": [
+        "golden-rule",
+      ],
+      "param4": "golden-project",
+      "param5": "2026-01-01 00:00:00.000",
+      "param6": "2026-01-02 00:00:00.000",
+      "param7": "langfuse",
+      "param8": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+      "param9": [],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    rule_id,
+    uniqCombined(unit_hash) AS total,
+    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    uniqCombinedIf(
+        unit_hash,
+        (
+            processing_state = 'complete'
+        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+    ) AS usable,
+    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries
+ARRAY JOIN {param3:Array(String)} AS rule_id
+WHERE (project_id = {param4:String})
+    AND (unit_start_time >= {param5:DateTime64(3)})
+    AND (unit_start_time < {param6:DateTime64(3)})
+    AND (unit_type = 'trace')
+    AND (facet_id IN ({param2:Array(String)}))
+    AND (NOT startsWith(environment, {param7:String}))
+    AND (environment NOT IN ({param8:Array(String)}))
+    AND (has(rule_ids, rule_id) OR ((facet_id, unit_hash, rule_id) IN (
+        SELECT
+            facet_id,
+            unit_hash,
+            rule_id
+        FROM topic_assignments
+        WHERE (project_id = {param4:String})
+            AND (unit_start_time >= {param5:DateTime64(3)})
+            AND (unit_start_time < {param6:DateTime64(3)})
+            AND (trace_id != '')
+            AND (facet_id IN ({param2:Array(String)}))
+            AND (NOT startsWith(environment, {param7:String}))
+            AND (environment NOT IN ({param8:Array(String)}))
+            AND (clustering_run_id IN ({param9:Array(String)}))
+    )))
+GROUP BY
+    facet_id,
+    rule_id",
+  },
+]
+`;
+
+exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facets=scoped-run 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        2,
+      ],
+      "param2": [
+        "golden-facet",
+      ],
+      "param3": [
+        "golden-rule",
+      ],
+      "param4": "golden-project",
+      "param5": "2026-01-01 00:00:00.000",
+      "param6": "2026-01-02 00:00:00.000",
+      "param7": "langfuse",
+      "param8": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+      "param9": [
+        "golden-run",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    rule_id,
+    uniqCombined(unit_hash) AS total,
+    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    uniqCombinedIf(
+        unit_hash,
+        (
+            processing_state = 'complete'
+        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+    ) AS usable,
+    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries
+ARRAY JOIN {param3:Array(String)} AS rule_id
+WHERE (project_id = {param4:String})
+    AND (unit_start_time >= {param5:DateTime64(3)})
+    AND (unit_start_time < {param6:DateTime64(3)})
+    AND (unit_type = 'trace')
+    AND (facet_id IN ({param2:Array(String)}))
+    AND (NOT startsWith(environment, {param7:String}))
+    AND (environment NOT IN ({param8:Array(String)}))
+    AND (has(rule_ids, rule_id) OR ((facet_id, unit_hash, rule_id) IN (
+        SELECT
+            facet_id,
+            unit_hash,
+            rule_id
+        FROM topic_assignments
+        WHERE (project_id = {param4:String})
+            AND (unit_start_time >= {param5:DateTime64(3)})
+            AND (unit_start_time < {param6:DateTime64(3)})
+            AND (trace_id != '')
+            AND (facet_id IN ({param2:Array(String)}))
+            AND (NOT startsWith(environment, {param7:String}))
+            AND (environment NOT IN ({param8:Array(String)}))
+            AND (clustering_run_id IN ({param9:Array(String)}))
+    )))
+GROUP BY
+    facet_id,
+    rule_id",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "golden-facet",
+      ],
+      "param5": "langfuse",
+      "param6": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+      "param7": [
+        "golden-run",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    clustering_run_id,
+    topic_stable_id,
+    grouping(topic_stable_id) AS is_facet_total,
+    uniqCombined(unit_hash) AS count,
+    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
+FROM topic_assignments
+WHERE (project_id = {param1:String})
+    AND (unit_start_time >= {param2:DateTime64(3)})
+    AND (unit_start_time < {param3:DateTime64(3)})
+    AND (trace_id != '')
+    AND (facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(environment, {param5:String}))
+    AND (environment NOT IN ({param6:Array(String)}))
+    AND (clustering_run_id != '')
+    AND (clustering_run_id IN ({param7:Array(String)}))
+GROUP BY
+    GROUPING SETS (
+        (facet_id, clustering_run_id, topic_stable_id),
+        (facet_id, clustering_run_id))",
+  },
+]
+`;
+
+exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facets=skip-run 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "golden-facet",
+      ],
+      "param5": "langfuse",
+      "param6": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+      "param7": [
+        "golden-run",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    clustering_run_id,
+    topic_stable_id,
+    grouping(topic_stable_id) AS is_facet_total,
+    uniqCombined(unit_hash) AS count,
+    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
+FROM topic_assignments
+WHERE (project_id = {param1:String})
+    AND (unit_start_time >= {param2:DateTime64(3)})
+    AND (unit_start_time < {param3:DateTime64(3)})
+    AND (trace_id != '')
+    AND (facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(environment, {param5:String}))
+    AND (environment NOT IN ({param6:Array(String)}))
+    AND (clustering_run_id != '')
+    AND (clustering_run_id IN ({param7:Array(String)}))
+GROUP BY
+    GROUPING SETS (
+        (facet_id, clustering_run_id, topic_stable_id),
+        (facet_id, clustering_run_id))",
+  },
+]
+`;
+
+exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facets=unscoped-no-run 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        2,
+      ],
+      "param2": [
+        "golden-facet",
+      ],
+      "param3": "golden-project",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.000",
+      "param6": "langfuse",
+      "param7": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    uniqCombined(unit_hash) AS total,
+    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    uniqCombinedIf(
+        unit_hash,
+        (
+            processing_state = 'complete'
+        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+    ) AS usable,
+    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries
+WHERE (project_id = {param3:String})
+    AND (unit_start_time >= {param4:DateTime64(3)})
+    AND (unit_start_time < {param5:DateTime64(3)})
+    AND (unit_type = 'trace')
+    AND (facet_id IN ({param2:Array(String)}))
+    AND (NOT startsWith(environment, {param6:String}))
+    AND (environment NOT IN ({param7:Array(String)}))
+GROUP BY facet_id",
+  },
+]
+`;
+
+exports[`golden: topic-results.getTopicResultCounts > getTopicResultCounts facets=unscoped-run 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        2,
+      ],
+      "param2": [
+        "golden-facet",
+      ],
+      "param3": "golden-project",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-02 00:00:00.000",
+      "param6": "langfuse",
+      "param7": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    uniqCombined(unit_hash) AS total,
+    uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+    uniqCombinedIf(
+        unit_hash,
+        (
+            processing_state = 'complete'
+        ) AND (facet_version = ({param1:Array(UInt32)}[indexOf({param2:Array(String)}, facet_id)]))
+    ) AS usable,
+    uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+    uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+    uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+    uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+FROM topic_facet_summaries
+WHERE (project_id = {param3:String})
+    AND (unit_start_time >= {param4:DateTime64(3)})
+    AND (unit_start_time < {param5:DateTime64(3)})
+    AND (unit_type = 'trace')
+    AND (facet_id IN ({param2:Array(String)}))
+    AND (NOT startsWith(environment, {param6:String}))
+    AND (environment NOT IN ({param7:Array(String)}))
+GROUP BY facet_id",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "golden-facet",
+      ],
+      "param5": "langfuse",
+      "param6": [
+        "llm-as-a-judge",
+        "topics-internal",
+      ],
+      "param7": [
+        "golden-run",
+      ],
+    },
+    "route": "topics-counts",
+    "sql": "SELECT
+    facet_id,
+    clustering_run_id,
+    topic_stable_id,
+    grouping(topic_stable_id) AS is_facet_total,
+    uniqCombined(unit_hash) AS count,
+    uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
+FROM topic_assignments
+WHERE (project_id = {param1:String})
+    AND (unit_start_time >= {param2:DateTime64(3)})
+    AND (unit_start_time < {param3:DateTime64(3)})
+    AND (trace_id != '')
+    AND (facet_id IN ({param4:Array(String)}))
+    AND (NOT startsWith(environment, {param5:String}))
+    AND (environment NOT IN ({param6:Array(String)}))
+    AND (clustering_run_id != '')
+    AND (clustering_run_id IN ({param7:Array(String)}))
+GROUP BY
+    GROUPING SETS (
+        (facet_id, clustering_run_id, topic_stable_id),
+        (facet_id, clustering_run_id))",
+  },
+]
+`;

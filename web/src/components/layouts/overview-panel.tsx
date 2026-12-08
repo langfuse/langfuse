@@ -51,8 +51,6 @@ interface OverviewPanelLayoutProps {
   defaultSecondarySize?: number;
   minPrimarySize?: number;
   maxSecondarySize?: number;
-  secondaryPosition?: "left" | "right";
-  className?: string;
 }
 
 /**
@@ -73,15 +71,13 @@ function OverviewPanelLayout({
   defaultSecondarySize = 25,
   minPrimarySize = 50,
   maxSecondarySize = 40,
-  secondaryPosition = "right",
-  className,
 }: OverviewPanelLayoutProps) {
   const isDesktop = useMediaQuery({ query: "(min-width: 768px)" });
 
   // Mobile: stacked layout
   if (!isDesktop) {
     return (
-      <div className={cn("flex h-full flex-col overflow-hidden", className)}>
+      <div className="flex h-full flex-col overflow-hidden">
         {open && (
           <div className="overflow-y-auto border-b p-4">{overviewContent}</div>
         )}
@@ -93,7 +89,6 @@ function OverviewPanelLayout({
   // Desktop: resizable layout
   return (
     <ResizableSplitLayout
-      className={className}
       primaryContent={mainContent}
       secondaryContent={
         <div className="flex h-full flex-col overflow-y-auto p-4">
@@ -105,7 +100,6 @@ function OverviewPanelLayout({
       defaultSecondarySize={defaultSecondarySize}
       minPrimarySize={minPrimarySize}
       maxSecondarySize={maxSecondarySize}
-      secondaryPosition={secondaryPosition}
       persistId={persistId}
     />
   );

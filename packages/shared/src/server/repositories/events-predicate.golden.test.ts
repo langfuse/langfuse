@@ -392,15 +392,22 @@ describe("events predicate lowering", () => {
     expect(compiled.requiresEventsFull).toBe(false);
   });
 
-  it("names the placeholders of each call apart", () => {
+  it("names the placeholders per splice point, the same on every call", () => {
     const predicate = fromFilterState({
       filter: [{ column: "name", type: "string", operator: "=", value: "x" }],
     }).predicate;
-    const first = Object.keys(compileForProject(predicate).params);
-    const second = Object.keys(compileForProject(predicate).params);
-    expect(first).toHaveLength(1);
-    expect(first[0]).toMatch(/^pred[A-Za-z]{5}_2$/);
-    expect(second[0]).not.toBe(first[0]);
+    const search = { text: "x", scopes: ["id" as const] };
+    const first = compileEventsPredicate(predicate, PROJECT_ID);
+    const second = compileEventsPredicate(predicate, PROJECT_ID);
+    const searched = compileEventsSearch(search, PROJECT_ID);
+    expect(second.sql).toBe(first.sql);
+    expect(compileEventsSearch(search, PROJECT_ID).sql).toBe(searched.sql);
+    const predicateNames = Object.keys(first.params);
+    expect(
+      Object.keys(searched.params).filter((name) =>
+        predicateNames.includes(name),
+      ),
+    ).toEqual([]);
   });
 
   it("routes a nested input condition to events_full", () => {

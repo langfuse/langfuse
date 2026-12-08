@@ -2,15 +2,13 @@
 import { z } from "zod";
 import type { InAppAgentWindowMessage } from "../InAppAgentWindow";
 import type { InAppAgentPendingToolApproval } from "../InAppAiAgentProvider";
-import type { InAppAgentMessageContent } from "../InAppAgentMessage";
 import { deduplicateBy } from "@/src/utils/arrays";
 import { safeJsonParse, stableJsonStringify } from "@langfuse/shared";
 import {
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
   AgUiMessageSchema,
   type AgUiMessage,
-  InAppAgentRedirectActionToolResultSchema,
   InAppAgentRateLimitErrorResponseSchema,
 } from "@langfuse/shared/in-app-agent";
 import {
@@ -88,7 +86,6 @@ const IN_APP_AGENT_TOOL_PROGRESS_LABEL_OVERRIDES: Record<string, string> = {
   listSkills: "Browsing skills",
   loadSkill: "Loading skill",
   loadSkillResource: "Loading skill resource",
-  proposeRedirect: "Opening page",
   queryMetrics: "Checking metrics",
   read: "Reading file",
   renderWidget: "Charting metrics",
@@ -239,8 +236,12 @@ function getInAppAgentToolProgressNounKey(toolName: string): string | null {
 }
 
 export function getInAppAgentActivityProgressLabel(
-  toolNames: string[],
+  allToolNames: string[],
 ): string {
+  // Building a link is bookkeeping, not progress the user should read about.
+  const toolNames = allToolNames.filter(
+    (toolName) => toolName !== IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+  );
   const latestToolName = toolNames.at(-1);
   if (!latestToolName) {
     return "Working…";
@@ -476,39 +477,8 @@ export function getDrawerMessages({
     pendingToolGroupId = null;
   };
 
-  parsedMessages.forEach((message, index) => {
+  parsedMessages.forEach((message) => {
     if (message.role === "tool") {
-      const redirectAction = getRedirectActionFromToolResult(message);
-
-      // Merge redirect actions into the preceding text message when possible for a smoother UI.
-      if (redirectAction) {
-        const previousRawMessage = parsedMessages[index - 1];
-        const previousMessage = mappedMessages[mappedMessages.length - 1];
-
-        if (
-          pendingTools.length === 0 &&
-          previousRawMessage?.role === "assistant" &&
-          previousMessage?.role === "assistant" &&
-          previousMessage.id === previousRawMessage.id &&
-          previousMessage.content.type === "text"
-        ) {
-          mappedMessages[mappedMessages.length - 1] = {
-            ...previousMessage,
-            content: {
-              ...previousMessage.content,
-              redirectAction,
-            },
-          };
-        } else {
-          flushPendingTools();
-          mappedMessages.push({
-            id: `${message.id}-redirect`,
-            role: "assistant",
-            content: redirectAction,
-          });
-        }
-      }
-
       return;
     }
 
@@ -560,10 +530,6 @@ export function getDrawerMessages({
       message.role === "assistant"
         ? (message.toolCalls?.flatMap(
             (toolCall): InAppAgentToolCallContent[] => {
-              if (toolCall.function.name === IN_APP_AGENT_REDIRECT_TOOL_NAME) {
-                return [];
-              }
-
               const result = toolResults.get(toolCall.id);
               const pendingApproval = result
                 ? undefined
@@ -802,18 +768,6 @@ function getToolResultsByToolCallId(messages: readonly AgUiMessage[]) {
   }
 
   return results;
-}
-
-function getRedirectActionFromToolResult(
-  message: Extract<AgUiMessage, { role: "tool" }>,
-): Extract<InAppAgentMessageContent, { type: "redirectAction" }> | null {
-  try {
-    return InAppAgentRedirectActionToolResultSchema.parse(
-      JSON.parse(message.content),
-    );
-  } catch {
-    return null;
-  }
 }
 
 function extractLangfuseDocsSources(

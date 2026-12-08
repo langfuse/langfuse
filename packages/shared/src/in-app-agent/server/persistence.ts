@@ -22,18 +22,12 @@ import { getInAppAgentModelConfig } from "./modelProvider";
 import { getProductBaseUrl } from "../../server/utils/baseUrl";
 import { truncate } from "../../utils/stringChecks";
 import { assertUnreachable } from "../../utils/typeChecks";
-import {
-  AgUiMessageSchema,
-  InAppAgentRedirectActionToolResultSchema,
-  type AgUiEvent,
-  type AgUiMessage,
-} from "../schema";
+import { AgUiMessageSchema, type AgUiEvent, type AgUiMessage } from "../schema";
 import {
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
 } from "../messages";
 import { compactPersistedEventDeltas } from "./eventCompaction";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
 import { safeJsonParse } from "../../utils/json";
 import {
   type CompletedInAppAgentMcpToolCall,
@@ -685,11 +679,8 @@ function sanitizeConversationMessagesForReplay(
   const messagesWithoutReasoning = messages.filter(
     (message) => message.role !== "reasoning",
   );
-  const messagesWithoutRedirectActions = dropRedirectActionToolResults(
-    messagesWithoutReasoning,
-  );
   const messagesWithoutOrphanToolCalls = dropUnpairedAssistantToolCalls(
-    messagesWithoutRedirectActions,
+    messagesWithoutReasoning,
   );
   return stripAssistantRunIds(
     dropEmptyAssistantMessages(
@@ -743,52 +734,9 @@ export function shouldFlushPersistedEvent(event: AgUiEvent) {
   );
 }
 
-export function partitionPendingRunEvents(events: readonly AgUiEvent[]): {
-  eventsToAppend: AgUiEvent[];
-  retainedEvents: AgUiEvent[];
-} {
-  const openRedirectToolCallIds = new Set<string>();
-
-  for (const pendingEvent of events) {
-    const toolCallId = getString(pendingEvent, "toolCallId");
-
-    if (
-      toolCallId &&
-      pendingEvent.type === EventType.TOOL_CALL_START &&
-      getString(pendingEvent, "toolCallName") ===
-        IN_APP_AGENT_REDIRECT_TOOL_NAME
-    ) {
-      openRedirectToolCallIds.add(toolCallId);
-    }
-
-    if (toolCallId && pendingEvent.type === EventType.TOOL_CALL_RESULT) {
-      openRedirectToolCallIds.delete(toolCallId);
-    }
-  }
-
-  if (openRedirectToolCallIds.size === 0) {
-    return { eventsToAppend: [...events], retainedEvents: [] };
-  }
-
-  const eventsToAppend: AgUiEvent[] = [];
-  const retainedEvents: AgUiEvent[] = [];
-
-  for (const event of events) {
-    const toolCallId = getString(event, "toolCallId");
-    const destination =
-      toolCallId && openRedirectToolCallIds.has(toolCallId)
-        ? retainedEvents
-        : eventsToAppend;
-    destination.push(event);
-  }
-
-  return { eventsToAppend, retainedEvents };
-}
-
-// Flushes a caller-owned pending-event buffer: appends every completed unit and
-// keeps only unfinished redirect lifecycles buffered. Only the events present
-// at call time are flushed, so events pushed onto the buffer while the append
-// awaits survive for the next flush.
+// Flushes a caller-owned pending-event buffer. Only the events present at call
+// time are flushed, so events pushed onto the buffer while the append awaits
+// survive for the next flush.
 export async function flushPendingRunEvents(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -804,9 +752,7 @@ export async function flushPendingRunEvents(params: {
     return;
   }
 
-  const { eventsToAppend, retainedEvents } = partitionPendingRunEvents(
-    params.pendingEvents.slice(0, pendingEventCount),
-  );
+  const eventsToAppend = params.pendingEvents.slice(0, pendingEventCount);
 
   if (eventsToAppend.length > 0 || params.finish) {
     const appended = await appendRunEvents({
@@ -829,7 +775,7 @@ export async function flushPendingRunEvents(params: {
     }
   }
 
-  params.pendingEvents.splice(0, pendingEventCount, ...retainedEvents);
+  params.pendingEvents.splice(0, pendingEventCount);
 }
 
 export function toPersistableAgentEvent(event: AgUiEvent): AgUiEvent | null {
@@ -1427,77 +1373,7 @@ function mergeMessages(existing: AgUiMessage, next: AgUiMessage): AgUiMessage {
 }
 
 function compactPersistedEvents(events: readonly AgUiEvent[]): AgUiEvent[] {
-  return dropRedirectToolCallEvents(
-    compactEvents(compactPersistedEventDeltas(events)) as AgUiEvent[],
-  );
-}
-
-// Redirect actions are rendered from the server-generated href payload. Keep
-// only that successful result: call scaffolding depends on an evolving input
-// schema, and failed results should not leave a broken action in history.
-function dropRedirectToolCallEvents(events: readonly AgUiEvent[]): AgUiEvent[] {
-  const redirectToolCallIds = new Set<string>();
-
-  for (const event of events) {
-    if (
-      event.type === EventType.TOOL_CALL_START &&
-      getString(event, "toolCallName") === IN_APP_AGENT_REDIRECT_TOOL_NAME
-    ) {
-      const toolCallId = getString(event, "toolCallId");
-      if (toolCallId) {
-        redirectToolCallIds.add(toolCallId);
-      }
-    }
-
-    if (event.type === EventType.TOOL_CALL_RESULT) {
-      const toolCallId = getString(event, "toolCallId");
-      if (
-        toolCallId &&
-        isRedirectActionToolResult(getString(event, "content"))
-      ) {
-        redirectToolCallIds.add(toolCallId);
-      }
-    }
-  }
-
-  if (redirectToolCallIds.size === 0) {
-    return [...events];
-  }
-
-  return events.filter((event) => {
-    if (
-      event.type !== EventType.TOOL_CALL_START &&
-      event.type !== EventType.TOOL_CALL_ARGS &&
-      event.type !== EventType.TOOL_CALL_END &&
-      event.type !== EventType.TOOL_CALL_RESULT
-    ) {
-      return true;
-    }
-
-    const toolCallId = getString(event, "toolCallId");
-
-    if (!toolCallId || !redirectToolCallIds.has(toolCallId)) {
-      return true;
-    }
-
-    return (
-      event.type === EventType.TOOL_CALL_RESULT &&
-      isRedirectActionToolResult(getString(event, "content"))
-    );
-  });
-}
-
-function dropRedirectActionToolResults(messages: readonly AgUiMessage[]) {
-  let changed = false;
-  const sanitizedMessages = messages.filter((message) => {
-    const keep =
-      message.role !== "tool" || !isRedirectActionToolResult(message.content);
-
-    changed = changed || !keep;
-    return keep;
-  });
-
-  return changed ? sanitizedMessages : messages;
+  return compactEvents(compactPersistedEventDeltas(events)) as AgUiEvent[];
 }
 
 function mergeToolCalls(
@@ -1542,20 +1418,6 @@ function isKnownEventType(type: unknown): type is EventType {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isRedirectActionToolResult(content: string | undefined) {
-  if (!content) {
-    return false;
-  }
-
-  try {
-    return InAppAgentRedirectActionToolResultSchema.safeParse(
-      JSON.parse(content),
-    ).success;
-  } catch {
-    return false;
-  }
 }
 
 function compactObject<T extends Record<string, unknown>>(value: T): T {

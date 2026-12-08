@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { canOpenPersonalFeaturePreviews } from "./canOpenPersonalFeaturePreviews";
 
-it("opens personal previews for signed-in customers without internal or V4 access", () => {
+it("keeps personal previews available on Cloud without internal or V4 access", () => {
   const session = {
     expires: "2099-01-01",
     environment: {
@@ -23,7 +23,7 @@ it("opens personal previews for signed-in customers without internal or V4 acces
   };
   expect(
     canOpenPersonalFeaturePreviews({ session, isLangfuseCloud: false }),
-  ).toBe(true);
+  ).toBe(false);
   expect(
     canOpenPersonalFeaturePreviews({ session, isLangfuseCloud: true }),
   ).toBe(true);

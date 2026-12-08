@@ -710,7 +710,7 @@ export async function executeInAppAgentRun(params: {
           toolPolicy,
           runOverride,
         },
-        redirectAction: {
+        productUrl: {
           projectId,
           isV4Enabled: access.v4BetaEnabled,
         },

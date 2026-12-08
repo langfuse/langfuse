@@ -19,7 +19,7 @@ import { type z } from "zod";
  * Input filters are expected in *view space* — i.e. their `column`s are the
  * canonical view dimension names the query engine uses (e.g. `providedModelName`,
  * `tags`, `sessionId`). Callers that hold widget/ui-table filters must first
- * normalize them via `mapWidgetUiTableFilterToView`.
+ * use `partitionWidgetUiTableFiltersToView(...).mappedFilters`.
  */
 
 type ViewName = z.infer<typeof views>;
