@@ -152,13 +152,14 @@ it("returns the final transcript together with a signal to stop polling", async 
   const prisma = {
     haloAutomationRun: {
       findFirst: async () => ({
-        conversationId: runId,
         status: "RUNNING",
-        agentRun: { status, errorCode: null },
+        agentRun: {
+          status,
+          errorCode: null,
+          claimedAt: new Date(),
+          conversation: { id: runId, projectId, deletedAt: null },
+        },
       }),
-    },
-    inAppAgentConversation: {
-      findFirst: async () => ({ id: runId }),
     },
     inAppAgentEvent: {
       findMany: async () =>

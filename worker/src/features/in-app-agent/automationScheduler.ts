@@ -3,9 +3,14 @@ import {
   type HaloAutomation,
   type Prisma,
 } from "@langfuse/shared/src/db";
-import { logger } from "@langfuse/shared/src/server";
+import { randomUUID } from "node:crypto";
 import {
-  claimHaloAutomationRun,
+  InAppAgentRunQueue,
+  logger,
+  QueueJobs,
+} from "@langfuse/shared/src/server";
+import {
+  prepareHaloAutomationRun,
   cancelHaloAutomationRuns,
   lockHaloAutomationProject,
   reconcileHaloAutomationRuns,
@@ -14,12 +19,10 @@ import {
   HALO_AUTOMATION_SWEEP_INTERVAL_MS,
   recordHaloAutomationOccurrences,
 } from "@langfuse/shared/in-app-agent/server/automationOccurrences";
-import { IN_APP_AGENT_RUN_MAX_DURATION_MS } from "@langfuse/shared/in-app-agent/server/tunables";
 import {
   HALO_AUTOMATION_HEARTBEAT_INTERVAL_MS,
   heartbeatHaloAutomationScheduler,
 } from "@langfuse/shared/in-app-agent/server/automationReadiness";
-import { executeHaloAutomation } from "./executeHaloAutomation";
 import { checkHaloAutomationBudget } from "@langfuse/shared/in-app-agent/server/automationBudget";
 
 async function deleteAutomationForDeletedProject(
@@ -43,11 +46,6 @@ export class HaloAutomationScheduler {
   private timer: ReturnType<typeof setInterval> | undefined;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private active: Promise<void> | undefined;
-  private executions = new Map<
-    string,
-    { controller: AbortController; completion: Promise<void> }
-  >();
-
   start() {
     if (this.timer) return;
     this.heartbeat();
@@ -66,9 +64,6 @@ export class HaloAutomationScheduler {
     clearInterval(this.heartbeatTimer);
     this.timer = undefined;
     this.heartbeatTimer = undefined;
-    for (const { controller } of this.executions.values()) {
-      controller.abort("worker_shutdown");
-    }
   }
 
   private heartbeat() {
@@ -81,7 +76,7 @@ export class HaloAutomationScheduler {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        this.waitForExecutions(),
+        this.active ?? Promise.resolve(),
         new Promise<void>((resolve) => {
           timeout = setTimeout(resolve, timeoutMs);
         }),
@@ -89,13 +84,6 @@ export class HaloAutomationScheduler {
     } finally {
       clearTimeout(timeout);
     }
-  }
-
-  private async waitForExecutions() {
-    await this.active;
-    await Promise.all(
-      [...this.executions.values()].map(({ completion }) => completion),
-    );
   }
 
   private tick() {
@@ -111,19 +99,20 @@ export class HaloAutomationScheduler {
   }
 
   private async dispatch() {
-    const activeIds = [...this.executions.keys()];
+    const queue = InAppAgentRunQueue.getInstance();
+    if (!queue) return;
     let cursor: string | undefined;
-    while (this.timer && this.executions.size < 16) {
+    while (this.timer) {
       const runs = await prisma.haloAutomationRun.findMany({
         where: {
           status: { in: ["QUEUED", "RESERVED"] },
           automation: { deletedAt: null },
-          id: { notIn: activeIds },
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           id: true,
           scheduledAt: true,
+          agentRunId: true,
           automation: { select: { projectId: true } },
         },
         cursor: cursor ? { id: cursor } : undefined,
@@ -132,52 +121,52 @@ export class HaloAutomationScheduler {
       });
       if (runs.length === 0) return;
       cursor = runs.at(-1)?.id;
-      for (const { id, scheduledAt, automation } of runs) {
-        if (!this.timer || this.executions.size >= 16) return;
-        await prisma.haloAutomationRun.updateMany({
-          where: {
-            id,
-            status: { in: ["QUEUED", "RESERVED"] },
-            dispatchedAt: null,
-          },
-          data: { dispatchedAt: new Date() },
-        });
-        const claimed = await prisma.$transaction(async (tx) => {
-          const reason = await checkHaloAutomationBudget(
-            tx,
-            automation.projectId,
-            new Date(),
+      for (const { id, scheduledAt, agentRunId, automation } of runs) {
+        if (!this.timer) return;
+        const { projectId } = automation;
+        const prepared =
+          agentRunId ||
+          (await prisma.$transaction(async (tx) => {
+            const reason = await checkHaloAutomationBudget(
+              tx,
+              projectId,
+              new Date(),
+            );
+            if (reason) {
+              await tx.haloAutomationRun.updateMany({
+                where: {
+                  id,
+                  agentRunId: null,
+                  status: { in: ["QUEUED", "RESERVED"] },
+                },
+                data: scheduledAt
+                  ? { reason }
+                  : { reason, status: "SKIPPED", finishedAt: new Date() },
+              });
+              return false;
+            }
+            return prepareHaloAutomationRun(tx, projectId, id);
+          }));
+        if (!prepared) continue;
+        const runId = agentRunId ?? id;
+        try {
+          await queue.add(
+            QueueJobs.InAppAgentRunJob,
+            {
+              timestamp: new Date(),
+              id: randomUUID(),
+              name: QueueJobs.InAppAgentRunJob,
+              payload: { projectId, runId },
+            },
+            { jobId: runId },
           );
-          if (reason) {
-            await tx.haloAutomationRun.updateMany({
-              where: { id, status: { in: ["QUEUED", "RESERVED"] } },
-              data: scheduledAt
-                ? { reason }
-                : { reason, status: "SKIPPED", finishedAt: new Date() },
-            });
-            return null;
-          }
-          return claimHaloAutomationRun(
-            tx,
-            automation.projectId,
-            id,
-            IN_APP_AGENT_RUN_MAX_DURATION_MS / 1_000,
-          );
-        });
-        if (!claimed) continue;
-        const controller = new AbortController();
-        if (!this.timer) controller.abort("worker_shutdown");
-        const completion = executeHaloAutomation(claimed, controller)
-          .catch((error) => {
-            logger.error("Halo automation dispatch failed", {
-              runId: id,
-              error,
-            });
-          })
-          .finally(() => {
-            this.executions.delete(id);
+        } catch (error) {
+          logger.error("Failed to enqueue Halo automation run", {
+            projectId,
+            runId,
+            error,
           });
-        this.executions.set(id, { controller, completion });
+        }
       }
     }
   }

@@ -1,4 +1,5 @@
 import { hasProjectAccessByRole, type Role } from "@langfuse/shared";
+import { EventType } from "@ag-ui/core";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   getLangfuseAIAwsProfile,
@@ -20,6 +21,7 @@ import {
   type InAppAgentToolApprovalRequest,
 } from "@langfuse/shared/in-app-agent";
 import {
+  appendRunEvents,
   createSandboxToolCallFileAccumulator,
   flushPendingRunEvents,
   getConversationEvents,
@@ -41,6 +43,12 @@ import {
   heartbeatClaimedRun,
   reconcileConversationRuns,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
+import {
+  assertHaloAutomationLease,
+  authorizeHaloAutomationTools,
+  claimHaloAutomationRun,
+  renewHaloAutomationLease,
+} from "@langfuse/shared/in-app-agent/server/automationExecution";
 import {
   buildInAppAgentToolApprovalSidecar,
   createInAppAgentMcpRunOverride,
@@ -103,7 +111,34 @@ export async function executeInAppAgentRun(params: {
 
   // Claim CAS: zero rows means duplicate delivery or a run reconciled away
   // while queued. Reconcile then ack — Postgres owns correctness.
-  const run = await claimQueuedRun({ prisma, projectId, runId });
+  const linkedRun = await prisma.inAppAgentRun.findUnique({
+    where: { id_projectId: { id: runId, projectId } },
+    select: { haloAutomationRun: { select: { id: true } } },
+  });
+  const automationRunId = linkedRun?.haloAutomationRun?.id;
+  const automation = automationRunId
+    ? await prisma.$transaction((tx) =>
+        claimHaloAutomationRun(
+          tx,
+          projectId,
+          automationRunId,
+          IN_APP_AGENT_RUN_MAX_DURATION_MS / 1_000,
+        ),
+      )
+    : null;
+  if (automationRunId && !automation) {
+    logger.info("Halo automation run not claimable, acknowledging delivery", {
+      projectId,
+      runId,
+      automationRunId,
+    });
+    return;
+  }
+  const run = automation
+    ? await prisma.inAppAgentRun.findUnique({
+        where: { id_projectId: { id: runId, projectId } },
+      })
+    : await claimQueuedRun({ prisma, projectId, runId });
 
   if (!run) {
     logger.info("In-app agent run not claimable, acknowledging delivery", {
@@ -138,6 +173,13 @@ export async function executeInAppAgentRun(params: {
   activeRunAborts.add(abortController);
 
   let heartbeatTimer: NodeJS.Timeout | undefined;
+  let deadlineTimer: NodeJS.Timeout | undefined;
+  if (automation) {
+    deadlineTimer = setTimeout(
+      () => abortController.abort("fenced" satisfies AbortReason),
+      Math.max(0, automation.deadline - Date.now()),
+    );
+  }
   let mcpApiKey: { id: string; publicKey: string; secretKey: string } | null =
     null;
   let mcpApiKeyCleanup: Promise<void> | undefined;
@@ -189,6 +231,46 @@ export async function executeInAppAgentRun(params: {
       }),
     );
 
+  let heartbeatInFlight = false;
+  heartbeatTimer = setInterval(
+    () => {
+      if (heartbeatInFlight || abortController.signal.aborted) return;
+      heartbeatInFlight = true;
+      (automation
+        ? renewHaloAutomationLease(
+            prisma,
+            projectId,
+            automation.run.id,
+            automation.deadline,
+          ).then((renewed) =>
+            renewed
+              ? ({ fenced: false, cancelRequestedAt: null } as const)
+              : ({ fenced: true } as const),
+          )
+        : heartbeatClaimedRun({ prisma, projectId, runId })
+      )
+        .then((result) => {
+          if (result.fenced) {
+            abortController.abort("fenced" satisfies AbortReason);
+          } else if (result.cancelRequestedAt) {
+            abortController.abort("cancelled" satisfies AbortReason);
+          }
+        })
+        .catch((error) => {
+          if (automation) abortController.abort("fenced" satisfies AbortReason);
+          logger.error("In-app agent heartbeat failed", {
+            error,
+            projectId,
+            runId,
+          });
+        })
+        .finally(() => {
+          heartbeatInFlight = false;
+        });
+    },
+    automation ? 1_000 : IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
+  );
+
   try {
     // ---- Revalidate at claim; nothing from enqueue time is trusted. ----
     if (!isInAppAgentInstanceEnabled()) {
@@ -207,10 +289,12 @@ export async function executeInAppAgentRun(params: {
       where: { id: run.conversationId, projectId, deletedAt: null },
     });
 
-    // Owner-only v1: the run principal must own the conversation.
     if (
       !conversation ||
-      conversation.createdByUserId !== run.triggeredByUserId
+      (automation
+        ? conversation.createdByUserId !== null &&
+          conversation.createdByUserId !== automation.ownerUserId
+        : conversation.createdByUserId !== run.triggeredByUserId)
     ) {
       throw new InAppAgentRunInitError("Agent conversation not found");
     }
@@ -230,23 +314,55 @@ export async function executeInAppAgentRun(params: {
       );
     }
 
-    if (!run.triggeredByUserId) {
+    const triggeredByUserId = automation?.ownerUserId ?? run.triggeredByUserId;
+    if (!triggeredByUserId) {
       // Pre-committed platform guardrail: a missing user must never
       // implicitly mean "trusted system".
       throw new InAppAgentRunInitError("Run has no triggering user");
     }
-    const triggeredByUserId = run.triggeredByUserId;
-
     const access = await resolveUserProjectAccess({
       userId: triggeredByUserId,
       projectId,
       orgId: project.orgId,
+      authorizedByAutomation: Boolean(automation),
     });
 
     if (!access) {
       throw new InAppAgentRunInitError(
         "User is no longer a member of this project",
       );
+    }
+
+    if (automation) {
+      const input: AgUiRunAgentInput = {
+        threadId: conversation.id,
+        runId,
+        state: null,
+        messages: [
+          { id: runId, role: "user", content: automation.run.instruction },
+        ],
+        tools: [],
+        context: [],
+        forwardedProps: {},
+      };
+      const appended = await appendRunEvents({
+        prisma,
+        projectId,
+        conversationId: conversation.id,
+        runId,
+        automationRunId,
+        events: [
+          {
+            type: EventType.RUN_STARTED,
+            threadId: conversation.id,
+            runId,
+            input,
+          },
+        ],
+      });
+      if (!appended) {
+        throw new InAppAgentRunInitError("Halo automation lease was lost");
+      }
     }
 
     const conversationEvents = await getConversationEvents({
@@ -256,7 +372,9 @@ export async function executeInAppAgentRun(params: {
     });
 
     // ---- Build the agent input from the run request + persisted history. ----
-    const parsedRequest = InAppAgentRunRequestSchema.safeParse(run.request);
+    const parsedRequest = InAppAgentRunRequestSchema.safeParse(
+      automation ? { kind: "userMessage", context: [] } : run.request,
+    );
 
     if (!parsedRequest.success) {
       throw new InAppAgentRunInitError("Run request payload is invalid");
@@ -279,10 +397,6 @@ export async function executeInAppAgentRun(params: {
       );
     }
 
-    // The submitter persisted the RUN_STARTED event (carrying the user
-    // message / decision) in the same transaction that inserted the run, so
-    // the replayed history is complete and the worker never writes
-    // RUN_STARTED itself.
     const agentInput: AgUiRunAgentInput = {
       threadId: conversation.id,
       runId,
@@ -329,10 +443,12 @@ export async function executeInAppAgentRun(params: {
     };
 
     // Rebuild each run so grants invalidated by role changes drop out.
-    const toolPolicy = createInAppAgentToolPolicy({
-      userAccess,
-      alwaysAllowedTools: conversation.alwaysAllowedTools,
-    });
+    const toolPolicy =
+      automation?.toolPolicy ??
+      createInAppAgentToolPolicy({
+        userAccess,
+        alwaysAllowedTools: conversation.alwaysAllowedTools,
+      });
 
     const allowedToolNames = getInAppAgentMcpAllowedToolNames(
       toolPolicy,
@@ -374,16 +490,26 @@ export async function executeInAppAgentRun(params: {
         })
       : undefined;
 
+    if (automation && abortController.signal.aborted) {
+      throw new InAppAgentRunInitError("Halo automation was interrupted");
+    }
+
     // Link the key atomically to prevent orphan credentials.
     mcpApiKey = await prisma.$transaction(async (tx) => {
+      if (automation) {
+        await tx.$queryRaw`SELECT id FROM halo_automation_runs WHERE id = ${automation.run.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM in_app_agent_runs WHERE id = ${runId} AND project_id = ${projectId} FOR UPDATE`;
+        await assertHaloAutomationLease(tx, projectId, automation.run.id);
+      }
       const key = await createTemporaryMcpKey(tx, {
         orgId: project.orgId,
         projectId,
-        userId: triggeredByUserId,
+        userId: automation ? null : triggeredByUserId,
         name: inAppAgentApiKeyName,
         expiresAt: new Date(
-          (run.claimedAt ?? run.createdAt).getTime() +
-            IN_APP_AGENT_RUN_MAX_DURATION_MS,
+          automation?.deadline ??
+            (run.claimedAt ?? run.createdAt).getTime() +
+              IN_APP_AGENT_RUN_MAX_DURATION_MS,
         ),
       });
 
@@ -395,31 +521,6 @@ export async function executeInAppAgentRun(params: {
       return { id: key.id, publicKey: key.publicKey, secretKey: key.secretKey };
     });
 
-    // ---- Heartbeat: lease renewal out, cancel signal back, one query. ----
-    let heartbeatInFlight = false;
-    heartbeatTimer = setInterval(() => {
-      if (heartbeatInFlight || abortController.signal.aborted) return;
-      heartbeatInFlight = true;
-      heartbeatClaimedRun({ prisma, projectId, runId })
-        .then((result) => {
-          if (result.fenced) {
-            abortController.abort("fenced" satisfies AbortReason);
-          } else if (result.cancelRequestedAt) {
-            abortController.abort("cancelled" satisfies AbortReason);
-          }
-        })
-        .catch((error) =>
-          logger.error("In-app agent heartbeat failed", {
-            error,
-            projectId,
-            runId,
-          }),
-        )
-        .finally(() => {
-          heartbeatInFlight = false;
-        });
-    }, IN_APP_AGENT_HEARTBEAT_INTERVAL_MS);
-
     // ---- Run the loop; persistence via onEvent, no consumer for the SSE text. ----
     const pendingPersistedEvents: AgUiEvent[] = [];
     const flushPersistedRunEvents = (
@@ -430,6 +531,7 @@ export async function executeInAppAgentRun(params: {
         projectId,
         conversationId: conversation.id,
         runId,
+        automationRunId,
         pendingEvents: pendingPersistedEvents,
         finish,
       });
@@ -440,10 +542,31 @@ export async function executeInAppAgentRun(params: {
       input: agentInput,
       signal: abortController.signal,
       options: {
+        ...(automation
+          ? {
+              automation: {
+                assertActive: async () => {
+                  await assertHaloAutomationLease(
+                    prisma,
+                    projectId,
+                    automation.run.id,
+                  );
+                  await authorizeHaloAutomationTools(
+                    prisma,
+                    projectId,
+                    automation.run.id,
+                  );
+                },
+              },
+            }
+          : {}),
         onEvent: async (event) => {
           const parsedInterrupt = parseInAppAgentInterruptEvent(event);
 
           if (parsedInterrupt) {
+            if (automation) {
+              throw new Error("Halo automations cannot request approval");
+            }
             // Background approvals live on the run row + this persisted raw
             // interrupt event (no side table). toPersistableAgentEvent drops
             // CUSTOM events, so the row is pushed directly; the message
@@ -604,7 +727,7 @@ export async function executeInAppAgentRun(params: {
           runId,
           runStartedAt: run.claimedAt ?? run.createdAt,
           user: {
-            id: run.triggeredByUserId,
+            id: triggeredByUserId,
             email: access.email,
             projectRole: userAccess.projectRole,
           },
@@ -614,6 +737,9 @@ export async function executeInAppAgentRun(params: {
         sandboxWorkspaceWasReset: sandboxState?.workspaceWasReset,
       },
     } satisfies Parameters<typeof executeAgentRun>[0];
+    if (automation && abortController.signal.aborted) {
+      throw new InAppAgentRunInitError("Halo automation was interrupted");
+    }
     await executeAgentRun(execution, () => {
       agentLoopStarted = true;
     });
@@ -625,21 +751,37 @@ export async function executeInAppAgentRun(params: {
     // FAILED. Both writers classify identically: the durability check first,
     // then agent_error for loop-phase failures and init_failed only before
     // the loop existed.
-    await finishClaimedRun({
-      prisma,
-      projectId,
-      runId,
-      status: InAppAgentRunStatus.FAILED,
+    const errorCode = (() => {
+      if (automation && abortController.signal.reason === "worker_shutdown") {
+        return InAppAgentRunErrorCode.WORKER_SHUTDOWN;
+      }
+      return agentLoopStarted
+        ? InAppAgentRunErrorCode.AGENT_ERROR
+        : InAppAgentRunErrorCode.INIT_FAILED;
+    })();
+    const finish = {
+      status: InAppAgentRunStatus.FAILED as const,
       ...(failureCode() ?? {
-        errorCode: agentLoopStarted
-          ? InAppAgentRunErrorCode.AGENT_ERROR
-          : InAppAgentRunErrorCode.INIT_FAILED,
+        errorCode,
         errorMessage:
           error instanceof Error
             ? error.message
             : "Agent initialization failed",
       }),
-    });
+    };
+    if (automation && abortController.signal.reason !== "fenced") {
+      await flushPendingRunEvents({
+        prisma,
+        projectId,
+        conversationId: run.conversationId,
+        runId,
+        automationRunId,
+        pendingEvents: [],
+        finish,
+      });
+    } else if (!automation) {
+      await finishClaimedRun({ prisma, projectId, runId, ...finish });
+    }
     await cleanupMcpApiKeyLogged();
     // Terminal persist succeeded; ACK so the job does not sit in the DLQ.
     // Loop failures used to rethrow. Record the APM error without failing
@@ -650,6 +792,7 @@ export async function executeInAppAgentRun(params: {
     }
   } finally {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (deadlineTimer) clearTimeout(deadlineTimer);
     activeRunAborts.delete(abortController);
   }
 }
@@ -658,6 +801,7 @@ async function resolveUserProjectAccess(params: {
   userId: string;
   projectId: string;
   orgId: string;
+  authorizedByAutomation: boolean;
 }): Promise<{
   projectRole?: Role;
   email: string | null;
@@ -686,7 +830,10 @@ async function resolveUserProjectAccess(params: {
 
   const projectRole = projectMembership?.role ?? orgMembership.role;
 
-  if (!hasProjectAccessByRole({ role: projectRole, scope: "project:read" }))
+  if (
+    !params.authorizedByAutomation &&
+    !hasProjectAccessByRole({ role: projectRole, scope: "project:read" })
+  )
     return null;
 
   return {

@@ -737,10 +737,8 @@ model HaloAutomationRun {
   effectiveDurationSeconds  Int?           @map("effective_duration_seconds")
   status                    String
   reason                    String?
-  dispatchedAt              DateTime?      @map("dispatched_at")
   startedAt                 DateTime?      @map("started_at")
   finishedAt                DateTime?      @map("finished_at")
-  conversationId            String?        @map("conversation_id")
   createdAt                 DateTime       @default(now()) @map("created_at")
   agentRunId                String?        @map("agent_run_id")
   agentRunProjectId         String?        @map("agent_run_project_id")

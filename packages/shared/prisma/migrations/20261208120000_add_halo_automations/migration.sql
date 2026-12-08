@@ -48,10 +48,8 @@ CREATE TABLE "halo_automation_runs" (
     "effective_duration_seconds" INTEGER,
     "status" TEXT NOT NULL,
     "reason" TEXT,
-    "dispatched_at" TIMESTAMP(3),
     "started_at" TIMESTAMP(3),
     "finished_at" TIMESTAMP(3),
-    "conversation_id" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "halo_automation_runs_pkey" PRIMARY KEY ("id")

@@ -6,6 +6,7 @@ import {
   claimHaloAutomationRun,
   finalizeHaloAutomationRun,
   haloAutomationCapacity,
+  prepareHaloAutomationRun,
   reconcileHaloAutomationRuns,
   renewHaloAutomationLease,
 } from "./automationExecution";
@@ -133,16 +134,60 @@ describe("finalizeHaloAutomationRun", () => {
 });
 
 describe("automation execution ownership", () => {
+  it("stages a scheduled run once without recording a triggering user", async () => {
+    const createRun = vi.fn();
+    const update = vi.fn();
+    const tx = {
+      $queryRaw: vi.fn(),
+      haloAutomationRun: {
+        findFirst: vi
+          .fn()
+          .mockResolvedValueOnce({
+            automationId: "automation",
+            automation: { name: "Automation" },
+            manuallyTriggeredByUserId: null,
+          })
+          .mockResolvedValueOnce({ agentRunId: "run" }),
+        findMany: vi.fn().mockResolvedValue([]),
+        update,
+      },
+      inAppAgentConversation: { create: vi.fn() },
+      inAppAgentRun: { create: createRun },
+    } as unknown as Prisma.TransactionClient;
+
+    expect(await prepareHaloAutomationRun(tx, "project", "run")).toBe(true);
+    expect(await prepareHaloAutomationRun(tx, "project", "run")).toBe(true);
+    expect(createRun).toHaveBeenCalledExactlyOnceWith({
+      data: {
+        id: "run",
+        projectId: "project",
+        conversationId: "run",
+        triggeredByUserId: null,
+        status: "QUEUED",
+      },
+    });
+    expect(update).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "run" },
+      data: {
+        agentRunId: "run",
+        agentRunProjectId: "project",
+        status: "RESERVED",
+        reason: null,
+      },
+    });
+  });
+
   it.each(["QUEUED", "RESERVED"])(
-    "skips %s runs when organization AI is disabled before creating resources",
+    "skips %s runs when organization AI is disabled at claim time",
     async (status) => {
       const update = vi.fn();
       const createConversation = vi.fn();
-      const createRun = vi.fn();
+      const createRun = vi.fn().mockResolvedValue({ count: 1 });
       const tx = {
         $queryRaw: vi.fn(),
         haloAutomationRun: {
           findFirst: vi.fn().mockResolvedValue({
+            agentRunId: "run",
             status,
             automation: {
               project: {
@@ -154,7 +199,7 @@ describe("automation execution ownership", () => {
           update,
         },
         inAppAgentConversation: { create: createConversation },
-        inAppAgentRun: { create: createRun },
+        inAppAgentRun: { updateMany: createRun },
       } as unknown as Prisma.TransactionClient;
 
       expect(
@@ -173,16 +218,17 @@ describe("automation execution ownership", () => {
     },
   );
 
-  it("creates the conversation and authoritative run as part of claim", async () => {
+  it("claims the linked queued agent run", async () => {
     const now = new Date("2026-12-02T09:00:00Z");
     vi.useFakeTimers();
     vi.setSystemTime(now);
     try {
-      const createRun = vi.fn();
+      const createRun = vi.fn().mockResolvedValue({ count: 1 });
       const tx = {
         $queryRaw: vi.fn(),
         haloAutomationRun: {
           findFirst: vi.fn().mockResolvedValue({
+            agentRunId: "run",
             id: "run",
             automationId: "automation",
             manuallyTriggeredByUserId: null,
@@ -209,13 +255,17 @@ describe("automation execution ownership", () => {
           }),
         },
         inAppAgentConversation: { create: vi.fn() },
-        inAppAgentRun: { create: createRun },
+        inAppAgentRun: { updateMany: createRun },
       } as unknown as Prisma.TransactionClient;
       await claimHaloAutomationRun(tx, "project", "run", 120);
       expect(createRun).toHaveBeenCalledWith({
-        data: expect.objectContaining({
+        where: {
           id: "run",
           projectId: "project",
+          status: "QUEUED",
+          finishedAt: null,
+        },
+        data: expect.objectContaining({
           status: "RUNNING",
           claimedAt: now,
           heartbeatAt: now,
@@ -260,6 +310,7 @@ describe("automation execution ownership", () => {
           $queryRaw: vi.fn(),
           haloAutomationRun: {
             findFirst: vi.fn().mockResolvedValue({
+              agentRunId: "run",
               scheduledAt,
               automation: {
                 pausedAt,
@@ -272,7 +323,7 @@ describe("automation execution ownership", () => {
             update,
           },
           inAppAgentConversation: { create: createConversation },
-          inAppAgentRun: { create: createRun },
+          inAppAgentRun: { updateMany: createRun },
         } as unknown as Prisma.TransactionClient;
 
         expect(
@@ -294,6 +345,7 @@ describe("automation execution ownership", () => {
       $queryRaw: vi.fn(),
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
+          agentRunId: "run",
           automationId: "automation",
           scheduledAt: new Date(),
           automation: {
@@ -307,7 +359,7 @@ describe("automation execution ownership", () => {
         findMany: vi.fn().mockResolvedValue([{ automationId: "automation" }]),
         update,
       },
-      inAppAgentRun: { create: createRun },
+      inAppAgentRun: { updateMany: createRun },
     } as unknown as Prisma.TransactionClient;
 
     expect(await claimHaloAutomationRun(tx, "project", "run", 120)).toBeNull();
@@ -323,12 +375,13 @@ describe("automation execution ownership", () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
     try {
-      const createRun = vi.fn();
+      const createRun = vi.fn().mockResolvedValue({ count: 1 });
       const update = vi.fn().mockResolvedValue({ id: "run" });
       const tx = {
         $queryRaw: vi.fn(),
         haloAutomationRun: {
           findFirst: vi.fn().mockResolvedValue({
+            agentRunId: "run",
             id: "run",
             requestedDurationSeconds: 120,
             createdAt: now,
@@ -353,7 +406,7 @@ describe("automation execution ownership", () => {
           }),
         },
         inAppAgentConversation: { create: vi.fn() },
-        inAppAgentRun: { create: createRun },
+        inAppAgentRun: { updateMany: createRun },
       } as unknown as Prisma.TransactionClient;
       const claimed = await claimHaloAutomationRun(tx, "project", "run", 20);
 
@@ -362,6 +415,12 @@ describe("automation execution ownership", () => {
       expect(claimed?.toolPolicy.available).toContain("listPrompts");
       expect(claimed?.toolPolicy.available).not.toContain("createTextPrompt");
       expect(createRun).toHaveBeenCalledWith({
+        where: {
+          id: "run",
+          projectId: "project",
+          status: "QUEUED",
+          finishedAt: null,
+        },
         data: expect.objectContaining({
           expiresAt: new Date(now.getTime() + 20_000),
           leaseExpiresAt: new Date(now.getTime() + 20_000),
@@ -386,6 +445,7 @@ describe("automation execution ownership", () => {
       haloAutomation: { update: pause },
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
+          agentRunId: "run",
           automationId: "automation",
           scheduledAt: null,
           createdAt: new Date(),
@@ -424,7 +484,7 @@ describe("automation execution ownership", () => {
     expect(skipQueuedRuns).toHaveBeenCalledWith({
       where: {
         automationId: "automation",
-        status: "QUEUED",
+        status: { in: ["QUEUED", "RESERVED"] },
         scheduledAt: { not: null },
       },
       data: {
@@ -470,6 +530,7 @@ describe("automation execution ownership", () => {
         $queryRaw: vi.fn(),
         haloAutomationRun: {
           findFirst: vi.fn().mockResolvedValue({
+            agentRunId: "run",
             status: "RESERVED",
             scheduledAt: null,
             createdAt: new Date(

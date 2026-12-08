@@ -54,7 +54,6 @@ it("enforces project and owner access against persisted automations and transcri
       data: {
         id: runId,
         automationId: automation.id,
-        conversationId,
         instruction: automation.instruction,
         requestedDurationSeconds: 600,
         status: "SUCCEEDED",
@@ -66,6 +65,7 @@ it("enforces project and owner access against persisted automations and transcri
         projectId: first.projectId,
         conversationId,
         status: "SUCCEEDED",
+        claimedAt: new Date(),
         finishedAt: new Date(),
       },
     });

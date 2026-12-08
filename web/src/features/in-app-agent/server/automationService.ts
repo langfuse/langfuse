@@ -146,7 +146,13 @@ function executionStatus(
   agentRun: { status: string | null; errorCode: string | null } | null,
   fallback: string,
 ) {
-  if (!agentRun) {
+  if (!agentRun || fallback === "SKIPPED" || fallback === "CANCELED") {
+    return fallback;
+  }
+  if (
+    agentRun.status === InAppAgentRunStatus.QUEUED &&
+    fallback === "RESERVED"
+  ) {
     return fallback;
   }
   if (agentRun.status === InAppAgentRunStatus.CANCELLED) {
@@ -200,7 +206,7 @@ async function stopSchedule(
   await tx.haloAutomationRun.updateMany({
     where: {
       automationId: automation.id,
-      status: "QUEUED",
+      status: { in: ["QUEUED", "RESERVED"] },
       ...(deleted ? {} : { scheduledAt: { not: null } }),
     },
     data: {
@@ -334,7 +340,7 @@ async function startManualRun(
       message: "The Halo automation scheduler is unavailable. Try again later.",
     });
   }
-  // The lifecycle transaction holds the project lock through enqueue.
+  // The lifecycle transaction holds the project lock through occurrence creation.
   const pendingRuns = await tx.haloAutomationRun.findMany({
     where: {
       automation: { projectId: automation.projectId, deletedAt: null },
@@ -393,13 +399,15 @@ export async function getHaloAutomationHistory(
       status: true,
       reason: true,
       effectiveDurationSeconds: true,
-      conversationId: true,
       agentRun: {
         select: {
           status: true,
           errorCode: true,
           claimedAt: true,
           finishedAt: true,
+          conversation: {
+            select: { id: true, projectId: true, deletedAt: true },
+          },
         },
       },
     },
@@ -410,15 +418,6 @@ export async function getHaloAutomationHistory(
     take: 51,
   });
   const page = rows.slice(0, 50);
-  const conversations = await prisma.inAppAgentConversation.findMany({
-    where: {
-      id: { in: page.flatMap((run) => run.conversationId ?? []) },
-      projectId: input.projectId,
-      deletedAt: null,
-    },
-    select: { id: true },
-  });
-  const available = new Set(conversations.map(({ id }) => id));
   const runs = page.map(({ agentRun, ...run }) => ({
     ...run,
     status: executionStatus(agentRun, run.status),
@@ -429,8 +428,10 @@ export async function getHaloAutomationHistory(
         ? "WORKER_LOST"
         : run.reason,
     conversationId:
-      run.conversationId && available.has(run.conversationId)
-        ? run.conversationId
+      agentRun?.claimedAt &&
+      agentRun.conversation.projectId === input.projectId &&
+      !agentRun.conversation.deletedAt
+        ? agentRun.conversation.id
         : null,
   }));
   return {
@@ -453,23 +454,26 @@ export async function getHaloAutomationTranscript(
       },
     },
     select: {
-      conversationId: true,
       status: true,
-      agentRun: { select: { status: true, errorCode: true } },
+      agentRun: {
+        select: {
+          status: true,
+          errorCode: true,
+          claimedAt: true,
+          conversation: {
+            select: { id: true, projectId: true, deletedAt: true },
+          },
+        },
+      },
     },
   });
-  if (!run?.conversationId) {
-    throw notFound();
-  }
-  const conversation = await prisma.inAppAgentConversation.findFirst({
-    where: {
-      id: run.conversationId,
-      projectId: input.projectId,
-      deletedAt: null,
-    },
-    select: { id: true },
-  });
-  if (!conversation) {
+  const conversation = run?.agentRun?.conversation;
+  if (
+    !run?.agentRun?.claimedAt ||
+    !conversation ||
+    conversation.projectId !== input.projectId ||
+    conversation.deletedAt
+  ) {
     throw notFound();
   }
   // Read events after the status so a terminal response includes all persisted output.

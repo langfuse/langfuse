@@ -78,7 +78,6 @@ it("rejects a revoked automation credential even when authentication is stale", 
       data: {
         id: runId,
         automationId: automation.id,
-        conversationId: runId,
         instruction: automation.instruction,
         requestedDurationSeconds: 60,
         status: "RUNNING",
