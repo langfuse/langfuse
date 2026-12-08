@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
@@ -28,6 +28,7 @@ export type SessionConversationTimelineScrollTarget = {
 export function useSessionConversationTimelineController(
   traces: readonly { trace: Pick<EventSessionTrace, "id">; itemId?: string }[],
   onVisibleTraceIdsChange?: (traceIds: string[]) => void,
+  initialTraceId?: string,
 ) {
   const items = traces.map(({ trace, itemId }) => ({
     ...trace,
@@ -71,6 +72,7 @@ export function useSessionConversationTimelineController(
   const highlightCleanupRef = useRef<(() => void) | null>(null);
   const latestTracesRef = useRef(traces);
   latestTracesRef.current = traces;
+  const openedTraceIdRef = useRef<string | null>(null);
   useEffect(
     () => () => {
       navigationCleanupRef.current?.();
@@ -108,6 +110,7 @@ export function useSessionConversationTimelineController(
     highlightCleanupRef.current = null;
     navigationCleanupRef.current?.();
     navigationCleanupRef.current = null;
+    if (initialTraceId) openedTraceIdRef.current = initialTraceId;
     setSelection(null);
     const feed = feedRef.current;
     const traceId = traces[index]?.trace.id;
@@ -412,6 +415,20 @@ export function useSessionConversationTimelineController(
   const fallbackIsNeeded =
     selectedStart !== undefined &&
     (selectedStart > maximumAnchor || selectedEnd <= minimumAnchor);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  // Declared after useVirtualizer so this runs after that hook's layout
+  // effect, which attaches the feed and restores scroll offset 0.
+  useLayoutEffect(() => {
+    if (!initialTraceId || openedTraceIdRef.current === initialTraceId) return;
+    if (!feedRef.current) return;
+    const index = latestTracesRef.current.findIndex(
+      (item) => item.trace.id === initialTraceId,
+    );
+    if (index < 0) return;
+    openedTraceIdRef.current = initialTraceId;
+    onSelectRef.current(index, undefined, undefined, undefined, "instant");
+  }, [feedRef, initialTraceId, traces]);
   return {
     activeItemId:
       selection &&
