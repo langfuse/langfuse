@@ -482,6 +482,46 @@ export const TestCheckboxAndSubmenu = meta.story({
   },
 });
 
+const onRadioSelect = fn();
+
+export const TestRadioItems = meta.story({
+  name: "(Test) Radio items",
+  args: {
+    items: [
+      {
+        type: "radio",
+        id: "small",
+        title: "Small",
+        checked: true,
+        onSelect: onRadioSelect,
+      },
+      {
+        type: "radio",
+        id: "large",
+        title: "Large",
+        checked: false,
+        onSelect: onRadioSelect,
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    onRadioSelect.mockClear();
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+
+    await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
+    const small = await body.findByRole("menuitemradio", { name: "Small" });
+    await expect(small).toHaveAttribute("aria-checked", "true");
+
+    await userEvent.click(small);
+    await expect(onRadioSelect).not.toHaveBeenCalled();
+
+    await userEvent.click(body.getByRole("menuitemradio", { name: "Large" }));
+    await expect(onRadioSelect).toHaveBeenCalledOnce();
+    await expect(body.getByRole("menu", { name: "Actions" })).toBeVisible();
+  },
+});
+
 export const TestNestedMenusStayWithinViewport = meta.story({
   name: "(Test) Nested menus stay within viewport",
   globals: { viewport: { value: "narrow", isRotated: false } },
