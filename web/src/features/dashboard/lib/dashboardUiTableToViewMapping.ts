@@ -568,13 +568,6 @@ export const mapLegacyUiTableFilterToView = (
   );
 };
 
-export const mapWidgetUiTableFilterToView = (
-  view: z.infer<typeof views>,
-  filters: z.infer<typeof FilterArray>,
-): z.infer<typeof FilterArray> => {
-  return partitionWidgetUiTableFiltersToView(view, filters).mappedFilters;
-};
-
 /** displayNameForFilterColumn resolves any filter column spelling to the label the filter builder shows. */
 export const displayNameForFilterColumn = (column: string): string =>
   allWidgetFilterMappings.find(

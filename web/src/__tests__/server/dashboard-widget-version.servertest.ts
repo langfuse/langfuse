@@ -21,7 +21,7 @@ import {
 import { requiresV2 } from "@langfuse/shared/query";
 import {
   mapLegacyUiTableFilterToView,
-  mapWidgetUiTableFilterToView,
+  partitionWidgetUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
@@ -221,14 +221,14 @@ describe("dashboard widget minVersion", () => {
 
     it("maps an editor Release row to the v2 release field", () => {
       expect(
-        mapWidgetUiTableFilterToView("observations", [
+        partitionWidgetUiTableFiltersToView("observations", [
           {
             column: "Release",
             operator: "=",
             value: "2026.04",
             type: "string",
           },
-        ]),
+        ]).mappedFilters,
       ).toEqual([
         {
           column: "release",
