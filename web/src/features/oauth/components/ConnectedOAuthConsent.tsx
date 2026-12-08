@@ -123,6 +123,7 @@ function ConsentDecision({
     <OAuthConsentCard
       clientName={request.clientName}
       firstParty={request.firstParty}
+      clientHost={request.clientHost}
       redirectTarget={request.redirectTarget}
       scopes={[...request.oidcScopes, ...request.apiScopes]}
       onDecide={decide}
