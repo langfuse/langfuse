@@ -6,6 +6,7 @@ import {
   BEDROCK_USE_DEFAULT_CREDENTIALS,
 } from "../../../../interfaces/customLLMProviderConfigSchemas";
 
+const createAmazonBedrockSpy = vi.hoisted(() => vi.fn());
 const fromNodeProviderChain = vi.hoisted(() => vi.fn(() => vi.fn()));
 const findProject = vi.hoisted(() => vi.fn());
 const getStorageRoleCredentialsProvider = vi.hoisted(() =>
@@ -16,6 +17,15 @@ const getStorageRoleCredentialsProvider = vi.hoisted(() =>
   })),
 );
 
+vi.mock("@ai-sdk/amazon-bedrock", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@ai-sdk/amazon-bedrock")>();
+  createAmazonBedrockSpy.mockImplementation(actual.createAmazonBedrock);
+  return {
+    ...actual,
+    createAmazonBedrock: createAmazonBedrockSpy,
+  };
+});
 vi.mock("@aws-sdk/credential-providers", () => ({
   fromNodeProviderChain,
 }));
@@ -34,6 +44,7 @@ import { OutboundUrlValidationError } from "../../../outbound-url/validation";
 import {
   assertValidBedrockRegion,
   buildBedrockModel,
+  createDefaultBedrockProviderAuth,
   resolveBedrockProviderAuth,
   translateBedrockProviderOptions,
 } from "./bedrock";
@@ -125,6 +136,7 @@ describe("Bedrock profile selection", () => {
   };
 
   beforeEach(() => {
+    createAmazonBedrockSpy.mockClear();
     fromNodeProviderChain.mockClear();
     env.AWS_PROFILE = undefined;
     env.LANGFUSE_IN_APP_AGENT_AWS_PROFILE = "legacy";
@@ -142,7 +154,7 @@ describe("Bedrock profile selection", () => {
     ["ai", "user", undefined],
   ] as const)(
     "AI profile %s with %s credentials selects %s",
-    (profile, credentialSource, expected) => {
+    async (profile, credentialSource, expected) => {
       env.LANGFUSE_AI_FEATURES_AWS_PROFILE = profile;
       buildBedrockModel({
         modelId: "test-model",
@@ -150,6 +162,9 @@ describe("Bedrock profile selection", () => {
         config: { region: "eu-west-1" },
         credentialSource,
       });
+      await createAmazonBedrockSpy.mock.calls
+        .at(-1)?.[0]
+        ?.credentialProvider?.();
       expect(fromNodeProviderChain).toHaveBeenCalledWith(
         expected ? { profile: expected } : {},
       );
@@ -259,6 +274,63 @@ describe("resolveBedrockProviderAuth", () => {
     expect(getStorageRoleCredentialsProvider).toHaveBeenCalledWith(
       expect.objectContaining({ projectId: undefined, orgId: "org-1" }),
     );
+  });
+
+  it("caches default AWS credentials across calls and handles failed background refreshes", async () => {
+    vi.useFakeTimers();
+    const unhandledRejection = vi.fn();
+    process.on("unhandledRejection", unhandledRejection);
+
+    try {
+      const initialCredentials = {
+        accessKeyId: "ASIA-INITIAL",
+        secretAccessKey: "initial-secret",
+        sessionToken: "initial-token",
+        expiration: new Date(Date.now() + 60 * 60 * 1000),
+      };
+      const resolveCredentials = vi
+        .fn()
+        .mockResolvedValueOnce(initialCredentials)
+        .mockRejectedValueOnce(new Error("STS unavailable"));
+      fromNodeProviderChain.mockReset();
+      fromNodeProviderChain.mockImplementation(() => resolveCredentials);
+
+      const first = await createDefaultBedrockProviderAuth({
+        profile: "cached-bedrock-test",
+      }).credentialProvider();
+      const second = await createDefaultBedrockProviderAuth({
+        profile: "cached-bedrock-test",
+      }).credentialProvider();
+
+      expect(first).toBe(initialCredentials);
+      expect(second).toBe(initialCredentials);
+      expect(fromNodeProviderChain).toHaveBeenCalledTimes(1);
+      expect(resolveCredentials).toHaveBeenCalledTimes(1);
+
+      // Advance into the proactive refresh window while credentials remain valid.
+      vi.advanceTimersByTime(56 * 60 * 1000);
+
+      const duringFailedRefresh = await createDefaultBedrockProviderAuth({
+        profile: "cached-bedrock-test",
+      }).credentialProvider();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(duringFailedRefresh).toBe(initialCredentials);
+      expect(resolveCredentials).toHaveBeenCalledTimes(2);
+      expect(unhandledRejection).not.toHaveBeenCalled();
+
+      // Failure backoff keeps serving the still-valid credentials without retrying immediately.
+      const duringBackoff = await createDefaultBedrockProviderAuth({
+        profile: "cached-bedrock-test",
+      }).credentialProvider();
+      expect(duringBackoff).toBe(initialCredentials);
+      expect(resolveCredentials).toHaveBeenCalledTimes(2);
+    } finally {
+      process.off("unhandledRejection", unhandledRejection);
+      fromNodeProviderChain.mockReset();
+      fromNodeProviderChain.mockImplementation(() => vi.fn());
+      vi.useRealTimers();
+    }
   });
 });
 
