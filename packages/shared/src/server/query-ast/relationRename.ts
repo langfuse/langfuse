@@ -99,8 +99,10 @@ import { ClickHouseOperationNodeTransformer } from "./transformer";
  *   (`t.id` with `where id = …`, a lambda parameter `id` too) or a qualifier
  *   that names no relation of that select (`t.metadata` with
  *   `metadata.keys`). The added alias would turn the read into an alias
- *   read. Reads in nested selects and CTE declarations are not counted.
- *   Qualify the read or alias the item.
+ *   read. Reads in every select below it count too (a correlated EXISTS
+ *   reading `id` binds the alias as well), even one that resolves in its
+ *   own scope; CTE names and column lists do not. Qualify the read or alias
+ *   the item.
  *
  * A query with no collision comes back as the same node.
  */
@@ -247,20 +249,31 @@ function assertEveryItemNamed(
 }
 
 /**
- * The names `select` reads unqualified, in its items, WHERE, GROUP BY,
- * HAVING, ORDER BY, JOIN conditions: a column
- * (`id`, a lambda parameter too) or a qualifier that names no relation of
- * `select` (`metadata` of `metadata.keys`). Not in nested selects or CTE
- * declarations.
+ * The names `select` and every select below it (subqueries anywhere, CTE
+ * bodies) read unqualified: a column (`id`, a lambda parameter too) or a
+ * qualifier that names no relation of that select or a select around it
+ * (`metadata` of `metadata.keys`). A nested read is counted even when it
+ * resolves inside its own select (`id` of `in (select id from c)`): telling
+ * that from a correlated read takes scope resolution. CTE names and their
+ * column lists are not reads. `outer` holds the relation names of the
+ * selects around `select`; each recursion goes one nested select down the
+ * finite tree.
  */
-function unqualifiedReads(select: SelectQueryNode): Set<string> {
-  const relations = new Set(selectRelations(select).map(relationName));
+function unqualifiedReads(
+  select: SelectQueryNode,
+  outer: ReadonlySet<string | undefined> = new Set(),
+): Set<string> {
+  const relations = new Set([
+    ...outer,
+    ...selectRelations(select).map(relationName),
+  ]);
   const names = new Set<string>();
-  const parts = Object.entries(select).flatMap(([key, value]) =>
-    key === "with" ? [] : [value],
-  );
-  walkNodes(parts, (node) => {
-    if (SelectQueryNode.is(node)) return false;
+  walkNodes(Object.values(select), (node) => {
+    if (CommonTableExpressionNameNode.is(node)) return false;
+    if (SelectQueryNode.is(node)) {
+      for (const name of unqualifiedReads(node, relations)) names.add(name);
+      return false;
+    }
     if (ReferenceNode.is(node) && node.table) {
       const qualifier = qualifierOf(node.table);
       if (!relations.has(qualifier)) names.add(qualifier);

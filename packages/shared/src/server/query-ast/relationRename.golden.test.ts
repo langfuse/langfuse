@@ -378,6 +378,23 @@ describe("relation rename pass alone: node kinds", () => {
           )
           .select("q.trace_id as q"),
     ],
+    [
+      "a bare column named like an unqualified read in a correlated EXISTS subquery",
+      `Column "id" is read unqualified in the select from "s"`,
+      () =>
+        db
+          .selectFrom("scores as s")
+          .innerJoin("traces as t", "t.id", "s.trace_id")
+          .select(["t.id", "s.name as s"])
+          .where((eb) =>
+            eb.exists(
+              db
+                .selectFrom("events as e")
+                .select("e.span_id as x")
+                .where("e.trace_id", "=", sql.ref<string>("id")),
+            ),
+          ),
+    ],
   ])(
     "rejects %s in a query that renames a relation",
     (_shape, message, build) => {
@@ -387,13 +404,13 @@ describe("relation rename pass alone: node kinds", () => {
     },
   );
 
-  it("keeps a bare column of a two-relation select whose name is read only qualified, in a subquery or as a CTE column", () => {
+  it("keeps a bare column of a two-relation select whose name is read only qualified or as a CTE column", () => {
     const query = db
       .with("c(id)", (qb) => qb.selectFrom("scores as x").select("x.id"))
       .selectFrom("scores as s")
       .innerJoin("traces as t", "t.id", "s.trace_id")
       .select(["t.id", "s.name as s"])
-      .where("s.id", "in", (eb) => eb.selectFrom("c").select("id"));
+      .where("s.id", "in", (eb) => eb.selectFrom("c").select("c.id"));
     expect(renamed(query)).toContain("select t.id as id, __lf_s.name as s");
   });
 
