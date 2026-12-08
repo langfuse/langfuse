@@ -88,12 +88,7 @@ export function OrganizationFeaturePreviewsSettings({
         utils.members.allFromOrg.invalidate(),
         session.update(),
       ]);
-      if (variables.flag === "dashboardWidgets") {
-        await Promise.all([
-          utils.dashboard.invalidate(),
-          utils.dashboardWidgets.invalidate(),
-        ]);
-      }
+
       showSuccessToast({
         operation: "organization_feature_preview.update",
         title: "Feature preview default updated",
