@@ -443,7 +443,7 @@ types:
         docs: Human-readable explanation when `status=paused`, otherwise `null`.
       evaluationRuleAssignments:
         type: list<EvaluationRuleAssignment>
-        docs: All observation, trace, and legacy evaluation-rule assignments in newest-assignment-first order. Rule-specific mappings are exposed as `variableMappingOverride`; inherited defaults are omitted.
+        docs: All evaluation-rule assignments, including legacy ones, in newest-assignment-first order. Rule-specific mappings are exposed as `variableMappingOverride`; inherited defaults are omitted.
       createdAt:
         type: datetime
         docs: Timestamp when the evaluator was created.

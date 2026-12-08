@@ -41,7 +41,7 @@ service:
       docs: |
         List evaluation rules in newest-first creation order.
 
-        This includes trace rules and legacy rules, so they can be inspected and migrated. Use `target` to list one kind of rule. Treat the cursor as opaque and return it unchanged.
+        This includes legacy rules, so they can be inspected and migrated. Use `target` to list one kind of rule. Treat the cursor as opaque and return it unchanged.
       method: GET
       path: ""
       request:
@@ -67,7 +67,7 @@ service:
         - errors.InternalServerError
 
     get:
-      docs: Get one evaluation rule, including a trace or legacy rule, by its stable identifier.
+      docs: Get one evaluation rule, including a legacy rule, by its stable identifier.
       method: GET
       path: /{evaluationRuleId}
       path-parameters:
@@ -116,7 +116,7 @@ service:
 
         This removes the live-ingestion rule only. It does not delete associated evaluators or scores already produced by them.
 
-        Trace rules and legacy rules can also be deleted. Their evaluators and previously produced scores are preserved.
+        Legacy rules can also be deleted. Their evaluators and previously produced scores are preserved.
       method: DELETE
       path: /{evaluationRuleId}
       path-parameters:
