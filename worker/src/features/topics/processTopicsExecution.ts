@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import type { Span } from "@opentelemetry/api";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import pLimit from "p-limit";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
   getCurrentSpan,
@@ -103,6 +104,8 @@ const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
 const MAX_CLUSTERING_BYTES = 256 * 1024 * 1024;
+/** Naming calls in flight per map; first maps and rebuilds name hundreds of topics. */
+const NAMING_CONCURRENCY = 4;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
@@ -521,14 +524,9 @@ async function clusterFacet(
           summaries: group.members.slice(0, 3).map((member) => member.summary),
         });
     }
-    for (const group of evidence) {
-      const retained = reused.get(group.id);
-      if (retained) {
-        topics.push(retained);
-        continue;
-      }
+    const nameGroup = async (group: (typeof evidence)[number]) => {
       const costDetails: Record<string, number> = {};
-      const label = await instrumentAsync(
+      const outcome = await instrumentAsync(
         { name: "topics.naming", traceScope: "topics" },
         (span) => {
           span.setAttributes({
@@ -591,17 +589,63 @@ async function clusterFacet(
             };
           });
         },
-      ).catch((error: unknown) => {
-        if (
-          error instanceof TopicsProviderUnavailable &&
-          error.reason === "content_filter"
-        )
-          return null;
-        throw error;
-      });
+      ).then(
+        (label) => ({ label, failure: null, error: null as unknown }),
+        (error: unknown) => {
+          const failure = topicNamingFailure(error);
+          if (!failure) throw error;
+          metrics.error("naming", error);
+          return { label: null, failure, error };
+        },
+      );
+      return { ...outcome, costDetails };
+    };
+    // A few topics are named at once. Each name is registered for conflicts as soon as it returns.
+    const unnamed = evidence.filter((group) => !reused.has(group.id));
+    const results = new Map<string, Awaited<ReturnType<typeof nameGroup>>>();
+    const limit = pLimit(NAMING_CONCURRENCY);
+    const fatal: unknown[] = [];
+    // A run-failing error stops new calls; calls in flight settle before the run fails.
+    await Promise.all(
+      unnamed.map((group) =>
+        limit(async () => {
+          if (fatal.length > 0) return;
+          await nameGroup(group).then(
+            (result) => results.set(group.id, result),
+            (error: unknown) => fatal.push(error),
+          );
+        }),
+      ),
+    );
+    if (fatal.length > 0) throw fatal[0];
+    const failed = [...results.values()].filter(
+      (result) => result.failure && result.failure !== "content_filter",
+    );
+    // A snapshot is never named again, and many failures mean the model is down: keep the previous map instead.
+    if (
+      failed.length > 0 &&
+      (scope.analysis || failed.length * 10 > unnamed.length)
+    )
+      throw failed[0].error;
+    let keptNames = 0;
+    for (const group of evidence) {
+      const retained = reused.get(group.id);
+      if (retained) {
+        topics.push(retained);
+        continue;
+      }
+      const { label, costDetails, ...outcome } = results.get(group.id)!;
       const candidate = candidates.find(
         (topic) => topic.topicVersionId === group.id,
       )!;
+      // A continued topic whose naming failed keeps its previous name unless another topic took it.
+      const previousTopic = renamedFrom.get(group.id);
+      const kept =
+        !label && previousTopic && !named.has(previousTopic.name.toLowerCase())
+          ? previousTopic
+          : undefined;
+      const failure = kept ? null : outcome.failure;
+      if (kept) keptNames++;
       topics.push({
         ...candidate,
         projectId: scope.projectId,
@@ -609,11 +653,15 @@ async function clusterFacet(
         createdAt: run.createdAt,
         costDetails,
         labels: [],
-        name: label?.name ?? `Unnamed topic ${topics.length + 1}`,
+        name: label?.name ?? kept?.name ?? `Unnamed topic ${topics.length + 1}`,
         description:
           label?.description ??
-          "The model's content filter prevented naming this topic. Its traces and assignments were preserved.",
-        representativeSummaries: label?.representativeSummaries ?? [],
+          kept?.description ??
+          (failure === "content_filter"
+            ? "The model's content filter prevented naming this topic. Its traces and assignments were preserved."
+            : "Naming this topic failed. Its traces and assignments were preserved, and the next update retries naming."),
+        representativeSummaries:
+          label?.representativeSummaries ?? kept?.representativeSummaries ?? [],
         metadata: {
           ...candidate.metadata,
           effectiveMemberCount: group.count,
@@ -622,7 +670,7 @@ async function clusterFacet(
             namingSampled: label.namingSampled,
           }),
           namingModel: models.clustering.model,
-          ...(!label && { namingFailure: "content_filter" }),
+          ...(failure && { namingFailure: failure }),
         },
       });
       if (label) metrics.result("naming", "generated");
@@ -640,15 +688,28 @@ async function clusterFacet(
       run,
       coordinates,
     );
-    const unnamed = run.topics.filter(
+    const namingFailures = run.topics.filter(
+      (topic) => typeof topic.metadata.namingFailure === "string",
+    );
+    const filtered = namingFailures.filter(
       (topic) => topic.metadata.namingFailure === "content_filter",
     ).length;
+    const failedNaming = namingFailures.length - filtered;
+    const plural = (count: number) => `${count} topic${count === 1 ? "" : "s"}`;
     run = await saveTopicRun({
       ...run,
       status: "completed",
-      error: unnamed
-        ? `The model's content filter prevented naming ${unnamed} topic${unnamed === 1 ? "" : "s"}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`
-        : null,
+      error:
+        [
+          filtered &&
+            `The model's content filter prevented naming ${plural(filtered)}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`,
+          failedNaming &&
+            `Naming failed for ${plural(failedNaming)}. Traces and assignments were preserved; the next update retries naming.`,
+          keptNames &&
+            `Naming failed for ${plural(keptNames)}, which kept the previous ${keptNames === 1 ? "name" : "names"}.`,
+        ]
+          .filter(Boolean)
+          .join(" ") || null,
       finishedAt: new Date().toISOString(),
     });
     progress.outcome = "published";
@@ -672,7 +733,16 @@ async function clusterFacet(
 
 type NamedTopics = Map<string, NamingConflict>;
 
-/** Groups are named independently, so a name taken in the run gets one conflict-aware retry. */
+/** Errors that affect only one topic's name; the topic keeps a placeholder and the next refit names it. */
+function topicNamingFailure(error: unknown): string | null {
+  return error instanceof TopicsProviderUnavailable &&
+    !isRejectedConnection(error) &&
+    error.reason !== "configuration"
+    ? error.reason
+    : null;
+}
+
+/** Groups are named independently, so a name taken in the run gets a conflict-aware retry. */
 async function nameGroupAvoidingConflicts(
   metrics: TopicMetrics,
   models: TopicsModels,
@@ -684,17 +754,21 @@ async function nameGroupAvoidingConflicts(
   const nameGroup = (conflict?: NamingConflict) =>
     nameTopicGroup(models, group, metadata, conflict, onCost);
   let { output: label } = await nameGroup();
-  const conflict = named.get(label.name.toLowerCase());
-  if (conflict) {
+  let conflict = named.get(label.name.toLowerCase());
+  // A parallel call can take the retried name meanwhile; only that new conflict gets one more retry.
+  for (let retries = 0; conflict && retries < 2; retries++) {
     metrics.result("naming", "name_conflict");
+    const avoided = conflict;
     // The first name is valid, so a failed rename keeps it.
-    label = await nameGroup(conflict).then(
+    label = await nameGroup(avoided).then(
       ({ output }) => output,
       (error: unknown) => {
         metrics.error("naming", error);
         return label;
       },
     );
+    conflict = named.get(label.name.toLowerCase());
+    if (conflict === avoided) conflict = undefined;
   }
   if (named.has(label.name.toLowerCase()))
     metrics.result("naming", "duplicate_name");

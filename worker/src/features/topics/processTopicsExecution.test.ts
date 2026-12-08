@@ -699,6 +699,73 @@ describe("Topics execution", () => {
     expect(membership(retried.id)).toEqual(membership(published.id));
   });
 
+  it("tolerates isolated naming timeouts only in a continued map, where the topic keeps its previous name", async () => {
+    // Twelve separate groups, so one failure stays below the outage bound.
+    seedSummaries(120);
+    for (const [i, summary] of [...state.summaries.values()].entries()) {
+      summary.embedding.fill(0);
+      summary.embedding[i % 12] = 1;
+      summary.embedding[20] = Math.sin(i) * 0.03;
+    }
+    state.numeric.mockImplementation(async (vectors: number[][]) => ({
+      status: "complete",
+      labels: vectors.map((vector) => vector.findIndex((value) => value > 0.5)),
+      coordinates: vectors.map((vector) => vector.slice(0, 2)),
+    }));
+    const timeout = () =>
+      new TopicsProviderUnavailable("Naming timed out", "timeout");
+    const shift = () => {
+      for (const summary of state.summaries.values())
+        summary.embedding[20] += 0.001;
+    };
+
+    // A snapshot is never named again, so one timeout fails it and it stays resumable.
+    state.name.mockRejectedValueOnce(timeout());
+    await updateSelection("snapshot");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
+    });
+
+    await updateSelection("first");
+    const first = [...state.runs.values()].at(-1)!;
+    expect(first.topics).toHaveLength(12);
+
+    shift();
+    state.name.mockRejectedValueOnce(timeout());
+    await refitContinuing("second");
+    const second = [...state.runs.values()].at(-1)!;
+    expect(second.status).toBe("completed");
+    expect(second.error).toBe(
+      "Naming failed for 1 topic, which kept the previous name.",
+    );
+    expect(second.topics).toHaveLength(12);
+    expect(
+      second.topics.filter(
+        (topic) =>
+          topic.createdByRunId === second.id &&
+          first.topics.some(
+            (old) => old.topicId === topic.topicId && old.name === topic.name,
+          ),
+      ).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(second.topics.map((topic) => topic.name)).not.toContainEqual(
+      expect.stringMatching(/^Unnamed topic/),
+    );
+
+    // More failures than the bound mean the model is down: the published map stays.
+    shift();
+    state.name
+      .mockRejectedValueOnce(timeout())
+      .mockRejectedValueOnce(timeout());
+    await refitContinuing("third");
+    expect([...state.runs.values()].at(-1)).toMatchObject({
+      status: "failed",
+      error: "Naming timed out",
+    });
+    expect(state.runs.get(second.id)?.status).toBe("completed");
+  });
+
   it("restarts a failed update with fresh membership and naming while preserving the published map", async () => {
     seedSummaries(100);
     await updateSelection("published");
@@ -708,7 +775,7 @@ describe("Topics execution", () => {
     state.name
       .mockImplementationOnce(naming)
       .mockRejectedValueOnce(
-        new TopicsProviderUnavailable("Naming unavailable", "invalid_output"),
+        new TopicsProviderUnavailable("Naming unavailable", "configuration"),
       );
     await updateSelection("retry");
     const failed = [...state.runs.values()].at(-1)!;
