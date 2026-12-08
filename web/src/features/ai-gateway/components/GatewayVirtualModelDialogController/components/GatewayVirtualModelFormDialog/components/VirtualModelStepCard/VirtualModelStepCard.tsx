@@ -1,6 +1,6 @@
-import { ChevronDown, ChevronUp, Plus, Trash2, X } from "@langfuse/icons";
+import { ChevronDown, ChevronUp, Trash2, X } from "@langfuse/icons";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
@@ -134,7 +134,7 @@ export function VirtualModelStepCard({
   };
 
   return (
-    <div className="border-border bg-background flex flex-col gap-2.5 rounded-lg border p-3">
+    <div className="border-border bg-background flex flex-col gap-3 rounded-lg border p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="bg-muted text-muted-foreground inline-flex size-5 items-center justify-center rounded-full text-xs font-bold">
@@ -175,117 +175,123 @@ export function VirtualModelStepCard({
         </div>
       </div>
 
-      {isWeightedSplit ? (
-        <div className="flex items-center gap-2">
-          <span className="text-muted-foreground min-w-0 flex-1 text-xs">
-            Split by weight
-          </span>
-          <span className="text-muted-foreground w-20 text-center text-xs">
-            Weight
-          </span>
-          <span className="w-6 shrink-0" aria-hidden />
-        </div>
-      ) : null}
-
       <div className="flex flex-col gap-2">
-        {step.targets.map((target, targetIndex) => {
-          const currentValue =
-            target.connectionId && target.model
-              ? formatVirtualModelTargetValue(target.connectionId, target.model)
-              : "";
-          const rowOptions = selectOptions.map((option) =>
-            option.value !== currentValue && selectedKeys.has(option.value)
-              ? {
-                  ...option,
-                  disabled: true as const,
-                  disabledReason: "Already added to this step",
-                }
-              : option,
-          );
-          const hasMissingOption =
-            Boolean(currentValue) &&
-            !selectOptions.some((option) => option.value === currentValue);
-          const effectiveOptions = hasMissingOption
-            ? [
-                {
-                  value: currentValue,
-                  label: target.model,
-                  secondaryLabel: "Unavailable connection",
-                },
-                ...rowOptions,
-              ]
-            : rowOptions;
-
-          return (
-            <div key={targetIndex} className="flex items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <SelectInput
-                  value={currentValue}
-                  options={effectiveOptions}
-                  placeholder="Select a model"
-                  search={{ placeholder: "Search models..." }}
-                  emptyMessage="No models available."
-                  noCapture
-                  onValueChange={(value) =>
-                    handleTargetModelChange(targetIndex, value)
-                  }
-                />
-              </div>
-
-              {isWeightedSplit ? (
-                <>
-                  <div className="flex w-20 shrink-0 items-center gap-1">
-                    <Input
-                      type="text"
-                      inputMode="numeric"
-                      aria-label={`Weight percentage for model ${targetIndex + 1}`}
-                      value={target.weight === 0 ? "" : String(target.weight)}
-                      onChange={(event) =>
-                        handleWeightChange(targetIndex, event.target.value)
-                      }
-                      error={Boolean(weightSumError)}
-                    />
-                    <span className="text-muted-foreground shrink-0 text-xs">
-                      %
-                    </span>
-                  </div>
-                  <IconButton
-                    type="button"
-                    icon={X}
-                    label="Remove model from step"
-                    variant="plain"
-                    size="sm"
-                    onClick={() => handleRemoveTarget(targetIndex)}
-                  />
-                </>
-              ) : null}
+        <div className="flex flex-col gap-1">
+          {isWeightedSplit ? (
+            <div className="flex items-center gap-2">
+              <span className="text-muted-foreground min-w-0 flex-1 text-xs">
+                Split by weight
+              </span>
+              <span className="text-muted-foreground w-20 text-left text-xs">
+                Weight
+              </span>
+              <span className="w-6 shrink-0" aria-hidden />
             </div>
-          );
-        })}
-      </div>
+          ) : null}
 
-      {(weightSumError ?? errorMessage) ? (
-        <p className="text-destructive text-xs">
-          {weightSumError ?? errorMessage}
-        </p>
-      ) : null}
+          <div className="flex flex-col gap-2">
+            {step.targets.map((target, targetIndex) => {
+              const currentValue =
+                target.connectionId && target.model
+                  ? formatVirtualModelTargetValue(
+                      target.connectionId,
+                      target.model,
+                    )
+                  : "";
+              const rowOptions = selectOptions.map((option) =>
+                option.value !== currentValue && selectedKeys.has(option.value)
+                  ? {
+                      ...option,
+                      disabled: true as const,
+                      disabledReason: "Already added to this step",
+                    }
+                  : option,
+              );
+              const hasMissingOption =
+                Boolean(currentValue) &&
+                !selectOptions.some((option) => option.value === currentValue);
+              const effectiveOptions = hasMissingOption
+                ? [
+                    {
+                      value: currentValue,
+                      label: target.model,
+                      secondaryLabel: "Unavailable connection",
+                    },
+                    ...rowOptions,
+                  ]
+                : rowOptions;
 
-      {canAddTarget ? (
-        <div className="pt-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            icon={Plus}
-            text={
-              isWeightedSplit
-                ? "Add model to split"
-                : "Split traffic with another model"
-            }
-            onClick={handleAddTarget}
-          />
+              return (
+                <div key={targetIndex} className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <SelectInput
+                      value={currentValue}
+                      options={effectiveOptions}
+                      placeholder="Select a model"
+                      search={{ placeholder: "Search models..." }}
+                      emptyMessage="No models available."
+                      noCapture
+                      onValueChange={(value) =>
+                        handleTargetModelChange(targetIndex, value)
+                      }
+                    />
+                  </div>
+
+                  {isWeightedSplit ? (
+                    <>
+                      <div className="flex w-20 shrink-0 items-center gap-1">
+                        <Input
+                          type="text"
+                          inputMode="numeric"
+                          aria-label={`Weight percentage for model ${targetIndex + 1}`}
+                          value={
+                            target.weight === 0 ? "" : String(target.weight)
+                          }
+                          onChange={(event) =>
+                            handleWeightChange(targetIndex, event.target.value)
+                          }
+                          error={Boolean(weightSumError)}
+                        />
+                        <span className="text-muted-foreground shrink-0 text-xs">
+                          %
+                        </span>
+                      </div>
+                      <IconButton
+                        type="button"
+                        icon={X}
+                        label="Remove model from step"
+                        variant="plain"
+                        size="sm"
+                        onClick={() => handleRemoveTarget(targetIndex)}
+                      />
+                    </>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
         </div>
-      ) : null}
+
+        {(weightSumError ?? errorMessage) ? (
+          <p className="text-destructive text-xs">
+            {weightSumError ?? errorMessage}
+          </p>
+        ) : null}
+
+        {canAddTarget ? (
+          <div>
+            <TextActionButton
+              tone="muted"
+              text={
+                isWeightedSplit
+                  ? "Add model to split"
+                  : "Split traffic with another model"
+              }
+              onClick={handleAddTarget}
+            />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }
