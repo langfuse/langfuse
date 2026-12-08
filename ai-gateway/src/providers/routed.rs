@@ -99,7 +99,7 @@ pub(super) async fn forward(
     capture.record_guardrails(&permit.guardrails);
 
     let attempts = RoutedAttempts {
-        destinations: transport.destination_clients(),
+        destinations: transport.destinations.clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
         body_prefix,
@@ -209,9 +209,7 @@ impl RoutedAttempts {
         &self,
         connection: &ProviderConnection,
     ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
-        let (client, url) = self
-            .destinations
-            .resolve_destination(self.route, connection)?;
+        let (client, url) = self.destinations.resolve(self.route, connection)?;
         let extra_headers = extra_connection_headers(connection)?;
         let model_bytes = Bytes::from(
             serde_json::to_vec(connection.provider_model())

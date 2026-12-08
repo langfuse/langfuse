@@ -105,7 +105,7 @@ fn tcp_keepalive_retries_cover_timeout_within_kernel_bounds() {
 
 fn provider_with_policy(origin: String, policy: OutboundPolicy) -> ProviderTransport {
     let mut provider = ProviderTransport::with_limits(ProviderLimits::default(), policy).unwrap();
-    provider.origin_override = Some(origin);
+    provider.destinations.origin_override = Some(origin);
     provider
 }
 

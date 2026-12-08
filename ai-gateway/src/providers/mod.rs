@@ -178,13 +178,10 @@ pub(crate) struct RequestBody {
 pub(crate) type BodyReservation = Box<dyn Send + Sync>;
 
 pub struct ProviderTransport {
-    client: ClientWithMiddleware,
-    custom_base_url_client: ClientWithMiddleware,
+    pub(super) destinations: DestinationClients,
     limits: ProviderLimits,
     telemetry: Option<crate::telemetry::Telemetry>,
     cpu: CpuWork,
-    origin_override: Option<String>,
-    policy: Arc<OutboundPolicy>,
 }
 
 impl ProviderTransport {
@@ -204,16 +201,18 @@ impl ProviderTransport {
             .build()
             .map_err(|_| ProviderError::Configuration)?;
         Ok(Self {
-            client: crate::observability::instrument_client(client, "provider.headers"),
-            custom_base_url_client: crate::observability::instrument_client(
-                custom_base_url_client,
-                "provider.headers",
-            ),
+            destinations: DestinationClients {
+                client: crate::observability::instrument_client(client, "provider.headers"),
+                custom_base_url_client: crate::observability::instrument_client(
+                    custom_base_url_client,
+                    "provider.headers",
+                ),
+                origin_override: None,
+                policy,
+            },
             limits,
             telemetry: None,
             cpu: CpuWork::new(),
-            origin_override: None,
-            policy,
         })
     }
 
@@ -375,7 +374,7 @@ impl ProviderTransport {
         let api_format = route.api_format();
         let provider_model = context.connection().provider_model();
         // A rejected destination returns before any generation is recorded.
-        let (client, url) = self.resolve_destination(route, context.connection())?;
+        let (client, url) = self.destinations.resolve(route, context.connection())?;
         let extra_headers = extra_connection_headers(context.connection())?;
         let redactions = std::mem::take(&mut permit.redactions);
         let (mut capture, reservation) = self
@@ -472,15 +471,6 @@ impl ProviderTransport {
         self.limits.execution.stall_timeout
     }
 
-    pub(super) fn destination_clients(&self) -> DestinationClients {
-        DestinationClients {
-            client: self.client.clone(),
-            custom_base_url_client: self.custom_base_url_client.clone(),
-            policy: Arc::clone(&self.policy),
-            origin_override: self.origin_override.clone(),
-        }
-    }
-
     /// Relay a gateway-built response body under the execution deadlines, holding
     /// `owner` until the client has read it or the relay ends.
     pub(crate) fn relay_buffered<T: Send + 'static>(&self, body: Vec<u8>, owner: T) -> Body {
@@ -492,21 +482,6 @@ impl ProviderTransport {
         )
     }
 
-    fn resolve_destination(
-        &self,
-        route: Route,
-        connection: &ProviderConnection,
-    ) -> Result<(&ClientWithMiddleware, reqwest::Url), ProviderError> {
-        resolve_provider_destination(
-            &self.client,
-            &self.custom_base_url_client,
-            &self.policy,
-            self.origin_override.as_deref(),
-            route,
-            connection,
-        )
-    }
-
     #[cfg(test)]
     pub(crate) fn for_test(base_url: String, limits: ProviderLimits) -> Self {
         // Test providers listen on loopback, which the default policy blocks.
@@ -515,7 +490,7 @@ impl ProviderTransport {
             ..OutboundPolicy::default()
         };
         let mut provider = Self::with_limits(limits, policy).unwrap();
-        provider.origin_override = Some(base_url);
+        provider.destinations.origin_override = Some(base_url);
         provider
     }
 }
@@ -612,6 +587,7 @@ fn reject_busy_response(mut capture: ExecutionCapture, chunks: &[Bytes]) -> Forw
     ForwardError::Busy
 }
 
+#[derive(Clone)]
 pub(super) struct DestinationClients {
     client: ClientWithMiddleware,
     custom_base_url_client: ClientWithMiddleware,
@@ -620,50 +596,34 @@ pub(super) struct DestinationClients {
 }
 
 impl DestinationClients {
-    pub(super) fn resolve_destination(
+    pub(super) fn resolve(
         &self,
         route: Route,
         connection: &ProviderConnection,
     ) -> Result<(&ClientWithMiddleware, reqwest::Url), ProviderError> {
-        resolve_provider_destination(
-            &self.client,
-            &self.custom_base_url_client,
-            &self.policy,
-            self.origin_override.as_deref(),
-            route,
-            connection,
-        )
-    }
-}
-
-fn resolve_provider_destination<'a>(
-    client: &'a ClientWithMiddleware,
-    custom_base_url_client: &'a ClientWithMiddleware,
-    policy: &OutboundPolicy,
-    origin_override: Option<&str>,
-    route: Route,
-    connection: &ProviderConnection,
-) -> Result<(&'a ClientWithMiddleware, reqwest::Url), ProviderError> {
-    let base = origin_override
-        .unwrap_or_else(|| connection.base_url())
-        .trim_end_matches('/');
-    let mut raw = String::with_capacity(base.len() + route.path().len());
-    raw.push_str(base);
-    raw.push_str(route.path());
-    let url = reqwest::Url::parse(&raw).map_err(|_| ProviderError::Configuration)?;
-    if connection.has_custom_base_url() {
-        // Literal IP hosts never reach the DNS resolver, so the policy also runs here.
-        if let Err(error) = policy.check_url(&url) {
-            tracing::warn!(%error, "blocked provider destination");
-            return Err(ProviderError::Configuration);
+        let base = self
+            .origin_override
+            .as_deref()
+            .unwrap_or_else(|| connection.base_url())
+            .trim_end_matches('/');
+        let mut raw = String::with_capacity(base.len() + route.path().len());
+        raw.push_str(base);
+        raw.push_str(route.path());
+        let url = reqwest::Url::parse(&raw).map_err(|_| ProviderError::Configuration)?;
+        if connection.has_custom_base_url() {
+            // Literal IP hosts never reach the DNS resolver, so the policy also runs here.
+            if let Err(error) = self.policy.check_url(&url) {
+                tracing::warn!(%error, "blocked provider destination");
+                return Err(ProviderError::Configuration);
+            }
+            Ok((&self.custom_base_url_client, url))
+        } else {
+            if let Err(error) = self.policy.check_allowed_host(&url) {
+                tracing::warn!(%error, "blocked provider destination");
+                return Err(ProviderError::Configuration);
+            }
+            Ok((&self.client, url))
         }
-        Ok((custom_base_url_client, url))
-    } else {
-        if let Err(error) = policy.check_allowed_host(&url) {
-            tracing::warn!(%error, "blocked provider destination");
-            return Err(ProviderError::Configuration);
-        }
-        Ok((client, url))
     }
 }
 
