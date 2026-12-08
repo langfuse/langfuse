@@ -1,8 +1,20 @@
+import { type ComponentProps } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AddWidgetDialog } from "./AddWidgetDialog";
 import { DashboardBlocksProvider } from "./DashboardBlocksProvider";
 import { DashboardBlocksAddMenu } from "./DashboardBlocksAddMenu";
+import { useDashboardBlocks } from "./dashboard-block-context";
+
+function AuthoringStatus() {
+  const { capabilitiesError, retryCapabilities } = useDashboardBlocks();
+  return (
+    <>
+      <output>{capabilitiesError}</output>
+      <button onClick={retryCapabilities}>Retry loading</button>
+    </>
+  );
+}
 
 const capabilities = vi.hoisted(() => ({
   isPending: true,
@@ -66,11 +78,15 @@ it("keeps the requested dialog open through loading and failure before enabling 
 
 it("waits for the dashboard before enabling the add action, even with cached capabilities", () => {
   const onAdd = vi.fn();
-  const content = (dashboardReady: boolean) => (
+  const content = (
+    dashboardState: ComponentProps<
+      typeof DashboardBlocksProvider
+    >["dashboardState"],
+  ) => (
     <DashboardBlocksProvider
       projectId="project"
       dashboardId="dashboard"
-      dashboardReady={dashboardReady}
+      dashboardState={dashboardState}
       canEdit
       readPath="v4"
       dateRange={undefined}
@@ -78,21 +94,35 @@ it("waits for the dashboard before enabling the add action, even with cached cap
       widgets={[]}
     >
       <DashboardBlocksAddMenu text="Add widget" onExistingWidget={onAdd} />
+      <AuthoringStatus />
     </DashboardBlocksProvider>
   );
   capabilities.isPending = false;
-  const { rerender } = render(content(false));
+  const { rerender } = render(content({ status: "loading" }));
   const add = screen.getByRole("button", { name: "Add widget" });
   expect(add).toBeDisabled();
   fireEvent.click(add);
   expect(onAdd).not.toHaveBeenCalled();
 
+  const retryDashboard = vi.fn();
+  rerender(content({ status: "error", retry: retryDashboard }));
+  expect(add).toBeEnabled();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "dashboard could not be loaded",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
+  expect(retryDashboard).toHaveBeenCalledOnce();
+  expect(capabilities.refetch).not.toHaveBeenCalled();
+
+  rerender(content({ status: "loading" }));
+  expect(add).toBeDisabled();
+
   capabilities.isPending = true;
-  rerender(content(true));
+  rerender(content({ status: "ready" }));
   expect(add).toBeDisabled();
 
   capabilities.isPending = false;
-  rerender(content(true));
+  rerender(content({ status: "ready" }));
   expect(add).toBeEnabled();
   fireEvent.click(add);
   expect(onAdd).toHaveBeenCalledOnce();

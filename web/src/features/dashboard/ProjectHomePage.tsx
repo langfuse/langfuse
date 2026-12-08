@@ -564,7 +564,15 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           dateRange={absoluteTimeRange}
           filterState={gridFilterState}
           widgets={definition.widgets}
-          dashboardReady={!isResolvingDashboard}
+          dashboardState={(() => {
+            if (displayedDashboard) return { status: "ready" };
+            if (isResolvingDashboard) return { status: "loading" };
+            return {
+              status: "error",
+              retry: () =>
+                peekId ? peekQuery.refetch() : homeDashboard.refetch(),
+            };
+          })()}
         >
           {!isDashboardDataReady || isResolvingDashboard ? (
             <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">

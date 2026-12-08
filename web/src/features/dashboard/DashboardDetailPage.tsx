@@ -1497,9 +1497,14 @@ function DashboardDetailView({
                   dateRange={absoluteTimeRange}
                   filterState={gridFilterState}
                   widgets={dashboardDefinition?.widgets ?? []}
-                  dashboardReady={
-                    !dashboard.isPending && Boolean(dashboard.data)
-                  }
+                  dashboardState={(() => {
+                    if (dashboard.data) return { status: "ready" };
+                    if (dashboard.isPending) return { status: "loading" };
+                    return {
+                      status: "error",
+                      retry: () => dashboard.refetch(),
+                    };
+                  })()}
                 >
                   <Page
                     withPadding

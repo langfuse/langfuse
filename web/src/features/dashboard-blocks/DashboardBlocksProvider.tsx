@@ -5,6 +5,7 @@ import {
   clearPendingPresetEdit,
 } from "./homePresetNavigation";
 import { type FilterState } from "@langfuse/shared";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { type DashboardPlacement } from "@/src/features/widgets/components/DashboardGrid";
@@ -26,7 +27,7 @@ export function DashboardBlocksProvider({
   dateRange,
   filterState,
   widgets,
-  dashboardReady = true,
+  dashboardState,
   children,
 }: {
   projectId: string;
@@ -37,7 +38,10 @@ export function DashboardBlocksProvider({
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
   widgets: DashboardPlacement[];
-  dashboardReady?: boolean;
+  dashboardState:
+    | { status: "loading" }
+    | { status: "ready" }
+    | { status: "error"; retry: () => void };
   children: ReactNode;
 }) {
   const capture = usePostHogClientCapture();
@@ -66,13 +70,28 @@ export function DashboardBlocksProvider({
   useEffect(() => {
     if (pendingEdit) clearPendingPresetEdit(pendingEdit);
   }, [pendingEdit]);
+  const dashboardReady = dashboardState.status === "ready";
   const canAuthor = dashboardReady && (canEdit || canCloneToEdit);
   const capabilitiesQuery = useDashboardBlockCapabilities(projectId, canAuthor);
   const capabilities = canAuthor
     ? (capabilitiesQuery.data ?? { multiQuery: false, markdown: false })
     : { multiQuery: false, markdown: false };
   const capabilitiesPending =
-    !dashboardReady || (canAuthor && capabilitiesQuery.isPending);
+    dashboardState.status === "loading" ||
+    (canAuthor && capabilitiesQuery.isPending);
+  const dashboardError =
+    dashboardState.status === "error"
+      ? "This dashboard could not be loaded. Please try again."
+      : null;
+  const capabilitiesError =
+    dashboardError ??
+    (capabilitiesQuery.isError
+      ? "Could not load widget permissions. Please try again."
+      : null);
+  const retryCapabilities =
+    dashboardState.status === "error"
+      ? dashboardState.retry
+      : () => capabilitiesQuery.refetch();
   const track: DashboardBlocksContextValue["track"] = (
     action,
     blockKind,
@@ -111,6 +130,21 @@ export function DashboardBlocksProvider({
         }
       }}
       renderDialog={({ state: request, closeDialog }) => {
+        if (dashboardError)
+          return (
+            <Dialog title="Widget unavailable" noCapture>
+              <Dialog.Body>
+                <div className="flex flex-col items-start gap-4">
+                  <p role="alert">{dashboardError}</p>
+                  <Button
+                    text="Try again"
+                    variant="outline"
+                    onClick={retryCapabilities}
+                  />
+                </div>
+              </Dialog.Body>
+            </Dialog>
+          );
         const preset =
           request.kind === "multiQuery" ? request.preset : undefined;
         const isNew = !request.definition && !preset;
@@ -118,7 +152,7 @@ export function DashboardBlocksProvider({
           (preset && preset === presetInCopy) ||
           request === pendingEdit?.widget
         ) {
-          if (!dashboardReady || capabilitiesPending)
+          if (capabilitiesPending)
             return (
               <Dialog title="Opening widget" noCapture>
                 <Dialog.Body>
@@ -187,10 +221,8 @@ export function DashboardBlocksProvider({
             dateRange,
             filterState,
             capabilitiesPending,
-            capabilitiesError: capabilitiesQuery.isError
-              ? "Could not load widget permissions. Please try again."
-              : null,
-            retryCapabilities: () => capabilitiesQuery.refetch(),
+            capabilitiesError,
+            retryCapabilities,
             capabilities,
             openEditor: (request) => {
               if (!canEdit || !capabilities[request.kind]) return;
