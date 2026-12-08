@@ -1,4 +1,8 @@
-import { type HaloAutomationRunReason, type Prisma } from "../../db";
+import {
+  type HaloAutomationRun,
+  type HaloAutomationRunReason,
+  type Prisma,
+} from "../../db";
 import { ForbiddenError } from "../../errors/ForbiddenError";
 import {
   groupRoleGrants,
@@ -119,12 +123,31 @@ export async function haloAutomationCapacity(
   return null;
 }
 
+const claimAutomationInclude = {
+  project: {
+    select: {
+      deletedAt: true,
+      orgId: true,
+      organization: { select: { aiFeaturesEnabled: true } },
+    },
+  },
+} satisfies Prisma.HaloAutomationInclude;
+
+type ClaimedHaloAutomationRun = {
+  run: HaloAutomationRun;
+  automation: Prisma.HaloAutomationGetPayload<{
+    include: typeof claimAutomationInclude;
+  }>;
+  deadline: number;
+  toolPolicy: ReturnType<typeof createHaloAutomationToolPolicy>;
+};
+
 export async function claimHaloAutomationRun(
   tx: Prisma.TransactionClient,
   projectId: string,
   runId: string,
   platformDurationSeconds: number,
-) {
+): Promise<ClaimedHaloAutomationRun | null> {
   await lockHaloAutomationProject(tx, projectId);
   const run = await tx.haloAutomationRun.findFirst({
     where: {
@@ -133,17 +156,7 @@ export async function claimHaloAutomationRun(
       status: { in: ["QUEUED", "RESERVED"] },
     },
     include: {
-      automation: {
-        include: {
-          project: {
-            select: {
-              deletedAt: true,
-              orgId: true,
-              organization: { select: { aiFeaturesEnabled: true } },
-            },
-          },
-        },
-      },
+      automation: { include: claimAutomationInclude },
     },
   });
   if (!run) return null;
