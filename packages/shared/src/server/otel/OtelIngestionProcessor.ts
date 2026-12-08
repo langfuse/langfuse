@@ -733,12 +733,10 @@ export class OtelIngestionProcessor {
                     decodeMetadataValues,
                     scopeSpan.scope?.name,
                   ),
-                  release:
-                    (spanAttributes?.[
-                      LangfuseOtelSpanAttributes.RELEASE
-                    ] as string) ??
-                    resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-                    null,
+                  release: this.extractRelease(
+                    spanAttributes,
+                    resourceAttributes,
+                  ),
 
                   input: normalizedTools.input,
                   output: normalizedTools.output,
@@ -1168,10 +1166,9 @@ export class OtelIngestionProcessor {
         version: this.extractVersion(attributes, resourceAttributes) as
           | string
           | null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
         userId: this.extractUserId(
           attributes,
           decodeMetadataValues,
@@ -1215,10 +1212,9 @@ export class OtelIngestionProcessor {
         version: this.extractVersion(attributes, resourceAttributes) as
           | string
           | null,
-        release:
-          (attributes?.[LangfuseOtelSpanAttributes.RELEASE] as string) ??
-          resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
-          null,
+        release: this.extractRelease(attributes, resourceAttributes) as
+          | string
+          | null,
         // Child updates must not replace an explicit trace user with a fallback.
         userId: this.extractExplicitUserId(attributes, decodeMetadataValues),
         /** CMA session inference belongs to root traces and individual observations. */
@@ -4085,6 +4081,16 @@ export class OtelIngestionProcessor {
     return this.coerceScalarAttributeToString(
       attributes?.[LangfuseOtelSpanAttributes.VERSION] ??
         resourceAttributes?.["service.version"],
+    );
+  }
+
+  private extractRelease(
+    attributes: Record<string, unknown>,
+    resourceAttributes: Record<string, unknown>,
+  ): unknown {
+    return this.coerceScalarAttributeToString(
+      attributes?.[LangfuseOtelSpanAttributes.RELEASE] ??
+        resourceAttributes?.[LangfuseOtelSpanAttributes.RELEASE],
     );
   }
 
