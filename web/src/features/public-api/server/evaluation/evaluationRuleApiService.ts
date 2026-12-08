@@ -113,40 +113,57 @@ function assertPublicTraceRuleFilters(filters: Array<{ column: string }>) {
   }
 }
 
+function assertTraceRuleCreatable(input: CreateEvaluationRuleBodyType) {
+  if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+    throw new ForbiddenError(
+      "Trace rules can't run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Set the write mode to dual or events_only, or create an observation rule.",
+    );
+  }
+  assertPublicTraceRuleFilters(input.filter);
+}
+
+function toInternalRuleInput(
+  projectId: string,
+  input: CreateEvaluationRuleBodyType,
+) {
+  return {
+    projectId,
+    name: input.name,
+    enabled: input.enabled,
+    sampling: input.sampling,
+    filter: toInternalFilters(input.filter),
+    evaluatorAssignments: toInternalAssignments(input.evaluatorAssignments),
+  };
+}
+
+function createRuleForTarget(
+  service: RuleService,
+  target: CreateEvaluationRuleBodyType["target"],
+  rule: ReturnType<typeof toInternalRuleInput>,
+) {
+  return target === "trace"
+    ? service.createTraceTranscriptRule(
+        { ...rule, targetObject: TopicsTargetObject },
+        null,
+      )
+    : service.create({ ...rule, targetObject: EvalTargetObject.EVENT }, null);
+}
+
 export async function createEvaluationRuleForPublicApi(params: {
   projectId: string;
   input: CreateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
   if (params.input.target === "trace") {
-    if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
-      throw new ForbiddenError(
-        "Trace rules can't run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Set the write mode to dual or events_only, or create an observation rule.",
-      );
-    }
-    assertPublicTraceRuleFilters(params.input.filter);
+    assertTraceRuleCreatable(params.input);
   }
-  const service = ruleService(params.auditScope);
-  const rule = {
-    projectId: params.projectId,
-    name: params.input.name,
-    enabled: params.input.enabled,
-    sampling: params.input.sampling,
-    filter: toInternalFilters(params.input.filter),
-    evaluatorAssignments: toInternalAssignments(
-      params.input.evaluatorAssignments,
-    ),
-  };
+  const rule = toInternalRuleInput(params.projectId, params.input);
   return toPublicRule(
-    params.input.target === "trace"
-      ? await service.createTraceTranscriptRule(
-          { ...rule, targetObject: TopicsTargetObject },
-          null,
-        )
-      : await service.create(
-          { ...rule, targetObject: EvalTargetObject.EVENT },
-          null,
-        ),
+    await createRuleForTarget(
+      ruleService(params.auditScope),
+      params.input.target,
+      rule,
+    ),
   );
 }
 
