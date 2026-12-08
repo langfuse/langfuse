@@ -32,7 +32,10 @@ import { PostHog } from "posthog-node";
 import { recordExportVolume } from "../../services/exportVolumeMetric";
 import { isExportCaughtUp } from "../../services/exportStalenessMetric";
 import { assertExportSourceWritable } from "../exportWriteModeGuard";
-import { classifyCustomerFault } from "../integrations/customerFaultClassification";
+import {
+  classifyCustomerFault,
+  type CustomerFaultReason,
+} from "../integrations/customerFaultClassification";
 import { isFinalBullmqAttempt } from "../integrations/bullmqAttempts";
 import { env, v4WritesToLegacyTables } from "../../env";
 
@@ -483,16 +486,11 @@ export const handlePostHogIntegrationProjectJob = async (
       faultReason === "endpoint_not_found"
         ? await confirmPersistentNotFound(job, error, postHogIntegration)
         : faultReason;
-    // Bounded like blob's extractStorageErrorMessage: today's classified
-    // messages are short static strings, but persisted error text should not
-    // grow unbounded if a future classified path carries a large SDK body.
-    const message =
-      reason === "endpoint_not_found"
-        ? postHogNotFoundDisabledError(postHogIntegration.posthogHostName)
-        : (error instanceof Error ? error.message : String(error)).slice(
-            0,
-            1000,
-          );
+    const message = persistedErrorMessage(
+      reason,
+      error,
+      postHogIntegration.posthogHostName,
+    );
 
     if (faultReason === undefined) {
       await endNotFoundWindow(job, error, postHogIntegration);
@@ -594,6 +592,21 @@ async function confirmPersistentNotFound(
     data: { lastError: marker, lastErrorAt: new Date() },
   });
   return undefined;
+}
+
+// Bounded like blob's extractStorageErrorMessage: today's classified messages
+// are short static strings, but persisted error text should not grow unbounded
+// if a future classified path carries a large SDK body.
+function persistedErrorMessage(
+  reason: CustomerFaultReason | undefined,
+  error: unknown,
+  host: string,
+): string {
+  if (reason === "endpoint_not_found") {
+    return postHogNotFoundDisabledError(host);
+  }
+  const text = error instanceof Error ? error.message : String(error);
+  return text.slice(0, 1000);
 }
 
 // Only an unbroken series of 404 runs counts toward the window, so a run that
