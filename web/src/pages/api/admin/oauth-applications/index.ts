@@ -95,7 +95,9 @@ export default async function handler(
   );
   const data = {
     clientId,
-    clientSecretHash: clientSecret ? hashClientSecret(clientSecret) : null,
+    clientSecretHash: clientSecret
+      ? await hashClientSecret(clientSecret)
+      : null,
     name: parsed.data.name,
     redirectUris: parsed.data.redirectUris,
     scopes: parsed.data.scopes,

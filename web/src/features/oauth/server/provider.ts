@@ -225,7 +225,7 @@ async function createProvider(): Promise<Provider> {
   ) {
     return this.clientSecret
       ? clientSecretMatches(actual, this.clientSecret)
-      : false;
+      : Promise.resolve(false);
   };
   for (const [Token, prefix] of [
     [provider.AccessToken, ACCESS_TOKEN_PREFIX],
