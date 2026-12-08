@@ -614,6 +614,48 @@ describe("useSessionConversationTimelineController", () => {
     expect(feed.scrollTop).toBe(40);
   });
 
+  it("does not jump again when the selected trace changes after entry", () => {
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-1", "trace-2", "trace-3", "trace-b"].map(
+      (id) => ({
+        trace: { ...trace, id },
+        itemId: id,
+      }),
+    );
+    const view = renderHook(
+      ({ id }: { id: string }) =>
+        useSessionConversationTimelineController(traces, undefined, id),
+      { initialProps: { id: "trace-b" } },
+    );
+    expect(feed.scrollTop).toBe(300);
+    view.rerender({ id: "trace-0" });
+    expect(feed.scrollTop).toBe(300);
+  });
+
+  it("keeps the opened turn padded after its row grows", () => {
+    const feed = createMeasuredFeed();
+    const traces = ["trace-a", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    let measurements = [{ start: 16 }, { start: 400 }];
+    vi.spyOn(virtualizer, "getTotalSize").mockImplementation(
+      () => measurements[measurements.length - 1]!.start + 80,
+    );
+    vi.spyOn(virtualizer, "measurementsCache", "get").mockImplementation(
+      () => measurements,
+    );
+    const view = renderHook(
+      ({ items }: { items: { trace: typeof trace; itemId: string }[] }) =>
+        useSessionConversationTimelineController(items, undefined, "trace-b"),
+      { initialProps: { items: traces } },
+    );
+    expect(feed.scrollTop).toBe(0);
+    measurements = [{ start: 16 }, { start: 1_800 }];
+    view.rerender({ items: traces.map((item) => ({ ...item })) });
+    expect(feed.scrollTop).toBe(1_380);
+  });
+
   it("scrolls to the exact row when multiple rows share an observation", () => {
     const feed = document.createElement("div");
     Object.defineProperty(feed, "clientHeight", { value: 500 });

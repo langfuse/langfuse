@@ -17,6 +17,56 @@ const SESSION_TIMELINE_ANCHOR_RATIO = 0.2;
 const SESSION_TIMELINE_SCROLL_PADDING_PX = 16;
 const SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS = 80;
 const SESSION_TIMELINE_HIGHLIGHT_MS = 1_500;
+
+function getInstantOpenScrollTop(
+  feed: HTMLElement,
+  index: number,
+  measurements: readonly { start: number }[],
+  totalSize: number,
+  traceId: string,
+  itemId: string,
+) {
+  const itemOffset = measurements[index]?.start;
+  if (itemOffset === undefined) return undefined;
+  const entry = Array.from(
+    feed.querySelectorAll<HTMLElement>("[data-session-trace-id]"),
+  ).find(
+    (element) =>
+      element.dataset.sessionTraceId === traceId &&
+      (!element.dataset.sessionItemId ||
+        element.dataset.sessionItemId === itemId),
+  );
+  const viewportHeight = feed.clientHeight;
+  const contentEnd = measurements[index + 1]?.start ?? totalSize;
+  const entryBottom = entry
+    ? feed.scrollTop +
+      entry.getBoundingClientRect().bottom -
+      feed.getBoundingClientRect().top -
+      feed.clientTop
+    : contentEnd;
+  const maxScrollOffset = Math.max(0, totalSize - viewportHeight);
+  const showsEntireItem =
+    contentEnd - itemOffset + SESSION_TIMELINE_SCROLL_PADDING_PX <=
+    viewportHeight;
+  const spyTop = getScrollOffsetForScrollSpyAnchor({
+    anchor: itemOffset,
+    viewportHeight,
+    totalSize,
+    endTransitionRatio: 0.2,
+    viewportInset: viewportHeight * SESSION_TIMELINE_ANCHOR_RATIO,
+  });
+  // A turn that fits keeps its own bottom padding in view. A taller turn
+  // aligns to the top with the same 1rem inset the sidebar uses.
+  return showsEntireItem
+    ? Math.min(maxScrollOffset, Math.max(spyTop, entryBottom - viewportHeight))
+    : Math.max(
+        0,
+        Math.min(
+          itemOffset - SESSION_TIMELINE_SCROLL_PADDING_PX,
+          maxScrollOffset,
+        ),
+      );
+}
 export type SessionConversationTimelineScrollTarget = {
   itemId?: string;
   traceId: string;
@@ -73,6 +123,8 @@ export function useSessionConversationTimelineController(
   const latestTracesRef = useRef(traces);
   latestTracesRef.current = traces;
   const openedTraceIdRef = useRef<string | null>(null);
+  const alignedScrollTopRef = useRef<number | null>(null);
+  const releasedInitialScrollRef = useRef(false);
   useEffect(
     () => () => {
       navigationCleanupRef.current?.();
@@ -110,7 +162,9 @@ export function useSessionConversationTimelineController(
     highlightCleanupRef.current = null;
     navigationCleanupRef.current?.();
     navigationCleanupRef.current = null;
-    if (initialTraceId) openedTraceIdRef.current = initialTraceId;
+    if (initialTraceId && openedTraceIdRef.current === null) {
+      openedTraceIdRef.current = initialTraceId;
+    }
     setSelection(null);
     const feed = feedRef.current;
     const traceId = traces[index]?.trace.id;
@@ -141,6 +195,7 @@ export function useSessionConversationTimelineController(
     };
     const cancel = () => {
       cleanup();
+      releasedInitialScrollRef.current = true;
       highlightCleanupRef.current?.();
       navigationCleanupRef.current = null;
       feed.scrollTo({ top: feed.scrollTop, behavior: "instant" });
@@ -235,17 +290,6 @@ export function useSessionConversationTimelineController(
         : itemOffset;
       const viewportHeight = feed.clientHeight;
       const totalSize = virtualizer.getTotalSize();
-      const maxScrollOffset = Math.max(0, totalSize - viewportHeight);
-      const contentEnd = measurements[currentIndex + 1]?.start ?? totalSize;
-      const showsEntireItem =
-        contentEnd - itemOffset + SESSION_TIMELINE_SCROLL_PADDING_PX <=
-        viewportHeight;
-      const entryBottom = entry
-        ? feed.scrollTop +
-          entry.getBoundingClientRect().bottom -
-          feed.getBoundingClientRect().top -
-          feed.clientTop
-        : contentEnd;
       const spyTop = getScrollOffsetForScrollSpyAnchor({
         anchor,
         viewportHeight,
@@ -254,23 +298,18 @@ export function useSessionConversationTimelineController(
         viewportInset: viewportHeight * SESSION_TIMELINE_ANCHOR_RATIO,
       });
       // The opened turn jumps into place. Sidebar clicks keep the scroll-spy
-      // anchor. A turn that fits keeps its own bottom padding in view; a taller
-      // turn aligns to the top with the same 1rem inset.
-      let top = spyTop;
-      if (behavior === "instant") {
-        top = showsEntireItem
-          ? Math.min(
-              maxScrollOffset,
-              Math.max(spyTop, entryBottom - viewportHeight),
-            )
-          : Math.max(
-              0,
-              Math.min(
-                itemOffset - SESSION_TIMELINE_SCROLL_PADDING_PX,
-                maxScrollOffset,
-              ),
-            );
-      }
+      // anchor.
+      const top =
+        behavior === "instant"
+          ? (getInstantOpenScrollTop(
+              feed,
+              currentIndex,
+              measurements,
+              totalSize,
+              traceId,
+              currentItemId,
+            ) ?? spyTop)
+          : spyTop;
       const targetChanged =
         previousTarget === undefined || Math.abs(previousTarget - top) > 1;
       if (targetChanged) {
@@ -298,6 +337,7 @@ export function useSessionConversationTimelineController(
           : feed.scrollTop + Math.sign(distance) * step;
       if (reduceMotion ? targetChanged : nextTop !== feed.scrollTop) {
         feed.scrollTo({ top: nextTop, behavior: "instant" });
+        if (behavior === "instant") alignedScrollTopRef.current = nextTop;
       }
       if (highlightTarget && highlightTarget !== highlightedTarget) {
         const targetBounds = highlightTarget.getBoundingClientRect();
@@ -417,18 +457,63 @@ export function useSessionConversationTimelineController(
     (selectedStart > maximumAnchor || selectedEnd <= minimumAnchor);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const openedTraceListKey = traces.map((item) => item.trace.id).join("\0");
+  const openedTraceTotalSize = virtualizer.getTotalSize();
   // Declared after useVirtualizer so this runs after that hook's layout
   // effect, which attaches the feed and restores scroll offset 0.
   useLayoutEffect(() => {
-    if (!initialTraceId || openedTraceIdRef.current === initialTraceId) return;
-    if (!feedRef.current) return;
-    const index = latestTracesRef.current.findIndex(
+    const feed = feedRef.current;
+    if (!initialTraceId || !feed) return;
+    const currentTraces = latestTracesRef.current;
+    const index = currentTraces.findIndex(
       (item) => item.trace.id === initialTraceId,
     );
     if (index < 0) return;
-    openedTraceIdRef.current = initialTraceId;
-    onSelectRef.current(index, undefined, undefined, undefined, "instant");
-  }, [feedRef, initialTraceId, traces]);
+    if (
+      openedTraceIdRef.current !== null &&
+      openedTraceIdRef.current !== initialTraceId
+    ) {
+      return;
+    }
+    if (openedTraceIdRef.current === null) {
+      openedTraceIdRef.current = initialTraceId;
+      onSelectRef.current(index, undefined, undefined, undefined, "instant");
+      alignedScrollTopRef.current = feed.scrollTop;
+      return;
+    }
+    if (
+      releasedInitialScrollRef.current ||
+      alignedScrollTopRef.current === null
+    ) {
+      return;
+    }
+    if (Math.abs(feed.scrollTop - alignedScrollTopRef.current) > 1) {
+      releasedInitialScrollRef.current = true;
+      return;
+    }
+    const item = currentTraces[index];
+    if (!item) return;
+    const nextTop = getInstantOpenScrollTop(
+      feed,
+      index,
+      virtualizer.measurementsCache,
+      virtualizer.getTotalSize(),
+      item.trace.id,
+      item.itemId ?? item.trace.id,
+    );
+    if (nextTop === undefined || Math.abs(nextTop - feed.scrollTop) <= 1) {
+      return;
+    }
+    feed.scrollTo({ top: nextTop, behavior: "instant" });
+    alignedScrollTopRef.current = feed.scrollTop;
+  }, [
+    feedRef,
+    initialTraceId,
+    openedTraceListKey,
+    openedTraceTotalSize,
+    virtualizer,
+    virtualizer.measurementsCache,
+  ]);
   return {
     activeItemId:
       selection &&
