@@ -21,6 +21,7 @@ const CreateApplicationSchema = z.object({
     .array(z.string().refine(isApiScope, "Unknown Langfuse API scope"))
     .default([]),
   confidential: z.boolean().default(true),
+  firstParty: z.boolean().default(false),
 });
 
 const APPLICATION_SELECT = {
@@ -29,6 +30,7 @@ const APPLICATION_SELECT = {
   redirectUris: true,
   scopes: true,
   clientSecretHash: true,
+  isFirstParty: true,
   createdAt: true,
 } as const;
 
@@ -38,6 +40,7 @@ function toResponse(application: {
   redirectUris: string[];
   scopes: string[];
   clientSecretHash: string | null;
+  isFirstParty: boolean;
   createdAt: Date;
 }) {
   return {
@@ -46,13 +49,15 @@ function toResponse(application: {
     redirectUris: application.redirectUris,
     scopes: application.scopes,
     confidential: application.clientSecretHash !== null,
+    firstParty: application.isFirstParty,
     createdAt: application.createdAt,
   };
 }
 
 /**
  * Registers OAuth applications (GET lists, POST creates). A confidential
- * application's secret is returned once, in the POST response.
+ * application's secret is returned once, in the POST response. `firstParty`
+ * marks one of Langfuse's own applications as verified on the consent page.
  */
 export default async function handler(
   req: NextApiRequest,
@@ -101,6 +106,7 @@ export default async function handler(
     name: parsed.data.name,
     redirectUris: parsed.data.redirectUris,
     scopes: parsed.data.scopes,
+    isFirstParty: parsed.data.firstParty,
   };
 
   const provider = await getOAuthProvider();
