@@ -5,10 +5,10 @@
   },
   "forwardPorts": [3000, 5432, 6379, 8123, 9000],
   // Turbo replays host-specific outputs such as the native addon, so the
-  // container must not share the host checkout's turbo cache. Docker creates
-  // the volume root-owned, so hand it to the non-root container user.
-  "mounts": [
-    "source=langfuse-turbo-cache,target=${containerWorkspaceFolder}/.turbo,type=volume"
-  ],
-  "postCreateCommand": "sudo chown -R \"$(id -u):$(id -g)\" .turbo && cp .env.dev.example .env && pnpm i"
+  // container must not share the host checkout's turbo cache. Keep it outside
+  // the bind-mounted workspace so nothing in the checkout changes owner.
+  "remoteEnv": {
+    "TURBO_CACHE_DIR": "${containerEnv:HOME}/.cache/turbo"
+  },
+  "postCreateCommand": "cp .env.dev.example .env && pnpm i"
 }

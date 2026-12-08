@@ -236,8 +236,8 @@
     },
     // `napi build` compiles a host-specific binary. Replaying it is safe only
     // because CI's turbo cache prefix includes runner OS and arch, Docker
-    // builds start without a turbo cache, and the devcontainer keeps its own
-    // .turbo volume. The env keys keep thin-LTO test builds and
+    // builds start without a turbo cache, and the devcontainer sets its own
+    // TURBO_CACHE_DIR. The env keys keep thin-LTO test builds and
     // cargo-auditable builds from sharing an entry.
     "@langfuse/native#build": {
       "dependsOn": [],
