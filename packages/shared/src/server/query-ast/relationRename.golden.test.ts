@@ -425,13 +425,13 @@ describe("relation rename pass alone: node kinds", () => {
           .selectFrom((eb) =>
             eb
               .selectFrom("traces as t")
-              .select(["t.id", "t.name"])
+              .select("t.id")
               .where((inner) =>
                 inner.exists(inner.selectFrom("c").select("c.x")),
               )
               .as("q"),
           )
-          .select("q.name as q"),
+          .select("q.id as q"),
     ],
   ])(
     "rejects %s in a query that renames a relation",
