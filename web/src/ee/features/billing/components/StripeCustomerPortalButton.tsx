@@ -81,11 +81,13 @@ export const StripeCustomerPortalButton = ({
 
   if (variant === "inline-link") {
     return (
-      <InlineButton
-        text={loading ? "Opening…" : title}
-        onClick={onClick}
-        disabled={!orgId || loading}
-      />
+      <span className="inline-flex text-sm">
+        <InlineButton
+          text={loading ? "Opening…" : title}
+          onClick={onClick}
+          disabled={!orgId || loading}
+        />
+      </span>
     );
   }
 
