@@ -13160,6 +13160,7 @@
         "prices": {
           "input": 2e-6,
           "input_tokens": 2e-6,
+          "input_image_tokens": 2e-6,
           "input_cached_tokens": 0.5e-6,
           "input_cache_read": 0.5e-6,
           "cache_read_input_tokens": 0.5e-6,
@@ -13177,7 +13178,7 @@
         "priority": 1,
         "conditions": [
           {
-            "usageDetailPattern": "(input|prompt|cached)",
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
             "operator": "gte",
             "value": 200000,
             "caseSensitive": false
@@ -13186,6 +13187,7 @@
         "prices": {
           "input": 4e-6,
           "input_tokens": 4e-6,
+          "input_image_tokens": 4e-6,
           "input_cached_tokens": 1e-6,
           "input_cache_read": 1e-6,
           "cache_read_input_tokens": 1e-6,
@@ -13216,6 +13218,7 @@
         "prices": {
           "input": 2e-6,
           "input_tokens": 2e-6,
+          "input_image_tokens": 2e-6,
           "input_cached_tokens": 0.5e-6,
           "input_cache_read": 0.5e-6,
           "cache_read_input_tokens": 0.5e-6,
@@ -13233,7 +13236,7 @@
         "priority": 1,
         "conditions": [
           {
-            "usageDetailPattern": "(input|prompt|cached)",
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
             "operator": "gte",
             "value": 200000,
             "caseSensitive": false
@@ -13242,6 +13245,7 @@
         "prices": {
           "input": 4e-6,
           "input_tokens": 4e-6,
+          "input_image_tokens": 4e-6,
           "input_cached_tokens": 1e-6,
           "input_cache_read": 1e-6,
           "cache_read_input_tokens": 1e-6,
@@ -13272,6 +13276,7 @@
         "prices": {
           "input": 2e-6,
           "input_tokens": 2e-6,
+          "input_image_tokens": 2e-6,
           "input_cached_tokens": 0.3e-6,
           "input_cache_read": 0.3e-6,
           "cache_read_input_tokens": 0.3e-6,
@@ -13289,7 +13294,7 @@
         "priority": 1,
         "conditions": [
           {
-            "usageDetailPattern": "(input|prompt|cached)",
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
             "operator": "gte",
             "value": 200000,
             "caseSensitive": false
@@ -13298,6 +13303,7 @@
         "prices": {
           "input": 4e-6,
           "input_tokens": 4e-6,
+          "input_image_tokens": 4e-6,
           "input_cached_tokens": 0.6e-6,
           "input_cache_read": 0.6e-6,
           "cache_read_input_tokens": 0.6e-6,
@@ -13328,6 +13334,7 @@
         "prices": {
           "input": 1.25e-6,
           "input_tokens": 1.25e-6,
+          "input_image_tokens": 1.25e-6,
           "input_cached_tokens": 0.2e-6,
           "input_cache_read": 0.2e-6,
           "cache_read_input_tokens": 0.2e-6,
@@ -13345,7 +13352,7 @@
         "priority": 1,
         "conditions": [
           {
-            "usageDetailPattern": "(input|prompt|cached)",
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
             "operator": "gte",
             "value": 200000,
             "caseSensitive": false
@@ -13354,6 +13361,7 @@
         "prices": {
           "input": 2.5e-6,
           "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
           "input_cached_tokens": 0.4e-6,
           "input_cache_read": 0.4e-6,
           "cache_read_input_tokens": 0.4e-6,
@@ -13384,6 +13392,7 @@
         "prices": {
           "input": 1.25e-6,
           "input_tokens": 1.25e-6,
+          "input_image_tokens": 1.25e-6,
           "input_cached_tokens": 0.2e-6,
           "input_cache_read": 0.2e-6,
           "cache_read_input_tokens": 0.2e-6,
@@ -13401,7 +13410,7 @@
         "priority": 1,
         "conditions": [
           {
-            "usageDetailPattern": "(input|prompt|cached)",
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
             "operator": "gte",
             "value": 200000,
             "caseSensitive": false
@@ -13410,6 +13419,7 @@
         "prices": {
           "input": 2.5e-6,
           "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
           "input_cached_tokens": 0.4e-6,
           "input_cache_read": 0.4e-6,
           "cache_read_input_tokens": 0.4e-6,
@@ -13440,6 +13450,7 @@
         "prices": {
           "input": 1.25e-6,
           "input_tokens": 1.25e-6,
+          "input_image_tokens": 1.25e-6,
           "input_cached_tokens": 0.2e-6,
           "input_cache_read": 0.2e-6,
           "cache_read_input_tokens": 0.2e-6,
@@ -13454,7 +13465,7 @@
         "priority": 1,
         "conditions": [
           {
-            "usageDetailPattern": "(input|prompt|cached)",
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
             "operator": "gte",
             "value": 200000,
             "caseSensitive": false
@@ -13463,6 +13474,7 @@
         "prices": {
           "input": 2.5e-6,
           "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
           "input_cached_tokens": 0.4e-6,
           "input_cache_read": 0.4e-6,
           "cache_read_input_tokens": 0.4e-6,
@@ -13490,6 +13502,7 @@
         "prices": {
           "input": 1.25e-6,
           "input_tokens": 1.25e-6,
+          "input_image_tokens": 1.25e-6,
           "input_cached_tokens": 0.2e-6,
           "input_cache_read": 0.2e-6,
           "cache_read_input_tokens": 0.2e-6,
@@ -13507,7 +13520,7 @@
         "priority": 1,
         "conditions": [
           {
-            "usageDetailPattern": "(input|prompt|cached)",
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
             "operator": "gte",
             "value": 200000,
             "caseSensitive": false
@@ -13516,6 +13529,7 @@
         "prices": {
           "input": 2.5e-6,
           "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
           "input_cached_tokens": 0.4e-6,
           "input_cache_read": 0.4e-6,
           "cache_read_input_tokens": 0.4e-6,
@@ -13649,7 +13663,6 @@
           "cache_creation_input_tokens": 1.25e-6,
           "cache_write_tokens": 1.25e-6,
           "input_cache_write_tokens": 1.25e-6,
-          "input_cache_write": 1.25e-6,
           "output": 3e-6,
           "output_tokens": 3e-6,
           "output_reasoning_tokens": 3e-6,
@@ -13684,7 +13697,6 @@
           "cache_creation_input_tokens": 1.375e-6,
           "cache_write_tokens": 1.375e-6,
           "input_cache_write_tokens": 1.375e-6,
-          "input_cache_write": 1.375e-6,
           "output": 3.3e-6,
           "output_tokens": 3.3e-6,
           "output_reasoning_tokens": 3.3e-6,
@@ -13710,19 +13722,14 @@
         "priority": 0,
         "conditions": [],
         "prices": {
-          "input": 0.75e-6,
           "input_text": 0.75e-6,
-          "input_modality_1": 0.75e-6,
-          "prompt_token_count": 0.75e-6,
-          "promptTokenCount": 0.75e-6,
+          "input_text_tokens": 0.75e-6,
           "input_audio": 3e-6,
           "input_audio_tokens": 3e-6,
           "input_image": 1e-6,
-          "output": 4.5e-6,
+          "input_image_tokens": 1e-6,
           "output_text": 4.5e-6,
-          "output_modality_1": 4.5e-6,
-          "candidates_token_count": 4.5e-6,
-          "candidatesTokenCount": 4.5e-6,
+          "output_text_tokens": 4.5e-6,
           "thoughts_token_count": 4.5e-6,
           "thoughtsTokenCount": 4.5e-6,
           "output_reasoning_tokens": 4.5e-6,
