@@ -310,8 +310,9 @@ describe("v2 observations registry", () => {
     );
 
     expect(built.query).toContain("from events_core as e");
-    expect(built.query).toContain("hasAny(");
-    expect(built.query).toContain("e.metadata_names");
+    expect(built.query).toMatch(
+      /hasAny\(e\.metadata_names,\s*\{p\d+:Array\(String\)\}\)/,
+    );
     expect(built.query).toContain("e.service_name = 'langfuse-ai-gateway'");
     expect(Object.values(built.parameters)).toContainEqual([
       "langfuse.gateway.groups.group-1",

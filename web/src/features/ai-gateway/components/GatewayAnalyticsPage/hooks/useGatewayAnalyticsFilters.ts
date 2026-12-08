@@ -6,6 +6,7 @@ import type { GatewayAnalyticsLabelSource } from "@/src/features/ai-gateway/comp
 import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
 
 const EMPTY_GROUP_LABELS: ReadonlyMap<string, string> = new Map();
+const EMPTY_IDS: string[] = [];
 
 /**
  * Group, user, and API key selections, kept in the URL so the filters in the
@@ -20,31 +21,30 @@ export function useGatewayAnalyticsFilters({
   apiKeyOwnerById,
   canFilterByUser,
   hasGroupsEntitlement = false,
-  labelsPending = false,
+  hasGroups,
 }: {
   labels: Record<GatewayAnalyticsLabelSource, ReadonlyMap<string, string>>;
   groupLabels?: ReadonlyMap<string, string>;
   apiKeyOwnerById: ReadonlyMap<string, string | null>;
   canFilterByUser: boolean;
   hasGroupsEntitlement?: boolean;
-  labelsPending?: boolean;
+  /** `undefined` while labels are loading or failed to load; boolean once known. */
+  hasGroups?: boolean;
 }) {
   const [query, setQuery] = useQueryParams({
     groups: withDefault(ArrayParam, []),
     users: withDefault(ArrayParam, []),
     gatewayKeys: withDefault(ArrayParam, []),
   });
-  const showGroupFilter =
-    canFilterByUser && hasGroupsEntitlement && groupLabels.size > 0;
-  // Honor a shared ?groups= param while labels load so widgets do not run an
-  // unfiltered query first; once loaded, drop it when the org has no groups.
+  const rawGroupIds = useMemo(() => withoutNulls(query.groups), [query.groups]);
+  // Honor a shared `?groups=` param while labels are loading or if loading
+  // fails, and keep the control visible so the user can still clear it; once
+  // labels confirm the org has no groups (`hasGroups === false`), ignore it.
   const canFilterByGroup =
-    showGroupFilter ||
-    (canFilterByUser && hasGroupsEntitlement && labelsPending);
-  const groupIds = useMemo(
-    () => (canFilterByGroup ? withoutNulls(query.groups) : []),
-    [canFilterByGroup, query.groups],
-  );
+    canFilterByUser && hasGroupsEntitlement && hasGroups !== false;
+  const showGroupFilter =
+    canFilterByGroup && (hasGroups === true || rawGroupIds.length > 0);
+  const groupIds = canFilterByGroup ? rawGroupIds : EMPTY_IDS;
   const userIds = useMemo(
     () => (canFilterByUser ? withoutNulls(query.users) : []),
     [canFilterByUser, query.users],

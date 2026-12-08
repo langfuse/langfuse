@@ -16,19 +16,15 @@ export function GatewayAnalyticsTitleFilters({
   canManageGateway: boolean;
 }) {
   const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
-  const {
-    labels,
-    groupLabels,
-    apiKeyOwnerById,
-    isPending: labelsPending,
-  } = useGatewayAnalyticsLabels(organizationId);
+  const { labels, groupLabels, apiKeyOwnerById, hasGroups } =
+    useGatewayAnalyticsLabels(organizationId);
   const { showGroupFilter, group, user, apiKey } = useGatewayAnalyticsFilters({
     labels,
     groupLabels,
     apiKeyOwnerById,
     canFilterByUser: canManageGateway,
     hasGroupsEntitlement,
-    labelsPending,
+    hasGroups,
   });
 
   return (

@@ -14,6 +14,7 @@ export function useGatewayAnalyticsLabels(organizationId: string): {
   apiKeyOwnerById: ReadonlyMap<string, string | null>;
   isPending: boolean;
   hasGatewayKeys: boolean | undefined;
+  hasGroups: boolean | undefined;
 } {
   const { data, isPending } = api.aiGateway.getAnalyticsLabels.useQuery({
     orgId: organizationId,
@@ -40,5 +41,6 @@ export function useGatewayAnalyticsLabels(organizationId: string): {
     apiKeyOwnerById,
     isPending,
     hasGatewayKeys: data ? data.apiKeys.length > 0 : undefined,
+    hasGroups: data ? data.groups.length > 0 : undefined,
   };
 }

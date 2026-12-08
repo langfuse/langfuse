@@ -614,11 +614,19 @@ function lowerArrayOptions<B>(
   const guard = lowering.guard?.(eb);
   switch (op) {
     case "any of": {
-      const match = ops(hasAny(list, array), "=", literal(true));
+      // ClickHouse's bloom_filter skip index on `metadata_names` requires the
+      // indexed column as the first argument of `hasAny`.
+      const match =
+        lowering.valuePrefix !== undefined
+          ? hasAny(array, list)
+          : ops(hasAny(list, array), "=", literal(true));
       return guard ? [guard, match] : [match];
     }
     case "none of": {
-      const noMatch = ops(hasAny(list, array), "=", literal(false));
+      const noMatch =
+        lowering.valuePrefix !== undefined
+          ? ops.not(hasAny(array, list))
+          : ops(hasAny(list, array), "=", literal(false));
       return guard
         ? [ops.or([ops.not(ops.parens(guard)), noMatch])]
         : [noMatch];

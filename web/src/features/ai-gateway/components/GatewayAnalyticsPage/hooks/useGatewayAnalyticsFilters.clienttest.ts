@@ -218,6 +218,7 @@ describe("useGatewayAnalyticsFilters", () => {
         apiKeyOwnerById,
         canFilterByUser: true,
         hasGroupsEntitlement: true,
+        hasGroups: true,
       }),
     );
 
@@ -275,25 +276,26 @@ describe("useGatewayAnalyticsFilters", () => {
         apiKeyOwnerById,
         canFilterByUser: true,
         hasGroupsEntitlement: true,
-        labelsPending: false,
+        hasGroups: false,
       }),
     );
     expect(noGroups.result.current.showGroupFilter).toBe(false);
     expect(noGroups.result.current.filters).toEqual([]);
 
-    // While labels are still loading for an entitled manager, preserve the URL filter so widgets don't fetch unfiltered data first.
-    const loading = renderHook(() =>
+    // While labels are loading or failed (`hasGroups: undefined`), keep a shared
+    // URL group filter active and keep the control visible so it can be cleared.
+    const unknownGroups = renderHook(() =>
       useGatewayAnalyticsFilters({
         labels,
         groupLabels: new Map(),
         apiKeyOwnerById,
         canFilterByUser: true,
         hasGroupsEntitlement: true,
-        labelsPending: true,
+        hasGroups: undefined,
       }),
     );
-    expect(loading.result.current.showGroupFilter).toBe(false);
-    expect(loading.result.current.filters).toEqual([
+    expect(unknownGroups.result.current.showGroupFilter).toBe(true);
+    expect(unknownGroups.result.current.filters).toEqual([
       {
         column: "aiGatewayGroupId",
         operator: "any of",

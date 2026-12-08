@@ -44,6 +44,7 @@ export function GatewayAnalyticsDashboard({
     groupLabels,
     apiKeyOwnerById,
     isPending: labelsPending,
+    hasGroups,
   } = useGatewayAnalyticsLabels(organizationId);
   const { filters } = useGatewayAnalyticsFilters({
     labels,
@@ -51,7 +52,7 @@ export function GatewayAnalyticsDashboard({
     apiKeyOwnerById,
     canFilterByUser: canManageGateway,
     hasGroupsEntitlement,
-    labelsPending,
+    hasGroups,
   });
 
   return (
