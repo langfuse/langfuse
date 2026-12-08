@@ -96,6 +96,7 @@ import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { ScoreCacheProvider } from "@/src/features/scores/contexts/ScoreCacheProvider";
 import { CorrectionCacheProvider } from "@/src/features/corrections/contexts/CorrectionCacheProvider";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 import { V4_BETA_ENABLED_POSTHOG_PROPERTY } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   getPostHogClientConfig,
@@ -192,49 +193,51 @@ const MyApp: AppType<{ session: Session | null }> = ({
       </Head>
       <DefaultHead />
       <LayerProvider>
-        <QueryParamProvider
-          adapter={NextAdapterPagesWithReadyGuard}
-          options={{ enableBatching: true }}
-        >
-          <CommandMenuProvider>
-            <PostHogProvider client={posthog}>
-              <SessionProvider
-                session={session}
-                refetchOnWindowFocus={true}
-                refetchInterval={5 * 60} // 5 minutes
-                basePath={authBasePath}
-              >
-                <ResilientSessionProvider basePath={authBasePath}>
-                  <DetailPageListsProvider>
-                    <MarkdownRenderCharacterLimitProvider>
-                      <ThemeProvider
-                        attribute="class"
-                        enableSystem
-                        disableTransitionOnChange
-                      >
-                        <ScoreCacheProvider>
-                          <CorrectionCacheProvider>
-                            <SupportDrawerProvider defaultOpen={false}>
-                              <V4MigrationPanelProvider defaultOpen={false}>
-                                <InAppAiAgentProvider defaultOpen={false}>
-                                  {skipAppLayout ? (
-                                    page
-                                  ) : (
-                                    <AppLayout>{page}</AppLayout>
-                                  )}
-                                </InAppAiAgentProvider>
-                              </V4MigrationPanelProvider>
-                            </SupportDrawerProvider>
-                          </CorrectionCacheProvider>
-                        </ScoreCacheProvider>
-                      </ThemeProvider>
-                    </MarkdownRenderCharacterLimitProvider>
-                  </DetailPageListsProvider>
-                </ResilientSessionProvider>
-              </SessionProvider>
-            </PostHogProvider>
-          </CommandMenuProvider>
-        </QueryParamProvider>
+        <ClipboardProvider>
+          <QueryParamProvider
+            adapter={NextAdapterPagesWithReadyGuard}
+            options={{ enableBatching: true }}
+          >
+            <CommandMenuProvider>
+              <PostHogProvider client={posthog}>
+                <SessionProvider
+                  session={session}
+                  refetchOnWindowFocus={true}
+                  refetchInterval={5 * 60} // 5 minutes
+                  basePath={authBasePath}
+                >
+                  <ResilientSessionProvider basePath={authBasePath}>
+                    <DetailPageListsProvider>
+                      <MarkdownRenderCharacterLimitProvider>
+                        <ThemeProvider
+                          attribute="class"
+                          enableSystem
+                          disableTransitionOnChange
+                        >
+                          <ScoreCacheProvider>
+                            <CorrectionCacheProvider>
+                              <SupportDrawerProvider defaultOpen={false}>
+                                <V4MigrationPanelProvider defaultOpen={false}>
+                                  <InAppAiAgentProvider defaultOpen={false}>
+                                    {skipAppLayout ? (
+                                      page
+                                    ) : (
+                                      <AppLayout>{page}</AppLayout>
+                                    )}
+                                  </InAppAiAgentProvider>
+                                </V4MigrationPanelProvider>
+                              </SupportDrawerProvider>
+                            </CorrectionCacheProvider>
+                          </ScoreCacheProvider>
+                        </ThemeProvider>
+                      </MarkdownRenderCharacterLimitProvider>
+                    </DetailPageListsProvider>
+                  </ResilientSessionProvider>
+                </SessionProvider>
+              </PostHogProvider>
+            </CommandMenuProvider>
+          </QueryParamProvider>
+        </ClipboardProvider>
       </LayerProvider>
     </div>
   );
