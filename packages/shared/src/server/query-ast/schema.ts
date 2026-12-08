@@ -10,9 +10,9 @@
  *    (`compiler.ts`).
  *  - `TABLE_BIND_TYPES` — the ClickHouse bind types the compiler uses when a
  *    value is compared to a known column (`compiler.ts`).
- *  - `DEDUP_SPECS` — the per-table read idiom the lowering pass applies
- *    (`dedup.ts`). Each table names an existing production mechanism; the
- *    pass does not invent a new one.
+ *  - `DEDUP_SPECS` — who owns each table's dedup: nobody (`none`) or each
+ *    read (`perRead`, enforced by `dedupChoice.ts`), and the key `"latest"`
+ *    collapses on (`dedup.ts`).
  *
  * Deriving every view from one declaration keeps them from drifting apart.
  *
@@ -194,30 +194,63 @@ const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
 };
 
 /**
- * Per-table read idiom. Must match a mechanism already used in production
- * SQL for that table — the pass applies the declaration, it does not invent
- * a new collapse.
- *
- *  - `none` — rows are treated as immutable at read time. No FINAL, no
- *    LIMIT BY. Used for `events_core` / `events_full`.
- *  - `limitBy` — the existing legacy idiom
- *    `ORDER BY <version> DESC LIMIT 1 BY <key>` (traces / observations /
- *    scores point and list reads).
- *  - `final` — the existing `FROM <table> FINAL` idiom. Declaring it
- *    without an emitter is a compile error (fail-closed).
+ * One item of a table's engine sort key: a column (`"id"`), or the day of a
+ * date column (`{ toDate: "timestamp" }` for `toDate(timestamp)`).
  */
-export type DedupSpec =
-  | { strategy: "none" }
-  | { strategy: "limitBy"; key: readonly string[]; version: string }
-  | { strategy: "final" };
+export type LatestKeyItem<Col extends string = string> =
+  | Col
+  | { readonly toDate: Col };
 
-function defineTable<const Cols extends Record<string, ChColumnType>>(spec: {
+/**
+ * Who collapses a table's row versions at read time.
+ *
+ *  - `none` — nothing to collapse: rows are treated as immutable at read time
+ *    (`events_core` / `events_full`), or the engine keeps no versions
+ *    (`billable_events`, a plain MergeTree). No FINAL, no LIMIT BY.
+ *  - `perRead` — a ReplacingMergeTree whose reads collapse versions
+ *    differently per query. Every select reading it states its choice:
+ *    `dedup(tables, "final")`, `dedup(tables, "latest")` or
+ *    `withoutDedup(tables, reason)`; `dedupChoice.ts` rejects a select that
+ *    states none, and `dedup.ts` lowers both `dedup` modes.
+ *
+ * `latest` is what `"latest"` collapses on, the engine's own key and
+ * version, so that it keeps the row FINAL keeps except on a version tie (two
+ * versions with one `version` value: FINAL keeps the last inserted,
+ * `"latest"` either) and on `is_deleted = 1`, which `"latest"` ignores and
+ * nothing writes:
+ *  - `key` — the engine `ORDER BY` without `project_id`, which tenancy pins;
+ *  - `version` — the first `ReplacingMergeTree(<version>, …)` argument.
+ *
+ * A table whose engine key the registry cannot spell (a `toStartOfHour`
+ * item, an unmodeled column) declares no `latest`, and `"latest"` on it
+ * fails tsc and the compile.
+ *
+ * `Col` limits `key` and `version` to the table's column names;
+ * `defineTable` passes them, so naming an undeclared column fails tsc.
+ */
+export type DedupSpec<Col extends string = string> =
+  | { strategy: "none" }
+  | {
+      strategy: "perRead";
+      latest?: {
+        key: readonly LatestKeyItem<Col>[];
+        version: Col;
+      };
+    };
+
+/**
+ * One registry table. The `Dedup` parameter keeps each table's own strategy
+ * in the registry's type (`{ strategy: "perRead" }`, not `DedupSpec`), so
+ * {@link PerReadDedupTable} and {@link LatestDedupTable} can pick the
+ * tables by it; its `latest` may name only the table's own columns.
+ */
+function defineTable<
+  const Cols extends Record<string, ChColumnType>,
+  Dedup extends DedupSpec<keyof Cols & string>,
+>(spec: {
   columns: Cols;
-  /**
-   * Existing read-time collapse for this table. Omit until the family is
-   * migrated; `none` is an explicit "do not collapse" (immutable rows).
-   */
-  dedup?: DedupSpec;
+  /** Required, so registering a table decides who owns its dedup. */
+  dedup: Dedup;
 }) {
   return {
     columns: spec.columns,
@@ -354,16 +387,50 @@ const TABLE_REGISTRY = {
       project_id: "String",
       timestamp: "DateTime64(3)",
       id: "String",
+      name: "String",
+      user_id: "Nullable(String)",
+      metadata: "Map(String, String)",
+      release: "Nullable(String)",
+      version: "Nullable(String)",
+      public: "Bool",
+      bookmarked: "Bool",
+      tags: "Array(String)",
+      input: "Nullable(String)",
+      output: "Nullable(String)",
+      session_id: "Nullable(String)",
+      created_at: "DateTime64(3)",
+      updated_at: "DateTime64(3)",
+      event_ts: "DateTime64(3)",
+      is_deleted: "UInt8",
+    },
+    // `0001_traces`: ReplacingMergeTree(event_ts, is_deleted),
+    // ORDER BY (project_id, toDate(timestamp), id).
+    dedup: {
+      strategy: "perRead",
+      latest: { key: [{ toDate: "timestamp" }, "id"], version: "event_ts" },
     },
   }),
   observations: defineTable({
     columns: {
+      id: "String",
+      // `LowCardinality(String)`, an encoding the registry does not model.
+      type: "String",
       environment: "String",
       project_id: "String",
       start_time: "DateTime64(3)",
       trace_id: "String",
       cost_details: "Map(String, Decimal(18,12))",
       usage_details: "Map(String, UInt64)",
+      event_ts: "DateTime64(3)",
+    },
+    // `0002_observations`: ReplacingMergeTree(event_ts, is_deleted),
+    // ORDER BY (project_id, type, toDate(start_time), id).
+    dedup: {
+      strategy: "perRead",
+      latest: {
+        key: ["type", { toDate: "start_time" }, "id"],
+        version: "event_ts",
+      },
     },
   }),
   events_core: defineTable({
@@ -421,8 +488,17 @@ const TABLE_REGISTRY = {
       evaluator_id: "String",
       evaluation_rule_id: "String",
     },
+    // `0003_scores`: ReplacingMergeTree(event_ts, is_deleted),
+    // ORDER BY (project_id, toDate(timestamp), name, id).
+    dedup: {
+      strategy: "perRead",
+      latest: {
+        key: [{ toDate: "timestamp" }, "name", "id"],
+        version: "event_ts",
+      },
+    },
   }),
-  // No dedup: definition reads take `LIMIT 1 BY project_id, id`; the naming
+  // Per read: definition reads take `LIMIT 1 BY project_id, id`; the naming
   // cost sum reads every row.
   topics: defineTable({
     columns: {
@@ -441,9 +517,15 @@ const TABLE_REGISTRY = {
       representative_summaries:
         "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))",
     },
+    // `0059_finalize_topic_tables`: ReplacingMergeTree(created_at),
+    // ORDER BY (project_id, toDate(created_at), id).
+    dedup: {
+      strategy: "perRead",
+      latest: { key: [{ toDate: "created_at" }, "id"], version: "created_at" },
+    },
   }),
-  // No dedup: the latest-summary key spans facet versions and is computed
-  // from trace_id or session_id; cost sums and counts read every row.
+  // Per read: latest-summary reads collapse by facet and trace; cost sums and
+  // counts read every row.
   topic_facet_summaries: defineTable({
     columns: {
       project_id: "String",
@@ -476,9 +558,13 @@ const TABLE_REGISTRY = {
         "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)",
       embedding: "Array(BFloat16)",
     },
+    // `0059_finalize_topic_tables`: ReplacingMergeTree(created_at), ORDER BY
+    // (project_id, toStartOfHour(unit_start_time), facet_id, …). The engine
+    // key holds a `toStartOfHour` item, which `LatestKeyItem` cannot spell.
+    dedup: { strategy: "perRead" },
   }),
-  // No dedup: each read keys the latest row differently (per source, per
-  // run and trace), never by the engine key, which includes origin.
+  // Per read: each read keys the latest row its own way (per source, per run
+  // and trace).
   topic_assignments: defineTable({
     columns: {
       project_id: "String",
@@ -501,12 +587,17 @@ const TABLE_REGISTRY = {
       origin: "Enum8('initial' = 1, 'online' = 2)",
       coordinates: "Array(Float32)",
     },
+    // `0059_finalize_topic_tables`: ReplacingMergeTree(created_at), ORDER BY
+    // (…, toStartOfHour(unit_start_time), unit_hash, origin). The engine key
+    // holds unmodeled columns and a `toStartOfHour` item.
+    dedup: { strategy: "perRead" },
   }),
   // Append-only billing ledger, one row per ingestion of a billable unit
-  // (`0057_create_billable_events`). No dedup: readers that count units
-  // deduplicate themselves (`uniq` over event type and id). Only the columns
-  // the dashboard view reads; `event_type` and `environment` are
-  // `LowCardinality(String)`, an encoding the registry does not model.
+  // (`0057_create_billable_events`, a plain MergeTree, so no versions to
+  // collapse): readers that count units deduplicate themselves (`uniq` over
+  // event type and id). Only the columns the dashboard view reads;
+  // `event_type` and `environment` are `LowCardinality(String)`, an encoding
+  // the registry does not model.
   billable_events: defineTable({
     columns: {
       ingested_at: "DateTime('UTC')",
@@ -515,6 +606,7 @@ const TABLE_REGISTRY = {
       event_id: "String",
       environment: "String",
     },
+    dedup: { strategy: "none" },
   }),
 } as const;
 
@@ -609,26 +701,8 @@ export const UNMODELED_COLUMNS: Record<
   Exclude<keyof typeof TABLE_REGISTRY, "events" | "events_truncated">,
   readonly string[]
 > = {
-  traces: [
-    "name",
-    "user_id",
-    "metadata",
-    "release",
-    "version",
-    "public",
-    "bookmarked",
-    "tags",
-    "input",
-    "output",
-    "session_id",
-    "created_at",
-    "updated_at",
-    "event_ts",
-    "is_deleted",
-  ],
+  traces: [],
   observations: [
-    "id",
-    "type",
     "parent_observation_id",
     "end_time",
     "name",
@@ -650,7 +724,6 @@ export const UNMODELED_COLUMNS: Record<
     "prompt_version",
     "created_at",
     "updated_at",
-    "event_ts",
     "is_deleted",
     "usage_pricing_tier_id",
     "usage_pricing_tier_name",
@@ -691,12 +764,40 @@ export const REGISTRY_TABLES: ReadonlySet<string> = new Set(
   Object.keys(TABLE_REGISTRY),
 );
 
-/** Derived per-table read idioms, keyed by table name. */
+/** Derived per-table dedup owners, keyed by table name. */
 export const DEDUP_SPECS: Record<string, DedupSpec> = lookupTable(
-  Object.entries(TABLE_REGISTRY).flatMap(([name, spec]) =>
-    spec.dedup ? [[name, spec.dedup]] : [],
-  ),
+  Object.entries(TABLE_REGISTRY).map(([name, spec]) => [name, spec.dedup]),
 );
+
+/**
+ * The registry tables declared `perRead`, whose every read states its dedup:
+ * `"scores"` is one, `"events"` (`none`) is not.
+ */
+export type PerReadDedupTable = {
+  [
+    T in keyof typeof TABLE_REGISTRY
+  ]: (typeof TABLE_REGISTRY)[T]["dedup"] extends {
+    strategy: "perRead";
+  }
+    ? T
+    : never;
+}[keyof typeof TABLE_REGISTRY];
+
+/**
+ * The `perRead` tables that declare a `latest` key, which
+ * `dedup(tables, "latest")` takes: `"scores"` is one,
+ * `"topic_assignments"` (`perRead`, no key) is not.
+ */
+export type LatestDedupTable = {
+  [
+    T in keyof typeof TABLE_REGISTRY
+  ]: (typeof TABLE_REGISTRY)[T]["dedup"] extends {
+    strategy: "perRead";
+    latest: object;
+  }
+    ? T
+    : never;
+}[keyof typeof TABLE_REGISTRY];
 
 /** The last second a `DateTime` holds: 2106-02-07 06:28:15 UTC. */
 export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;

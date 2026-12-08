@@ -123,3 +123,15 @@ Decided: 2026-11-10 · PRs: #19908
 **Consequences:** A kind without an entry is a `tsc` error. See [How ClickHouse clauses land](./README.md#how-clickhouse-clauses-land-no-fork).
 
 **Enforced in:** `nodes.ts:CUSTOM_NODE_OPS`, `nodes.ts:asOperationNode`; the mapped type on `CUSTOM_NODE_OPS` (checked by `pnpm --filter @langfuse/shared run typecheck`).
+
+## DR-011 · Every read of a ReplacingMergeTree table states its dedup
+
+Decided: 2026-12-04
+
+**Context:** A scores read that forgot FINAL compiled and returned every row version. Tables without a registry dedup spec were left unchanged, so nothing told a forgotten FINAL from a deliberate read of all versions, and the registry did not say which tables keep versions at all.
+
+**Decision:** `dedup` is required in `defineTable`. A ReplacingMergeTree table whose reads collapse versions differently per query is `perRead`; every select reading it states `dedup(tables, "final")`, `dedup(tables, "latest")`, or `withoutDedup(tables, reason)` with a non-empty reason. A caller's LIMIT BY states nothing: over a join, a GROUP BY or a column outside the key it keeps old versions. `"latest"` always lowers to one form, the engine key's latest version through a seek the indexes prune (`(<key>) in (select distinct <key> … where <the item's own conjuncts>)`), wrapped as a subquery so the caller's WHERE and ON stay outside, unchanged. The lowering runs before tenancy, so tenancy scopes both generated selects. The choice is the caller's, and an override names its reason where it is made.
+
+**Consequences:** A new read of traces, observations, scores or a topic table fails to compile until it states its choice; tests state it like production. A new registry table must declare `none` or `perRead`, and a `latest` key to take `"latest"`. On a right or full join, a FINAL item's tenancy scope sits in WHERE and drops its null-extended rows, while a `"latest"` item keeps them: its scope is inside the subquery. `"latest"` ignores `is_deleted`, which nothing writes; a soft-delete writer would need it added to the lowering.
+
+**Enforced in:** `dedupChoice.ts:DedupChoicePlugin`, `dedup.ts:DedupLoweringPlugin`, `schema.ts:defineTable`, `extensions.ts:dedup`, `extensions.ts:withoutDedup`; `dedupChoice.test.ts`, `dedup.test.ts`, `dedup.golden.test.ts`.

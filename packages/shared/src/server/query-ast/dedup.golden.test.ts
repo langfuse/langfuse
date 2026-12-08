@@ -1,23 +1,23 @@
-// Pins that the dedup pass reads only the latest version per key.
+// Runs `dedup(…, "latest")` on ReplacingMergeTree tables whose rows have
+// unmerged versions, and pins that it returns the rows FINAL returns.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import {
   clickhouseLocalAvailable,
   executeClickhouseLocal,
   substituteNamedParams,
 } from "../repositories/__tests__/goldenHarness";
-import type { ClickhouseCompilable } from "./compile";
-import { DedupLoweringPlugin } from "./dedup";
+import { compileClickhouseQuery, type ClickhouseCompilable } from "./compile";
 import { getClickhouseKysely } from "./dialect";
-import { count, grouping, groupingSets, limitBy } from "./extensions";
-import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
-import { DEDUP_SPECS } from "./schema";
-
-// The dedup pass alone, on a table that declares `limitBy` dedup: every read
-// shape it lowers sees one row per key, the latest version, so a stale
-// version neither shows up nor counts twice. No registry table declares
-// `limitBy` yet, so the suite declares it on `traces` for its duration.
+import {
+  aliasRef,
+  arrayJoin,
+  dedup,
+  limitBy,
+  withoutDedup,
+} from "./extensions";
+import type { LatestDedupTable } from "./schema";
 
 const describeWithClickhouseLocal = clickhouseLocalAvailable()
   ? describe
@@ -29,249 +29,213 @@ if (!clickhouseLocalAvailable()) {
   );
 }
 
-// Trace `t1` has a stale version (`old`) and a latest one (`new`). Trace `t3`'s
-// latest version (`old`) equals `t1`'s stale one, so a DISTINCT applied
-// before the latest version is picked reads `t3`'s stale `x`.
-const DEDUP_FIXTURE = `
-  CREATE TABLE traces (
-    id String,
-    project_id String,
-    environment String,
-    event_ts DateTime64(3)
-  ) ENGINE = Memory;
-  INSERT INTO traces (id, project_id, environment, event_ts) VALUES
-    ('t1', 'p', 'old', '2024-01-01 00:00:00'),
-    ('t1', 'p', 'new', '2024-01-02 00:00:00'),
-    ('t2', 'p', 'only', '2024-01-01 00:00:00'),
-    ('t3', 'p', 'x', '2024-01-01 00:00:00'),
-    ('t3', 'p', 'old', '2024-01-02 00:00:00');
-`;
+// One INSERT per version, merges stopped, so every version stays in its own
+// part and only FINAL or the lowering collapses them. Project `q` writes a
+// newer version of `t1` and `s1`, which project `p` must not see.
+//   t1: name a → b, tags [x] → [x, y];  t2: c;  t3: d, no tags, no scores.
+//   s1 (t1): 10 → 20;  s2 (t1): 5;  s3 (t2): 30 → 1.
+const FIXTURE = [
+  "CREATE TABLE traces (project_id String, timestamp DateTime64(3), id String, name String, tags Array(String), event_ts DateTime64(3)) ENGINE = ReplacingMergeTree(event_ts) ORDER BY (project_id, toDate(timestamp), id)",
+  "CREATE TABLE scores (project_id String, timestamp DateTime64(3), id String, name String, value Float64, trace_id Nullable(String), event_ts DateTime64(3)) ENGINE = ReplacingMergeTree(event_ts) ORDER BY (project_id, toDate(timestamp), name, id)",
+  "SYSTEM STOP MERGES traces",
+  "SYSTEM STOP MERGES scores",
+  ...[
+    "('p', '2024-01-01 10:00:00', 't1', 'a', ['x'], '2024-01-01 00:00:01')",
+    "('p', '2024-01-01 10:00:00', 't1', 'b', ['x', 'y'], '2024-01-01 00:00:02')",
+    "('p', '2024-01-01 10:00:00', 't2', 'c', ['z'], '2024-01-01 00:00:01')",
+    "('p', '2024-01-01 10:00:00', 't3', 'd', [], '2024-01-01 00:00:01')",
+    "('q', '2024-01-01 10:00:00', 't1', 'q', ['q'], '2024-01-01 00:00:03')",
+  ].map((row) => `INSERT INTO traces VALUES ${row}`),
+  ...[
+    "('p', '2024-01-01 10:00:00', 's1', 'acc', 10, 't1', '2024-01-01 00:00:01')",
+    "('p', '2024-01-01 10:00:00', 's1', 'acc', 20, 't1', '2024-01-01 00:00:02')",
+    "('p', '2024-01-01 10:00:00', 's2', 'acc', 5, 't1', '2024-01-01 00:00:01')",
+    "('p', '2024-01-01 10:00:00', 's3', 'acc', 30, 't2', '2024-01-01 00:00:01')",
+    "('p', '2024-01-01 10:00:00', 's3', 'acc', 1, 't2', '2024-01-01 00:00:02')",
+    "('q', '2024-01-01 10:00:00', 's1', 'acc', 99, 't1', '2024-01-01 00:00:03')",
+  ].map((row) => `INSERT INTO scores VALUES ${row}`),
+]
+  .map((statement) => `${statement};`)
+  .join("\n");
+
+type Mode = "final" | "latest" | "none";
+
+/** `tables`' dedup stated as `mode`. */
+function stated(mode: Mode, tables: LatestDedupTable[]) {
+  if (mode === "final") return dedup(tables, "final");
+  if (mode === "latest") return dedup(tables, "latest");
+  return withoutDedup(tables, "test fixture");
+}
 
 const db = getClickhouseKysely();
 
-/** `select t.id, t.environment from traces as t`. */
-const traceRows = () =>
-  db.selectFrom("traces as t").select(["t.id", "t.environment"]);
-
-/**
- * The rows `query` returns on the fixture after the dedup pass alone (or no
- * pass, for `lowered: false`), each tab-joined, sorted.
- */
-function rowsOf(query: ClickhouseCompilable, lowered = true): string[] {
-  const node = lowered
-    ? applyPassOnly(query, new DedupLoweringPlugin())
-    : query.toOperationNode();
-  const { sql, params } = renderPassOutput(node);
+/** The rows `query` returns for project `p`, each tab-joined, sorted. */
+function rowsOf(query: ClickhouseCompilable): string[] {
+  const { sql, params } = compileClickhouseQuery(query, "p");
   const output = executeClickhouseLocal(
-    `${DEDUP_FIXTURE}\n${substituteNamedParams(sql, params)} FORMAT TSV`,
+    `${FIXTURE}\n${substituteNamedParams(sql, params)} FORMAT TSV`,
   );
   return output.split("\n").sort();
 }
 
-describeWithClickhouseLocal("dedup pass alone: one row per key", () => {
-  beforeEach(() => {
-    DEDUP_SPECS.traces = {
-      strategy: "limitBy",
-      key: ["id"],
-      version: "event_ts",
-    };
-  });
-  afterEach(() => {
-    delete DEDUP_SPECS.traces;
-  });
+const tracesJoinScores = (mode: Mode) =>
+  db.selectFrom("traces as t").$call(stated(mode, ["traces", "scores"]));
 
-  it("reads the stale version without the pass", () => {
-    expect(rowsOf(traceRows(), false)).toContain("t1\told");
-  });
-
-  it.each([
-    ["a row read", traceRows()],
-    [
-      // Descending, the fixture's stale `old` row of t1 sorts before `new`.
-      "a row read ordered by another column",
-      traceRows().orderBy("t.environment", "desc"),
-    ],
-    [
-      "a row read ordered by the version ascending",
-      traceRows().orderBy("t.event_ts" as never, "asc"),
-    ],
-    [
-      "a row read ordered by the version with no direction",
-      traceRows().orderBy("t.event_ts" as never),
-    ],
-    [
-      "a row read with the caller's LIMIT BY",
-      traceRows().$call(
-        limitBy({ count: 1, columns: (eb) => [eb.ref("t.id")] }),
-      ),
-    ],
-  ])("keeps the latest version in %s", (_shape, query) => {
-    expect(rowsOf(query)).toEqual(["t1\tnew", "t2\tonly", "t3\told"]);
-  });
-
-  it("keeps the caller's LIMIT BY on another column in place of key dedup", () => {
-    // Known gap: `t3\tx` is t3's stale version. A caller LIMIT BY replaces the
-    // key dedup, so the pass only sorts by version: one row per environment,
-    // the latest written (`t3`'s `old` beats `t1`'s), stale or not.
-    expect(
-      rowsOf(
-        traceRows().$call(
-          limitBy({ count: 1, columns: (eb) => [eb.ref("t.environment")] }),
+/**
+ * Each read shape: `final` and `latest` return `rows`; `none` returns other
+ * rows, since the shape sees old versions.
+ */
+const SHAPES: ReadonlyArray<
+  [string, (mode: Mode) => ClickhouseCompilable, string[]]
+> = [
+  [
+    // s3's old version passes; its latest does not.
+    "a WHERE on a mutable column",
+    (mode) =>
+      db
+        .selectFrom("scores as s")
+        .$call(stated(mode, ["scores"]))
+        .select("s.id")
+        .where("s.value", ">", 15),
+    ["s1"],
+  ],
+  [
+    "a select alias named as the version",
+    (mode) =>
+      db
+        .selectFrom("scores as s")
+        .$call(stated(mode, ["scores"]))
+        .select(["s.id", "s.value as event_ts"])
+        .orderBy(aliasRef("event_ts")),
+    ["s1\t20", "s2\t5", "s3\t1"],
+  ],
+  [
+    "a select alias named as a key column",
+    (mode) =>
+      db
+        .selectFrom("scores as s")
+        .$call(stated(mode, ["scores"]))
+        .select(["s.trace_id as id", "s.value"]),
+    ["t1\t20", "t1\t5", "t2\t1"],
+  ],
+  [
+    "an ARRAY JOIN",
+    (mode) =>
+      db
+        .selectFrom("traces as t")
+        .$call(stated(mode, ["traces"]))
+        .$call(arrayJoin((eb) => ({ tag: eb.ref("t.tags") })))
+        .select(["t.id", aliasRef("tag").as("tag")]),
+    ["t1\tx", "t1\ty", "t2\tz"],
+  ],
+  [
+    "a window aggregate",
+    (mode) =>
+      db
+        .selectFrom("scores as s")
+        .$call(stated(mode, ["scores"]))
+        .select((eb) => ["s.id", eb.fn.max("s.value").over().as("m")]),
+    ["s1\t20", "s2\t20", "s3\t20"],
+  ],
+  [
+    "a union",
+    (mode) =>
+      db
+        .selectFrom("scores as s")
+        .$call(stated(mode, ["scores"]))
+        .select(["s.id", "s.value"])
+        .where("s.value", ">", 15)
+        .unionAll(
+          db
+            .selectFrom("scores as s")
+            .$call(stated(mode, ["scores"]))
+            .select(["s.id", "s.value"])
+            .where("s.value", "<", 10),
         ),
-      ),
-    ).toEqual(["t1\tnew", "t2\tonly", "t3\told", "t3\tx"]);
-  });
+    ["s1\t20", "s2\t5", "s3\t1"],
+  ],
+  [
+    // One row per trace, its highest value: a LIMIT BY on a column outside
+    // the key keeps an old version that sorts first (the fixture's s3 at 30).
+    "a caller LIMIT BY",
+    (mode) =>
+      db
+        .selectFrom("scores as s")
+        .$call(stated(mode, ["scores"]))
+        .select(["s.trace_id", "s.value"])
+        .orderBy("s.value", "desc")
+        .$call(limitBy({ count: 1, columns: (eb) => [eb.ref("s.trace_id")] })),
+    ["t1\t20", "t2\t1"],
+  ],
+  [
+    "an inner JOIN item",
+    (mode) =>
+      tracesJoinScores(mode)
+        .innerJoin("scores as s", (join) =>
+          join.onRef("s.trace_id", "=", "t.id"),
+        )
+        .select(["t.name", "s.id"])
+        .where("s.value", ">", 15),
+    ["b\ts1"],
+  ],
+  [
+    // Every version of t1's scores fails the WHERE, which holds on the
+    // defaults of a null-extended row (`value` 0): narrowing the seek by it
+    // would turn t1's dropped rows into a null-extended one that passes.
+    "a LEFT JOIN with a WHERE on the joined side",
+    (mode) =>
+      tracesJoinScores(mode)
+        .leftJoin("scores as s", (join) =>
+          join.onRef("s.trace_id", "=", "t.id"),
+        )
+        .select(["t.id", "s.value"])
+        .where((eb) => eb.or([eb("s.value", "<", 1), eb("s.value", "=", 30)])),
+    ["t3\t0"],
+  ],
+  [
+    "a LEFT JOIN with an ON on the joined side",
+    (mode) =>
+      tracesJoinScores(mode)
+        .leftJoin("scores as s", (join) =>
+          join.onRef("s.trace_id", "=", "t.id").on("s.value", ">", 15),
+        )
+        .select(["t.id", "s.value"]),
+    ["t1\t20", "t2\t0", "t3\t0"],
+  ],
+];
 
-  it.each([
-    [
-      "DISTINCT",
-      traceRows().clearSelect().select("t.environment").distinct(),
-      ["new", "old", "only"],
-    ],
-    [
-      "GROUP BY",
-      db
-        .selectFrom("traces as t")
-        .select(["t.environment", count().as("n")])
-        .groupBy("t.environment"),
-      ["new\t1", "old\t1", "only\t1"],
-    ],
-    ["a count", db.selectFrom("traces as t").select(count().as("n")), ["3"]],
-    [
-      "a count with LIMIT 10",
-      db.selectFrom("traces as t").select(count().as("n")).limit(10),
-      ["3"],
-    ],
-    [
-      "a count beside another aggregate with LIMIT 1",
-      db
-        .selectFrom("traces as t")
-        .select((eb) => [count().as("n"), eb.fn.max("t.id").as("m")])
-        .limit(1),
-      ["3\tt3"],
-    ],
-    [
-      "a GROUP BY count with LIMIT 1",
-      db
-        .selectFrom("traces as t")
-        .select(count().as("n"))
-        .groupBy("t.id")
-        .orderBy("n", "desc")
-        .limit(1),
-      ["1"],
-    ],
-    [
-      // One row per trace and environment, then one total per trace; t1's
-      // total counts its latest version only.
-      "GROUPING SETS",
-      db
-        .selectFrom("traces as t")
-        .select((eb) => [
-          "t.id",
-          "t.environment",
-          grouping(eb.ref("t.environment")).as("g"),
-          count().as("n"),
-        ])
-        .groupBy((eb) => [
-          groupingSets([
-            [eb.ref("t.id"), eb.ref("t.environment")],
-            [eb.ref("t.id")],
-          ]),
-        ]),
-      [
-        "t1\t\t1\t1",
-        "t1\tnew\t0\t1",
-        "t2\t\t1\t1",
-        "t2\tonly\t0\t1",
-        "t3\t\t1\t1",
-        "t3\told\t0\t1",
-      ],
-    ],
-    [
-      "a GROUP BY with max",
-      db
-        .selectFrom("traces as t")
-        .select((eb) => ["t.id", eb.fn.max("t.environment").as("m")])
-        .groupBy("t.id"),
-      ["t1\tnew", "t2\tonly", "t3\told"],
-    ],
-    [
-      "a HAVING",
-      db
-        .selectFrom("traces as t")
-        .select((eb) => eb.fn.max("t.environment").as("m"))
-        .having((eb) => eb(eb.fn.max("t.environment"), "!=", "")),
-      ["only"],
-    ],
-    [
-      "a WHERE",
-      db
-        .selectFrom("traces as t")
-        .select(count().as("n"))
-        .where("t.id", "!=", "t2"),
-      ["2"],
-    ],
-    [
-      "a sum",
-      db
-        .selectFrom("traces as t")
-        .select((eb) =>
-          eb.fn.sum(eb.fn<number>("length", ["t.environment"])).as("n"),
-        ),
-      ["10"],
-    ],
-    [
-      "an upper-case SUM",
-      db
-        .selectFrom("traces as t")
-        .select((eb) =>
-          eb.fn
-            .agg<number>("SUM", [eb.fn("length", ["t.environment"])])
-            .as("n"),
-        ),
-      ["10"],
-    ],
-    [
-      "an avg",
-      db
-        .selectFrom("traces as t")
-        .select((eb) =>
-          eb
-            .fn<number>("round", [
-              eb.fn.avg(eb.fn<number>("length", ["t.environment"])),
-              eb.lit(2),
-            ])
-            .as("n"),
-        ),
-      ["3.33"],
-    ],
-    [
-      // Known gap: a scalar max() is not lowered, so on this fixture it reads
-      // t3's stale `x`. Its OVER makes it read every row, so the pass lowers
-      // it.
-      "a window aggregate",
-      db
-        .selectFrom("traces as t")
-        .select((eb) => eb.fn.max("t.environment").over().as("m")),
-      ["only", "only", "only"],
-    ],
-  ])("aggregates the latest versions under %s", (_shape, query, rows) => {
-    expect(rowsOf(query)).toEqual(rows);
-  });
+describeWithClickhouseLocal(
+  'dedup(…, "latest") returns the rows FINAL returns',
+  () => {
+    it.each(SHAPES)("%s", (_shape, build, rows) => {
+      expect(rowsOf(build("final"))).toEqual(rows);
+      expect(rowsOf(build("latest"))).toEqual(rows);
+      expect(rowsOf(build("none"))).not.toEqual(rows);
+    });
 
-  it.each([
-    [
-      "a FROM subquery",
-      db.selectFrom(traceRows().as("s")).select(["s.id", "s.environment"]),
-    ],
-    [
-      "a CTE body",
-      db
-        .with("w", () => traceRows())
-        .selectFrom("w")
-        .select(["w.id", "w.environment"]),
-    ],
-  ])("keeps the latest version of a read in %s", (_position, query) => {
-    expect(rowsOf(query)).toEqual(["t1\tnew", "t2\tonly", "t3\told"]);
-  });
-});
+    // The FROM item is null-extended for t3, so the WHERE narrows no seek.
+    // Read with FINAL, tenancy's `s.project_id` WHERE drops every
+    // null-extended row, so the reference is the same join written LEFT.
+    it("a FROM item under a RIGHT JOIN", () => {
+      const rightJoin = (mode: Mode) =>
+        db
+          .selectFrom("scores as s")
+          .$call(stated(mode, ["traces", "scores"]))
+          .rightJoin("traces as t", (join) =>
+            join.onRef("t.id", "=", "s.trace_id"),
+          )
+          .select(["t.id", "s.value"])
+          .where("t.project_id", "=", "p")
+          .where("s.value", "<=", 1);
+      const leftJoin = tracesJoinScores("final")
+        .leftJoin("scores as s", (join) =>
+          join.onRef("s.trace_id", "=", "t.id"),
+        )
+        .select(["t.id", "s.value"])
+        .where("s.value", "<=", 1);
+      expect(rowsOf(leftJoin)).toEqual(["t2\t1", "t3\t0"]);
+      expect(rowsOf(rightJoin("latest"))).toEqual(["t2\t1", "t3\t0"]);
+      expect(rowsOf(rightJoin("final"))).toEqual(["t2\t1"]);
+    });
+  },
+);

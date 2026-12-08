@@ -22,6 +22,7 @@ import {
 import { ClickHouseQueryCompiler } from "./compiler";
 import { CteNamePlugin } from "./ctes";
 import { DedupLoweringPlugin } from "./dedup";
+import { DedupChoicePlugin } from "./dedupChoice";
 import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import { PARAM_NAME } from "./extensions";
@@ -63,10 +64,13 @@ export type ClickhouseCompilable = {
  *   are names ClickHouse would read before a relation's (`shadowing.ts`).
  * - The logical `events` relation is routed to `events_core` or
  *   `events_full`.
- * - Tenancy is injected from `projectId`, and per-table dedup is applied from
- *   the registry.
- * - The dialect compiler refuses to emit SQL unless the tenancy and dedup
- *   passes identity-stamped the tree (a copied property is not enough).
+ * - Every read of a `perRead` table (traces, observations, scores, the topic
+ *   tables) states its dedup: `dedup(tables, "final" | "latest")` or
+ *   `withoutDedup` (`dedupChoice.ts`); `"latest"` is lowered to a
+ *   subquery per item (`dedup.ts`).
+ * - Tenancy is injected from `projectId`, into the generated subqueries too.
+ * - The dialect compiler refuses to emit SQL unless the tenancy pass
+ *   identity-stamped the tree (a copied property is not enough).
  *
  * `paramPrefix` names the placeholders (`<prefix>1`, `<prefix>2`, …):
  * - Defaults to `p`; a query compiled on its own keeps the default, since
@@ -105,8 +109,10 @@ export function compilerPasses(projectId: string): KyselyPlugin[] {
     new NameShadowingPlugin(),
     new FunctionAllowlistPlugin(),
     new EventsTableRoutingPlugin(),
-    new TenancyInjectionPlugin(requireProjectId(projectId)),
+    new DedupChoicePlugin(),
+    // Before tenancy, which scopes the selects this pass generates.
     new DedupLoweringPlugin(),
+    new TenancyInjectionPlugin(requireProjectId(projectId)),
   ];
 }
 
@@ -157,9 +163,11 @@ export type CompiledCondition = CompiledClickhouseQuery & {
  * - no WHERE;
  * - anything besides plain FROM tables and the WHERE, from the caller or a
  *   pass (a select list, WITH, JOIN, GROUP BY, ORDER BY, LIMIT, LIMIT BY,
- *   DISTINCT, FINAL, a subquery or dedup-wrapped FROM): only the WHERE is
- *   emitted, so the rest would be dropped;
+ *   DISTINCT, FINAL, a subquery FROM): only the WHERE is emitted, so the
+ *   rest would be dropped;
  * - a subquery or raw relation in the condition (`UnscopedRelationError`);
+ * - a FROM of a `perRead` table without `withoutDedup`: FINAL is not
+ *   emitted, and `dedup(…, "latest")` would turn the FROM into a subquery;
  * - a prefix that is not a plain identifier or ends in a digit;
  * - `sum()`/`avg()` over a non-numeric column (`TypeCompatibilityError`).
  *
@@ -176,6 +184,7 @@ export function compileClickhouseCondition(
   requireProjectId(projectId);
   const unplugged = query.toOperationNode();
   assertSelectWithWhere(unplugged);
+  assertNoLatest(unplugged);
   const node = applyCompilerPasses(query, projectId);
   assertSelectWithWhere(node);
   assertOnlyFromAndWhere(node);
@@ -242,14 +251,30 @@ const CONDITION_SELECT_FIELDS: ReadonlySet<string> = new Set([
   "kind",
   "from",
   "where",
+  // Emits nothing: the `withoutDedup` statement of a WHERE over a perRead table.
+  "dedup",
 ]);
 
 /**
+ * Throws on a `dedup(…, "latest")` entry: its lowering puts the FROM table
+ * in a subquery, which the WHERE-only splice cannot carry.
+ */
+function assertNoLatest(node: ClickHouseSelectQueryNode): void {
+  const latest = node.dedup?.entries.find(({ mode }) => mode === "latest");
+  if (latest) {
+    throw new QueryCompileError(
+      `compileClickhouseCondition cannot compile dedup(["${latest.table}"], "latest"): it reads the table through a subquery, which a spliced WHERE drops. Compile the query with compileClickhouseQuery, or state withoutDedup.`,
+    );
+  }
+}
+
+/**
  * Throws when the select carries anything the WHERE-only splice would drop:
- * any field outside {@link CONDITION_SELECT_FIELDS} (WITH, JOIN, GROUP BY,
- * HAVING, ORDER BY, LIMIT, OFFSET, LIMIT BY, DISTINCT, ARRAY JOIN, or a field
- * added later), or a FROM item that is not a plain table (a subquery, a dedup
- * wrap, `useFinal()`).
+ * - a field outside {@link CONDITION_SELECT_FIELDS}: WITH, JOIN, GROUP BY,
+ *   HAVING, ORDER BY, LIMIT, OFFSET, LIMIT BY, DISTINCT, ARRAY JOIN, or a
+ *   field added later;
+ * - a FROM item that is not a plain table: a subquery, or FINAL from
+ *   `dedup(…, "final")`.
  */
 function assertOnlyFromAndWhere(node: ClickHouseSelectQueryNode): void {
   const extra = Object.entries(node)
@@ -269,7 +294,7 @@ function assertOnlyFromAndWhere(node: ClickHouseSelectQueryNode): void {
   );
   if (nonTable) {
     throw new QueryCompileError(
-      "compileClickhouseCondition emits only the WHERE of a select over plain FROM tables; a FROM item here is a subquery, FINAL, or a dedup wrap.",
+      "compileClickhouseCondition emits only the WHERE of a select over plain FROM tables; a FROM item here is a subquery or FINAL.",
     );
   }
 }
