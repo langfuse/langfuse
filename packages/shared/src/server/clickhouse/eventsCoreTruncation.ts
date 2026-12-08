@@ -14,8 +14,10 @@ export const EVENTS_CORE_TRUNCATION_LIMIT = 200;
 // ClickhouseOperator is added it must be reviewed and added here explicitly
 // before it can use events_core.
 //   - `=` / `starts with`: string ops, subject to the length guard below.
-//   - `>` `<` `>=` `<=`: numeric comparisons — values are inherently short.
-//   - `<>`: boolean not-equal — value is inherently short.
+//   - `>` `<` `>=` `<=` `<>`: numeric and boolean comparisons — the value is
+//     inherently short when it is a number or a boolean. On a string value they
+//     compare lexicographically against the truncated element and are subject to
+//     the same length guard as `=`.
 //   - `is null` / `is not null`: truncation-invariant (metadata_names is not
 //     truncated; emptiness is unaffected).
 //   - `is set` / `is not set`: key-presence over metadata_names only, which is
@@ -37,6 +39,20 @@ const EVENTS_CORE_SAFE_METADATA_OPERATORS = new Set<ClickhouseOperator>([
   "is not set",
 ]);
 
+// Operators whose value is compared against the truncated metadata_values
+// element when it is a string: `=` compares for equality, `<>` for inequality,
+// and the ordering operators compare lexicographically. In all of them a stored
+// value longer than 200 code points arrives as its 200-code-point prefix, so a
+// value of exactly 200 can meet it — the same false positive `=` guards against.
+const EVENTS_CORE_COMPARISON_STRING_OPERATORS = new Set<ClickhouseOperator>([
+  "=",
+  "<>",
+  ">",
+  "<",
+  ">=",
+  "<=",
+]);
+
 /**
  * Truncation-safety classifier: can a single metadata filter be answered
  * correctly against the truncated events_core copy, or must it read events_full?
@@ -44,16 +60,18 @@ const EVENTS_CORE_SAFE_METADATA_OPERATORS = new Set<ClickhouseOperator>([
  * events_core keeps only the first {@link EVENTS_CORE_TRUNCATION_LIMIT} code
  * points of each metadata value (metadata_names is not truncated). This is an
  * allow-list: an operator is events_core-safe only if it is named in
- * {@link EVENTS_CORE_SAFE_METADATA_OPERATORS} and, for the two length-sensitive
- * string operators, its value fits within the retained prefix:
+ * {@link EVENTS_CORE_SAFE_METADATA_OPERATORS} and, for the string comparisons, its
+ * value fits within the retained prefix:
  *   - `starts with`, value length <= 200 — the prefix lives within retained chars.
- *   - `=`, value length < 200 — a stored value longer than 200 truncates to 200
- *     code points and can never equal a sub-200 value. Strict `<` avoids the
- *     exact-200 false positive where a >200 value shares the first 200 chars.
+ *   - `=`, `<`, `>`, `<=`, `>=`, `<>`, value length < 200 — a stored value longer
+ *     than 200 truncates to 200 code points, so it can never equal, and sorts as
+ *     though it ended at, that prefix. Strict `<` avoids the exact-200 false
+ *     positive where a >200 value shares the first 200 chars, which flips `=`,
+ *     `<>` and the ordering operators alike.
  *   - `is null` / `is not null` — truncation invariant (metadata_names is
  *     untruncated; emptiness is unaffected).
- *   - numeric / boolean metadata comparisons — the value is inherently short,
- *     so its truncated copy is complete.
+ *   - numeric / boolean metadata comparisons — the value is a number or a
+ *     boolean, so its truncated copy is complete.
  * Anything else (including any newly added operator) is routed to events_full,
  * because over-routing only costs performance while under-routing silently
  * drops matches past the truncation boundary.
@@ -74,7 +92,7 @@ export const metadataFilterIsEventsCoreSafe = (
     if (operator === "starts with") {
       return codePointLength(value) <= EVENTS_CORE_TRUNCATION_LIMIT;
     }
-    if (operator === "=") {
+    if (EVENTS_CORE_COMPARISON_STRING_OPERATORS.has(operator)) {
       return codePointLength(value) < EVENTS_CORE_TRUNCATION_LIMIT;
     }
   }
