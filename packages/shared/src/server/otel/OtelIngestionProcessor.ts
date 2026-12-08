@@ -55,6 +55,13 @@ import {
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
 
+const STANDARD_BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const URL_SAFE_BASE64_RE = /^[A-Za-z0-9\-_]+={0,2}$/;
+const UTF8_BYTES_VALUE_DECODER = new TextDecoder("utf-8", {
+  fatal: true,
+  ignoreBOM: true,
+});
+
 export const AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME = "langfuse-ai-gateway";
 
 const AI_GATEWAY_INGESTION_API_KEY_PREFIX = "gateway:";
@@ -1674,7 +1681,101 @@ export class OtelIngestionProcessor {
         return parsedInt;
       }
     }
+    if (value.bytesValue !== undefined) {
+      const parsedBytes = this.convertOtelBytesValue(value.bytesValue);
+      if (parsedBytes !== undefined) {
+        return parsedBytes;
+      }
+    }
     return JSON.stringify(value);
+  }
+
+  /**
+   * Converts an OTLP `bytesValue` into a UTF-8 string when the payload is valid
+   * UTF-8, or a canonical standard base64 string for arbitrary binary bytes.
+   *
+   * Protobuf exports reach the worker as Node's JSON-serialized `Buffer`
+   * (`{ type: "Buffer", data: number[] }`) or an in-memory `Uint8Array`, while
+   * OTLP/JSON exports encode `bytesValue` as a base64 string.
+   *
+   * Returns `undefined` for unrecognized or malformed payloads so the caller
+   * falls back to stringifying the wrapper.
+   */
+  private convertOtelBytesValue(bytesValue: unknown): string | undefined {
+    let bytes: Uint8Array | undefined;
+
+    if (bytesValue instanceof Uint8Array) {
+      bytes = bytesValue;
+    } else if (typeof bytesValue === "string") {
+      bytes = this.decodeOtelBase64Bytes(bytesValue);
+    } else if (
+      OtelIngestionProcessor.isPlainObject(bytesValue) &&
+      bytesValue.type === "Buffer" &&
+      Array.isArray(bytesValue.data)
+    ) {
+      const data = bytesValue.data;
+      const decoded = new Uint8Array(data.length);
+      for (let i = 0; i < data.length; i++) {
+        const entry = data[i];
+        if (
+          typeof entry !== "number" ||
+          !Number.isInteger(entry) ||
+          entry < 0 ||
+          entry > 255
+        ) {
+          return undefined;
+        }
+        decoded[i] = entry;
+      }
+      bytes = decoded;
+    }
+
+    if (!bytes) {
+      return undefined;
+    }
+
+    try {
+      return UTF8_BYTES_VALUE_DECODER.decode(bytes);
+    } catch {
+      return Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+      ).toString("base64");
+    }
+  }
+
+  private decodeOtelBase64Bytes(input: string): Uint8Array | undefined {
+    if (input.length === 0) {
+      return new Uint8Array(0);
+    }
+    const isStandard = STANDARD_BASE64_RE.test(input);
+    const isUrlSafe = !isStandard && URL_SAFE_BASE64_RE.test(input);
+    if (!isStandard && !isUrlSafe) {
+      return undefined;
+    }
+    const hasPadding = input.endsWith("=");
+    if (hasPadding && input.length % 4 !== 0) {
+      return undefined;
+    }
+    const normalized = isUrlSafe
+      ? input.replace(/-/g, "+").replace(/_/g, "/")
+      : input;
+    const unpadded = hasPadding ? normalized.replace(/=+$/, "") : normalized;
+    if (unpadded.length % 4 === 1) {
+      return undefined;
+    }
+    if (
+      hasPadding &&
+      normalized.length - unpadded.length !== (4 - (unpadded.length % 4)) % 4
+    ) {
+      return undefined;
+    }
+    const decoded = Buffer.from(unpadded, "base64");
+    if (decoded.toString("base64").replace(/=+$/, "") !== unpadded) {
+      return undefined;
+    }
+    return decoded;
   }
 
   /**
