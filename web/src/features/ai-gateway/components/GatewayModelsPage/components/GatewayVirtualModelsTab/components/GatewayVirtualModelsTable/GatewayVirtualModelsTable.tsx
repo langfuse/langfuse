@@ -5,6 +5,8 @@ import { SkeletonText } from "@/src/components/design-system/SkeletonText/Skelet
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { TableCard } from "@/src/components/TableCard/TableCard";
+import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
+import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import type {
   GatewayVirtualModelRow,
   GatewayVirtualModelStepSummary,
@@ -35,13 +37,24 @@ const modelColumn = createTableColumn<GatewayVirtualModelRow, string>({
   minSize: 180,
   enableResizing: false,
   loadingCell: <SkeletonText length={20} />,
-  renderCell: (fullSlug) => (
-    <span
-      className="ph-no-capture block truncate font-mono text-xs font-bold"
-      title={fullSlug ?? undefined}
-    >
-      {fullSlug ?? ""}
-    </span>
+  renderCell: (fullSlug, { row }) => (
+    <div className="ph-no-capture flex min-w-0 items-center gap-1.5">
+      <span
+        className="block truncate font-mono text-xs font-bold"
+        title={fullSlug ?? undefined}
+      >
+        {fullSlug ?? ""}
+      </span>
+      <span
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        <CopyModelIdButton
+          connectionName={GATEWAY_VIRTUAL_MODEL_NAMESPACE}
+          modelId={row.original.slug}
+        />
+      </span>
+    </div>
   ),
 });
 

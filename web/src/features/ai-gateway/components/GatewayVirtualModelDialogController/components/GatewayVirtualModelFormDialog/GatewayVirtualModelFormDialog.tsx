@@ -4,12 +4,13 @@ import { Plus } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod/v4";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
@@ -148,10 +149,13 @@ export function GatewayVirtualModelFormDialog({
             </FormField>
             <p className="text-muted-foreground text-xs leading-5">
               Callers pass{" "}
-              <code className="bg-muted rounded px-1 py-0.5 font-mono text-xs">
-                {GATEWAY_VIRTUAL_MODEL_PREFIX}
-                {displaySlug}
-              </code>{" "}
+              <span className="inline-flex align-middle">
+                <Badge
+                  color="filled"
+                  size="sm"
+                  text={`${GATEWAY_VIRTUAL_MODEL_PREFIX}${displaySlug}`}
+                />
+              </span>{" "}
               as the model
               {!hasIncompatibleApiFormats &&
               sharedApiFormats &&
@@ -161,22 +165,23 @@ export function GatewayVirtualModelFormDialog({
                   {sharedApiFormats.map((format, index) => (
                     <span key={format}>
                       {index > 0 ? ", " : null}
-                      <CustomTooltip
-                        content={
-                          <span>
-                            {`${FULL_API_FORMAT_LABELS[format]} API — supported by all selected models.`}
-                          </span>
-                        }
+                      <Tooltip
+                        label={`${FULL_API_FORMAT_LABELS[format]} API — supported by all selected models.`}
                       >
                         {({ getTriggerProps }) => (
-                          <code
+                          <span
                             {...getTriggerProps()}
-                            className="bg-muted cursor-help rounded px-1 py-0.5 font-mono text-xs"
+                            className="inline-flex cursor-help align-middle"
                           >
-                            {SHORT_API_FORMAT_LABELS[format]}
-                          </code>
+                            <Badge
+                              color="filled"
+                              size="sm"
+                              text={SHORT_API_FORMAT_LABELS[format]}
+                              title=""
+                            />
+                          </span>
                         )}
-                      </CustomTooltip>
+                      </Tooltip>
                     </span>
                   ))}
                   .
