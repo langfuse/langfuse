@@ -69,8 +69,8 @@ type RuleServiceUpdateInput = UpdateRuleInput & {
 
 export class RuleService {
   /**
-   * Only the rule router (behind the evals gate) opts into trace transcript
-   * rules; public API and MCP leave it off and never reach them.
+   * The rule router (behind the evals gate) and the public REST API opt into
+   * trace transcript rules; MCP leaves it off and never reaches them.
    */
   constructor(
     private readonly prisma: PrismaClient,
@@ -87,14 +87,11 @@ export class RuleService {
     return { rules: rules.map(toRuleResponse), totalItems };
   }
 
-  async listCursor(
-    input: Omit<ListRulesInput, "page"> & {
-      cursor?: { createdAt: Date; id: string };
-    },
-  ) {
+  async listCursor(input: repository.ListRulesCursorInput) {
     const { rules, nextCursor } = await repository.listRulesCursor({
       prisma: this.prisma,
       input,
+      visibility: this.visibility,
     });
     return { rules: rules.map(toRuleResponse), nextCursor };
   }
@@ -311,7 +308,7 @@ export class RuleService {
     return response;
   }
 
-  /** The only writer of trace transcript rules; reached only via the gated router. */
+  /** The only writer of trace transcript rules; reached via the gated router and the public REST API. */
   async createTraceTranscriptRule(
     input: CreateTraceTranscriptRuleInput,
     createdByUserId: string | null,

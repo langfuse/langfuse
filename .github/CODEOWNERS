@@ -80,6 +80,11 @@
 # SSO
 /web/src/ee/features/multi-tenant-sso/ @jordibosch20 @Steffen911 @marksalpeter
 
+# SCIM (IdP provisioning: org memberships, roles, groups)
+/web/src/pages/api/public/scim/ @jordibosch20 @Steffen911 @marksalpeter
+/web/src/features/scim/ @jordibosch20 @Steffen911 @marksalpeter
+/web/src/ee/features/scim/ @jordibosch20 @Steffen911 @marksalpeter
+
 # Query builder: code that applies the project_id (tenant isolation) filter.
 /packages/shared/src/features/query/server/queryBuilder.ts @niklassemmler
 /packages/shared/src/server/queries/clickhouse-sql/event-query-builder.ts @niklassemmler

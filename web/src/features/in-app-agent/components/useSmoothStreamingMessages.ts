@@ -361,9 +361,11 @@ function advanceStreamingFrame(state: SmoothStreamingState) {
   const graphemeBudget =
     state.animation.graphemeBudget + rate * (FRAME_DURATION_MS / 1_000);
   const graphemesThisFrame = Math.floor(graphemeBudget);
-  const nextText =
+  const nextText = revealWholeLinks(
+    pendingText.targetText,
     pendingText.displayedText +
-    remainingGraphemes.slice(0, graphemesThisFrame).join("");
+      remainingGraphemes.slice(0, graphemesThisFrame).join(""),
+  );
 
   if (nextText === pendingText.targetText) {
     const displayedMessages = state.targetMessages.slice(
@@ -399,6 +401,19 @@ function advanceStreamingFrame(state: SmoothStreamingState) {
       graphemeBudget: graphemeBudget - graphemesThisFrame,
     },
   };
+}
+
+const MARKDOWN_LINK = /\[[^\]\n]*\]\([^)\n]*\)/g;
+
+// A link's URL never renders, so pacing it only delays the link; reveal it whole.
+function revealWholeLinks(targetText: string, text: string) {
+  for (const match of targetText.matchAll(MARKDOWN_LINK)) {
+    const linkEnd = match.index + match[0].length;
+    if (match.index < text.length && text.length < linkEnd) {
+      return targetText.slice(0, linkEnd);
+    }
+  }
+  return text;
 }
 
 function finishTextStreaming(state: SmoothStreamingState) {

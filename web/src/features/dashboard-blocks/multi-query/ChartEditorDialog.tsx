@@ -8,7 +8,7 @@ import { cn } from "@/src/utils/tailwind";
 import motionStyles from "@/src/components/design-system/Dialog/Dialog.module.css";
 import { InlineNameField } from "./InlineNameField";
 
-/** The chart editor has an editable heading and owns its save/cancel footer. */
+/** The widget editor owns its save/cancel footer. With `onNameChange` the heading edits in place; without it the title shows as text. */
 export function ChartEditorDialog({
   title,
   name,
@@ -19,10 +19,10 @@ export function ChartEditorDialog({
   children,
 }: {
   title: string;
-  name: string;
-  onNameChange: (name: string) => void;
-  description: string;
-  onDescriptionChange: (description: string) => void;
+  name?: string;
+  onNameChange?: (name: string) => void;
+  description?: string;
+  onDescriptionChange?: (description: string) => void;
   isSaving: boolean;
   children: ReactNode;
 }) {
@@ -70,22 +70,30 @@ export function ChartEditorDialog({
                 aria-label={title}
                 className="min-w-0 outline-none"
               >
-                <InlineNameField
-                  size="lg"
-                  label="Widget name"
-                  placeholder="Widget name (optional)"
-                  value={name}
-                  onChange={onNameChange}
-                />
+                {onNameChange ? (
+                  <InlineNameField
+                    size="lg"
+                    label="Widget name"
+                    placeholder="Widget name"
+                    value={name ?? ""}
+                    onChange={onNameChange}
+                  />
+                ) : (
+                  <span className="text-lg leading-tight font-bold">
+                    {title}
+                  </span>
+                )}
               </DialogPrimitive.Title>
-              <InlineNameField
-                secondary
-                label="Widget description"
-                placeholder="Description (optional)"
-                maxLength={10000}
-                value={description}
-                onChange={onDescriptionChange}
-              />
+              {onDescriptionChange && (
+                <InlineNameField
+                  secondary
+                  label="Widget description"
+                  placeholder="Description"
+                  maxLength={10000}
+                  value={description ?? ""}
+                  onChange={onDescriptionChange}
+                />
+              )}
             </div>
             {!isSaving && (
               <DialogPrimitive.Close asChild>

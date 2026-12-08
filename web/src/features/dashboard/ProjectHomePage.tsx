@@ -245,9 +245,8 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   // fire its widget queries whenever the project default is a different
   // dashboard. The constant fallback only renders once the query has settled
   // without a dashboard (curated row missing / no read access).
-  const isResolvingDashboard = peekId
-    ? peekQuery.isPending
-    : homeDashboard.isPending;
+  const activeDashboardQuery = peekId ? peekQuery : homeDashboard;
+  const isResolvingDashboard = activeDashboardQuery.isPending;
 
   const hasRbacCUDAccess = useHasProjectAccess({
     projectId,
@@ -564,7 +563,15 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           dateRange={absoluteTimeRange}
           filterState={gridFilterState}
           widgets={definition.widgets}
-          dashboardReady={!isResolvingDashboard}
+          dashboardState={(() => {
+            if (isResolvingDashboard) return { status: "loading" };
+            if (activeDashboardQuery.isError && !activeDashboardQuery.data)
+              return {
+                status: "error",
+                retry: () => activeDashboardQuery.refetch(),
+              };
+            return { status: "ready" };
+          })()}
         >
           {!isDashboardDataReady || isResolvingDashboard ? (
             <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">

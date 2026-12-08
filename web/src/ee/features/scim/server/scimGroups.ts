@@ -1,4 +1,5 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
+import { InvalidRequestError } from "@langfuse/shared";
 import { GroupSource, Prisma, prisma } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern, logger } from "@langfuse/shared/src/server";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
@@ -6,6 +7,10 @@ import {
   type ScimActor,
   writeScimErrorResponse,
 } from "@/src/features/scim/server/scimGroups";
+import {
+  parseScimPatch,
+  type ScimPatchChange,
+} from "@/src/ee/features/scim/server/scimPatch";
 import {
   addGroupMembers,
   deleteGroup,
@@ -22,7 +27,6 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 // Callers must run authorizeScimGroupsRequest (auth + entitlement) first.
 
 const SCIM_GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group";
-const SCIM_PATCH_OP_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 const SCIM_LIST_RESPONSE_SCHEMA =
   "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 
@@ -204,8 +208,11 @@ function toListResponse(
   };
 }
 
-function parseMemberIds(value: unknown): string[] {
-  if (value === undefined || value === null) return [];
+// RFC 7643 §2.5: null is the same as unassigned, so it reads as no members or
+// no externalId.
+function readMemberIds(value: unknown): string[] {
+  if (value == null) return [];
+  // Entra sends a single member object in PATCH values.
   const items = Array.isArray(value) ? value : [value];
   return items.map((item) => {
     if (
@@ -225,20 +232,29 @@ function parseMemberIds(value: unknown): string[] {
 
 type Tx = Prisma.TransactionClient;
 
-function optionalString(value: unknown, name: string): string | undefined {
-  if (value === undefined || value === null) return undefined;
+function readExternalId(value: unknown): string | null {
+  if (value == null) return null;
   if (typeof value !== "string") {
-    throw new ScimError(400, `'${name}' must be a string`, "invalidValue");
+    throw new ScimError(400, "'externalId' must be a string", "invalidValue");
   }
   return value;
 }
 
 function requireDisplayName(value: unknown): string {
-  const displayName = optionalString(value, "displayName")?.trim();
+  const displayName = typeof value === "string" ? value.trim() : "";
   if (!displayName) {
     throw new ScimError(400, "displayName is required", "invalidValue");
   }
   return displayName;
+}
+
+// RFC 7644 §3.5.2.1/§3.5.2.3: add and replace must carry a value; `null` is
+// allowed and clears.
+function requireValue(value: unknown) {
+  if (value === undefined) {
+    throw new ScimError(400, "'value' is required", "invalidValue");
+  }
+  return value;
 }
 
 /** Runs `fn` in a transaction, mapping an externalId collision to a SCIM 409. */
@@ -260,14 +276,23 @@ async function transactOrConflict<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   }
 }
 
+function readScimGroup(body: Record<string, unknown>) {
+  if (body.members != null && !Array.isArray(body.members)) {
+    throw new ScimError(400, "'members' must be an array", "invalidValue");
+  }
+  return {
+    displayName: requireDisplayName(body.displayName),
+    externalId: readExternalId(body.externalId),
+    memberIds: readMemberIds(body.members),
+  };
+}
+
 async function createScimGroup(
   actor: ScimActor,
   body: Record<string, unknown>,
 ) {
   const { orgId } = actor;
-  const displayName = requireDisplayName(body.displayName);
-  const externalId = optionalString(body.externalId, "externalId");
-  const memberIds = parseMemberIds(body.members);
+  const { displayName, externalId, memberIds } = readScimGroup(body);
 
   return transactOrConflict(async (tx) => {
     const group = await tx.group.create({
@@ -296,9 +321,7 @@ async function replaceScimGroup(
 ) {
   const { orgId } = actor;
   const groupId = existing.id;
-  const displayName = requireDisplayName(body.displayName);
-  const externalId = optionalString(body.externalId, "externalId") ?? null;
-  const memberIds = parseMemberIds(body.members);
+  const { displayName, externalId, memberIds } = readScimGroup(body);
 
   const { before, updated } = await transactOrConflict(async (tx) => {
     await lockGroup(tx, groupId);
@@ -330,8 +353,8 @@ async function replaceScimGroup(
 }
 
 const MEMBER_FILTER_PATH = /^members\[\s*value\s+eq\s+"([^"]+)"\s*\]$/i;
-
-type PatchOperation = { op?: unknown; path?: unknown; value?: unknown };
+// RFC 7644 §3.10: attributes may be prefixed with their schema URN.
+const GROUP_PATH_PREFIX = /^urn:ietf:params:scim:schemas:core:2\.0:group:/i;
 
 async function patchScimGroup(
   actor: ScimActor,
@@ -340,30 +363,13 @@ async function patchScimGroup(
 ) {
   const { orgId } = actor;
   const groupId = existing.id;
-  if (
-    !Array.isArray(body.schemas) ||
-    !body.schemas.includes(SCIM_PATCH_OP_SCHEMA)
-  ) {
-    throw new ScimError(
-      400,
-      `Request body must include 'schemas' with '${SCIM_PATCH_OP_SCHEMA}'`,
-      "invalidSyntax",
-    );
-  }
-  if (!Array.isArray(body.Operations)) {
-    throw new ScimError(
-      400,
-      "Request body must include an 'Operations' array",
-      "invalidSyntax",
-    );
-  }
-  const operations = body.Operations as PatchOperation[];
+  const changes = parseScimPatch(body);
 
   const { before, updated } = await transactOrConflict(async (tx) => {
     await lockGroup(tx, groupId);
     const before = (await getScimGroup(orgId, groupId, tx)) ?? existing;
-    for (const operation of operations) {
-      await applyPatchOperation(tx, orgId, groupId, operation);
+    for (const change of changes) {
+      await applyPatchChange(tx, orgId, groupId, change);
     }
     // Bump lastModified on member-only changes
     await tx.group.update({
@@ -391,60 +397,14 @@ async function patchScimGroup(
   return updated;
 }
 
-async function applyPatchOperation(
+async function applyPatchChange(
   tx: Tx,
   orgId: string,
   groupId: string,
-  operation: PatchOperation,
+  { op, path, value, pathless }: ScimPatchChange,
 ) {
-  const op = typeof operation.op === "string" ? operation.op.toLowerCase() : "";
-  if (!["add", "remove", "replace"].includes(op)) {
-    throw new ScimError(
-      400,
-      `Unsupported PATCH op: ${String(operation.op)}`,
-      "invalidSyntax",
-    );
-  }
-  const path =
-    typeof operation.path === "string" ? operation.path.trim() : undefined;
-
-  // Pathless (Okta): value is a partial group
-  if (!path) {
-    if (op === "remove") {
-      throw new ScimError(400, "remove requires a path", "noTarget");
-    }
-    const value = operation.value;
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new ScimError(
-        400,
-        "A PATCH op without path must have an object value",
-        "invalidValue",
-      );
-    }
-    const attrs = value as Record<string, unknown>;
-    await tx.group.update({
-      where: { id: groupId, orgId },
-      data: {
-        ...("displayName" in attrs && {
-          displayName: requireDisplayName(attrs.displayName),
-        }),
-        ...("externalId" in attrs && {
-          externalId: optionalString(attrs.externalId, "externalId") ?? null,
-        }),
-      },
-    });
-    if ("members" in attrs) {
-      const memberIds = parseMemberIds(attrs.members);
-      if (op === "add")
-        await addGroupMembers(tx, { orgId, groupId, userIds: memberIds });
-      else
-        await replaceGroupMembers(tx, { orgId, groupId, userIds: memberIds });
-    }
-    // Ignore other attributes; rejecting them breaks provisioning
-    return;
-  }
-
-  const filteredMember = path.match(MEMBER_FILTER_PATH);
+  const attribute = path.replace(GROUP_PATH_PREFIX, "");
+  const filteredMember = attribute.match(MEMBER_FILTER_PATH);
   if (filteredMember) {
     if (op !== "remove") {
       throw new ScimError(
@@ -456,55 +416,59 @@ async function applyPatchOperation(
     await removeGroupMembers(tx, { groupId, userIds: [filteredMember[1]] });
     return;
   }
-
-  switch (path.toLowerCase()) {
-    case "members": {
-      const userIds =
-        operation.value === undefined || operation.value === null
-          ? undefined
-          : parseMemberIds(operation.value);
-      if (op === "add") {
-        await addGroupMembers(tx, { orgId, groupId, userIds: userIds ?? [] });
-      } else if (op === "replace") {
-        await replaceGroupMembers(tx, {
-          orgId,
-          groupId,
-          userIds: userIds ?? [],
-        });
-      } else {
-        // remove without value clears the group (RFC 7644 3.5.2.2)
-        await removeGroupMembers(tx, { groupId, userIds });
+  switch (attribute.toLowerCase()) {
+    case "members":
+      switch (op) {
+        case "add":
+          await addGroupMembers(tx, {
+            orgId,
+            groupId,
+            userIds: readMemberIds(requireValue(value)),
+          });
+          return;
+        case "replace":
+          await replaceGroupMembers(tx, {
+            orgId,
+            groupId,
+            userIds: readMemberIds(requireValue(value)),
+          });
+          return;
+        case "remove":
+          // RFC 7644 §3.5.2.2: without a value every member is removed.
+          await removeGroupMembers(tx, {
+            groupId,
+            userIds: value == null ? undefined : readMemberIds(value),
+          });
+          return;
       }
       return;
-    }
-    case "displayname": {
+    case "displayname":
       if (op === "remove") {
         throw new ScimError(400, "displayName cannot be removed", "mutability");
       }
       await tx.group.update({
         where: { id: groupId, orgId },
-        data: { displayName: requireDisplayName(operation.value) },
+        data: { displayName: requireDisplayName(value) },
       });
       return;
-    }
-    case "externalid": {
+    case "externalid":
       await tx.group.update({
         where: { id: groupId, orgId },
         data: {
           externalId:
-            op === "remove"
-              ? null
-              : (optionalString(operation.value, "externalId") ?? null),
+            op === "remove" ? null : readExternalId(requireValue(value)),
         },
       });
       return;
-    }
     default:
-      throw new ScimError(
-        400,
-        `Unsupported PATCH path: ${path}`,
-        "invalidPath",
-      );
+      // Okta's pathless ops also carry `id` and `schemas`.
+      if (!pathless) {
+        throw new ScimError(
+          400,
+          `Unsupported PATCH path: ${path}`,
+          "invalidPath",
+        );
+      }
   }
 }
 
@@ -543,6 +507,15 @@ function handleScimGroupsError(
     const detail = `Members not found in organization: ${error.userIds.join(", ")}. Provision the users via /Users first.`;
     logger.warn(`[SCIM] ${context}: ${detail}`);
     return writeScimErrorResponse(res, 400, detail, "invalidValue");
+  }
+  if (error instanceof InvalidRequestError) {
+    logger.warn(`[SCIM] ${context}: ${error.message}`);
+    return writeScimErrorResponse(
+      res,
+      error.httpCode,
+      error.message,
+      "invalidSyntax",
+    );
   }
   if (error instanceof ScimError) {
     logger.warn(`[SCIM] ${context}: ${error.detail}`);

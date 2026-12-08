@@ -19,9 +19,6 @@ vi.mock("../redis/redis", () => ({
     del: async (key: string) => mocks.cache.delete(key),
   },
 }));
-vi.mock("./traceEvalsConfig", () => ({
-  isTraceEvalsEnabled: () => true,
-}));
 
 import {
   getTraceEvalsProcessingSampling,

@@ -14,6 +14,7 @@ function CreationExample(
   return (
     <>
       <DashboardBlocksAddControl
+        text={args.text}
         capabilitiesPending={pending}
         onAdd={() => {
           args.onAdd();
@@ -31,6 +32,7 @@ function CreationExample(
 export const ResolveBeforeCreation = meta.story({
   name: "(Test) Resolve capabilities before creation",
   args: {
+    text: "Add widget",
     capabilitiesPending: true,
     onAdd: fn(),
   },

@@ -1,16 +1,11 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import {
-  LayoutGrid,
-  LayoutTemplate,
-  type IconComponent,
-} from "@langfuse/icons";
+import { LayoutGrid, LayoutTemplate } from "@langfuse/icons";
 import { type ComponentProps, useId, useState } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
-import { cn } from "@/src/utils/tailwind";
+import { ListCard } from "./ListCard";
 import { WidgetTypeIllustration } from "./WidgetTypeIllustration";
 
 type AddWidgetOption = {
@@ -26,6 +21,13 @@ type AddWidgetList = "home-cards" | "project";
 
 const tileClassName =
   "hover:bg-accent focus-visible:ring-ring flex focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:*:opacity-50";
+
+/** Blank while the list is loading, so the card keeps its height. */
+function countLabel(count: number | undefined, noun: string) {
+  return count === undefined
+    ? "\u00a0"
+    : `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
 
 function matching(options: AddWidgetOption[] | undefined, query: string) {
   const needle = query.trim().toLowerCase();
@@ -98,59 +100,6 @@ function OptionList({
   );
 }
 
-/** Opens or closes the list it names, shown below the cards. */
-function ListCard({
-  icon: Icon,
-  title,
-  count,
-  noun,
-  expanded,
-  controls,
-  onClick,
-}: {
-  icon: IconComponent;
-  title: string;
-  /** Undefined while the list is loading. */
-  count: number | undefined;
-  noun: string;
-  expanded: boolean;
-  controls: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-expanded={expanded}
-      aria-controls={expanded ? controls : undefined}
-      onClick={onClick}
-      className={cn(
-        "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 flex min-w-0 flex-1 items-center gap-3 rounded-lg border p-2 text-left transition-colors focus-visible:ring-3 focus-visible:outline-hidden",
-        expanded
-          ? "bg-background"
-          : "bg-muted hover:bg-border border-transparent",
-      )}
-    >
-      <span
-        className={cn(
-          "flex size-9 shrink-0 items-center justify-center rounded-md",
-          expanded ? "bg-muted" : "bg-background",
-        )}
-      >
-        <Icon size="base" color="default" aria-hidden />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span>{title}</span>
-        <span className="text-muted-foreground text-xs">
-          {count === undefined
-            ? "\u00a0"
-            : `${count} ${noun}${count === 1 ? "" : "s"}`}
-        </span>
-      </span>
-      <DropdownIndicator direction={expanded ? "down" : "right"} />
-    </button>
-  );
-}
-
 type AddWidgetContentProps = {
   /** Shows the Halo prompt field; left out when the assistant is unavailable. */
   halo?: Omit<ComponentProps<typeof InAppAgentWidgetComposer>, "onSubmitted">;
@@ -169,18 +118,43 @@ type AddWidgetContentProps = {
 export function AddWidgetDialog({
   open,
   onOpenChange,
+  availability,
   ...content
 }: AddWidgetContentProps & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  availability?:
+    | { type: "loading" }
+    | { type: "unavailable"; message: string; onRetry?: () => void };
 }) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <Dialog title="Add widget" size="lg" noCapture>
-        <AddWidgetContent
-          {...content}
-          onHaloSubmitted={() => onOpenChange(false)}
-        />
+        {availability ? (
+          <Dialog.Body separators="both">
+            {availability.type === "loading" ? (
+              <p className="text-muted-foreground py-8" role="status">
+                Loading widget options…
+              </p>
+            ) : (
+              <div className="flex flex-col items-start gap-4 py-4">
+                <p role="alert">{availability.message}</p>
+                {availability.onRetry && (
+                  <Button
+                    variant="outline"
+                    text="Try again"
+                    onClick={availability.onRetry}
+                  />
+                )}
+              </div>
+            )}
+          </Dialog.Body>
+        ) : (
+          <AddWidgetContent
+            {...content}
+            onHaloSubmitted={() => onOpenChange(false)}
+          />
+        )}
         <div className="flex shrink-0 justify-end p-4">
           <Button
             variant="outline"
@@ -235,19 +209,15 @@ function AddWidgetContent({
             <ListCard
               icon={LayoutTemplate}
               title="Start from a template"
-              count={templates?.length}
-              noun="template"
-              expanded={list === "home-cards"}
-              controls={listId}
+              detail={countLabel(templates?.length, "template")}
+              disclosure={{ expanded: list === "home-cards", controls: listId }}
               onClick={() => toggle("home-cards")}
             />
             <ListCard
               icon={LayoutGrid}
               title="Add one of your widgets"
-              count={widgets?.length}
-              noun="widget"
-              expanded={list === "project"}
-              controls={listId}
+              detail={countLabel(widgets?.length, "widget")}
+              disclosure={{ expanded: list === "project", controls: listId }}
               onClick={() => toggle("project")}
             />
           </div>

@@ -709,6 +709,57 @@ describe("MCP Write Tools", () => {
       }
     });
 
+    it("tests an evaluator against a whole trace when observationId is omitted", async () => {
+      const setup = await createMcpTestSetup();
+      const traceId = nanoid();
+      const startTime = "2026-08-11T12:00:00.000Z";
+      const traceResult = {
+        success: false as const,
+        error: "Code eval dispatcher is not configured",
+        durationMs: 25,
+      };
+      const testEvaluatorSpy = vi.spyOn(
+        EvaluatorService.prototype,
+        "testEvaluator",
+      );
+      const testEvaluatorOnTraceSpy = vi
+        .spyOn(EvaluatorService.prototype, "testEvaluatorOnTrace")
+        .mockResolvedValue({
+          ...traceResult,
+          variables: [{ var: "threads", value: [{ messages: [] }] }],
+        });
+
+      try {
+        await expect(
+          handleTestEvaluator(
+            {
+              type: "CODE",
+              sourceCode: "return { score: 1 };",
+              sourceCodeLanguage: "TYPESCRIPT",
+              traceId,
+              startTime,
+            } as never,
+            setup.context,
+          ),
+        ).resolves.toEqual(traceResult);
+        expect(testEvaluatorOnTraceSpy).toHaveBeenCalledExactlyOnceWith({
+          orgId: setup.orgId,
+          projectId: setup.projectId,
+          definition: {
+            type: "CODE",
+            sourceCode: "return { score: 1 };",
+            sourceCodeLanguage: "TYPESCRIPT",
+          },
+          traceId,
+          timestamp: new Date(startTime),
+        });
+        expect(testEvaluatorSpy).not.toHaveBeenCalled();
+      } finally {
+        testEvaluatorSpy.mockRestore();
+        testEvaluatorOnTraceSpy.mockRestore();
+      }
+    });
+
     it("documents required evaluator inputs with an example that validates", () => {
       for (const [tool, schema] of [
         [createEvaluatorTool, McpEvaluatorInput],

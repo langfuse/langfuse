@@ -30,3 +30,23 @@ export function toSavedWidgetEditorDefinition(
     },
   };
 }
+
+/** Keep classic widgets readable when their stored shape exceeds the editor contract. */
+export function resolveSavedWidgetEditorDefinition(
+  widget: Parameters<typeof toWidgetDefinition>[0],
+) {
+  try {
+    return {
+      definition: toSavedWidgetEditorDefinition(widget),
+      error: undefined,
+      readOnlyClassic: false,
+    };
+  } catch {
+    return {
+      definition: undefined,
+      error:
+        "This widget configuration cannot be opened in the editor. Its saved configuration has not changed.",
+      readOnlyClassic: widget.definition == null,
+    };
+  }
+}

@@ -66,7 +66,7 @@ export function ApiKeyCreateDialogContent(
   const { scope } = props;
 
   if (props.type === "detail") {
-    const { secretKey, publicKey, baseUrl } = props;
+    const { secretKey, publicKey, baseUrl, role } = props;
 
     return (
       <DialogContent>
@@ -79,6 +79,7 @@ export function ApiKeyCreateDialogContent(
             secretKey={secretKey}
             publicKey={publicKey}
             baseUrl={baseUrl}
+            role={role}
             showMcpSection={true}
           />
         </DialogBody>

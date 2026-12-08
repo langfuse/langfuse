@@ -19,6 +19,7 @@ export function GatewayNoProvidersReadOnlyEmptyState() {
         },
       ]}
       optionsHeading="Connections"
+      requestNew="provider"
       options={GATEWAY_PROVIDER_OPTIONS.map(({ provider, hint }) => ({
         id: provider,
         title: providerLabels[provider],

@@ -977,6 +977,63 @@ describe("Blob Storage Integration tRPC Router", () => {
     });
   });
 
+  describe("update audit log", () => {
+    it("records the state before and after a save that re-enables an auto-disabled integration, without secrets", async () => {
+      const { caller, project } = await prepare();
+      const save = (
+        overrides: Partial<
+          Parameters<typeof caller.blobStorageIntegration.update>[0]
+        >,
+      ) =>
+        caller.blobStorageIntegration.update({
+          projectId: project.id,
+          ...baseConfig,
+          ...overrides,
+        });
+      const lastError = "The AWS Access Key Id you provided does not exist";
+
+      await save({});
+      // What the worker writes when it disables the integration.
+      const { secretAccessKey: storedSecret } =
+        await prisma.blobStorageIntegration.update({
+          where: { projectId: project.id },
+          data: { enabled: false, lastError, lastErrorAt: new Date() },
+        });
+      expect(storedSecret).toEqual(expect.any(String));
+      // Rejected saves leave no audit log row.
+      await expect(
+        save({ accessKeyId: "AKIAOTHERKEY", secretAccessKey: undefined }),
+      ).rejects.toThrow();
+      await save({ secretAccessKey: undefined });
+
+      const rows = await prisma.auditLog.findMany({
+        where: {
+          projectId: project.id,
+          resourceType: "blobStorageIntegration",
+          action: "update",
+        },
+      });
+      expect(rows).toHaveLength(2);
+      const reenableRow = rows.find((row) => row.before !== null);
+      expect(JSON.parse(reenableRow?.before ?? "null")).toMatchObject({
+        enabled: false,
+        accessKeyId: baseConfig.accessKeyId,
+        hasSecretAccessKey: true,
+        lastError,
+      });
+      expect(JSON.parse(reenableRow?.after ?? "null")).toMatchObject({
+        enabled: true,
+        accessKeyId: baseConfig.accessKeyId,
+        request: { requestedEnabled: true, secretAccessKeyProvided: false },
+      });
+      for (const row of rows) {
+        const serialized = JSON.stringify(row);
+        expect(serialized).not.toContain(baseConfig.secretAccessKey);
+        expect(serialized).not.toContain(storedSecret as string);
+      }
+    });
+  });
+
   describe("runNow", () => {
     it("creates a success audit log when a manual run is queued", async () => {
       const add = vi.fn().mockResolvedValue(undefined);
