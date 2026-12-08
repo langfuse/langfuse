@@ -8,14 +8,20 @@ export function SessionTimelineInitialSelection({
 }: {
   traceId: string;
   index: number;
-  onSelect: (index: number) => void;
+  onSelect: (
+    index: number,
+    observationId?: string,
+    rowId?: string,
+    toolGroupId?: string,
+    behavior?: "instant",
+  ) => void;
   consumedTraceIds: RefObject<Set<string>>;
 }) {
   useLayoutEffect(() => {
     const consumed = consumedTraceIds.current;
     if (!consumed || consumed.has(traceId)) return;
     consumed.add(traceId);
-    onSelect(index);
+    onSelect(index, undefined, undefined, undefined, "instant");
   }, [consumedTraceIds, index, onSelect, traceId]);
   return <span hidden />;
 }

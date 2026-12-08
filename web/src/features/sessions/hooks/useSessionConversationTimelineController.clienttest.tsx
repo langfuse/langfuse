@@ -523,6 +523,82 @@ describe("useSessionConversationTimelineController", () => {
     expect(result.current.activeItemId).toBe("trace:2");
     expect(feed.scrollTop).toBe(600);
   });
+  it("jumps to the open trace immediately when motion is allowed", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: false,
+        media: "(prefers-reduced-motion: reduce)",
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }),
+    );
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-1", "trace-2", "trace-3", "trace-b"].map(
+      (id) => ({
+        trace: { ...trace, id },
+        itemId: id,
+      }),
+    );
+    function Harness({
+      items,
+    }: {
+      items: { trace: typeof trace; itemId: string }[];
+    }) {
+      const consumedTraceIds = useRef(new Set<string>());
+      const controller = useSessionConversationTimelineController(items);
+      const index = items.findIndex((item) => item.trace.id === "trace-b");
+      if (index < 0) return null;
+      return (
+        <SessionTimelineInitialSelection
+          traceId="trace-b"
+          index={index}
+          onSelect={controller.onSelect}
+          consumedTraceIds={consumedTraceIds}
+        />
+      );
+    }
+    render(<Harness items={traces} />);
+    expect(feed.scrollTop).toBe(300);
+    expect(feed.scrollTo).toHaveBeenCalledWith({
+      top: 300,
+      behavior: "instant",
+    });
+  });
+
+  it("leaves space under the last turn instead of flushing it to the bottom", () => {
+    const feed = createMeasuredFeed();
+    vi.spyOn(virtualizer, "getTotalSize").mockReturnValue(2_216);
+    vi.spyOn(virtualizer, "measurementsCache", "get").mockReturnValue([
+      { start: 16 },
+      { start: 1_800 },
+    ]);
+    const traces = ["trace-a", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController(traces),
+    );
+    act(() =>
+      result.current.onSelect(1, undefined, undefined, undefined, "instant"),
+    );
+    expect(feed.scrollTop).toBe(1_716);
+    expect(
+      getScrollSpyAnchor({
+        scrollOffset: feed.scrollTop,
+        viewportHeight: 500,
+        totalSize: 2_216,
+        endTransitionRatio: 0.2,
+        viewportInset: 100,
+      }),
+    ).toBeGreaterThanOrEqual(1_800);
+  });
+
   it("scrolls once to the trace that was open when session messages mount", async () => {
     const feed = createMeasuredFeed();
     const traces = ["trace-0", "trace-1", "trace-2", "trace-3", "trace-b"].map(

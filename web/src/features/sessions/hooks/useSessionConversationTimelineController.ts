@@ -13,6 +13,8 @@ import {
 
 const SESSION_TIMELINE_OVERSCAN = 5;
 const SESSION_TIMELINE_ANCHOR_RATIO = 0.2;
+// Same 1rem inset the session sidebar uses (`p-4`).
+const SESSION_TIMELINE_SCROLL_PADDING_PX = 16;
 const SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS = 80;
 const SESSION_TIMELINE_HIGHLIGHT_MS = 1_500;
 export type SessionConversationTimelineScrollTarget = {
@@ -100,6 +102,7 @@ export function useSessionConversationTimelineController(
     observationId?: string,
     rowId?: string,
     toolGroupId?: string,
+    behavior?: "instant",
   ) => {
     highlightCleanupRef.current?.();
     highlightCleanupRef.current = null;
@@ -120,9 +123,9 @@ export function useSessionConversationTimelineController(
     let previousScrollTop = feed.scrollTop;
     let previousFrameTime = performance.now();
     let highlightedTarget: HTMLElement | null = null;
-    const reduceMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
+    const reduceMotion =
+      behavior === "instant" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let stopped = false;
     const cleanup = () => {
       stopped = true;
@@ -229,13 +232,42 @@ export function useSessionConversationTimelineController(
         : itemOffset;
       const viewportHeight = feed.clientHeight;
       const totalSize = virtualizer.getTotalSize();
-      const top = getScrollOffsetForScrollSpyAnchor({
+      const maxScrollOffset = Math.max(0, totalSize - viewportHeight);
+      const contentEnd = measurements[currentIndex + 1]?.start ?? totalSize;
+      const showsEntireItem =
+        contentEnd - itemOffset + SESSION_TIMELINE_SCROLL_PADDING_PX <=
+        viewportHeight;
+      const entryBottom = entry
+        ? feed.scrollTop +
+          entry.getBoundingClientRect().bottom -
+          feed.getBoundingClientRect().top -
+          feed.clientTop
+        : contentEnd;
+      const spyTop = getScrollOffsetForScrollSpyAnchor({
         anchor,
         viewportHeight,
         totalSize,
         endTransitionRatio: 0.2,
         viewportInset: viewportHeight * SESSION_TIMELINE_ANCHOR_RATIO,
       });
+      // The opened turn jumps into place. Sidebar clicks keep the scroll-spy
+      // anchor. A turn that fits keeps its own bottom padding in view; a taller
+      // turn aligns to the top with the same 1rem inset.
+      let top = spyTop;
+      if (behavior === "instant") {
+        top = showsEntireItem
+          ? Math.min(
+              maxScrollOffset,
+              Math.max(spyTop, entryBottom - viewportHeight),
+            )
+          : Math.max(
+              0,
+              Math.min(
+                itemOffset - SESSION_TIMELINE_SCROLL_PADDING_PX,
+                maxScrollOffset,
+              ),
+            );
+      }
       const targetChanged =
         previousTarget === undefined || Math.abs(previousTarget - top) > 1;
       if (targetChanged) {
