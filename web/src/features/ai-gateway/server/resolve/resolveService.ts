@@ -138,22 +138,36 @@ export class GatewayResolveService {
         );
       }
       const spendLimits = getEnforcedSpendLimits(context);
+      const steps = context.virtualModelRoute
+        ? context.virtualModelRoute.steps
+        : [
+            {
+              strategy: "weighted" as const,
+              targets: [
+                {
+                  connection: context.connection,
+                  providerModel: context.providerModel,
+                  weight: 100,
+                },
+              ],
+            },
+          ];
       const [resolvedTarget, resolvedGuardrails] = await Promise.all([
-        context.virtualModelRoute
-          ? this.resolveVirtualModelRoutingPlan({
-              context,
-              route: context.virtualModelRoute,
-              apiFormat: params.apiFormat,
-              spendLimits,
-              primaryPricingPromise: params.pricing,
-            })
-          : this.resolveDirectTarget({
-              context,
-              connection: context.connection,
-              providerModel: context.providerModel,
-              apiFormat: params.apiFormat,
-              pricingPromise: params.pricing,
-            }),
+        this.resolveTargetSteps({
+          context,
+          steps,
+          virtualModel: context.virtualModelRoute
+            ? {
+                id: context.virtualModelRoute.id,
+                slug: context.virtualModelRoute.slug,
+              }
+            : null,
+          apiFormat: params.apiFormat,
+          spendLimits,
+          directPricingPromise: context.virtualModelRoute
+            ? null
+            : params.pricing,
+        }),
         resolveGuardrails(context.guardrails, context.organizationId),
       ]);
       return {
@@ -194,35 +208,6 @@ export class GatewayResolveService {
     });
   }
 
-  private async resolveDirectTarget(params: {
-    context: GatewayApiKeyAuthContext;
-    connection: NonNullable<GatewayApiKeyAuthContext["connection"]>;
-    providerModel: string;
-    apiFormat: GatewayApiFormat;
-    pricingPromise: ReturnType<GatewayResolveService["findPricing"]>;
-  }): Promise<{
-    routingPlan: GatewayResolveRoutingPlan | undefined;
-    primaryConnection: GatewayResolveConnection;
-    primaryPricing: GatewayResolvePricing;
-  }> {
-    const [baseConnection, primaryPricing] = await Promise.all([
-      this.resolveConnectionBase({
-        organizationId: params.context.organizationId,
-        connection: params.connection,
-        apiFormat: params.apiFormat,
-      }),
-      params.pricingPromise,
-    ]);
-    return {
-      routingPlan: undefined,
-      primaryConnection: {
-        ...baseConnection,
-        provider_model: params.providerModel,
-      },
-      primaryPricing,
-    };
-  }
-
   private async resolveConnectionBase(params: {
     organizationId: string;
     connection: NonNullable<GatewayApiKeyAuthContext["connection"]>;
@@ -258,24 +243,33 @@ export class GatewayResolveService {
     };
   }
 
-  private async resolveVirtualModelRoutingPlan(params: {
+  private async resolveTargetSteps(params: {
     context: GatewayApiKeyAuthContext;
-    route: NonNullable<GatewayApiKeyAuthContext["virtualModelRoute"]>;
+    steps: NonNullable<GatewayApiKeyAuthContext["virtualModelRoute"]>["steps"];
+    virtualModel: { id: string; slug: string } | null;
     apiFormat: GatewayApiFormat;
     spendLimits: GatewayResolveResponse["spend_limits"];
-    primaryPricingPromise: ReturnType<GatewayResolveService["findPricing"]>;
+    directPricingPromise: ReturnType<
+      GatewayResolveService["findPricing"]
+    > | null;
   }): Promise<{
     routingPlan: GatewayResolveRoutingPlan | undefined;
     primaryConnection: GatewayResolveConnection;
     primaryPricing: GatewayResolvePricing;
   }> {
-    const { context, route, apiFormat, spendLimits } = params;
+    const {
+      context,
+      steps: routeSteps,
+      virtualModel,
+      apiFormat,
+      spendLimits,
+    } = params;
     const uniqueConnections = new Map<
       string,
       NonNullable<GatewayApiKeyAuthContext["connection"]>
     >();
     const uniqueModels = new Set<string>();
-    for (const step of route.steps) {
+    for (const step of routeSteps) {
       for (const target of step.targets) {
         uniqueConnections.set(target.connection.id, target.connection);
         uniqueModels.add(target.providerModel);
@@ -295,17 +289,27 @@ export class GatewayResolveService {
 
     const needsPricing =
       spendLimits.length > 0 && Boolean(context.ingestionProjectId);
-    const pricingByModelPromise = needsPricing
-      ? Promise.all(
-          [...uniqueModels].map(async (providerModel) => {
-            const pricing = await findGatewayModelPricing({
-              projectId: context.ingestionProjectId!,
-              providerModel,
-            });
-            return [providerModel, pricing] as const;
-          }),
-        )
-      : params.primaryPricingPromise.then(() => [] as const);
+    let pricingByModelPromise: Promise<
+      readonly (readonly [string, GatewayResolvePricing])[]
+    >;
+    if (params.directPricingPromise) {
+      const directModel = routeSteps[0]!.targets[0]!.providerModel;
+      pricingByModelPromise = params.directPricingPromise.then((pricing) => [
+        [directModel, pricing] as const,
+      ]);
+    } else if (needsPricing) {
+      pricingByModelPromise = Promise.all(
+        [...uniqueModels].map(async (providerModel) => {
+          const pricing = await findGatewayModelPricing({
+            projectId: context.ingestionProjectId!,
+            providerModel,
+          });
+          return [providerModel, pricing] as const;
+        }),
+      );
+    } else {
+      pricingByModelPromise = Promise.resolve([]);
+    }
 
     const [settledConnections, pricingEntries] = await Promise.all([
       settledConnectionsPromise,
@@ -324,24 +328,26 @@ export class GatewayResolveService {
         if (firstAuthError === undefined) {
           firstAuthError = outcome.reason;
         }
-        logger.warn(
-          "Skipping virtual model target whose connection auth failed",
-          {
-            organizationId: context.organizationId,
-            virtualModelId: route.id,
-            error:
-              outcome.reason instanceof Error
-                ? outcome.reason.message
-                : String(outcome.reason),
-          },
-        );
+        if (virtualModel) {
+          logger.warn(
+            "Skipping virtual model target whose connection auth failed",
+            {
+              organizationId: context.organizationId,
+              virtualModelId: virtualModel.id,
+              error:
+                outcome.reason instanceof Error
+                  ? outcome.reason.message
+                  : String(outcome.reason),
+            },
+          );
+        }
       }
     }
     const pricingByModel = new Map<string, GatewayResolvePricing>(
       pricingEntries,
     );
 
-    const allSteps: GatewayResolveRoutingPlan["steps"] = route.steps
+    const allSteps: GatewayResolveRoutingPlan["steps"] = routeSteps
       .map((step) => ({
         strategy: step.strategy,
         targets: step.targets.flatMap((target) => {
@@ -362,7 +368,7 @@ export class GatewayResolveService {
       .filter((step) => step.targets.length > 0);
 
     if (allSteps.length === 0) {
-      if (firstAuthError instanceof GatewayResolveError) {
+      if (firstAuthError instanceof Error) {
         throw firstAuthError;
       }
       throw new GatewayResolveError(
@@ -371,25 +377,26 @@ export class GatewayResolveService {
       );
     }
 
-    const steps = needsPricing
-      ? allSteps
-          .map((step) => ({
-            ...step,
-            targets: step.targets.filter((target) => {
-              const connection = uniqueConnections.get(target.connection.id);
-              const reportsBilled = connection
-                ? providerReportsBilledCost(connection.provider)
-                : false;
-              const hasPricing = Boolean(
-                target.pricing?.tiers.some(
-                  (tier) => Object.keys(tier.prices).length > 0,
-                ),
-              );
-              return reportsBilled || hasPricing;
-            }),
-          }))
-          .filter((step) => step.targets.length > 0)
-      : allSteps;
+    const steps =
+      virtualModel && needsPricing
+        ? allSteps
+            .map((step) => ({
+              ...step,
+              targets: step.targets.filter((target) => {
+                const connection = uniqueConnections.get(target.connection.id);
+                const reportsBilled = connection
+                  ? providerReportsBilledCost(connection.provider)
+                  : false;
+                const hasPricing = Boolean(
+                  target.pricing?.tiers.some(
+                    (tier) => Object.keys(tier.prices).length > 0,
+                  ),
+                );
+                return reportsBilled || hasPricing;
+              }),
+            }))
+            .filter((step) => step.targets.length > 0)
+        : allSteps;
 
     if (steps.length === 0) {
       const unpricedTarget = allSteps[0]!.targets[0]!;
@@ -402,13 +409,12 @@ export class GatewayResolveService {
 
     const firstTarget = steps[0]!.targets[0]!;
     return {
-      routingPlan: {
-        virtual_model: {
-          id: route.id,
-          slug: route.slug,
-        },
-        steps,
-      },
+      routingPlan: virtualModel
+        ? {
+            virtual_model: virtualModel,
+            steps,
+          }
+        : undefined,
       primaryConnection: firstTarget.connection,
       primaryPricing: firstTarget.pricing,
     };
