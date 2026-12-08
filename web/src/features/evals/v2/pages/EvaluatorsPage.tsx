@@ -32,8 +32,6 @@ import {
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
-import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { getTargetDisplayName } from "@/src/features/evals/utils/evaluator-form-utils";
 import { Button } from "@/src/components/ui/button";
 import { EvaluatorsEmptyState } from "../components/EvaluatorsEmptyState/EvaluatorsEmptyState";
@@ -92,6 +90,7 @@ import { V4MigrationUpdateRequiredBadge } from "@/src/features/v4-migration/V4Mi
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
+import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { EvaluatorAlertButton } from "@/src/features/evals/v2/components/Evaluators/EvaluatorAlertButton/EvaluatorAlertButton";
 
 type EvaluatorRow = RouterOutputs["evalsV2"]["list"]["evaluators"][number];
@@ -110,40 +109,14 @@ function RelativeDate({ date }: { date: Date }) {
   );
 }
 
-function RuleScopesCell({ assignments }: Pick<EvaluatorRow, "assignments">) {
-  const scopes = [
+function getRuleScopes({ assignments }: EvaluatorRow) {
+  return [
     ...new Set(
       assignments.map(({ evaluationRule }) =>
         capitalize(getTargetDisplayName(evaluationRule.targetObject)),
       ),
     ),
   ].toSorted();
-
-  if (scopes.length === 0) return "—";
-
-  return (
-    <OverflowList
-      items={scopes}
-      additionalOverflowCount={0}
-      getKey={(scope) => scope}
-      renderItem={(scope, { getItemProps }) => (
-        <span {...getItemProps()}>
-          <Badge color="filled" text={scope} />
-        </span>
-      )}
-      renderOverflow={({ hiddenItems, overflowItemCount }) => (
-        <Tooltip label={hiddenItems.join(", ")}>
-          {({ getTriggerProps }) => (
-            <Badge
-              color="filled"
-              text={`+${overflowItemCount}`}
-              {...getTriggerProps()}
-            />
-          )}
-        </Tooltip>
-      )}
-    />
-  );
 }
 
 function EvaluatorsOverviewSelectionBar({
@@ -503,8 +476,8 @@ function EvaluatorsPageContent({
         enableSorting: true,
         cell: ({ row }) => <EvaluatorTypeBadge type={row.original.type} />,
       },
-      {
-        accessorKey: "ruleScopes",
+      createBadgeListTableColumn<EvaluatorRow>({
+        accessorFn: getRuleScopes,
         id: "ruleScopes",
         header: "Scope",
         headerTooltip: {
@@ -513,10 +486,7 @@ function EvaluatorsPageContent({
         size: 200,
         enableHiding: true,
         enableSorting: false,
-        cell: ({ row }) => (
-          <RuleScopesCell assignments={row.original.assignments} />
-        ),
-      },
+      }),
       createNumberTableColumn<EvaluatorRow>({
         accessorFn: (row) => costs.data?.[row.id],
         id: "totalCost",
