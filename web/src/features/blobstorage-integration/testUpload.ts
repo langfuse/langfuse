@@ -198,13 +198,13 @@ function resolveCredentials({
   }
 
   const keys = storageKeys(config.accessKeyId || undefined, secretAccessKey);
-  // Without keys the S3 client falls back to the deployment's own identity.
-  // The save path allows that only for self-hosted S3; a destination already
-  // saved that way keeps exporting with it, so it may be tested with it too.
+  // Without keys the S3 client signs with the deployment's own identity and
+  // sends that to the configured endpoint. Only self-hosted S3 may do that,
+  // the same rule the save path applies.
   const canUseHostCredentials =
     !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
     config.type === BlobStorageIntegrationType.S3;
-  if (!keys && !canUseHostCredentials && !isSavedDestination(config, stored)) {
+  if (!keys && !canUseHostCredentials) {
     throw new InvalidRequestError(
       "Access Key ID and Secret Access Key are required",
     );

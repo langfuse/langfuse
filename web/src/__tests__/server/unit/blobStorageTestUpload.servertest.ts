@@ -102,24 +102,6 @@ describe("runBlobStorageTestUpload", () => {
     expect(getInstance).not.toHaveBeenCalled();
   });
 
-  it("tests a destination already saved without keys as saved", async () => {
-    fakeStorage();
-    const keyless = {
-      ...config,
-      type: BlobStorageIntegrationType.S3_COMPATIBLE,
-      endpoint: "https://minio.example.com",
-      accessKeyId: null,
-      secretAccessKey: null,
-    };
-
-    const result = await run({
-      config: keyless,
-      stored: { ...keyless, externalId: null },
-    });
-
-    expect(result.outcome).toBe("success");
-  });
-
   it("reuses the stored secret when the GCS sentinel is sent for S3", async () => {
     const getInstance = fakeStorage();
 
