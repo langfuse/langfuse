@@ -2,7 +2,26 @@
  * Array functions.
  */
 import { type Expression, type SqlBool } from "kysely";
-import { type ChExpression, functionCall } from "./builders";
+import { type ChExpression, functionCall, indexNode } from "./builders";
+
+/** ClickHouse `indexOf(array, element)`: 1-based position, 0 when absent. */
+export function indexOf<T>(
+  array: Expression<T[]>,
+  element: Expression<T>,
+): ChExpression<number> {
+  return functionCall("indexOf", [array, element]);
+}
+
+/**
+ * ClickHouse array subscript `array[index]`, `index` 1-based. Index 0 or
+ * past the end yields the element type's default (`0`, `''`), not an error.
+ */
+export function arrayElement<T>(
+  array: Expression<T[]>,
+  index: Expression<number>,
+): ChExpression<T> {
+  return indexNode(array, index);
+}
 
 /** ClickHouse `length(array)`. */
 export function arrayLength(

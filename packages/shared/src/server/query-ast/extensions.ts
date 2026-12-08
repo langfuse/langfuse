@@ -88,6 +88,8 @@ export { xxHash32 } from "./extensions/strings";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cityHash64 } from "./extensions/strings";
 export { arrayLength } from "./extensions/arrays";
+export { indexOf } from "./extensions/arrays";
+export { arrayElement } from "./extensions/arrays";
 export { arrayConcat } from "./extensions/arrays";
 export { arraySort } from "./extensions/arrays";
 export { notEmpty } from "./extensions/arrays";
@@ -127,7 +129,6 @@ export { toJSONString } from "./extensions/maps";
 export { mapFromArrays } from "./extensions/maps";
 export { emptyMap } from "./extensions/maps";
 export { uniq } from "./extensions/aggregates";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { uniqCombined } from "./extensions/aggregates";
 export { count } from "./extensions/aggregates";
 export { medianExact } from "./extensions/aggregates";
@@ -136,7 +137,6 @@ export { anyIf } from "./extensions/aggregates";
 export { argMax } from "./extensions/aggregates";
 export { countIf } from "./extensions/aggregates";
 export { uniqIf } from "./extensions/aggregates";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { uniqCombinedIf } from "./extensions/aggregates";
 export { avgIf } from "./extensions/aggregates";
 export { minIf } from "./extensions/aggregates";
@@ -158,13 +158,11 @@ export { quantile } from "./extensions/aggregates";
 export { histogram } from "./extensions/aggregates";
 export { argMaxIf } from "./extensions/aggregates";
 export { latestNonEmpty } from "./extensions/aggregates";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { groupingSets } from "./extensions/grouping";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { rollup } from "./extensions/grouping";
 /** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { cube } from "./extensions/grouping";
-/** @knipignore Keep this query compiler wrapper; it currently has only test callers. */
 export { grouping } from "./extensions/grouping";
 export { dateDiff } from "./extensions/dates";
 export { formatDateTime } from "./extensions/dates";

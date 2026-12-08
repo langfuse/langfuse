@@ -12,34 +12,22 @@ import {
   type OperationNode,
   type SqlBool,
 } from "kysely";
-import {
-  ArrayIndexNode,
-  MetadataPrefilterNode,
-  asOperationNode,
-  type MetadataPrefilterTarget,
-} from "../nodes";
+import { MetadataPrefilterNode, type MetadataPrefilterTarget } from "../nodes";
 import { FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS } from "../../utils/searchText";
 import { escapeSqlLikePattern } from "../../utils/sqlLike";
 import { QueryCompileError } from "../errors";
 import {
   type OperationNodeSource,
   toNode,
+  indexNode,
   subscript,
   type ChExpression,
   functionCall,
 } from "./builders";
 import { literal } from "./values";
 import { tokens } from "./strings";
-import { arrayDistinct, arraySlice, arrayReverse } from "./arrays";
+import { arrayDistinct, arraySlice, arrayReverse, indexOf } from "./arrays";
 import { mapFromArrays } from "./maps";
-
-/** ClickHouse `indexOf(array, element)`: 1-based position, 0 when absent. */
-function indexOf<T>(
-  array: Expression<T[]>,
-  element: Expression<T>,
-): ChExpression<number> {
-  return functionCall("indexOf", [array, element]);
-}
 
 /** ClickHouse `arrayStringConcat(array)`: the elements joined without a separator. */
 function arrayStringConcat(array: Expression<string[]>): ChExpression<string> {
@@ -89,15 +77,7 @@ export function firstMetadataValue(
   key: Expression<string>,
 ): ChExpression<string> {
   assertMetadataColumns("firstMetadataValue", names, values);
-  return new ExpressionWrapper(
-    asOperationNode(
-      ArrayIndexNode.create(
-        values.toOperationNode(),
-        indexOf(names, key).toOperationNode(),
-        true,
-      ),
-    ),
-  );
+  return indexNode(values, indexOf(names, key), true);
 }
 
 /**
