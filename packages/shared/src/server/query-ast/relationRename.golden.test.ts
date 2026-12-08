@@ -475,6 +475,32 @@ describe("relation rename pass alone: node kinds", () => {
     expect(() => compileClickhouseQuery(query, projectId)).not.toThrow();
   });
 
+  // `o.trace_id` stays qualified, so the added alias `o` cannot capture it.
+  // A CTE body cannot correlate: the qualifier check rejects it after.
+  it("keeps a bare column named like a qualifier a CTE body reads", () => {
+    const query = db
+      .with(
+        "c(o)",
+        (qb) => qb.selectFrom("scores as x").select("x.name") as never,
+      )
+      .with("d", (qb) =>
+        qb
+          .selectFrom("traces as t")
+          .select("t.id as x")
+          .whereRef("t.id", "=", sql.ref<string>("o.trace_id")),
+      )
+      .selectFrom("c")
+      .innerJoin("scores as o", "o.name", "c.o")
+      .select(["c.o", "o.id as c"])
+      .where((eb) => eb.exists(eb.selectFrom("d").select("d.x")));
+    expect(() =>
+      applyPassOnly(query, new RelationRenamePlugin()),
+    ).not.toThrow();
+    expect(() => compileClickhouseQuery(query, projectId)).toThrow(
+      'Qualifier "__lf_o" names no relation',
+    );
+  });
+
   it("leaves a relation named like a registry column alone: its qualifier may read a subcolumn", () => {
     const query = () =>
       db.selectFrom("traces as metadata").select("metadata.id as metadata");

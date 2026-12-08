@@ -103,7 +103,8 @@ import { ClickHouseOperationNodeTransformer } from "./transformer";
  *   read. Reads in every select below it count too (a correlated EXISTS
  *   reading `id` binds the alias as well), even one that resolves in its
  *   own scope, and so do reads in every CTE body of the query, wherever
- *   declared; CTE names and column lists do not. Qualify the read or alias
+ *   declared, except a qualifier naming any relation of the query; CTE
+ *   names and column lists do not. Qualify the read or alias
  *   the item.
  *
  * A query with no collision comes back as the same node.
@@ -114,7 +115,7 @@ export class RelationRenamePlugin implements KyselyPlugin {
     const results = resultSelects(args.node);
     const renames = relationRenames(args.node, relations, results);
     if (renames.size === 0) return args.node;
-    assertEveryItemNamed(args.node, results, renames);
+    assertEveryItemNamed(args.node, relations, results, renames);
     return new RelationRenameTransformer(
       renames,
       relations.ctes,
@@ -224,11 +225,12 @@ function boundNames(
  */
 function assertEveryItemNamed(
   root: OperationNode,
+  relations: QueryRelationNames,
   results: ReadonlySet<SelectQueryNode>,
   renames: ReadonlyMap<string, string>,
 ): void {
   const renamed = [...renames.keys()].map((name) => `"${name}"`).join(", ");
-  const cteReads = cteBodyReads(root);
+  const cteReads = cteBodyReads(root, relations.names);
   for (const node of results) {
     const selections = node.selections ?? [];
     const select = selectLabel(node);
@@ -289,16 +291,22 @@ function unqualifiedReads(
 
 /**
  * The {@link unqualifiedReads} of every CTE body in the query. Any select may
- * read a CTE declared anywhere, so each counts them all.
+ * read a CTE declared anywhere, so each counts them all. A qualifier naming
+ * any relation of the query, `names`, is no read: the body may correlate.
  */
-function cteBodyReads(root: OperationNode): Set<string> {
-  const names = new Set<string>();
+function cteBodyReads(
+  root: OperationNode,
+  names: ReadonlySet<string>,
+): Set<string> {
+  const reads = new Set<string>();
   walkNodes(root, (node) => {
     if (!CommonTableExpressionNode.is(node)) return;
     if (!SelectQueryNode.is(node.expression)) return;
-    for (const name of unqualifiedReads(node.expression)) names.add(name);
+    for (const name of unqualifiedReads(node.expression, names)) {
+      reads.add(name);
+    }
   });
-  return names;
+  return reads;
 }
 
 /**
