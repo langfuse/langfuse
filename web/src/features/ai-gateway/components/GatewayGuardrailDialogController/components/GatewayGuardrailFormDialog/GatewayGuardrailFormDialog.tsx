@@ -1516,7 +1516,10 @@ function GuardrailDocsLink({ href, label }: { href: string; label: string }) {
       target="_blank"
       rel="noopener noreferrer"
     >
-      <span className="inline-block max-w-full truncate align-middle leading-normal">
+      <span
+        className="inline-block max-w-full truncate align-middle leading-normal"
+        title={label}
+      >
         <span className="inline-flex max-w-full items-center gap-1">
           <SquareArrowOutUpRight size="base" />
           <span className="truncate" title={label}>
