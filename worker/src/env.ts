@@ -358,6 +358,9 @@ const EnvSchema = z.object({
   LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
+  LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED: z
+    .enum(["true", "false"])
+    .optional(),
   LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED: z
     .enum(["true", "false"])
     .default("true"),

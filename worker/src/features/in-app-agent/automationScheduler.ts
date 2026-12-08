@@ -154,7 +154,7 @@ export class HaloAutomationScheduler {
               timestamp: new Date(),
               id: randomUUID(),
               name: QueueJobs.InAppAgentRunJob,
-              payload: { projectId, runId },
+              payload: { projectId, runId, automationRunId: id },
             },
             { jobId: runId },
           );

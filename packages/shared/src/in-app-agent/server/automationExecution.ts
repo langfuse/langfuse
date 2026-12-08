@@ -211,6 +211,7 @@ export async function claimHaloAutomationRun(
   tx: Prisma.TransactionClient,
   projectId: string,
   runId: string,
+  agentRunId?: string,
 ): Promise<ClaimedHaloAutomationRun | null> {
   await lockHaloAutomationProject(tx, projectId);
   const run = await tx.haloAutomationRun.findFirst({
@@ -223,7 +224,12 @@ export async function claimHaloAutomationRun(
       automation: { include: claimAutomationInclude },
     },
   });
-  if (!run?.agentRunId) return null;
+  if (
+    !run?.agentRunId ||
+    (agentRunId !== undefined && run.agentRunId !== agentRunId)
+  ) {
+    return null;
+  }
   if (run.automation.project.deletedAt) return null;
 
   const now = new Date();

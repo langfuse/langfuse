@@ -34,14 +34,14 @@ CREATE TABLE "halo_automation_runs" (
     "id" TEXT NOT NULL,
     "automation_id" TEXT NOT NULL,
     "occurrence_key" TEXT,
-    "agent_run_id" TEXT,
-    "agent_run_project_id" TEXT,
     "scheduled_at" TIMESTAMP(3),
     "manually_triggered_by_user_id" TEXT,
     "instruction" TEXT NOT NULL,
     "status" TEXT NOT NULL,
     "reason" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "agent_run_id" TEXT,
+    "agent_run_project_id" TEXT,
 
     CONSTRAINT "halo_automation_runs_pkey" PRIMARY KEY ("id")
 );

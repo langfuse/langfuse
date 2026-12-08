@@ -136,9 +136,6 @@ export const inAppAgentRouter = createTRPCRouter({
           projectId: input.projectId,
           createdByUserId: ctx.session.user.id,
           deletedAt: null,
-          runs: {
-            none: { haloAutomationRun: { isNot: null } },
-          },
           ...(input.cursor
             ? {
                 OR: [

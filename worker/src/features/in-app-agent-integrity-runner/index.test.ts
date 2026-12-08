@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
   automationFindMany: vi.fn(),
   reconcileAutomationRuns: vi.fn(),
   transaction: vi.fn(),
+  env: {
+    LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_INTERVAL_MS: 60_000,
+    LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED: "false",
+  },
 }));
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
@@ -59,7 +63,7 @@ vi.mock(
 );
 
 vi.mock("../../env", () => ({
-  env: { LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_INTERVAL_MS: 60_000 },
+  env: mocks.env,
 }));
 
 import { InAppAgentIntegrityRunner } from "./index";
@@ -95,6 +99,7 @@ function runningRow(params: {
 describe("InAppAgentIntegrityRunner", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED = "false";
     mocks.runGroupBy.mockResolvedValue([]);
     mocks.runFindMany.mockResolvedValue([]);
     mocks.apiKeyCount.mockResolvedValue(0);
@@ -152,9 +157,11 @@ describe("InAppAgentIntegrityRunner", () => {
 
     expect(mocks.reconcileConversationRuns).not.toHaveBeenCalled();
     expect(mocks.cleanupTerminalRunMcpApiKeys).not.toHaveBeenCalled();
+    expect(mocks.automationFindMany).not.toHaveBeenCalled();
   });
 
   it("cleans up a terminal automation's key after its worker is lost", async () => {
+    mocks.env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED = "true";
     mocks.runFindMany
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -174,6 +181,7 @@ describe("InAppAgentIntegrityRunner", () => {
   });
 
   it("reconciles expired automation runs once per project without a scheduler", async () => {
+    mocks.env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED = "true";
     mocks.automationFindMany.mockResolvedValue([
       { automation: { projectId: "project-1" } },
       { automation: { projectId: "project-1" } },

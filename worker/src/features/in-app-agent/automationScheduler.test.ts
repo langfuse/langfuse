@@ -118,7 +118,7 @@ describe("Halo automation scheduler", () => {
     expect(mocks.enqueue).toHaveBeenCalledWith(
       "InAppAgentRunJob",
       expect.objectContaining({
-        payload: { projectId: "project", runId: "run" },
+        payload: { projectId: "project", runId: "run", automationRunId: "run" },
       }),
       { jobId: "run" },
     );

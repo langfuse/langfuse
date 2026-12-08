@@ -7,6 +7,7 @@ import {
   logger,
   recordIncrement,
   traceException,
+  type InAppAgentRunQueueEventType,
 } from "@langfuse/shared/src/server";
 import { deleteApiKeys } from "@langfuse/shared/src/server/auth/apiKeys";
 import { createTemporaryMcpKey } from "./createTemporaryMcpKey";
@@ -102,23 +103,17 @@ async function deleteInAppAgentMcpApiKey(params: {
   });
 }
 
-export async function executeInAppAgentRun(params: {
-  projectId: string;
-  runId: string;
-}): Promise<void> {
-  const { projectId, runId } = params;
+export async function executeInAppAgentRun(
+  params: InAppAgentRunQueueEventType,
+): Promise<void> {
+  const { projectId, runId, automationRunId } = params;
   const awsProfile = getLangfuseAIAwsProfile();
 
   // Claim CAS: zero rows means duplicate delivery or a run reconciled away
   // while queued. Reconcile then ack — Postgres owns correctness.
-  const linkedRun = await prisma.inAppAgentRun.findUnique({
-    where: { id_projectId: { id: runId, projectId } },
-    select: { haloAutomationRun: { select: { id: true } } },
-  });
-  const automationRunId = linkedRun?.haloAutomationRun?.id;
   const automation = automationRunId
     ? await prisma.$transaction((tx) =>
-        claimHaloAutomationRun(tx, projectId, automationRunId),
+        claimHaloAutomationRun(tx, projectId, automationRunId, runId),
       )
     : null;
   if (automationRunId && !automation) {

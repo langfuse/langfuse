@@ -10,6 +10,7 @@ import {
   classifyStaleRun,
   cleanupRunMcpApiKey,
   cleanupTerminalRunMcpApiKeys,
+  interactiveRunWhere,
   reconcileConversationRuns,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 import { reconcileHaloAutomationRuns } from "@langfuse/shared/in-app-agent/server/automationExecution";
@@ -77,8 +78,13 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
   protected async execute(): Promise<number | void> {
     return await this.withLock(async () => {
       await this.reconcileAndReportUnsettledRuns();
-      await this.reconcileAutomationRuns();
-      await this.cleanupAutomationMcpApiKeys();
+      const automationIntegrityEnabled =
+        env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED ??
+        env.LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED;
+      if (automationIntegrityEnabled === "true") {
+        await this.reconcileAutomationRuns();
+        await this.cleanupAutomationMcpApiKeys();
+      }
       await this.reportOrphanedMcpApiKeys();
     });
   }
@@ -322,7 +328,7 @@ function staleRunWhere(now: number): Prisma.InAppAgentRunWhereInput {
   const approvalCutoff = new Date(now - IN_APP_AGENT_APPROVAL_TTL_MS);
 
   return {
-    haloAutomationRun: { is: null },
+    AND: interactiveRunWhere,
     OR: [
       {
         status: InAppAgentRunStatus.QUEUED,

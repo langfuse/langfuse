@@ -216,6 +216,14 @@ async function resolveMcpCredentialContext(
   if (!isInAppAgentKey) return { apiKeyId };
   if (!apiKeyId) throw new ForbiddenError("Missing Halo credential identity.");
 
+  const interactiveKey = await prisma.apiKey.findFirst({
+    where: { id: apiKeyId, projectId, createdByUserId: { not: null } },
+    select: { id: true },
+  });
+  if (interactiveKey) {
+    return { apiKeyId, inAppAgent: getInAppAgentContext(req, isInAppAgentKey) };
+  }
+
   const run = await prisma.inAppAgentRun.findFirst({
     where: {
       projectId,
@@ -228,15 +236,7 @@ async function resolveMcpCredentialContext(
   });
   const occurrence = run?.haloAutomationRun;
   if (!occurrence) {
-    // System-issued automation keys must never fall back to interactive permissions.
-    const interactiveKey = await prisma.apiKey.findFirst({
-      where: { id: apiKeyId, projectId, createdByUserId: { not: null } },
-      select: { id: true },
-    });
-    if (!interactiveKey) {
-      throw new ForbiddenError("The Halo automation credential is inactive.");
-    }
-    return { apiKeyId, inAppAgent: getInAppAgentContext(req, isInAppAgentKey) };
+    throw new ForbiddenError("The Halo automation credential is inactive.");
   }
 
   return {

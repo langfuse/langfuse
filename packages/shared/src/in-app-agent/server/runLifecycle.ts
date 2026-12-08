@@ -33,6 +33,15 @@ import {
 
 /** Postgres-owned CAS transitions shared by web and worker execution. */
 
+// Interactive runs retain their request even if their conversation owner is deleted.
+// Older interactive rows may have no request; automation rows have neither.
+export const interactiveRunWhere = {
+  OR: [
+    { conversation: { createdByUserId: { not: null } } },
+    { request: { not: Prisma.DbNull } },
+  ],
+} satisfies Prisma.InAppAgentRunWhereInput;
+
 export async function claimQueuedRun(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -45,6 +54,7 @@ export async function claimQueuedRun(params: {
       projectId: params.projectId,
       status: InAppAgentRunStatus.QUEUED,
       finishedAt: null,
+      ...interactiveRunWhere,
     },
     data: {
       status: InAppAgentRunStatus.RUNNING,
@@ -650,7 +660,7 @@ async function reconcileConversationRunsInTransaction(params: {
     where: {
       projectId,
       conversationId,
-      haloAutomationRun: { is: null },
+      ...interactiveRunWhere,
       status: {
         in: [...IN_APP_AGENT_UNSETTLED_RUN_STATUSES],
       },
