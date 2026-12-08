@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-null-render */
 /**
  * TraceGraphView wrapper
  *
@@ -75,7 +74,11 @@ export function TraceGraphView() {
   }
 
   if (agentGraphData.length === 0) {
-    return null;
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <span className="text-muted-foreground text-sm">No graph data</span>
+      </div>
+    );
   }
 
   return (
