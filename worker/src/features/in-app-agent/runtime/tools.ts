@@ -305,7 +305,7 @@ export function getToolCallId(context: unknown) {
   return context.agent.toolCallId;
 }
 
-const InAppAgentRedirectDestinationSchema = z.enum([
+const InAppAgentProductUrlDestinationSchema = z.enum([
   "alerts",
   "dashboard",
   "dashboardWidget",
@@ -326,7 +326,7 @@ const InAppAgentRedirectDestinationSchema = z.enum([
   "traces",
 ]);
 
-const InAppAgentRedirectBaseSchema = z.object({
+const InAppAgentProductUrlBaseSchema = z.object({
   label: z.string().min(1).max(80),
 });
 
@@ -432,60 +432,62 @@ const InAppAgentProjectSettingsPageSchema = z.enum([
   "notifications",
 ]);
 
-const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
+const InAppAgentProductUrlToolInputStrictSchema = z.discriminatedUnion(
   "destination",
   [
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("alerts") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("alerts") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("dashboard"),
       params: z.object({
         dashboardId: z.string().min(1).max(200),
         timeRange: InAppAgentDashboardTimeRangeSchema.optional(),
       }),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("dashboardWidget"),
       params: z.object({ widgetId: z.string().min(1).max(200) }),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("dashboards"),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("datasets"),
       params: z
         .object({ folder: z.string().min(1).max(200).optional() })
         .optional(),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("evals") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("evals") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("experiments"),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("models") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("models") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("playground"),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("projectMembers"),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("projectSettings"),
       params: z
         .object({ page: InAppAgentProjectSettingsPageSchema.optional() })
         .optional(),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("prompts"),
       params: z
         .object({ folder: z.string().min(1).max(200).optional() })
         .optional(),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("scores") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({ destination: z.literal("scores") }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("session"),
       params: z.object({ sessionId: z.string().min(1).max(200) }),
     }),
-    InAppAgentRedirectBaseSchema.extend({ destination: z.literal("sessions") }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
+      destination: z.literal("sessions"),
+    }),
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("topics"),
       params: z
         .object({
@@ -494,21 +496,21 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
         })
         .optional(),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("trace"),
       params: z.object({
         timestamp: isoDateTime().optional(),
         traceId: z.string().min(1).max(200),
       }),
     }),
-    InAppAgentRedirectBaseSchema.extend({
+    InAppAgentProductUrlBaseSchema.extend({
       destination: z.literal("traces"),
       params: InAppAgentTracesParamsSchema.optional(),
     }),
   ],
 );
 
-const InAppAgentRedirectParamsSchema = z.object({
+const InAppAgentProductUrlParamsSchema = z.object({
   dashboardId: z.string().min(1).max(200).optional(),
   facetId: z.string().min(1).max(200).optional(),
   folder: z.string().min(1).max(200).optional(),
@@ -526,28 +528,28 @@ const InAppAgentRedirectParamsSchema = z.object({
 
 // Mastra's OpenAI compat layer duplicates each optional level; at three nested
 // optionals OpenAI silently rejects the tool set. Keep `params` required.
-const InAppAgentProductUrlToolInputSchema = InAppAgentRedirectBaseSchema.extend(
-  {
-    destination: InAppAgentRedirectDestinationSchema,
-    params: InAppAgentRedirectParamsSchema,
-  },
-).superRefine((value, ctx) => {
-  const result = InAppAgentRedirectToolInputStrictSchema.safeParse(value);
+const InAppAgentProductUrlToolInputSchema =
+  InAppAgentProductUrlBaseSchema.extend({
+    destination: InAppAgentProductUrlDestinationSchema,
+    params: InAppAgentProductUrlParamsSchema,
+  }).superRefine((value, ctx) => {
+    const result = InAppAgentProductUrlToolInputStrictSchema.safeParse(value);
 
-  if (!result.success) {
-    for (const issue of result.error.issues) {
-      const pathLabel = issue.path.length > 0 ? issue.path.join(".") : "params";
-      ctx.addIssue({
-        code: "custom",
-        path: issue.path,
-        message: `Invalid parameter for destination "${value.destination}" (${pathLabel}): ${issue.message}`,
-      });
+    if (!result.success) {
+      for (const issue of result.error.issues) {
+        const pathLabel =
+          issue.path.length > 0 ? issue.path.join(".") : "params";
+        ctx.addIssue({
+          code: "custom",
+          path: issue.path,
+          message: `Invalid parameter for destination "${value.destination}" (${pathLabel}): ${issue.message}`,
+        });
+      }
     }
-  }
-}) as z.ZodType<z.infer<typeof InAppAgentRedirectToolInputStrictSchema>>;
+  }) as z.ZodType<z.infer<typeof InAppAgentProductUrlToolInputStrictSchema>>;
 
 type InAppAgentProductUrlToolInput = z.infer<
-  typeof InAppAgentRedirectToolInputStrictSchema
+  typeof InAppAgentProductUrlToolInputStrictSchema
 >;
 
 export function createProductUrlTool({

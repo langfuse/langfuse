@@ -1,6 +1,6 @@
 /* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 import { useRouter } from "next/router";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { CardDescription } from "@/src/components/ui/card";
 import {
   EvaluatorForm,
@@ -188,11 +188,14 @@ const PeekViewEvaluatorConfigDetail = ({
         <span className="mr-2 text-sm font-bold">Referenced Evaluator</span>
         {evalConfig.evalTemplate && (
           <span className="mr-1 flex min-h-6 items-center">
-            <TextLink
-              path={`/project/${projectId}/evals/templates/${evalConfig.evalTemplate.id}`}
-              value={evalConfig.evalTemplate.name}
+            <Link
+              className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+              href={`/project/${projectId}/evals/templates/${evalConfig.evalTemplate.id}`}
               title={evalConfig.evalTemplate.name}
-            />
+              prefetch={false}
+            >
+              {evalConfig.evalTemplate.name}
+            </Link>
           </span>
         )}
         {evalConfig.evalTemplate && (
