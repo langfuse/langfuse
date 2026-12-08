@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type ChangeEvent } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Info, LifeBuoy, SquareArrowOutUpRight } from "@langfuse/icons";
+import Link from "next/link";
 import {
   GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY,
   STORAGE_ROLE_ARN_INVALID_MESSAGE,
@@ -23,6 +24,7 @@ import {
   type BannerAction,
 } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
@@ -30,7 +32,6 @@ import { IconButton } from "@/src/components/design-system/IconButton/IconButton
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import type { RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import {
@@ -789,11 +790,9 @@ export function GatewayGuardrailFormDialog({
           {externalTemplate ? (
             <p className="text-muted-foreground mb-4 text-xs leading-relaxed">
               {externalTemplate.description}{" "}
-              <TextLink
-                path={externalTemplate.docsHref}
-                value={externalTemplate.docsLabel}
-                icon={SquareArrowOutUpRight}
-                external
+              <GuardrailDocsLink
+                href={externalTemplate.docsHref}
+                label={externalTemplate.docsLabel}
               />
             </p>
           ) : null}
@@ -1507,6 +1506,31 @@ type ExternalApiKeyFieldProps = {
   tooltip: { docsHref: string; docsLabel: string; note: string };
 };
 
+function GuardrailDocsLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link
+      className="text-link hover:text-link-hover inline-block max-w-full text-xs leading-normal font-bold"
+      href={href}
+      title={label}
+      prefetch={false}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <span
+        className="inline-block max-w-full truncate align-middle leading-normal"
+        title={label}
+      >
+        <span className="inline-flex max-w-full items-center gap-1">
+          <SquareArrowOutUpRight size="base" />
+          <span className="truncate" title={label}>
+            {label}
+          </span>
+        </span>
+      </span>
+    </Link>
+  );
+}
+
 function ExternalApiKeyField({
   control,
   hasSavedApiKey,
@@ -1517,11 +1541,9 @@ function ExternalApiKeyField({
       content={
         <span>
           Use{" "}
-          <TextLink
-            path={tooltip.docsHref}
-            value={tooltip.docsLabel}
-            icon={SquareArrowOutUpRight}
-            external
+          <GuardrailDocsLink
+            href={tooltip.docsHref}
+            label={tooltip.docsLabel}
           />
           . {tooltip.note}
         </span>
@@ -2119,20 +2141,17 @@ function CustomRegexFieldError({
       {(showDocsLink || showSupportLink) && (
         <div className="flex flex-wrap items-center gap-3">
           {showDocsLink && (
-            <Button
-              variant="text"
-              size="sm"
-              text="Read docs"
-              href={GATEWAY_GUARDRAILS_DOCS_URL}
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton
+                text="Read docs"
+                href={GATEWAY_GUARDRAILS_DOCS_URL}
+              />
+            </span>
           )}
           {showSupportLink && (
-            <Button
-              variant="text"
-              size="sm"
-              text="Contact support"
-              onClick={onContactSupport}
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton text="Contact support" onClick={onContactSupport} />
+            </span>
           )}
         </div>
       )}

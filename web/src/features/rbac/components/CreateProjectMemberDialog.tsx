@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import * as z from "zod";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
@@ -341,18 +341,17 @@ export function CreateProjectMemberDialog({
           )}
           {canSetProjectRole && !isProjectRoleShown && (
             <div>
-              <Button
-                type="button"
-                variant="text"
-                size="sm"
-                icon={Plus}
-                text="Set a project role"
-                // The button goes once pressed, so the focus moves on to the addresses.
-                onClick={() => {
-                  setIsProjectRoleShown(true);
-                  focusAddresses();
-                }}
-              />
+              <span className="inline-flex text-xs">
+                <InlineButton
+                  icon={Plus}
+                  text="Set a project role"
+                  // The button goes once pressed, so the focus moves on to the addresses.
+                  onClick={() => {
+                    setIsProjectRoleShown(true);
+                    focusAddresses();
+                  }}
+                />
+              </span>
             </div>
           )}
           {(hasOnlySingleProjectAccess ||
