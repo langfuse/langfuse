@@ -16,6 +16,7 @@ import {
   createCodeEvaluator,
   createEvaluationRule,
 } from "@/src/__tests__/server/stable-evaluation-public-api-test-utils";
+import { env } from "@/src/env.mjs";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
 import { evaluationRuleApiHandler } from "@/src/features/public-api/server/evaluation/evaluationRuleApiHandler";
@@ -731,6 +732,45 @@ describe("stable evaluation rules public API", () => {
         `Filter column "${filter.column}" is not supported on trace rules.`,
       );
     }
+  });
+
+  it("rejects creating trace rules in legacy write mode", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const create = async (target: "observation" | "trace") => {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method: "POST",
+        url: "/api/public/v2/evaluation-rules",
+        headers: { authorization: auth, "content-type": "application/json" },
+        body: {
+          name: `${target} rule`,
+          target,
+          enabled: false,
+          evaluatorAssignments: [],
+        },
+      });
+      await evaluationRulesApiHandler(req, res);
+      return res;
+    };
+
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = "legacy";
+    try {
+      const trace = await create("trace");
+      expect(trace._getStatusCode()).toBe(403);
+      expect(PublicApiError.parse(trace._getJSONData()).message).toContain(
+        "LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy",
+      );
+      expect((await create("observation"))._getStatusCode()).toBe(201);
+    } finally {
+      (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
+    }
+
+    await expect(
+      prisma.evaluationRule.findMany({
+        where: { projectId },
+        select: { targetObject: true },
+      }),
+    ).resolves.toEqual([{ targetObject: EvalTargetObject.EVENT }]);
   });
 
   it("patches and deletes trace rules", async () => {

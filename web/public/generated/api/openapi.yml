@@ -1331,6 +1331,11 @@ paths:
         mapping or a rule-specific `variableMapping`; Langfuse does not fill one
         in. Observation rules reject `threads` mappings. Both are rejected with
         `400`.
+
+
+        Deployments that run `LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy` do not
+        write the events table that trace rules read, so creating a trace rule
+        there returns `403`.
       operationId: evaluationRules_create
       tags:
         - EvaluationRules

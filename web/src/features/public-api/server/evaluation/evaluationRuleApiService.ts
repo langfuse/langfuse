@@ -1,10 +1,12 @@
 import {
   EvalTargetObject,
+  ForbiddenError,
   InvalidRequestError,
   TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
@@ -117,6 +119,11 @@ export async function createEvaluationRuleForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   if (params.input.target === "trace") {
+    if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+      throw new ForbiddenError(
+        "Trace rules can't run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Set the write mode to dual or events_only, or create an observation rule.",
+      );
+    }
     assertPublicTraceRuleFilters(params.input.filter);
   }
   const service = ruleService(params.auditScope);
