@@ -1,4 +1,9 @@
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  ForbiddenError,
+  TopicsTargetObject,
+} from "@langfuse/shared";
+import { env } from "@/src/env.mjs";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 import {
@@ -34,6 +39,14 @@ export const [createEvaluationRuleTool, handleCreateEvaluationRule] =
             input.evaluatorAssignments.length,
         },
         fn: async (span) => {
+          if (
+            input.target === "trace" &&
+            env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy"
+          ) {
+            throw new ForbiddenError(
+              'Trace rules can\'t run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Set the write mode to dual or events_only, or create the rule with target "observation".',
+            );
+          }
           const service = createMcpRuleService(context);
           const rule = {
             projectId: context.projectId,

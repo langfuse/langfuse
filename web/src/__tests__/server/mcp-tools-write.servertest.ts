@@ -1147,6 +1147,47 @@ describe("MCP Write Tools", () => {
         sampling: 0.5,
       });
     });
+
+    it("rejects trace rules in legacy write mode", async () => {
+      const setup = await createMcpTestSetup();
+      const { evaluator } = await createLlmEvaluationRuleForMcpWriteTest(setup);
+      const previousWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+      Object.assign(env, { LANGFUSE_MIGRATION_V4_WRITE_MODE: "legacy" });
+      try {
+        await expect(
+          handleCreateEvaluationRule(
+            {
+              name: `mcp-legacy-trace-rule-${nanoid()}`,
+              target: "trace",
+              evaluatorAssignments: [
+                {
+                  evaluatorId: evaluator.id,
+                  variableMapping: [
+                    { variable: "input", source: "threads" },
+                    { variable: "output", source: "threads" },
+                  ],
+                },
+              ],
+              enabled: true,
+              sampling: 1,
+            },
+            setup.context,
+          ),
+        ).rejects.toThrow("LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy");
+      } finally {
+        Object.assign(env, {
+          LANGFUSE_MIGRATION_V4_WRITE_MODE: previousWriteMode,
+        });
+      }
+      await expect(
+        prisma.evaluationRule.count({
+          where: {
+            projectId: setup.projectId,
+            targetObject: TopicsTargetObject,
+          },
+        }),
+      ).resolves.toBe(0);
+    });
   });
 
   describe("updateEvaluationRule tool", () => {
