@@ -73,7 +73,8 @@ import {
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
-import { matchTopicContinuity } from "./continuity";
+import { env } from "../../env";
+import { carryClaimedTopics, matchTopicContinuity } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
 
@@ -399,7 +400,19 @@ async function clusterFacet(
     const compatiblePrevious =
       previous !== null &&
       compatibleMap(scope.embeddingConfig, facet, previous);
-    if (previous) {
+    if (
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true" &&
+      previous !== null &&
+      compatiblePrevious &&
+      previous.topics.length > 0
+    )
+      candidates = await carryClaimedTopics(
+        summaries.map((summary) => summary.embedding),
+        prototypes,
+        previous.topics,
+        (topicVersionId) => topicHash([run.id, topicVersionId]).slice(0, 48),
+      );
+    else if (previous) {
       const facetRef = { facetId: facet.facetId, version: facet.version };
       const previousTimeRange = topicTimeRangeSchema.parse(
         previous.config.timeRange,

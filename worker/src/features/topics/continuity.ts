@@ -1,5 +1,6 @@
 import type { TopicDefinition } from "@langfuse/shared/topics";
-import { normalizeVector } from "./classifier";
+import { classifyTopic, normalizeVector } from "./classifier";
+import { createEventLoopYielder } from "./event-loop";
 
 type Membership = {
   traceId: string;
@@ -273,5 +274,96 @@ function isDominantSuccessor(
     pair.sharedCount >= minimumShared &&
     pair.commonAnchorCoverage >= 0.5 &&
     (pair.centroidDistance === null || pair.centroidDistance <= 0.15)
+  );
+}
+
+type ClaimPrototype = { id: string; centroid: number[]; radius: number };
+
+/**
+ * Claim rule for continued maps: every previous topic continues, and a fit topic is added only when it is
+ * novel (cosine similarity below 0.9 to every previous centroid) and at least half of its members are not
+ * claimed by a previous topic within that topic's tight radius (75th percentile of its members' distances).
+ */
+export async function carryClaimedTopics(
+  embeddings: number[][],
+  fitTopics: readonly ClaimPrototype[],
+  previousTopics: readonly TopicDefinition[],
+  newVersionId: (topicVersionId: string) => string,
+) {
+  const previous = previousTopics.map((topic) => ({
+    id: topic.topicVersionId,
+    centroid: topic.centroid,
+    radius: topic.radius,
+  }));
+  const fit = [...fitTopics];
+  const claims: ReturnType<typeof classifyTopic>[] = [];
+  const fitIds: (string | null)[] = [];
+  const yieldIfNeeded = createEventLoopYielder();
+  for (const embedding of embeddings) {
+    claims.push(classifyTopic(embedding, previous));
+    fitIds.push(classifyTopic(embedding, fit).topicId);
+    const pause = yieldIfNeeded();
+    if (pause) await pause;
+  }
+  const memberDistances = new Map<string, number[]>();
+  for (const { topicId, distance } of claims) {
+    if (topicId === null) continue;
+    const distances = memberDistances.get(topicId) ?? [];
+    distances.push(distance!);
+    memberDistances.set(topicId, distances);
+  }
+  const tight = new Map(
+    [...memberDistances].map(([id, distances]) => [
+      id,
+      quantile(distances, 0.75),
+    ]),
+  );
+  const claimed = claims.map(
+    ({ topicId, distance }) =>
+      topicId !== null && distance! <= tight.get(topicId)!,
+  );
+  const added = fitTopics.filter((topic) => {
+    const novel = previous.every(
+      (old) => 1 - cosineDistance(topic.centroid, old.centroid) < 0.9,
+    );
+    const members = fitIds.flatMap((id, index) =>
+      id === topic.id ? [index] : [],
+    );
+    const unclaimed = members.filter((index) => !claimed[index]).length;
+    return novel && members.length > 0 && unclaimed * 2 >= members.length;
+  });
+  return [
+    ...previousTopics.map(
+      ({ topicVersionId, topicId, centroid, radius, metadata }) => {
+        // A topic whose naming failed is named again, which needs a new version of the same topic.
+        const { namingFailure, ...rest } = metadata;
+        return {
+          topicVersionId: namingFailure
+            ? newVersionId(topicVersionId)
+            : topicVersionId,
+          topicId,
+          centroid,
+          radius,
+          metadata: rest,
+        };
+      },
+    ),
+    ...added.map((topic) => ({
+      topicVersionId: topic.id,
+      topicId: topic.id,
+      centroid: topic.centroid,
+      radius: topic.radius,
+      metadata: { continuity: { status: "new", rule: "claim" } },
+    })),
+  ];
+}
+
+function quantile(values: number[], q: number) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const position = (sorted.length - 1) * q;
+  const lower = Math.floor(position);
+  return (
+    sorted[lower] +
+    (sorted[Math.ceil(position)] - sorted[lower]) * (position - lower)
   );
 }
