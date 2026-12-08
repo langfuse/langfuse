@@ -299,11 +299,6 @@ export async function createAgUiStream(params: {
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
       ).join(", "),
-      // Older managed prompt versions still interpolate these slots.
-      // Keep them empty so they do not leak into the cached system prefix.
-      currentDate: "",
-      screenContext: "",
-      userContext: "",
     },
   });
   const instrumentation = createInAppAgentInstrumentation({
@@ -1557,11 +1552,8 @@ async function getSystemPromptInstructions(params: {
   langfuseClient?: LangfuseClient;
   useLocalPrompt: boolean;
   variables: {
-    currentDate: string;
     productUrlToolName: string;
     sandboxFilesystem: string;
-    screenContext: string;
-    userContext: string;
     sidebarHiddenEnvironments: string;
   };
 }): Promise<{ instructions: string; prompt: InAppAgentPromptMetadata }> {

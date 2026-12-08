@@ -1368,7 +1368,6 @@ describe("createAgUiStream", () => {
     });
     const agentTools = getAgentTools(agentConfig);
     expect(agentTools).not.toHaveProperty("langfuse_search");
-    expect(agentTools).not.toHaveProperty("langfuse_proposeRedirect");
     expect(agentTools?.langfuse_getHealth).not.toHaveProperty(
       "requireApproval",
     );
@@ -1522,11 +1521,8 @@ describe("createAgUiStream", () => {
     );
     expect(promptMocks.compile).toHaveBeenCalledWith(
       expect.objectContaining({
-        currentDate: "",
         productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
         sandboxFilesystem: expect.stringContaining("<sandbox_filesystem>"),
-        screenContext: "",
-        userContext: "",
         sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
           (environment) => `"${environment}"`,
         ).join(", "),
@@ -2666,7 +2662,9 @@ describe("createAgUiStream", () => {
     });
     await readStream(stream);
 
-    expect(promptMocks.compile.mock.calls[0]?.[0].screenContext).toBe("");
+    expect(promptMocks.compile.mock.calls[0]?.[0]).not.toHaveProperty(
+      "screenContext",
+    );
 
     const screenContext = await readContextTool();
 
@@ -3079,7 +3077,6 @@ describe("createAgUiStream", () => {
     expect(instructions).toContain("call getValidProductUrl");
     expect(instructions).toContain("[label](url)");
     expect(instructions).not.toContain("{{productUrlToolName}}");
-    expect(instructions).not.toContain("langfuse_proposeRedirect");
   });
 });
 
