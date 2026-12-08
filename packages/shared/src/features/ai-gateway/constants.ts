@@ -44,6 +44,15 @@ export const AI_GATEWAY_GUARDRAIL_METADATA_PREFIX =
  */
 export const AI_GATEWAY_BUDGET_METADATA_PREFIX = "langfuse.gateway.budgets.";
 
+/**
+ * Metadata key prefix stamped by the gateway for each organization group the
+ * calling key's owner belonged to at request time:
+ * `langfuse.gateway.groups.<groupId> = "<displayName>"`.
+ * Presence in `metadata_names` lets ClickHouse filter on `events_core` via
+ * `idx_metadata_names` without reading `metadata_values`.
+ */
+export const AI_GATEWAY_GROUP_METADATA_PREFIX = "langfuse.gateway.groups.";
+
 /** gatewayApiFormats are the API formats the AI gateway resolves keys for */
 export const gatewayApiFormats = [
   "openai.responses",

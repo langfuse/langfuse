@@ -329,7 +329,7 @@ export function lowerFieldCondition<B>(
       return [lowerStringOptions(eb, lowering, condition)];
     case "arrayOptions":
       if (lowering.kind !== "array") throw loweringKindError(condition);
-      return [lowerArrayOptions(lowering.value(eb), condition)];
+      return lowerArrayOptions(eb, lowering, condition);
     case "number":
       return [
         ops(
@@ -600,18 +600,32 @@ function lowerStringOptions<B>(
   ]);
 }
 
-function lowerArrayOptions(
-  array: Expression<Array<string | null>>,
+function lowerArrayOptions<B>(
+  eb: B,
+  lowering: Extract<ScalarFieldLowering<B>, { kind: "array" }>,
   { op, value: values }: ConditionOf<"arrayOptions">,
-): Condition {
-  const list = typedValue<string[]>(values, STRING_ARRAY);
+): Condition[] {
+  const array = lowering.value(eb);
+  const prefixedValues = lowering.valuePrefix
+    ? values.map((v) => `${lowering.valuePrefix}${v}`)
+    : values;
+  const list = typedValue<string[]>(prefixedValues, STRING_ARRAY);
+  const guard = lowering.guard?.(eb);
   switch (op) {
-    case "any of":
-      return ops(hasAny(list, array), "=", literal(true));
-    case "none of":
-      return ops(hasAny(list, array), "=", literal(false));
-    case "all of":
-      return ops(hasAll(array, list), "=", literal(true));
+    case "any of": {
+      const match = ops(hasAny(list, array), "=", literal(true));
+      return guard ? [guard, match] : [match];
+    }
+    case "none of": {
+      const noMatch = ops(hasAny(list, array), "=", literal(false));
+      return guard
+        ? [ops.or([ops.not(ops.parens(guard)), noMatch])]
+        : [noMatch];
+    }
+    case "all of": {
+      const match = ops(hasAll(array, list), "=", literal(true));
+      return guard ? [guard, match] : [match];
+    }
   }
 }
 

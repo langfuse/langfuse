@@ -3,26 +3,48 @@ import { ArrayParam, useQueryParams, withDefault } from "use-query-params";
 import type { FilterState } from "@langfuse/shared";
 
 import type { GatewayAnalyticsLabelSource } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
+import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
+
+const EMPTY_GROUP_LABELS: ReadonlyMap<string, string> = new Map();
 
 /**
- * User and API key selections, kept in the URL so the filters in the page
- * title row and the dashboard below share them. Values are IDs; options show
- * member and API key names. Viewers without the User filter ignore a shared
- * `users` param, since they would have no control to clear it.
+ * Group, user, and API key selections, kept in the URL so the filters in the
+ * page title row and the dashboard below share them. Values are IDs; options
+ * show group, member, and API key names. Viewers without the User or Group
+ * filter ignore shared `users` / `groups` params, since they would have no
+ * control to clear them.
  */
 export function useGatewayAnalyticsFilters({
   labels,
+  groupLabels = EMPTY_GROUP_LABELS,
   apiKeyOwnerById,
   canFilterByUser,
+  hasGroupsEntitlement = false,
+  labelsPending = false,
 }: {
   labels: Record<GatewayAnalyticsLabelSource, ReadonlyMap<string, string>>;
+  groupLabels?: ReadonlyMap<string, string>;
   apiKeyOwnerById: ReadonlyMap<string, string | null>;
   canFilterByUser: boolean;
+  hasGroupsEntitlement?: boolean;
+  labelsPending?: boolean;
 }) {
   const [query, setQuery] = useQueryParams({
+    groups: withDefault(ArrayParam, []),
     users: withDefault(ArrayParam, []),
     gatewayKeys: withDefault(ArrayParam, []),
   });
+  const showGroupFilter =
+    canFilterByUser && hasGroupsEntitlement && groupLabels.size > 0;
+  // Honor a shared ?groups= param while labels load so widgets do not run an
+  // unfiltered query first; once loaded, drop it when the org has no groups.
+  const canFilterByGroup =
+    showGroupFilter ||
+    (canFilterByUser && hasGroupsEntitlement && labelsPending);
+  const groupIds = useMemo(
+    () => (canFilterByGroup ? withoutNulls(query.groups) : []),
+    [canFilterByGroup, query.groups],
+  );
   const userIds = useMemo(
     () => (canFilterByUser ? withoutNulls(query.users) : []),
     [canFilterByUser, query.users],
@@ -38,12 +60,14 @@ export function useGatewayAnalyticsFilters({
 
   const filters = useMemo(
     () => [
+      ...anyOfArray(GATEWAY_GROUP_SPEND_DIMENSION, groupIds),
       ...anyOf("aiGatewayKeyOwnerUserId", userIds),
       ...anyOf("aiGatewayKeyId", apiKeyIds),
     ],
-    [userIds, apiKeyIds],
+    [groupIds, userIds, apiKeyIds],
   );
 
+  const groupOptions = useMemo(() => toOptions(groupLabels), [groupLabels]);
   const userOptions = useMemo(() => toOptions(labels.users), [labels.users]);
   const apiKeyOptions = useMemo(
     () => toApiKeyOptions(labels.apiKeys, userIds, apiKeyOwnerById),
@@ -52,6 +76,12 @@ export function useGatewayAnalyticsFilters({
 
   return {
     filters,
+    showGroupFilter,
+    group: {
+      values: groupIds,
+      options: groupOptions,
+      onValueChange: (values: string[]) => setQuery({ groups: values }),
+    },
     user: {
       values: userIds,
       options: userOptions,
@@ -142,4 +172,9 @@ function filterMatchingGatewayKeys(
 function anyOf(column: string, values: string[]): FilterState {
   if (values.length === 0) return [];
   return [{ column, operator: "any of", value: values, type: "stringOptions" }];
+}
+
+function anyOfArray(column: string, values: string[]): FilterState {
+  if (values.length === 0) return [];
+  return [{ column, operator: "any of", value: values, type: "arrayOptions" }];
 }

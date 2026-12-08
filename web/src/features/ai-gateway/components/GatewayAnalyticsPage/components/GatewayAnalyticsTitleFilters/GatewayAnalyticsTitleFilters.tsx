@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 
-import { GatewayAnalyticsFilter } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsFilter/GatewayAnalyticsFilter";
+import { GatewayAnalyticsFilterBar } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsTitleFilters/components/GatewayAnalyticsFilterBar/GatewayAnalyticsFilterBar";
 import { useGatewayAnalyticsFilters } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFilters";
 import { useGatewayAnalyticsLabels } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsLabels";
 import { useGatewayAnalyticsView } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsView";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 
-/** User and Gateway key filters next to the Overview title, as on the project Home page. */
+/** Group, user, and gateway key filters next to the Overview title, as on the project Home page. */
 export function GatewayAnalyticsTitleFilters({
   organizationId,
   canManageGateway,
@@ -13,30 +15,31 @@ export function GatewayAnalyticsTitleFilters({
   organizationId: string;
   canManageGateway: boolean;
 }) {
-  const { labels, apiKeyOwnerById } = useGatewayAnalyticsLabels(organizationId);
-  const { user, apiKey } = useGatewayAnalyticsFilters({
+  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
+  const {
     labels,
+    groupLabels,
+    apiKeyOwnerById,
+    isPending: labelsPending,
+  } = useGatewayAnalyticsLabels(organizationId);
+  const { showGroupFilter, group, user, apiKey } = useGatewayAnalyticsFilters({
+    labels,
+    groupLabels,
     apiKeyOwnerById,
     canFilterByUser: canManageGateway,
+    hasGroupsEntitlement,
+    labelsPending,
   });
 
   return (
     <DashboardOnly organizationId={organizationId}>
-      {/* Option labels are member and API key names. */}
-      <div className="ph-no-capture flex flex-wrap items-center gap-1">
-        {canManageGateway ? (
-          <GatewayAnalyticsFilter
-            label="User"
-            searchPlaceholder="Search users"
-            {...user}
-          />
-        ) : null}
-        <GatewayAnalyticsFilter
-          label="Gateway key"
-          searchPlaceholder="Search gateway keys"
-          {...apiKey}
-        />
-      </div>
+      <GatewayAnalyticsFilterBar
+        showGroupFilter={showGroupFilter}
+        showUserFilter={canManageGateway}
+        group={group}
+        user={user}
+        apiKey={apiKey}
+      />
     </DashboardOnly>
   );
 }

@@ -1,0 +1,50 @@
+import type { ComponentProps } from "react";
+
+import { GatewayAnalyticsFilter } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsFilter/GatewayAnalyticsFilter";
+
+type FilterControl = Pick<
+  ComponentProps<typeof GatewayAnalyticsFilter>,
+  "values" | "options" | "onValueChange"
+>;
+
+export type GatewayAnalyticsFilterBarProps = {
+  showGroupFilter: boolean;
+  showUserFilter: boolean;
+  group: FilterControl;
+  user: FilterControl;
+  apiKey: FilterControl;
+};
+
+/** Group, user, and gateway key filters in the Overview page header. */
+export function GatewayAnalyticsFilterBar({
+  showGroupFilter,
+  showUserFilter,
+  group,
+  user,
+  apiKey,
+}: GatewayAnalyticsFilterBarProps) {
+  return (
+    /* Option labels are group, member, and API key names. */
+    <div className="ph-no-capture flex flex-wrap items-center gap-1">
+      {showGroupFilter ? (
+        <GatewayAnalyticsFilter
+          label="Group"
+          searchPlaceholder="Search groups"
+          {...group}
+        />
+      ) : null}
+      {showUserFilter ? (
+        <GatewayAnalyticsFilter
+          label="User"
+          searchPlaceholder="Search users"
+          {...user}
+        />
+      ) : null}
+      <GatewayAnalyticsFilter
+        label="Gateway key"
+        searchPlaceholder="Search gateway keys"
+        {...apiKey}
+      />
+    </div>
+  );
+}

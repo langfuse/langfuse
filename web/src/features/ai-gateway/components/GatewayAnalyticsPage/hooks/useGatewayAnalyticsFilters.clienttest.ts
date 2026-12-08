@@ -5,12 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useGatewayAnalyticsFilters } from "./useGatewayAnalyticsFilters";
 
 type QueryState = {
+  groups: (string | null)[];
   users: (string | null)[];
   gatewayKeys: (string | null)[];
 };
 
 const queryMock = vi.hoisted(() => ({
-  initial: { users: [], gatewayKeys: [] } as QueryState,
+  initial: { groups: [], users: [], gatewayKeys: [] } as QueryState,
   lastSetQuery: null as Partial<QueryState> | null,
 }));
 
@@ -50,7 +51,7 @@ const apiKeyOwnerById = new Map<string, string | null>([
 
 describe("useGatewayAnalyticsFilters", () => {
   beforeEach(() => {
-    queryMock.initial = { users: [], gatewayKeys: [] };
+    queryMock.initial = { groups: [], users: [], gatewayKeys: [] };
     queryMock.lastSetQuery = null;
   });
 
@@ -152,6 +153,7 @@ describe("useGatewayAnalyticsFilters", () => {
 
   it("preserves custom unknown (e.g. deleted) gateway key IDs while dropping known mismatches", () => {
     queryMock.initial = {
+      groups: [],
       users: [],
       gatewayKeys: ["key-deleted-99", "key-bob-1"],
     };
@@ -175,6 +177,7 @@ describe("useGatewayAnalyticsFilters", () => {
 
   it("ignores mismatched gateway keys already present in the URL and never resurrects them when users clear", () => {
     queryMock.initial = {
+      groups: [],
       users: ["user-alice"],
       gatewayKeys: ["key-bob-1"],
     };
@@ -200,5 +203,103 @@ describe("useGatewayAnalyticsFilters", () => {
     act(() => result.current.user.onValueChange([]));
     expect(queryMock.lastSetQuery).toEqual({ users: [], gatewayKeys: [] });
     expect(result.current.apiKey.values).toEqual([]);
+  });
+
+  it("shows and applies multi-group filters only for entitled managers in orgs with groups", () => {
+    const groupLabels = new Map([
+      ["grp-eng", "Engineering"],
+      ["grp-ml", "ML Platform"],
+    ]);
+
+    const { result } = renderHook(() =>
+      useGatewayAnalyticsFilters({
+        labels,
+        groupLabels,
+        apiKeyOwnerById,
+        canFilterByUser: true,
+        hasGroupsEntitlement: true,
+      }),
+    );
+
+    expect(result.current.showGroupFilter).toBe(true);
+    expect(result.current.group.options).toEqual([
+      { value: "grp-eng", label: "Engineering" },
+      { value: "grp-ml", label: "ML Platform" },
+    ]);
+
+    act(() => result.current.group.onValueChange(["grp-eng", "grp-ml"]));
+
+    expect(queryMock.lastSetQuery).toEqual({ groups: ["grp-eng", "grp-ml"] });
+    expect(result.current.filters).toEqual([
+      {
+        column: "aiGatewayGroupId",
+        operator: "any of",
+        value: ["grp-eng", "grp-ml"],
+        type: "arrayOptions",
+      },
+    ]);
+  });
+
+  it("hides the group filter and ignores URL group params when unentitled, non-manager, or org has no groups", () => {
+    queryMock.initial = { groups: ["grp-eng"], users: [], gatewayKeys: [] };
+    const groupLabels = new Map([["grp-eng", "Engineering"]]);
+
+    const unentitled = renderHook(() =>
+      useGatewayAnalyticsFilters({
+        labels,
+        groupLabels,
+        apiKeyOwnerById,
+        canFilterByUser: true,
+        hasGroupsEntitlement: false,
+      }),
+    );
+    expect(unentitled.result.current.showGroupFilter).toBe(false);
+    expect(unentitled.result.current.filters).toEqual([]);
+
+    const nonManager = renderHook(() =>
+      useGatewayAnalyticsFilters({
+        labels,
+        groupLabels,
+        apiKeyOwnerById,
+        canFilterByUser: false,
+        hasGroupsEntitlement: true,
+      }),
+    );
+    expect(nonManager.result.current.showGroupFilter).toBe(false);
+    expect(nonManager.result.current.filters).toEqual([]);
+
+    const noGroups = renderHook(() =>
+      useGatewayAnalyticsFilters({
+        labels,
+        groupLabels: new Map(),
+        apiKeyOwnerById,
+        canFilterByUser: true,
+        hasGroupsEntitlement: true,
+        labelsPending: false,
+      }),
+    );
+    expect(noGroups.result.current.showGroupFilter).toBe(false);
+    expect(noGroups.result.current.filters).toEqual([]);
+
+    // While labels are still loading for an entitled manager, preserve the URL filter so widgets don't fetch unfiltered data first.
+    const loading = renderHook(() =>
+      useGatewayAnalyticsFilters({
+        labels,
+        groupLabels: new Map(),
+        apiKeyOwnerById,
+        canFilterByUser: true,
+        hasGroupsEntitlement: true,
+        labelsPending: true,
+      }),
+    );
+    expect(loading.result.current.showGroupFilter).toBe(false);
+    expect(loading.result.current.filters).toEqual([
+      {
+        column: "aiGatewayGroupId",
+        operator: "any of",
+        value: ["grp-eng"],
+        type: "arrayOptions",
+      },
+    ]);
   });
 });

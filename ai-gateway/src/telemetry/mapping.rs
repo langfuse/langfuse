@@ -256,6 +256,7 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
     }
     metadata.extend(guardrail_metadata(facts));
     metadata.extend(group_spend_limit_metadata(facts));
+    metadata.extend(group_membership_metadata(facts));
     for (key, value) in [
         ("model.requested", &facts.inference.requested_model),
         ("model.upstream", &facts.upstream_model),
@@ -330,6 +331,32 @@ fn group_spend_limit_metadata(facts: &InferenceFacts) -> Map<String, Value> {
     };
     for id in limit_ids.iter().filter_map(Value::as_str) {
         metadata.insert(format!("langfuse.gateway.budgets.{id}"), json!("charged"));
+    }
+    metadata
+}
+
+/// Per-group metadata keys (`langfuse.gateway.groups.<id> = "<name>"`), so
+/// `ClickHouse` filters by group via `idx_metadata_names` on `events_core`
+/// without reading `metadata_values` or drifting when membership changes.
+fn group_membership_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let mut metadata = Map::new();
+    let Some(groups) = facts
+        .metadata
+        .get("key_owner_groups")
+        .and_then(Value::as_array)
+    else {
+        return metadata;
+    };
+    for group in groups {
+        if let (Some(id), Some(name)) = (
+            group
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| !id.is_empty()),
+            group.get("name").and_then(Value::as_str),
+        ) {
+            metadata.insert(format!("langfuse.gateway.groups.{id}"), json!(name));
+        }
     }
     metadata
 }
@@ -781,11 +808,17 @@ mod tests {
         facts.metadata["provider_connection_id"] = json!("connection");
         facts.metadata["key_owner_user_id"] = json!("user");
         facts.metadata["group_spend_limit_ids"] = json!(["group-limit-1"]);
+        facts.metadata["key_owner_groups"] = json!([
+            {"id": "grp-eng", "name": "Engineering"},
+            {"id": "grp-ml", "name": "ML Platform"},
+            {"id": "", "name": "Ignored"}
+        ]);
         facts.metadata["key_metadata"] = json!({
             "team": "search", "enabled": true, "cost_center": 42,
             "langfuse.gateway.response.status_code": 500,
             "langfuse.gateway.api_key.id": "spoofed-key",
             "langfuse.gateway.api_key.owner.user_id": "spoofed-user",
+            "langfuse.gateway.groups.grp-spoof": "Spoofed",
             "langfuse.gateway.upstream.request.id": "spoofed-request",
             "langfuse.gateway.future_field": "spoofed-future",
             "langfuse.gateway.api_key.metadata.team": "spoofed-team",
@@ -809,6 +842,10 @@ mod tests {
             metadata["langfuse.gateway.budgets.group-limit-1"],
             "charged"
         );
+        assert_eq!(metadata["langfuse.gateway.groups.grp-eng"], "Engineering");
+        assert_eq!(metadata["langfuse.gateway.groups.grp-ml"], "ML Platform");
+        assert!(metadata.get("langfuse.gateway.groups.").is_none());
+        assert!(metadata.get("langfuse.gateway.groups.grp-spoof").is_none());
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],

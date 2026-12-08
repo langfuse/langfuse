@@ -389,6 +389,21 @@ impl From<&str> for ProjectId {
 }
 
 #[derive(Deserialize)]
+pub struct UserGroup {
+    id: String,
+    name: String,
+}
+
+impl UserGroup {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+#[derive(Deserialize)]
 pub struct RequestAttribution {
     organization_id: OrganizationId,
     /// Absent only in [`IngestionMode::None`], which needs no ingestion project.
@@ -405,6 +420,10 @@ pub struct RequestAttribution {
     user_name: Option<String>,
     #[serde(default)]
     user_email: Option<String>,
+    /// Organization groups the key's owner belongs to. Empty for service keys,
+    /// orgs without groups, and Web versions that predate the field.
+    #[serde(default)]
+    user_groups: Vec<UserGroup>,
     key_metadata: BTreeMap<String, MetadataValue>,
     provider_connection_id: String,
 }
@@ -430,6 +449,9 @@ impl RequestAttribution {
     }
     pub fn user_email(&self) -> Option<&str> {
         non_blank(self.user_email.as_deref())
+    }
+    pub fn user_groups(&self) -> &[UserGroup] {
+        &self.user_groups
     }
     pub fn key_metadata(&self) -> &BTreeMap<String, MetadataValue> {
         &self.key_metadata

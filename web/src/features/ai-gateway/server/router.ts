@@ -5,6 +5,7 @@ import type { Session } from "next-auth";
 
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
 import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import {
   hasEntitlement,
@@ -43,7 +44,6 @@ import {
   MAX_MEMBER_SEARCH_LENGTH,
   MAX_TEAM_INVITES,
 } from "@/src/features/ai-gateway/constants/gatewayTeamInvites";
-import { GatewayAnalyticsLabelsRepository } from "./analytics/gatewayAnalyticsLabelsRepository";
 import { GatewayAnalyticsService } from "./analytics/gatewayAnalyticsService";
 import { GatewayConfigService } from "./config/gatewayConfigService";
 import { getKeyOwnerFilter } from "./gatewayUsageScope";
@@ -262,7 +262,7 @@ export const aiGatewayRouter = createTRPCRouter({
       return new GatewayConfigService(ctx.prisma).getSetupStatus(input.orgId);
     }),
 
-  /** Names for the API key and user IDs that gateway analytics break down by. */
+  /** Names for the API key, user, and group IDs that gateway analytics filter or break down by. */
   getAnalyticsLabels: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
@@ -271,9 +271,13 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
-      return new GatewayAnalyticsLabelsRepository(ctx.prisma).getLabels({
+      return new GatewayAnalyticsService(
+        new GatewayConfigService(ctx.prisma),
+        ctx.prisma,
+      ).getLabels({
         organizationId: input.orgId,
         usageScope,
+        includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
       });
     }),
 
@@ -286,6 +290,14 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      if (
+        input.query.filters.some(
+          (filter) => filter.column === GATEWAY_GROUP_SPEND_DIMENSION,
+        )
+      ) {
+        requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+        requireGroupsEntitlement(ctx.session, input.orgId);
+      }
       return new GatewayAnalyticsService(
         new GatewayConfigService(ctx.prisma),
         ctx.prisma,

@@ -21,6 +21,7 @@ import {
   type AliasableExpression,
   type ExpressionBuilder,
 } from "kysely";
+import { eventsObservationsAstView } from "./eventsObservationsQuery";
 import {
   EVENTS_OBSERVATIONS_DIMENSIONS,
   EVENTS_OBSERVATIONS_MEASURES,
@@ -219,6 +220,14 @@ describe("v2 observations registry", () => {
       const filter = "filter" in entry ? entry.filter : undefined;
       // Pair-expanded dimensions have no filter (checked above).
       if (!filter) continue;
+      // Prefixed-key array filters (e.g. aiGatewayGroupId) compare the raw
+      // metadata_names array directly so ClickHouse can use idx_metadata_names.
+      if (filter.kind === "array" && filter.valuePrefix) {
+        expect(renderClickhouseExpression(filter.value(eb)), name).toEqual(
+          "e.metadata_names",
+        );
+        continue;
+      }
       // `x` of a legacy `nullIf(x, '')` dimension, else undefined.
       const legacyColumn = NULL_IF_EMPTY_RE.exec(
         view.dimensions[name].sql,
@@ -268,6 +277,46 @@ describe("v2 observations registry", () => {
       );
     const { sql } = compileClickhouseQuery(query, "project-1");
     expect(sql).toContain("from events_core as e");
+  });
+
+  it("lowers aiGatewayGroupId arrayOptions filters directly against metadata_names on events_core", () => {
+    const built = eventsObservationsAstView.build(
+      {
+        view: "observations",
+        dimensions: [],
+        metrics: [{ measure: "totalCost", aggregation: "sum" }],
+        filters: [
+          {
+            column: "aiGatewayGroupId",
+            type: "arrayOptions",
+            operator: "any of",
+            value: ["group-1", "group-2"],
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: "2026-12-01T00:00:00.000Z",
+        toTimestamp: "2026-12-08T00:00:00.000Z",
+        orderBy: null,
+      },
+      eventsObservationsView,
+      {
+        projectId: "project-1",
+        version: "v2",
+        chartConfig: undefined,
+        enableSingleLevelOptimization: true,
+        skipScoresFinal: false,
+        rootEventConditionMaxWindowHours: 24,
+      },
+    );
+
+    expect(built.query).toContain("from events_core as e");
+    expect(built.query).toContain("hasAny(");
+    expect(built.query).toContain("e.metadata_names");
+    expect(built.query).toContain("e.service_name = 'langfuse-ai-gateway'");
+    expect(Object.values(built.parameters)).toContainEqual([
+      "langfuse.gateway.groups.group-1",
+      "langfuse.gateway.groups.group-2",
+    ]);
   });
 
   it("rejects a slot the measure does not declare", () => {

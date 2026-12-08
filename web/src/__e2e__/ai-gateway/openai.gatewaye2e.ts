@@ -483,6 +483,7 @@ describe.skipIf(skip)("AI gateway OpenAI end-to-end", () => {
           key_name: `Gateway E2E ${connection.provider} ${apiFormat}`,
           user_name: admin.userName || null,
           user_email: admin.userEmail || null,
+          user_groups: [],
           key_metadata: {
             test: true,
             provider: connection.provider,

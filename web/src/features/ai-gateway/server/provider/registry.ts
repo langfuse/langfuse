@@ -349,6 +349,9 @@ export const GatewayResolveResponseSchema = z
         key_name: z.string().nullable(),
         user_name: z.string().nullable(),
         user_email: z.string().nullable(),
+        user_groups: z.array(
+          z.object({ id: z.string(), name: z.string() }).strict(),
+        ),
         key_metadata: GatewayMetadataSchema,
         provider_connection_id: z.string(),
       })

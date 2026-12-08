@@ -10,6 +10,7 @@ import { api } from "@/src/utils/api";
  */
 export function useGatewayAnalyticsLabels(organizationId: string): {
   labels: Record<GatewayAnalyticsLabelSource, ReadonlyMap<string, string>>;
+  groupLabels: ReadonlyMap<string, string>;
   apiKeyOwnerById: ReadonlyMap<string, string | null>;
   isPending: boolean;
   hasGatewayKeys: boolean | undefined;
@@ -25,6 +26,7 @@ export function useGatewayAnalyticsLabels(organizationId: string): {
     }),
     [data],
   );
+  const groupLabels = useMemo(() => toLabelMap(data?.groups ?? []), [data]);
   const apiKeyOwnerById = useMemo(
     () =>
       new Map<string, string | null>(
@@ -34,6 +36,7 @@ export function useGatewayAnalyticsLabels(organizationId: string): {
   );
   return {
     labels,
+    groupLabels,
     apiKeyOwnerById,
     isPending,
     hasGatewayKeys: data ? data.apiKeys.length > 0 : undefined,

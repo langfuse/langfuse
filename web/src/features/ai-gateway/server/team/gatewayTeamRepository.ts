@@ -42,6 +42,24 @@ export class GatewayTeamRepository {
     }));
   }
 
+  async listUserGroups(params: { organizationId: string; userId: string }) {
+    const memberships = await this.prisma.groupMembership.findMany({
+      where: {
+        group: { orgId: params.organizationId },
+        organizationMembership: {
+          orgId: params.organizationId,
+          userId: params.userId,
+        },
+      },
+      select: { group: { select: { id: true, displayName: true } } },
+      orderBy: { groupId: "asc" },
+    });
+    return memberships.map(({ group }) => ({
+      id: group.id,
+      name: group.displayName,
+    }));
+  }
+
   async searchUsers(params: {
     organizationId: string;
     memberRoles: Role[];

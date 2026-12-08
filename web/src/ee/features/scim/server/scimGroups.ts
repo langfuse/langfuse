@@ -87,7 +87,7 @@ const groupWithMembers = {
 
 type ScimGroupWithMembers = Prisma.GroupGetPayload<typeof groupWithMembers>;
 
-/** changedMemberIds returns the users who joined or left the group between the two states. */
+/** changedMemberIds returns the users whose cached access or group name snapshot changed. */
 function changedMemberIds(
   before: ScimGroupWithMembers,
   after: ScimGroupWithMembers,
@@ -96,6 +96,9 @@ function changedMemberIds(
     new Set(group.members.map((m) => m.organizationMembership.userId));
   const was = ids(before);
   const is = ids(after);
+  if (before.displayName !== after.displayName) {
+    return [...new Set([...was, ...is])];
+  }
   return [
     ...[...was].filter((id) => !is.has(id)),
     ...[...is].filter((id) => !was.has(id)),
