@@ -1,10 +1,12 @@
 import {
   EvalTargetObject,
+  ForbiddenError,
   InvalidRequestError,
   TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
@@ -91,29 +93,6 @@ export async function getEvaluationRuleForPublicApi(params: {
   );
 }
 
-export async function createEvaluationRuleForPublicApi(params: {
-  projectId: string;
-  input: CreateEvaluationRuleBodyType;
-  auditScope: ApiAccessScope;
-}) {
-  return toPublicRule(
-    await ruleService(params.auditScope).create(
-      {
-        projectId: params.projectId,
-        name: params.input.name,
-        targetObject: EvalTargetObject.EVENT,
-        enabled: params.input.enabled,
-        sampling: params.input.sampling,
-        filter: toInternalFilters(params.input.filter),
-        evaluatorAssignments: toInternalAssignments(
-          params.input.evaluatorAssignments,
-        ),
-      },
-      null,
-    ),
-  );
-}
-
 // Trace rules accept experiment filters internally, but the public API does
 // not offer them.
 const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
@@ -122,6 +101,71 @@ const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
   "datasetId",
   "isExperimentItemRootSpan",
 ]);
+
+function assertPublicTraceRuleFilters(filters: Array<{ column: string }>) {
+  const unsupported = filters.find((filter) =>
+    TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
+  );
+  if (unsupported) {
+    throw new InvalidRequestError(
+      `Filter column "${unsupported.column}" is not supported on trace rules.`,
+    );
+  }
+}
+
+function assertTraceRuleCreatable(input: CreateEvaluationRuleBodyType) {
+  if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+    throw new ForbiddenError(
+      "Trace rules can't run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Set the write mode to dual or events_only, or create an observation rule.",
+    );
+  }
+  assertPublicTraceRuleFilters(input.filter);
+}
+
+function toInternalRuleInput(
+  projectId: string,
+  input: CreateEvaluationRuleBodyType,
+) {
+  return {
+    projectId,
+    name: input.name,
+    enabled: input.enabled,
+    sampling: input.sampling,
+    filter: toInternalFilters(input.filter),
+    evaluatorAssignments: toInternalAssignments(input.evaluatorAssignments),
+  };
+}
+
+function createRuleForTarget(
+  service: RuleService,
+  target: CreateEvaluationRuleBodyType["target"],
+  rule: ReturnType<typeof toInternalRuleInput>,
+) {
+  return target === "trace"
+    ? service.createTraceTranscriptRule(
+        { ...rule, targetObject: TopicsTargetObject },
+        null,
+      )
+    : service.create({ ...rule, targetObject: EvalTargetObject.EVENT }, null);
+}
+
+export async function createEvaluationRuleForPublicApi(params: {
+  projectId: string;
+  input: CreateEvaluationRuleBodyType;
+  auditScope: ApiAccessScope;
+}) {
+  if (params.input.target === "trace") {
+    assertTraceRuleCreatable(params.input);
+  }
+  const rule = toInternalRuleInput(params.projectId, params.input);
+  return toPublicRule(
+    await createRuleForTarget(
+      ruleService(params.auditScope),
+      params.input.target,
+      rule,
+    ),
+  );
+}
 
 export async function updateEvaluationRuleForPublicApi(params: {
   projectId: string;
@@ -135,16 +179,8 @@ export async function updateEvaluationRuleForPublicApi(params: {
       params.projectId,
       params.evaluationRuleId,
     );
-    const unsupported =
-      current.targetObject === TopicsTargetObject
-        ? params.input.filter.find((filter) =>
-            TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
-          )
-        : undefined;
-    if (unsupported) {
-      throw new InvalidRequestError(
-        `Filter column "${unsupported.column}" is not supported on trace rules.`,
-      );
+    if (current.targetObject === TopicsTargetObject) {
+      assertPublicTraceRuleFilters(params.input.filter);
     }
   }
   return toPublicRule(

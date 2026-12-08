@@ -121,6 +121,10 @@ export type PublicEvaluationRuleTargetType = z.infer<
   typeof PublicEvaluationRuleTarget
 >;
 
+// Legacy targets are read-only, so new rules can only target these.
+export const PublicEvaluationRuleCreateTarget =
+  PublicEvaluationRuleTarget.extract(["observation", "trace"]);
+
 const _PublicEvaluationRuleStatus = z.enum(["active", "inactive", "paused"]);
 
 // No `scope`: every evaluator is project-owned, so the field could only ever

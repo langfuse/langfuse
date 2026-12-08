@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   PromptVariableMapping,
   PromptVariableMappingInput,
+  PublicEvaluationRuleCreateTarget,
   PublicEvaluationRuleReadFilter,
   PublicEvaluationRuleTarget,
   StableEvaluationRuleFilter,
@@ -48,6 +49,7 @@ export const EvaluationRule = z
 export const CreateEvaluationRuleBody = z
   .object({
     name: z.string().trim().min(1),
+    target: PublicEvaluationRuleCreateTarget.default("observation"),
     enabled: z.boolean(),
     sampling: z.number().min(0).max(1).default(1),
     filter: z.array(StableEvaluationRuleFilter).default([]),

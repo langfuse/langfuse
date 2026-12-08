@@ -16,6 +16,7 @@ import {
   createCodeEvaluator,
   createEvaluationRule,
 } from "@/src/__tests__/server/stable-evaluation-public-api-test-utils";
+import { env } from "@/src/env.mjs";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
 import { evaluationRuleApiHandler } from "@/src/features/public-api/server/evaluation/evaluationRuleApiHandler";
@@ -553,6 +554,223 @@ describe("stable evaluation rules public API", () => {
     const readBody = EvaluationRule.parse(read.res._getJSONData());
     expect(readBody.id).toBe(unknown.id);
     expect(readBody.target).toBeUndefined();
+  });
+
+  it("creates trace rules", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const evaluator = await makeZodVerifiedAPICall(
+      Evaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      {
+        name: "trace judge",
+        type: "llm_as_judge",
+        prompt: "Judge {{conversation}}",
+        variableMapping: [{ variable: "conversation", source: "input" }],
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+      201,
+    );
+    const threadsMapping = [
+      {
+        variable: "conversation",
+        source: "threads",
+        jsonPath: "$[0].messages",
+      },
+    ];
+    const traceFilters = [
+      {
+        type: "stringOptions",
+        column: "traceName",
+        operator: "any of",
+        value: ["support-agent"],
+      },
+      {
+        type: "arrayOptions",
+        column: "tags",
+        operator: "all of",
+        value: ["production"],
+      },
+      {
+        type: "boolean",
+        column: "isRootObservation",
+        operator: "=",
+        value: true,
+      },
+    ];
+    const body = {
+      name: "trace rule",
+      target: "trace",
+      enabled: true,
+      sampling: 0.5,
+      filter: traceFilters,
+      evaluatorAssignments: [
+        { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
+      ],
+    };
+
+    const created = await makeZodVerifiedAPICall(
+      EvaluationRule,
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      body,
+      auth,
+      201,
+    );
+    expect(created.body).toMatchObject({
+      target: "trace",
+      enabled: true,
+      sampling: 0.5,
+      filter: traceFilters,
+      evaluatorAssignments: [
+        { evaluatorId: evaluator.body.id, variableMapping: threadsMapping },
+      ],
+    });
+    await expect(
+      prisma.evaluationRule.findUnique({
+        where: { id: created.body.id },
+        select: { targetObject: true, delay: true },
+      }),
+    ).resolves.toEqual({ targetObject: TopicsTargetObject, delay: 0 });
+
+    const inheritedObservationMapping = await makeAPICall(
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      {
+        ...body,
+        evaluatorAssignments: [{ evaluatorId: evaluator.body.id }],
+      },
+      auth,
+    );
+    expect(inheritedObservationMapping.status).toBe(400);
+    expect(PublicApiError.parse(inheritedObservationMapping.body).message).toBe(
+      `Evaluator "trace judge" can't run on trace rules: map "conversation" to threads in this rule's variable mapping.`,
+    );
+
+    const observationOnlyFilter = await makeAPICall(
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      {
+        ...body,
+        filter: [
+          {
+            type: "number",
+            column: "toolCalls",
+            operator: ">",
+            value: 0,
+          },
+        ],
+      },
+      auth,
+    );
+    expect(observationOnlyFilter.status).toBe(400);
+    expect(PublicApiError.parse(observationOnlyFilter.body).message).toBe(
+      'Filter column "toolCalls" is not supported on trace rules.',
+    );
+
+    for (const target of ["trace_transcript", "legacy_trace", "experiment"]) {
+      const invalidTarget = await makeAPICall(
+        "POST",
+        "/api/public/v2/evaluation-rules",
+        { ...body, target },
+        auth,
+      );
+      expect(invalidTarget.status).toBe(400);
+      expect(
+        PublicApiError.parse(invalidTarget.body).details?.issues,
+      ).toContainEqual(
+        expect.objectContaining({ code: "invalid_value", path: ["target"] }),
+      );
+    }
+  });
+
+  it("rejects experiment filters when creating trace rules", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const experimentFilters = [
+      {
+        type: "stringOptions",
+        column: "experimentId",
+        operator: "any of",
+        value: ["experiment-1"],
+      },
+      {
+        type: "string",
+        column: "experimentName",
+        operator: "starts with",
+        value: "nightly",
+      },
+      {
+        type: "stringOptions",
+        column: "datasetId",
+        operator: "any of",
+        value: [randomUUID()],
+      },
+      {
+        type: "boolean",
+        column: "isExperimentItemRootSpan",
+        operator: "=",
+        value: true,
+      },
+    ];
+
+    for (const filter of experimentFilters) {
+      const created = await makeAPICall(
+        "POST",
+        "/api/public/v2/evaluation-rules",
+        {
+          name: "trace rule",
+          target: "trace",
+          enabled: false,
+          filter: [filter],
+          evaluatorAssignments: [],
+        },
+        auth,
+      );
+      expect(created.status).toBe(400);
+      expect(PublicApiError.parse(created.body).message).toBe(
+        `Filter column "${filter.column}" is not supported on trace rules.`,
+      );
+    }
+  });
+
+  it("rejects creating trace rules in legacy write mode", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const create = async (target: "observation" | "trace") => {
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method: "POST",
+        url: "/api/public/v2/evaluation-rules",
+        headers: { authorization: auth, "content-type": "application/json" },
+        body: {
+          name: `${target} rule`,
+          target,
+          enabled: false,
+          evaluatorAssignments: [],
+        },
+      });
+      await evaluationRulesApiHandler(req, res);
+      return res;
+    };
+
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = "legacy";
+    try {
+      const trace = await create("trace");
+      expect(trace._getStatusCode()).toBe(403);
+      expect(PublicApiError.parse(trace._getJSONData()).message).toContain(
+        "LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy",
+      );
+      expect((await create("observation"))._getStatusCode()).toBe(201);
+    } finally {
+      (env as any).LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
+    }
+
+    await expect(
+      prisma.evaluationRule.findMany({
+        where: { projectId },
+        select: { targetObject: true },
+      }),
+    ).resolves.toEqual([{ targetObject: EvalTargetObject.EVENT }]);
   });
 
   it("patches and deletes trace rules", async () => {
