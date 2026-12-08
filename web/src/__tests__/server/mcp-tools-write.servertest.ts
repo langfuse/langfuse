@@ -92,6 +92,8 @@ import {
   updateEvaluatorTool,
   handleUpdateEvaluator,
 } from "@/src/features/mcp/server/evals/tools/updateEvaluator";
+import { handleGetEvaluator } from "@/src/features/mcp/server/evals/tools/getEvaluator";
+import { handleListEvaluators } from "@/src/features/mcp/server/evals/tools/listEvaluators";
 import {
   McpEvaluatorInput,
   McpUpdateEvaluatorInput,
@@ -1146,6 +1148,70 @@ describe("MCP Write Tools", () => {
         target: "trace",
         sampling: 0.5,
       });
+    });
+
+    it("includes trace rules in evaluator references", async () => {
+      const setup = await createMcpTestSetup();
+      const { evaluator, rule: observationRule } =
+        await createLlmEvaluationRuleForMcpWriteTest(setup);
+      const traceRule = (await handleCreateEvaluationRule(
+        {
+          name: `mcp-trace-rule-${nanoid()}`,
+          target: "trace",
+          evaluatorAssignments: [
+            {
+              evaluatorId: evaluator.id,
+              variableMapping: [
+                { variable: "input", source: "threads" },
+                { variable: "output", source: "threads" },
+              ],
+            },
+          ],
+          enabled: true,
+          sampling: 1,
+        },
+        setup.context,
+      )) as { id: string };
+      const expectedReferences = expect.arrayContaining([
+        expect.objectContaining({
+          evaluationRule: { id: traceRule.id, target: "trace" },
+        }),
+        expect.objectContaining({
+          evaluationRule: { id: observationRule.id, target: "observation" },
+        }),
+      ]);
+
+      const fetched = await handleGetEvaluator(
+        { evaluatorId: evaluator.id },
+        setup.context,
+      );
+      expect(fetched).toMatchObject({ assignments: expectedReferences });
+      expect(JSON.stringify(fetched)).not.toContain(TopicsTargetObject);
+
+      const listed = (await handleListEvaluators(
+        { page: 1, limit: 50 },
+        setup.context,
+      )) as { data: Array<{ id: string; assignedRuleIds: string[] }> };
+      expect(
+        listed.data.find(({ id }) => id === evaluator.id)?.assignedRuleIds,
+      ).toEqual(expect.arrayContaining([traceRule.id, observationRule.id]));
+
+      const updated = await handleUpdateEvaluator(
+        {
+          evaluatorId: evaluator.id,
+          name: `${evaluator.name}-renamed`,
+          type: "LLM_AS_JUDGE",
+          prompt: "Judge {{input}} against {{output}}",
+          outputDefinition: mcpEvalOutputDefinition,
+          variableMapping: [
+            { templateVariable: "input", selectedColumnId: "input" },
+            { templateVariable: "output", selectedColumnId: "output" },
+          ],
+        },
+        setup.context,
+      );
+      expect(updated).toMatchObject({ assignments: expectedReferences });
+      expect(JSON.stringify(updated)).not.toContain(TopicsTargetObject);
     });
 
     it("rejects trace rules in legacy write mode", async () => {
