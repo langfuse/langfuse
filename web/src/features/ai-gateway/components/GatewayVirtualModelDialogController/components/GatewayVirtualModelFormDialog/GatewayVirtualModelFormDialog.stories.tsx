@@ -7,22 +7,36 @@ import type { VirtualModelSelectableOption } from "./components/VirtualModelStep
 
 const SAMPLE_MODEL_OPTIONS: VirtualModelSelectableOption[] = [
   {
-    connectionId: "conn-anthropic",
-    connectionName: "Anthropic",
-    provider: "ANTHROPIC",
-    model: "claude-sonnet-4-5",
+    connectionId: "conn-openrouter",
+    connectionName: "OpenRouter",
+    provider: "OPENROUTER",
+    model: "anthropic/claude-sonnet-4-5",
+    apiFormats: [
+      "openai.responses",
+      "openai.chat-completions",
+      "anthropic.messages",
+    ],
   },
   {
     connectionId: "conn-openai",
     connectionName: "OpenAI",
     provider: "OPENAI",
     model: "gpt-5",
+    apiFormats: ["openai.responses", "openai.chat-completions"],
   },
   {
     connectionId: "conn-openai",
     connectionName: "OpenAI",
     provider: "OPENAI",
     model: "gpt-4.1",
+    apiFormats: ["openai.responses", "openai.chat-completions"],
+  },
+  {
+    connectionId: "conn-anthropic",
+    connectionName: "Anthropic",
+    provider: "ANTHROPIC",
+    model: "claude-sonnet-4-5",
+    apiFormats: ["anthropic.messages"],
   },
 ];
 
@@ -47,8 +61,8 @@ export const WeightedPrimaryWithFallback = meta.story({
           strategy: "weighted",
           targets: [
             {
-              connectionId: "conn-anthropic",
-              model: "claude-sonnet-4-5",
+              connectionId: "conn-openrouter",
+              model: "anthropic/claude-sonnet-4-5",
               weight: 70,
             },
             {

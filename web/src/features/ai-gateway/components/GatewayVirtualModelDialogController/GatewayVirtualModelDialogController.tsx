@@ -6,6 +6,7 @@ import {
   type GatewayVirtualModelFormValues,
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/GatewayVirtualModelFormDialog";
 import type { VirtualModelSelectableOption } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/components/VirtualModelStepCard/VirtualModelStepCard";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useInvalidateGatewayVirtualModels } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayVirtualModels";
 import type { GatewayVirtualModelRow } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -142,6 +143,11 @@ function ConnectedVirtualModelFormDialog({
           connectionName: connection.name,
           provider: connection.provider,
           model,
+          apiFormats: getVirtualModelTargetApiFormats(
+            connection.provider,
+            model,
+            result.modelApiFormats?.[model],
+          ),
         });
       }
     }

@@ -1,16 +1,20 @@
-import { describe, expect, it } from "vitest";
+import type { PrismaClient } from "@langfuse/shared/src/db";
+import { describe, expect, it, vi } from "vitest";
 
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import {
   describeGatewayModelPattern,
   toTypedGatewayModelPattern,
 } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
-import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
+import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/intersectGatewayApiFormats";
+import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
 import {
   GatewayVirtualModelSlugSchema,
   GatewayVirtualModelStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
-describe("virtual model schemas and access policy patterns", () => {
+describe("virtual model schemas, API format compatibility, and access policy patterns", () => {
   it("validates slug format and rejects uppercase or invalid characters", () => {
     expect(GatewayVirtualModelSlugSchema.parse("coding-v2")).toBe("coding-v2");
     expect(GatewayVirtualModelSlugSchema.parse("  Coding-V2 ")).toBe(
@@ -81,6 +85,87 @@ describe("virtual model schemas and access policy patterns", () => {
       },
     ]);
     expect(duplicateTarget.success).toBe(false);
+  });
+
+  it("computes shared API formats and rejects incompatible targets on create", async () => {
+    expect(
+      intersectGatewayApiFormats([
+        getVirtualModelTargetApiFormats("OPENAI", "gpt-5"),
+        getVirtualModelTargetApiFormats(
+          "OPENROUTER",
+          "anthropic/claude-sonnet-4-5",
+        ),
+      ]),
+    ).toEqual(["openai.responses", "openai.chat-completions"]);
+
+    expect(
+      intersectGatewayApiFormats([
+        getVirtualModelTargetApiFormats("ANTHROPIC", "claude-sonnet-4-5"),
+        getVirtualModelTargetApiFormats(
+          "BEDROCK",
+          "us.anthropic.claude-sonnet-4-5",
+        ),
+      ]),
+    ).toEqual(["anthropic.messages"]);
+
+    expect(
+      intersectGatewayApiFormats([
+        getVirtualModelTargetApiFormats("OPENAI", "gpt-5"),
+        getVirtualModelTargetApiFormats("ANTHROPIC", "claude-sonnet-4-5"),
+      ]),
+    ).toEqual([]);
+
+    expect(
+      intersectGatewayApiFormats([
+        getVirtualModelTargetApiFormats("OPENAI", "gpt-5"),
+        getVirtualModelTargetApiFormats("OPENAI", "text-embedding-3-small"),
+      ]),
+    ).toEqual([]);
+
+    const prisma = {
+      gatewayVirtualModel: {
+        count: vi.fn().mockResolvedValue(0),
+      },
+      gatewayAiConnection: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "conn-openai",
+            name: "openai",
+            provider: "OPENAI",
+            status: "ENABLED",
+          },
+          {
+            id: "conn-anthropic",
+            name: "anthropic",
+            provider: "ANTHROPIC",
+            status: "ENABLED",
+          },
+        ]),
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      new GatewayVirtualModelService(prisma).create({
+        organizationId: "org-1",
+        slug: "mixed-incompatible",
+        steps: [
+          {
+            strategy: "weighted",
+            targets: [
+              { connectionId: "conn-openai", model: "gpt-5", weight: 50 },
+              {
+                connectionId: "conn-anthropic",
+                model: "claude-sonnet-4-5",
+                weight: 50,
+              },
+            ],
+          },
+        ],
+        session: { user: { id: "user-1" } } as never,
+      }),
+    ).rejects.toThrow(
+      "All models in a virtual model must support at least one common API format",
+    );
   });
 
   it("matches router/* and router/<slug> in model access policies and pattern helpers", () => {

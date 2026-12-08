@@ -10,6 +10,7 @@ import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabe
 import { distributeVirtualModelWeights } from "@/src/features/ai-gateway/fns/distributeVirtualModelWeights";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/formatVirtualModelTargetValue";
 import { parseVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/parseVirtualModelTargetValue";
+import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayVirtualModelStep } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
@@ -18,6 +19,7 @@ export type VirtualModelSelectableOption = {
   connectionName: string;
   provider: GatewayProvider;
   model: string;
+  apiFormats: readonly GatewayApiFormat[];
 };
 
 export type VirtualModelStepCardProps = {
@@ -25,6 +27,9 @@ export type VirtualModelStepCardProps = {
   totalSteps: number;
   step: GatewayVirtualModelStep;
   modelOptions: readonly VirtualModelSelectableOption[];
+  getRequiredApiFormatsForTarget?: (
+    targetIndex: number,
+  ) => readonly GatewayApiFormat[] | null;
   errorMessage?: string;
   onChange: (nextStep: GatewayVirtualModelStep) => void;
   onMoveUp: () => void;
@@ -37,6 +42,7 @@ export function VirtualModelStepCard({
   totalSteps,
   step,
   modelOptions,
+  getRequiredApiFormatsForTarget,
   errorMessage,
   onChange,
   onMoveUp,
@@ -64,6 +70,7 @@ export function VirtualModelStepCard({
         ? providerLabels[option.provider]
         : `${providerLabels[option.provider]} · ${option.connectionName}`,
     icon: providerIcons[option.provider],
+    apiFormats: option.apiFormats,
   }));
 
   const selectedKeys = new Set(
@@ -198,14 +205,36 @@ export function VirtualModelStepCard({
                       target.model,
                     )
                   : "";
-              const rowOptions = selectOptions.map((option) =>
-                option.value !== currentValue && selectedKeys.has(option.value)
-                  ? {
+              const requiredFormats =
+                getRequiredApiFormatsForTarget?.(targetIndex) ?? null;
+              const requiredFormatSet =
+                requiredFormats !== null ? new Set(requiredFormats) : null;
+              const rowOptions = selectOptions.map(
+                ({ apiFormats, ...option }) => {
+                  if (
+                    option.value !== currentValue &&
+                    selectedKeys.has(option.value)
+                  ) {
+                    return {
                       ...option,
                       disabled: true as const,
                       disabledReason: "Already added to this step",
-                    }
-                  : option,
+                    };
+                  }
+                  if (
+                    option.value !== currentValue &&
+                    requiredFormatSet !== null &&
+                    !apiFormats.some((format) => requiredFormatSet.has(format))
+                  ) {
+                    return {
+                      ...option,
+                      disabled: true as const,
+                      disabledReason:
+                        "No shared API format with the other selected models",
+                    };
+                  }
+                  return option;
+                },
               );
               const hasMissingOption =
                 Boolean(currentValue) &&

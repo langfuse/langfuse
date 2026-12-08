@@ -10,6 +10,7 @@ import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayVirtualModelSlug";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
@@ -118,6 +119,7 @@ export class GatewayModelsService {
     const candidateVirtualModels = collectCandidateVirtualModels({
       virtualModels,
       connections,
+      apiFormat: params.apiFormat,
       keyAllowedModels: params.context.keyAllowedModels,
       policy,
       modelsNeedingPriceCheck,
@@ -164,6 +166,7 @@ function collectCandidateVirtualModels(params: {
     ReturnType<GatewayVirtualModelRepository["findAllForOrganization"]>
   >;
   connections: Awaited<ReturnType<GatewayModelsRepository["getConnections"]>>;
+  apiFormat: GatewayApiFormat;
   keyAllowedModels: readonly string[] | null;
   policy: ReturnType<typeof compileGatewayModelAccessPolicies>;
   modelsNeedingPriceCheck: Set<string>;
@@ -182,7 +185,16 @@ function collectCandidateVirtualModels(params: {
     const compatibleTargets = steps.flatMap((step) =>
       step.targets.flatMap((target) => {
         const connection = connectionById.get(target.connectionId);
-        return connection
+        if (!connection) return [];
+        const formats = getVirtualModelTargetApiFormats(
+          connection.provider,
+          target.model,
+        );
+        const matchesFamily =
+          params.apiFormat === "anthropic.messages"
+            ? formats.includes("anthropic.messages")
+            : formats.some((format) => format !== "anthropic.messages");
+        return matchesFamily
           ? [{ model: target.model, provider: connection.provider }]
           : [];
       }),

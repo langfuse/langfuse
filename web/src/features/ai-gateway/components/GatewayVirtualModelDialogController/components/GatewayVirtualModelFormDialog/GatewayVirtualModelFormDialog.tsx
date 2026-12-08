@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
@@ -14,6 +14,9 @@ import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
   GATEWAY_VIRTUAL_MODEL_PREFIX,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/formatVirtualModelTargetValue";
+import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/intersectGatewayApiFormats";
+import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import {
   GatewayVirtualModelSlugSchema,
   GatewayVirtualModelStepsSchema,
@@ -23,6 +26,14 @@ import {
   VirtualModelStepCard,
   type VirtualModelSelectableOption,
 } from "./components/VirtualModelStepCard/VirtualModelStepCard";
+
+const API_FORMAT_LABELS: Record<GatewayApiFormat, string> = {
+  "openai.responses": "OpenAI Responses",
+  "openai.chat-completions": "OpenAI Chat Completions",
+  "openai.decisions": "OpenAI Decisions",
+  "openai.embeddings": "OpenAI Embeddings",
+  "anthropic.messages": "Anthropic Messages",
+};
 
 const formSchema = z.object({
   slug: GatewayVirtualModelSlugSchema,
@@ -57,6 +68,34 @@ export function GatewayVirtualModelFormDialog({
 
   const slugValue = form.watch("slug").trim().toLowerCase();
   const displaySlug = slugValue || "coding-v2";
+  const watchedSteps = form.watch("steps");
+
+  const optionFormatsByKey = useMemo(
+    () =>
+      new Map(
+        modelOptions.map((option) => [
+          formatVirtualModelTargetValue(option.connectionId, option.model),
+          option.apiFormats,
+        ]),
+      ),
+    [modelOptions],
+  );
+
+  const sharedApiFormats = useMemo(() => {
+    const selectedFormatLists = watchedSteps.flatMap((step) =>
+      step.targets.flatMap((target) => {
+        if (!target.connectionId || !target.model) return [];
+        const formats = optionFormatsByKey.get(
+          formatVirtualModelTargetValue(target.connectionId, target.model),
+        );
+        return formats ? [formats] : [];
+      }),
+    );
+    return intersectGatewayApiFormats(selectedFormatLists);
+  }, [watchedSteps, optionFormatsByKey]);
+
+  const hasIncompatibleApiFormats =
+    sharedApiFormats !== null && sharedApiFormats.length === 0;
 
   return (
     <Dialog
@@ -69,7 +108,7 @@ export function GatewayVirtualModelFormDialog({
           type: "submit",
           form: formId,
           loading: isSubmitting,
-          disabled: !form.formState.isValid,
+          disabled: !form.formState.isValid || hasIncompatibleApiFormats,
         },
       ]}
     >
@@ -159,9 +198,22 @@ export function GatewayVirtualModelFormDialog({
                     </span>
                     <p className="text-muted-foreground text-xs">
                       Steps are tried in order. Models within a step share
-                      traffic by weight.
+                      traffic by weight. All models must share a common API
+                      format.
                     </p>
+                    {sharedApiFormats && sharedApiFormats.length > 0 ? (
+                      <p className="text-muted-foreground text-xs">
+                        {`Supported APIs: ${sharedApiFormats.map((format) => API_FORMAT_LABELS[format]).join(", ")}`}
+                      </p>
+                    ) : null}
                   </div>
+
+                  {hasIncompatibleApiFormats ? (
+                    <Banner variant="error">
+                      Selected models do not share a common API format. Choose
+                      models that support the same API format.
+                    </Banner>
+                  ) : null}
 
                   <div className="flex flex-col">
                     {steps.map((step, stepIndex) => {
@@ -170,6 +222,38 @@ export function GatewayVirtualModelFormDialog({
                         ? (stepErrors[stepIndex]?.targets?.message ??
                           stepErrors[stepIndex]?.targets?.root?.message)
                         : undefined;
+
+                      const getRequiredApiFormatsForTarget = (
+                        targetIndex: number,
+                      ) => {
+                        const otherFormatLists = steps.flatMap(
+                          (otherStep, otherStepIndex) =>
+                            otherStep.targets.flatMap(
+                              (otherTarget, otherTargetIndex) => {
+                                if (
+                                  otherStepIndex === stepIndex &&
+                                  otherTargetIndex === targetIndex
+                                ) {
+                                  return [];
+                                }
+                                if (
+                                  !otherTarget.connectionId ||
+                                  !otherTarget.model
+                                ) {
+                                  return [];
+                                }
+                                const formats = optionFormatsByKey.get(
+                                  formatVirtualModelTargetValue(
+                                    otherTarget.connectionId,
+                                    otherTarget.model,
+                                  ),
+                                );
+                                return formats ? [formats] : [];
+                              },
+                            ),
+                        );
+                        return intersectGatewayApiFormats(otherFormatLists);
+                      };
 
                       return (
                         <div key={stepIndex} className="flex flex-col">
@@ -185,6 +269,9 @@ export function GatewayVirtualModelFormDialog({
                             totalSteps={steps.length}
                             step={step}
                             modelOptions={modelOptions}
+                            getRequiredApiFormatsForTarget={
+                              getRequiredApiFormatsForTarget
+                            }
                             errorMessage={
                               typeof stepError === "string"
                                 ? stepError

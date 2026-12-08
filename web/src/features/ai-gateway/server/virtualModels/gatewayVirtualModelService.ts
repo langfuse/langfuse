@@ -7,6 +7,8 @@ import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 
 import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayVirtualModelSlug";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
+import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/intersectGatewayApiFormats";
 import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSteps";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
@@ -94,6 +96,7 @@ export class GatewayVirtualModelService {
         `Organizations can have at most ${GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION} virtual models`,
       );
     }
+    assertSharedApiFormat(normalizedSteps, connectionById);
 
     let created: GatewayVirtualModelRecord;
     try {
@@ -147,6 +150,7 @@ export class GatewayVirtualModelService {
     if (!existing) {
       throw new LangfuseNotFoundError("Virtual model not found");
     }
+    assertSharedApiFormat(normalizedSteps, connectionById);
 
     let updated: GatewayVirtualModelRecord;
     try {
@@ -237,6 +241,27 @@ export class GatewayVirtualModelService {
     }
     return new Map(
       connections.map((connection) => [connection.id, connection]),
+    );
+  }
+}
+
+function assertSharedApiFormat(
+  steps: GatewayVirtualModelStep[],
+  connectionById: ConnectionLookup,
+) {
+  const targetFormatLists = steps.flatMap((step) =>
+    step.targets.flatMap((target) => {
+      const connection = connectionById.get(target.connectionId);
+      if (!connection?.provider) return [];
+      return [
+        getVirtualModelTargetApiFormats(connection.provider, target.model),
+      ];
+    }),
+  );
+  const shared = intersectGatewayApiFormats(targetFormatLists);
+  if (shared !== null && shared.length === 0) {
+    throw new InvalidRequestError(
+      "All models in a virtual model must support at least one common API format",
     );
   }
 }

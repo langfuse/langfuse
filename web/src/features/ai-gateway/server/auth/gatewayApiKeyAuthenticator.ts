@@ -20,6 +20,7 @@ import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/featu
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayVirtualModelSlug";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { parseGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSlug";
 import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSteps";
@@ -125,6 +126,7 @@ export class GatewayApiKeyAuthenticator {
         context,
         policyMatcher,
         virtualModelSlug,
+        apiFormat: params.apiFormat,
         deferModelPriceCheck: params.deferModelPriceCheck,
       });
     }
@@ -213,6 +215,7 @@ export class GatewayApiKeyAuthenticator {
     context: CachedResolveContext;
     policyMatcher: ReturnType<typeof compileGatewayModelAccessPolicies>;
     virtualModelSlug: string;
+    apiFormat: GatewayApiFormat;
     deferModelPriceCheck?: boolean;
   }): Promise<GatewayApiKeyAuthContext> {
     const { context, policyMatcher, virtualModelSlug } = params;
@@ -233,6 +236,7 @@ export class GatewayApiKeyAuthenticator {
     const steps = buildVirtualModelRouteSteps(
       virtualModel.steps,
       context.connections,
+      params.apiFormat,
     );
     const primaryTarget = steps[0]?.targets[0] ?? null;
     if (!primaryTarget) {
@@ -621,6 +625,7 @@ function buildVirtualModelRouteSteps(
     CachedResolveContext["virtualModels"]
   >[number]["steps"],
   connections: CachedResolveContext["connections"],
+  apiFormat: GatewayApiFormat,
 ): GatewayVirtualModelResolvedStep[] {
   const connectionById = new Map(
     connections.map((connection) => [connection.id, connection]),
@@ -631,6 +636,14 @@ function buildVirtualModelRouteSteps(
     for (const target of step.targets) {
       const connection = connectionById.get(target.connectionId);
       if (!connection) continue;
+      if (
+        !getVirtualModelTargetApiFormats(
+          connection.provider,
+          target.model,
+        ).includes(apiFormat)
+      ) {
+        continue;
+      }
       targets.push({
         connection,
         providerModel: target.model,
