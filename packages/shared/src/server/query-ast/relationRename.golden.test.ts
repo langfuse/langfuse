@@ -411,6 +411,28 @@ describe("relation rename pass alone: node kinds", () => {
           .select(["t.id", "s.name as s"])
           .where((eb) => eb.exists(eb.selectFrom("c").select("c.x"))),
     ],
+    [
+      "a bare column of a FROM subquery named like an unqualified read in a root CTE body it reads",
+      `Column "id" is read unqualified in the select from "t"`,
+      () =>
+        db
+          .with("c", (qb) =>
+            qb
+              .selectFrom("events as e")
+              .select("e.span_id as x")
+              .where("e.trace_id", "=", sql.ref<string>("id")),
+          )
+          .selectFrom((eb) =>
+            eb
+              .selectFrom("traces as t")
+              .select(["t.id", "t.name"])
+              .where((inner) =>
+                inner.exists(inner.selectFrom("c").select("c.x")),
+              )
+              .as("q"),
+          )
+          .select("q.name as q"),
+    ],
   ])(
     "rejects %s in a query that renames a relation",
     (_shape, message, build) => {
