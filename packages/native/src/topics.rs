@@ -14,6 +14,8 @@ pub struct TopicClusteringSettings {
     pub min_cluster_size: u32,
     /// Number of neighboring samples, excluding the sample itself.
     pub min_samples: u32,
+    /// Lay out the 2D map on a second thread. Off where the process shares its CPU with ingestion.
+    pub parallel_layouts: Option<bool>,
 }
 
 /// Below this many distinct rows the layout runs on every row instead of distinct rows only.
@@ -91,16 +93,14 @@ pub fn cluster_topic_embeddings(
         .neighbor_graph(&vectors, dimensions)
         .map_err(|error| failure(error.to_string()))?;
     report_step("neighbor_graph", started);
-    // The 2D map runs on the second core while the 10D layout and HDBSCAN run here.
-    // Each reduction seeds its own RNG, so the output matches the sequential fit.
-    let (labels, layout) = std::thread::scope(|scope| -> Result<(Vec<i32>, Vec<f32>)> {
-        let map = scope.spawn(|| {
-            let started = Instant::now();
-            let layout = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)
-                .map_err(|error| error.reason);
-            report_step("layout_2d", started);
-            layout
-        });
+    let map_layout = || -> std::result::Result<Vec<f32>, String> {
+        let started = Instant::now();
+        let layout =
+            reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph).map_err(|error| error.reason);
+        report_step("layout_2d", started);
+        layout
+    };
+    let cluster = || -> Result<Vec<i32>> {
         let started = Instant::now();
         let reduced = reduce(
             &vectors,
@@ -130,12 +130,23 @@ pub fn cluster_topic_embeddings(
             .fit_predict(&data.view())
             .map_err(|error| failure(error.to_string()))?;
         report_step("hdbscan", started);
-        let layout = map
-            .join()
-            .map_err(|_| failure("Topic map layout panicked"))?
-            .map_err(failure)?;
-        Ok((labels, layout))
-    })?;
+        Ok(labels)
+    };
+    // Each reduction seeds its own RNG, so both modes produce the same output.
+    let (labels, layout) = if settings.parallel_layouts.unwrap_or(false) {
+        let (labels, layout) = std::thread::scope(|scope| {
+            let map = scope.spawn(map_layout);
+            let labels = cluster();
+            // Join before returning, so a panicked map thread cannot replace the fit's own error.
+            (labels, map.join())
+        });
+        let labels = labels?;
+        let layout = layout.map_err(|_| failure("Topic map layout panicked"))?;
+        (labels, layout.map_err(failure)?)
+    } else {
+        let labels = cluster()?;
+        (labels, map_layout().map_err(failure)?)
+    };
     let coordinates = twin
         .iter()
         .map(|&row| vec![f64::from(layout[row * 2]), f64::from(layout[row * 2 + 1])])
@@ -268,6 +279,7 @@ mod tests {
             minimum_count: 10,
             min_cluster_size: 5,
             min_samples: 2,
+            parallel_layouts: None,
         }
     }
 
@@ -302,11 +314,18 @@ mod tests {
     }
 
     #[test]
-    fn produces_reproducible_clusters_and_projection() {
-        let first = cluster_topic_embeddings(separated_groups(), settings()).unwrap();
-        let second = cluster_topic_embeddings(separated_groups(), settings()).unwrap();
-        assert_eq!(first, second);
-        assert_eq!(first.status, "complete");
+    fn produces_reproducible_clusters_and_projection_with_either_layout_mode() {
+        let sequential = cluster_topic_embeddings(separated_groups(), settings()).unwrap();
+        let parallel = cluster_topic_embeddings(
+            separated_groups(),
+            TopicClusteringSettings {
+                parallel_layouts: Some(true),
+                ..settings()
+            },
+        )
+        .unwrap();
+        assert_eq!(sequential, parallel);
+        assert_eq!(sequential.status, "complete");
     }
 
     #[test]
