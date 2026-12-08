@@ -7,6 +7,7 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
 import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import { formatVirtualModelRoutingSummary } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelRoutingSummary";
 import type {
   GatewayVirtualModelRow,
   GatewayVirtualModelStepSummary,
@@ -22,15 +23,6 @@ export type GatewayVirtualModelsTableProps = {
   onEditVirtualModel: (virtualModel: GatewayVirtualModelRow) => void;
   onDeleteVirtualModel: (virtualModel: GatewayVirtualModelRow) => void;
 };
-
-function formatStepSummary(step: GatewayVirtualModelStepSummary): string {
-  if (step.targets.length === 1) {
-    return step.targets[0]!.model;
-  }
-  return step.targets
-    .map((target) => `${target.model} (${target.weight}%)`)
-    .join(" / ");
-}
 
 const modelColumn = createTableColumn<GatewayVirtualModelRow, string>({
   accessorFn: (row) => row.fullSlug,
@@ -73,7 +65,7 @@ const routingColumn = createTableColumn<
   enableResizing: false,
   loadingCell: <SkeletonText length={36} />,
   renderCell: (steps) => {
-    const summary = (steps ?? []).map(formatStepSummary).join(" → ");
+    const summary = formatVirtualModelRoutingSummary(steps ?? []);
     return (
       <span
         className="ph-no-capture text-muted-foreground block truncate text-xs"

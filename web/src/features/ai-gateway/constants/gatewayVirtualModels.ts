@@ -7,3 +7,4 @@ export const GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION = 200;
 export const GATEWAY_VIRTUAL_MODEL_SLUG_PATTERN =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 export const GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES = ["weighted"] as const;
+export const GATEWAY_VIRTUAL_MODELS_FILTER_VALUE = "virtual-models";
