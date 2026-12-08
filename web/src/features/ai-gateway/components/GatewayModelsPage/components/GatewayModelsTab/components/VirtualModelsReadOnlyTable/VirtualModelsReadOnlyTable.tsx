@@ -174,10 +174,11 @@ export function VirtualModelsReadOnlyTable({
         : [],
     [needsPricing, virtualModels],
   );
+  const pricingEnabled = needsPricing && nonBilledTargetModels.length > 0;
   const pricedModels = useGatewayPricedModels({
     organizationId,
     models: nonBilledTargetModels,
-    enabled: needsPricing && nonBilledTargetModels.length > 0,
+    enabled: pricingEnabled,
     silentErrorToast: true,
   });
 
@@ -311,12 +312,19 @@ export function VirtualModelsReadOnlyTable({
     },
   ];
 
+  const tableData = toVirtualModelsTableData({
+    rows,
+    pricingEnabled,
+    isPricingPending: pricedModels.isPending,
+    isPricingError: pricedModels.isError,
+  });
+
   return (
     <TableCard
       tableName="gateway-virtual-models-read-only"
       height="fill"
       columns={columns}
-      data={{ status: "success", data: rows }}
+      data={tableData}
       orderBy={orderBy}
       setOrderBy={handleOrderByChange}
       search={{
@@ -338,4 +346,19 @@ export function VirtualModelsReadOnlyTable({
       noResultsMessage="No virtual models match the current filters."
     />
   );
+}
+
+function toVirtualModelsTableData(params: {
+  rows: ReadOnlyVirtualModelRow[];
+  pricingEnabled: boolean;
+  isPricingPending: boolean;
+  isPricingError: boolean;
+}): TableCardProps<ReadOnlyVirtualModelRow>["data"] {
+  if (params.pricingEnabled && params.isPricingPending) {
+    return { status: "loading" };
+  }
+  if (params.pricingEnabled && params.isPricingError) {
+    return { status: "error", error: "Failed to load model pricing." };
+  }
+  return { status: "success", data: params.rows };
 }
