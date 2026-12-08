@@ -45,7 +45,6 @@ import {
   assertValidBedrockRegion,
   buildBedrockModel,
   createDefaultBedrockProviderAuth,
-  DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS,
   DEFAULT_BEDROCK_MIN_REMAINING_MS,
   DEFAULT_BEDROCK_REFRESH_MARGIN_MS,
   resolveBedrockProviderAuth,
@@ -168,9 +167,14 @@ describe("Bedrock profile selection", () => {
       await createAmazonBedrockSpy.mock.calls
         .at(-1)?.[0]
         ?.credentialProvider?.();
-      expect(fromNodeProviderChain).toHaveBeenCalledWith(
-        expected ? { profile: expected } : {},
-      );
+      expect(fromNodeProviderChain).toHaveBeenCalledWith({
+        ...(expected ? { profile: expected } : {}),
+        clientConfig: expect.objectContaining({
+          requestHandler: expect.objectContaining({
+            throwOnRequestTimeout: true,
+          }),
+        }),
+      });
     },
   );
 });
@@ -342,9 +346,7 @@ describe("resolveBedrockProviderAuth", () => {
     }
   });
 
-  it("times out a stalled default credential lookup and retries on the next call", async () => {
-    vi.useFakeTimers();
-
+  it("retries immediately after a transient cold-start lookup failure", async () => {
     try {
       const recoveredCredentials = {
         accessKeyId: "ASIA-RECOVERED",
@@ -356,30 +358,25 @@ describe("resolveBedrockProviderAuth", () => {
       };
       const resolveCredentials = vi
         .fn()
-        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockRejectedValueOnce(new Error("STS timeout"))
         .mockResolvedValueOnce(recoveredCredentials);
       fromNodeProviderChain.mockReset();
       fromNodeProviderChain.mockImplementation(() => resolveCredentials);
 
-      const stalled = createDefaultBedrockProviderAuth({
-        profile: "stalled-bedrock-test",
-      }).credentialProvider();
-      const expectation = expect(stalled).rejects.toThrow(
-        "Timed out resolving default AWS credentials for Bedrock.",
-      );
-
-      await vi.advanceTimersByTimeAsync(DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS);
-      await expectation;
+      await expect(
+        createDefaultBedrockProviderAuth({
+          profile: "transient-failure-bedrock-test",
+        }).credentialProvider(),
+      ).rejects.toThrow("STS timeout");
 
       const recovered = await createDefaultBedrockProviderAuth({
-        profile: "stalled-bedrock-test",
+        profile: "transient-failure-bedrock-test",
       }).credentialProvider();
       expect(recovered).toBe(recoveredCredentials);
       expect(resolveCredentials).toHaveBeenCalledTimes(2);
     } finally {
       fromNodeProviderChain.mockReset();
       fromNodeProviderChain.mockImplementation(() => vi.fn());
-      vi.useRealTimers();
     }
   });
 });
