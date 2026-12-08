@@ -62,6 +62,27 @@ minimumReleaseAgeExclude:
   - undici@7.30.5
   - undici@6.29.2
   - axios@1.22.0
+  # Next.js 16.5.1 and Turbo 2.11.14 with their version-locked companions:
+  # the ESLint plugins and the per-platform native binaries.
+  - next@16.5.1
+  - "@next/env@16.5.1"
+  - "@next/eslint-plugin-next@16.5.1"
+  - "@next/swc-darwin-arm64@16.5.1"
+  - "@next/swc-darwin-x64@16.5.1"
+  - "@next/swc-linux-arm64-gnu@16.5.1"
+  - "@next/swc-linux-arm64-musl@16.5.1"
+  - "@next/swc-linux-x64-gnu@16.5.1"
+  - "@next/swc-linux-x64-musl@16.5.1"
+  - "@next/swc-win32-arm64-msvc@16.5.1"
+  - "@next/swc-win32-x64-msvc@16.5.1"
+  - turbo@2.11.14
+  - eslint-plugin-turbo@2.11.14
+  - "@turbo/darwin-64@2.11.14"
+  - "@turbo/darwin-arm64@2.11.14"
+  - "@turbo/linux-64@2.11.14"
+  - "@turbo/linux-arm64@2.11.14"
+  - "@turbo/windows-64@2.11.14"
+  - "@turbo/windows-arm64@2.11.14"
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
