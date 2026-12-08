@@ -41,7 +41,7 @@ service:
       docs: |
         List evaluation rules in newest-first creation order.
 
-        This includes trace rules and legacy trace and dataset rules, so they can be inspected and migrated. Use `target` to list one kind of rule. Treat the cursor as opaque and return it unchanged.
+        This includes trace rules and legacy rules, so they can be inspected and migrated. Use `target` to list one kind of rule. Treat the cursor as opaque and return it unchanged.
       method: GET
       path: ""
       request:
@@ -67,7 +67,7 @@ service:
         - errors.InternalServerError
 
     get:
-      docs: Get one evaluation rule, including a trace rule or a legacy trace or dataset rule, by its stable identifier.
+      docs: Get one evaluation rule, including a trace or legacy rule, by its stable identifier.
       method: GET
       path: /{evaluationRuleId}
       path-parameters:
@@ -91,7 +91,7 @@ service:
 
         A rule's `target` cannot be changed. Trace rules accept trace filter columns and only `threads` variable mappings; observation rules reject `threads` mappings. Both are rejected with `400`.
 
-        Legacy trace and dataset rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
+        Legacy rules follow the existing lifecycle restrictions: they can be deactivated with `enabled=false`, but their name, filters, sampling, and evaluator assignments cannot be changed.
       method: PATCH
       path: /{evaluationRuleId}
       path-parameters:
@@ -116,7 +116,7 @@ service:
 
         This removes the live-ingestion rule only. It does not delete associated evaluators or scores already produced by them.
 
-        Trace rules and legacy trace and dataset rules can also be deleted. Their evaluators and previously produced scores are preserved.
+        Trace rules and legacy rules can also be deleted. Their evaluators and previously produced scores are preserved.
       method: DELETE
       path: /{evaluationRuleId}
       path-parameters:

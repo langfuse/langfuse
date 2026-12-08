@@ -1383,9 +1383,9 @@ paths:
         List evaluation rules in newest-first creation order.
 
 
-        This includes trace rules and legacy trace and dataset rules, so they
-        can be inspected and migrated. Use `target` to list one kind of rule.
-        Treat the cursor as opaque and return it unchanged.
+        This includes trace rules and legacy rules, so they can be inspected and
+        migrated. Use `target` to list one kind of rule. Treat the cursor as
+        opaque and return it unchanged.
       operationId: evaluationRules_list
       tags:
         - EvaluationRules
@@ -1464,8 +1464,8 @@ paths:
   /api/public/v2/evaluation-rules/{evaluationRuleId}:
     get:
       description: >-
-        Get one evaluation rule, including a trace rule or a legacy trace or
-        dataset rule, by its stable identifier.
+        Get one evaluation rule, including a trace or legacy rule, by its stable
+        identifier.
       operationId: evaluationRules_get
       tags:
         - EvaluationRules
@@ -1540,9 +1540,9 @@ paths:
         `threads` mappings. Both are rejected with `400`.
 
 
-        Legacy trace and dataset rules follow the existing lifecycle
-        restrictions: they can be deactivated with `enabled=false`, but their
-        name, filters, sampling, and evaluator assignments cannot be changed.
+        Legacy rules follow the existing lifecycle restrictions: they can be
+        deactivated with `enabled=false`, but their name, filters, sampling, and
+        evaluator assignments cannot be changed.
       operationId: evaluationRules_update
       tags:
         - EvaluationRules
@@ -1621,8 +1621,8 @@ paths:
         evaluators or scores already produced by them.
 
 
-        Trace rules and legacy trace and dataset rules can also be deleted.
-        Their evaluators and previously produced scores are preserved.
+        Trace rules and legacy rules can also be deleted. Their evaluators and
+        previously produced scores are preserved.
       operationId: evaluationRules_delete
       tags:
         - EvaluationRules
