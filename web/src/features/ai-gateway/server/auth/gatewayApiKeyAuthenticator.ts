@@ -43,7 +43,9 @@ import {
 } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
 import {
   type CachedResolveContext,
+  type CachedVirtualModel,
   GATEWAY_RESOLVE_KEY_NON_EXISTENT,
+  GATEWAY_VIRTUAL_MODEL_NON_EXISTENT,
   GatewayResolveCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GatewayResolveRepository } from "@/src/features/ai-gateway/server/resolve/gatewayResolveRepository";
@@ -151,7 +153,7 @@ export class GatewayApiKeyAuthenticator {
     const policyMatcher = compileGatewayModelAccessPolicies(
       context.modelAccessPolicies,
     );
-    const resolved = this.resolveRequestTargets({
+    const resolved = await this.resolveRequestTargets({
       context,
       policyMatcher,
       model: params.model,
@@ -218,17 +220,44 @@ export class GatewayApiKeyAuthenticator {
     return check;
   }
 
-  private resolveRequestTargets(params: {
+  private async resolveVirtualModel(
+    organizationId: string,
+    slug: string,
+  ): Promise<CachedVirtualModel | null> {
+    const cached = await this.cache.getVirtualModel({ organizationId, slug });
+    if (cached === GATEWAY_VIRTUAL_MODEL_NON_EXISTENT) return null;
+    if (cached) return cached;
+
+    const row = await this.repository.findVirtualModelBySlug({
+      organizationId,
+      slug,
+    });
+    const steps = row
+      ? GatewayVirtualModelStepsSchema.safeParse(row.steps).data
+      : undefined;
+    const virtualModel =
+      row && steps && steps.length > 0
+        ? { id: row.id, slug: row.slug, steps }
+        : null;
+    await this.cache.setVirtualModel({
+      organizationId,
+      slug,
+      virtualModel: virtualModel ?? GATEWAY_VIRTUAL_MODEL_NON_EXISTENT,
+    });
+    return virtualModel;
+  }
+
+  private async resolveRequestTargets(params: {
     context: CachedResolveContext;
     policyMatcher: ReturnType<typeof compileGatewayModelAccessPolicies>;
     model: string;
     apiFormat: GatewayApiFormat;
-  }): {
+  }): Promise<{
     policySlug: string | null;
     steps: GatewayVirtualModelResolvedStep[];
     fallbackModel: string | null;
     virtualModel: { id: string; slug: string } | null;
-  } {
+  }> {
     const { context, policyMatcher, model, apiFormat } = params;
     const parsedSlug = parseGatewayModelSlug(model);
     if (
@@ -237,8 +266,9 @@ export class GatewayApiKeyAuthenticator {
         GATEWAY_VIRTUAL_MODEL_NAMESPACE
     ) {
       const virtualModelSlug = parsedSlug.providerModel.toLowerCase();
-      const virtualModel = (context.virtualModels ?? []).find(
-        (candidate) => candidate.slug === virtualModelSlug,
+      const virtualModel = await this.resolveVirtualModel(
+        context.organizationId,
+        virtualModelSlug,
       );
       const hasLegacyRouterConnection =
         !virtualModel &&
@@ -528,12 +558,6 @@ export class GatewayApiKeyAuthenticator {
         config:
           GatewayProviderConfigSchema.safeParse(connection.config).data ?? null,
       })),
-      virtualModels: (organization.gatewayVirtualModels ?? []).flatMap((vm) => {
-        const steps = GatewayVirtualModelStepsSchema.safeParse(vm.steps).data;
-        return steps && steps.length > 0
-          ? [{ id: vm.id, slug: vm.slug, steps }]
-          : [];
-      }),
     };
 
     await this.cache.set({
@@ -619,9 +643,7 @@ function evaluateModelAccessPolicy(params: {
 }
 
 function buildVirtualModelRouteSteps(
-  virtualModelSteps: NonNullable<
-    CachedResolveContext["virtualModels"]
-  >[number]["steps"],
+  virtualModelSteps: CachedVirtualModel["steps"],
   connections: CachedResolveContext["connections"],
   apiFormat: GatewayApiFormat,
 ): GatewayVirtualModelResolvedStep[] {

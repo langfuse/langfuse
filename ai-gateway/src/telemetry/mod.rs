@@ -107,6 +107,13 @@ impl DeliveryContext {
             observation_id: self.generation.observation_id.clone(),
         }
     }
+
+    pub(crate) fn session_id(&self) -> Option<&str> {
+        self.generation
+            .attributes
+            .get("session.id")
+            .and_then(Value::as_str)
+    }
 }
 
 #[derive(Default)]

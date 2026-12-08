@@ -514,6 +514,12 @@ impl ExecutionCapture {
         matches!(self.body_parse_state, BodyParseState::Parsed)
     }
 
+    pub(crate) fn session_id(&self) -> Option<&str> {
+        self.delivery
+            .as_ref()
+            .and_then(|(_, delivery)| delivery.session_id())
+    }
+
     /// Emits a generation for a failed intermediate fallback attempt under the
     /// same trace ID before advancing to the next candidate.
     pub(crate) fn emit_failed_attempt(

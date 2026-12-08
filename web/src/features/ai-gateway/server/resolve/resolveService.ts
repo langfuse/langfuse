@@ -82,31 +82,48 @@ function getGatewayIngestionTokenSigner() {
 
 export class GatewayResolveService {
   /**
-   * Starts the pricing lookup for `resolve`. It needs only the authenticated
-   * context, so callers can run it while they rate-limit the request.
+   * Starts the pricing lookup(s) for `resolve`. It needs only the authenticated
+   * context, so callers can run it in parallel with rate limiting for both
+   * direct models and virtual model targets.
    */
   findPricing(
     context: GatewayApiKeyAuthContext,
-  ): Promise<GatewayResolveResponse["pricing"]> {
-    const { ingestionProjectId, providerModel } = context;
+  ): Promise<ReadonlyMap<string, GatewayResolvePricing>> {
+    const { ingestionProjectId } = context;
     // Skip requests `resolve` rejects with 403 or 404, so a client looping on
     // an unroutable model cannot turn each rejection into a pricing query.
-    // Virtual models price each surviving target inside `resolve` after
-    // `verifyModelPrice` has finalized the candidate steps.
     if (
       !getIngestionMode(context) ||
       !context.connection ||
-      context.virtualModelRoute ||
       getEnforcedSpendLimits(context).length === 0 ||
-      !ingestionProjectId ||
-      !providerModel
+      !ingestionProjectId
     ) {
-      return Promise.resolve(null);
+      return Promise.resolve(new Map());
     }
-    const pricing = findGatewayModelPricing({
-      projectId: ingestionProjectId,
-      providerModel,
-    });
+    const modelsToPrice = [
+      ...new Set(
+        getResolvedRequestSteps(context).flatMap((step) =>
+          step.targets
+            .filter(
+              (target) =>
+                !providerReportsBilledCost(target.connection.provider),
+            )
+            .map((target) => target.providerModel),
+        ),
+      ),
+    ];
+    if (modelsToPrice.length === 0) {
+      return Promise.resolve(new Map());
+    }
+    const pricing = Promise.all(
+      modelsToPrice.map(async (providerModel) => {
+        const match = await findGatewayModelPricing({
+          projectId: ingestionProjectId,
+          providerModel,
+        });
+        return [providerModel, match] as const;
+      }),
+    ).then((entries) => new Map(entries));
     // A request rejected before `resolve` awaits this would otherwise leave
     // the rejection unhandled; `resolve` still rethrows it.
     pricing.catch(() => {});
@@ -116,7 +133,9 @@ export class GatewayResolveService {
   async resolve(params: {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
-    pricing: ReturnType<GatewayResolveService["findPricing"]>;
+    pricing:
+      | ReturnType<GatewayResolveService["findPricing"]>
+      | Promise<GatewayResolveResponse["pricing"]>;
     resolveVersion?: GatewayResolveVersion;
   }): Promise<GatewayResolveResponse> {
     return instrumentAsync({ name: "gateway-resolve" }, async (span) => {
@@ -157,9 +176,7 @@ export class GatewayResolveService {
             : null,
           apiFormat: params.apiFormat,
           spendLimits,
-          directPricingPromise: context.virtualModelRoute
-            ? null
-            : params.pricing,
+          pricingPromise: params.pricing,
         }),
         resolveGuardrails(context.guardrails, context.organizationId),
       ]);
@@ -243,9 +260,9 @@ export class GatewayResolveService {
     virtualModel: { id: string; slug: string } | null;
     apiFormat: GatewayApiFormat;
     spendLimits: GatewayResolveResponse["spend_limits"];
-    directPricingPromise: ReturnType<
-      GatewayResolveService["findPricing"]
-    > | null;
+    pricingPromise:
+      | ReturnType<GatewayResolveService["findPricing"]>
+      | Promise<GatewayResolveResponse["pricing"]>;
   }): Promise<{
     routingPlan: GatewayResolveRoutingPlan | undefined;
     primaryConnection: GatewayResolveConnection;
@@ -262,11 +279,9 @@ export class GatewayResolveService {
       string,
       NonNullable<GatewayApiKeyAuthContext["connection"]>
     >();
-    const uniqueModels = new Set<string>();
     for (const step of routeSteps) {
       for (const target of step.targets) {
         uniqueConnections.set(target.connection.id, target.connection);
-        uniqueModels.add(target.providerModel);
       }
     }
 
@@ -283,32 +298,17 @@ export class GatewayResolveService {
 
     const needsPricing =
       spendLimits.length > 0 && Boolean(context.ingestionProjectId);
-    let pricingByModelPromise: Promise<
-      readonly (readonly [string, GatewayResolvePricing])[]
-    >;
-    if (params.directPricingPromise) {
-      const directModel = routeSteps[0]!.targets[0]!.providerModel;
-      pricingByModelPromise = params.directPricingPromise.then((pricing) => [
-        [directModel, pricing] as const,
-      ]);
-    } else if (needsPricing) {
-      pricingByModelPromise = Promise.all(
-        [...uniqueModels].map(async (providerModel) => {
-          const pricing = await findGatewayModelPricing({
-            projectId: context.ingestionProjectId!,
-            providerModel,
-          });
-          return [providerModel, pricing] as const;
-        }),
-      );
-    } else {
-      pricingByModelPromise = Promise.resolve([]);
-    }
 
-    const [settledConnections, pricingEntries] = await Promise.all([
+    const [settledConnections, prefetchedPricing] = await Promise.all([
       settledConnectionsPromise,
-      pricingByModelPromise,
+      params.pricingPromise,
     ]);
+    const pricingByModel: ReadonlyMap<string, GatewayResolvePricing> =
+      prefetchedPricing instanceof Map
+        ? prefetchedPricing
+        : new Map([
+            [routeSteps[0]!.targets[0]!.providerModel, prefetchedPricing],
+          ]);
     const connectionById = new Map<
       string,
       Omit<GatewayResolveConnection, "provider_model">
@@ -337,9 +337,6 @@ export class GatewayResolveService {
         }
       }
     }
-    const pricingByModel = new Map<string, GatewayResolvePricing>(
-      pricingEntries,
-    );
 
     const allSteps: GatewayResolveRoutingPlan["steps"] = routeSteps
       .map((step) => ({

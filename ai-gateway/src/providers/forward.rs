@@ -15,8 +15,9 @@ use std::{
 
 use axum::{
     body::{Body, Bytes},
-    http::{HeaderMap, HeaderValue, Response, header},
+    http::{HeaderMap, HeaderName, HeaderValue, Response, header},
 };
+use reqwest_middleware::ClientWithMiddleware;
 use reqwest_tracing::DisableOtelPropagation;
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -79,13 +80,21 @@ pub(super) async fn forward(
         parse_growth,
     } = request;
     let api_format = route.api_format();
-    // For single-target direct calls, reject blocked destinations before recording a generation.
-    if context.routing_plan().is_none() {
-        let _ = transport
+    // For single-target direct calls, validate destination and extra headers once
+    // before recording a generation and reuse the resolved values on send.
+    let pre_resolved_direct = if context.routing_plan().is_none() {
+        let (client, url) = transport
             .destinations
             .resolve(route, context.connection())?;
-        let _ = extra_connection_headers(context.connection())?;
-    }
+        let extra_headers = extra_connection_headers(context.connection())?;
+        Some(PreparedDestination {
+            client: client.clone(),
+            url,
+            extra_headers,
+        })
+    } else {
+        None
+    };
     let redactions = std::mem::take(&mut permit.redactions);
     let (mut capture, reservation) = transport
         .start_capture(
@@ -130,6 +139,7 @@ pub(super) async fn forward(
         body_suffix,
         streaming,
         candidates,
+        pre_resolved_direct,
     };
     let started = Instant::now();
     let observation = correlation.observation().clone();
@@ -263,17 +273,19 @@ async fn prepare_candidates(
     }
     let needs_weighted_key = plan.steps.iter().any(|step| step.targets.len() > 1);
     let routing_key = if needs_weighted_key {
-        let captured_client_metadata = capture.client_metadata();
-        // When capture skipped body parsing (e.g. IngestionMode::None or >5 MiB),
-        // still inspect Codex's `client_metadata` on Responses routes if headers
-        // carried no session ID so weighted routing stays session-pinned.
-        let extracted_client_metadata = if !capture.body_was_parsed()
-            && captured_client_metadata.is_none()
-            && matches!(route, Route::OpenAiResponses)
-            && crate::telemetry::session_id_from_request(headers, None).is_none()
-        {
+        if let Some(session_id) = capture.session_id() {
+            session_id.to_owned()
+        } else if capture.body_was_parsed() {
+            // Capture already parsed the body and ran session extraction via delivery;
+            // if delivery was inactive (e.g. IngestionMode::None), check headers/captured metadata once.
+            routing_policy::routing_key(headers, capture.client_metadata(), correlation_id)
+        } else if let Some(session_id) = crate::telemetry::session_id_from_request(headers, None) {
+            session_id
+        } else if matches!(route, Route::OpenAiResponses) {
+            // Capture skipped body parsing (e.g. IngestionMode::None or >5 MiB) and
+            // headers carried no session ID; inspect Codex's `client_metadata` once.
             let body_for_parse = body.clone();
-            transport
+            let extracted = transport
                 .cpu()
                 .run(
                     CpuJob::ParseRequest,
@@ -282,12 +294,11 @@ async fn prepare_candidates(
                     move || extract_client_metadata(&body_for_parse),
                 )
                 .await
-                .flatten()
+                .flatten();
+            routing_policy::routing_key(headers, extracted.as_ref(), correlation_id)
         } else {
-            None
-        };
-        let client_metadata = captured_client_metadata.or(extracted_client_metadata.as_ref());
-        routing_policy::routing_key(headers, client_metadata, correlation_id)
+            correlation_id.to_owned()
+        }
     } else {
         String::new()
     };
@@ -342,6 +353,12 @@ fn extract_client_metadata(body: &[u8]) -> Option<Map<String, Value>> {
     serde_json::from_str::<Map<String, Value>>(raw.get()).ok()
 }
 
+struct PreparedDestination {
+    client: ClientWithMiddleware,
+    url: reqwest::Url,
+    extra_headers: Vec<(HeaderName, HeaderValue)>,
+}
+
 /// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
 /// JSON member so every attempt streams `[prefix, model, suffix]` without
 /// copying the body and signs `SigV4` payloads right before each send.
@@ -353,15 +370,22 @@ struct ForwardAttempts {
     body_suffix: Bytes,
     streaming: bool,
     candidates: CandidateCursor,
+    pre_resolved_direct: Option<PreparedDestination>,
 }
 
 impl ForwardAttempts {
     fn build_request(
-        &self,
+        &mut self,
         connection: &ProviderConnection,
+        is_last: bool,
     ) -> Result<reqwest_middleware::RequestBuilder, ProviderError> {
-        let (client, url) = self.destinations.resolve(self.route, connection)?;
-        let extra_headers = extra_connection_headers(connection)?;
+        let (client, url, extra_headers) = if let Some(prepared) = self.pre_resolved_direct.take() {
+            (prepared.client, prepared.url, prepared.extra_headers)
+        } else {
+            let (client, url) = self.destinations.resolve(self.route, connection)?;
+            let extra_headers = extra_connection_headers(connection)?;
+            (client.clone(), url, extra_headers)
+        };
         let model_bytes = Bytes::from(
             serde_json::to_vec(connection.provider_model())
                 .map_err(|_| ProviderError::Configuration)?,
@@ -373,7 +397,11 @@ impl ForwardAttempts {
             .and_then(|len| len.checked_add(self.body_suffix.len()))
             .ok_or(ProviderError::Configuration)?;
 
-        let mut upstream_headers = self.base_headers.clone();
+        let mut upstream_headers = if is_last {
+            std::mem::take(&mut self.base_headers)
+        } else {
+            self.base_headers.clone()
+        };
         upstream_headers.insert(
             header::ACCEPT_ENCODING,
             HeaderValue::from_static("identity"),
@@ -434,7 +462,7 @@ async fn send_attempts(
         let Some((connection, pricing)) = resolve_candidate(&execution.context, candidate) else {
             continue;
         };
-        let upstream = match attempts.build_request(connection) {
+        let upstream = match attempts.build_request(connection, is_last) {
             Ok(upstream) => upstream,
             Err(error) => {
                 last_prepare_error = Some(error);
