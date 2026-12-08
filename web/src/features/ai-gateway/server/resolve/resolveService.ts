@@ -1,3 +1,4 @@
+import { withTimeout } from "@langfuse/shared";
 import type { GatewayIngestionMode } from "@langfuse/shared/src/db";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
@@ -337,6 +338,7 @@ export class GatewayResolveService {
             ? await withTimeout(
                 resolveBase,
                 FALLBACK_CONNECTION_AUTH_TIMEOUT_MS,
+                `Fallback connection auth timed out after ${FALLBACK_CONNECTION_AUTH_TIMEOUT_MS}ms`,
               )
             : await resolveBase;
         return [connection.id, resolved] as const;
@@ -540,28 +542,6 @@ export class GatewayResolveService {
         Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
     };
   }
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-  // Prevent unhandled rejections if the underlying exchange fails after timeout.
-  promise.catch(() => {});
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(
-        new Error(`Fallback connection auth timed out after ${timeoutMs}ms`),
-      );
-    }, timeoutMs);
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
 }
 
 // Applied after the resolve cache, so an entry cached as NONE still captures
