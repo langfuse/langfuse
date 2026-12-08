@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getVisibleRowItemIndices } from "./getVisibleRowItemIndices";
+import { getVisibleRowItemIndices } from "./getVisibleRowItemIndices.pure";
 
 // E.g. the detail tabs Preview, Messages, Attributes, Scores, Log View.
 const widths = [90, 150, 100, 80, 95];
