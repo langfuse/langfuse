@@ -192,7 +192,6 @@ export const MCP_SCOPES: ApiScope[] = [
   ),
 ].filter(isApiScope);
 
-/** apiScopeActions lists the project actions a set of granted API scopes allows. */
 export function apiScopeActions(scopes: Iterable<string>): ProjectScope[] {
   const actions = new Set<ProjectScope>();
   for (const scope of scopes) {
