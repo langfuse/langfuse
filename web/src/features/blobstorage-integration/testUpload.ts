@@ -177,6 +177,15 @@ function resolveCredentials({
     // No key means the deployment's default credentials, which only
     // allowlisted buckets get.
     if (!secretAccessKey) assertGcsBlobStorageBucketAllowed(config.bucketName);
+    // The GCS client treats a non-JSON string as a key *file path*; a customer
+    // secret must never be read as one.
+    if (secretAccessKey && !secretAccessKey.trim().startsWith("{")) {
+      // Named so classifyCustomerFault reports a credentials fault.
+      throw Object.assign(
+        new Error("GCS credentials must be a service account JSON key"),
+        { name: "InvalidGcsServiceAccountKey" },
+      );
+    }
     return { credentials: undefined, gcsServiceAccountKey: secretAccessKey };
   }
 

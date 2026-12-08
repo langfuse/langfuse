@@ -112,6 +112,24 @@ describe("runBlobStorageTestUpload", () => {
     expect(getInstance).not.toHaveBeenCalled();
   });
 
+  it("never reads a GCS secret as a key file path", async () => {
+    const getInstance = fakeStorage();
+
+    const result = await run({
+      config: {
+        ...config,
+        type: BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE,
+        secretAccessKey: "/var/run/secrets/gcp/key.json",
+      },
+    });
+
+    expect(result).toMatchObject({
+      outcome: "customer_fault",
+      reason: "credentials",
+    });
+    expect(getInstance).not.toHaveBeenCalled();
+  });
+
   it("reuses the stored secret when the GCS sentinel is sent for S3", async () => {
     const getInstance = fakeStorage();
 
