@@ -102,6 +102,8 @@ const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
 const MAX_CLUSTERING_BYTES = 256 * 1024 * 1024;
+/** Naming calls in flight per map; first maps and rebuilds name hundreds of topics. */
+const NAMING_CONCURRENCY = 4;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
@@ -703,9 +705,6 @@ async function clusterFacet(
 }
 
 type NamedTopics = Map<string, NamingConflict>;
-
-/** Naming calls in flight per map; first maps and rebuilds name hundreds of topics. */
-const NAMING_CONCURRENCY = 4;
 
 /** Errors that affect only one topic's name; the topic keeps a placeholder and the next refit names it. */
 function topicNamingFailure(error: unknown): string | null {
