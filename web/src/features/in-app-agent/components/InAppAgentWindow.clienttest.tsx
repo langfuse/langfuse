@@ -1029,11 +1029,6 @@ describe("InAppAgentWindow message actions", () => {
             content: {
               type: "text" as const,
               text: analysis,
-              redirectAction: {
-                type: "redirectAction" as const,
-                label: "Open error traces",
-                href: "/project/project-1/traces?level=ERROR",
-              },
             },
           },
           {
@@ -1056,9 +1051,6 @@ describe("InAppAgentWindow message actions", () => {
     expect(activityTrigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByText(analysis)).toBeVisible();
     expect(screen.getByText(closer)).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Open error traces" }),
-    ).toBeVisible();
     expect(
       screen.queryByText("I should inspect the error traces first."),
     ).not.toBeInTheDocument();

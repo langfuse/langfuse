@@ -1,6 +1,5 @@
 import {
   IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   type AgUiMessage,
 } from "@langfuse/shared/in-app-agent";
 import {
@@ -34,7 +33,6 @@ const KNOWN_IN_APP_AGENT_PROGRESS_TOOLS = [
     (toolName) => `langfuse_${toolName}`,
   ),
   ...IN_APP_AGENT_SANDBOX_TOOL_NAMES,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   "langfuseDocs_search",
   "langfuseDocs_fetch",
   "skill",
@@ -208,7 +206,7 @@ describe("getInAppAgentToolProgressLabel", () => {
   });
 
   it("keeps a readable headline for every known tool", () => {
-    const awkward = /Looking at up\b|Propose Redirect/;
+    const awkward = /Looking at up\b/;
     const labels = KNOWN_IN_APP_AGENT_PROGRESS_TOOLS.flatMap((toolName) => [
       `${toolName} → ${getInAppAgentActivityProgressLabel([toolName])}`,
       `${toolName}×2 → ${getInAppAgentActivityProgressLabel([toolName, toolName])}`,
