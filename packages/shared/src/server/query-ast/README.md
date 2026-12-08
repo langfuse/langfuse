@@ -89,12 +89,7 @@ must carry the `.golden.test.ts` suffix to run there.
   recursive and cyclic CTEs are out. The passes then read every registry
   name as its table. Rename or reorder the CTEs when the compile rejects
   them; add a physical table to the registry to read it.
-- **Identifiers, function and aggregate names must be plain identifiers**
-  (`[A-Za-z_][A-Za-z0-9_]*`). The compiler writes them unquoted, so anything
-  else fails to compile. This covers columns, tables, aliases, CTE names,
-  and `sql.ref`; `sql.ref("e.*")` is rejected too, list the
-  columns instead. A positive integer after a qualifier (`x.1`) is tuple
-  element access and compiles as is. `collate` is not supported.
+- **Identifiers, function and aggregate names must be plain identifiers** (`[A-Za-z_][A-Za-z0-9_]*`). The compiler writes them unquoted, so anything else fails to compile. This covers columns, tables, aliases, CTE names, and `sql.ref`; `sql.ref("e.*")` is rejected too, list the columns instead. A positive integer after a qualifier (`x.1`) is tuple element access and compiles as is. `collate` is not supported. One opt-in exception: with `compileClickhouseQuery(query, projectId, "p", { quotedOutputAliases: true })`, an output alias of the root SELECT may be any non-empty text without a NUL byte, written quoted and escaped. Only the batch export (`buildEventsBatchExportFormattedQuery`) passes it, since its column names are the user's score names.
 - **Qualify every column of a SELECT that reads several relations.** ClickHouse binds an unqualified column there to the left-most relation that has it, without an ambiguity error. So when a SELECT has more than one FROM item or JOIN (subqueries and CTE reads count; ARRAY JOIN does not), a bare name must be an output alias of that SELECT (ARRAY JOIN aliases included) or a lambda parameter; anything else throws `QueryCompileError`. An alias read inside its own expression reads the relations, so `max(timestamp) AS timestamp` throws too. Each SELECT is checked on its own relations: a single-relation subquery may use bare names.
 - **Do not filter `is_deleted` on the events tables.** Deletions are lightweight `DELETE`s, which ClickHouse hides from every read; nothing writes `is_deleted = 1`.
 - **Dedup is declared per table and must be an existing production idiom.**

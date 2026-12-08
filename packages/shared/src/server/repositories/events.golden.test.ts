@@ -2453,15 +2453,11 @@ describeWithClickhouse("golden: events filtered streams family", () => {
   ] as const)(
     "buildEventsBatchExportFormattedQuery format=%s scores=%s",
     async (_format, _scores, fileFormat, scoreNames) => {
-      const rows = buildEventsBlobExportStreamQuery({
+      const { query, params, format } = buildEventsBatchExportFormattedQuery({
         projectId: FIXED_PROJECT_ID,
         cutoffCreatedAt: FIXED_TO_TIMESTAMP,
         filter: [],
         rowLimit: 100,
-      });
-      const { query, params, format } = buildEventsBatchExportFormattedQuery({
-        query: rows.query,
-        params: rows.params,
         scoreNames: [...scoreNames],
         fileFormat,
       });
