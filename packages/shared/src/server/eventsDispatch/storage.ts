@@ -62,8 +62,23 @@ export class UnsupportedTraceTranscriptVersionError extends Error {
   }
 }
 
+const DEFAULT_TRACE_TRANSCRIPT_MAX_CHARACTERS = 1_000_000;
+
+/**
+ * Max UTF-16 length of the complete V1 JSON envelope (not a UTF-8 byte limit).
+ * Reads `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` at call time so
+ * worker and web share the configured limit.
+ */
+export function getTraceTranscriptMaxCharacters(): number {
+  return (
+    env.LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS ??
+    DEFAULT_TRACE_TRANSCRIPT_MAX_CHARACTERS
+  );
+}
+
 // UTF-16 length of the complete JSON envelope, not a UTF-8 byte limit.
-export const TRACE_TRANSCRIPT_MAX_CHARACTERS = 1_000_000;
+export const TRACE_TRANSCRIPT_MAX_CHARACTERS =
+  getTraceTranscriptMaxCharacters();
 
 /** After `LANGFUSE_S3_EVENT_UPLOAD_PREFIX`. The events-dispatch transcript cleaner lists this prefix. */
 export const TRACE_TRANSCRIPT_PREFIX = "events-dispatch/trace-transcript/";
@@ -73,23 +88,40 @@ export const TRACE_TRANSCRIPT_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 
 let storage: StorageService | undefined;
 
+/** Shared by `put` and the test-on-trace path so both measure the same envelope against the same limit. */
+export function serializeTraceTranscriptInputs({
+  transcript,
+  executionIssues,
+  traceContext,
+}: TraceTranscriptData): {
+  json: string;
+  jsonLength: number;
+  tooLarge: boolean;
+} {
+  const inputs: TraceTranscriptV1 = {
+    schemaVersion: 1,
+    transcript: transcript === null ? null : toStoredTranscriptV1(transcript),
+    executionIssues: toStoredExecutionIssuesV1(executionIssues),
+    traceContext,
+  };
+  const json = JSON.stringify(inputs);
+  const jsonLength = json.length;
+  return {
+    json,
+    jsonLength,
+    tooLarge: jsonLength > getTraceTranscriptMaxCharacters(),
+  };
+}
+
 /** Storage dependencies share one lazily initialized provider client. */
 export function createTraceTranscriptStorage(): TraceTranscriptStorage {
   return {
-    async put(reference, { transcript, executionIssues, traceContext }) {
-      const inputs: TraceTranscriptV1 = {
-        schemaVersion: 1,
-        transcript:
-          transcript === null ? null : toStoredTranscriptV1(transcript),
-        executionIssues: toStoredExecutionIssuesV1(executionIssues),
-        traceContext,
-      };
-      const json = JSON.stringify(inputs);
-      const jsonLength = json.length;
-      const key = getTraceTranscriptKey(reference);
-      if (jsonLength > TRACE_TRANSCRIPT_MAX_CHARACTERS)
-        return { outcome: "too_large", jsonLength };
+    async put(reference, inputs) {
+      const { json, jsonLength, tooLarge } =
+        serializeTraceTranscriptInputs(inputs);
+      if (tooLarge) return { outcome: "too_large", jsonLength };
 
+      const key = getTraceTranscriptKey(reference);
       await getStorage().uploadFile({
         fileName: key,
         fileType: "application/json",

@@ -1,9 +1,10 @@
 import { type ReactNode } from "react";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
-import { formatTopicRunCost } from "./topic-run-labels";
 import {
   topicRuleFreshness,
+  topicRuleFreshnessDetail,
   topicWindowLabel,
   type TopicAnalysisMap,
   type TopicRuleMap,
@@ -11,12 +12,15 @@ import {
 
 function Strip({
   status,
-  run,
+  statusDetail,
+  onViewRun,
   controls,
   options,
 }: {
   status?: string;
-  run?: { cost: string; onView: () => void };
+  /** Shown on hover over the status. */
+  statusDetail?: string;
+  onViewRun?: () => void;
   controls?: ReactNode;
   options?: ReactNode;
 }) {
@@ -24,7 +28,7 @@ function Strip({
     <div
       className={cn(
         "ph-no-capture shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-2 text-sm md:flex",
-        run ? "flex" : "hidden",
+        onViewRun ? "flex" : "hidden",
       )}
     >
       {controls && (
@@ -33,28 +37,32 @@ function Strip({
       <span
         className={cn(
           "flex flex-wrap items-center gap-y-1 md:ml-auto",
-          run ? "gap-x-3" : "gap-x-6",
+          onViewRun ? "gap-x-3" : "gap-x-6",
         )}
       >
-        {status && (
-          <span className="text-muted-foreground whitespace-nowrap">
-            {status}
+        {status && <StripStatus status={status} detail={statusDetail} />}
+        {onViewRun && (
+          <span className="inline-flex text-xs">
+            <InlineButton text="View run" onClick={onViewRun} />
           </span>
-        )}
-        {run && (
-          <>
-            <span className="text-muted-foreground">{run.cost}</span>
-            <Button
-              text="View run"
-              size="sm"
-              variant="text"
-              onClick={run.onView}
-            />
-          </>
         )}
         {options && <span className="hidden md:flex">{options}</span>}
       </span>
     </div>
+  );
+}
+
+function StripStatus({ status, detail }: { status: string; detail?: string }) {
+  const className = "text-muted-foreground whitespace-nowrap";
+  if (!detail) return <span className={className}>{status}</span>;
+  return (
+    <Tooltip label={detail} placement="bottom">
+      {({ getTriggerProps }) => (
+        <span {...getTriggerProps({ tabIndex: 0 })} className={className}>
+          {status}
+        </span>
+      )}
+    </Tooltip>
   );
 }
 
@@ -70,21 +78,20 @@ function TopicRuleStrip({
   now: number;
   /** A topic map is on screen (e.g. setup's), so "pending" would contradict it. */
   mapShown?: boolean;
-  /** Question tabs and view switch. */
   controls?: ReactNode;
-  /** View options, e.g. the Unassigned switch. */
   options?: ReactNode;
 }) {
   return (
     <Strip
       status={topicRuleStatus(rule, now, mapShown)}
+      statusDetail={topicRuleFreshnessDetail(rule, now)}
       controls={controls}
       options={options}
     />
   );
 }
 
-/** A live map's status line, e.g. "Updated 2h ago"; empty when there is nothing to say. */
+/** A live map's status line, e.g. "Clusters processed 2h ago"; empty when there is nothing to say. */
 export function topicRuleStatus(
   rule: TopicRuleMap,
   now: number,
@@ -99,28 +106,19 @@ export function topicRuleStatus(
 /** A past run's controls and the period it covered. */
 function TopicAnalysisStrip({
   analysis,
-  estimatedCost,
   onViewRun,
   controls,
   options,
 }: {
   analysis: TopicAnalysisMap;
-  estimatedCost: number | null | undefined;
   onViewRun: () => void;
   controls?: ReactNode;
   options?: ReactNode;
 }) {
-  const cost = formatTopicRunCost(
-    { operation: "update", analysis },
-    estimatedCost,
-  );
   return (
     <Strip
       status={topicAnalysisStatus(analysis)}
-      run={{
-        cost: analysis.summarize ? `Summaries and embeddings · ${cost}` : cost,
-        onView: onViewRun,
-      }}
+      onViewRun={onViewRun}
       controls={controls}
       options={options}
     />

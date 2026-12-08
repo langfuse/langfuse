@@ -78,7 +78,9 @@ export const parseFlags = (
         (defaultFlag) => defaultFlag === flag,
       ) &&
       isFeaturePreviewFlag(flag) &&
-      isFeaturePreviewAvailable(flag, context)
+      isFeaturePreviewAvailable(flag, context) &&
+      (flag !== "unifiedTraceSessionView" ||
+        (parsedFlags.sessionViewV2 && parsedFlags.sessionViewV2Timeline))
     ) {
       parsedFlags[flag] = true;
       return;

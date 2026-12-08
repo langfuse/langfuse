@@ -3,13 +3,10 @@ import {
   type PointerEvent,
   type ComponentProps,
   useContext,
-  useEffect,
-  useRef,
-  type RefObject,
   type UIEvent,
   useState,
 } from "react";
-import { ExternalLink } from "@langfuse/icons";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { DataTable } from "@/src/components/table/data-table";
 import {
   type CustomHeights,
@@ -26,9 +23,9 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { cn } from "@/src/utils/tailwind";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
-  type Facet,
   type FacetRow,
   type TopicTracesResult,
+  type TopicTracingTarget,
   topicTracesHref,
 } from "./facet-topics";
 import { FacetTraceSource } from "./useFacetTopicTraces";
@@ -42,6 +39,14 @@ const TRACE_ROW_HEIGHTS: CustomHeights = { s: "h-7", m: "h-16", l: "h-24" };
 /** More rows load from the server as the list nears its end. */
 const LOAD_MORE_THRESHOLD_PX = 400;
 const FIRST_CELL = "block pr-3 pl-2";
+const TRACE_ID_MIN_WIDTH = 96;
+const TOPIC_MIN_WIDTH = 120;
+/**
+ * The table's 8px right padding plus a classic vertical scrollbar (up to 17px).
+ * Where scrollbars overlay the rows, the fixed table layout spreads the spare
+ * pixels over the columns, so reserving them never shows as a gap.
+ */
+const TABLE_RIGHT_GUTTER_PX = 8 + 17;
 
 /**
  * `truncate` compares unrounded widths: whole-pixel `scrollWidth` misses
@@ -77,24 +82,33 @@ export function TopicTraceList({
   swatchColor,
   traces,
   rowHeightKey = "topicTraces",
-  selectedTraceId = null,
   totalCount,
+  matchCount,
   tracingTopic,
   peekView,
   tracePanelRef,
-  headerRef,
   divider,
   search,
   topicColors,
   emptyMessage = "No trace summaries.",
 }: TopicTraceListProps) {
   const { rows } = traces;
-  const tableRef = useRef<HTMLDivElement>(null);
   const [sizeRef, tableSize] = useElementSize<HTMLDivElement>();
-  // Default widths: 20% trace ID, 30% topic, 50% summary of the measured list.
-  // The table keeps a small right gutter, so shares come from the width without it.
-  const widthShare = (share: number) =>
-    Math.floor(Math.max(0, (tableSize?.width ?? 0) - 16) * share);
+  // Default widths: 20% trace ID, 30% topic and the rest summary of the measured
+  // list. The summary gives up what the minimums add, so the defaults fit
+  // whenever the minimums do.
+  const columnsWidth = Math.max(
+    0,
+    (tableSize?.width ?? 0) - TABLE_RIGHT_GUTTER_PX,
+  );
+  const traceIdWidth = Math.max(
+    TRACE_ID_MIN_WIDTH,
+    Math.floor(columnsWidth * 0.2),
+  );
+  const topicWidth = topicColors
+    ? Math.max(TOPIC_MIN_WIDTH, Math.floor(columnsWidth * 0.3))
+    : 0;
+  const summaryWidth = columnsWidth - traceIdWidth - topicWidth;
   // Taller rows wrap the summary and topic, since the list is the only place to read them.
   const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     rowHeightKey,
@@ -107,13 +121,6 @@ export function TopicTraceList({
     rowHeights.activeHeightPx,
     TRACE_ROW_HEIGHTS,
   );
-  const selectedRowLoaded = rows.some((row) => row.traceId === selectedTraceId);
-  // A trace picked on the map scrolls into view once its row is loaded.
-  useEffect(() => {
-    tableRef.current
-      ?.querySelector('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [selectedTraceId, selectedRowLoaded]);
   const onScrollCapture = (event: UIEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (
@@ -125,20 +132,21 @@ export function TopicTraceList({
   const titleTooltip = useTruncatedTitle(title, "truncate");
   const descriptionTooltip = useTruncatedTitle(description ?? "", "line-clamp");
   const { isV4 } = useReadPath();
+  const traceSource = useContext(FacetTraceSource);
   // Analysis snapshots have their own topics, which the tracing filter can't match.
-  const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
+  const isAnalysis = Boolean(traceSource?.analysisId);
   const tracingHref = topicTracesHref(
     projectId,
-    rows,
     isV4,
     isAnalysis ? undefined : tracingTopic,
+    traceSource?.defaultToRootObservations,
   );
   const columns: LangfuseColumnDef<FacetRow>[] = [
     {
       accessorKey: "traceId",
       header: () => <span className={FIRST_CELL}>Trace ID</span>,
-      size: widthShare(0.2),
-      minSize: 96,
+      size: traceIdWidth,
+      minSize: TRACE_ID_MIN_WIDTH,
       cell: ({ row }) => (
         <span
           className={cn(
@@ -156,8 +164,8 @@ export function TopicTraceList({
           {
             accessorKey: "topicName",
             header: () => <span className={CELL}>Topic</span>,
-            size: widthShare(0.3),
-            minSize: 120,
+            size: topicWidth,
+            minSize: TOPIC_MIN_WIDTH,
             cell: ({ row }) => {
               // Outliers read Unassigned, as in the topic rows and on the map.
               const name =
@@ -207,8 +215,8 @@ export function TopicTraceList({
     {
       accessorKey: "summary",
       header: () => <span className={CELL}>Summary</span>,
-      // A share, not a flexible width: the table layout would hand the spare space to the other columns.
-      size: widthShare(0.5),
+      // A fixed width, not a flexible one: the table layout would hand the spare space to the other columns.
+      size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
         const summary = row.original.summary || "No applicable summary.";
@@ -238,7 +246,7 @@ export function TopicTraceList({
       )}
     >
       {search && <TopicsTraceToolbar {...search} divider={false} />}
-      <div ref={headerRef} className="flex shrink-0 flex-col gap-1 px-4 py-3">
+      <div className="flex shrink-0 flex-col gap-1 px-4 py-3">
         <div className="flex min-h-7 items-center justify-between gap-4">
           <div className="flex min-w-0 items-baseline gap-2">
             <h3 className="flex min-w-0 items-baseline gap-2">
@@ -257,10 +265,20 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
-            {totalCount !== null && (
-              <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                · {traceCountLabel(totalCount)}
+            {matchCount ? (
+              <span
+                className="text-muted-foreground shrink-0 font-mono text-xs"
+                title="Counted on the map's traces"
+              >
+                · {matchCount.matched.toLocaleString()} of{" "}
+                {traceCountLabel(matchCount.mapped)} match
               </span>
+            ) : (
+              totalCount !== null && (
+                <span className="text-muted-foreground shrink-0 font-mono text-xs">
+                  · {traceCountLabel(totalCount)}
+                </span>
+              )
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -276,7 +294,7 @@ export function TopicTraceList({
                 text="Open in Tracing"
                 variant="ghost"
                 size="sm"
-                icon={ExternalLink}
+                icon={SquareArrowOutUpRight}
               />
             )}
           </div>
@@ -292,7 +310,7 @@ export function TopicTraceList({
         )}
       </div>
       <div ref={sizeRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div ref={tableRef} className="contents">
+        <div className="contents">
           {/* The table reads column sizes once, so it waits for the measured width. */}
           {tableSize && (
             <DataTable
@@ -309,7 +327,7 @@ export function TopicTraceList({
               cellPadding="relaxed"
               noResultsMessage={emptyMessage}
               peekView={peekView}
-              rowSelection={selectedTraceId ? { [selectedTraceId]: true } : {}}
+              rowSelection={{}}
               rowHeight={rowHeight}
               customRowHeights={TRACE_ROW_HEIGHTS}
               customRowHeightPx={rowHeights.activeHeightPx}
@@ -333,16 +351,14 @@ type TopicTraceListProps = {
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */
   rowHeightKey?: string;
-  /** Highlighted and scrolled into view, e.g. a trace picked on the map. */
-  selectedTraceId?: string | null;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
-  /** The listed topic, so Open in Tracing can filter by it instead of trace IDs. */
-  tracingTopic?: { facet: Facet; name: string };
+  /** While filters are on, how many of the map's traces in this list match. */
+  matchCount?: { matched: number; mapped: number };
+  /** Topic filters for the listed traces; Open in Tracing is hidden without them. */
+  tracingTopic?: TopicTracingTarget;
   peekView: DataTablePeekViewProps;
   tracePanelRef?: (element: HTMLElement | null) => void;
-  /** Lets a neighbouring panel match this header's height. */
-  headerRef?: RefObject<HTMLDivElement | null>;
   /** `none` when the parent draws the divider, e.g. a resize handle. */
   divider?: "side" | "none";
   /** Search and filters above the header. */

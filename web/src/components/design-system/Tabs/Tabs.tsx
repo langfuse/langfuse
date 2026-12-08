@@ -1,5 +1,6 @@
 "use client";
 
+import { clsx } from "clsx";
 import * as React from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { cva } from "class-variance-authority";
@@ -9,11 +10,14 @@ import { flushSync } from "react-dom";
 
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { getVisibleRowItemIndices } from "@/src/utils/getVisibleRowItemIndices";
-import { cn } from "@/src/utils/tailwind";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
+import {
+  FeatureReleaseStatus,
+  RELEASE_STATUSES,
+  type FeatureReleaseStatusName,
+} from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 
 type TabsVariant = "inset" | "underline";
 type TabsInsetSize = "sm" | "md";
@@ -32,7 +36,7 @@ const tabsListVariants = cva(
       look: {
         inset:
           "bg-control-track/60 dark:bg-muted text-foreground-tertiary relative isolate justify-center rounded-md p-0.5",
-        underline: "h-9 shrink-0 justify-start border-b",
+        underline: "h-9 shrink-0 justify-start",
       },
       size: {
         sm: "",
@@ -40,7 +44,7 @@ const tabsListVariants = cva(
       },
       layout: {
         default: "",
-        full: "grid w-full auto-cols-fr grid-flow-col",
+        full: "grid auto-cols-fr grid-flow-col",
         packed: "",
       },
       gap: {
@@ -51,12 +55,12 @@ const tabsListVariants = cva(
     },
     compoundVariants: [
       { look: "inset", size: "sm", class: "h-6" },
-      { look: "inset", size: "md", class: "h-7" },
+      { look: "inset", size: "md", class: "h-8" },
       { look: "inset", layout: ["default", "packed"], class: "inline-flex" },
       {
         look: "underline",
         layout: ["default", "packed"],
-        class: "flex w-full",
+        class: "flex",
       },
     ],
     defaultVariants: {
@@ -67,14 +71,14 @@ const tabsListVariants = cva(
 );
 
 const tabsTriggerVariants = cva(
-  "ring-offset-background focus-visible:ring-ring data-[state=active]:text-foreground inline-flex h-full items-center justify-center gap-1.5 font-bold leading-none whitespace-nowrap transition-all focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
+  "group/tab ring-offset-background focus-visible:ring-ring data-[state=active]:text-foreground inline-flex h-full items-center justify-center gap-1.5 font-bold leading-none whitespace-nowrap transition-all focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
   {
     variants: {
       look: {
         inset:
           "relative z-1 min-w-0 rounded-sm dark:data-[state=active]:text-primary",
         underline:
-          "text-muted-foreground data-[state=active]:border-foreground-secondary rounded-none border-b-2 border-transparent bg-transparent px-4 text-sm",
+          "text-muted-foreground data-[state=active]:border-foreground-secondary rounded-none border-b-2 border-transparent bg-transparent",
       },
       size: {
         sm: "px-2 text-xs",
@@ -263,18 +267,17 @@ function TabsList({
     );
   }
 
-  const className = cn(
+  const className = clsx(
     tabsListVariants({ gap, layout, look, size }),
-    divider === "none" && "border-b-0",
+    divider === "none" ? "border-b-0" : look === "underline" && "border-b",
+    inRoot && (look === "underline" || layout === "full") && "w-full",
+    !inRoot && "w-max min-w-full",
   );
 
   if (!inRoot) {
     return (
       <TabsListContext value={{ look }}>
-        <nav
-          aria-label={ariaLabel}
-          className={cn(className, "w-max min-w-full")}
-        >
+        <nav aria-label={ariaLabel} className={className}>
           {children}
         </nav>
       </TabsListContext>
@@ -303,11 +306,13 @@ function TabsList({
 }
 
 type TabsTriggerProps = {
+  /** Id of an element that describes the tab to assistive technology. */
+  "aria-describedby"?: string;
   /** With a reason, hovering the disabled tab explains why it can't be selected. */
   disabled?: boolean | { disabledReason: string };
   icon?: IconComponent;
-  /** Marks an internal-only feature with the Internal badge, in the row and in the overflow menu. */
-  internal?: boolean;
+  /** Marks the feature's release stage (Internal, Beta, …) with its badge, in the row and in the overflow menu. */
+  releaseStatus?: FeatureReleaseStatusName;
 } & (
   | {
       /** Preferred for plain-text trigger content. */
@@ -347,17 +352,26 @@ type TabsTriggerProps = {
 function TabsTrigger(props: TabsTriggerProps) {
   // Outside a Tabs.List, fall back to the underline look instead of crashing.
   const list = React.use(TabsListContext) ?? { look: "underline" as const };
-  const { children, count, disabled, icon, internal, label, title, tooltip } =
-    props;
-  const className = cn(
-    tabsTriggerVariants({ look: list.look, size: list.size }),
-  );
+  const {
+    children,
+    count,
+    disabled,
+    icon,
+    label,
+    releaseStatus,
+    title,
+    tooltip,
+  } = props;
+  const className = tabsTriggerVariants({
+    look: list.look,
+    size: list.size ?? (list.look === "underline" ? "md" : undefined),
+  });
   const nativeTitle = tooltip ? undefined : (labelText(label, count) ?? title);
   const disabledReason = getDisabledReason(disabled);
   const content = (
     <TabsTriggerContent
       icon={icon}
-      internal={internal}
+      releaseStatus={releaseStatus}
       label={label}
       count={count}
       tooltip={disabledReason ? undefined : tooltip}
@@ -375,6 +389,7 @@ function TabsTrigger(props: TabsTriggerProps) {
         aria-disabled={Boolean(disabled) || undefined}
         tabIndex={disabled ? -1 : undefined}
         data-state={props.active ? "active" : "inactive"}
+        aria-describedby={props["aria-describedby"]}
         title={nativeTitle}
         className={className}
       >
@@ -384,6 +399,7 @@ function TabsTrigger(props: TabsTriggerProps) {
       <TabsPrimitive.Trigger
         value={props.value}
         disabled={Boolean(disabled)}
+        aria-describedby={props["aria-describedby"]}
         title={nativeTitle}
         className={className}
       >
@@ -415,12 +431,12 @@ function TabsTriggerContent({
   children,
   count,
   icon: Icon,
-  internal,
   label,
+  releaseStatus,
   tooltip,
 }: Pick<
   TabsTriggerProps,
-  "children" | "count" | "icon" | "internal" | "label" | "tooltip"
+  "children" | "count" | "icon" | "label" | "releaseStatus" | "tooltip"
 >) {
   return (
     <>
@@ -431,9 +447,9 @@ function TabsTriggerContent({
         <TabsTriggerLabel label={label} count={count} tooltip={tooltip} />
       )}
       {/* In a tight row the badge gives way before the label. */}
-      {internal ? (
+      {releaseStatus ? (
         <span className="flex min-w-0 shrink-100 overflow-hidden">
-          <TabsInternalBadge />
+          <FeatureReleaseStatus status={releaseStatus} />
         </span>
       ) : null}
     </>
@@ -445,11 +461,21 @@ function TabsTriggerLabel({
   count,
   tooltip,
 }: Pick<TabsTriggerProps, "count" | "tooltip"> & { label: string }) {
+  const size = React.use(TabsListContext)?.size;
   const text = (
     <>
       {label}
       {count !== undefined ? (
-        <span className="font-normal tabular-nums"> {count}</span>
+        // The space keeps the name "Templates 13"; inline-block collapses it.
+        <span
+          className={clsx(
+            "group-data-[state=active]/tab:text-muted-foreground ml-1.5 inline-block font-normal tabular-nums",
+            size === "sm" ? "text-2xs" : "text-xs",
+          )}
+        >
+          {" "}
+          {count}
+        </span>
       ) : null}
     </>
   );
@@ -481,10 +507,6 @@ function labelText(label: string | undefined, count: number | undefined) {
   return `${label} ${count}`;
 }
 
-function TabsInternalBadge() {
-  return <FeatureReleaseStatus status="internal" />;
-}
-
 /** The underline list with `overflow="menu"`; only direct `Tabs.Trigger` children take part. */
 function TabsOverflowList({
   "aria-label": ariaLabel,
@@ -510,7 +532,10 @@ function TabsOverflowList({
   >(measureKey, activeIndex);
   const visible = new Set(visibleIndices ?? triggers.map((_, index) => index));
   const hiddenTriggers = triggers.filter((_, index) => !visible.has(index));
-  const replicaClassName = tabsTriggerVariants({ look: "underline" });
+  const replicaClassName = clsx(
+    tabsTriggerVariants({ look: "underline", size: "md" }),
+    "leading-none",
+  );
   const rowRef = React.useRef<HTMLDivElement>(null);
 
   const selectFromMenu = (value: string) => {
@@ -540,8 +565,8 @@ function TabsOverflowList({
                 props.title ??
                 props.value,
               icon: props.icon,
-              badges: props.internal
-                ? [{ text: "Internal", color: "amber" as const }]
+              badges: props.releaseStatus
+                ? [RELEASE_STATUSES[props.releaseStatus]]
                 : undefined,
               ...(props.disabled
                 ? {
@@ -574,7 +599,7 @@ function TabsOverflowList({
               <span key={trigger.props.value} className={replicaClassName}>
                 <TabsTriggerContent
                   icon={trigger.props.icon}
-                  internal={trigger.props.internal}
+                  releaseStatus={trigger.props.releaseStatus}
                   label={trigger.props.label}
                   count={trigger.props.count}
                 >
@@ -586,7 +611,7 @@ function TabsOverflowList({
           </div>
           <div
             ref={rowRef}
-            className={cn(
+            className={clsx(
               // A tab wider than the row truncates; the overflow trigger never clips.
               "flex h-full min-w-0 items-center [&>[role=tab]]:min-w-0",
               visibleIndices === null && "invisible",
@@ -600,8 +625,10 @@ function TabsOverflowList({
                 <DropdownMenu
                   ariaLabel={overflowTriggerLabel}
                   items={hiddenTriggers.map((trigger) => ({
-                    badge: trigger.props.internal ? (
-                      <TabsInternalBadge />
+                    badge: trigger.props.releaseStatus ? (
+                      <FeatureReleaseStatus
+                        status={trigger.props.releaseStatus}
+                      />
                     ) : undefined,
                     disabled: trigger.props.disabled
                       ? {
@@ -753,7 +780,7 @@ function TabsContent({ children, layout, value }: TabsContentProps) {
   return (
     <TabsPrimitive.Content
       value={value}
-      className={cn(
+      className={clsx(
         "ring-offset-background focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
         layout === "fill" &&
           "flex min-h-0 w-full flex-1 flex-col overflow-hidden",

@@ -1,3 +1,5 @@
+// Pins tenancy injection and the custom AST nodes across query shapes.
+
 import {
   AliasNode,
   BinaryOperationNode,
@@ -27,6 +29,7 @@ import { QueryCompileError, UnscopedRelationError } from "./errors";
 import {
   arrayJoin,
   arrayMap,
+  groupingSets,
   limitBy,
   literal,
   mapExists,
@@ -42,7 +45,7 @@ import {
   finalTable,
   isClickHouseSelectQueryNode,
 } from "./nodes";
-import { applyPassOnly, renderPassOutput } from "./passHarness";
+import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { type ClickHouseDatabase } from "./schema";
 import { NameShadowingPlugin } from "./shadowing";
 import { TenancyInjectionPlugin } from "./tenancy";
@@ -292,6 +295,25 @@ describe("tenancy injection", () => {
     );
   });
 
+  it("scopes a read inside a grouping set key", () => {
+    const db = getClickhouseKysely();
+    const qb = db
+      .selectFrom("traces as t")
+      .select("t.id")
+      .groupBy((eb) => [
+        groupingSets([
+          [
+            eb.ref("t.id"),
+            db.selectFrom("scores as s").select("s.name").limit(1),
+          ],
+        ]),
+      ]);
+
+    expect(renderPassOutput(tenancyOnly(qb)).sql).toMatchInlineSnapshot(
+      `"select t.id from traces as t where t.project_id = {p1:String} group by grouping sets ((t.id, (select s.name from scores as s where s.project_id = {p1:String} limit {p2:Int64})))"`,
+    );
+  });
+
   it("qualifies an injected project_id by table name on a join of unaliased tables", () => {
     const qb = getClickhouseKysely()
       .selectFrom("traces")
@@ -511,7 +533,7 @@ describe("tenancy injection", () => {
     const db = getClickhouseKysely();
     // Knows the CTE names `a` and `b` as tables, so a body can read a name
     // before its CTE is declared without a cast.
-    const loose = db.withTables<{
+    const loose = db.$extendTables<{
       a: { id: string };
       b: { id: string };
     }>();
@@ -1076,11 +1098,11 @@ describe("names that shadow a relation", () => {
     ],
     [
       "a lambda parameter",
-      db
-        .selectFrom("scores as s")
-        .select((eb) =>
-          arrayMap((v) => v, mapKeys(eb.ref("s.metadata")), "s").as("k"),
-        ),
+      db.selectFrom("scores as s").select((eb) =>
+        arrayMap((v) => v, [mapKeys(eb.ref("s.metadata"))], {
+          params: ["s"],
+        }).as("k"),
+      ),
     ],
     [
       "an alias in a subquery named like the outer relation",
@@ -1204,6 +1226,16 @@ describe("bare columns in a SELECT with several relations", () => {
       () => tracesWithScores().select(sql.ref("metadata.1").as("k")),
       /Qualifier "metadata" names no relation/,
     ],
+    [
+      "an unqualified grouping set key",
+      () =>
+        tracesWithScores()
+          .select("t.id")
+          .groupBy((eb) => [
+            groupingSets([[eb.ref("t.id"), eb.ref("name")], [eb.ref("t.id")]]),
+          ]),
+      /Column "name" is unqualified/,
+    ],
   ])("rejects %s", (_, build, error) => {
     expect(() => compileClickhouseQuery(build(), projectId)).toThrow(error);
   });
@@ -1220,6 +1252,22 @@ describe("bare columns in a SELECT with several relations", () => {
       .groupBy("t.id")
       .orderBy("top", "desc");
 
+    expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
+  });
+});
+
+describe("qualifiers in a SELECT with one relation", () => {
+  const db = getClickhouseKysely();
+
+  it("rejects a relation the query did not join", () => {
+    const qb = db.selectFrom("scores").select(sql.ref("zz.name").as("n"));
+    expect(() => compileClickhouseQuery(qb, projectId)).toThrow(
+      /Qualifier "zz" names no relation, registry column/,
+    );
+  });
+
+  it("accepts a subcolumn of its relation's column", () => {
+    const qb = db.selectFrom("scores").select(sql.ref("metadata.keys").as("k"));
     expect(() => compileClickhouseQuery(qb, projectId)).not.toThrow();
   });
 });
@@ -1312,7 +1360,7 @@ describe("names the compiler writes verbatim", () => {
     [
       "tuple subcolumn field",
       db
-        .withTables<{
+        .$extendTables<{
           events: {
             skills_available: Array<{ "skillName from x --": string }>;
           };

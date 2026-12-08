@@ -9,6 +9,7 @@
 //! to.
 mod alert;
 mod cost;
+mod restore;
 mod store;
 mod tasks;
 mod window;
@@ -24,19 +25,20 @@ pub(crate) use window::SpendLimitInterval;
 use window::Window;
 
 use crate::{
-    capture::InferenceFacts,
+    capture::{InferenceFacts, RelayOutcome},
     config::SpendCountersConfig,
     providers::usage::{UsageDetails, provider_usage, reports_billed_cost},
     resolution::{
         ControlPlaneClient, ResolutionError, ResolvedRequestContext, SpendLimit, SpendLimitExceeded,
     },
 };
-use alert::{CountedLimit, SpendAlerts};
+use alert::{AlertThreshold, CountedLimit, SpendAlerts, TriggeredAlert, highest_reached_threshold};
 pub(crate) use cost::UsageCostType;
 use cost::{
     CalculateModelUsageCostsParams, Model, ModelWithPrices, PricingAttributes,
     calculate_model_usage_costs,
 };
+use restore::{RestoreCaller, Restores};
 use store::RedisCounters;
 use tasks::TaskTracker;
 
@@ -56,6 +58,9 @@ pub(crate) enum SpendLimitScope {
     /// Caps the key owner's spend across all their keys in the organization.
     /// Its counter is keyed by the limit, so every key of the user adds to it.
     User,
+    /// Caps the combined spend of all members of a group, so every member's
+    /// keys add to the one counter of the limit.
+    Group,
     /// Caps the organization's spend across all its keys, so every key adds to
     /// the one counter of the limit.
     Organization,
@@ -66,6 +71,7 @@ impl SpendLimitScope {
         match self {
             Self::ApiKey => "This API key",
             Self::User => "This key's user",
+            Self::Group => "A group this user belongs to",
             Self::Organization => "This organization",
         }
     }
@@ -76,6 +82,7 @@ pub(crate) struct SpendLimits {
     counters: Option<Arc<RedisCounters>>,
     control_plane: Option<Arc<ControlPlaneClient>>,
     tasks: Arc<TaskTracker>,
+    restores: Arc<Restores>,
 }
 
 /// Counter writes and limit reports still running in the background.
@@ -97,6 +104,7 @@ impl SpendLimits {
             counters: config.map(|config| Arc::new(RedisCounters::new(config))),
             control_plane: Some(control_plane),
             tasks: Arc::default(),
+            restores: Arc::default(),
         }
     }
 
@@ -139,7 +147,13 @@ impl SpendLimits {
         };
         let now = DateTime::<Utc>::from(SystemTime::now());
         let organization_id = context.attribution().organization_id().as_str();
-        let usage = current_usage(store, limits, organization_id, now)
+        let caller = RestoreCaller {
+            control_plane: self.control_plane.as_ref(),
+            gateway_key,
+            api_format: context.connection().api_format(),
+            request_id,
+        };
+        let usage = current_usage(store, &self.restores, &caller, limits, organization_id, now)
             .await
             .map_err(|_| ResolutionError::SpendLimitUnavailable)?;
         let alerts = self
@@ -151,10 +165,9 @@ impl SpendLimits {
                 request_id: request_id.to_owned(),
             });
         if let Some(exceeded) = usage.iter().find(|usage| usage.is_exceeded()) {
-            let unreported: Vec<CountedLimit> = usage
+            let unreported: Vec<TriggeredAlert> = usage
                 .iter()
-                .filter(|usage| usage.is_exceeded() && !usage.alerted)
-                .map(LimitUsage::counted)
+                .filter_map(LimitUsage::unreported_alert)
                 .collect();
             if let (Some(alerts), false) = (alerts, unreported.is_empty()) {
                 self.tasks
@@ -165,6 +178,11 @@ impl SpendLimits {
             )));
         }
         let attribution = context.attribution();
+        let group_limit_ids = limits
+            .iter()
+            .filter(|limit| limit.scope == SpendLimitScope::Group)
+            .map(|limit| limit.id.clone())
+            .collect();
         Ok(Some(SpendRecording {
             store: Arc::clone(store),
             tasks: Arc::clone(&self.tasks),
@@ -173,16 +191,20 @@ impl SpendLimits {
             project_id: attribution.project_id().map(|id| id.as_str().to_owned()),
             user_id: attribution.user_id().map(str::to_owned),
             limits: usage.iter().map(LimitUsage::counted).collect(),
+            group_limit_ids,
             model,
             alerts,
         }))
     }
 }
 
-/// What each limit's scope has spent in its current window, and whether the limit
-/// was already reported reached, read in one round trip.
+/// What each limit's scope has spent in its current window, and which alert
+/// thresholds were already reported, read in one round trip. A total counter that
+/// expired while its limit was idle is restored first.
 async fn current_usage<'a>(
-    store: &RedisCounters,
+    store: &Arc<RedisCounters>,
+    restores: &Arc<Restores>,
+    caller: &RestoreCaller<'_>,
     limits: &'a [SpendLimit],
     organization_id: &str,
     now: DateTime<Utc>,
@@ -191,26 +213,71 @@ async fn current_usage<'a>(
         .iter()
         .map(|limit| Window::current(organization_id, limit, now))
         .collect();
+    let threshold_keys: Vec<Vec<(u8, String)>> = limits
+        .iter()
+        .zip(&windows)
+        .map(|(limit, window)| {
+            normalized_thresholds(&limit.alert_thresholds)
+                .into_iter()
+                .map(|percent| {
+                    let flag = window.counter.alerted_flag(limit.limit_usd, percent);
+                    (percent, flag)
+                })
+                .collect()
+        })
+        .collect();
     let keys: Vec<String> = windows
         .iter()
         .map(|window| window.counter.key.clone())
         .chain(
-            limits
+            threshold_keys
                 .iter()
-                .zip(&windows)
-                .map(|(limit, window)| window.counter.alerted_flag(limit.limit_usd)),
+                .flat_map(|entries| entries.iter().map(|(_, flag)| flag.clone())),
         )
         .collect();
-    let mut values = store.read(keys).await?;
-    let flags = values.split_off(windows.len());
+    let mut values = store
+        .read(keys, windows.iter().map(|window| &window.counter))
+        .await?;
+    let mut flags = values.split_off(windows.len()).into_iter();
+    let values = futures_util::future::try_join_all(limits.iter().zip(&windows).zip(values).map(
+        |((limit, window), counted)| async move {
+            match counted {
+                None if Window::may_have_expired(limit, now) => restores
+                    .restore(store, caller, limit, &window.counter)
+                    .await
+                    .map(Some),
+                counted => Ok(counted),
+            }
+        },
+    ))
+    .await?;
     Ok(limits
         .iter()
         .zip(windows)
-        .zip(values.into_iter().zip(flags))
-        .map(|((limit, window), (counted, flag))| {
-            LimitUsage::new(limit, window, counted, flag.is_some())
+        .zip(values.into_iter().zip(threshold_keys))
+        .map(|((limit, window), (counted, entries))| {
+            let thresholds = entries
+                .into_iter()
+                .map(|(percent, flag)| AlertThreshold {
+                    percent,
+                    flag,
+                    alerted: flags.next().flatten().is_some(),
+                })
+                .collect();
+            LimitUsage::new(limit, window, counted, thresholds)
         })
         .collect())
+}
+
+fn normalized_thresholds(thresholds: &[u8]) -> Vec<u8> {
+    let mut normalized: Vec<u8> = thresholds
+        .iter()
+        .copied()
+        .filter(|percent| (1..=100).contains(percent))
+        .collect();
+    normalized.sort_unstable();
+    normalized.dedup();
+    normalized
 }
 
 /// The model with its pricing tiers, when Langfuse has a price for the model.
@@ -233,18 +300,23 @@ struct LimitUsage<'a> {
     limit: &'a SpendLimit,
     window: Window,
     spent: f64,
-    alerted: bool,
+    thresholds: Vec<AlertThreshold>,
 }
 
 impl<'a> LimitUsage<'a> {
     /// `counted` is what the gateway counted in the window. Spend from before the
     /// limit's counting start does not count.
-    fn new(limit: &'a SpendLimit, window: Window, counted: Option<f64>, alerted: bool) -> Self {
+    fn new(
+        limit: &'a SpendLimit,
+        window: Window,
+        counted: Option<f64>,
+        thresholds: Vec<AlertThreshold>,
+    ) -> Self {
         Self {
             limit,
             window,
             spent: counted.unwrap_or(0.0),
-            alerted,
+            thresholds,
         }
     }
 
@@ -252,15 +324,30 @@ impl<'a> LimitUsage<'a> {
         self.spent >= self.limit.limit_usd
     }
 
+    fn unreported_alert(&self) -> Option<TriggeredAlert> {
+        let highest =
+            highest_reached_threshold(&self.thresholds, self.limit.limit_usd, self.spent)?;
+        if highest.alerted {
+            return None;
+        }
+        Some(TriggeredAlert {
+            id: self.limit.id.clone(),
+            counting_started_at: self.limit.counting_started_at,
+            window_start: self.window.start.timestamp_millis(),
+            expiry: self.window.counter.expiry,
+            threshold_percent: highest.percent,
+            alerted_flag: highest.flag.clone(),
+        })
+    }
+
     fn counted(&self) -> CountedLimit {
         CountedLimit {
             id: self.limit.id.clone(),
             counting_started_at: self.limit.counting_started_at,
             window_start: self.window.start.timestamp_millis(),
-            alerted_flag: self.window.counter.alerted_flag(self.limit.limit_usd),
             counter: self.window.counter.clone(),
             limit_usd: self.limit.limit_usd,
-            alerted: self.alerted,
+            thresholds: self.thresholds.clone(),
         }
     }
 
@@ -298,11 +385,16 @@ pub(crate) struct SpendRecording {
     /// The key's owner; absent for keys not bound to a user.
     user_id: Option<String>,
     limits: Vec<CountedLimit>,
+    /// Shared group budget IDs checked on this request, stamped into generation metadata.
+    group_limit_ids: Vec<String>,
     model: ModelWithPrices,
     alerts: Option<SpendAlerts>,
 }
 
 impl SpendRecording {
+    pub(crate) fn group_limit_ids(&self) -> &[String] {
+        &self.group_limit_ids
+    }
     /// Price the finished generation and add it to the counters in the background.
     /// `metadata` is the generation's metadata as ingestion stores it, so metadata
     /// pricing-tier conditions match the tier ingestion will charge. Returns the
@@ -347,16 +439,21 @@ impl SpendRecording {
 
     /// A successful response that adds nothing usually means its usage is missing or
     /// named differently from the model's prices; a provider-reported zero is real.
+    /// A cancelled execution without usage is reported whatever its status: the
+    /// provider may still bill a request the caller hung up on.
     fn report_uncharged(&self, facts: &InferenceFacts, cost: Option<&GenerationCost>) {
-        if !facts
-            .http_status
-            .is_some_and(|status| (200..300).contains(&status))
+        let cancelled = facts.outcome == RelayOutcome::Cancelled;
+        if !cancelled
+            && !facts
+                .http_status
+                .is_some_and(|status| (200..300).contains(&status))
         {
             return;
         }
         let reason = match cost {
             Some(cost) if cost.provided => return,
             Some(cost) if cost.has_usage => "zero_cost",
+            _ if cancelled => "cancelled",
             _ => "no_usage",
         };
         crate::observability::spend_uncharged(reason, self.provider);
@@ -374,7 +471,15 @@ impl SpendRecording {
         let spawned = tasks.spawn(async move {
             // A retry after a timeout may count the cost twice; overcounting keeps the key
             // within its limit. A cost still unwritten after the last retry is lost.
-            let counters = || self.limits.iter().map(|limit| &limit.counter);
+            let counters = || {
+                self.limits.iter().map(|limit| {
+                    let flags = limit
+                        .thresholds
+                        .iter()
+                        .map(|threshold| threshold.flag.as_str());
+                    (&limit.counter, flags)
+                })
+            };
             let mut added = self.store.add(counters(), cost).await;
             for delay in COUNTER_WRITE_RETRY_DELAYS {
                 if added.is_ok() {
@@ -386,14 +491,13 @@ impl SpendRecording {
             let (Ok(totals), Some(alerts)) = (added, self.alerts) else {
                 return;
             };
-            let reached = self
+            let triggered = self
                 .limits
                 .into_iter()
                 .zip(totals)
-                .filter(|(limit, total)| *total >= limit.limit_usd)
-                .map(|(limit, _)| limit)
+                .filter_map(|(limit, total)| limit.into_unreported_alert(total))
                 .collect::<Vec<_>>();
-            alerts.report(self.store, reached).await;
+            alerts.report(self.store, triggered).await;
         });
         if !spawned {
             crate::observability::spend_uncharged("backlog", provider);

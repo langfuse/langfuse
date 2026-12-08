@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { useMemo, useCallback, useState, useEffect } from "react";
 import {
   transformToPivotTable,

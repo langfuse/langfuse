@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   getTopicSetupTraceBounds,
@@ -9,6 +10,7 @@ import {
   TOPIC_SETUP_WINDOW_DAYS,
 } from "@langfuse/shared/src/server";
 import {
+  clearTopicRuleSetup,
   countTopicTraceSummaries,
   createTopicRun,
   enqueueTopicRuleRefit,
@@ -17,7 +19,6 @@ import {
   getTopicRun,
   getTopicSetupSummaryCounts,
   isTopicRuleSetupActive,
-  isTopicsProjectEnabled,
   listTopicFacets,
   readTopicRuleSetup,
   readTopicRuleSetupTraces,
@@ -58,6 +59,9 @@ const MAX_FAILED_TICKS = 3;
 /** A setup that cannot continue, whatever the next tick brings. */
 class SetupStopped extends Error {}
 
+/** The rule was deleted before or during this tick; drop setup state instead of writing it back. */
+class SetupDeleted extends Error {}
+
 type SetupContext = {
   rule: TopicRule;
   embeddingConfig: TopicEmbeddingConfig;
@@ -91,20 +95,30 @@ export async function tickTopicRuleSetup(
 ): Promise<boolean> {
   const setup = await readTopicRuleSetup(projectId, ruleId);
   if (!setup || !isTopicRuleSetupActive(setup)) return false;
+  let failure: SetupFailure | undefined;
   try {
     const context = await setupContext(setup);
     if (setup.phase === "selecting") await selectAndSeed(setup, context, now);
     if (setup.phase === "summarizing")
       await fitSettledFacets(setup, context, now);
-    if (setup.phase === "fitting") await followFits(setup, now);
+    if (setup.phase === "fitting") failure = await followFits(setup, now);
     else if (setup.phase === "summarizing") await followRuns(setup);
     setup.failedTicks = 0;
     if (setup.phase !== "failed") setup.error = null;
   } catch (error) {
+    if (error instanceof SetupDeleted) {
+      await clearTopicRuleSetup(projectId, ruleId);
+      return false;
+    }
     setup.failedTicks = (setup.failedTicks ?? 0) + 1;
     setup.error = error instanceof Error ? error.message : String(error);
-    if (error instanceof SetupStopped || setup.failedTicks >= MAX_FAILED_TICKS)
+    if (
+      error instanceof SetupStopped ||
+      setup.failedTicks >= MAX_FAILED_TICKS
+    ) {
       setup.phase = "failed";
+      failure = error instanceof SetupStopped ? "stopped" : "tick_errors";
+    }
     logger.warn("Topics rule setup tick failed", {
       projectId,
       ruleId,
@@ -112,15 +126,40 @@ export async function tickTopicRuleSetup(
       error,
     });
   }
+  // If the rule was deleted while this tick was running, drop Redis keys instead of writing state back.
+  if (!(await getTopicRule(projectId, ruleId))) {
+    await clearTopicRuleSetup(projectId, ruleId);
+    return false;
+  }
   await writeTopicRuleSetup(setup);
   const active = isTopicRuleSetupActive(setup);
-  if (!active) recordOutcome(setup, now);
+  if (!active) recordOutcome(setup, now, failure);
   return active;
 }
 
-function recordOutcome(setup: TopicRuleSetup, now: Date) {
+type SetupFailure = "stopped" | "tick_errors" | "fit_failed" | "timeout";
+
+function builtMaps(built: number, facets: number): "all" | "partial" | "none" {
+  if (built === 0) return "none";
+  return built === facets ? "all" : "partial";
+}
+
+function recordOutcome(
+  setup: TopicRuleSetup,
+  now: Date,
+  failure: SetupFailure | undefined,
+) {
   const durationMs = now.getTime() - Date.parse(setup.startedAt);
-  recordIncrement("langfuse.topics.rule_setups", 1, { outcome: setup.phase });
+  // A done setup can still leave facets without a map when their fits were skipped or failed.
+  const built = setup.facets.filter(
+    (facet) => facet.runStatus === "completed",
+  ).length;
+  const maps = builtMaps(built, setup.facets.length);
+  recordIncrement("langfuse.topics.rule_setups", 1, {
+    outcome: setup.phase,
+    maps,
+    ...(failure && { reason: failure }),
+  });
   recordDistribution("langfuse.topics.rule_setup_duration_ms", durationMs, {
     outcome: setup.phase,
   });
@@ -128,6 +167,8 @@ function recordOutcome(setup: TopicRuleSetup, now: Date) {
     projectId: setup.projectId,
     ruleId: setup.ruleId,
     outcome: setup.phase,
+    maps,
+    reason: failure,
     error: setup.error,
     durationMs,
     days: setup.days,
@@ -144,14 +185,12 @@ function recordOutcome(setup: TopicRuleSetup, now: Date) {
 }
 
 async function setupContext(setup: TopicRuleSetup): Promise<SetupContext> {
-  if (!isTopicsProjectEnabled(setup.projectId))
-    throw new SetupStopped("Topics is not enabled for this project.");
   const [rule, models] = await Promise.all([
     getTopicRule(setup.projectId, setup.ruleId),
     getEnabledTopicsModels([setup.projectId]),
   ]);
-  if (!rule || rule.enabled === false)
-    throw new SetupStopped("The rule was paused or deleted.");
+  if (!rule) throw new SetupDeleted();
+  if (rule.enabled === false) throw new SetupStopped("The rule was paused.");
   const project = models.get(setup.projectId);
   if (!project) throw new SetupStopped("Automatic processing is off.");
   return {
@@ -197,15 +236,16 @@ async function selectAndSeed(
   );
   const open = setup.facets.filter((facet) => facet.state !== "has_map");
   let seeded: string[] = [];
-  for (const days of open.length ? TOPIC_SETUP_WINDOW_DAYS : []) {
+  for (const days of open.length > 0 ? TOPIC_SETUP_WINDOW_DAYS : []) {
     setup.days = days;
     const window = setupWindow(setup, days, now);
-    const matching = rule.filter.length
-      ? await topicMatchingTraceIdsQuery(
-          { projectId, filter: rule.filter, ...window },
-          prisma,
-        )
-      : undefined;
+    const matching =
+      rule.filter.length > 0
+        ? await topicMatchingTraceIdsQuery(
+            { projectId, filter: rule.filter, ...window },
+            prisma,
+          )
+        : undefined;
     if (matching === null) continue;
     const counts = await getTopicSetupSummaryCounts(
       projectId,
@@ -229,7 +269,6 @@ async function selectAndSeed(
       idleMs: await resolveTraceIdleMs(projectId),
       now,
       days,
-      sampling: rule.sampling,
       limit: shortfall,
       seed: rule.id,
       matching,
@@ -245,7 +284,8 @@ async function selectAndSeed(
     now,
   ).from;
   setup.from = windowFrom.toISOString();
-  if (seeded.length) {
+  if (seeded.length > 0) {
+    if (!(await getTopicRule(projectId, rule.id))) throw new SetupDeleted();
     await writeTopicRuleSetupTraces(setup, seeded);
     const bounds = await getTopicSetupTraceBounds({
       projectId,
@@ -306,7 +346,7 @@ async function fitSettledFacets(
   const waiting = setup.facets.filter(
     (facet) => facet.state === "short" && !facet.runId,
   );
-  if (waiting.length) {
+  if (waiting.length > 0) {
     const counts = await countTopicTraceSummaries(
       setup.projectId,
       facetRefs(waiting),
@@ -367,28 +407,33 @@ async function startFit(
   async function createFit() {
     const smallSample =
       facet.existingCount + facet.completeCount < STANDARD_FIT_MINIMUM;
-    return createTopicRun({
-      id,
-      projectId: setup.projectId,
-      facetId: facet.facetId,
-      facetVersion: facet.facetVersion,
-      ruleId: setup.ruleId,
-      config: {
-        embeddingModel: embeddingConfig.embeddingModel,
-        dimensions: embeddingConfig.embeddingDimensions,
-        // The fit loads a stable sample of the rule's summaries in this window.
-        timeRange: {
-          from: fitFrom(setup, now).toISOString(),
-          to: now.toISOString(),
+    try {
+      return await createTopicRun({
+        id,
+        projectId: setup.projectId,
+        facetId: facet.facetId,
+        facetVersion: facet.facetVersion,
+        ruleId: setup.ruleId,
+        config: {
+          embeddingModel: embeddingConfig.embeddingModel,
+          dimensions: embeddingConfig.embeddingDimensions,
+          // The fit loads a stable sample of the rule's summaries in this window.
+          timeRange: {
+            from: fitFrom(setup, now).toISOString(),
+            to: now.toISOString(),
+          },
+          ...(smallSample ? { exploratory: true } : {}),
+          // The nightly refit then picks up seeded summaries that finish later.
+          ...(smallSample ||
+          (facet.state === "short" && facet.settledCount < setup.seededCount)
+            ? { provisional: true }
+            : {}),
         },
-        ...(smallSample ? { exploratory: true } : {}),
-        // The nightly refit then picks up seeded summaries that finish later.
-        ...(smallSample ||
-        (facet.state === "short" && facet.settledCount < setup.seededCount)
-          ? { provisional: true }
-          : {}),
-      },
-    });
+      });
+    } catch (error) {
+      if (error instanceof LangfuseNotFoundError) throw new SetupDeleted();
+      throw error;
+    }
   }
 }
 
@@ -411,7 +456,10 @@ async function followRuns(setup: TopicRuleSetup) {
  * Done once every fit finished. Failed only when no fit completed and one
  * failed; skipped fits had too few traces, which a retry cannot change.
  */
-async function followFits(setup: TopicRuleSetup, now: Date) {
+async function followFits(
+  setup: TopicRuleSetup,
+  now: Date,
+): Promise<SetupFailure | undefined> {
   const runs = await followRuns(setup);
   const fits = setup.facets.filter((facet) => facet.runId);
   if (fits.every((facet) => isFinished(facet.runStatus))) {
@@ -421,9 +469,12 @@ async function followFits(setup: TopicRuleSetup, now: Date) {
       setup.error =
         runs.get(failed.runId!)?.error ??
         "The first topics could not be built.";
-    } else setup.phase = "done";
+      return "fit_failed";
+    }
+    setup.phase = "done";
   } else if (now.getTime() - Date.parse(setup.startedAt) > MAX_SETUP_MS) {
     setup.phase = "failed";
     setup.error = "The first topics did not finish in time.";
+    return "timeout";
   }
 }

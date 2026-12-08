@@ -1,12 +1,14 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
 import { DEFAULT_TOPIC_FACETS, type TopicFacet } from "@langfuse/shared/topics";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { NewMapDialogView } from "./NewMapDialogView";
+import { costEstimateFixture } from "@/.storybook/fixtures/topicCostEstimateFixture";
+import { TopicCostEstimateView } from "./TopicCostEstimateView";
 import { TopicSliceFields } from "./TopicSliceFields";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import {
@@ -108,6 +110,20 @@ function NewMapStory({
           tooltip="Share of new matching traces this map analyzes."
         />
       }
+      costEstimateField={
+        <TopicCostEstimateView
+          showUsage
+          estimate={costEstimateFixture()}
+          samplingPercent={samplingPercent}
+          dailyTraces={1_240}
+          backfillTraces={412}
+          onAddModelPrice={fn()}
+          starting={false}
+          facetCount={facetIds.length}
+          error={null}
+          onStart={fn()}
+        />
+      }
       canStart={name.trim().length > 0 && facetIds.length > 0}
       starting={false}
       errors={errors}
@@ -119,16 +135,7 @@ function NewMapStory({
 const meta = preview.meta({
   component: NewMapStory,
   parameters: { layout: "fullscreen" },
-  decorators: [
-    (Story) => (
-      <DialogController<null>
-        initialState={() => null}
-        renderDialog={() => <Story />}
-      >
-        {() => null}
-      </DialogController>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 export const Default = meta.story({ name: "New live map" });

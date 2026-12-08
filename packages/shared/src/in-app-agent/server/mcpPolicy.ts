@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ProjectScope } from "../../features/rbac/projectAccessRights";
 import { hasProjectAccessByRole } from "../../features/rbac/projectAccessRights";
 import { Role } from "../../db";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
+import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
 import {
   buildInAppAgentToolApprovalEvent,
   type InAppAgentToolApprovalSource,
@@ -15,7 +15,7 @@ type InAppAgentMcpToolApproval = "auto" | "approval";
 
 export type InAppAgentUserAccess = {
   projectRole?: Role;
-  // Topics is gated per user (feature preview) on top of `topics:read`.
+  // Topics visibility from canViewTopics (`topics:read`).
   topicsAvailable?: boolean;
 };
 
@@ -28,7 +28,7 @@ type InAppAgentMcpToolPolicy = {
 
 // Exhaustive approval policy for Langfuse MCP tools. Keys use the unprefixed
 // MCP registry names and are the source of truth for the tool-name type below.
-// Exhaustiveness against web's MCP toolRegistry is enforced by type and runtime
+// Exhaustiveness against web's MCP tool registry is enforced by type and runtime
 // assertions in web's in-app-agent stream servertest, so new MCP tools must be
 // classified before the in-app agent can auto/approval-gate them.
 export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
@@ -256,6 +256,10 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "project:read" },
   },
+  renderWidget: {
+    approval: "auto",
+    availability: { scope: "project:read" },
+  },
   listModels: {
     approval: "auto",
     availability: { scope: "project:read" },
@@ -396,6 +400,18 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "dashboards:CUD" },
   },
+  convertDashboardPlacement: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  saveDashboardWidget: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  getDashboardWidgetGuide: {
+    approval: "auto",
+    availability: { scope: "dashboards:read" },
+  },
   listDashboardWidgets: {
     approval: "auto",
     availability: { scope: "dashboards:read" },
@@ -452,7 +468,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "topics:read" },
   },
-  listTopicRules: {
+  listTopicMaps: {
     approval: "auto",
     availability: { scope: "topics:read" },
   },
@@ -515,7 +531,7 @@ export async function createInAppAgentMcpRunOverride(params: {
 }
 
 export const IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES = new Set([
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
 ]);
 
 export const IN_APP_AGENT_SANDBOX_TOOL_NAMES = new Set([

@@ -3,22 +3,20 @@ import { Pencil, SquareArrowOutUpRight, Trash } from "@langfuse/icons";
 
 import { type SystemRole } from "@langfuse/shared/src/db";
 
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type TableProps } from "@/src/components/design-system/table/Table";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
 import {
-  SettingsTable,
-  type SettingsTableProps,
-} from "@/src/components/SettingsTable/SettingsTable";
+  TableCard,
+  type TableCardProps,
+} from "@/src/components/TableCard/TableCard";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
-import {
-  apiKeyPermissionSetDisplay,
-  apiKeyResourceKinds,
-} from "@/src/features/public-api/fns/apiKeyRoleDisplay";
+import { apiKeyPermissionSetDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionSetDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
 import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
 import { type RoleDisplay } from "@/src/features/rbac/components/roleDisplay";
 import { type RouterOutput } from "@/src/utils/types";
@@ -138,7 +136,7 @@ export function ApiKeySettingsTable({
   );
 
   return (
-    <SettingsTable
+    <TableCard
       tableName="API keys"
       columnOrderKey="apiKeysColumnOrder-v2"
       columns={columns}
@@ -217,7 +215,7 @@ function createPermissionsColumn(permissionsAction: PermissionsAction) {
     accessorFn: (apiKey) => apiKeyRole(apiKey),
     header: "Permissions",
     enableResizing: false,
-    loadingCell: <Skeleton className="h-4 w-1/2" />,
+    loadingCell: <SkeletonText length={14} />,
     renderCell: (role) => renderPermissionsCell(role, permissionsAction),
   });
 }
@@ -249,7 +247,6 @@ function toGatewayKeySettingsFilter({
     options: GATEWAY_KEY_FILTER_OPTIONS,
     value: includeGatewayKeys ? ALL_KEYS : EXCLUDE_GATEWAY_KEYS,
     onChange: (value) => onIncludeGatewayKeysChange(value === ALL_KEYS),
-    muted: !includeGatewayKeys,
   };
 }
 
@@ -275,7 +272,7 @@ type GatewayKeyFilter = {
 };
 
 type SettingsTableFilter = NonNullable<
-  SettingsTableProps<ApiKeySettingsTableRow>["filters"]
+  TableCardProps<ApiKeySettingsTableRow>["filters"]
 >[number];
 
 /** PermissionsAction opens the permissions of a key's role. */

@@ -22,7 +22,9 @@ const context: CachedResolveContext = {
   userEmail: "alice@example.com",
   keyMetadata: {},
   keyAllowedModels: null,
+  modelAccessPolicies: null,
   spendLimits: [],
+  guardrails: [],
   ingestionProjectId: null,
   ingestionMode: null,
   plan: "cloud:hobby",
@@ -86,6 +88,7 @@ describe("GatewayResolveCache", () => {
       expect.any(String),
       "PXAT",
       new Date("2026-10-09T15:00:10.000Z").getTime(),
+      "NX",
     );
     expect(redis.expire).toHaveBeenCalledWith(expect.any(String), 600);
   });
@@ -121,7 +124,9 @@ describe("GatewayResolveCache", () => {
       userId: "user-1",
       keyMetadata: {},
       keyAllowedModels: null,
+      modelAccessPolicies: null,
       spendLimits: [],
+      guardrails: [],
       ingestionProjectId: null,
       ingestionMode: null,
       plan: "cloud:hobby",

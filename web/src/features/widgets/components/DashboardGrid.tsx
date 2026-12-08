@@ -1,4 +1,11 @@
-import { Responsive } from "react-grid-layout";
+import { Responsive, type Layout } from "react-grid-layout";
+import {
+  contentSizedGridLayout,
+  contentSizedResizeRows,
+  MIN_TEXT_CARD_ROWS,
+  dashboardGridCompactType,
+  persistedGridLayout,
+} from "../dashboardGridContentHeight";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import {
@@ -12,44 +19,22 @@ import {
 } from "../components/PresetDashboardWidget";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type FilterState } from "@langfuse/shared";
-import { useState, useEffect, useRef, useCallback } from "react";
-import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
+import {
+  type CSSProperties,
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+} from "react";
+import { useDashboardGridWidth } from "@/src/features/widgets/hooks/useDashboardGridWidth";
+import { type PresetSelection } from "@/src/features/dashboard/components/home-preset-registry";
+import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardChartSyncProvider";
 
+export type WidgetDuplicateSurface = "grid_menu" | "grid_toolbar";
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
 
-/**
- * Container width, measured once immediately and then with a trailing
- * debounce. WidthProvider re-renders the whole grid (and every chart in it)
- * on each resize frame; measuring ourselves keeps continuous window resizes
- * from burning CPU — the layout snaps once, when the resize settles.
- */
-function useDebouncedContainerWidth(delayMs: number) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
-
-  useEffect(() => {
-    const element = containerRef.current;
-    if (!element) return;
-
-    setWidth(element.getBoundingClientRect().width);
-
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const observer = new ResizeObserver(() => {
-      clearTimeout(timeout);
-      timeout = setTimeout(() => {
-        setWidth(element.getBoundingClientRect().width);
-      }, delayMs);
-    });
-    observer.observe(element);
-
-    return () => {
-      clearTimeout(timeout);
-      observer.disconnect();
-    };
-  }, [delayMs]);
-
-  return { containerRef, width };
-}
+// Controls inside a card header keep their own clicks; the rest of the header drags the card.
+const DRAG_CANCEL = "button, a, input, [role='tab'], [role='combobox']";
 
 // Hook to detect screen size
 function useMediaQuery(query: string) {
@@ -66,6 +51,29 @@ function useMediaQuery(query: string) {
   return matches;
 }
 
+const SNAP_GRID_FADE_RADIUS = 360;
+
+const SNAP_GRID_DASH = 3;
+
+/** One dashed line through the middle of each gap between grid cells. */
+function snapGridLines(col: number, row: number, gap: number): CSSProperties {
+  const stepX = col + gap;
+  const stepY = row + gap;
+  const x = col + gap / 2;
+  const y = row + gap / 2;
+  // Whole dashes per tile keep the repeat seamless; the count nearest the
+  // dash length keeps both directions looking the same.
+  const dashes = (length: number) =>
+    Math.max(1, Math.round(length / (SNAP_GRID_DASH * 2)));
+  return {
+    backgroundColor: "var(--color-border-contrast)",
+    maskImage: `url("data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns='http://www.w3.org/2000/svg' width='${stepX}' height='${stepY}'><g stroke='black' stroke-dasharray='0.5 0.5'><line x1='${x}' y1='0' x2='${x}' y2='${stepY}' pathLength='${dashes(stepY)}'/><line x1='0' y1='${y}' x2='${stepX}' y2='${y}' pathLength='${dashes(stepX)}'/></g></svg>`,
+    )}")`,
+    maskSize: `${stepX}px ${stepY}px`,
+  };
+}
+
 export function DashboardGrid({
   widgets,
   onChange,
@@ -80,8 +88,10 @@ export function DashboardGrid({
   getWidgetSchedulerId,
   onLockedEditAttempt,
   readOnly,
+  duplicateSurface = "grid_menu",
   onDuplicateWidget,
   onDuplicatePreset,
+  onEditPreset,
 }: {
   widgets: DashboardPlacement[];
   onChange: (widgets: DashboardPlacement[]) => void;
@@ -104,69 +114,131 @@ export function DashboardGrid({
   onLockedEditAttempt?: () => void;
   /** Pure viewing surface (e.g. Home): tiles render no edit affordances. */
   readOnly?: boolean;
+  duplicateSurface?: WidgetDuplicateSurface;
   /** Clone a tile's widget next to it (editable dashboards only). */
   onDuplicateWidget?: (
     anchor: WidgetPlacement,
     widget: WidgetExportSource,
+    surface: WidgetDuplicateSurface,
   ) => void;
   /** Duplicate a preset card next to it (editable dashboards only). */
-  onDuplicatePreset?: (anchor: PresetPlacement) => void;
+  onDuplicatePreset?: (
+    anchor: PresetPlacement,
+    surface: WidgetDuplicateSurface,
+    selection: PresetSelection,
+  ) => void;
+  onEditPreset?: (
+    placement: PresetPlacement,
+    selection: PresetSelection,
+  ) => void;
 }) {
-  const [activeChartKey, setActiveChartKey] = useState<string>();
-  const chartSync: ChartProps["sync"] = {
-    activeKey: activeChartKey,
-    onActiveKeyChange: setActiveChartKey,
-  };
-  const { containerRef, width } = useDebouncedContainerWidth(200);
+  const chartSync = useDashboardChartSync();
   const [contentHeights, setContentHeights] = useState<Record<string, number>>(
     {},
   );
   const handleContentHeightChange = useCallback(
-    (placementId: string, height: number) => {
+    (placementId: string, height: number | null) => {
       setContentHeights((current) => {
+        if (height === null) {
+          if (!(placementId in current)) return current;
+          const next = { ...current };
+          delete next[placementId];
+          return next;
+        }
         if (current[placementId] === height) return current;
         return { ...current, [placementId]: height };
       });
     },
     [],
   );
-  // Rows stay 16:9-proportional to column width, with a floor so tiles keep a
-  // usable height on narrow screens — below the floor, widget content (chart
-  // floors, table rows) no longer fits and tiles scroll internally; the grid
-  // grows vertically instead. (LFE-10813)
-  const MIN_ROW_HEIGHT = 58;
+  const [textCardIds, setTextCardIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const handleTextCardChange = useCallback(
+    (placementId: string, isTextCard: boolean) => {
+      setTextCardIds((current) => {
+        if (current.has(placementId) === isTextCard) return current;
+        const next = new Set(current);
+        if (isTextCard) next.add(placementId);
+        else next.delete(placementId);
+        return next;
+      });
+    },
+    [],
+  );
   // Matches the page padding (p-3) around the grid.
   const GRID_GAP = 12;
-  const rowHeight =
-    width !== null ? Math.max(MIN_ROW_HEIGHT, ((width / 12) * 9) / 16) : 150;
+  const { ref: containerRef, width, rowHeight } = useDashboardGridWidth();
 
   // Detect if screen is medium or smaller (below 1024px). Exact complement of
   // Tailwind's `lg:` breakpoint: widget content uses `lg:` variants for its
   // grid-mode sizing (e.g. smaller chart flex bases that rely on grow), so the
   // stacked layout must never overlap them. (LFE-10813)
   const isSmallScreen = useMediaQuery("(max-width: 1023.98px)");
+  // On touch a swipe over a card header scrolls the page; only the grip drags.
+  const isTouch = useMediaQuery("(pointer: coarse), (hover: none)");
 
-  // Convert WidgetPlacement to react-grid-layout format
-  const layout = widgets.map((w) => {
+  const contentSizedIds = new Set(
+    widgets
+      .filter(
+        (widget) =>
+          widget.type === "widget" &&
+          widget.x_size === 12 &&
+          contentHeights[widget.id],
+      )
+      .map((widget) => widget.id),
+  );
+  const minRows = (placementId: string) => {
+    if (contentSizedIds.has(placementId)) return 0;
+    return textCardIds.has(placementId) ? MIN_TEXT_CARD_ROWS : 2;
+  };
+  const measuredLayout = contentSizedGridLayout(
+    widgets,
+    contentHeights,
+    rowHeight,
+    GRID_GAP,
+  );
+  const layout = widgets.map((w, index) => {
     const contentHeight = contentHeights[w.id];
     const contentRows = contentHeight
       ? Math.ceil((contentHeight + GRID_GAP) / (rowHeight + GRID_GAP))
       : 0;
 
     return {
-      i: w.id,
-      x: w.x,
-      y: w.y,
-      w: w.x_size,
+      ...measuredLayout[index]!,
       h:
         w.type === "preset" && w.presetId === "home-score-analytics"
           ? Math.max(w.y_size, contentRows)
-          : w.y_size,
-      isDraggable: canEdit && !isSmallScreen, // Disable dragging on small screens
+          : measuredLayout[index]!.h,
+      isResizable: canEdit,
+      isDraggable: canEdit && !isSmallScreen,
       minW: 2,
-      minH: 2,
+      minH: Math.min(w.y_size, minRows(w.id)),
     };
   });
+
+  const holdContentSizedRows = (
+    _layout: Layout[],
+    startItem: Layout,
+    item: Layout,
+    placeholder: Layout,
+  ) => {
+    if (!contentSizedIds.has(item.i)) return;
+    const rows = contentSizedResizeRows(item, startItem.h);
+    item.h = rows;
+    placeholder.h = rows;
+  };
+
+  // Each card's position and size as the grid held it when a drag or resize began.
+  const gestureStartLayout = useRef(new Map<string, string>());
+  const rememberGestureStart = (gridLayout: any[]) => {
+    gestureStartLayout.current = new Map(
+      gridLayout.map((item) => [
+        item.i,
+        `${item.x},${item.y},${item.w},${item.h}`,
+      ]),
+    );
+  };
 
   const handleLayoutChange = (newLayout: any[]) => {
     // Safety checks: prevent layout changes on small screens and when editing is disabled
@@ -176,21 +248,48 @@ export function DashboardGrid({
     // Additional safety: ensure the layout change is meaningful
     if (!newLayout || newLayout.length === 0) return;
 
-    // Update widget positions based on the new layout
-    const updatedWidgets = widgets.map((w) => {
-      const layoutItem = newLayout.find((item) => item.i === w.id);
-      if (!layoutItem) return w;
+    // A press on a drag or resize handle without a move leaves the layout as it was.
+    const unchanged = newLayout.every(
+      (item) =>
+        gestureStartLayout.current.get(item.i) ===
+        `${item.x},${item.y},${item.w},${item.h}`,
+    );
+    if (unchanged) return;
 
-      return {
-        ...w,
-        x: layoutItem.x,
-        y: layoutItem.y,
-        x_size: layoutItem.w,
-        y_size: layoutItem.h,
-      };
-    });
+    const updatedWidgets = persistedGridLayout(
+      widgets,
+      newLayout,
+      contentSizedIds,
+      textCardIds,
+    );
 
     onChange(updatedWidgets);
+  };
+
+  const [isGestureActive, setIsGestureActive] = useState(false);
+  const handleGestureStart = (gridLayout: Layout[]) => {
+    rememberGestureStart(gridLayout);
+    setIsGestureActive(true);
+  };
+  const handleGestureStop = (newLayout: Layout[]) => {
+    setIsGestureActive(false);
+    handleLayoutChange(newLayout);
+  };
+  const snapColumnWidth = width === null ? 0 : (width - GRID_GAP * 11) / 12;
+  const snapFadeRef = useRef<HTMLDivElement | null>(null);
+  const followPointer = (
+    _layout: Layout[],
+    _oldItem: Layout,
+    _newItem: Layout,
+    _placeholder: Layout,
+    event: MouseEvent | TouchEvent,
+  ) => {
+    const layer = snapFadeRef.current;
+    const point = "touches" in event ? event.touches[0] : event;
+    if (!layer || !point) return;
+    const box = layer.getBoundingClientRect();
+    layer.style.setProperty("--snap-x", `${point.clientX - box.left}px`);
+    layer.style.setProperty("--snap-y", `${point.clientY - box.top}px`);
   };
 
   // Dispatch a placement to its renderer: "preset" placements render a
@@ -211,7 +310,14 @@ export function DashboardGrid({
         schedulerId={getWidgetSchedulerId?.(widget.id)}
         onLockedEditAttempt={onLockedEditAttempt}
         readOnly={readOnly}
-        onDuplicatePreset={onDuplicatePreset}
+        onEditPreset={onEditPreset}
+        showDuplicateButton={duplicateSurface === "grid_toolbar"}
+        onDuplicatePreset={
+          onDuplicatePreset
+            ? (anchor, selection) =>
+                onDuplicatePreset(anchor, duplicateSurface, selection)
+            : undefined
+        }
         heightBehavior={
           widget.presetId === "home-score-analytics"
             ? {
@@ -223,6 +329,8 @@ export function DashboardGrid({
       />
     ) : (
       <DashboardWidget
+        onContentHeightChange={handleContentHeightChange}
+        onTextCardChange={handleTextCardChange}
         dashboardId={dashboardId}
         chartSync={chartSync}
         projectId={projectId}
@@ -235,7 +343,13 @@ export function DashboardGrid({
         schedulerId={getWidgetSchedulerId?.(widget.id)}
         onLockedEditAttempt={onLockedEditAttempt}
         readOnly={readOnly}
-        onDuplicateWidget={onDuplicateWidget}
+        showDuplicateButton={duplicateSurface === "grid_toolbar"}
+        onDuplicateWidget={
+          onDuplicateWidget
+            ? (anchor, widget) =>
+                onDuplicateWidget(anchor, widget, duplicateSurface)
+            : undefined
+        }
       />
     );
 
@@ -255,7 +369,10 @@ export function DashboardGrid({
               // space they get); presets size to their content like the
               // stacked bespoke Home did.
               style={{
-                height: widget.type === "preset" ? "auto" : "300px",
+                height:
+                  widget.type === "preset" || contentSizedIds.has(widget.id)
+                    ? "auto"
+                    : "300px",
               }}
             >
               {renderPlacement(widget)}
@@ -265,9 +382,26 @@ export function DashboardGrid({
     );
   }
 
-  // Render grid layout for larger screens
+  // Desktop grid. Small screens render the stacked layout above.
   return (
-    <div ref={containerRef}>
+    <div ref={containerRef} className="relative w-full min-w-0">
+      {width !== null && isGestureActive && (
+        // The snap grid shows around the pointer and fades out with distance.
+        <div
+          ref={snapFadeRef}
+          aria-hidden
+          className="pointer-events-none absolute top-0 left-0 h-full"
+          style={{
+            width,
+            maskImage: `radial-gradient(circle ${SNAP_GRID_FADE_RADIUS}px at var(--snap-x, -9999px) var(--snap-y, -9999px), black 25%, transparent 100%)`,
+          }}
+        >
+          <div
+            className="h-full w-full"
+            style={snapGridLines(snapColumnWidth, rowHeight, GRID_GAP)}
+          />
+        </div>
+      )}
       {width !== null && (
         <Responsive
           className="layout"
@@ -279,9 +413,20 @@ export function DashboardGrid({
           rowHeight={rowHeight}
           isDraggable={canEdit}
           isResizable={canEdit}
-          onDragStop={handleLayoutChange} // Save immediately when drag stops
-          onResizeStop={handleLayoutChange} // Save immediately when resize stops
-          draggableHandle=".drag-handle"
+          compactType={dashboardGridCompactType}
+          onDragStart={handleGestureStart}
+          onResizeStart={handleGestureStart}
+          onDrag={followPointer}
+          onResize={(gridLayout, startItem, item, placeholder, event) => {
+            holdContentSizedRows(gridLayout, startItem, item, placeholder);
+            followPointer(gridLayout, startItem, item, placeholder, event);
+          }}
+          onDragStop={handleGestureStop} // Save immediately when drag stops
+          onResizeStop={handleGestureStop} // Save immediately when resize stops
+          draggableHandle={
+            isTouch ? ".drag-handle" : ".drag-handle, [data-card-drag-handle]"
+          }
+          draggableCancel={DRAG_CANCEL}
           useCSSTransforms
         >
           {widgets.map((widget) => (

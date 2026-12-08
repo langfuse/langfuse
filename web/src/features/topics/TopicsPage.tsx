@@ -1,6 +1,7 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import { useEffect, useState } from "react";
-import { ChevronLeft } from "@langfuse/icons";
+import { ChevronLeft, Sparkles } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -13,7 +14,7 @@ import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekV
 import { useRouter } from "next/router";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import Page from "@/src/components/layouts/Page";
-import { ErrorPage } from "@/src/components/error-page";
+import { ErrorPage } from "@/src/components/ErrorPage";
 import {
   Sheet,
   SheetContent,
@@ -23,10 +24,16 @@ import {
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
-import { TOPICS_MAX_RULES, type TopicFacet } from "@langfuse/shared/topics";
+import {
+  orderByFacetIds,
+  TOPICS_MAX_RULES,
+  type TopicFacet,
+} from "@langfuse/shared/topics";
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
+import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
 import { resolveTopicFacetId } from "./topic-facet-selection";
 import { Spinner } from "@/src/components/layouts/Spinner";
@@ -35,9 +42,9 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
-import { AutomaticProcessingDialogController } from "./AutomaticProcessingDialogController";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
 import { TopicSetupFlowController } from "./TopicSetupFlowController";
 import { TopicSetupNotice } from "./TopicSetupNotice";
@@ -49,6 +56,7 @@ import { TopicSetupProgressView } from "./TopicSetupProgressView";
 import { CurrentTopics, useCurrentTopics } from "./CurrentTopics";
 import { TopicsActionsMenu } from "./TopicsActionsMenu";
 import {
+  NO_WRITE_ACCESS,
   prepareTopicsActions,
   refreshMapDisabledReason,
 } from "./prepare-topics-actions";
@@ -61,20 +69,38 @@ import { TopicsErrorMessage } from "./TopicsErrorMessage";
 import {
   busy,
   createsSummaries,
+  formatTopicCost,
+  formatTopicRunCost,
   runLabel,
+  type TopicRunCost,
   type TopicRunWithCost,
 } from "./topic-run-labels";
 import {
+  nextQueryAfterTopicMapDelete,
   resolveTopicMapSelection,
   topicMapQuery,
+  type TopicAnalysisMap,
+  type TopicDeleteTarget,
   type TopicMapSelection,
 } from "./topic-maps";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { TopicsMapPicker, type UsePreviewTopics } from "./TopicsMapPicker";
+import {
+  TopicsMapPicker,
+  type UsePickerCost,
+  type UsePreviewTopics,
+} from "./TopicsMapPicker";
 import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
 import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
+import { TopicsNoMapsState } from "./TopicsNoMapsState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
 import { TopicSliceDialogController } from "./TopicSliceDialogController";
+import { type TopicsPageState } from "./topicsAnalytics";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
+
+const COST_POLL_INTERVAL_MS = 30_000;
+const COST_STALE_TIME_MS = 5 * 60_000;
 
 const loadingPage = (
   <Page headerProps={{ title: "Topics" }}>
@@ -94,6 +120,23 @@ const usePreviewTopics: UsePreviewTopics = (projectId, map) => {
   );
   const query = map?.kind === "analysis" ? analysis : rule;
   return { facets: query.data?.facets, loading: query.isLoading };
+};
+
+const usePickerCost: UsePickerCost = (projectId, map) => {
+  const snapshot = map && "timeRange" in map ? map : undefined;
+  const liveCosts = api.topics.ruleMapCosts.useQuery(
+    { projectId },
+    {
+      enabled: Boolean(map && !snapshot),
+      staleTime: COST_STALE_TIME_MS,
+      refetchOnWindowFocus: false,
+    },
+  );
+  const costFor = useVisibleRunCosts(projectId, snapshot ? [snapshot] : []);
+  if (snapshot) return formatTopicRunCost(costFor(snapshot.id));
+  if (map && liveCosts.data)
+    return formatTopicCost(liveCosts.data[map.id] ?? null);
+  return formatTopicCost(liveCosts.isError ? null : undefined);
 };
 
 export default function TopicsPage() {
@@ -171,16 +214,68 @@ function TopicsWorkspaceView({
   modelSettings,
   openSetup,
 }: TopicsWorkspaceViewProps) {
+  const router = useRouter();
+  const utils = api.useUtils();
+  const deleteRule = api.topics.deleteRule.useMutation();
+  const deleteAnalysis = api.topics.deleteAnalysis.useMutation();
+  async function confirmDeleteMap(target: TopicDeleteTarget) {
+    if (target.kind === "rule") {
+      await deleteRule.mutateAsync({ projectId, id: target.id });
+    } else {
+      await deleteAnalysis.mutateAsync({ projectId, id: target.id });
+    }
+    // Remove the deleted item before invalidating the rest so selection unmounts its queries first.
+    utils.topics.maps.setData({ projectId }, (prev) =>
+      prev
+        ? {
+            rules:
+              target.kind === "rule"
+                ? prev.rules.filter((rule) => rule.id !== target.id)
+                : prev.rules,
+            analyses:
+              target.kind === "analysis"
+                ? prev.analyses.filter((analysis) => analysis.id !== target.id)
+                : prev.analyses,
+          }
+        : prev,
+    );
+    const nextQuery = nextQueryAfterTopicMapDelete(router.query, target);
+    if (nextQuery) {
+      await router.replace(
+        { pathname: router.pathname, query: nextQuery },
+        undefined,
+        { shallow: true },
+      );
+    }
+    await utils.topics.maps.invalidate({ projectId });
+    await utils.topics.invalidate();
+  }
   return (
     <ConfigureTopicsDialogController
       projectId={projectId}
       settings={modelSettings.configure.settings}
     >
       {({ openDialog: openConfigure }) => (
-        <AutomaticProcessingDialogController
-          {...modelSettings.automaticProcessing.dialog}
+        <ConfirmationDialogController<TopicDeleteTarget>
+          title={(target) =>
+            target.kind === "rule" ? "Delete live map" : "Delete snapshot"
+          }
+          text={(target) =>
+            target.kind === "rule"
+              ? `This stops live updates and permanently deletes “${target.name}” along with its clustering runs. Existing trace summaries and facets stay intact.`
+              : `This permanently deletes the snapshot “${target.name}” and its clustering runs. Existing trace summaries and facets stay intact.`
+          }
+          confirmationText={(target) => target.name}
+          confirmLabel="Delete"
+          variant="destructive"
+          error={(deleteRule.error ?? deleteAnalysis.error)?.message}
+          onAfterDismiss={() => {
+            deleteRule.reset();
+            deleteAnalysis.reset();
+          }}
+          onConfirm={confirmDeleteMap}
         >
-          {({ openDialog: openAutomaticProcessing }) => (
+          {({ openDialog: openDeleteDialog }) => (
             <TopicsWorkspaceContent
               projectId={projectId}
               facets={facets}
@@ -188,10 +283,10 @@ function TopicsWorkspaceView({
               modelSettings={modelSettings}
               openConfigure={openConfigure}
               openSetup={openSetup}
-              openAutomaticProcessing={openAutomaticProcessing}
+              openDeleteDialog={openDeleteDialog}
             />
           )}
-        </AutomaticProcessingDialogController>
+        </ConfirmationDialogController>
       )}
     </ConfigureTopicsDialogController>
   );
@@ -199,7 +294,7 @@ function TopicsWorkspaceView({
 
 type TopicsWorkspaceContentProps = TopicsWorkspaceViewProps & {
   openConfigure: () => void;
-  openAutomaticProcessing: (initialEnabled: boolean) => void;
+  openDeleteDialog: (target: TopicDeleteTarget) => void;
 };
 
 function TopicsWorkspaceContent({
@@ -209,12 +304,13 @@ function TopicsWorkspaceContent({
   modelSettings,
   openConfigure,
   openSetup,
-  openAutomaticProcessing,
+  openDeleteDialog,
 }: TopicsWorkspaceContentProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const openFeedback = useOpenTopicsFeedback();
   const [resultsView, setResultsView] = useTopicsResultsView();
   const isHandheld = useIsHandheld();
+  const facetUpdates = useTopicFacetUpdates(projectId);
   const [showUnassigned, setShowUnassigned] = useSessionStorage(
     `topics-show-unassigned:${projectId}`,
     true,
@@ -222,7 +318,7 @@ function TopicsWorkspaceContent({
   const [tracePanel, setTracePanel] = useState<HTMLElement | null>(null);
   const peekNavigation = usePeekNavigation({
     tableName: "topics-traces",
-    isV4: false,
+    isV4: true,
     queryParams: ["observation", "display", "timestamp", "traceId"],
     expandConfig: { basePath: `/project/${projectId}/traces`, reader: "trace" },
   });
@@ -248,6 +344,7 @@ function TopicsWorkspaceContent({
     { projectId, executionId: executionId ?? "", includeCosts: false },
     {
       enabled: executionId !== null,
+      meta: { silentHttpCodes: [404] },
       // The list already has this run, so the panel renders without a loading flash.
       placeholderData: () =>
         executions.data?.find((execution) => execution.id === executionId),
@@ -342,19 +439,12 @@ function TopicsWorkspaceContent({
   const analysisId = mapSelection?.kind === "analysis" ? mapSelection.id : null;
   const historyRuns =
     historyOpen && !executionId ? (executions.data ?? []) : [];
-  const pricedRuns: RunCostStatus[] = historyRuns.filter((run) =>
-    createsSummaries(run.input),
+  const costFor = useVisibleRunCosts(
+    projectId,
+    executionId && selectedExecution.data
+      ? [selectedExecution.data]
+      : historyRuns,
   );
-  if (selectedAnalysis?.summarize) {
-    // The execution list reconciles interrupted runs the map overview can still report as running.
-    const snapshot = executions.data?.find(
-      (run) => run.id === selectedAnalysis.id,
-    );
-    pricedRuns.push(snapshot ?? selectedAnalysis);
-  }
-  if (selectedExecution.data && createsSummaries(selectedExecution.data.input))
-    pricedRuns.push(selectedExecution.data);
-  const costFor = useVisibleRunCosts(projectId, pricedRuns);
   // Onboarding has no selection yet; the first rule is the one setup created.
   const setupRuleId = analysisId
     ? undefined
@@ -379,13 +469,15 @@ function TopicsWorkspaceContent({
   const setupRetry = api.topics.startRuleSetup.useMutation({
     onSuccess: () => utils.topics.ruleSetupStatus.invalidate({ projectId }),
   });
-  const setupFacets =
-    setup?.facets.map((facet) => ({
-      key: facet.facetId,
-      name: facetName(facet.facetId),
-      complete: facet.complete,
-      requested: facet.requested,
-    })) ?? [];
+  const setupFacets = orderByFacetIds(
+    setup?.facets ?? [],
+    facets.data ?? [],
+  ).map((facet) => ({
+    key: facet.facetId,
+    name: facetName(facet.facetId),
+    complete: facet.complete,
+    requested: facet.requested,
+  }));
   const analysisResults = api.topics.analysisResults.useQuery(
     { projectId, executionId: analysisId ?? "" },
     {
@@ -409,10 +501,11 @@ function TopicsWorkspaceContent({
       shallow: true,
     });
   };
-  const setupBlockedReason = startBlockedReason(
-    running,
-    modelSettings.automaticProcessing.state.status === "on",
-  );
+  // Only live maps analyze new traces, so with none the switch alone summarizes nothing.
+  const analyzingTraces =
+    modelSettings.automaticProcessing.state.status === "on" &&
+    Boolean(maps.data?.rules.length);
+  const setupBlockedReason = startBlockedReason(running, analyzingTraces);
   const awaitingSetupMap =
     selectedRule !== undefined &&
     !selectedRule.lastRefitAt &&
@@ -425,7 +518,7 @@ function TopicsWorkspaceContent({
       Boolean(setup?.active) ||
       Boolean(selectedRule?.refresh?.running) ||
       awaitingSetupMap,
-    pollForSummaries: modelSettings.automaticProcessing.state.status === "on",
+    pollForSummaries: analyzingTraces,
     refreshAfter: Math.max(refreshAfter, refitAfter),
     ruleId: selectedRule?.id,
     enabled: !analysisId,
@@ -438,11 +531,24 @@ function TopicsWorkspaceContent({
       }
     : results;
   const scope = analysisId ? { analysisId } : { ruleId: selectedRule?.id };
+  // Until the maps load, or while another map's results are still shown, filters
+  // stay unscoped so no click writes into a different map's filters. A refetch of
+  // the same map keeps them.
+  const showsOtherMap =
+    !analysisId &&
+    results.data !== undefined &&
+    results.data.fetchedForRuleId !== (selectedRule?.id ?? null);
+  const filterMapId =
+    !maps.data || showsOtherMap
+      ? undefined
+      : (analysisId ?? selectedRule?.id ?? null);
   const traceFilters = useTopicTraceFilters(
     projectId,
     shownResults.data?.facets ?? [],
+    filterMapId,
   );
   const { selectedFacetId } = traceFilters;
+  const capture = useTopicsCapture();
   const openExecution = (id: string) => {
     router.push(
       {
@@ -466,14 +572,73 @@ function TopicsWorkspaceContent({
     setHistoryOpen(true);
   }
   const automaticProcessing = modelSettings.automaticProcessing;
-  function turnAutomaticProcessingBackOn() {
-    openAutomaticProcessing(true);
-  }
 
+  const mapCount =
+    (maps.data?.rules.length ?? 0) + (maps.data?.analyses.length ?? 0);
   const mapLimitReason =
     (maps.data?.rules.length ?? 0) >= TOPICS_MAX_RULES
       ? `A project can have at most ${TOPICS_MAX_RULES} maps.`
       : undefined;
+  const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
+  const shownFacets = shownResults.data?.facets ?? [];
+  const showLanding =
+    !analysisId &&
+    results.data !== undefined &&
+    !results.isLoading &&
+    !results.error &&
+    !hasStoredSummaries;
+  // Without a tracked setup run, automatic processing still shows progress.
+  const waitingForTraces = showLanding && !showSetupProgress && analyzingTraces;
+  // A setup keeps the header while other maps exist, so they stay reachable.
+  const setupInline =
+    showSetupProgress &&
+    Boolean(
+      (maps.data?.analyses.length ?? 0) > 0 ||
+      maps.data?.rules.some(
+        (rule) => rule.id !== setupRuleId && rule.lastRefitAt,
+      ),
+    );
+  const showOnboarding = (showSetupProgress && !setupInline) || showLanding;
+  // Only once results loaded; loading and errors stay with CurrentTopics.
+  // Setup's outcome decides the copy, so it waits for the status.
+  const showBuilding =
+    shownResults.data !== undefined &&
+    ruleSetup.data !== undefined &&
+    !shownResults.error &&
+    !showOnboarding &&
+    !showSetupProgress &&
+    selectedRule !== undefined &&
+    selectedRule.enabled !== false &&
+    !selectedRule.lastRefitAt &&
+    !shownFacets.some((facet) => facet.map);
+  // Facets and summaries outlive their maps. Once no map is left to show, not
+  // even a run without a rule, the results area offers a new map instead.
+  const showNoMaps =
+    !showOnboarding &&
+    maps.data !== undefined &&
+    mapCount === 0 &&
+    hasStoredSummaries &&
+    !shownFacets.some((facet) => facet.map);
+  const landingShown = showLanding && !showSetupProgress && !waitingForTraces;
+  const pageResolved =
+    maps.data !== undefined &&
+    shownResults.data !== undefined &&
+    !ruleSetup.isLoading;
+  const setupStage = (showSetupProgress && setup?.stage) || null;
+  const pageState = pageResolved
+    ? topicsPageState({
+        snapshot: analysisId !== null,
+        setup: setupStage,
+        waitingForTraces,
+        landing: showLanding,
+        building: showBuilding,
+        noMaps: showNoMaps,
+      })
+    : null;
+  useViewCapture(pageState === null ? null : "page", () => {
+    if (pageState)
+      capture("topics:page_viewed", { pageState, canWrite, mapCount });
+  });
   const workspace = (
     <TopicSliceDialogController
       projectId={projectId}
@@ -485,31 +650,7 @@ function TopicsWorkspaceContent({
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
     >
       {({ openSliceDialog }) => {
-        const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
-        const shownFacets = shownResults.data?.facets ?? [];
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
-        const showLanding =
-          !analysisId &&
-          results.data !== undefined &&
-          !results.isLoading &&
-          !results.error &&
-          !hasStoredSummaries;
-        // Without a tracked setup run, automatic processing still shows progress.
-        const waitingForTraces =
-          showLanding &&
-          !showSetupProgress &&
-          modelSettings.automaticProcessing.state.status === "on";
-        // A setup keeps the header while other maps exist, so they stay reachable.
-        const setupInline =
-          showSetupProgress &&
-          Boolean(
-            (maps.data?.analyses.length ?? 0) > 0 ||
-            maps.data?.rules.some(
-              (rule) => rule.id !== setupRuleId && rule.lastRefitAt,
-            ),
-          );
-        const showOnboarding =
-          (showSetupProgress && !setupInline) || showLanding;
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -534,6 +675,21 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
+                {facetUpdates.backfillStatus && (
+                  <TopicFacetBackfillProgress
+                    {...facetUpdates.backfillStatus}
+                    now={Date.now()}
+                  />
+                )}
+                {canWrite && facetUpdates.offerLabel && (
+                  <Button
+                    text={facetUpdates.offerLabel}
+                    icon={Sparkles}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                  />
+                )}
               </span>
             )}
             {/* Handheld results pick their visualization from their own Visualize tab. */}
@@ -548,18 +704,6 @@ function TopicsWorkspaceContent({
             )}
           </>
         );
-        // Only once results loaded; loading and errors stay with CurrentTopics.
-        // Setup's outcome decides the copy, so it waits for the status.
-        const showBuilding =
-          shownResults.data !== undefined &&
-          ruleSetup.data !== undefined &&
-          !shownResults.error &&
-          !showOnboarding &&
-          !showSetupProgress &&
-          selectedRule !== undefined &&
-          selectedRule.enabled !== false &&
-          !selectedRule.lastRefitAt &&
-          !shownFacets.some((facet) => facet.map);
         // A scan's question without topics shows where the scan stands, not the live-map empty state;
         // a no-topics result still has a completed map with no topics.
         const analysisFacet = shownFacets.find(
@@ -578,6 +722,37 @@ function TopicsWorkspaceContent({
         // Onboarding hides both picker placements.
         const mapPickerShown =
           !showOnboarding && Boolean(maps.data && mapSelection);
+        let selectedDeleteTarget: TopicDeleteTarget | null = null;
+        let selectedDeleteLabel = "";
+        if (selectedRule) {
+          selectedDeleteTarget = {
+            kind: "rule",
+            id: selectedRule.id,
+            name: selectedRule.name,
+          };
+          selectedDeleteLabel = "Delete live map";
+        } else if (selectedAnalysis) {
+          selectedDeleteTarget = {
+            kind: "analysis",
+            id: selectedAnalysis.id,
+            name: selectedAnalysis.label,
+          };
+          selectedDeleteLabel = "Delete snapshot";
+        }
+        const refreshMapEntry = (rule: NonNullable<typeof selectedRule>) => ({
+          onSelect: () => openSliceDialog({ kind: "refresh", rule }),
+          disabledReason: refreshMapDisabledReason({
+            canWrite,
+            state: automaticProcessing.state,
+            rule,
+            // Setup progress is only loaded for the selected map; another map without a fit is still building.
+            setupActive:
+              rule.id === setupRuleId
+                ? Boolean(setup?.active)
+                : !rule.lastRefitAt,
+            now: Date.now(),
+          }),
+        });
         const actions = prepareTopicsActions({
           automaticProcessing,
           canWrite,
@@ -590,20 +765,18 @@ function TopicsWorkspaceContent({
             selectedRule && !showOnboarding
               ? () => openSliceDialog({ kind: "rule", rule: selectedRule })
               : undefined,
-          refreshMap: (rule) => ({
-            onSelect: () => openSliceDialog({ kind: "refresh", rule }),
-            disabledReason: refreshMapDisabledReason({
-              canWrite,
-              state: automaticProcessing.state,
-              rule,
-              // Setup progress is only loaded for the selected map; another map without a fit is still building.
-              setupActive:
-                rule.id === setupRuleId
-                  ? Boolean(setup?.active)
-                  : !rule.lastRefitAt,
-              now: Date.now(),
-            }),
-          }),
+          onRefreshSelected:
+            selectedRule && !showOnboarding
+              ? refreshMapEntry(selectedRule)
+              : undefined,
+          onDeleteSelected:
+            !showOnboarding && selectedDeleteTarget
+              ? {
+                  label: selectedDeleteLabel,
+                  onSelect: () => openDeleteDialog(selectedDeleteTarget),
+                }
+              : undefined,
+          refreshMap: refreshMapEntry,
           onNewMap: () => openSliceDialog({ kind: "map" }),
           onNewSnapshot: () => openSliceDialog({ kind: "snapshot" }),
           mapDisabledReason: mapLimitReason,
@@ -618,14 +791,30 @@ function TopicsWorkspaceContent({
               overview={maps.data}
               selection={mapSelection}
               facetId={selectedFacetId}
-              onSelect={selectMap}
+              onSelect={(selection) => {
+                capture("topics:map_selected", {
+                  mapKind: selection.kind,
+                  mapCount,
+                });
+                selectMap(selection);
+              }}
               usePreviewTopics={usePreviewTopics}
+              usePickerCost={usePickerCost}
               processingOn={automaticProcessing.state.status === "on"}
               create={{
                 map: actions.newMap,
                 snapshot: actions.newSnapshot,
               }}
               refresh={actions.refreshMap}
+              editRule={(rule) => ({
+                onSelect: () => openSliceDialog({ kind: "rule", rule }),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
+              viewAnalysis={(analysis) => openExecution(analysis.id)}
+              deleteMap={(target) => ({
+                onSelect: () => openDeleteDialog(target),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
             />
           ) : null;
         const now = Date.now();
@@ -638,6 +827,11 @@ function TopicsWorkspaceContent({
           <Page
             headerProps={{
               title: "Topics",
+              help: {
+                description:
+                  "Topics clusters your traces into named topics, so you can spot recurring patterns without reading every trace.",
+                href: "https://langfuse.com/topics",
+              },
               className: "@container/topics-header",
               mobileActionButtons: mapStatus ? (
                 <span
@@ -647,13 +841,14 @@ function TopicsWorkspaceContent({
                   {mapStatus}
                 </span>
               ) : undefined,
-              actionButtonsLeft: showOnboarding ? null : (
-                <div className="flex items-center gap-3">
-                  {mapPicker}
-                  {!hasStrip && viewControls}
-                  {!hasStrip && unassignedSwitch}
-                </div>
-              ),
+              actionButtonsLeft:
+                showOnboarding || showNoMaps ? null : (
+                  <div className="flex items-center gap-3">
+                    {mapPicker}
+                    {!hasStrip && viewControls}
+                    {!hasStrip && unassignedSwitch}
+                  </div>
+                ),
               actionButtonsRight: <TopicsHeaderActions actions={actions} />,
               actionButtonsMenu: ({ closeMenu }) => (
                 <TopicsActionsMenu actions={actions} closeMenu={closeMenu} />
@@ -661,7 +856,7 @@ function TopicsWorkspaceContent({
             }}
           >
             <div className="ph-no-capture flex min-h-0 flex-1 flex-col overflow-hidden">
-              {!showOnboarding && selectedRule ? (
+              {!showOnboarding && selectedRule && (
                 <TopicMapStrip.Rule
                   rule={selectedRule}
                   now={now}
@@ -669,29 +864,30 @@ function TopicsWorkspaceContent({
                   controls={viewControls}
                   options={unassignedSwitch}
                 />
-              ) : null}
+              )}
               <div
                 className={cn(
                   "flex min-h-0 flex-1 flex-col gap-2 overflow-hidden",
                   showOnboarding && "p-2",
                 )}
               >
-                {!showOnboarding && (mapPicker || headerFacetId) && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
-                    {mapPicker}
-                    {headerFacetId && (
-                      <TopicsMobileControls
-                        facets={shownFacets}
-                        selectedFacet={headerFacetId}
-                        onSelectFacet={traceFilters.selectFacet}
-                      />
-                    )}
-                  </div>
-                )}
+                {!showOnboarding &&
+                  !showNoMaps &&
+                  (mapPicker || headerFacetId) && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 md:hidden">
+                      {mapPicker}
+                      {headerFacetId && (
+                        <TopicsMobileControls
+                          facets={shownFacets}
+                          selectedFacet={headerFacetId}
+                          onSelectFacet={traceFilters.selectFacet}
+                        />
+                      )}
+                    </div>
+                  )}
                 {selectedAnalysis && (
                   <TopicMapStrip.Analysis
                     analysis={selectedAnalysis}
-                    estimatedCost={costFor(selectedAnalysis.id)}
                     onViewRun={() => openExecution(selectedAnalysis.id)}
                     controls={viewControls}
                     options={unassignedSwitch}
@@ -704,10 +900,8 @@ function TopicsWorkspaceContent({
                   onStart={openSetup}
                   startBlockedReason={setupBlockedReason}
                   onKeepOff={automaticProcessing.clearPause}
-                  onTurnBackOn={turnAutomaticProcessingBackOn}
-                  showOnboarding={
-                    showLanding && !showSetupProgress && !waitingForTraces
-                  }
+                  onTurnBackOn={openConfigure}
+                  showOnboarding={landingShown}
                 />
                 {waitingForTraces ? (
                   <TopicSetupProgressView
@@ -754,7 +948,7 @@ function TopicsWorkspaceContent({
                           projectId={projectId}
                           executionId={executionId}
                           query={selectedExecution}
-                          estimatedCost={costFor(executionId)}
+                          costBreakdown={costFor(executionId)}
                           facets={facets.data ?? []}
                           canWrite={canWrite}
                           onBack={() => showExecutionList(true)}
@@ -763,7 +957,7 @@ function TopicsWorkspaceContent({
                         <TopicRunHistoryList
                           executions={historyRuns.map((run) => ({
                             ...run,
-                            estimatedCost: costFor(run.id),
+                            costBreakdown: costFor(run.id),
                           }))}
                           errorMessage={executions.error?.message}
                           onOpen={openExecution}
@@ -820,7 +1014,9 @@ function TopicsWorkspaceContent({
                       onViewRun={() => openExecution(analysisId)}
                     />
                   ) : null}
+                  {showNoMaps ? <TopicsNoMapsState actions={actions} /> : null}
                   {!showOnboarding &&
+                    !showNoMaps &&
                     !showBuilding &&
                     !setupInline &&
                     !analysisState && (
@@ -856,32 +1052,45 @@ function TopicsWorkspaceContent({
   );
 }
 
-type RunCostStatus = Pick<TopicRunWithCost, "id" | "status" | "updatedAt">;
-
-/** Only visible estimates read ClickHouse. Each terminal revision fetches a final estimate, including after a retry. */
-function useVisibleRunCosts(projectId: string, runs: RunCostStatus[]) {
+/** Batch cost reads for visible runs and refresh active runs as they progress. */
+function useVisibleRunCosts(
+  projectId: string,
+  runs: (TopicRunWithCost | TopicAnalysisMap)[],
+) {
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const revisions = Object.fromEntries(
     runs.map((run) => [run.id, busy(run.status) ? null : run.updatedAt]),
   );
   const executionIds = Object.keys(revisions).sort();
-  const input = { projectId, executionIds };
-  const pollInterval = 30_000;
-  const staleTime = 60_000;
+  const summaryIds = new Set(
+    runs
+      .filter((run) =>
+        "input" in run ? createsSummaries(run.input) : run.summarize,
+      )
+      .map((run) => run.id),
+  );
+  const input = {
+    projectId,
+    executionIds,
+    includeSummaryCosts: summaryIds.size > 0,
+  };
   const runKey = (id: string) =>
-    ["topics-run-cost", projectId, id, revisions[id]] as const;
+    ["topics-run-cost-breakdown", projectId, id, revisions[id]] as const;
   const { data, isError } = useQuery({
     queryKey: [
-      ...getQueryKey(api.topics.executionCosts, input, "query"),
+      ...getQueryKey(api.topics.executionCostBreakdown, input, "query"),
       revisions,
     ],
     queryFn: async ({ signal }) => {
-      const estimates: Record<string, number | null> = {};
+      const estimates: Record<string, TopicRunCost | null> = {};
       const due: string[] = [];
       for (const id of executionIds) {
-        const cached = queryClient.getQueryState<number | null>(runKey(id));
-        const maxAge = revisions[id] === null ? pollInterval : staleTime;
+        const cached = queryClient.getQueryState<TopicRunCost | null>(
+          runKey(id),
+        );
+        const maxAge =
+          revisions[id] === null ? COST_POLL_INTERVAL_MS : COST_STALE_TIME_MS;
         if (
           cached?.data !== undefined &&
           Date.now() - cached.dataUpdatedAt < maxAge
@@ -892,8 +1101,12 @@ function useVisibleRunCosts(projectId: string, runs: RunCostStatus[]) {
         }
       }
       if (due.length) {
-        const amounts = await utils.client.topics.executionCosts.query(
-          { projectId, executionIds: due },
+        const amounts = await utils.client.topics.executionCostBreakdown.query(
+          {
+            projectId,
+            executionIds: due,
+            includeSummaryCosts: due.some((id) => summaryIds.has(id)),
+          },
           { signal },
         );
         signal.throwIfAborted();
@@ -906,14 +1119,16 @@ function useVisibleRunCosts(projectId: string, runs: RunCostStatus[]) {
     },
     enabled: executionIds.length > 0,
     placeholderData: keepPreviousData,
-    staleTime,
+    staleTime: Object.values(revisions).includes(null)
+      ? COST_POLL_INTERVAL_MS
+      : COST_STALE_TIME_MS,
     refetchInterval: Object.values(revisions).includes(null)
-      ? pollInterval
+      ? COST_POLL_INTERVAL_MS
       : false,
     meta: { silentAllErrors: true },
   });
   return (id: string) => {
-    const cost = queryClient.getQueryData<number | null>(runKey(id));
+    const cost = queryClient.getQueryData<TopicRunCost | null>(runKey(id));
     if (cost !== undefined) return cost;
     // The last visible batch can still be on screen after the individual cache entries expire.
     if (data?.projectId === projectId && data.revisions[id] === revisions[id])
@@ -926,7 +1141,7 @@ function ExecutionPanel({
   projectId,
   executionId,
   query,
-  estimatedCost,
+  costBreakdown,
   facets,
   canWrite,
   onBack,
@@ -937,7 +1152,7 @@ function ExecutionPanel({
     RouterOutputs["topics"]["execution"],
     { message: string }
   >;
-  estimatedCost: number | null | undefined;
+  costBreakdown: TopicRunCost | null | undefined;
   facets: TopicFacet[];
   canWrite: boolean;
   onBack: () => void;
@@ -975,7 +1190,7 @@ function ExecutionPanel({
   }
   return (
     <TopicRunDetails
-      execution={{ ...execution, estimatedCost }}
+      execution={{ ...execution, costBreakdown }}
       facets={facets}
       canWrite={canWrite}
       retry={{
@@ -986,6 +1201,24 @@ function ExecutionPanel({
       onBack={onBack}
     />
   );
+}
+
+function topicsPageState(shown: {
+  snapshot: boolean;
+  setup: TopicSetupStage | null;
+  waitingForTraces: boolean;
+  landing: boolean;
+  building: boolean;
+  noMaps: boolean;
+}): TopicsPageState {
+  if (shown.snapshot) return "snapshot";
+  if (shown.setup === "failed") return "setup_failed";
+  if (shown.setup) return "setup_running";
+  if (shown.waitingForTraces) return "waiting_for_traces";
+  if (shown.landing) return "landing";
+  if (shown.building) return "building";
+  if (shown.noMaps) return "no_maps";
+  return "results";
 }
 
 function startBlockedReason(running: boolean, automaticOn: boolean) {

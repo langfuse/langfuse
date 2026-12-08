@@ -11,7 +11,7 @@ import {
   createTopicExecution,
   createTopicFacet,
   enqueueTopicExecution,
-  readTopicExecutionSummary,
+  readTopicExecution,
   readTopicSnapshotSummarizing,
   writeTopicSnapshotSummarizing,
   writeTopicSummaries,
@@ -26,7 +26,6 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
   return {
     ...original,
     enqueueTopicExecution: vi.fn(),
-    isTopicsProjectEnabled: () => true,
     // Lets a test fail the summary count once, right after seeding.
     countTopicTraceSummaries: async (
       ...args: Parameters<typeof original.countTopicTraceSummaries>
@@ -177,9 +176,7 @@ describe("Topics snapshot summarizing", () => {
       );
     });
     expect(dispatched.sort()).toEqual([...traceIds].sort());
-    expect(
-      await readTopicExecutionSummary(projectId, execution.id),
-    ).toMatchObject({
+    expect(await readTopicExecution(projectId, execution.id)).toMatchObject({
       phase: "summarizing",
       facets: [{ counts: { requested: 3, complete: 0 } }],
     });
@@ -209,7 +206,7 @@ describe("Topics snapshot summarizing", () => {
         usageDetails: {},
         providedCostDetails: {},
         costDetails: {},
-        processedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
         metadata: {},
       })),
     );
@@ -218,9 +215,7 @@ describe("Topics snapshot summarizing", () => {
       projectId,
       execution.id,
     );
-    expect(
-      await readTopicExecutionSummary(projectId, execution.id),
-    ).toMatchObject({
+    expect(await readTopicExecution(projectId, execution.id)).toMatchObject({
       status: "queued",
       phase: "queued",
       facets: [{ counts: { requested: 3, complete: 3 } }],

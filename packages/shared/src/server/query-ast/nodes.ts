@@ -1,3 +1,6 @@
+// Custom Kysely nodes for ClickHouse-only syntax (ARRAY JOIN, LIMIT BY, FINAL,
+// WITH FILL, parametric aggregates, typed params) and their tree helpers.
+
 import {
   AndNode,
   FunctionNode,
@@ -213,23 +216,34 @@ function isPlaceholderType(type: string): boolean {
   return PLACEHOLDER_TYPE.test(type) && !/identifier/i.test(type);
 }
 
+/**
+ * Throws `QueryCompileError` unless `type` is a value type name with optional
+ * arguments (`Variant(Array(Float64), Array(String))`), the check behind
+ * `typedValue` and `cast` (extensions.ts). Syntax only: ClickHouse rejects an
+ * unknown name such as `Flaot64` when it runs the query.
+ */
+export function assertValueType(type: string): void {
+  if (!isPlaceholderType(type)) {
+    throw new QueryCompileError(
+      `Expected a ClickHouse value type name, got ${type}.`,
+    );
+  }
+}
+
 /** The payload of a `typedValue` bind (extensions.ts): value and placeholder type. */
 export class TypedParam {
   constructor(
     readonly value: unknown,
     readonly type: string,
   ) {
-    if (!isPlaceholderType(type)) {
-      throw new QueryCompileError(
-        `typedValue type must be a ClickHouse value type name, got ${type}.`,
-      );
-    }
+    assertValueType(type);
   }
 }
 
 /**
  * ClickHouse tuple subcolumn `q.col.field`: one named element of every tuple
- * in the `Array(Tuple(…))` column `q.col`, as an array.
+ * in the `Array(Tuple(…))` column `q.col`, as an array. Also the `size0`
+ * subcolumn of an array column, its element count (`arraySize`).
  *
  * A {@link CustomNode}. Passes see `column` as an ordinary column reference,
  * so `q.col.field` counts as a read of `q.col`.
@@ -254,6 +268,62 @@ export const TupleSubcolumnNode = {
 };
 
 /**
+ * How a {@link GroupingSetsNode} spells its sets: `sets` lists each set,
+ * `rollup` and `cube` are ClickHouse's shorthands over one key list
+ * (`rollup(a, b)` groups by `(a, b)`, `(a)` and `()`; `cube(a, b)` also by
+ * `(b)`).
+ */
+export type GroupingSetsForm = "sets" | "rollup" | "cube";
+
+/**
+ * ClickHouse `GROUPING SETS ((a, b), (a))`, `ROLLUP(a, b)` or `CUBE(a, b)`:
+ * one GROUP BY per set, the rows of all of them in one result.
+ * - `rollup` / `cube`: `sets` holds one non-empty key list; `create` throws otherwise.
+ * - A {@link CustomNode} in the GroupByItem slot, emitted only as the one item of a GROUP BY.
+ * - Passes see each key as an ordinary expression.
+ */
+export type GroupingSetsNode = {
+  readonly kind: "GroupingSetsNode";
+  readonly form: GroupingSetsForm;
+  readonly sets: ReadonlyArray<ReadonlyArray<OperationNode>>;
+};
+
+export const GroupingSetsNode = {
+  is(node: { kind: string }): node is GroupingSetsNode {
+    return node.kind === "GroupingSetsNode";
+  },
+  create(
+    form: GroupingSetsForm,
+    sets: ReadonlyArray<ReadonlyArray<OperationNode>>,
+  ): GroupingSetsNode {
+    assertOneKeyList(form, sets);
+    return Object.freeze({
+      kind: "GroupingSetsNode",
+      form,
+      sets: Object.freeze(sets.map((set) => Object.freeze([...set]))),
+    });
+  },
+};
+
+/** `rollup` and `cube` take exactly one non-empty key list; `sets` takes any. */
+function assertOneKeyList(
+  form: GroupingSetsForm,
+  sets: ReadonlyArray<ReadonlyArray<OperationNode>>,
+): void {
+  if (form === "sets") return;
+  if (sets.length > 1) {
+    throw new QueryCompileError(
+      `${form} takes one key list, got ${sets.length}.`,
+    );
+  }
+  if ((sets[0]?.length ?? 0) === 0) {
+    throw new QueryCompileError(
+      `${form} needs at least one key; use groupingSets([[]]) for the grand total only.`,
+    );
+  }
+}
+
+/**
  * Select query extended with ClickHouse-only clauses.
  * Extra fields are ignored by Kysely's default compiler/transformer; our
  * dialect compiler and {@link ClickHouseOperationNodeTransformer} are the
@@ -267,6 +337,7 @@ export type ClickHouseSelectQueryNode = SelectQueryNode & {
   readonly withFill?: WithFillNode;
 };
 
+/** @internal */
 export function isClickHouseSelectQueryNode(
   node: OperationNode,
 ): node is ClickHouseSelectQueryNode {
@@ -298,15 +369,16 @@ export const FinalTableNode = {
 
 /**
  * The ClickHouse node kinds that stand in an `OperationNode` slot (an
- * expression or a FROM/JOIN item). Kysely's `OperationNodeKind` union is
- * closed, so Kysely's transformer and compiler cannot dispatch them; both of
- * ours do, through {@link CUSTOM_NODE_OPS}. ARRAY JOIN and LIMIT BY are not
- * here: they are extra fields on {@link ClickHouseSelectQueryNode}, never in a
- * node slot.
+ * expression, a FROM/JOIN item or a GROUP BY item). Kysely's
+ * `OperationNodeKind` union is closed, so Kysely's transformer and compiler
+ * cannot dispatch them; both of ours do, through {@link CUSTOM_NODE_OPS}.
+ * ARRAY JOIN and LIMIT BY are not here: they are extra fields on
+ * {@link ClickHouseSelectQueryNode}, never in a node slot.
  */
 export type CustomNode =
   | ArrayIndexNode
   | FinalTableNode
+  | GroupingSetsNode
   | ParametricAggregateNode
   | TupleSubcolumnNode;
 
@@ -349,6 +421,29 @@ const CUSTOM_NODE_OPS: {
     compile: (node, child, sql) => {
       child(node.table);
       sql(" final");
+    },
+  },
+  GroupingSetsNode: {
+    transform: (node, child) =>
+      GroupingSetsNode.create(
+        node.form,
+        node.sets.map((set) => set.map(child)),
+      ),
+    // `grouping sets ((a, b), (a))`, or `rollup(a, b)` / `cube(a, b)` over
+    // the one key list
+    compile: (node, child, sql) => {
+      const parenthesizeSets = node.form === "sets";
+      sql(parenthesizeSets ? "grouping sets (" : `${node.form}(`);
+      node.sets.forEach((set, setIndex) => {
+        if (setIndex > 0) sql(", ");
+        if (parenthesizeSets) sql("(");
+        set.forEach((key, keyIndex) => {
+          if (keyIndex > 0) sql(", ");
+          child(key);
+        });
+        if (parenthesizeSets) sql(")");
+      });
+      sql(")");
     },
   },
   ParametricAggregateNode: {

@@ -27,7 +27,6 @@ import {
   EvaluationPromptPreview,
   getVariableColor,
 } from "@/src/features/evals/components/EvaluationPromptPreview";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   isEventTarget,
   isExperimentTarget,
@@ -50,7 +49,7 @@ import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNa
 import { useEvalConfigMappingData } from "@/src/features/evals/hooks/useEvalConfigMappingData";
 import { useEffect, useState } from "react";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { ExternalLink } from "@langfuse/icons";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { useVariableMappingSync } from "@/src/features/evals/hooks/useVariableMappingSync";
 import { Button } from "@/src/components/ui/button";
 import Link from "next/link";
@@ -209,8 +208,8 @@ export const VariableMappingCard = ({
               />
             ) : (
               <div className="flex flex-row gap-1">
-                <Skeleton className="h-8 w-[54px]" />
-                <Skeleton className="h-8 w-[54px]" />
+                <div className="bg-skeleton h-8 w-[54px] rounded-md" />
+                <div className="bg-skeleton h-8 w-[54px] rounded-md" />
               </div>
             ))}
         </>
@@ -231,7 +230,7 @@ export const VariableMappingCard = ({
                 rel="noopener noreferrer"
               >
                 Edit prompt
-                <ExternalLink
+                <SquareArrowOutUpRight
                   size="base"
                   color="default"
                   __rawClassName="ml-1"
@@ -246,7 +245,11 @@ export const VariableMappingCard = ({
               title="Only user-managed templates can be edited"
             >
               Edit prompt
-              <ExternalLink size="base" color="default" __rawClassName="ml-1" />
+              <SquareArrowOutUpRight
+                size="base"
+                color="default"
+                __rawClassName="ml-1"
+              />
             </Button>
           )}
         </div>
@@ -293,7 +296,7 @@ export const VariableMappingCard = ({
                     <div className="flex flex-row items-center justify-between py-0 text-sm font-bold capitalize">
                       <div className="flex flex-row items-center gap-2">
                         Evaluation Prompt Preview
-                        <Skeleton className="h-[25px] w-[63px]" />
+                        <div className="bg-skeleton h-[25px] w-[63px] rounded-md" />
                       </div>
                       <div className="flex justify-end">
                         {mappingControlButtons}

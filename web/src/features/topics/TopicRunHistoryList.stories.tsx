@@ -50,7 +50,7 @@ function facetProgress(
   };
 }
 
-function processRun(
+function summarizedSnapshot(
   id: string,
   status: Run["status"],
   createdAt: string,
@@ -66,21 +66,35 @@ function processRun(
     createdAt,
     updatedAt: createdAt,
     error,
-    estimatedCost,
+    costBreakdown: {
+      summaries: estimatedCost,
+      naming: null,
+    },
     facets: facetRefs.map(({ facetId, version }) =>
       facetProgress(facetId, version, counts),
     ),
     input: {
-      operation: "process",
+      operation: "update",
       projectId: "project",
       requestId: `request-${id}`,
       facets: facetRefs,
       embeddingConfig: { embeddingDimensions: 1024 },
+      timeRange: {
+        from: new Date("2026-09-23T00:00:00Z"),
+        to: new Date("2026-10-23T00:00:00Z"),
+      },
+      exploratory: false,
+      analysis: {
+        label: "Support",
+        filter: [],
+        seed: "seed",
+        summarize: { limit: 2_000, selection: "latest" },
+      },
     },
   };
 }
 
-function updateRun(
+function groupedSnapshot(
   id: string,
   status: Run["status"],
   createdAt: string,
@@ -94,7 +108,7 @@ function updateRun(
     createdAt,
     updatedAt: createdAt,
     error,
-    estimatedCost: null,
+    costBreakdown: { summaries: null, naming: null },
     facets: facetRefs
       .slice(0, 2)
       .map(({ facetId, version }) =>
@@ -111,17 +125,21 @@ function updateRun(
         to: new Date("2026-10-23T00:00:00Z"),
       },
       exploratory: false,
+      analysis: { label: "Weekly review", filter: [], seed: "seed" },
     },
   } satisfies Run;
 }
 
 // A snapshot that summarizes before it groups shows a progress bar while running.
 function summarizingSnapshot(id: string, createdAt: string): Run {
-  const run = updateRun(id, "running", createdAt);
+  const run = groupedSnapshot(id, "running", createdAt);
   return {
     ...run,
     phase: "summarizing",
-    estimatedCost: 0.31,
+    costBreakdown: {
+      summaries: 0.31,
+      naming: 0,
+    },
     input: {
       ...run.input,
       analysis: {
@@ -141,21 +159,39 @@ function summarizingSnapshot(id: string, createdAt: string): Run {
 
 const runs: Run[] = [
   summarizingSnapshot("run-9", hoursAgo(0.4)),
-  updateRun("run-8", "queued", hoursAgo(0.3)),
-  processRun("run-7", "completed", hoursAgo(17), 4.2, { requested: 1_412 }),
-  processRun("run-6", "completed_with_errors", hoursAgo(46), 3.95, {
+  {
+    ...summarizingSnapshot("run-8", hoursAgo(0.3)),
+    status: "queued",
+    phase: "queued",
+    facets: [],
+    costBreakdown: {
+      summaries: null,
+      naming: null,
+    },
+  },
+  summarizedSnapshot("run-7", "completed", hoursAgo(17), 4.2, {
+    requested: 1_412,
+  }),
+  summarizedSnapshot("run-6", "completed_with_errors", hoursAgo(46), 3.95, {
     requested: 1_330,
     complete: 1_318,
     failed: 12,
   }),
-  updateRun("run-5", "failed", hoursAgo(67), "Embedding model returned 429."),
-  processRun("run-4", "completed", hoursAgo(97), 0, { requested: 326 }),
-  updateRun("run-3", "completed", hoursAgo(98)),
-  processRun("run-2", "completed", hoursAgo(118), 3.3, {
+  groupedSnapshot(
+    "run-5",
+    "failed",
+    hoursAgo(67),
+    "Embedding model returned 429.",
+  ),
+  summarizedSnapshot("run-4", "completed", hoursAgo(97), 0, { requested: 326 }),
+  groupedSnapshot("run-3", "completed", hoursAgo(98)),
+  summarizedSnapshot("run-2", "completed", hoursAgo(118), 3.3, {
     requested: 1_105,
   }),
-  processRun("run-1", "completed", hoursAgo(148), 2.9, { requested: 980 }),
-  updateRun("run-0", "completed", hoursAgo(152)),
+  summarizedSnapshot("run-1", "completed", hoursAgo(148), 2.9, {
+    requested: 980,
+  }),
+  groupedSnapshot("run-0", "completed", hoursAgo(152)),
 ];
 
 const meta = preview.meta({
@@ -185,20 +221,23 @@ export const PinsRunningAndGroupsByDay = meta.story({
   name: "(Test) Pins the running run and groups past runs by day",
   args: {
     executions: [
-      updateRun("regenerate-done", "completed", atDaysAgo(4, 10)),
+      {
+        ...groupedSnapshot("grouped-done", "completed", atDaysAgo(4, 10)),
+        costBreakdown: { summaries: null, naming: 0 },
+      },
       summarizingSnapshot("snapshot-running", atDaysAgo(0, 9)),
-      processRun("analyze-done", "completed", atDaysAgo(1, 10), 0, {
+      summarizedSnapshot("summarized-done", "completed", atDaysAgo(1, 10), 0, {
         requested: 1_412,
       }),
-      processRun(
-        "analyze-issues",
+      summarizedSnapshot(
+        "summarized-issues",
         "completed_with_errors",
         atDaysAgo(2, 10),
         null,
         { requested: 1_330, complete: 1_318, failed: 12 },
       ),
-      updateRun(
-        "regenerate-failed",
+      groupedSnapshot(
+        "grouped-failed",
         "failed",
         atDaysAgo(3, 10),
         "Embedding model returned 429.",
@@ -210,7 +249,7 @@ export const PinsRunningAndGroupsByDay = meta.story({
     const active = canvas.getByRole("status");
     await expect(active).toHaveTextContent("Snapshot · Checkout");
     await expect(active).toHaveTextContent("640 / 1,280");
-    await expect(active).toHaveTextContent("Summaries and embeddings");
+    await expect(active).toHaveTextContent("Estimated cost:");
     await expect(active).toHaveTextContent("~$0.31");
     await expect(
       within(active).getByRole("img", { name: "Running" }),
@@ -228,28 +267,24 @@ export const PinsRunningAndGroupsByDay = meta.story({
     const rows = canvas
       .getAllByRole("button")
       .filter((row) => !active.contains(row));
-    await expect(rows[0]).toHaveTextContent(
-      "1,412 traces · Summaries and embeddings · ~$0.00",
-    );
-    await expect(rows[1]).toHaveTextContent(
-      "1,330 traces · Summaries and embeddings · Unavailable",
-    );
+    await expect(rows[0]).toHaveTextContent("Estimated cost: ~$0.00");
+    await expect(rows[1]).toHaveTextContent("Estimated cost: Unavailable");
     await expect(rows[1]).toHaveTextContent("12 traces failed");
-    await expect(rows[2]).toHaveTextContent("No new summaries");
+    await expect(rows[2]).toHaveTextContent("Estimated cost: Unavailable");
     await expect(rows[2]).toHaveTextContent("Embedding model returned 429.");
-    await expect(rows[3]).toHaveTextContent("No new summaries");
+    await expect(rows[3]).toHaveTextContent("Estimated cost: ~$0.00");
     await expect(within(rows[1]).getByText("Done with issues")).toBeVisible();
     await expect(within(rows[2]).getByText("Failed")).toBeVisible();
 
     await userEvent.click(rows[1]);
-    await expect(args.onOpen).toHaveBeenCalledWith("analyze-issues");
+    await expect(args.onOpen).toHaveBeenCalledWith("summarized-issues");
   },
 });
 
 export const ShowsRefetchErrorAboveRuns = meta.story({
   name: "(Test) A refetch error shows above the cached runs",
   args: {
-    executions: runs.slice(2, 4),
+    executions: runs.slice(1, 3),
     errorMessage: "Request timed out.",
   },
   play: async ({ canvasElement }) => {
@@ -258,6 +293,9 @@ export const ShowsRefetchErrorAboveRuns = meta.story({
       "Request timed out.",
     );
     await expect(canvas.getAllByRole("button")).toHaveLength(2);
+    await expect(
+      canvas.getByRole("button", { name: /Snapshot · Checkout.*Queued/ }),
+    ).toHaveTextContent("Estimated cost: Unavailable");
   },
 });
 

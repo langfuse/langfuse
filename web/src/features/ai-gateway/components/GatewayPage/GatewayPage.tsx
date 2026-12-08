@@ -2,7 +2,6 @@ import { useRouter } from "next/router";
 import { useEffect } from "react";
 
 import Page from "@/src/components/layouts/Page";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   GATEWAY_PAGE_SLUGS,
   type GatewayPageSlug,
@@ -41,7 +40,7 @@ export function GatewayPage() {
     return (
       <Page withPadding headerProps={{ title: GATEWAY_TITLE }}>
         <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <Skeleton className="h-full w-full" />
+          <div className="bg-skeleton h-full w-full rounded-md" />
         </div>
       </Page>
     );
@@ -56,6 +55,7 @@ export function GatewayPage() {
         hideTitleRow: page.hideTitle,
         actionButtonsLeft: page.actionsLeft,
         actionButtonsRight: page.actions,
+        mobileActionButtons: page.mobileActions,
         help: page.help,
       }}
     >

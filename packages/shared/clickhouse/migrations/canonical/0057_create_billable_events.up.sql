@@ -25,7 +25,7 @@ ORDER BY (project_id, toStartOfFifteenMinutes(ingested_at), event_type, event_id
 -- below write it, and a view that writes a missing column fails every insert
 -- into its source table.
 ALTER TABLE billable_events {CLICKHOUSE_CLUSTER_CLAUSE}
-    ADD COLUMN IF NOT EXISTS environment LowCardinality(String) DEFAULT ''{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2};
+    ADD COLUMN IF NOT EXISTS environment LowCardinality(String) DEFAULT '' SETTINGS alter_sync = 2;
 
 -- The billing MVs only take rows created in the last 48 hours, so re-inserts
 -- of historic rows that keep their created_at (backfills, updates) are not

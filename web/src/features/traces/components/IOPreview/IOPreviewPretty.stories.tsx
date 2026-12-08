@@ -993,6 +993,7 @@ function ConversationMediaProviders({ children }: { children: ReactNode }) {
       session={{
         expires: "2099-01-01T00:00:00Z",
         user: null,
+        policies: [],
         environment: {
           enableExperimentalFeatures: false,
           selfHostedInstancePlan: null,
@@ -1294,8 +1295,10 @@ export const TableExpansionSurvivesViewSwitch = meta.story({
     await userEvent.click(
       await canvas.findByRole("button", { name: "Expand all rows" }),
     );
+    // The header label follows table expansion in an effect, and nested rows
+    // expand on a timer, so the accessible name can lag the click.
     await expect(
-      canvas.getByRole("button", { name: "Collapse all rows" }),
+      await canvas.findByRole("button", { name: "Collapse all rows" }),
     ).toBeInTheDocument();
     await expect(canvas.getByText("pending")).toBeVisible();
     await userEvent.click(
@@ -1308,7 +1311,7 @@ export const TableExpansionSurvivesViewSwitch = meta.story({
       canvas.getByRole("button", { name: "Toggle markdown budget" }),
     );
     await expect(
-      canvas.getByRole("button", { name: "Collapse all rows" }),
+      await canvas.findByRole("button", { name: "Collapse all rows" }),
     ).toBeInTheDocument();
     await expect(canvas.getByText("pending")).toBeVisible();
   },

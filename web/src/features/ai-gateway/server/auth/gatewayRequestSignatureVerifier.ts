@@ -11,6 +11,8 @@ import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   GatewayApiFormatSchema,
   type GatewayApiFormat,
+  type GatewayResolveVersion,
+  MAX_GATEWAY_RESOLVE_VERSION,
 } from "@/src/features/ai-gateway/server/provider/registry";
 
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -44,6 +46,8 @@ const spendLimitAlertBodySchema = z
             // Unix milliseconds, as resolve returned them.
             countingStartedAt: z.number().int().nonnegative(),
             windowStart: z.number().int().nonnegative(),
+            // Omitted for 100% by older gateways and for rolling-deploy compatibility.
+            thresholdPercent: z.number().int().min(1).max(100).default(100),
           })
           .strict(),
       )
@@ -51,9 +55,22 @@ const spendLimitAlertBodySchema = z
       .max(MAX_REPORTED_SPEND_LIMITS)
       .refine(
         (limits) =>
-          new Set(limits.map(({ limitId }) => limitId)).size === limits.length,
-        "Each limit may be reported once",
+          new Set(
+            limits.map(
+              ({ limitId, thresholdPercent }) =>
+                `${limitId}:${thresholdPercent}`,
+            ),
+          ).size === limits.length,
+        "Each limit threshold may be reported once",
       ),
+  })
+  .strict();
+const spendLimitUsageBodySchema = z
+  .object({
+    apiFormat: GatewayApiFormatSchema,
+    limitId: z.string().min(1),
+    // Unix milliseconds, as resolve returned it.
+    countingStartedAt: z.number().int().nonnegative(),
   })
   .strict();
 const modelsQuerySchema = z
@@ -61,6 +78,7 @@ const modelsQuerySchema = z
   .strict();
 const GATEWAY_REQUEST_ID_HEADER = "langfuse-gateway-request-id";
 const GATEWAY_REQUEST_ID_KEY = "langfuse.gateway.request.id";
+const GATEWAY_RESOLVE_VERSION_HEADER = "langfuse-gateway-resolve-version";
 const gatewayAuthorizationSchema =
   /^HMAC timestamp=(\d+),signature=([0-9a-f]{64})$/;
 
@@ -75,12 +93,18 @@ type GatewayResolveHandler = (
     apiFormat: GatewayApiFormat;
     model: string;
     requestBytes: number;
+    resolveVersion: GatewayResolveVersion;
   },
 ) => Promise<unknown>;
 
 type GatewaySpendLimitAlertHandler = (
   params: GatewayControlPlaneHandlerParams &
     z.infer<typeof spendLimitAlertBodySchema>,
+) => Promise<unknown>;
+
+type GatewaySpendLimitUsageHandler = (
+  params: GatewayControlPlaneHandlerParams &
+    z.infer<typeof spendLimitUsageBodySchema>,
 ) => Promise<unknown>;
 
 type GatewayModelsHandler = (
@@ -131,6 +155,7 @@ function verifyGatewayRequestSignatureAndHashApiKey(input: {
  * copies onto every line, so Web resolution logs join the gateway's. Call it
  * only after the gateway signature is verified; the header itself is unsigned,
  * so only a single UUID is accepted.
+ * @internal
  */
 export function contextWithGatewayRequestId(
   req: Pick<NextApiRequest, "headers">,
@@ -157,6 +182,9 @@ export function withGatewayResolveSignatureVerification(
         apiFormat: body.apiFormat,
         model: body.model,
         requestBytes: body.requestBytes,
+        resolveVersion: parseGatewayResolveVersion(
+          params.req.headers[GATEWAY_RESOLVE_VERSION_HEADER],
+        ),
       }),
     resolveBodySchema,
   );
@@ -168,6 +196,15 @@ export function withGatewaySpendLimitAlertSignatureVerification(
   return withGatewayControlPlaneAuth(
     ({ body, ...params }) => handler({ ...params, ...body }),
     spendLimitAlertBodySchema,
+  );
+}
+
+export function withGatewaySpendLimitUsageSignatureVerification(
+  handler: GatewaySpendLimitUsageHandler,
+) {
+  return withGatewayControlPlaneAuth(
+    ({ body, ...params }) => handler({ ...params, ...body }),
+    spendLimitUsageBodySchema,
   );
 }
 
@@ -346,6 +383,19 @@ async function readRequestBody(req: NextApiRequest): Promise<string> {
     chunks.push(buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
+}
+
+function parseGatewayResolveVersion(
+  headerValue: string | string[] | undefined,
+): GatewayResolveVersion {
+  const raw = singleHeader(headerValue)?.trim();
+  if (!raw || !/^[1-9]\d*$/.test(raw)) return 1;
+  const requested = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(requested) || requested < 1) return 1;
+  return Math.min(
+    requested,
+    MAX_GATEWAY_RESOLVE_VERSION,
+  ) as GatewayResolveVersion;
 }
 
 function singleHeader(

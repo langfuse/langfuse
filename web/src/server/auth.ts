@@ -1,6 +1,5 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { type GetServerSidePropsContext } from "next";
-import { isTopicsProjectEnabled } from "@langfuse/shared/topics/server";
 import {
   getServerSession,
   type NextAuthOptions,
@@ -17,7 +16,7 @@ import {
 import {
   parseFlags,
   parseFlagsWithOrganizationDefaults,
-} from "@/src/features/feature-flags/server/parseFlags";
+} from "@/src/features/feature-flags/utils";
 import {
   isGatewayDeployedOnInstance,
   isGatewayEnabledForOrganization,
@@ -81,7 +80,8 @@ import {
   verifyTurnstileToken,
 } from "@/src/features/auth/server/verifyTurnstile";
 import { z } from "zod";
-import { CloudConfigSchema, projectRoleAccessRights } from "@langfuse/shared";
+import { CloudConfigSchema } from "@langfuse/shared";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import {
   CustomSSOProvider,
   GitHubEnterpriseProvider,
@@ -90,13 +90,13 @@ import {
   sendResetPasswordVerificationRequest,
   instrumentAsync,
   logger,
-  resolveProjectRole,
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
   isForceV3ExperienceProject,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
 } from "@langfuse/shared/src/server";
+import { isPublicSharingDisabledByInstance } from "@/src/ee/features/public-sharing/server/publicSharing";
 import { getSSOBlockedDomains } from "@/src/features/auth-credentials/server/signupApiHandler";
 import {
   type EmailCodeRequest,
@@ -108,6 +108,9 @@ import {
 } from "@/src/features/events/lib/v4Rollout";
 import { canCreateOrganizations } from "@/src/features/organizations/server/canCreateOrganizations";
 import { isSignupOnboardingEnabled } from "@/src/features/onboarding/server/onboardingService";
+import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
+import { authorize } from "@/src/features/rbac/authorize";
+import { type Policy } from "@/src/features/rbac/types";
 
 const staticProviders: Provider[] = [
   CredentialsProvider({
@@ -871,6 +874,13 @@ export async function getAuthOptions(
           const loginAt = await getSessionLoginAt(token.email!);
           token.loginAt = loginAt.getTime();
         }
+        // The session callback serves the avatar from the database, so the
+        // token never needs it. Providers can supply the image as a base64
+        // data URL (Azure AD embeds the Microsoft Graph photo), which can grow
+        // the chunked session cookies past the request-header limits of
+        // proxies and WAFs in front of Langfuse, so they reject every request
+        // from that browser.
+        delete token.picture;
         return token;
       },
       async session({ session, token }): Promise<Session> {
@@ -981,9 +991,11 @@ export async function getAuthOptions(
             v4WriteMode,
             dualPreviewAvailable,
           });
+          const policies = await sessionPolicies(dbUser);
 
           return {
             ...session,
+            policies,
             environment: {
               enableExperimentalFeatures:
                 env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
@@ -995,12 +1007,12 @@ export async function getAuthOptions(
               selfHostedInstancePlan: getSelfHostedInstancePlanServerSide(),
               v4WriteMode,
               apiKeyProjectRoleSelectionEnabled:
-                env.API_AUTH_MIGRATION === "enforce" &&
                 env.API_KEY_PROJECT_ROLES_ENABLE === "true",
               apiKeyOrgRoleSelectionEnabled:
-                env.API_AUTH_MIGRATION === "enforce" &&
                 env.API_KEY_ORG_ROLES_ENABLE === "true",
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
+              publicSharingDisabledByInstance:
+                isPublicSharingDisabledByInstance(),
             },
             user:
               dbUser !== null
@@ -1042,7 +1054,6 @@ export async function getAuthOptions(
                         return {
                           id: orgMembership.organization.id,
                           name: orgMembership.organization.name,
-                          role: orgMembership.role,
                           supportAccess: "supportAccess" in orgMembership,
                           metadata:
                             (orgMembership.organization.metadata as Record<
@@ -1055,6 +1066,8 @@ export async function getAuthOptions(
                             orgMembership.organization.aiTelemetryEnabled,
                           accessAuditLogEnabled:
                             orgMembership.organization.accessAuditLogEnabled,
+                          publicSharingDisabled:
+                            orgMembership.organization.publicSharingDisabled,
                           featureFlags: parseFlagsWithOrganizationDefaults(
                             dbUser.featureFlags,
                             orgMembership.organization.featureFlagOrgDefaults,
@@ -1067,22 +1080,22 @@ export async function getAuthOptions(
                           ),
                           cloudConfig: parsedCloudConfig.data,
                           projects: orgMembership.organization.projects
+                            // Only include projects the user can read
+                            .filter(
+                              (project) =>
+                                authorize(
+                                  { policies },
+                                  OrganizationId(orgMembership.organization.id),
+                                  "project:read",
+                                  ProjectId(project.id),
+                                ).success,
+                            )
                             .map((project) => {
-                              const projectRole = resolveProjectRole({
-                                projectId: project.id,
-                                projectMemberships:
-                                  orgMembership.ProjectMemberships,
-                                orgMembershipRole: orgMembership.role,
-                              });
                               return {
                                 id: project.id,
                                 name: project.name,
-                                role: projectRole,
                                 retentionDays: project.retentionDays,
                                 hasTraces: project.hasTraces,
-                                topicsEnabled: isTopicsProjectEnabled(
-                                  project.id,
-                                ),
                                 scoreEditsDisabled: shouldSkipScoresDedup(
                                   project.id,
                                 ),
@@ -1097,13 +1110,7 @@ export async function getAuthOptions(
                                   >) ?? {},
                                 createdAt: project.createdAt.toISOString(),
                               };
-                            })
-                            // Only include projects where the user has the required role
-                            .filter((project) =>
-                              projectRoleAccessRights[project.role].includes(
-                                "project:read",
-                              ),
-                            ),
+                            }),
 
                           // Enables features/entitlements based on the plan of the organization, either cloud or EE version when self-hosting
                           // If you edit this line, you risk executing code that is not MIT licensed (contained in /ee folders, see LICENSE)
@@ -1401,3 +1408,11 @@ const sanitizeServerSessionCallbackUrl = (
     },
   );
 };
+
+/** sessionPolicies loads the signed-in user's policy set, and none for a token without a live user. */
+async function sessionPolicies(
+  user: { id: string } | null,
+): Promise<Policy[][]> {
+  if (!user) return [];
+  return [await getPoliciesForUser(prisma, user.id)];
+}

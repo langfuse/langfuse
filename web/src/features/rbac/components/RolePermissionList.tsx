@@ -31,6 +31,8 @@ const entityLabels = {
   projects: "Project management",
   organization: "Organization",
   organizationMembers: "Organization members",
+  groups: "Groups",
+  organizationModels: "Organization models",
   organizationSettings: "Organization settings",
   organizationUsage: "Organization usage",
   organizationLlmApiKeys: "Organization LLM API keys",
@@ -38,6 +40,7 @@ const entityLabels = {
   orgAuditLogs: "Organization audit logs",
   projectAuditLogs: "Project audit logs",
   projectMembers: "Project members",
+  projectGroups: "Project groups",
   apiKeys: "API keys",
   objects: "Objects",
   traces: "Traces",
@@ -82,11 +85,11 @@ export const RolePermissionList = ({
   role,
   resourceKinds = resourceKindOrder,
 }: {
-  role: SystemRole;
+  role: RoleOrRoles;
   /** resourceKinds limits the list to the permission kinds that apply. */
   resourceKinds?: ResourceKind[];
 }) => {
-  const policies = applicablePolicies(role, resourceKinds);
+  const policies = rolePolicies(role, resourceKinds);
 
   if (policies.length === 0)
     return (
@@ -200,34 +203,40 @@ const compareActions = (a: string, b: string): number => {
 };
 
 export const rolePermissionCountLabel = (
-  role: SystemRole,
+  role: RoleOrRoles,
   resourceKinds: ResourceKind[] = resourceKindOrder,
 ): string =>
   `${rolePermissionCount(role, resourceKinds)} ${rolePermissionNoun(role, resourceKinds)}`;
 
 export const rolePermissionNoun = (
-  role: SystemRole,
+  role: RoleOrRoles,
   resourceKinds: ResourceKind[] = resourceKindOrder,
 ): string =>
   rolePermissionCount(role, resourceKinds) === 1 ? "permission" : "permissions";
 
 export const rolePermissionCount = (
-  role: SystemRole,
+  role: RoleOrRoles,
   resourceKinds: ResourceKind[] = resourceKindOrder,
 ): number =>
-  applicablePolicies(role, resourceKinds).reduce(
-    (total, policy) => total + policy.actions.length,
-    0,
-  );
+  new Set(
+    rolePolicies(role, resourceKinds).flatMap((policy) =>
+      policy.actions.map((action) => `${policy.resourceKind}/${action}`),
+    ),
+  ).size;
 
-/** applicablePolicies is a role's policies of the given resource kinds. */
-const applicablePolicies = (
-  role: SystemRole,
-  resourceKinds: ResourceKind[],
+/** rolePolicies is the policies of one or more roles, limited to the given resource kinds. */
+const rolePolicies = (
+  role: RoleOrRoles,
+  resourceKinds: ResourceKind[] = resourceKindOrder,
 ): SystemRolePolicy[] =>
-  systemRoleAccessRights[role].policies.filter((policy) =>
-    resourceKinds.includes(policy.resourceKind),
-  );
+  toRoles(role)
+    .flatMap((r) => systemRoleAccessRights[r].policies)
+    .filter((policy) => resourceKinds.includes(policy.resourceKind));
+
+export const toRoles = (role: RoleOrRoles): readonly SystemRole[] =>
+  typeof role === "string" ? [role] : role;
+
+export type RoleOrRoles = SystemRole | readonly SystemRole[];
 
 export type ResourceKind = SystemRolePolicy["resourceKind"];
 

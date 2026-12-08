@@ -19,7 +19,6 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { createInAppAgentConversationId } from "../ids";
 import {
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
   AgUiMessageSchema,
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
@@ -99,6 +98,7 @@ export type InAppAgentEntryPoint =
   | "keyboard_shortcut"
   | "command_menu"
   | "dashboard_widget"
+  | "new_dashboard"
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor";
@@ -231,6 +231,9 @@ type InAppAiAgentContextType = {
 };
 
 const InAppAiAgentContext = createContext<InAppAiAgentContextType | null>(null);
+
+/** Stable `true` while the project-scoped agent provider is mounted. */
+const InAppAiAgentAvailabilityContext = createContext(false);
 
 export type InAppAiAgentProviderProps = PropsWithChildren<{
   defaultOpen?: boolean;
@@ -584,9 +587,8 @@ function InAppAiAgentProviderInner({
             : false) ||
           (message.toolCalls?.some(
             (toolCall) =>
-              toolCall.function.name !== IN_APP_AGENT_REDIRECT_TOOL_NAME &&
-              (loadingEventIds.has(toolCall.id) ||
-                unresolvedActiveRunToolCallIds.has(toolCall.id)),
+              loadingEventIds.has(toolCall.id) ||
+              unresolvedActiveRunToolCallIds.has(toolCall.id),
           ) ??
             false),
       };
@@ -1546,21 +1548,23 @@ function InAppAiAgentProviderInner({
   );
 
   return (
-    <InAppAiAgentContext.Provider value={value}>
-      {children}
-      {/* Rendered here, not from the window host, which unmounts when the
-          assistant is closed — exactly when a notification matters most. */}
-      <InAppAgentActivityNotifications
-        notifications={activityNotifications}
-        onDelivered={markDelivered}
-        onOpenConversation={openConversationFromActivity}
-      />
-      <InAppAgentDisabledDialog
-        open={enableDialogOpen}
-        onOpenChange={setEnableDialogOpen}
-        organizationId={organization?.id}
-      />
-    </InAppAiAgentContext.Provider>
+    <InAppAiAgentAvailabilityContext.Provider value>
+      <InAppAiAgentContext.Provider value={value}>
+        {children}
+        {/* Rendered here, not from the window host, which unmounts when the
+            assistant is closed — exactly when a notification matters most. */}
+        <InAppAgentActivityNotifications
+          notifications={activityNotifications}
+          onDelivered={markDelivered}
+          onOpenConversation={openConversationFromActivity}
+        />
+        <InAppAgentDisabledDialog
+          open={enableDialogOpen}
+          onOpenChange={setEnableDialogOpen}
+          organizationId={organization?.id}
+        />
+      </InAppAiAgentContext.Provider>
+    </InAppAiAgentAvailabilityContext.Provider>
   );
 }
 
@@ -1661,7 +1665,7 @@ function useCanUseInAppAgent() {
  * show, and clicking opens the dialog that turns it on. Hidden entirely
  * when the instance-wide switch is off. */
 export function useIsInAppAgentLauncherVisible() {
-  const { isAvailable } = useInAppAiAgent();
+  const isAvailable = useContext(InAppAiAgentAvailabilityContext);
   const hasInAppAgentEntitlement = useHasEntitlement("in-app-agent");
   const { organization } = useQueryProjectOrOrganization();
   const session = useSession();

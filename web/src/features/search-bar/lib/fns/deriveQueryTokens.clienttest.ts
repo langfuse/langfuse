@@ -216,6 +216,9 @@ describe("deriveQueryTokens", () => {
       });
       expect(token?.collection?.values).toEqual(["alpha", "beta", "gamma"]);
       expect(token?.collection?.label).toContain(`${relation} 3 values`);
+      expect(token?.collection?.selection).toBe(
+        relation === "none of" ? "excluded" : "included",
+      );
       expect(token?.raw).toBe(draft);
       expect(
         token?.groups
@@ -224,6 +227,20 @@ describe("deriveQueryTokens", () => {
       ).toBe(draft);
     },
   );
+
+  it("colours a quoted metadata number as text, not as a number", () => {
+    const tone = (draft: string) =>
+      deriveQueryTokens({
+        draft,
+        scoreTypes: undefined,
+        registry: EVENTS_FIELD_REGISTRY,
+        showDiagnostics: false,
+        fieldReason: undefined,
+        freeTextReason: undefined,
+      })[0]?.groups?.[1]?.parts[0]?.tone;
+    expect(tone("metadata.attempt:=2")).toBe("number");
+    expect(tone('metadata.attempt:="2"')).toBe("value");
+  });
 
   it("describes a value group under NOT as an exclusion while keeping its source", () => {
     const draft = "NOT (name:(alpha OR beta OR gamma))";

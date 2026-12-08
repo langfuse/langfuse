@@ -21,19 +21,18 @@ import {
 import { assertUnreachable } from "@/src/utils/types";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Metric } from "@/src/components/design-system/Metric/Metric";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import Link from "next/link";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { ScoreBadge } from "@/src/components/ScoreBadge/ScoreBadge";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
-import { SingleLineOverflowList } from "@/src/components/SingleLineOverflowList";
+import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { OverflowCountBadge } from "@/src/components/OverflowCountBadge";
 import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
 import { CostBadge } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
 import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
@@ -118,6 +117,7 @@ type EntityDetailHeaderTitleProps = Pick<
   "title" | "itemType" | "titleTabs" | "titleTooltip" | "titleBadges"
 > & {
   titleLevel?: React.ComponentProps<typeof EntityTitle>["level"];
+  titleSize?: React.ComponentProps<typeof EntityTitle>["size"];
 };
 
 export type EntityDetailHeaderProps = EntityDetailHeaderTitleProps & {
@@ -204,7 +204,7 @@ export function ObservabilityEntityDetailHeader({
   const content = (
     <div
       className={cn(
-        "flex min-w-0 px-4 pt-0 pb-2",
+        "flex min-h-8 min-w-0 items-center px-4 pt-0 pb-2",
         !isLoading && stale.className,
       )}
       inert={!isLoading && stale.inert}
@@ -241,7 +241,7 @@ function EntityMetricsSkeleton() {
     <CollapsibleBadgeRow>
       {["w-16", "w-14", "w-24", "w-20", "w-40"].map((width) => (
         <Metric key={width}>
-          <Skeleton className={`h-3 ${width}`} />
+          <div className={`bg-skeleton h-3 rounded-md ${width}`} />
         </Metric>
       ))}
     </CollapsibleBadgeRow>
@@ -267,6 +267,7 @@ function EntityDetailHeaderChrome({
     titleTooltip,
     titleBadges,
     titleLevel,
+    titleSize,
     actions = [],
   } = headerProps;
   const [isMenuOpen, setMenuOpen] = useState(false);
@@ -514,10 +515,11 @@ function EntityDetailHeaderChrome({
             type={titleTabs ? undefined : itemType}
             title={title}
             level={titleLevel}
+            size={titleSize}
             tooltip={titleTooltip}
+            badges={titleBadges}
             isFocusable
           />
-          {titleBadges}
         </div>
         <div
           ref={clusterRef}
@@ -698,7 +700,14 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
           <div className="ph-no-capture flex max-h-[70vh] w-120 flex-col overflow-y-auto px-4">
             <div className="flex items-center justify-between gap-2 border-b py-2.5">
               <span className="text-sm font-bold">{metric.title}</span>
-              <TextLink path={metric.href} value={metric.linkText} />
+              <Link
+                className="text-link hover:text-link-hover inline-block max-w-full truncate align-middle text-xs leading-normal font-bold"
+                href={metric.href}
+                title={metric.linkText}
+                prefetch={false}
+              >
+                {metric.linkText}
+              </Link>
             </div>
             {metric.rows.map((row) => {
               // Several or captioned values get a line each under the label.
@@ -778,7 +787,7 @@ function EntityMetrics({ metrics }: { metrics: readonly HeaderMetric[] }) {
     ...values.filter((metric) => metric.overflowOnly),
   ];
   return (
-    <SingleLineOverflowList
+    <OverflowList
       spacing="comfortable"
       items={inlineMetrics}
       additionalOverflowCount={remainingMetrics.length}
@@ -788,8 +797,8 @@ function EntityMetrics({ metrics }: { metrics: readonly HeaderMetric[] }) {
         metric.type === "correction" ||
         (metric.type === "value" && metric.color === "filled")
       }
-      renderItem={(metric) => (
-        <span data-entity-metric="true" className="inline-flex min-w-0">
+      renderItem={(metric, { getItemProps }) => (
+        <span {...getItemProps()} data-entity-metric="true">
           <MetricChip metric={metric} />
         </span>
       )}

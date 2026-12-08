@@ -27,69 +27,6 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
     (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
   });
 
-  it.each([{ emailDomain: "example.com" }, { emailDomain: "langfuse.com" }])(
-    "rejects a Topics toggle in external view without a grant ($emailDomain)",
-    async (options) => {
-      const { caller, userId } = await createCaller({
-        ...options,
-        featureFlags: [
-          "templateFlag",
-          getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-        ],
-      });
-      await expect(
-        caller.userAccount.setFeaturePreviewEnabled({
-          flag: "langfuseTopics",
-          enabled: true,
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      const user = await prisma.user.findUniqueOrThrow({
-        where: { id: userId },
-      });
-      expect(user.featureFlags).toEqual([
-        "templateFlag",
-        getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-      ]);
-    },
-  );
-
-  it("lets internal staff manage Topics locally without changing other flags", async () => {
-    const { caller, userId } = await createCaller({
-      emailDomain: "clickhouse.com",
-    });
-    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "langfuseTopics",
-      enabled: true,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual(["templateFlag", "langfuseTopics"]);
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "langfuseTopics",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).not.toContain("langfuseTopics");
-  });
-
-  it("lets an external user turn off an existing Topics grant", async () => {
-    const { caller, userId } = await createCaller({
-      featureFlags: ["templateFlag", "langfuseTopics"],
-    });
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "langfuseTopics",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual(["templateFlag", getFeaturePreviewOptOutFlag("langfuseTopics")]);
-  });
-
   it("enables a preview, leaving other flags intact", async () => {
     const { caller, userId } = await createCaller({
       featureFlags: ["templateFlag"],
@@ -394,7 +331,6 @@ async function createCaller({
         internalFeatures: !featureFlags.includes(
           getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
         ),
-        langfuseTopics: featureFlags.includes("langfuseTopics"),
         sessionViewV2: featureFlags.includes("sessionViewV2"),
         sessionViewV2Timeline: featureFlags.includes("sessionViewV2Timeline"),
         templateFlag: featureFlags.includes("templateFlag"),

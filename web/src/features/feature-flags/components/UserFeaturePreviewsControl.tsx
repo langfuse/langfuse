@@ -9,6 +9,7 @@ import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
 import { PopoverContent } from "@/src/components/ui/popover";
 import {
   featurePreviewLabels,
+  isFeaturePreviewAvailable,
   defaultOnFeaturePreviewFlags,
   userFeaturePreviewFlags,
   type FeaturePreviewFlag,
@@ -16,6 +17,11 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+
+// Organization administrators manage preferences independently of each user's read path.
+const visiblePreviewFlags = userFeaturePreviewFlags.filter((flag) =>
+  isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
+);
 
 type FeaturePreviewManagement = {
   allowed: boolean;
@@ -77,10 +83,10 @@ export function UserFeaturePreviewsControl({
       );
     },
   });
-  const enabledCount = userFeaturePreviewFlags.filter(
+  const enabledCount = visiblePreviewFlags.filter(
     (flag) => featurePreviews[flag],
   ).length;
-  const totalCount = userFeaturePreviewFlags.length;
+  const totalCount = visiblePreviewFlags.length;
 
   if (!management.allowed) {
     return (
@@ -129,7 +135,7 @@ export function UserFeaturePreviewsControl({
               Changes apply to this user in every organization.
             </p>
           </div>
-          {userFeaturePreviewFlags.map((flag) => {
+          {visiblePreviewFlags.map((flag) => {
             const disabledByOrganization =
               defaultOnFeaturePreviewFlags.some(
                 (defaultFlag) => defaultFlag === flag,

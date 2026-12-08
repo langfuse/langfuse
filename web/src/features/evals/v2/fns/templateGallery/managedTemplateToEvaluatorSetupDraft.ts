@@ -1,3 +1,8 @@
+import {
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
+} from "@langfuse/shared";
+
 import type {
   EvaluatorSetupDraft,
   ManagedTemplate,
@@ -5,6 +10,7 @@ import type {
 
 function managedTemplateDefinition(
   evaluator: ManagedTemplate["evaluator"],
+  useTraceDefaultMapping: boolean,
 ): EvaluatorSetupDraft["definition"] {
   switch (evaluator.type) {
     case "LLM_AS_JUDGE":
@@ -27,7 +33,7 @@ function managedTemplateDefinition(
     case "CODE":
       return {
         type: evaluator.type,
-        sourceCode: evaluator.source,
+        sourceCode: evaluator.sourceByLanguage[evaluator.language],
         sourceCodeLanguage: evaluator.language,
       };
     case "DECISION_MODEL":
@@ -37,21 +43,40 @@ function managedTemplateDefinition(
         provider: "",
         model: "",
         vars: evaluator.state.map(({ key }) => key),
-        variableMapping: evaluator.state.map(({ key, defaultMapping }) => ({
-          templateVariable: key,
-          selectedColumnId: defaultMapping.field,
-          jsonSelector: null,
-        })),
+        variableMapping: evaluator.state.map(
+          ({ key, defaultMapping, traceDefaultMapping }) =>
+            useTraceDefaultMapping && traceDefaultMapping
+              ? {
+                  templateVariable: key,
+                  selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+                  jsonSelector: traceDefaultMapping.jsonSelector,
+                }
+              : {
+                  templateVariable: key,
+                  selectedColumnId: defaultMapping.field,
+                  jsonSelector: null,
+                },
+        ),
       };
   }
 }
 
 export function managedTemplateToEvaluatorSetupDraft(
   template: ManagedTemplate,
+  options?: { traceEvalsAvailable?: boolean },
 ): EvaluatorSetupDraft {
+  const defaultsToTraces =
+    Boolean(options?.traceEvalsAvailable) && template.target === "trace";
+  const sourceCodeDrafts =
+    template.evaluator.type === "CODE"
+      ? template.evaluator.sourceByLanguage
+      : undefined;
+
   return {
     name: template.name,
     description: template.description,
-    definition: managedTemplateDefinition(template.evaluator),
+    definition: managedTemplateDefinition(template.evaluator, defaultsToTraces),
+    ...(defaultsToTraces ? { targetObject: TopicsTargetObject } : {}),
+    ...(sourceCodeDrafts ? { sourceCodeDrafts } : {}),
   };
 }

@@ -29,7 +29,7 @@ import {
   type ClickHouseSelectQueryNode,
 } from "./nodes";
 import { describeRelation } from "./relations";
-import { TENANTED_TABLES } from "./schema";
+import { REGISTRY_TABLES } from "./schema";
 import { SelectRewriteTransformer } from "./transformer";
 
 const PROJECT_ID_COLUMN = "project_id";
@@ -152,14 +152,19 @@ function injectSelect(
   return {
     ...node,
     ...(where ? { where } : {}),
-    ...(joins.length ? { joins } : {}),
+    ...(joins.length > 0 ? { joins } : {}),
   };
 }
 
+/**
+ * Every registry table is tenanted. A global relation needs an exception
+ * here, not a flag in `schema.ts`, so opting a table out of the project scope
+ * is reviewed with this pass. Names outside the registry are CTEs.
+ */
 function isTenantedTable(
   r: ScopedRelation,
 ): r is Extract<ScopedRelation, { kind: "table" }> {
-  return r.kind === "table" && TENANTED_TABLES.has(r.tableName);
+  return r.kind === "table" && REGISTRY_TABLES.has(r.tableName);
 }
 
 /**
@@ -387,13 +392,13 @@ function stampTenancy<T extends object>(node: T): T {
 }
 
 /**
- * Re-stamp a tree after a later rewrite pass. Identity-based: a copied
- * property is not a valid stamp. Dedup lowering (and any future rewrite)
- * must call this on the node it returns, because a new root object is not
- * the object the tenancy pass stamped.
+ * Carries the stamp from a rewrite pass's input root `from` to the root `to`
+ * it returns, which is a new object. Identity-based: a copied property is not
+ * a valid stamp. If `from` is unstamped, `to` stays unstamped and the
+ * compiler refuses it.
  */
-export function stampCompiledTree<T extends object>(node: T): T {
-  return stampTenancy(node);
+export function stampCompiledTree<T extends object>(from: object, to: T): T {
+  return TENANCY_STAMPED.has(from) ? stampTenancy(to) : to;
 }
 
 export function assertTenancyStamped(node: RootOperationNode): void {

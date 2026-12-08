@@ -64,6 +64,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { handleGetScore } from "@/src/features/mcp/server/scores/tools/getScore";
 import type { ServerContext } from "@/src/features/mcp/types";
+import { mockAuthorizationContext } from "@/src/__tests__/server/mcp-helpers";
 import getTraceHandler from "@/src/pages/api/public/traces/[traceId]";
 import getScoresV3Handler from "@/src/pages/api/public/v3/scores";
 import getObservationsV2Handler from "@/src/pages/api/public/v2/observations";
@@ -242,12 +243,17 @@ describe("access events on the MCP getScore tool", () => {
       projectId: fixture.projectId,
       orgId: fixture.orgId,
       apiKeyId: apiKey.id,
-      accessLevel: "project",
       publicKey: fixture.publicKey,
       plan: "cloud:enterprise",
       rateLimitOverrides: [],
       accessAuditLogEnabled: true,
       auditRequest: { ip: "203.0.113.7", userAgent: "mcp-client" },
+      auth: mockAuthorizationContext({
+        projectId: fixture.projectId,
+        orgId: fixture.orgId,
+        apiKeyId: apiKey.id,
+        publicKey: fixture.publicKey,
+      }),
     };
   }
 
@@ -826,8 +832,8 @@ maybe("access events on tRPC events.byTraceId", () => {
         actor: expect.objectContaining({
           type: "USER",
           userId,
-          orgRole: Role.MEMBER,
-          projectRole: Role.VIEWER,
+          orgRole: "system/MEMBER",
+          projectRole: "system/VIEWER",
         }),
       }),
     ]);
@@ -876,7 +882,7 @@ maybe("access events on tRPC events.byTraceId", () => {
         actor: expect.objectContaining({
           type: "USER",
           userId,
-          orgRole: Role.VIEWER,
+          orgRole: "system/VIEWER",
           supportAccess: true,
         }),
       }),

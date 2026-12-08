@@ -1,4 +1,10 @@
-import { useId } from "react";
+import {
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  useId,
+} from "react";
+import Link from "next/link";
 import {
   Controller,
   useWatch,
@@ -7,27 +13,48 @@ import {
   type FieldPathByValue,
   type FieldValues,
 } from "react-hook-form";
+import { Info } from "@langfuse/icons";
 
+import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { Form } from "@/src/components/design-system/Form/Form";
-import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import {
+  GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
+  type GatewaySpendBudgetAlertThreshold,
+} from "@/src/features/ai-gateway/constants/gatewaySpendBudgetAlertThresholds";
 import {
   gatewaySpendBudgetIntervalOptions,
   type GatewaySpendBudgetInterval,
 } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetIntervalOptions";
+import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import type { GatewaySpendBudgetFormValue } from "@/src/features/ai-gateway/types/gatewaySpendBudgetFormSchema";
-import { PresetOption } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/components/PresetOption/PresetOption";
-
-type GatewaySpendBudgetFormValues = {
-  spendBudget: GatewaySpendBudgetFormValue;
-};
 
 const requestsBySubject = {
   key: "requests with this key",
   user: "requests with this user's keys",
+  group: "requests from members of this group",
+  groupMemberDefault:
+    "requests from each member of this group without a custom user budget",
   organization: "requests in this organization",
 } as const;
+
+const alertRecipientsBySubject = {
+  key: "the key owner and organization owners",
+  user: "the user and organization owners",
+  group: "organization owners",
+  groupMemberDefault: "the affected group member and organization owners",
+  organization: "organization owners",
+} as const;
+
+type TooltipTriggerPropsGetter = Parameters<
+  ComponentProps<typeof CustomTooltip>["children"]
+>[0]["getTriggerProps"];
+
+type GatewaySpendBudgetFormValues = {
+  spendBudget: GatewaySpendBudgetFormValue;
+};
 
 type GatewaySpendBudgetFieldProps<T extends GatewaySpendBudgetFormValues> = {
   control: Control<T>;
@@ -35,13 +62,20 @@ type GatewaySpendBudgetFieldProps<T extends GatewaySpendBudgetFormValues> = {
   subject: keyof typeof requestsBySubject;
   /** Locks the budget and explains why, e.g. while spend is not recorded. */
   disabledReason?: string;
+  /** Links the "model has no price" callout to the Connections & Models overview, where each connection shows its unpriced models. */
+  modelsHref?: string;
 };
 
 /** The budget as one labelled group, for forms where it sits among other fields. */
 export function GatewaySpendBudgetField<
   T extends GatewaySpendBudgetFormValues,
->({ control, subject, disabledReason }: GatewaySpendBudgetFieldProps<T>) {
-  const budget = useSpendBudget(control, subject, disabledReason);
+>({
+  control,
+  subject,
+  disabledReason,
+  modelsHref,
+}: GatewaySpendBudgetFieldProps<T>) {
+  const budget = useSpendBudget(control, subject, disabledReason, modelsHref);
 
   return (
     <CustomTooltip
@@ -54,40 +88,30 @@ export function GatewaySpendBudgetField<
       }
     >
       {({ getTriggerProps }) => (
-        <FormField
-          label="Spend budget"
-          description={budget.description}
-          registerLabelTooltip={getTriggerProps}
-        >
-          {(group) => (
-            <div
-              id={group.id}
-              role="group"
-              aria-label="Spend budget"
-              className="pt-1"
-            >
-              <SpendBudgetControls budget={budget} />
-            </div>
-          )}
-        </FormField>
+        <div role="group" aria-label="Spend budget">
+          <SpendBudgetSections
+            budget={budget}
+            subject={subject}
+            label="Spend budget"
+            registerLabelTooltip={getTriggerProps}
+          />
+        </div>
       )}
     </CustomTooltip>
   );
 }
 
-/** The budget's amount and reset inputs without a group heading, for forms that are only about the budget. */
+/** The budget's amount, reset, and alert inputs for forms that are only about the budget. */
 function GatewaySpendBudgetInputs<T extends GatewaySpendBudgetFormValues>({
   control,
   subject,
   disabledReason,
+  modelsHref,
 }: GatewaySpendBudgetFieldProps<T>) {
-  const budget = useSpendBudget(control, subject, disabledReason);
+  const budget = useSpendBudget(control, subject, disabledReason, modelsHref);
 
   return (
-    <div className="space-y-2">
-      <SpendBudgetControls budget={budget} />
-      <p className="text-muted-foreground text-sm">{budget.description}</p>
-    </div>
+    <SpendBudgetSections budget={budget} subject={subject} label="Budget" />
   );
 }
 
@@ -135,8 +159,8 @@ function GatewaySpendBudgetRow<T extends FieldValues>({
         control={control}
         name={`${name}.interval`}
         render={({ field }) => (
-          <IntervalPresets
-            label={`${label} budget resets`}
+          <IntervalTabs
+            ariaLabel={`${label} budget resets`}
             value={field.value}
             disabled={disabled}
             onSelect={field.onChange}
@@ -149,74 +173,304 @@ function GatewaySpendBudgetRow<T extends FieldValues>({
 
 GatewaySpendBudgetField.Row = GatewaySpendBudgetRow;
 
-type SpendBudget = ReturnType<typeof useSpendBudget>;
-
-function useSpendBudget<T extends GatewaySpendBudgetFormValues>(
-  formControl: Control<T>,
-  subject: keyof typeof requestsBySubject,
-  disabledReason: string | undefined,
-) {
-  // React Hook Form cannot narrow the paths of a generic form; every form here has `spendBudget`.
-  const control =
-    formControl as unknown as Control<GatewaySpendBudgetFormValues>;
-  const requests = capitalize(requestsBySubject[subject]);
-  const interval = useWatch({ control, name: "spendBudget.interval" });
-  const description =
-    disabledReason ??
-    (interval === "TOTAL"
-      ? `${requests} are rejected once the budget is reached.`
-      : `${requests} are rejected once the budget is reached, until it resets.`);
-
-  return {
-    control,
-    description,
-    disabled: disabledReason !== undefined,
-  };
+function SpendBudgetSections({
+  budget,
+  subject,
+  label,
+  registerLabelTooltip,
+}: {
+  budget: SpendBudget;
+  subject: keyof typeof alertRecipientsBySubject;
+  label: string;
+  registerLabelTooltip?: TooltipTriggerPropsGetter;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      <SpendBudgetControls
+        budget={budget}
+        label={label}
+        registerLabelTooltip={registerLabelTooltip}
+      />
+      <DisabledReasonTooltip reason={budget.disabledReason}>
+        <AlertThresholdField
+          control={budget.control}
+          subject={subject}
+          disabled={budget.disabled}
+        />
+      </DisabledReasonTooltip>
+    </div>
+  );
 }
 
-function SpendBudgetControls({ budget }: { budget: SpendBudget }) {
-  const { control, disabled } = budget;
+function SpendBudgetControls({
+  budget,
+  label,
+  registerLabelTooltip,
+}: {
+  budget: SpendBudget;
+  label: string;
+  registerLabelTooltip?: TooltipTriggerPropsGetter;
+}) {
+  const { control, description, disabled } = budget;
+  const amountId = useId();
+  const descriptionId = useId();
+  const errorId = useId();
 
   return (
-    <div className="flex flex-wrap items-start gap-4">
-      <div className="w-36">
-        <Form.Field
-          control={control}
-          name="spendBudget.limitUsd"
-          label="Amount (USD)"
+    <Controller
+      control={control}
+      name="spendBudget.limitUsd"
+      render={({ field: amountField, fieldState }) => {
+        const errorMessage = fieldState.error?.message;
+        const describedBy = [errorMessage ? errorId : undefined, descriptionId]
+          .filter(Boolean)
+          .join(" ");
+
+        return (
+          <BudgetFieldSection
+            label={label}
+            htmlFor={amountId}
+            description={description}
+            descriptionId={descriptionId}
+            errorMessage={errorMessage}
+            errorId={errorId}
+            registerLabelTooltip={registerLabelTooltip}
+          >
+            <DisabledReasonTooltip reason={budget.disabledReason}>
+              <div className="flex w-full flex-wrap items-center gap-3">
+                <div className="w-36 shrink-0">
+                  <AmountInput
+                    id={amountId}
+                    ariaDescribedBy={describedBy}
+                    field={amountField}
+                    hasError={!!fieldState.error}
+                    disabled={disabled}
+                  />
+                </div>
+                <div className="min-w-[min(100%,22rem)] flex-1">
+                  <Controller
+                    control={control}
+                    name="spendBudget.interval"
+                    render={({ field: intervalField }) => (
+                      <IntervalTabs
+                        ariaLabel="Resets"
+                        ariaDescribedBy={descriptionId}
+                        value={intervalField.value}
+                        disabled={disabled}
+                        layout="full"
+                        onSelect={intervalField.onChange}
+                      />
+                    )}
+                  />
+                </div>
+              </div>
+            </DisabledReasonTooltip>
+          </BudgetFieldSection>
+        );
+      }}
+    />
+  );
+}
+
+/** Disabled inputs take no pointer, so the reason shows on hovering a layer over them; the label's info stays reachable. */
+function DisabledReasonTooltip({
+  reason,
+  children,
+}: {
+  reason: string | undefined;
+  children: ReactElement;
+}) {
+  if (reason === undefined) return children;
+  return (
+    <DisabledActionTooltip label={reason} isFullWidth>
+      {children}
+    </DisabledActionTooltip>
+  );
+}
+
+function AlertThresholdField({
+  control,
+  subject,
+  disabled,
+}: {
+  control: Control<GatewaySpendBudgetFormValues>;
+  subject: keyof typeof alertRecipientsBySubject;
+  disabled: boolean;
+}) {
+  const groupId = useId();
+  const descriptionId = useId();
+
+  return (
+    <Controller
+      control={control}
+      name="spendBudget.alertThresholds"
+      render={({ field }) => (
+        <BudgetFieldSection
+          label="Email alerts"
+          description={`Emails ${alertRecipientsBySubject[subject]} when usage reaches a selected threshold.`}
+          descriptionId={descriptionId}
         >
-          {(field) => (
-            <AmountInput
-              id={field.id}
-              field={field}
-              hasError={!!field.error}
-              disabled={disabled}
-            />
-          )}
-        </Form.Field>
-      </div>
-      <Form.Field control={control} name="spendBudget.interval" label="Resets">
-        {(field) => (
-          <IntervalPresets
-            id={field.id}
-            label="Resets"
-            value={field.value}
+          <AlertThresholdCheckboxes
+            id={groupId}
+            ariaDescribedBy={descriptionId}
+            selected={field.value}
             disabled={disabled}
-            onSelect={field.onChange}
+            onChange={field.onChange}
           />
-        )}
-      </Form.Field>
+        </BudgetFieldSection>
+      )}
+    />
+  );
+}
+
+function BudgetFieldSection({
+  label,
+  htmlFor,
+  description,
+  descriptionId,
+  errorMessage,
+  errorId,
+  registerLabelTooltip,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  description: ReactNode;
+  descriptionId: string;
+  errorMessage?: string;
+  errorId?: string;
+  registerLabelTooltip?: TooltipTriggerPropsGetter;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-1.5">
+          {htmlFor ? (
+            <label htmlFor={htmlFor} className="text-sm leading-none font-bold">
+              {label}
+            </label>
+          ) : (
+            <span className="text-sm leading-none font-bold">{label}</span>
+          )}
+          {registerLabelTooltip ? (
+            <button
+              type="button"
+              {...registerLabelTooltip()}
+              aria-label={`About ${label}`}
+            >
+              <Info aria-hidden size="base" color="muted" />
+            </button>
+          ) : null}
+        </div>
+        <p id={descriptionId} className="text-muted-foreground text-sm">
+          {description}
+        </p>
+      </div>
+      <div className="flex flex-col gap-1">
+        {children}
+        {errorMessage && errorId ? (
+          <p id={errorId} className="text-destructive text-sm">
+            {errorMessage}
+          </p>
+        ) : null}
+      </div>
     </div>
+  );
+}
+
+function AlertThresholdCheckboxes({
+  id,
+  ariaDescribedBy,
+  selected,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  ariaDescribedBy: string | undefined;
+  selected: readonly GatewaySpendBudgetAlertThreshold[];
+  disabled: boolean;
+  onChange: (next: GatewaySpendBudgetAlertThreshold[]) => void;
+}) {
+  const handleToggle = (
+    threshold: GatewaySpendBudgetAlertThreshold,
+    checked: boolean,
+  ) => {
+    const next = checked
+      ? [...selected, threshold]
+      : selected.filter((current) => current !== threshold);
+    onChange(normalizeGatewaySpendBudgetAlertThresholds(next));
+  };
+
+  return (
+    <div
+      id={id}
+      role="group"
+      aria-label="Email alerts"
+      aria-describedby={ariaDescribedBy}
+      className="flex flex-wrap items-center gap-4"
+    >
+      {GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS.map((threshold) => (
+        <AlertThresholdCheckbox
+          key={threshold}
+          threshold={threshold}
+          checked={selected.includes(threshold)}
+          disabled={disabled}
+          onToggle={handleToggle}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AlertThresholdCheckbox({
+  threshold,
+  checked,
+  disabled,
+  onToggle,
+}: {
+  threshold: GatewaySpendBudgetAlertThreshold;
+  checked: boolean;
+  disabled: boolean;
+  onToggle: (
+    threshold: GatewaySpendBudgetAlertThreshold,
+    checked: boolean,
+  ) => void;
+}) {
+  const id = useId();
+  const handleCheckedChange = (next: boolean | "indeterminate") => {
+    onToggle(threshold, next === true);
+  };
+
+  return (
+    <label
+      htmlFor={id}
+      className={
+        disabled
+          ? "text-muted-foreground inline-flex cursor-not-allowed items-center gap-2 text-sm"
+          : "inline-flex cursor-pointer items-center gap-2 text-sm"
+      }
+    >
+      <Checkbox
+        id={id}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={handleCheckedChange}
+      />
+      <span>{threshold}%</span>
+    </label>
   );
 }
 
 function AmountInput({
   id,
+  ariaDescribedBy,
   field,
   hasError,
   disabled,
 }: {
   id: string;
+  ariaDescribedBy?: string;
   field: Pick<
     ControllerRenderProps<Record<string, string>, string>,
     "name" | "value" | "onChange" | "onBlur" | "ref"
@@ -237,46 +491,109 @@ function AmountInput({
       ref={field.ref}
       disabled={disabled}
       error={hasError}
+      aria-describedby={ariaDescribedBy}
       aria-invalid={hasError}
     />
   );
 }
 
-function IntervalPresets({
-  id,
-  label,
+function IntervalTabs({
+  ariaLabel,
+  ariaDescribedBy,
   value,
   disabled,
+  layout = "default",
   onSelect,
 }: {
-  id?: string;
-  label: string;
+  ariaLabel: string;
+  ariaDescribedBy?: string;
   value: GatewaySpendBudgetInterval;
   disabled: boolean;
+  layout?: "default" | "full";
   onSelect: (value: GatewaySpendBudgetInterval) => void;
 }) {
-  const radioName = useId();
+  const handleValueChange = (next: string) => {
+    const match = gatewaySpendBudgetIntervalOptions.find(
+      (option) => option.value === next,
+    );
+    if (match) onSelect(match.value);
+  };
+
   return (
-    <div
-      id={id}
-      role="radiogroup"
-      aria-label={label}
-      aria-disabled={disabled || undefined}
-      className="flex flex-wrap gap-2"
-    >
-      {gatewaySpendBudgetIntervalOptions.map((option) => (
-        <PresetOption
-          key={option.value}
-          name={radioName}
-          value={option.value}
-          label={option.label}
-          checked={value === option.value}
-          disabled={disabled}
-          onSelect={onSelect}
-        />
-      ))}
+    <div aria-describedby={ariaDescribedBy}>
+      <Tabs
+        activationMode="manual"
+        value={value}
+        onValueChange={handleValueChange}
+      >
+        <Tabs.List
+          variant="inset"
+          size="md"
+          layout={layout}
+          aria-label={ariaLabel}
+        >
+          {gatewaySpendBudgetIntervalOptions.map((option) => (
+            <Tabs.Trigger
+              key={option.value}
+              value={option.value}
+              label={option.label}
+              disabled={disabled}
+            />
+          ))}
+        </Tabs.List>
+      </Tabs>
     </div>
   );
+}
+
+type SpendBudget = ReturnType<typeof useSpendBudget>;
+
+function useSpendBudget<T extends GatewaySpendBudgetFormValues>(
+  formControl: Control<T>,
+  subject: keyof typeof requestsBySubject,
+  disabledReason: string | undefined,
+  modelsHref: string | undefined,
+) {
+  // React Hook Form cannot narrow the paths of a generic form; every form here has `spendBudget`.
+  const control =
+    formControl as unknown as Control<GatewaySpendBudgetFormValues>;
+  const requests = capitalize(requestsBySubject[subject]);
+  const interval = useWatch({ control, name: "spendBudget.interval" });
+  const unpricedPhrase = modelsHref ? (
+    <Link
+      href={modelsHref}
+      className="text-foreground underline underline-offset-2 hover:opacity-80"
+    >
+      model has no price
+    </Link>
+  ) : (
+    "model has no price"
+  );
+  let description: ReactNode;
+  if (disabledReason !== undefined) {
+    description = disabledReason;
+  } else if (interval === "TOTAL") {
+    description = (
+      <>
+        {requests} are rejected once the budget is reached or the{" "}
+        {unpricedPhrase}.
+      </>
+    );
+  } else {
+    description = (
+      <>
+        {requests} are rejected once the budget is reached (until it resets) or
+        the {unpricedPhrase}.
+      </>
+    );
+  }
+
+  return {
+    control,
+    description,
+    disabledReason,
+    disabled: disabledReason !== undefined,
+  };
 }
 
 function capitalize(text: string) {

@@ -24,6 +24,12 @@ import {
   type FieldRegistry,
 } from "../lib/fields";
 
+// A catalog line rather than prompt prose, so the managed prompt gets it
+// through `{{catalog}}` too. It restates the bar grammar: comparisons on
+// metadata are numeric, and `:=` is numeric only for an unquoted value that
+// `metadataNumberLiteral` accepts; every other `:=` value is text.
+const NUMERIC_METADATA_CATALOG_LINE = `- metadata.<key> (numeric): a metadata value compared as a number; matches stored "2" and "2.0" alike. Emit as {"type":"numberObject","column":"metadata","key":"<key>","operator":"=" | ">" | "<" | ">=" | "<=","value":<number>} when the request compares a metadata key with a number, and for every current metadata comparison (metadata.k:>2, metadata.k:<=1.5). Use "=" only with a plain decimal of at most 15 significant digits, without a leading zero, "+", exponent or bare point (2, -1.5, 0.25). A current equality is numeric only when its value is such a plain decimal and unquoted (metadata.k:=2). Every other equality is exact text, quoted (metadata.k:="2") or not (metadata.k:=007, metadata.k:=1e3, metadata.k:=1234567890123456789): keep it as type "stringObject" with operator "=" and a string value.`;
+
 /** The flat-FilterState `type`, operators, and value shape a field lowers to. */
 type FilterSpec = {
   type: string;
@@ -31,6 +37,7 @@ type FilterSpec = {
   value: string;
 };
 
+/** @internal */
 export function specForField(field: FieldDef): FilterSpec {
   switch (field.kind) {
     case "number":
@@ -87,7 +94,8 @@ function fieldCatalogLine(field: FieldDef): string {
 /**
  * The column catalog block: one line per registry field with its id,
  * aliases, unit, description, and the exact type/operators/value shape it
- * lowers to. Registry-derived so it can never drift from the grammar.
+ * lowers to, plus the numeric metadata shape on registries with
+ * `numericMetadata`. Registry-derived so it can never drift from the grammar.
  *
  * Shared by the code-built system prompt (`buildFilterSystemPrompt`) AND the
  * managed-prompt compile path (`{{catalog}}` in the Langfuse-hosted prompt)
@@ -96,10 +104,13 @@ function fieldCatalogLine(field: FieldDef): string {
 export function buildFieldCatalog(
   registry: FieldRegistry = EVENTS_FIELD_REGISTRY,
 ): string {
-  return registry.fields
+  const lines = registry.fields
     .filter((field) => field.directFilter !== false)
-    .map(fieldCatalogLine)
-    .join("\n");
+    .map(fieldCatalogLine);
+  if (registry.metadata && registry.numericMetadata) {
+    lines.push(NUMERIC_METADATA_CATALOG_LINE);
+  }
+  return lines.join("\n");
 }
 
 /**
@@ -236,7 +247,14 @@ If the request names a domain-specific attribute that is NOT a catalog column
 step"), filter on metadata: \`{"type":"stringObject","column":"metadata","key":"<key>",...}\`.
 When the observed project data lists a metadata key that matches the user's
 phrase (e.g. "routing queue" → metadata.routing.queue), use that exact key. Use
-"contains" when the user gives a fuzzy/partial value, "=" for an exact value.
+"contains" when the user gives a fuzzy/partial value, "=" for an exact value.${
+    registry.numericMetadata
+      ? `
+To compare a metadata value as a number, or for a current filter that the
+"metadata.<key> (numeric)" catalog line marks as numeric, use that line (type
+"numberObject").`
+      : ""
+  }
 
 ## Scores (evaluation results)
 

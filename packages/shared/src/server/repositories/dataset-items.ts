@@ -1,4 +1,11 @@
-import { Dataset, DatasetItem, DatasetStatus, prisma, Prisma } from "../../db";
+import {
+  Dataset,
+  DatasetItem,
+  DatasetStatus,
+  prisma,
+  Prisma,
+  withPostgresQueryName,
+} from "../../db";
 import type { FilterState } from "../../types";
 import { tableColumnsToSqlFilterAndPrefix } from "../filterToPrisma";
 import { datasetItemsFilterCols } from "./dataset-items-columns";
@@ -29,6 +36,7 @@ import {
 
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
 import { postgresSearchCondition } from "../queries/postgres-sql/search";
@@ -703,19 +711,15 @@ export async function createManyDatasetItems(props: {
         failedCount++;
 
         // Validation failed - add errors with original index
-        if (result.cause?.inputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "input",
-            errors: result.cause.inputErrors,
-          });
-        }
-        if (result.cause?.expectedOutputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "expectedOutput",
-            errors: result.cause.expectedOutputErrors,
-          });
+        for (const field of ["input", "expectedOutput", "metadata"] as const) {
+          const errors = result.cause?.[`${field}Errors`];
+          if (errors) {
+            validationErrors.push({
+              itemIndex: item.originalIndex,
+              field,
+              errors,
+            });
+          }
         }
       } else {
         successCount++;
@@ -741,12 +745,13 @@ export async function createManyDatasetItems(props: {
   // unresolvable reference (missing or not-yet-uploaded media) against its item
   // and drop the item, so the early return below handles schema and media
   // failures uniformly.
-  const unresolvableMedia = preparedItems.length
-    ? await findUnresolvableMediaReferences({
-        projectId: props.projectId,
-        items: preparedItems,
-      })
-    : [];
+  const unresolvableMedia =
+    preparedItems.length > 0
+      ? await findUnresolvableMediaReferences({
+          projectId: props.projectId,
+          items: preparedItems,
+        })
+      : [];
   if (unresolvableMedia.length > 0) {
     const failedItemIndices = new Set(
       unresolvableMedia.map((r) => r.itemIndex),
@@ -923,6 +928,7 @@ export type PayloadError = {
   cause?: {
     inputErrors?: FieldValidationError[];
     expectedOutputErrors?: FieldValidationError[];
+    metadataErrors?: FieldValidationError[];
   };
 };
 
@@ -955,8 +961,6 @@ export type CreateManyItemsInsert = {
  */
 export type CreateManyValidationError = {
   itemIndex: number;
-  // "metadata" only occurs for media-reference errors; schema validation
-  // reports input/expectedOutput.
   field: DatasetItemMediaField;
   errors: Array<{
     path: string;
@@ -1492,7 +1496,10 @@ async function getDatasetItemsInternal<
     params.offset,
   );
 
-  const result = await prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query);
+  const result = await withPostgresQueryName(
+    "dataset_items.list_at_version",
+    () => prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query),
+  );
 
   // Deduplicate by id in application code (keep first occurrence, which is most recent due to ORDER BY valid_from DESC)
   // This is needed because during migration transition, there may be multiple rows with valid_to IS NULL for the same id.
@@ -1534,7 +1541,10 @@ async function getDatasetItemsCountAtVersionInternal(params: {
     params.searchType,
   );
 
-  const result = await prisma.$queryRaw<Array<{ count: bigint }>>(query);
+  const result = await withPostgresQueryName(
+    "dataset_items.count_at_version",
+    () => prisma.$queryRaw<Array<{ count: bigint }>>(query),
+  );
 
   return result.length > 0 ? Number(result[0].count) : 0;
 }
@@ -1699,8 +1709,10 @@ export async function getDatasetItems<
           offset,
         );
 
-        const result =
-          await prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query);
+        const result = await withPostgresQueryName(
+          "dataset_items.list_stateful",
+          () => prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query),
+        );
 
         return result.map((row) =>
           convertLatestRowToDomain(row, includeIO, includeDatasetName),
@@ -1792,7 +1804,10 @@ export async function getDatasetItemsCount(props: {
           props.searchType,
         );
 
-        const result = await prisma.$queryRaw<Array<{ count: bigint }>>(query);
+        const result = await withPostgresQueryName(
+          "dataset_items.count_stateful",
+          () => prisma.$queryRaw<Array<{ count: bigint }>>(query),
+        );
         return result.length > 0 ? Number(result[0].count) : 0;
       }
 

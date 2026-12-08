@@ -1,9 +1,6 @@
 import { useState } from "react";
-import { BookOpen } from "@langfuse/icons";
-
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { GatewayAnalyticsDashboard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsDashboard/GatewayAnalyticsDashboard";
 import { GatewayAnalyticsNoKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsNoKeysEmptyState/GatewayAnalyticsNoKeysEmptyState";
 import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgetSizeClasses";
@@ -14,18 +11,18 @@ import {
   GATEWAY_FIRST_REQUEST_DOCS_URL,
 } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/CreateGatewayApiKeyDialogController";
+import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
 import { ConnectedGatewayCreateFirstKeyPlaceholder } from "@/src/features/ai-gateway/components/GatewayCreateFirstKeyPlaceholder/ConnectedGatewayCreateFirstKeyPlaceholder";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { GatewayIdleDiagram } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayIdleDiagram";
+import { GatewayTrafficDiagram } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayTrafficDiagram";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
+import { useGatewayExceededBudgetStatus } from "@/src/features/ai-gateway/hooks/useGatewayExceededBudgetStatus";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import type { TimeRange } from "@/src/utils/date-range-utils";
 import { cn } from "@/src/utils/tailwind";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
-import { getGatewaySetupHeroProviders } from "@/src/features/ai-gateway/components/GatewayOverviewPage/fns/getGatewaySetupHeroProviders";
-import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
 import { GATEWAY_ANALYTICS_TIME_RANGE_PRESETS } from "@/src/features/ai-gateway/constants/gatewayAnalyticsTimeRangePresets";
 
 /**
@@ -59,6 +56,7 @@ function GatewayAnalyticsContent({
   onCreateKey: () => void;
 }) {
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  const exceededBudget = useGatewayExceededBudgetStatus(organizationId);
   const view = useGatewayAnalyticsView(organizationId);
   const [timeRange, setTimeRange] = useState<TimeRange>({
     range: "last30Days",
@@ -66,21 +64,30 @@ function GatewayAnalyticsContent({
 
   if (view === "notSetUp") return <ConnectedGatewayNotSetUpNotice />;
   if (view === "notRecorded") {
-    return (
-      <AnalyticsNotRecorded
-        organizationId={organizationId}
-        canManageGateway={canManageGateway}
-      />
-    );
+    return <AnalyticsNotRecorded canManageGateway={canManageGateway} />;
   }
+  const exceededBanner = exceededBudget ? (
+    <GatewayBudgetExceededBanner
+      organizationId={organizationId}
+      page="overview"
+      canManageGateway={exceededBudget.canManageGateway}
+      exceeded={exceededBudget.exceeded}
+    />
+  ) : null;
+
   if (view === "noKeys") {
-    return canManageGateway ? (
-      <NoKeysEmptyState organizationId={organizationId} />
-    ) : (
-      <ConnectedGatewayCreateFirstKeyPlaceholder
-        organizationId={organizationId}
-        onCreateKey={onCreateKey}
-      />
+    return (
+      <div className="flex flex-col gap-4">
+        {exceededBanner}
+        {canManageGateway ? (
+          <NoKeysEmptyState organizationId={organizationId} />
+        ) : (
+          <ConnectedGatewayCreateFirstKeyPlaceholder
+            organizationId={organizationId}
+            onCreateKey={onCreateKey}
+          />
+        )}
+      </div>
     );
   }
   return (
@@ -95,22 +102,23 @@ function GatewayAnalyticsContent({
           triggerClassName="px-2"
         />
       </PageHeaderControlsPortal>
-      {view === "loading" ? (
-        <AnalyticsSkeleton />
-      ) : (
-        <GatewayAnalyticsDashboard
-          organizationId={organizationId}
-          timeRange={timeRange}
-          canManageGateway={canManageGateway}
-        />
-      )}
+      <div className="flex flex-col gap-4">
+        {exceededBanner}
+        {view === "loading" ? (
+          <AnalyticsSkeleton />
+        ) : (
+          <GatewayAnalyticsDashboard
+            organizationId={organizationId}
+            timeRange={timeRange}
+            canManageGateway={canManageGateway}
+          />
+        )}
+      </div>
     </>
   );
 }
 
 function NoKeysEmptyState({ organizationId }: { organizationId: string }) {
-  const { connectedProviders } = useGatewayModelConnections(organizationId);
-
   return (
     <GatewayAnalyticsNoKeysEmptyState
       gatewayKeysHref={buildGatewayPagePath(
@@ -118,20 +126,15 @@ function NoKeysEmptyState({ organizationId }: { organizationId: string }) {
         GATEWAY_PAGE_SLUGS.apiKeys,
       )}
       docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
-      providers={getGatewaySetupHeroProviders(connectedProviders)}
     />
   );
 }
 
 function AnalyticsNotRecorded({
-  organizationId,
   canManageGateway,
 }: {
-  organizationId: string;
   canManageGateway: boolean;
 }) {
-  const { connectedProviders } = useGatewayModelConnections(organizationId);
-
   return (
     <GatewayPlaceholder.Frame
       title="Gateway requests aren’t recorded"
@@ -144,13 +147,9 @@ function AnalyticsNotRecorded({
       <Button
         variant="outline"
         text="How gateway analytics work"
-        icon={BookOpen}
         href={GATEWAY_ANALYTICS_DOCS_URL}
       />
-      <GatewayIdleDiagram
-        providers={getGatewaySetupHeroProviders(connectedProviders)}
-        label="Not recorded"
-      />
+      <GatewayTrafficDiagram />
     </GatewayPlaceholder.Frame>
   );
 }
@@ -164,10 +163,10 @@ function AnalyticsSkeleton() {
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
         {GATEWAY_ANALYTICS_WIDGETS.map((widget) => (
-          <Skeleton
+          <div
             key={widget.id}
             className={cn(
-              "rounded-lg",
+              "bg-skeleton rounded-lg",
               GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES[widget.size],
             )}
           />

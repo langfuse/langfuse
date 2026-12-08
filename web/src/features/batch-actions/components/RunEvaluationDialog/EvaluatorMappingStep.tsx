@@ -1,15 +1,11 @@
 /* eslint-disable no-nested-ternary */
-import { useStore } from "zustand";
 import type { ReactNode } from "react";
 
 import { Card, CardContent } from "@/src/components/ui/card";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
-import type {
-  RuleEvaluatorOption,
-  RuleSetupStore,
-} from "@/src/features/evals/v2/types/rules";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
+import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import {
   useRuleCostEstimate,
   type RuleCostEstimate,
@@ -19,7 +15,6 @@ import { usdFormatter } from "@/src/utils/numbers";
 
 export function EvaluatorMappingStep({
   projectId,
-  store,
   evaluatorOptions,
   isQueryLoading,
   isQueryError,
@@ -30,7 +25,6 @@ export function EvaluatorMappingStep({
   costObservationCount,
 }: {
   projectId: string;
-  store: RuleSetupStore;
   evaluatorOptions: RuleEvaluatorOption[];
   isQueryLoading: boolean;
   isQueryError: boolean;
@@ -43,7 +37,6 @@ export function EvaluatorMappingStep({
   if (costObservationCount == null) {
     return (
       <EvaluatorMappingEditor
-        store={store}
         evaluatorOptions={evaluatorOptions}
         isQueryLoading={isQueryLoading}
         isQueryError={isQueryError}
@@ -66,7 +59,6 @@ export function EvaluatorMappingStep({
   return (
     <EvaluatorMappingStepWithCosts
       projectId={projectId}
-      store={store}
       evaluatorOptions={evaluatorOptions}
       isQueryLoading={isQueryLoading}
       isQueryError={isQueryError}
@@ -81,7 +73,6 @@ export function EvaluatorMappingStep({
 
 function EvaluatorMappingStepWithCosts({
   projectId,
-  store,
   evaluatorOptions,
   isQueryLoading,
   isQueryError,
@@ -92,7 +83,6 @@ function EvaluatorMappingStepWithCosts({
   costObservationCount,
 }: {
   projectId: string;
-  store: RuleSetupStore;
   evaluatorOptions: RuleEvaluatorOption[];
   isQueryLoading: boolean;
   isQueryError: boolean;
@@ -102,10 +92,11 @@ function EvaluatorMappingStepWithCosts({
   sampleObject: Record<string, unknown> | null;
   costObservationCount: number;
 }) {
-  const assignments = useStore(store, (state) => state.assignments);
+  const hasAssignments = useRuleSetupStore(
+    (state) => state.assignments.length > 0,
+  );
   const costEstimate = useRuleCostEstimate({
     projectId,
-    store,
     matchingObservations: costObservationCount,
   });
   const availableEstimates = costEstimate.estimates.filter(
@@ -115,39 +106,38 @@ function EvaluatorMappingStepWithCosts({
     (total, estimate) => total + (estimate.estimatedCostUsd ?? 0),
     0,
   );
-  const footerTrailing =
-    assignments.length > 0 ? (
-      <div className="w-48 border-t pt-2 text-right text-sm">
-        {availableEstimates.length > 0 ? (
-          <div>
-            <div className="flex items-center justify-end gap-1.5">
-              <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
-                ≈ {usdFormatter(totalCostUsd, 2, 2)}
-              </p>
-              <InfoTooltip label="About total estimated LLM costs">
-                Sum of the available LLM cost estimates for this run.
-              </InfoTooltip>
-            </div>
-            <p className="text-muted-foreground text-xs whitespace-nowrap">
-              estimated LLM costs for this run
+  const footerTrailing = hasAssignments ? (
+    <div className="w-48 border-t pt-2 text-right text-sm">
+      {availableEstimates.length > 0 ? (
+        <div>
+          <div className="flex items-center justify-end gap-1.5">
+            <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
+              ≈ {usdFormatter(totalCostUsd, 2, 2)}
             </p>
+            <InfoHint
+              label="About total estimated LLM costs"
+              content="Sum of the available LLM cost estimates for this run."
+            />
           </div>
-        ) : costEstimate.status === "estimating" ? (
-          <Skeleton className="ml-auto h-5 w-28" />
-        ) : (
-          <div>
-            <p className="font-mono font-bold">Unavailable</p>
-            <p className="text-muted-foreground text-xs whitespace-nowrap">
-              estimated LLM costs for this run
-            </p>
-          </div>
-        )}
-      </div>
-    ) : null;
+          <p className="text-muted-foreground text-xs whitespace-nowrap">
+            estimated LLM costs for this run
+          </p>
+        </div>
+      ) : costEstimate.status === "estimating" ? (
+        <div className="bg-skeleton ml-auto h-5 w-28 rounded-md" />
+      ) : (
+        <div>
+          <p className="font-mono font-bold">Unavailable</p>
+          <p className="text-muted-foreground text-xs whitespace-nowrap">
+            estimated LLM costs for this run
+          </p>
+        </div>
+      )}
+    </div>
+  ) : null;
 
   return (
     <EvaluatorMappingEditor
-      store={store}
       evaluatorOptions={evaluatorOptions}
       isQueryLoading={isQueryLoading}
       isQueryError={isQueryError}
@@ -158,13 +148,12 @@ function EvaluatorMappingStepWithCosts({
       costEstimates={costEstimate.estimates}
       estimatingEvaluatorIds={costEstimate.estimatingEvaluatorIds}
       footerTrailing={footerTrailing}
-      costError={costEstimate.status === "error" && assignments.length > 0}
+      costError={costEstimate.status === "error" && hasAssignments}
     />
   );
 }
 
 function EvaluatorMappingEditor({
-  store,
   evaluatorOptions,
   isQueryLoading,
   isQueryError,
@@ -177,7 +166,6 @@ function EvaluatorMappingEditor({
   footerTrailing,
   costError,
 }: {
-  store: RuleSetupStore;
   evaluatorOptions: RuleEvaluatorOption[];
   isQueryLoading: boolean;
   isQueryError: boolean;
@@ -205,7 +193,6 @@ function EvaluatorMappingEditor({
           <>
             <EvaluatorAssignmentsEditor
               evaluatorOptions={evaluatorOptions}
-              store={store}
               search={search}
               onSearchChange={onSearchChange}
               sampleObject={sampleObject}

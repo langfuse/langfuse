@@ -158,6 +158,12 @@ export type FieldRegistry = {
   metadataNamespaces?: Readonly<Record<string, string>>;
   /** Keyed option roots (`topics.<facet>:<value>`) mapped to categoryOptions columns. */
   keyedOptionNamespaces?: Readonly<Record<string, string>>;
+  /** Promote observed keys under `keyedOptionNamespaces` into top-level field completions. */
+  promoteKeyedOptionKeys?: boolean;
+  /** Per-column, per-key display/filter value bijections for keyed categoryOptions (e.g. topics.<facet>). */
+  keyedOptionMaps?: Readonly<
+    Record<string, Readonly<Record<string, KeyedFieldOptionMaps>>>
+  >;
   scores: boolean;
   /** Trace-level `traceScores.<name>` paths. Views whose backend has no
    *  trace-score columns (sessions) keep observation scores without them. */
@@ -384,6 +390,8 @@ export function extendFieldRegistryWithColumns(
     metadata: registry.metadata,
     metadataNamespaces: registry.metadataNamespaces,
     keyedOptionNamespaces: registry.keyedOptionNamespaces,
+    promoteKeyedOptionKeys: registry.promoteKeyedOptionKeys,
+    keyedOptionMaps: registry.keyedOptionMaps,
     scores: registry.scores,
     traceScores: registry.traceScores,
     allowFreeText: registry.allowFreeText,
@@ -395,6 +403,7 @@ export function extendFieldRegistryWithColumns(
     defaultTextField: registry.defaultTextField,
     freeTextScopeLabel: registry.freeTextScopeLabel,
     searchExamples: registry.searchExamples,
+    searchPlaceholder: registry.searchPlaceholder,
     hasExample: registry.hasExample,
     recentSearches: registry.recentSearches,
     aiFilterPrompt: registry.aiFilterPrompt,
@@ -437,6 +446,8 @@ export function withFieldOptions(
     numericMetadata: registry.numericMetadata,
     metadataNamespaces: registry.metadataNamespaces,
     keyedOptionNamespaces: registry.keyedOptionNamespaces,
+    promoteKeyedOptionKeys: registry.promoteKeyedOptionKeys,
+    keyedOptionMaps: registry.keyedOptionMaps,
     scores: registry.scores,
     traceScores: registry.traceScores,
     allowFreeText: registry.allowFreeText,
@@ -448,10 +459,50 @@ export function withFieldOptions(
     defaultTextField: registry.defaultTextField,
     freeTextScopeLabel: registry.freeTextScopeLabel,
     searchExamples: registry.searchExamples,
+    searchPlaceholder: registry.searchPlaceholder,
     hasExample: registry.hasExample,
     recentSearches: registry.recentSearches,
     aiFilterPrompt: registry.aiFilterPrompt,
     aiContextFields: registry.aiContextFields,
+  });
+}
+
+export type KeyedFieldOptionMaps = {
+  /** Display/query label → canonical FilterState value. */
+  filterValueByDisplayValue: ReadonlyMap<string, string>;
+  /** Canonical FilterState value → display/query label. */
+  displayValueByFilterValue: ReadonlyMap<string, string>;
+};
+
+/** `registry` with per-key labeled options on a keyed categoryOptions column (e.g. `topics`). */
+export function withKeyedFieldOptions(
+  registry: FieldRegistry,
+  column: string,
+  optionsByKey: Readonly<Record<string, readonly SingleValueOption[]>>,
+): FieldRegistry {
+  const columnMaps: Record<string, KeyedFieldOptionMaps> = {};
+  for (const [key, options] of Object.entries(optionsByKey)) {
+    columnMaps[key] = {
+      filterValueByDisplayValue: new Map(
+        options.map((option) => [
+          option.displayValue ?? option.value,
+          option.value,
+        ]),
+      ),
+      displayValueByFilterValue: new Map(
+        options.map((option) => [
+          option.value,
+          option.displayValue ?? option.value,
+        ]),
+      ),
+    };
+  }
+  return createFieldRegistry({
+    ...registry,
+    keyedOptionMaps: {
+      ...registry.keyedOptionMaps,
+      [column]: columnMaps,
+    },
   });
 }
 
@@ -528,6 +579,7 @@ function eventsSourceField(id: string) {
 }
 
 /** The bar's events fields: each row joined with its `eventsPredicateSource` field. */
+/** @internal */
 export const FIELDS: FieldDef[] = Object.entries(EVENTS_FIELD_ROWS).map(
   ([id, row]) => ({
     id,
@@ -602,6 +654,8 @@ export function createFieldRegistry({
   numericMetadata = false,
   metadataNamespaces,
   keyedOptionNamespaces,
+  promoteKeyedOptionKeys,
+  keyedOptionMaps,
   scores,
   traceScores,
   allowFreeText,
@@ -627,6 +681,10 @@ export function createFieldRegistry({
   numericMetadata?: boolean;
   metadataNamespaces?: Readonly<Record<string, string>>;
   keyedOptionNamespaces?: Readonly<Record<string, string>>;
+  promoteKeyedOptionKeys?: boolean;
+  keyedOptionMaps?: Readonly<
+    Record<string, Readonly<Record<string, KeyedFieldOptionMaps>>>
+  >;
   scores: boolean;
   traceScores: boolean;
   allowFreeText: boolean;
@@ -680,6 +738,8 @@ export function createFieldRegistry({
     numericMetadata,
     metadataNamespaces,
     keyedOptionNamespaces,
+    promoteKeyedOptionKeys,
+    keyedOptionMaps,
     scores,
     traceScores,
     defaultTextField,

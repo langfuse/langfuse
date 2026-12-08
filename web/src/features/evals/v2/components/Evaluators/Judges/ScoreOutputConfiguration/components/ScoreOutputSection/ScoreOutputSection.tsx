@@ -12,7 +12,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  selectTriggerClassName,
+  selectTriggerButtonClassName,
 } from "@/src/components/ui/select";
 import {
   Popover,
@@ -41,29 +41,16 @@ const DEFAULT_CHOICES: ScoreOutputChoice[] = [{ label: "" }, { label: "" }];
 const DEFAULT_MIN_VALUE = "0";
 const DEFAULT_MAX_VALUE = "1";
 
-export type ScoreOutputConstraints = {
-  dataTypes?: ScoreOutputDataType[];
-  allowMultipleMatches?: boolean;
-};
-
 export function ScoreOutputSection({
   state,
   onChange,
   readOnly = false,
-  constraints,
 }: {
   state: ScoreOutputSelectorState;
   onChange: (next: ScoreOutputSelectorState) => void;
   readOnly?: boolean;
-  constraints?: ScoreOutputConstraints;
 }) {
   const boundsId = useId();
-  const dataTypeOptions = constraints?.dataTypes
-    ? DATA_TYPE_OPTIONS.filter((option) =>
-        constraints.dataTypes?.includes(option.value),
-      )
-    : DATA_TYPE_OPTIONS;
-  const allowMultipleMatches = constraints?.allowMultipleMatches ?? true;
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
   const [editingChoiceIndex, setEditingChoiceIndex] = useState<number | null>(
     null,
@@ -130,9 +117,10 @@ export function ScoreOutputSection({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span>Return</span>
-        {state.dataType === ScoreDataTypeEnum.CATEGORICAL &&
-        allowMultipleMatches ? (
+        <span className="text-muted-foreground w-16 shrink-0 font-bold">
+          Return
+        </span>
+        {state.dataType === ScoreDataTypeEnum.CATEGORICAL && (
           <Select
             value={state.shouldAllowMultipleMatches ? "multiple" : "one"}
             disabled={readOnly}
@@ -154,12 +142,10 @@ export function ScoreOutputSection({
               <SelectItem value="multiple">multiple</SelectItem>
             </SelectContent>
           </Select>
-        ) : (
-          <span>{allowMultipleMatches ? "a" : "one"}</span>
         )}
         <Select
           value={state.dataType}
-          disabled={readOnly || dataTypeOptions.length < 2}
+          disabled={readOnly}
           onValueChange={(value) =>
             handleDataTypeChange(value as ScoreOutputDataType)
           }
@@ -168,14 +154,14 @@ export function ScoreOutputSection({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {dataTypeOptions.map((option) => (
+            {DATA_TYPE_OPTIONS.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <span>
+        <span className="text-muted-foreground">
           {state.dataType === ScoreDataTypeEnum.CATEGORICAL &&
           state.shouldAllowMultipleMatches
             ? "scores"
@@ -184,18 +170,20 @@ export function ScoreOutputSection({
 
         {state.dataType === ScoreDataTypeEnum.NUMERIC && (
           <>
-            {minimum || maximum ? <span>with values</span> : null}
+            {minimum || maximum ? (
+              // Follows "score": a word space, not the row gap.
+              <span className="text-muted-foreground -ml-1">with values</span>
+            ) : null}
             <Popover>
               <PopoverTrigger asChild>
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  className={cn(selectTriggerClassName, "w-auto")}
+                  className={cn(selectTriggerButtonClassName, "w-auto")}
                   disabled={readOnly}
                 >
                   {numericBoundsLabel}
                   <DropdownIndicator />
-                </Button>
+                </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-72">
                 <div className="flex flex-col gap-4">
@@ -243,7 +231,7 @@ export function ScoreOutputSection({
 
         {state.dataType === ScoreDataTypeEnum.CATEGORICAL && (
           <>
-            <span>from</span>
+            <span className="text-muted-foreground">from</span>
             {state.choices.map((choice, index) => (
               <CategoryEditorPopover
                 key={index}
@@ -265,10 +253,9 @@ export function ScoreOutputSection({
                 onDone={() => setEditingChoiceIndex(null)}
               >
                 <PopoverTrigger asChild>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    className={cn(selectTriggerClassName, "w-auto")}
+                    className={cn(selectTriggerButtonClassName, "w-auto")}
                     disabled={readOnly}
                   >
                     <span>
@@ -292,7 +279,7 @@ export function ScoreOutputSection({
                       </Tooltip>
                     ) : null}
                     {!readOnly ? <DropdownIndicator /> : null}
-                  </Button>
+                  </button>
                 </PopoverTrigger>
               </CategoryEditorPopover>
             ))}
@@ -330,11 +317,11 @@ export function ScoreOutputSection({
 
         {state.dataType === ScoreDataTypeEnum.BOOLEAN && (
           <>
-            <span>as</span>
+            <span className="text-muted-foreground">as</span>
             <span className="bg-muted/50 text-foreground inline-flex h-8 items-center rounded-md border px-3 opacity-50">
               true
             </span>
-            <span>or</span>
+            <span className="text-muted-foreground">or</span>
             <span className="bg-muted/50 text-foreground inline-flex h-8 items-center rounded-md border px-3 opacity-50">
               false
             </span>

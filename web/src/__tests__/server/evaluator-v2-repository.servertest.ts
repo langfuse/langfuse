@@ -1,7 +1,9 @@
 import { randomUUID } from "crypto";
 import {
+  EvalTemplateType,
   getCodeEvalVariableMapping,
   LLMAdapter,
+  TopicsTargetObject,
   type FilterState,
 } from "@langfuse/shared";
 import { encrypt } from "@langfuse/shared/encryption";
@@ -498,6 +500,62 @@ describe("evaluator v2 repository", () => {
 
       expect(result).toEqual({
         evaluators: [expect.objectContaining({ id: matching.id })],
+        totalItems: 1,
+      });
+    });
+
+    it("ignores an active Topics rule in the status filter, as in the row", async () => {
+      const evaluator = await createEvaluator();
+      const facet = await prisma.evaluator.create({
+        data: {
+          projectId,
+          name: `facet-${randomUUID()}`,
+          type: EvalTemplateType.FACET,
+          versions: { create: { version: 1 } },
+        },
+      });
+      await prisma.evaluationRule.create({
+        data: {
+          projectId,
+          name: `topics-rule-${randomUUID()}`,
+          targetObject: TopicsTargetObject,
+          status: "ACTIVE",
+          filter: [],
+          sampling: 1,
+          delay: 0,
+          assignments: {
+            create: [
+              { projectId, evaluatorId: facet.id },
+              { projectId, evaluatorId: evaluator.id },
+            ],
+          },
+        },
+      });
+      const listByStatus = (status: "ACTIVE" | "INACTIVE") =>
+        evaluatorRepository.listEvaluators({
+          prisma,
+          projectId,
+          page: 1,
+          limit: 50,
+          includeTraceTranscriptAssignments: true,
+          filter: [
+            {
+              column: "status",
+              type: "stringOptions",
+              operator: "any of",
+              value: [status],
+            },
+          ],
+        });
+
+      await expect(listByStatus("ACTIVE")).resolves.toEqual({
+        evaluators: [],
+        totalItems: 0,
+      });
+      await expect(listByStatus("INACTIVE")).resolves.toEqual({
+        evaluators: [
+          expect.objectContaining({ id: evaluator.id, hasActiveRules: false }),
+        ],
         totalItems: 1,
       });
     });

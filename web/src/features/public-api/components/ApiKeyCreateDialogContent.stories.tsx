@@ -104,3 +104,14 @@ export const Created = meta.story({
     }
   },
 });
+
+export const CreatedWithRole = meta.story({
+  args: {
+    type: "detail",
+    scope: "project",
+    secretKey: SECRET_KEY,
+    publicKey: "pk-lf-779bffdd-3973-4881-8cb0-06fd83d40ccc",
+    baseUrl: "https://cloud.langfuse.com",
+    role: "MEMBER",
+  },
+});

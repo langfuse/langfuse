@@ -5,7 +5,6 @@ import { observable } from "@trpc/server/observable";
 import { vi } from "vitest";
 import type { AppRouter } from "@/src/server/api/root";
 import {
-  EXPECTED_TRPC_BAD_REQUEST_PATHS,
   EXPECTED_TRPC_CONFLICT_PATHS,
   EXPECTED_TRPC_ERROR_CODES,
   buildIdLink,
@@ -18,7 +17,6 @@ import {
   isExpectedTrpcClientError,
   isNetworkConnectivityError,
   isTrpcResponseParseError,
-  isTrpcZodValidationError,
   MAX_TRPC_GET_URL_BYTES,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
@@ -26,6 +24,8 @@ import {
   shouldRetryResourceQuery,
   shouldSendQueryAsPost,
 } from "@/src/utils/api";
+import { EXPECTED_TRPC_BAD_REQUEST_PATHS } from "@/src/utils/trpcErrorClassification";
+import { isTrpcZodValidationError } from "@/src/utils/trpcValidationError";
 import { TrpcNonJsonResponseError } from "@/src/utils/trpcResponseParseError";
 import {
   getTrpcToastOperation,
@@ -659,21 +659,6 @@ describe("isExpectedTrpcClientError", () => {
     expect(isExpectedTrpcClientError(error)).toBe(true);
   });
 
-  it("treats an already-member invite conflict as expected", () => {
-    // members.create returns 409 only from the membership unique constraint
-    // (`rethrowIfMembershipExists`). The invite form shows that sentence.
-    expect(
-      isExpectedTrpcClientError(
-        trpcServerError({
-          code: "CONFLICT",
-          httpStatus: 409,
-          path: "members.create",
-          message: "User is already a member of this project",
-        }),
-      ),
-    ).toBe(true);
-  });
-
   it("does not treat CONFLICT on other procedures as expected", () => {
     // Negative fixture: duplicate-name / unique-constraint CONFLICTs must
     // still reach Sentry. Widening the allowlist would hide those.
@@ -699,8 +684,9 @@ describe("isExpectedTrpcClientError", () => {
 
   it("treats BAD_REQUEST on an allowlisted procedure as expected", () => {
     // Each path throws BAD_REQUEST for rejected user input the UI already
-    // explains: a remote-experiment URL, a model or gateway connection, or
-    // an invite for someone who is already a member or already invited.
+    // explains: a remote-experiment URL, a model or gateway connection, an
+    // invite for someone who is already a member or already invited, or a
+    // prompt export over the version limit.
     for (const path of EXPECTED_TRPC_BAD_REQUEST_PATHS) {
       expect(
         isExpectedTrpcClientError(

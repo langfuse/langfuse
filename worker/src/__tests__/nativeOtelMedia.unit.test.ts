@@ -2,14 +2,18 @@ import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { extractOtelMedia, validateOtelJson } from "@langfuse/native";
-import { MediaContentType } from "@langfuse/shared";
+import {
+  MediaContentType,
+  observationEvalFilterRecordColumns,
+} from "@langfuse/shared";
 import {
   mediaPayloadCases,
   PNG_BASE64,
   TEXT_BASE64,
-} from "../../../packages/shared/src/server/media/MediaPayloadProcessor.fixtures";
+} from "../../../packages/shared/src/server/media/__tests__/MediaPayloadProcessor.fixtures";
 import { getMediaId } from "../../../packages/shared/src/server/media/mediaService";
 import { processOtelMedia } from "../../../packages/shared/src/server/otel/OtelMediaProcessor";
+import { encodeOtelLookups } from "../features/otel-ingestion/encodeOtelLookups";
 
 vi.mock("../../../packages/shared/src/server/instrumentation", () => ({
   recordDistribution: vi.fn(),
@@ -21,7 +25,7 @@ type MediaBody = { contentType: string; bytes: Buffer };
 const MEDIA_BODY = Buffer.from("hi".repeat(2048));
 const MEDIA_BASE64 = MEDIA_BODY.toString("base64");
 const MEDIA_URI = `data:image/png;base64,${MEDIA_BASE64}`;
-const SMALL_MEDIA_BODY = Buffer.from("small media");
+const SMALL_MEDIA_BODY = Buffer.from("small media body");
 const SMALL_MEDIA_BASE64 = SMALL_MEDIA_BODY.toString("base64");
 const SMALL_MEDIA_URI = `data:image/png;base64,${SMALL_MEDIA_BASE64}`;
 
@@ -287,14 +291,14 @@ async function expectNativeMediaLifecycleParity(
     });
     const { finalized } = await processing.complete(
       mediaResults,
-      prepared.lookupRequests.map(() => ({})),
+      encodeOtelLookups(prepared.lookupRequests.map(() => ({}))),
       undefined,
-      true,
+      observationEvalFilterRecordColumns,
     );
     expect(finalized).toBeDefined();
-    expect((finalized!.evaluationRows[0] as { input: unknown }).input).toBe(
-      tsPayload.input,
-    );
+    expect(processing.takeEvaluationRow(0)).toMatchObject({
+      input: tsPayload.input,
+    });
   } finally {
     await processing?.dispose();
     await early.dispose();
@@ -577,8 +581,7 @@ describe(
     it.each(["deep objects", "many tiny media"] as const)(
       "handles %s entirely through the native API",
       async (shape) => {
-        const uri =
-          shape === "deep objects" ? MEDIA_URI : "data:image/png;base64,aGk=";
+        const uri = shape === "deep objects" ? MEDIA_URI : SMALL_MEDIA_URI;
         const count = shape === "deep objects" ? 32 : 16_385;
         let value = JSON.stringify(uri);
         if (shape === "deep objects") {

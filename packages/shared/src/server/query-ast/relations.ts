@@ -39,6 +39,21 @@ export function selectRelations(node: SelectQueryNode): Relation[] {
   ].map(describeRelation);
 }
 
+/** `the select from "s"`, by its first named relation, else `a select`. */
+export function selectLabel(node: SelectQueryNode): string {
+  const from = selectRelations(node)
+    .map(({ alias, table }) => alias ?? table?.table.identifier.name)
+    .find(Boolean);
+  return from ? `the select from "${from}"` : "a select";
+}
+
+/** A select-list item aliased by a plain name: `<expr> as x`. */
+export function isPlainAlias(
+  selection: OperationNode,
+): selection is AliasNode & { alias: IdentifierNode } {
+  return AliasNode.is(selection) && IdentifierNode.is(selection.alias);
+}
+
 export function describeRelation(node: OperationNode): Relation {
   const withoutFinal = FinalTableNode.is(node) ? unwrapFinalTable(node) : node;
   const aliased = AliasNode.is(withoutFinal) ? withoutFinal : undefined;

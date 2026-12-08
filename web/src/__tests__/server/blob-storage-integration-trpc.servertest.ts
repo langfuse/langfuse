@@ -203,22 +203,18 @@ describe("Blob Storage Integration tRPC Router", () => {
   });
 
   describe("scheduled-blob-exports entitlement", () => {
-    it("blocks an OWNER on cloud:hobby from all blobStorageIntegration procedures", async () => {
+    it("lets an OWNER on cloud:hobby read and delete the integration but nothing else", async () => {
       const { caller, project } = await prepare({
         plan: "cloud:hobby",
       });
       await createIntegration({ projectId: project.id });
 
       await expect(
-        caller.blobStorageIntegration.get({ projectId: project.id }),
+        caller.blobStorageIntegration.getExternalId({ projectId: project.id }),
       ).rejects.toMatchObject({
         code: "FORBIDDEN",
         message: expect.stringContaining("scheduled-blob-exports"),
       });
-
-      await expect(
-        caller.blobStorageIntegration.getExternalId({ projectId: project.id }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
       await expect(
         caller.blobStorageIntegration.update({
@@ -235,14 +231,39 @@ describe("Blob Storage Integration tRPC Router", () => {
         caller.blobStorageIntegration.validate({ projectId: project.id }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-      await expect(
-        caller.blobStorageIntegration.delete({ projectId: project.id }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      const result = await caller.blobStorageIntegration.get({
+        projectId: project.id,
+      });
+      expect(result.config?.projectId).toBe(project.id);
 
-      const stillThere = await prisma.blobStorageIntegration.findUnique({
+      await caller.blobStorageIntegration.delete({ projectId: project.id });
+      const remaining = await prisma.blobStorageIntegration.findUnique({
         where: { projectId: project.id },
       });
-      expect(stillThere).not.toBeNull();
+      expect(remaining).toBeNull();
+    });
+
+    it("does not let cloud:hobby read or delete another project's integration", async () => {
+      const tenantA = await prepare({ plan: "cloud:hobby" });
+      const tenantB = await prepare({ plan: "cloud:hobby" });
+      await createIntegration({ projectId: tenantA.project.id });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.get({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.delete({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      const remaining = await prisma.blobStorageIntegration.findUnique({
+        where: { projectId: tenantA.project.id },
+      });
+      expect(remaining).not.toBeNull();
     });
 
     it("allows an OWNER on cloud:team to read the integration", async () => {
@@ -953,6 +974,63 @@ describe("Blob Storage Integration tRPC Router", () => {
       await catchUp();
       await save({ exportMode: "FROM_TODAY" });
       expect(await backfill()).toBe(true);
+    });
+  });
+
+  describe("update audit log", () => {
+    it("records the state before and after a save that re-enables an auto-disabled integration, without secrets", async () => {
+      const { caller, project } = await prepare();
+      const save = (
+        overrides: Partial<
+          Parameters<typeof caller.blobStorageIntegration.update>[0]
+        >,
+      ) =>
+        caller.blobStorageIntegration.update({
+          projectId: project.id,
+          ...baseConfig,
+          ...overrides,
+        });
+      const lastError = "The AWS Access Key Id you provided does not exist";
+
+      await save({});
+      // What the worker writes when it disables the integration.
+      const { secretAccessKey: storedSecret } =
+        await prisma.blobStorageIntegration.update({
+          where: { projectId: project.id },
+          data: { enabled: false, lastError, lastErrorAt: new Date() },
+        });
+      expect(storedSecret).toEqual(expect.any(String));
+      // Rejected saves leave no audit log row.
+      await expect(
+        save({ accessKeyId: "AKIAOTHERKEY", secretAccessKey: undefined }),
+      ).rejects.toThrow();
+      await save({ secretAccessKey: undefined });
+
+      const rows = await prisma.auditLog.findMany({
+        where: {
+          projectId: project.id,
+          resourceType: "blobStorageIntegration",
+          action: "update",
+        },
+      });
+      expect(rows).toHaveLength(2);
+      const reenableRow = rows.find((row) => row.before !== null);
+      expect(JSON.parse(reenableRow?.before ?? "null")).toMatchObject({
+        enabled: false,
+        accessKeyId: baseConfig.accessKeyId,
+        hasSecretAccessKey: true,
+        lastError,
+      });
+      expect(JSON.parse(reenableRow?.after ?? "null")).toMatchObject({
+        enabled: true,
+        accessKeyId: baseConfig.accessKeyId,
+        request: { requestedEnabled: true, secretAccessKeyProvided: false },
+      });
+      for (const row of rows) {
+        const serialized = JSON.stringify(row);
+        expect(serialized).not.toContain(baseConfig.secretAccessKey);
+        expect(serialized).not.toContain(storedSecret as string);
+      }
     });
   });
 

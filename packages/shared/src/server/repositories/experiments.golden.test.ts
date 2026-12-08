@@ -1,15 +1,18 @@
+// Golden SQL for the experiments repository aggregate reads.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   capturedQueries,
   clickhouseFormatAvailable,
   normalizeCapturedQueries,
+  queueQueryResult,
   resetCaptures,
-} from "./goldenHarness";
+} from "./__tests__/goldenHarness";
 
 vi.mock("./clickhouse", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./clickhouse")>();
-  const { buildClickhouseMock } = await import("./goldenHarness.js");
+  const { buildClickhouseMock } = await import("./__tests__/goldenHarness.js");
   return buildClickhouseMock(actual);
 });
 
@@ -17,6 +20,7 @@ vi.mock("./clickhouse", async (importOriginal) => {
 // db -> server-barrel -> events import cycle before events.ts initializes.
 import {
   getDatasetExperimentMetricsFromEvents,
+  getExperimentItemsFromEvents,
   getExperimentMetricsFromEvents,
   getExperimentsCountFromEvents,
   getExperimentsFromEvents,
@@ -102,6 +106,23 @@ describeWithClickhouse("golden: experiments simple aggregates family", () => {
           value: new Date("2025-12-01T00:00:00.000Z"),
         },
       ],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  // The item data read runs only when the qualifying read returns item ids,
+  // so the first call gets one row.
+  it("getExperimentItemsFromEvents items=one", async () => {
+    queueQueryResult([
+      { item_id: "golden-item", start_time: "2026-01-01 00:00:00.000" },
+    ]);
+    await getExperimentItemsFromEvents({
+      projectId: FIXED_PROJECT_ID,
+      baseExperimentId: FIXED_EXPERIMENT_IDS[0],
+      compExperimentIds: [FIXED_EXPERIMENT_IDS[1]],
+      filterByExperiment: [],
+      limit: 50,
+      offset: 0,
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });

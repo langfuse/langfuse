@@ -27,6 +27,8 @@ fn xai_chat_completion(usage: Value) -> InferenceFacts {
         response_body_bytes: 0,
         metadata: json!({ "provider": "xai" }),
         outcome: RelayOutcome::Eof,
+        client_disconnected: false,
+        usage_estimated: false,
         charged_cost_details: None,
         rejection: None,
         inference,
@@ -132,7 +134,7 @@ fn a_spent_user_limit_rejects_the_key_and_counts_across_the_users_keys() {
             limit,
             Window::current("org", limit, now),
             Some(counted),
-            false,
+            Vec::new(),
         )
     };
 
@@ -155,6 +157,25 @@ fn a_spent_user_limit_rejects_the_key_and_counts_across_the_users_keys() {
 }
 
 #[test]
+fn a_spent_group_limit_rejects_members_of_the_group() {
+    let limit: SpendLimit = serde_json::from_value(json!({
+        "id": "group-limit", "scope": "group", "interval": "monthly", "limit_usd": 500,
+        "counting_started_at": 0,
+    }))
+    .unwrap();
+    let now = DateTime::<Utc>::from(SystemTime::now());
+    let usage = LimitUsage::new(
+        &limit,
+        Window::current("org", &limit, now),
+        Some(500.0),
+        Vec::new(),
+    );
+    assert!(usage.is_exceeded());
+    let expected = "A group this user belongs to has spent $500.00 of its $500.00 monthly budget.";
+    assert!(usage.rejection(now).message().starts_with(expected));
+}
+
+#[test]
 fn a_spent_organization_limit_rejects_every_key_of_the_organization() {
     let limit: SpendLimit = serde_json::from_value(json!({
         "id": "org-limit", "scope": "organization", "interval": "total", "limit_usd": 10,
@@ -166,13 +187,77 @@ fn a_spent_organization_limit_rejects_every_key_of_the_organization() {
         &limit,
         Window::current("org", &limit, now),
         Some(10.0),
-        false,
+        Vec::new(),
     );
     assert!(usage.is_exceeded());
     assert_eq!(
         usage.rejection(now).message(),
         "This organization has spent $10.00 of its $10.00 total budget. An admin can raise or remove the budget."
     );
+}
+
+#[test]
+fn alert_thresholds_trigger_only_highest_unreported_threshold_and_respect_opt_out() {
+    let defaulted: SpendLimit = serde_json::from_value(json!({
+        "id": "defaulted", "scope": "api_key", "interval": "total", "limit_usd": 100,
+        "counting_started_at": 0,
+    }))
+    .unwrap();
+    assert_eq!(defaulted.alert_thresholds, vec![100]);
+
+    let limit: SpendLimit = serde_json::from_value(json!({
+        "id": "warn-limit", "scope": "api_key", "interval": "total", "limit_usd": 100,
+        "counting_started_at": 0, "alert_thresholds": [85, 95, 100],
+    }))
+    .unwrap();
+    let now = DateTime::<Utc>::from(SystemTime::now());
+    let make_counted = |alerted: &[u8]| {
+        let window = Window::current("org", &limit, now);
+        let thresholds = limit
+            .alert_thresholds
+            .iter()
+            .copied()
+            .map(|percent| AlertThreshold {
+                percent,
+                flag: window.counter.alerted_flag(limit.limit_usd, percent),
+                alerted: alerted.contains(&percent),
+            })
+            .collect();
+        LimitUsage::new(&limit, window, Some(0.0), thresholds).counted()
+    };
+
+    assert_eq!(make_counted(&[]).into_unreported_alert(84.99), None);
+    let warn_85 = make_counted(&[]).into_unreported_alert(85.0).unwrap();
+    assert_eq!(warn_85.threshold_percent, 85);
+    assert_eq!(
+        warn_85.alerted_flag,
+        "gateway-spend:{org}:warn-limit:0:0:alerted:100:85"
+    );
+
+    // Jumping across 85% and 95% in one request reports only 95%.
+    let warn_95 = make_counted(&[]).into_unreported_alert(96.0).unwrap();
+    assert_eq!(warn_95.threshold_percent, 95);
+    assert_eq!(make_counted(&[95]).into_unreported_alert(97.0), None);
+
+    // 100% keeps the legacy Redis flag suffix.
+    let exceeded = make_counted(&[85, 95])
+        .into_unreported_alert(100.0)
+        .unwrap();
+    assert_eq!(exceeded.threshold_percent, 100);
+    assert_eq!(
+        exceeded.alerted_flag,
+        "gateway-spend:{org}:warn-limit:0:0:alerted:100"
+    );
+
+    // Empty thresholds suppress alerts even past 100%.
+    let silent = LimitUsage::new(
+        &limit,
+        Window::current("org", &limit, now),
+        Some(120.0),
+        Vec::new(),
+    );
+    assert!(silent.is_exceeded());
+    assert_eq!(silent.unreported_alert(), None);
 }
 
 #[test]
@@ -188,4 +273,29 @@ fn prices_anthropic_token_names_with_the_generic_prices_of_older_claude_models()
     let cost = generation_cost(&facts, &Map::new(), &model(tiers)).unwrap();
     let total = cost.total.unwrap();
     assert!((total - 0.14).abs() < 1e-12, "{total}");
+}
+
+#[test]
+fn only_total_counters_that_may_have_been_written_long_enough_ago_are_restored() {
+    let now = DateTime::<Utc>::from(SystemTime::now());
+    let days_ago = |days: i64| (now - chrono::Duration::days(days)).timestamp_millis();
+    let limit = |interval: &str, active_since: Option<i64>| -> SpendLimit {
+        serde_json::from_value(json!({
+            "id": "default:key", "scope": "api_key", "interval": interval, "limit_usd": 10,
+            "counting_started_at": days_ago(365), "active_since": active_since,
+        }))
+        .unwrap()
+    };
+
+    assert!(Window::may_have_expired(&limit("total", None), now));
+    assert!(Window::may_have_expired(
+        &limit("total", Some(days_ago(31))),
+        now
+    ));
+    // A key three days old under a year-old default never wrote its counter.
+    assert!(!Window::may_have_expired(
+        &limit("total", Some(days_ago(3))),
+        now
+    ));
+    assert!(!Window::may_have_expired(&limit("monthly", None), now));
 }

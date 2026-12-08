@@ -59,16 +59,25 @@ export * from "./utils/jsonSchemaValidation";
 export * from "./utils/chatml";
 export * from "./utils/math";
 export * from "./features/entitlements/plans";
+export * from "./features/entitlements/enterpriseTrial";
 export * from "./features/entitlements/entitlements";
 export * from "./features/entitlements/stripeProducts";
 export * from "./interfaces/rate-limits";
 export * from "./tableDefinitions/typeHelpers";
+export { compileMultiQueryFormula } from "./features/dashboards/multiQueryFormula";
+export * from "./features/dashboards/multiQuery";
+export * from "./features/dashboards/widgetDefinition";
 export * from "./domain/webhooks";
 export * from "./domain/storage-role-auth";
 export * from "./domain/dataset-run-items";
 export * from "./domain/dataset-items";
 export * from "./domain/score-configs";
 export * from "./domain/home-dashboard";
+export {
+  findUnreadableVariables,
+  getEvalVariableColumnIds,
+} from "./domain/getEvalVariableColumnIds";
+export { evalVariableMappingListSchema } from "./domain/evalVariableMappingListSchema";
 
 // llm api
 export * from "./server/llm/types";
@@ -87,6 +96,8 @@ export {
 } from "./features/evals/utilities";
 export * from "./features/evals/observationForEval";
 export { traceTranscriptFilterDefinition } from "./features/evals/traceTranscriptFilters";
+export * from "./features/evals/traceTranscriptEval";
+export { toEvalVariables } from "./server/transcript/eval-threads";
 export * from "./features/evals/evalConfigBlocking";
 export * from "./features/evals/validateEvaluatorFilters";
 export * from "./features/evals/experimentRuleNormalization";
@@ -308,6 +319,7 @@ export { CORRECTION_SCORES_BILLABLE_FROM } from "./domain/scores";
 export { type ListableScoreDataType } from "./domain/scores";
 export { type ListableScore } from "./domain/scores";
 export { TableViewPresetTableName } from "./domain/table-view-presets";
+export { METADATA_COLUMN_ID_PREFIX } from "./domain/table-view-presets";
 export {
   SessionViewConfigSchema,
   type SessionViewConfig,

@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import { readFileSync } from "node:fs";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
@@ -78,6 +79,22 @@ function createGoogleCloudStorageAuthClient(googleCloudCredentials: string) {
   });
 }
 
+/**
+ * Response headers must be ISO-8859-1, and object keys may hold any Unicode
+ * or a `"`. Such keys get an ASCII fallback plus an RFC 6266 `filename*`.
+ */
+function attachmentContentDisposition(fileName: string) {
+  const asciiFileName = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  if (asciiFileName === fileName) {
+    return `attachment; filename="${fileName}"`;
+  }
+  const encodedFileName = encodeURIComponent(fileName).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${asciiFileName}"; filename*=UTF-8''${encodedFileName}`;
+}
+
 export interface S3SseConfig {
   serverSideEncryption?: string;
   sseKmsKeyId?: string;
@@ -99,7 +116,7 @@ export function buildS3SseParams(
 type UploadFile = {
   fileName: string;
   fileType: string;
-  data: Readable | string;
+  data: Readable | string | Uint8Array;
   partSize?: number; // Optional: Part size in bytes for multipart uploads (S3 only)
   queueSize?: number; // Optional: Number of concurrent part uploads (S3 only)
 };
@@ -121,6 +138,23 @@ type UploadFileBuffered = {
 type UploadWithSignedUrl = UploadFile & {
   expiresInSeconds: number;
 };
+
+/**
+ * Whether a provider error says the object does not exist. Azure and OCI set
+ * `statusCode`, GCS sets `code` and the S3 SDK sets `$metadata.httpStatusCode`.
+ */
+function isObjectNotFoundError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const status =
+    ("statusCode" in err && err.statusCode) ||
+    ("code" in err && err.code) ||
+    ("$metadata" in err &&
+      err.$metadata &&
+      typeof err.$metadata === "object" &&
+      "httpStatusCode" in err.$metadata &&
+      err.$metadata.httpStatusCode);
+  return status === 404;
+}
 
 /**
  * Check if an error is a DNS lookup failure (EAI_AGAIN)
@@ -373,13 +407,31 @@ export interface StorageService {
     continuationToken?: string;
   }): Promise<StorageFilePage>;
 
+  /**
+   * Whether signed URLs can pin response headers such as Content-Type and
+   * Content-Disposition. Without it, a URL holder controls how a browser
+   * renders the object.
+   */
+  readonly canOverrideResponseHeaders: boolean;
+
+  /**
+   * `responseContentType` overrides the stored Content-Type for this URL only.
+   * Providers that cannot override it serve the object as an attachment instead.
+   */
   getSignedUrl(
     fileName: string,
     ttlSeconds: number,
     asAttachment?: boolean,
+    responseContentType?: string,
   ): Promise<string>;
 
   getObjectContentLength(path: string): Promise<number | undefined>;
+
+  /**
+   * The Content-Type the provider serves the stored object with, or
+   * `undefined` when the object does not exist.
+   */
+  getObjectContentType(path: string): Promise<string | undefined>;
 
   getSignedUploadUrl(params: {
     path: string;
@@ -496,8 +548,9 @@ export class StorageServiceFactory {
   }
 }
 
-let azureContainersExists: Record<string, boolean> = {};
+const azureContainersExists: Record<string, boolean> = {};
 class AzureBlobStorageService implements StorageService {
+  readonly canOverrideResponseHeaders = true;
   private client: ContainerClient;
   private container: string;
   private externalEndpoint: string | undefined;
@@ -566,8 +619,11 @@ class AzureBlobStorageService implements StorageService {
 
       const blockBlobClient = this.client.getBlockBlobClient(fileName);
 
-      if (typeof data === "string") {
-        await blockBlobClient.upload(data, data.length, {
+      if (typeof data === "string" || data instanceof Uint8Array) {
+        // Content length is in bytes, not UTF-16 code units.
+        const body =
+          typeof data === "string" ? Buffer.from(data, "utf8") : data;
+        await blockBlobClient.upload(body, body.byteLength, {
           blobHTTPHeaders: { blobContentType: fileType },
         });
       } else if (data instanceof Readable) {
@@ -579,7 +635,9 @@ class AzureBlobStorageService implements StorageService {
           blobHTTPHeaders: { blobContentType: fileType },
         });
       } else {
-        throw new Error("Unsupported data type. Must be Readable or string.");
+        throw new TypeError(
+          "Unsupported data type. Must be Readable, string or bytes.",
+        );
       }
 
       return;
@@ -650,9 +708,10 @@ class AzureBlobStorageService implements StorageService {
     await this.createContainerIfNotExists();
 
     const blockBlobClient = this.client.getBlockBlobClient(path);
-    const content = JSON.stringify(body);
+    // Content length is in bytes, not UTF-16 code units.
+    const content = Buffer.from(JSON.stringify(body), "utf8");
     try {
-      await blockBlobClient.upload(content, content.length);
+      await blockBlobClient.upload(content, content.byteLength);
     } catch (err) {
       logger.error(`Failed to upload JSON to Azure Blob Storage ${path}`, err);
       handleStorageError(err, "upload JSON to Azure Blob Storage");
@@ -803,6 +862,7 @@ class AzureBlobStorageService implements StorageService {
     fileName: string,
     ttlSeconds: number,
     asAttachment?: boolean,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       await this.createContainerIfNotExists();
@@ -812,8 +872,9 @@ class AzureBlobStorageService implements StorageService {
         permissions: BlobSASPermissions.parse("r"),
         expiresOn: new Date(Date.now() + ttlSeconds * 1000),
         contentDisposition: asAttachment
-          ? `attachment; filename="${fileName}"`
+          ? attachmentContentDisposition(fileName)
           : undefined,
+        contentType: responseContentType,
       });
 
       // Replace internal endpoint with external endpoint if configured
@@ -839,6 +900,18 @@ class AzureBlobStorageService implements StorageService {
       const properties = await this.client.getBlobClient(path).getProperties();
       return properties.contentLength;
     } catch (err) {
+      logger.error(`Failed to read Azure Blob Storage metadata ${path}`, err);
+      handleStorageError(err, "read Azure Blob Storage metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      await this.createContainerIfNotExists();
+      const properties = await this.client.getBlobClient(path).getProperties();
+      return properties.contentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       logger.error(`Failed to read Azure Blob Storage metadata ${path}`, err);
       handleStorageError(err, "read Azure Blob Storage metadata");
     }
@@ -882,6 +955,7 @@ class AzureBlobStorageService implements StorageService {
 }
 
 class S3StorageService implements StorageService {
+  readonly canOverrideResponseHeaders = true;
   private client: S3Client;
   private signedUrlClient: S3Client;
   private bucketName: string;
@@ -982,8 +1056,10 @@ class S3StorageService implements StorageService {
     err: unknown,
     fields?: Record<string, unknown>,
   ): void {
+    // A caller-initiated cancellation (AbortError) is not a client failure.
     const log =
-      this.logSlowDownAsWarning && isS3SlowDownError(err)
+      (this.logSlowDownAsWarning && isS3SlowDownError(err)) ||
+      (err instanceof Error && err.name === "AbortError")
         ? logger.warn
         : logger.error;
     if (fields) {
@@ -1224,6 +1300,7 @@ class S3StorageService implements StorageService {
     fileName: string,
     ttlSeconds: number,
     asAttachment = true,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       return getSignedUrl(
@@ -1232,8 +1309,9 @@ class S3StorageService implements StorageService {
           Bucket: this.bucketName,
           Key: fileName,
           ResponseContentDisposition: asAttachment
-            ? `attachment; filename="${fileName}"`
+            ? attachmentContentDisposition(fileName)
             : undefined,
+          ResponseContentType: responseContentType,
         }),
         { expiresIn: ttlSeconds },
       );
@@ -1258,6 +1336,22 @@ class S3StorageService implements StorageService {
       );
       return response.ContentLength;
     } catch (err) {
+      this.logClientFailure(`Failed to read S3 object metadata ${path}`, err);
+      handleStorageError(err, "read S3 object metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      const response = await this.client.send(
+        new HeadObjectCommand({
+          Bucket: this.bucketName,
+          Key: path,
+        }),
+      );
+      return response.ContentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       this.logClientFailure(`Failed to read S3 object metadata ${path}`, err);
       handleStorageError(err, "read S3 object metadata");
     }
@@ -1339,18 +1433,25 @@ class S3StorageService implements StorageService {
 }
 
 class GoogleCloudStorageService implements StorageService {
+  readonly canOverrideResponseHeaders = true;
   private storage: Storage;
   private bucket: Bucket;
 
   constructor(params: { bucketName: string; googleCloudCredentials?: string }) {
     if (params.googleCloudCredentials) {
       try {
+        const authClient = createGoogleCloudStorageAuthClient(
+          params.googleCloudCredentials,
+        );
         this.storage = new Storage({
           universeDomain: env.GOOGLE_CLOUD_UNIVERSE_DOMAIN,
-          authClient: createGoogleCloudStorageAuthClient(
-            params.googleCloudCredentials,
-          ),
+          authClient,
         });
+        // V4 signing reads the signer email from GoogleAuth.getCredentials(),
+        // which only knows it for JSON credentials, not a wrapped authClient.
+        this.storage.authClient.jsonContent = {
+          client_email: authClient.email,
+        };
       } catch (err) {
         logger.error("Failed to parse Google Cloud Storage credentials", err);
         throw new Error("Failed to initialize Google Cloud Storage");
@@ -1380,12 +1481,17 @@ class GoogleCloudStorageService implements StorageService {
       if (typeof data === "string") {
         await file.save(data, options);
         return;
+      } else if (data instanceof Uint8Array) {
+        await file.save(Buffer.from(data), options);
+        return;
       } else if (data instanceof Readable) {
         await pipeline(data, file.createWriteStream(options));
         return;
       }
 
-      throw new Error("Unsupported data type. Must be Readable or string.");
+      throw new Error(
+        "Unsupported data type. Must be Readable, string or bytes.",
+      );
     } catch (err) {
       logger.error(
         `Failed to upload file to Google Cloud Storage ${fileName}`,
@@ -1527,9 +1633,16 @@ class GoogleCloudStorageService implements StorageService {
     fileName: string,
     ttlSeconds: number,
     asAttachment = false,
+    responseContentType?: string,
   ): Promise<string> {
     return backOff(
-      () => this.getSignedUrlNonRetrying(fileName, ttlSeconds, asAttachment),
+      () =>
+        this.getSignedUrlNonRetrying(
+          fileName,
+          ttlSeconds,
+          asAttachment,
+          responseContentType,
+        ),
       { numOfAttempts: 3 },
     );
   }
@@ -1538,6 +1651,7 @@ class GoogleCloudStorageService implements StorageService {
     fileName: string,
     ttlSeconds: number,
     asAttachment = false,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       const file = this.bucket.file(fileName);
@@ -1549,7 +1663,10 @@ class GoogleCloudStorageService implements StorageService {
       };
 
       if (asAttachment) {
-        options.responseDisposition = `attachment; filename="${fileName}"`;
+        options.responseDisposition = attachmentContentDisposition(fileName);
+      }
+      if (responseContentType) {
+        options.responseType = responseContentType;
       }
 
       const [url] = await file.getSignedUrl(options);
@@ -1571,6 +1688,17 @@ class GoogleCloudStorageService implements StorageService {
       const contentLength = Number(metadata.size);
       return Number.isFinite(contentLength) ? contentLength : undefined;
     } catch (err) {
+      logger.error(`Failed to read Google Cloud Storage metadata ${path}`, err);
+      handleStorageError(err, "read Google Cloud Storage metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      const [metadata] = await this.bucket.file(path).getMetadata();
+      return metadata.contentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       logger.error(`Failed to read Google Cloud Storage metadata ${path}`, err);
       handleStorageError(err, "read Google Cloud Storage metadata");
     }
@@ -1640,6 +1768,11 @@ class GoogleCloudStorageService implements StorageService {
 }
 
 class OCIObjectStorageService implements StorageService {
+  // Pre-authenticated request links take response-header overrides such as
+  // `httpResponseContentType` only as query parameters the request does not
+  // sign, so a link holder can strip them:
+  // https://docs.oracle.com/en-us/iaas/Content/Object/Tasks/usingpreauthenticatedrequests_topic-Working_with_PreAuthenticated_Requests.htm
+  readonly canOverrideResponseHeaders = false;
   private client?: objectstorage.ObjectStorageClient;
   private clientInit: Promise<void>;
   private bucketName: string;
@@ -1868,18 +2001,15 @@ class OCIObjectStorageService implements StorageService {
         if (data instanceof Readable) {
           return data;
         }
-        if (Buffer.isBuffer(data as any)) {
-          return Readable.from([data as any]);
-        }
-        return Readable.from([String(data)]);
+        return Readable.from([Buffer.from(data)]);
       })();
 
       const contentLength = (() => {
         if (typeof data === "string") {
           return Buffer.byteLength(data);
         }
-        if (Buffer.isBuffer(data as any)) {
-          return (data as any).byteLength;
+        if (data instanceof Uint8Array) {
+          return data.byteLength;
         }
         return undefined;
       })();
@@ -2099,6 +2229,7 @@ class OCIObjectStorageService implements StorageService {
     fileName: string,
     ttlSeconds: number,
     asAttachment = true,
+    responseContentType?: string,
   ): Promise<string> {
     try {
       const { client, namespaceName } = await this.getClientAndNamespace();
@@ -2125,7 +2256,9 @@ class OCIObjectStorageService implements StorageService {
       }
       const baseUrl = new URL(base);
       const parUrl = new URL(accessUri, baseUrl);
-      if (asAttachment) {
+      // Response-header overrides on a PAR are unsigned query parameters, so a
+      // requested override only adds a download hint the link holder can strip.
+      if (asAttachment || responseContentType) {
         parUrl.searchParams.set("download", "1");
       }
       const url = parUrl.toString();
@@ -2151,6 +2284,22 @@ class OCIObjectStorageService implements StorageService {
       });
       return response.contentLength;
     } catch (err) {
+      logger.error(`Failed to read OCI Object Storage metadata ${path}`, err);
+      handleStorageError(err, "read OCI Object Storage metadata");
+    }
+  }
+
+  public async getObjectContentType(path: string): Promise<string | undefined> {
+    try {
+      const { client, namespaceName } = await this.getClientAndNamespace();
+      const response = await client.headObject({
+        namespaceName,
+        bucketName: this.bucketName,
+        objectName: path,
+      });
+      return response.contentType;
+    } catch (err) {
+      if (isObjectNotFoundError(err)) return undefined;
       logger.error(`Failed to read OCI Object Storage metadata ${path}`, err);
       handleStorageError(err, "read OCI Object Storage metadata");
     }
@@ -2208,7 +2357,7 @@ class OCIObjectStorageService implements StorageService {
         );
       }
       const baseUrl = new URL(base);
-      let url = new URL(accessUri, baseUrl).toString();
+      const url = new URL(accessUri, baseUrl).toString();
       return url;
     } catch (err) {
       logger.error(

@@ -1,10 +1,14 @@
 import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Button } from "@/src/components/ui/button";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { api } from "@/src/utils/api";
 import { useDatasetVersion } from "../hooks/useDatasetVersion";
-import { Clock, MoreVertical, Copy, ExternalLink } from "@langfuse/icons";
+import {
+  Clock,
+  MoreVertical,
+  Copy,
+  SquareArrowOutUpRight,
+} from "@langfuse/icons";
 import {
   format,
   isToday,
@@ -89,9 +93,9 @@ export function DatasetVersionHistoryPanel({
   if (isLoading) {
     return (
       <div className="flex h-full flex-col gap-2 p-4">
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
-        <Skeleton className="h-8 w-full" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
+        <div className="bg-skeleton h-8 w-full rounded-md" />
       </div>
     );
   }
@@ -187,7 +191,7 @@ export function DatasetVersionHistoryPanel({
                 type: "item",
                 id: "documentation",
                 title: "How to use in experiments",
-                icon: ExternalLink,
+                icon: SquareArrowOutUpRight,
                 onClick: openDocumentation,
               },
             ]}

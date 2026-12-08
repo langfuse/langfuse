@@ -25,12 +25,10 @@ import { ApiKeyExpirationInput } from "@/src/features/apiKey/components/ApiKeyEx
 import type { ApiKeyExpirationPreset } from "@/src/features/apiKey/constants/apiKeyExpirationOptions";
 import { resolveApiKeyExpiration } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
-import {
-  apiKeyPermissionPopupDisplay,
-  apiKeyRoleDisplay,
-  apiKeyRoleGrowthNote,
-  apiKeyRolesOfferedForScope,
-} from "@/src/features/public-api/fns/apiKeyRoleDisplay";
+import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
+import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
+import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
 import { rolePermissionCountLabel } from "@/src/features/rbac/components/RolePermissionList";
 import { RolePermissionPopup } from "@/src/features/rbac/components/RolePermissionPopup";
 import { RoleSelectItem } from "@/src/features/rbac/components/RoleSelectItem";
@@ -66,7 +64,7 @@ export function ApiKeyCreateDialogContent(
   const { scope } = props;
 
   if (props.type === "detail") {
-    const { secretKey, publicKey, baseUrl } = props;
+    const { secretKey, publicKey, baseUrl, role } = props;
 
     return (
       <DialogContent>
@@ -79,6 +77,7 @@ export function ApiKeyCreateDialogContent(
             secretKey={secretKey}
             publicKey={publicKey}
             baseUrl={baseUrl}
+            role={role}
             showMcpSection={true}
           />
         </DialogBody>

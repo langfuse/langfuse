@@ -1,6 +1,27 @@
 import { removeEmptyEnvVariables } from "@langfuse/shared";
 import { langfuseS3EventKeyMaxSegmentBytesSchema } from "@langfuse/shared/src/env";
 import { z } from "zod";
+import { isProjectSelected } from "./utils/projectSelection";
+
+/** A comma-separated list of project IDs. */
+const projectIdList = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  );
+
+/** A comma-separated list of project IDs, or "*" alone for every project. */
+const projectIdListOrAll = projectIdList.refine(
+  (ids) => !ids.includes("*") || ids.length === 1,
+  {
+    message:
+      'Use "*" alone to select all projects, or a comma-separated list of project IDs',
+  },
+);
 
 const EnvSchema = z.object({
   BUILD_ID: z.string().optional(),
@@ -64,11 +85,6 @@ const EnvSchema = z.object({
   // CHB's resource-server identifier. Defaulted because it is the same value
   // in every CHB tenant, and overridable in case that stops being true.
   CLICKHOUSE_BILLING_AUTH0_AUDIENCE: z.string().default("billing-api"),
-  // Compares each metered Stripe interval with the billable_events ledger and
-  // reports the gap.
-  LANGFUSE_BILLING_LEDGER_SHADOW_ENABLED: z
-    .enum(["true", "false"])
-    .default("false"),
 
   LANGFUSE_S3_BATCH_EXPORT_ENABLED: z.enum(["true", "false"]).default("false"),
   LANGFUSE_S3_BATCH_EXPORT_BUCKET: z.string().optional(),
@@ -111,6 +127,11 @@ const EnvSchema = z.object({
     .positive()
     .default(24),
   BATCH_EXPORT_S3_PART_SIZE_MIB: z.coerce.number().min(5).max(100).default(10),
+  // ClickHouse formats events CSV/JSON/JSONL exports (no comments column) for
+  // all projects except these, which keep the JS format with comments.
+  // "*" turns it off for all projects.
+  LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS:
+    projectIdListOrAll,
   LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT: z.coerce
     .number()
     .positive()
@@ -130,27 +151,24 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .default("false"),
   LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: z.enum(["ts", "rust"]).default("ts"),
+  // Projects that use Rust while the deployment default is TypeScript.
+  LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: projectIdList,
+  // Share of TypeScript-processed OTEL batches that the Rust path also
+  // processes, into events_native_test, for comparison.
+  LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE: z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .default(0),
   LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: z
-    .string()
-    .default("")
-    .transform((value) =>
-      value
-        .split(",")
-        .map((id) => id.trim())
-        .filter(Boolean),
-    )
-    .refine((ids) => !ids.includes("*") || ids.length === 1, {
-      message:
-        'Use "*" alone to select all projects, or a comma-separated list of project IDs',
-    }),
-  // Cloud only: records trace activity at ingestion; the events-dispatch consumer host also runs the dispatcher.
-  LANGFUSE_EVENTS_DISPATCH_ENABLED: z.enum(["true", "false"]).default("false"),
+  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: projectIdListOrAll,
+  // Records trace activity at ingestion; the events-dispatch consumer host also runs the dispatcher.
+  LANGFUSE_EVENTS_DISPATCH_ENABLED: z.enum(["true", "false"]).default("true"),
   QUEUE_CONSUMER_EVENTS_DISPATCH_QUEUE_IS_ENABLED: z
     .enum(["true", "false"])
-    .default("false"),
+    .default("true"),
   // How long a trace's Redis bounds survive its latest activity; late spans merge within it.
   LANGFUSE_TRACE_DISPATCH_BOUNDS_TTL_MS: z.coerce
     .number()
@@ -174,13 +192,12 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
-  // 04:00 UTC is early morning in Europe and late evening in the Americas.
-  LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
+  // Rendered transcript characters per Topics summary request; ~135k-150k o200k tokens at typical density.
+  LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()
     .int()
-    .min(0)
-    .max(23)
-    .default(4),
+    .positive()
+    .default(500_000),
   LANGFUSE_SECONDARY_OTEL_INGESTION_QUEUE_ENABLED_PROJECT_IDS: z
     .string()
     .optional(),
@@ -216,10 +233,11 @@ const EnvSchema = z.object({
   LANGFUSE_USE_AZURE_BLOB: z.enum(["true", "false"]).default("false"),
 
   CLICKHOUSE_URL: z.url(),
-  CLICKHOUSE_USER: z.string(),
+  // Required unless CLICKHOUSE_AUTH_MODE is jwt; validated in the shared env.
+  CLICKHOUSE_USER: z.string().optional(),
   CLICKHOUSE_CLUSTER_NAME: z.string().default("default"),
   CLICKHOUSE_DB: z.string().default("default"),
-  CLICKHOUSE_PASSWORD: z.string(),
+  CLICKHOUSE_PASSWORD: z.string().optional(),
   CLICKHOUSE_CLUSTER_ENABLED: z.enum(["true", "false"]).default("true"),
   LANGFUSE_EVAL_CREATOR_LIMITER_DURATION: z.coerce
     .number()
@@ -849,12 +867,34 @@ const v4AllowPreviewOptIn = (envValue: ParsedEnv): boolean =>
   envValue.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true";
 
 const validateOtelDirectImplementationConfig = (parsed: ParsedEnv): void => {
+  const usesRust =
+    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" ||
+    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS.length > 0;
   if (
-    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" &&
+    usesRust &&
     parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED !== "true"
   ) {
     throw new Error(
       "Rust OTEL processing requires early media extraction to be enabled",
+    );
+  }
+  const rustProjects =
+    parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS;
+  if (rustProjects.includes("*")) {
+    throw new Error(
+      "LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS takes project IDs; set LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=rust to select every project",
+    );
+  }
+  // Rust reads the early-extracted batch, so a project outside the
+  // early-media selection would stay on TypeScript without a sign of it.
+  const earlyMediaProjects =
+    parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS;
+  const withoutEarlyMedia = rustProjects.filter(
+    (id) => !isProjectSelected(earlyMediaProjects, id),
+  );
+  if (withoutEarlyMedia.length > 0) {
+    throw new Error(
+      `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS lists projects that LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS does not select: ${withoutEarlyMedia.join(", ")}`,
     );
   }
 };

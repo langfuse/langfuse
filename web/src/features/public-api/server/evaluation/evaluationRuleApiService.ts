@@ -1,6 +1,12 @@
-import { EvalTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  ForbiddenError,
+  InvalidRequestError,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { RuleService } from "@/src/features/evals/v2/server/rules/ruleService";
@@ -12,22 +18,28 @@ import {
   encodeResourceCursor,
   type ResourceCursorType,
 } from "@/src/features/public-api/types/evaluation/evaluators";
+import type { PublicEvaluationRuleTargetType } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
   toInternalAssignments,
   toInternalFilters,
   toPublicRule,
+  toPublicRuleTarget,
+  toRuleTargetObjects,
 } from "./evaluationAdapters";
 
 function ruleService(auditScope: ApiAccessScope) {
-  return new RuleService(prisma, ({ action, ruleId, projectId }) =>
-    auditLog({
-      action,
-      resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-      resourceId: ruleId,
-      projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-    }),
+  return new RuleService(
+    prisma,
+    ({ action, ruleId, projectId }) =>
+      auditLog({
+        action,
+        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: ruleId,
+        projectId,
+        orgId: auditScope.orgId,
+        apiKeyId: auditScope.apiKeyId,
+      }),
+    { includeTraceTranscriptRules: true },
   );
 }
 
@@ -35,11 +47,15 @@ export async function listEvaluationRulesForPublicApi(params: {
   projectId: string;
   limit: number;
   cursor?: ResourceCursorType;
+  target?: PublicEvaluationRuleTargetType;
   auditScope: ApiAccessScope;
 }) {
   const result = await ruleService(params.auditScope).listCursor({
     projectId: params.projectId,
     limit: params.limit,
+    targetObjects: params.target
+      ? toRuleTargetObjects(params.target)
+      : undefined,
     cursor: params.cursor
       ? {
           createdAt: new Date(params.cursor.lastCreatedAt),
@@ -48,7 +64,10 @@ export async function listEvaluationRulesForPublicApi(params: {
       : undefined,
   });
   return {
-    data: result.rules.map(toPublicRule),
+    // Skipping leaves short pages; the cursor still comes from the stored rows.
+    data: result.rules
+      .filter((rule) => toPublicRuleTarget(rule) !== undefined)
+      .map(toPublicRule),
     meta: result.nextCursor
       ? {
           cursor: encodeResourceCursor({
@@ -74,25 +93,76 @@ export async function getEvaluationRuleForPublicApi(params: {
   );
 }
 
+// Trace rules accept experiment filters internally, but the public API does
+// not offer them.
+const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
+  "experimentId",
+  "experimentName",
+  "datasetId",
+  "isExperimentItemRootSpan",
+]);
+
+function assertPublicTraceRuleFilters(filters: Array<{ column: string }>) {
+  const unsupported = filters.find((filter) =>
+    TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
+  );
+  if (unsupported) {
+    throw new InvalidRequestError(
+      `Filter column "${unsupported.column}" is not supported on trace rules.`,
+    );
+  }
+}
+
+function assertTraceRuleCreatable(input: CreateEvaluationRuleBodyType) {
+  if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
+    throw new ForbiddenError(
+      "Trace rules can't run on this deployment: it runs LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy and does not write the events table they read. Set the write mode to dual or events_only, or create an observation rule.",
+    );
+  }
+  assertPublicTraceRuleFilters(input.filter);
+}
+
+function toInternalRuleInput(
+  projectId: string,
+  input: CreateEvaluationRuleBodyType,
+) {
+  return {
+    projectId,
+    name: input.name,
+    enabled: input.enabled,
+    sampling: input.sampling,
+    filter: toInternalFilters(input.filter),
+    evaluatorAssignments: toInternalAssignments(input.evaluatorAssignments),
+  };
+}
+
+function createRuleForTarget(
+  service: RuleService,
+  target: CreateEvaluationRuleBodyType["target"],
+  rule: ReturnType<typeof toInternalRuleInput>,
+) {
+  return target === "trace"
+    ? service.createTraceTranscriptRule(
+        { ...rule, targetObject: TopicsTargetObject },
+        null,
+      )
+    : service.create({ ...rule, targetObject: EvalTargetObject.EVENT }, null);
+}
+
 export async function createEvaluationRuleForPublicApi(params: {
   projectId: string;
   input: CreateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
+  if (params.input.target === "trace") {
+    assertTraceRuleCreatable(params.input);
+  }
+  const rule = toInternalRuleInput(params.projectId, params.input);
   return toPublicRule(
-    await ruleService(params.auditScope).create(
-      {
-        projectId: params.projectId,
-        name: params.input.name,
-        targetObject: EvalTargetObject.EVENT,
-        enabled: params.input.enabled,
-        sampling: params.input.sampling,
-        filter: toInternalFilters(params.input.filter),
-        evaluatorAssignments: toInternalAssignments(
-          params.input.evaluatorAssignments,
-        ),
-      },
-      null,
+    await createRuleForTarget(
+      ruleService(params.auditScope),
+      params.input.target,
+      rule,
     ),
   );
 }
@@ -103,8 +173,18 @@ export async function updateEvaluationRuleForPublicApi(params: {
   input: UpdateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
+  const service = ruleService(params.auditScope);
+  if (params.input.filter) {
+    const current = await service.get(
+      params.projectId,
+      params.evaluationRuleId,
+    );
+    if (current.targetObject === TopicsTargetObject) {
+      assertPublicTraceRuleFilters(params.input.filter);
+    }
+  }
   return toPublicRule(
-    await ruleService(params.auditScope).update({
+    await service.update({
       projectId: params.projectId,
       ruleId: params.evaluationRuleId,
       name: params.input.name,

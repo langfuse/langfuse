@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { isMap, isScalar, parse, parseDocument, Scalar } from "yaml";
 
-import { type DeprecatedOperation } from "./fern-deprecations";
+import {
+  type DeprecatedOperation,
+  type FernTypeConstraint,
+} from "./fern-deprecations";
 
 /** Fold width used by `fern export`. */
 const LINE_WIDTH = 80;
@@ -14,20 +17,36 @@ const LINE_WIDTH = 80;
  */
 const RESOLVE_OPTIONS = { maxAliasCount: -1 };
 
+/** Carry explicit Fern type constraints through exports that omit them. */
+export function stampTypeConstraints(
+  source: string,
+  constraints: FernTypeConstraint[],
+) {
+  const document = parseDocument(source);
+  if (document.errors.length > 0) {
+    throw new Error(document.errors.map((error) => error.message).join("\n"));
+  }
+  for (const { path, key, value } of constraints) {
+    const object = document.getIn(path, true);
+    if (!isMap(object)) {
+      throw new Error(`OpenAPI schema does not contain type ${path.join("/")}`);
+    }
+    object.set(key, value);
+  }
+  return document.toString({ lineWidth: LINE_WIDTH });
+}
+
 const NOTICE_LABEL = "**Deprecated:**";
 /** Matches a notice this script wrote, so re-runs replace instead of stacking. */
 const NOTICE_PATTERN = /^\*\*Deprecated:\*\*[^\n]*(?:\n\n|$)/;
 
 /**
- * Every deprecation in the definitions retires a Langfuse v3 endpoint, so the
- * notice can point at the upgrade guide without each message repeating the link.
+ * The notice put in front of a deprecated operation's description. The
+ * message carries the replacement and any guide link, since deprecations
+ * retire endpoints for different reasons.
  */
-const UPGRADE_GUIDE_URL =
-  "https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4";
-
-/** The notice put in front of a deprecated operation's description. */
 export function deprecationNotice(message: string): string {
-  return `${NOTICE_LABEL} ${message} See the [Langfuse v3 to v4 upgrade guide](${UPGRADE_GUIDE_URL}).`;
+  return `${NOTICE_LABEL} ${message}`;
 }
 
 type OpenApiOperation = { deprecated?: boolean; description?: string };

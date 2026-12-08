@@ -21,6 +21,10 @@ import {
   CreatePromptTRPCSchema,
   LATEST_PROMPT_LABEL,
   optionalPaginationZod,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
+  PROMPT_TAGS_MAX_COUNT,
+  PROMPT_TAGS_MAX_COUNT_ERROR,
   paginationZod,
   PromptLabelSchema,
   PromptNameSchema,
@@ -49,6 +53,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import { TRPCError } from "@trpc/server";
+import { promptExportLimitMessage } from "@/src/features/prompts/fns/promptExportLimit";
 import { promptChangeEventSourcing } from "@/src/features/prompts/server/promptChangeEventSourcing";
 
 const buildPathPrefixFilter = (pathPrefix?: string): Prisma.Sql => {
@@ -859,6 +864,16 @@ export const promptRouter = createTRPCRouter({
         const { name: promptName } = toBeLabeledPrompt;
         const newLabelSet = new Set(input.labels);
         const newLabels = [...newLabelSet];
+        // A version stored above the limit may shrink, but not grow.
+        if (
+          newLabels.length > PROMPT_LABELS_MAX_COUNT &&
+          newLabels.length > toBeLabeledPrompt.labels.length
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: PROMPT_LABELS_MAX_COUNT_ERROR,
+          });
+        }
 
         const removedLabels = [];
         for (const oldLabel of toBeLabeledPrompt.labels) {
@@ -938,6 +953,7 @@ export const promptRouter = createTRPCRouter({
             resourceType: "prompt",
             resourceId: toBeLabeledPrompt.id,
             action: "setLabel",
+            before: toBeLabeledPrompt,
             after: {
               ...toBeLabeledPrompt,
               labels: newLabels,
@@ -1118,6 +1134,20 @@ export const promptRouter = createTRPCRouter({
         projectId,
         scope: "objects:tag",
       });
+
+      // A prompt stored above the limit may shrink, but not grow.
+      if (input.tags.length > PROMPT_TAGS_MAX_COUNT) {
+        const current = await ctx.prisma.prompt.findFirst({
+          where: { projectId, name: promptName },
+          select: { tags: true },
+        });
+        if (input.tags.length > (current?.tags.length ?? 0)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: PROMPT_TAGS_MAX_COUNT_ERROR,
+          });
+        }
+      }
 
       try {
         await auditLog({
@@ -1553,10 +1583,11 @@ export const promptRouter = createTRPCRouter({
         where: { projectId: input.projectId },
       });
 
-      if (count > 10_000) {
+      const limitMessage = promptExportLimitMessage(count);
+      if (limitMessage !== null) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: `Project has ${count} prompt versions which exceeds the export limit of 10,000. Please contact support for bulk exports of large projects.`,
+          message: limitMessage,
         });
       }
 

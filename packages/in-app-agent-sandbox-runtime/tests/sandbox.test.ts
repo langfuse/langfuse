@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const IMAGE_TAG = "langfuse-in-app-agent-sandbox:e2e";
 const MICROVM_HOOKS_ROOT = "/aws/lambda-microvms/runtime/v1";
 const HEALTH_TIMEOUT_MS = 30_000;
+const CONTAINER_LOG_TIMEOUT_MS = 5_000;
 
 type JsonResponse = {
   status: number;
@@ -121,6 +122,24 @@ describe("sandbox runtime docker container", () => {
         }),
       });
 
+      const gnuTools = await requestJson(baseUrl, "/sandbox", {
+        method: "POST",
+        body: JSON.stringify({
+          operation: "bash",
+          command:
+            "bash -c 'echo ${BASH_VERSINFO[0]}' && rg --version | head -n 1 && for tool in ls find xargs sed; do $tool --version | head -n 1; done",
+        }),
+      });
+      expect(gnuTools.status).toBe(200);
+      expect(gnuTools.body).toEqual({
+        result: expect.objectContaining({
+          stdout: expect.stringMatching(
+            /^\d+\nripgrep .+\nls \(GNU coreutils\) .+\nfind \(GNU findutils\) .+\nxargs \(GNU findutils\) .+\nsed \(GNU sed\) .+\n$/,
+          ),
+          exitCode: 0,
+        }),
+      });
+
       const toolCall = await requestJson(baseUrl, "/sandbox", {
         method: "POST",
         body: JSON.stringify({
@@ -138,6 +157,32 @@ describe("sandbox runtime docker container", () => {
       expect(toolCall.body).toEqual({
         result: expect.objectContaining({
           stdout: "from-previous-tool",
+          exitCode: 0,
+        }),
+      });
+
+      const orderedToolCalls = await requestJson(baseUrl, "/sandbox", {
+        method: "POST",
+        body: JSON.stringify({
+          operation: "bash",
+          command: "ls -t /workspace/tool_calls",
+          toolCallFiles: [
+            {
+              path: "/workspace/tool_calls/newer.json",
+              content: "{}",
+              mtimeMs: Date.parse("2026-08-05T00:00:00.002Z"),
+            },
+            {
+              path: "/workspace/tool_calls/older.json",
+              content: "{}",
+              mtimeMs: Date.parse("2026-08-05T00:00:00.001Z"),
+            },
+          ],
+        }),
+      });
+      expect(orderedToolCalls.body).toEqual({
+        result: expect.objectContaining({
+          stdout: "newer.json\nolder.json\n",
           exitCode: 0,
         }),
       });
@@ -233,7 +278,21 @@ describe("sandbox runtime docker container", () => {
         }),
       });
 
-      const logs = await getContainerLogs(container!);
+      const contentBytesMarker = `"contentBytes":${Buffer.byteLength(sensitiveFileContent, "utf8")}`;
+      const editLengthsMarker = `"oldTextLength":${sensitiveOldText.length},"newTextLength":${sensitiveNewText.length}`;
+      const commandBytesMarker = `"commandBytes":${Buffer.byteLength(sensitiveCommand, "utf8")}`;
+      const stdoutBytesMarker = `"stdoutBytes":${Buffer.byteLength("customer-stdout-must-not-be-logged", "utf8")}`;
+      const stderrBytesMarker = `"stderrBytes":${Buffer.byteLength("customer-stderr-must-not-be-logged", "utf8")}`;
+      // bash.processComplete ends on stderrBytes with one closing brace.
+      // bash.complete nests those counts in result, so that line ends with two.
+      const bashCompleteMarker = `${stderrBytesMarker}}}`;
+      // stdout is flushed to the Docker log after the HTTP response returns.
+      const logs = await waitForContainerLogs(container!, [
+        contentBytesMarker,
+        editLengthsMarker,
+        commandBytesMarker,
+        bashCompleteMarker,
+      ]);
       expect(logs).not.toContain(sensitiveFileContent);
       expect(logs).not.toContain(sensitiveOldText);
       expect(logs).not.toContain(sensitiveNewText);
@@ -241,21 +300,12 @@ describe("sandbox runtime docker container", () => {
       expect(logs).not.toContain("customer-command-must-not-be-logged");
       expect(logs).not.toContain("customer-stdout-must-not-be-logged");
       expect(logs).not.toContain("customer-stderr-must-not-be-logged");
-      expect(logs).toContain(
-        `"contentBytes":${Buffer.byteLength(sensitiveFileContent, "utf8")}`,
-      );
-      expect(logs).toContain(
-        `"oldTextLength":${sensitiveOldText.length},"newTextLength":${sensitiveNewText.length}`,
-      );
-      expect(logs).toContain(
-        `"commandBytes":${Buffer.byteLength(sensitiveCommand, "utf8")}`,
-      );
-      expect(logs).toContain(
-        `"stdoutBytes":${Buffer.byteLength("customer-stdout-must-not-be-logged", "utf8")}`,
-      );
-      expect(logs).toContain(
-        `"stderrBytes":${Buffer.byteLength("customer-stderr-must-not-be-logged", "utf8")}`,
-      );
+      expect(logs).toContain(contentBytesMarker);
+      expect(logs).toContain(editLengthsMarker);
+      expect(logs).toContain(commandBytesMarker);
+      expect(logs).toContain(stdoutBytesMarker);
+      expect(logs).toContain(stderrBytesMarker);
+      expect(logs).toContain(bashCompleteMarker);
 
       const escaped = await requestJson(baseUrl, "/sandbox", {
         method: "POST",
@@ -472,6 +522,25 @@ async function waitForContainerFile(
   }
 
   throw new Error(`Container file did not appear: ${filePath}`);
+}
+
+async function waitForContainerLogs(
+  container: Docker.Container,
+  expected: readonly string[],
+) {
+  const startedAt = Date.now();
+  let logs = "";
+
+  while (Date.now() - startedAt < CONTAINER_LOG_TIMEOUT_MS) {
+    logs = await getContainerLogs(container);
+    if (expected.every((part) => logs.includes(part))) {
+      return logs;
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  return logs;
 }
 
 async function getContainerLogs(container: Docker.Container) {

@@ -1,21 +1,12 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GatewayBudgetDialog } from "./GatewayBudgetDialog";
 
 const meta = preview.meta({
   component: GatewayBudgetDialog,
-  decorators: [
-    (Story) => (
-      <DialogController
-        initialState={() => true}
-        renderDialog={() => <Story />}
-      >
-        {() => null}
-      </DialogController>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 const args = {
@@ -25,6 +16,7 @@ const args = {
   spendLimit: { interval: "MONTHLY" as const, limitUsd: 10 },
   saveLabel: "Save changes",
   removeLabel: "Remove budget",
+  modelsHref: "/organization/org-1/gateway/models",
   errorMessage: null,
   isSubmitting: false,
   onSubmit: fn(),
@@ -32,6 +24,33 @@ const args = {
 };
 
 export const EditKeyBudget = meta.story({ args });
+
+export const WithWarningThresholds = meta.story({
+  args: {
+    ...args,
+    spendLimit: {
+      interval: "MONTHLY" as const,
+      limitUsd: 100,
+      alertThresholds: [85, 95, 100],
+    },
+  },
+});
+
+export const OrganizationBudget = meta.story({
+  args: {
+    ...args,
+    title: "Organization budget",
+    description:
+      "Caps total gateway spend in this organization, across all members and keys. Key and user budgets still apply; whichever is reached first blocks the request.",
+    subject: "organization",
+    spendLimit: {
+      interval: "MONTHLY" as const,
+      limitUsd: 500,
+      alertThresholds: [85, 100],
+    },
+    saveLabel: "Save budget",
+  },
+});
 
 export const EditSeveralBudgets = meta.story({
   args: {

@@ -6,19 +6,25 @@ import type {
   topicTraceSelectionCriteriaSchema,
 } from "../../topics";
 import { applyCommentFilters } from "../services/commentFilterService";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { CTEQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsObservationRowSelection,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   withoutPositionInTrace,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "../repositories/clickhouse";
 import type { TopicCohortTraces } from "./clickhouse";
 import {
   INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-  PUBLIC_LLM_JUDGE_ENVIRONMENT,
+  PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 
 type PreviewRow = {
@@ -32,7 +38,7 @@ type PreviewRow = {
 // A summary dates from its trace's first event, and the matching observation
 // can follow later in the trace. A trace that matches more than an hour after
 // it starts is missed when it starts within that hour before the window's end.
-const TRACE_SPAN_MARGIN_MS = 60 * 60_000;
+export const TRACE_SPAN_MARGIN_MS = 60 * 60_000;
 const NO_COHORT_TRACES = { query: "SELECT '' AS id LIMIT 0", params: {} };
 
 /**
@@ -157,16 +163,119 @@ export async function summarizedTopicMatchesQuery(
  * a subquery; null when nothing can match.
  */
 export async function topicMatchingTraceIdsQuery(
-  input: Parameters<typeof matchingObservationsQuery>[0],
+  input: Parameters<typeof matchingObservationsQuery>[0] & {
+    /** Limits the read to these traces; the trace ID bloom index skips the rest. */
+    traceIds?: string[];
+  },
   prisma: PrismaClient,
 ): Promise<{ query: string; params: Record<string, unknown> } | null> {
-  const matching = await matchingObservationsQuery(input, prisma, false);
+  const matching = await matchingObservationsQuery(
+    input,
+    prisma,
+    false,
+    input.traceIds && {
+      condition: "e.trace_id IN {matchTraceIds: Array(String)}",
+      params: { matchTraceIds: input.traceIds },
+    },
+  );
   return matching
     ? {
         query: `SELECT DISTINCT id FROM (${matching.query})`,
         params: matching.params,
       }
     : null;
+}
+
+/**
+ * IDs of a map's discovery-cohort traces that meet tracing and/or cross-facet topic
+ * filters. The run's initial assignments bound the read, so at most every map point returns.
+ */
+export async function selectTopicMapMatches(
+  input: {
+    projectId: string;
+    runId: string;
+    facet: TopicFacetRef;
+    timeRange: { from: Date; to: Date };
+    filter: Parameters<typeof matchingObservationsQuery>[0]["filter"];
+    extraTraceConditions?: {
+      query: string;
+      params: Record<string, unknown>;
+    }[];
+  },
+  prisma: PrismaClient,
+): Promise<string[]> {
+  const { from, to } = input.timeRange;
+  const extraConditions = input.extraTraceConditions ?? [];
+  const extraWhere =
+    extraConditions.length > 0
+      ? ` AND ${extraConditions.map((condition) => condition.query).join(" AND ")}`
+      : "";
+  const extraParams = Object.assign(
+    {},
+    ...extraConditions.map((condition) => condition.params),
+  );
+  const mapParams = {
+    mapProjectId: input.projectId,
+    mapFacetId: input.facet.facetId,
+    mapFacetVersion: input.facet.version,
+    mapRunId: input.runId,
+    mapFrom: convertDateToClickhouseDateTime(from),
+    mapTo: convertDateToClickhouseDateTime(to),
+    ...extraParams,
+  };
+  const mapCohortQuery = `SELECT DISTINCT trace_id
+        FROM topic_assignments
+        WHERE project_id = {mapProjectId: String}
+          AND unit_start_time >= {mapFrom: DateTime64(3)}
+          AND unit_start_time < {mapTo: DateTime64(3)}
+          AND facet_id = {mapFacetId: String}
+          AND facet_version = {mapFacetVersion: UInt32}
+          AND clustering_run_id = {mapRunId: String}
+          AND origin = 'initial'
+          AND trace_id != ''${extraWhere}`;
+
+  if (input.filter.length === 0) {
+    const rows = await queryClickhouse<{ trace_id: string }>({
+      query: mapCohortQuery,
+      params: mapParams,
+      preferredClickhouseService: "ReadOnly",
+      tags: { projectId: input.projectId, route: "topics-map-matches" },
+      clickhouseSettings: {
+        max_threads: 2,
+        max_execution_time: 30,
+        timeout_overflow_mode: "throw",
+      },
+    });
+    return rows.map((row) => row.trace_id);
+  }
+
+  const matching = await matchingObservationsQuery(
+    {
+      projectId: input.projectId,
+      filter: input.filter,
+      from,
+      to: new Date(to.getTime() + TRACE_SPAN_MARGIN_MS),
+    },
+    prisma,
+    false,
+    {
+      condition: `e.trace_id IN (${mapCohortQuery})`,
+      params: mapParams,
+    },
+  );
+  if (!matching) return [];
+  const rows = await queryClickhouse<{ id: string }>({
+    query: `SELECT DISTINCT id FROM (${matching.query})`,
+    params: matching.params,
+    preferredClickhouseService: "EventsReadOnly",
+    tags: { projectId: input.projectId, route: "topics-map-matches" },
+    clickhouseSettings: {
+      max_threads: 2,
+      max_execution_time: 30,
+      timeout_overflow_mode: "throw",
+    },
+  });
+  return rows.map((row) => row.id);
 }
 
 /** The same subquery for clustering joins, which need one even when nothing matches. */
@@ -204,6 +313,7 @@ export async function selectTopicTraceRows(
 ): Promise<PreviewRow[]> {
   const matching = await matchingObservationsQuery(input, prisma, true);
   if (!matching) return [];
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const traces = new CTEQueryBuilder()
     .withCTE("matching_observations", {
       ...matching,
@@ -226,13 +336,14 @@ export async function selectTopicTraceRows(
     )
     .groupBy("m.id")
     .havingRaw(
-      "NOT startsWith(environment, {internalEnvironmentPrefix:String}) AND environment != {publicLlmJudgeEnvironment:String}",
+      "NOT startsWith(environment, {internalEnvironmentPrefix:String}) AND environment NOT IN {publicInternalEnvironments:Array(String)}",
       {
         internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
-        publicLlmJudgeEnvironment: PUBLIC_LLM_JUDGE_ENVIRONMENT,
+        publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
       },
     )
     .buildWithParams();
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const selection = new CTEQueryBuilder()
     .withCTE("matching_traces", {
       ...traces,

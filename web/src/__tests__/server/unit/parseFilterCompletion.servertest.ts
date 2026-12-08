@@ -4,6 +4,7 @@ import {
   parseGeneratedFilters,
   parseRefinedFilters,
 } from "@/src/features/search-bar/server/parseFilterCompletion";
+import { SESSIONS_FIELD_REGISTRY } from "@/src/features/filters/config/sessionsSearchRegistry";
 
 describe("parseRefinedFilters", () => {
   const filter = {
@@ -179,6 +180,28 @@ describe("parseGeneratedFilters", () => {
     const { filters, droppedCount } = parseGeneratedFilters(completion);
     expect(filters).toHaveLength(4);
     expect(droppedCount).toBe(0);
+  });
+
+  it("keeps numeric metadata filters on events and drops them where metadata is text-only", () => {
+    const numeric = [
+      {
+        type: "numberObject",
+        column: "metadata",
+        key: "attempt",
+        operator: "=",
+        value: 2,
+      },
+    ];
+    const completion = JSON.stringify(numeric);
+    expect(parseGeneratedFilters(completion)).toMatchObject({
+      filters: numeric,
+      queryText: "metadata.attempt:=2",
+      droppedCount: 0,
+    });
+    expect(
+      parseGeneratedFilters(completion, undefined, SESSIONS_FIELD_REGISTRY)
+        .filters,
+    ).toEqual([]);
   });
 
   it("drops a filter whose type is incompatible with the column's contract", () => {
