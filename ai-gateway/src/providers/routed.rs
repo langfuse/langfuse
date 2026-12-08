@@ -30,10 +30,15 @@ use super::{
 use crate::{
     capture::RelayOutcome,
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
+    cpu::{CpuClass, CpuJob},
     observability::{RequestObservation, Wait},
     resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext},
     transport,
 };
+
+/// Same per-member parse budget `capture` uses so adversarial JSON in
+/// `client_metadata` cannot allocate unbounded `Value` trees outside admission.
+const MAX_CLIENT_METADATA_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
 enum CandidateTarget {
@@ -96,13 +101,15 @@ pub(super) async fn forward(
         )
         .await?;
     let candidates = plan_candidates(
+        transport,
         &context,
         route,
         headers,
         &body,
         capture.client_metadata(),
         correlation.id(),
-    );
+    )
+    .await;
     if candidates.is_empty() {
         return Err(ProviderError::Configuration.into());
     }
@@ -177,11 +184,12 @@ async fn dispatch_attempts(
     }
 }
 
-fn plan_candidates(
+async fn plan_candidates(
+    transport: &ProviderTransport,
     context: &ResolvedRequestContext,
     route: Route,
     headers: &HeaderMap,
-    body: &[u8],
+    body: &Bytes,
     captured_client_metadata: Option<&Map<String, Value>>,
     correlation_id: &str,
 ) -> Vec<CandidateTarget> {
@@ -195,7 +203,17 @@ fn plan_candidates(
         && matches!(route, Route::OpenAiResponses)
         && crate::telemetry::session_id_from_request(headers, None).is_none()
     {
-        extract_client_metadata(body)
+        let body_for_parse = body.clone();
+        transport
+            .cpu()
+            .run(
+                CpuJob::ParseRequest,
+                CpuClass::for_context(context),
+                body.len(),
+                move || extract_client_metadata(&body_for_parse),
+            )
+            .await
+            .flatten()
     } else {
         None
     };
@@ -233,16 +251,23 @@ fn record_attempt_meta(meta: AttemptMeta, correlation: &mut RequestCorrelation) 
     }
 }
 
-/// Extracts only top-level `client_metadata` when capture omitted body parsing
+/// Extracts top-level `client_metadata` when capture omitted body parsing
 /// so Codex sessions remain pinned in `IngestionMode::None` and for large bodies.
+/// Borrows the raw JSON slice first and refuses to build a `Value` tree when
+/// `client_metadata` exceeds [`MAX_CLIENT_METADATA_BYTES`].
 fn extract_client_metadata(body: &[u8]) -> Option<Map<String, Value>> {
     #[derive(Deserialize)]
-    struct ClientMetadataOnly {
-        client_metadata: Option<Map<String, Value>>,
+    struct ClientMetadataOnly<'a> {
+        #[serde(borrow)]
+        client_metadata: Option<&'a serde_json::value::RawValue>,
     }
-    serde_json::from_slice::<ClientMetadataOnly>(body)
-        .ok()
-        .and_then(|parsed| parsed.client_metadata)
+    let raw = serde_json::from_slice::<ClientMetadataOnly<'_>>(body)
+        .ok()?
+        .client_metadata?;
+    if raw.get().len() > MAX_CLIENT_METADATA_BYTES {
+        return None;
+    }
+    serde_json::from_str::<Map<String, Value>>(raw.get()).ok()
 }
 
 /// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
@@ -602,5 +627,13 @@ mod tests {
             metadata.get("thread_id"),
             Some(&Value::String("t-99".into()))
         );
+    }
+
+    #[test]
+    fn extract_client_metadata_ignores_oversized_member() {
+        let padding = "x".repeat(MAX_CLIENT_METADATA_BYTES + 1);
+        let body =
+            format!(r#"{{"model":"router:coding","client_metadata":{{"thread_id":"{padding}"}}}}"#);
+        assert!(extract_client_metadata(body.as_bytes()).is_none());
     }
 }

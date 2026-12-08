@@ -10,9 +10,15 @@ import {
   GATEWAY_VIRTUAL_MODEL_NAMESPACE,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
+import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
 import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
+import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
+import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import {
+  getServerVirtualModelTargetApiFormats,
+  providerReportsModelApiFormatsInCatalog,
+} from "./getServerVirtualModelTargetApiFormats";
 import {
   type GatewayVirtualModelRow,
   type GatewayVirtualModelStep,
@@ -89,7 +95,11 @@ export class GatewayVirtualModelService {
         `Organizations can have at most ${GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION} virtual models`,
       );
     }
-    assertSharedApiFormat(normalizedSteps, connectionById);
+    await this.assertSharedApiFormat(
+      params.organizationId,
+      normalizedSteps,
+      connectionById,
+    );
 
     let created: GatewayVirtualModelRecord;
     try {
@@ -143,7 +153,11 @@ export class GatewayVirtualModelService {
     if (!existing) {
       throw new LangfuseNotFoundError("Virtual model not found");
     }
-    assertSharedApiFormat(normalizedSteps, connectionById);
+    await this.assertSharedApiFormat(
+      params.organizationId,
+      normalizedSteps,
+      connectionById,
+    );
 
     let updated: GatewayVirtualModelRecord;
     try {
@@ -238,26 +252,75 @@ export class GatewayVirtualModelService {
       connections.map((connection) => [connection.id, connection]),
     );
   }
-}
+  private async assertSharedApiFormat(
+    organizationId: string,
+    steps: GatewayVirtualModelStep[],
+    connectionById: ConnectionLookup,
+  ) {
+    const catalogConnectionIds = [...connectionById.values()]
+      .filter((connection) =>
+        Boolean(
+          connection.provider &&
+          providerReportsModelApiFormatsInCatalog(connection.provider),
+        ),
+      )
+      .map((connection) => connection.id);
 
-function assertSharedApiFormat(
-  steps: GatewayVirtualModelStep[],
-  connectionById: ConnectionLookup,
-) {
-  const targetFormatLists = steps.flatMap((step) =>
-    step.targets.flatMap((target) => {
-      const connection = connectionById.get(target.connectionId);
-      if (!connection?.provider) return [];
-      return [
-        getVirtualModelTargetApiFormats(connection.provider, target.model),
-      ];
-    }),
-  );
-  const shared = intersectGatewayApiFormats(targetFormatLists);
-  if (shared !== null && shared.length === 0) {
-    throw new InvalidRequestError(
-      "All models in a virtual model must support at least one common API format",
+    const catalogFormatsByTarget = new Map<
+      string,
+      readonly GatewayApiFormat[]
+    >();
+    const catalogAvailableConnections = new Set<string>();
+    if (catalogConnectionIds.length > 0) {
+      const catalogService = new GatewayModelCatalogService(this.prisma);
+      const catalogs = await Promise.all(
+        catalogConnectionIds.map(async (connectionId) => {
+          try {
+            return await catalogService.getModelCatalog({
+              organizationId,
+              connectionId,
+            });
+          } catch {
+            return null;
+          }
+        }),
+      );
+      for (const catalog of catalogs) {
+        if (!catalog?.success || catalog.catalogUnavailable) continue;
+        catalogAvailableConnections.add(catalog.connectionId);
+        for (const model of catalog.models) {
+          if (model.apiFormats && model.apiFormats.length > 0) {
+            catalogFormatsByTarget.set(
+              formatVirtualModelTargetValue(catalog.connectionId, model.id),
+              model.apiFormats,
+            );
+          }
+        }
+      }
+    }
+
+    const targetFormatLists = steps.flatMap((step) =>
+      step.targets.flatMap((target) => {
+        const connection = connectionById.get(target.connectionId);
+        if (!connection?.provider) return [];
+        return [
+          getServerVirtualModelTargetApiFormats({
+            provider: connection.provider,
+            modelId: target.model,
+            reportedFormats: catalogFormatsByTarget.get(
+              formatVirtualModelTargetValue(connection.id, target.model),
+            ),
+            catalogAvailable: catalogAvailableConnections.has(connection.id),
+          }),
+        ];
+      }),
     );
+    const shared = intersectGatewayApiFormats(targetFormatLists);
+    if (shared !== null && shared.length === 0) {
+      throw new InvalidRequestError(
+        "All models in a virtual model must support at least one common API format",
+      );
+    }
   }
 }
 

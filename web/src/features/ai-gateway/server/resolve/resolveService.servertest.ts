@@ -1347,4 +1347,188 @@ describe("GatewayResolveService", () => {
       },
     );
   });
+
+  it("falls back to an existing connection named router when no virtual model matches", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-router-legacy",
+            orgId: "org-1",
+            scope: "ORGANIZATION",
+            userId: null,
+            note: "legacy-router-key",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            expiresAt: null,
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            user: null,
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-router",
+                  name: "router",
+                  provider: "OPENAI",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+              gatewayVirtualModels: [],
+            },
+          }),
+      },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "router:gpt-4o",
+    });
+
+    expect(context.virtualModelRoute).toBeNull();
+    expect(context.connection?.id).toBe("conn-router");
+    expect(context.providerModel).toBe("gpt-4o");
+  });
+
+  it("routes virtual models targeting Vercel embedding models on openai.embeddings", async () => {
+    const prisma = {
+      apiKey: {
+        findFirst: () =>
+          Promise.resolve({
+            id: "key-vercel-embed",
+            orgId: "org-1",
+            scope: "ORGANIZATION",
+            userId: null,
+            note: "vercel-embed-key",
+            createdAt: new Date("2026-01-01T00:00:00.000Z"),
+            expiresAt: null,
+            gatewayAssociation: null,
+            gatewaySpendLimits: [],
+            user: null,
+            organization: {
+              cloudConfig: null,
+              gatewayConfig: {
+                defaultIngestionProjectId: "project-1",
+                ingestionMode: "USAGE",
+                defaultIngestionProject: {
+                  id: "project-1",
+                  orgId: "org-1",
+                  deletedAt: null,
+                },
+              },
+              gatewaySpendLimits: [],
+              gatewayAiConnections: [
+                {
+                  id: "conn-vercel",
+                  name: "vercel",
+                  provider: "VERCEL",
+                  encryptedCredential: "encrypted",
+                  externalId: null,
+                  config: null,
+                  baseURL: null,
+                  extraHeaders: null,
+                },
+              ],
+              gatewayVirtualModels: [
+                {
+                  id: "vm-embed",
+                  slug: "embed",
+                  steps: [
+                    {
+                      strategy: "weighted",
+                      targets: [
+                        {
+                          connectionId: "conn-vercel",
+                          model: "openai/text-embedding-3-small",
+                          weight: 100,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+      },
+      gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+      gatewayModelAccessPolicy: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "pol-org",
+              allowedModels: ["*"],
+              onlyPricedModels: false,
+              allowFastMode: true,
+              maxReasoningLevel: null,
+              assignments: [{ scope: "ORGANIZATION" }],
+            },
+          ]),
+      },
+      groupMembership: { findMany: () => Promise.resolve([]) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.embeddings",
+      model: "router:embed",
+    });
+
+    expect(context.connection?.id).toBe("conn-vercel");
+    expect(context.providerModel).toBe("openai/text-embedding-3-small");
+    expect(context.virtualModelRoute?.steps).toHaveLength(1);
+    expect(context.virtualModelRoute?.steps[0]?.targets[0]?.providerModel).toBe(
+      "openai/text-embedding-3-small",
+    );
+  });
 });

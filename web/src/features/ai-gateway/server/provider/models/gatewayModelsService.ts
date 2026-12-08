@@ -10,7 +10,7 @@ import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/
 import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
+import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
@@ -22,6 +22,7 @@ import {
   gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { GatewayVirtualModelRepository } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelRepository";
 import { GatewayVirtualModelStepsSchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import {
@@ -116,14 +117,39 @@ export class GatewayModelsService {
       return { connection, models };
     });
 
-    const candidateVirtualModels = collectCandidateVirtualModels({
+    const catalogFormatsByTarget = new Map<
+      string,
+      readonly GatewayApiFormat[]
+    >();
+    const catalogAvailableConnections = new Set<string>();
+    for (const { connection, catalog } of successfulResults) {
+      if (!catalog.success) continue;
+      catalogAvailableConnections.add(connection.id);
+      for (const model of catalog.models) {
+        if (model.apiFormats && model.apiFormats.length > 0) {
+          catalogFormatsByTarget.set(
+            formatVirtualModelTargetValue(connection.id, model.id),
+            model.apiFormats,
+          );
+        }
+      }
+    }
+
+    const {
+      candidates: candidateVirtualModels,
+      modelsNeedingPriceCheck: virtualModelsNeedingPriceCheck,
+    } = collectCandidateVirtualModels({
       virtualModels,
       connections,
       apiFormat: params.apiFormat,
       keyAllowedModels: params.context.keyAllowedModels,
       policy,
-      modelsNeedingPriceCheck,
+      catalogFormatsByTarget,
+      catalogAvailableConnections,
     });
+    for (const modelId of virtualModelsNeedingPriceCheck) {
+      modelsNeedingPriceCheck.add(modelId);
+    }
 
     const orgPrices =
       modelsNeedingPriceCheck.size > 0
@@ -169,12 +195,14 @@ function collectCandidateVirtualModels(params: {
   apiFormat: GatewayApiFormat;
   keyAllowedModels: readonly string[] | null;
   policy: ReturnType<typeof compileGatewayModelAccessPolicies>;
-  modelsNeedingPriceCheck: Set<string>;
+  catalogFormatsByTarget: ReadonlyMap<string, readonly GatewayApiFormat[]>;
+  catalogAvailableConnections: ReadonlySet<string>;
 }) {
   const connectionById = new Map(
     params.connections.map((connection) => [connection.id, connection]),
   );
-  return params.virtualModels.flatMap((vm) => {
+  const modelsNeedingPriceCheck = new Set<string>();
+  const candidates = params.virtualModels.flatMap((vm) => {
     const fullSlug = formatGatewayModelSlug(
       GATEWAY_VIRTUAL_MODEL_NAMESPACE,
       vm.slug,
@@ -189,10 +217,16 @@ function collectCandidateVirtualModels(params: {
       step.targets.flatMap((target) => {
         const connection = connectionById.get(target.connectionId);
         if (!connection) return [];
-        const formats = getVirtualModelTargetApiFormats(
-          connection.provider,
-          target.model,
-        );
+        const formats = getServerVirtualModelTargetApiFormats({
+          provider: connection.provider,
+          modelId: target.model,
+          reportedFormats: params.catalogFormatsByTarget.get(
+            formatVirtualModelTargetValue(connection.id, target.model),
+          ),
+          catalogAvailable: params.catalogAvailableConnections.has(
+            connection.id,
+          ),
+        });
         return formatsMatchApiFamily(formats, params.apiFormat)
           ? [{ model: target.model, provider: connection.provider }]
           : [];
@@ -203,16 +237,17 @@ function collectCandidateVirtualModels(params: {
     if (needsPrice) {
       for (const target of compatibleTargets) {
         if (!providerReportsBilledCost(target.provider)) {
-          params.modelsNeedingPriceCheck.add(target.model);
+          modelsNeedingPriceCheck.add(target.model);
         }
       }
     }
     return [{ vm, fullSlug, compatibleTargets, needsPrice }];
   });
+  return { candidates, modelsNeedingPriceCheck };
 }
 
 function toVirtualModelCatalogEntries(params: {
-  candidates: ReturnType<typeof collectCandidateVirtualModels>;
+  candidates: ReturnType<typeof collectCandidateVirtualModels>["candidates"];
   apiFormat: GatewayApiFormat;
   orgPrices: Record<string, unknown> | null;
 }) {

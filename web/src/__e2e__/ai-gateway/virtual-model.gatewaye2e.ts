@@ -28,6 +28,8 @@ import type { Session } from "next-auth";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import waitForExpect from "wait-for-expect";
 
+import { assertLocalTestTarget } from "./gatewayE2eHarness";
+
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { env } from "@/src/env.mjs";
@@ -352,6 +354,7 @@ describe("AI Gateway Virtual Models E2E", () => {
   ];
 
   beforeAll(async () => {
+    assertLocalTestTarget();
     const health = await fetch(`${BASE_URL}/api/public/health`);
     if (!health.ok) {
       throw new Error(`Langfuse web is not healthy at ${BASE_URL}`);
@@ -525,46 +528,67 @@ describe("AI Gateway Virtual Models E2E", () => {
   }, TEST_TIMEOUT_MS);
 
   afterAll(async () => {
-    await gateway?.stop();
-    await mockServer?.close();
-    if (createdPolicyIds.length > 0) {
-      await prisma.gatewayModelAccessPolicy.deleteMany({
-        where: { id: { in: createdPolicyIds } },
-      });
+    try {
+      await gateway?.stop();
+    } finally {
+      try {
+        await mockServer?.close();
+      } finally {
+        try {
+          if (createdPolicyIds.length > 0) {
+            await prisma.gatewayModelAccessPolicy.deleteMany({
+              where: { id: { in: createdPolicyIds } },
+            });
+          }
+          if (createdKeyIds.length > 0) {
+            await prisma.apiKey.deleteMany({
+              where: { id: { in: createdKeyIds } },
+            });
+          }
+          if (virtualModelId) {
+            await prisma.gatewayVirtualModel.deleteMany({
+              where: { id: virtualModelId },
+            });
+          }
+          await prisma.gatewayAiConnection.deleteMany({
+            where: {
+              id: { in: [connectionIdA, connectionIdB].filter(Boolean) },
+            },
+          });
+        } finally {
+          try {
+            if (connectionSnapshots.length > 0) {
+              await prisma.$transaction(
+                connectionSnapshots.map(({ id, status, updatedAt }) =>
+                  prisma.gatewayAiConnection.update({
+                    where: { id },
+                    data: { status, updatedAt },
+                  }),
+                ),
+              );
+            }
+          } finally {
+            try {
+              if (gatewayConfigSnapshot) {
+                await prisma.gatewayConfig.update({
+                  where: { organizationId: ORGANIZATION_ID },
+                  data: gatewayConfigSnapshot,
+                });
+              }
+            } finally {
+              env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.splice(
+                0,
+                env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.length,
+                ...originalAllowlist,
+              );
+              await invalidateGatewayResolveCacheForOrganization(
+                ORGANIZATION_ID,
+              );
+            }
+          }
+        }
+      }
     }
-    if (createdKeyIds.length > 0) {
-      await prisma.apiKey.deleteMany({ where: { id: { in: createdKeyIds } } });
-    }
-    if (virtualModelId) {
-      await prisma.gatewayVirtualModel.deleteMany({
-        where: { id: virtualModelId },
-      });
-    }
-    await prisma.gatewayAiConnection.deleteMany({
-      where: { id: { in: [connectionIdA, connectionIdB].filter(Boolean) } },
-    });
-    if (connectionSnapshots.length > 0) {
-      await prisma.$transaction(
-        connectionSnapshots.map(({ id, status, updatedAt }) =>
-          prisma.gatewayAiConnection.update({
-            where: { id },
-            data: { status, updatedAt },
-          }),
-        ),
-      );
-    }
-    if (gatewayConfigSnapshot) {
-      await prisma.gatewayConfig.update({
-        where: { organizationId: ORGANIZATION_ID },
-        data: gatewayConfigSnapshot,
-      });
-    }
-    env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.splice(
-      0,
-      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.length,
-      ...originalAllowlist,
-    );
-    await invalidateGatewayResolveCacheForOrganization(ORGANIZATION_ID);
   }, TEST_TIMEOUT_MS);
 
   it(

@@ -1,3 +1,4 @@
+import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { listGatewayEnabledModels } from "@/src/features/ai-gateway/fns/listGatewayEnabledModels";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
@@ -18,7 +19,11 @@ export function useGatewayEnabledModels(
     { enabled },
   );
   const virtualModels = api.aiGateway.virtualModels.list.useQuery(
-    { orgId: organizationId, page: 0, limit: 50 },
+    {
+      orgId: organizationId,
+      page: 0,
+      limit: GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
+    },
     { enabled },
   );
   const catalog = useGatewayModelCatalog(organizationId, {

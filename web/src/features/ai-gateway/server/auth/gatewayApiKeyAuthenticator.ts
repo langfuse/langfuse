@@ -20,9 +20,9 @@ import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/featu
 import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
+import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -237,32 +237,40 @@ export class GatewayApiKeyAuthenticator {
         GATEWAY_VIRTUAL_MODEL_NAMESPACE
     ) {
       const virtualModelSlug = parsedSlug.providerModel.toLowerCase();
-      const fullSlug = formatGatewayModelSlug(
-        GATEWAY_VIRTUAL_MODEL_NAMESPACE,
-        virtualModelSlug,
-      );
-      // Enforce policy before existence check so denied callers cannot probe slugs.
-      assertModelSlugAllowed({
-        slug: fullSlug,
-        keyAllowedModels: context.keyAllowedModels,
-        policyMatcher,
-      });
       const virtualModel = (context.virtualModels ?? []).find(
         (candidate) => candidate.slug === virtualModelSlug,
       );
-      if (!virtualModel) {
-        throw new GatewayControlPlaneError("Virtual model not found", 404);
+      const hasLegacyRouterConnection =
+        !virtualModel &&
+        context.connections.some(
+          (connection) =>
+            connection.name.toLowerCase() === GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+        );
+      if (!hasLegacyRouterConnection) {
+        const fullSlug = formatGatewayModelSlug(
+          GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+          virtualModelSlug,
+        );
+        // Enforce policy before existence check so denied callers cannot probe slugs.
+        assertModelSlugAllowed({
+          slug: fullSlug,
+          keyAllowedModels: context.keyAllowedModels,
+          policyMatcher,
+        });
+        if (!virtualModel) {
+          throw new GatewayControlPlaneError("Virtual model not found", 404);
+        }
+        return {
+          policySlug: fullSlug,
+          steps: buildVirtualModelRouteSteps(
+            virtualModel.steps,
+            context.connections,
+            apiFormat,
+          ),
+          fallbackModel: null,
+          virtualModel: { id: virtualModel.id, slug: virtualModel.slug },
+        };
       }
-      return {
-        policySlug: fullSlug,
-        steps: buildVirtualModelRouteSteps(
-          virtualModel.steps,
-          context.connections,
-          apiFormat,
-        ),
-        fallbackModel: null,
-        virtualModel: { id: virtualModel.id, slug: virtualModel.slug },
-      };
     }
 
     const route = this.modelRoutingService.resolve(
@@ -627,10 +635,11 @@ function buildVirtualModelRouteSteps(
       const connection = connectionById.get(target.connectionId);
       if (!connection) continue;
       if (
-        !getVirtualModelTargetApiFormats(
-          connection.provider,
-          target.model,
-        ).includes(apiFormat)
+        !getServerVirtualModelTargetApiFormats({
+          provider: connection.provider,
+          modelId: target.model,
+          catalogAvailable: false,
+        }).includes(apiFormat)
       ) {
         continue;
       }

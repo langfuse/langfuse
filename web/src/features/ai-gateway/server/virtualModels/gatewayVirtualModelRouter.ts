@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 
+import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import {
   requireGatewayAdmin,
   requireGatewayRead,
@@ -18,7 +19,12 @@ const organizationInput = z.object({ orgId: z.string() });
 const virtualModelIdInput = organizationInput.extend({ id: z.string() });
 const offsetPaginatedOrganizationInput = organizationInput.extend({
   page: z.number().int().min(0).default(0),
-  limit: z.number().int().min(1).max(100).default(50),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION)
+    .default(50),
 });
 
 export const gatewayVirtualModelRouter = createTRPCRouter({
