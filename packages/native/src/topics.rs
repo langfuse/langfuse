@@ -28,7 +28,7 @@ pub struct TopicClusteringResult {
 }
 
 /// Fits topic clusters and a separate 2D display projection in memory.
-/// This is CPU-bound and synchronous; call it in a killable child process.
+/// This is CPU-bound, synchronous and uses two threads; call it in a killable child process.
 #[napi]
 pub fn cluster_topic_embeddings(
     embeddings: Vec<Vec<f64>>,
@@ -91,42 +91,55 @@ pub fn cluster_topic_embeddings(
         .neighbor_graph(&vectors, dimensions)
         .map_err(|error| failure(error.to_string()))?;
     report_step("neighbor_graph", started);
-    let started = Instant::now();
-    let reduced = reduce(
-        &vectors,
-        dimensions,
-        reduced_dimensions,
-        neighbors,
-        0.0,
-        &graph,
-    )?;
-    report_step("layout_10d", started);
-    let started = Instant::now();
-    let data = Array2::from_shape_vec(
-        (count, reduced_dimensions),
-        stack(&reduced, reduced_dimensions, &twin),
-    )
-    .map_err(|error| failure(error.to_string()))?;
-    let mut clusterer = Hdbscan::new(HdbscanParams {
-        min_cluster_size: settings.min_cluster_size as usize,
-        // hdbscan-rs includes the sample itself in the neighbor count.
-        min_samples: Some((settings.min_samples as usize + 1).min(count)),
-        metric: ClusterMetric::Euclidean,
-        cluster_selection_method: ClusterSelectionMethod::Eom,
-        allow_single_cluster: false,
-        ..HdbscanParams::default()
-    });
-    let labels = clusterer
-        .fit_predict(&data.view())
+    // The 2D map runs on the second core while the 10D layout and HDBSCAN run here.
+    // Each reduction seeds its own RNG, so the output matches the sequential fit.
+    let (labels, layout) = std::thread::scope(|scope| -> Result<(Vec<i32>, Vec<f32>)> {
+        let map = scope.spawn(|| {
+            let started = Instant::now();
+            let layout = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)
+                .map_err(|error| error.reason);
+            report_step("layout_2d", started);
+            layout
+        });
+        let started = Instant::now();
+        let reduced = reduce(
+            &vectors,
+            dimensions,
+            reduced_dimensions,
+            neighbors,
+            0.0,
+            &graph,
+        )?;
+        report_step("layout_10d", started);
+        let started = Instant::now();
+        let data = Array2::from_shape_vec(
+            (count, reduced_dimensions),
+            stack(&reduced, reduced_dimensions, &twin),
+        )
         .map_err(|error| failure(error.to_string()))?;
-    report_step("hdbscan", started);
-    let started = Instant::now();
-    let layout = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)?;
+        let mut clusterer = Hdbscan::new(HdbscanParams {
+            min_cluster_size: settings.min_cluster_size as usize,
+            // hdbscan-rs includes the sample itself in the neighbor count.
+            min_samples: Some((settings.min_samples as usize + 1).min(count)),
+            metric: ClusterMetric::Euclidean,
+            cluster_selection_method: ClusterSelectionMethod::Eom,
+            allow_single_cluster: false,
+            ..HdbscanParams::default()
+        });
+        let labels = clusterer
+            .fit_predict(&data.view())
+            .map_err(|error| failure(error.to_string()))?;
+        report_step("hdbscan", started);
+        let layout = map
+            .join()
+            .map_err(|_| failure("Topic map layout panicked"))?
+            .map_err(failure)?;
+        Ok((labels, layout))
+    })?;
     let coordinates = twin
         .iter()
         .map(|&row| vec![f64::from(layout[row * 2]), f64::from(layout[row * 2 + 1])])
         .collect();
-    report_step("layout_2d", started);
 
     Ok(TopicClusteringResult {
         status: if labels.iter().any(|label| *label >= 0) {
