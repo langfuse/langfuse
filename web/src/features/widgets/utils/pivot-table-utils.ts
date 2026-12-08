@@ -21,8 +21,8 @@ import { type OrderByState } from "@langfuse/shared";
 import { type FormatMetricOptions } from "../chart-library/chart-props";
 
 /**
- * Default dimension limit for pivot table data rows
- * This prevents performance issues and maintains readability
+ * Pivot tables nest at most this many breakdown fields.
+ * The dashboard save schema uses the same limit.
  */
 export const MAX_PIVOT_TABLE_DIMENSIONS = 2;
 
@@ -97,6 +97,32 @@ export interface PivotTableConfig {
 export interface DatabaseRow {
   /** Dimension field values */
   [dimensionField: string]: string | number | null;
+}
+
+/**
+ * User-facing reason a pivot cannot be drawn, or null when the config is valid.
+ * Callers render this instead of throwing: the invalid config is expected input.
+ */
+export function getPivotTableConfigIssue(
+  config: Pick<PivotTableConfig, "dimensions" | "metrics" | "rowLimit">,
+): string | null {
+  if (config.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS) {
+    return `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`;
+  }
+
+  if (config.metrics.length === 0) {
+    return "At least one metric is required for a pivot table.";
+  }
+
+  if (config.metrics.length > MAX_PIVOT_TABLE_METRICS) {
+    return `A pivot table supports at most ${MAX_PIVOT_TABLE_METRICS} metrics.`;
+  }
+
+  if (config.rowLimit !== undefined && config.rowLimit <= 0) {
+    return "Row limit must be a positive number.";
+  }
+
+  return null;
 }
 
 /**

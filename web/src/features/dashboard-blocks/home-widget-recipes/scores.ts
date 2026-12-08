@@ -20,7 +20,10 @@ const exact = (column: string, value: string): FilterState[number] => ({
 });
 
 export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
-  const dimensions = ["name", "source", "dataType"];
+  // A pivot draws at most two breakdowns. Numeric means stay split by data
+  // type; categorical rows stay split by source, since their type does not vary.
+  const numericDimensions = ["name", "dataType"];
+  const categoricalDimensions = ["name", "source"];
   const recordCount =
     ctx.version === "v2" ? metric("count", "count", "sum", "Count") : count;
   const rank = descending(recordCount.aggregation + "_count");
@@ -42,7 +45,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
       value === 0 ? "zeros" : "ones",
       label,
       [{ ...recordCount, label }],
-      dimensions,
+      numericDimensions,
       [
         ...numericFilters,
         { column: "value", type: "number", operator: "=", value },
@@ -59,7 +62,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
       "scores",
       "Scores",
       [recordCount, mean],
-      dimensions,
+      numericDimensions,
       numericFilters,
       "scores-numeric",
       rank,
@@ -115,7 +118,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
         "scores",
         "Scores",
         [recordCount],
-        dimensions,
+        categoricalDimensions,
         legacy ? [dataTypes(["CATEGORICAL"])] : [],
         legacy ? "scores-numeric" : "scores-categorical",
         rank,
@@ -136,7 +139,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
           "other",
           "Other score records",
           [recordCount],
-          dimensions,
+          numericDimensions,
           [dataTypes([...numericTypes, "CATEGORICAL"], "none of")],
           "scores-numeric",
           rank,
@@ -152,7 +155,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
       for (const series of chart.queries) series.view = "scores";
   return recipe(
     "Scores",
-    "Counts score records by score timestamp, name, source and data type across attachment targets. A trace filter can narrow the score population.",
+    "Counts score records by score timestamp and name. Numeric and boolean scores also split by data type, and categorical scores by source. A trace filter can narrow the score population.",
     tabs,
     limitations,
     ctx.activeTab,

@@ -8,6 +8,7 @@ import {
 } from "../query/types";
 import { getResultUnit, getViewDeclaration } from "../query/dataModel";
 import { compileMultiQueryFormula } from "./multiQueryFormula";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "./pivotTableLimits";
 
 export const widgetQueryViewSchema = z.enum([...views.options, "scores"]);
 type WidgetQueryView = z.infer<typeof widgetQueryViewSchema>;
@@ -169,6 +170,16 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
           message: `Unknown breakdown field: ${field}`,
         });
       }
+    }
+    if (
+      tab.display.chartType === "PIVOT_TABLE" &&
+      q.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: [...queryPath, "dimensions"],
+        message: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+      });
     }
 
     const metricIds = new Set<string>();

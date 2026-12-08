@@ -366,11 +366,11 @@ function homeSections(v4: boolean): Section[] {
           "score-counts",
           chart(
             "Score counts",
-            "Numeric and boolean score counts by name, type and source.",
+            "Numeric and boolean score counts by name and source.",
             query(
               "count",
               scoreCount,
-              ["name", "dataType", "source"],
+              ["name", "source"],
               [],
               "scores-numeric",
             ),
