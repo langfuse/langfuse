@@ -373,7 +373,7 @@ export type EphemeralCredential = {
 };
 
 /** AdminCredential is the verified self-host admin key. */
-export type AdminCredential = { authorization: "admin" };
+type AdminCredential = { authorization: "admin" };
 
 /** Resolved is the materialized context, or a generic 500/503 when the key's org or policies cannot be loaded. */
 export type Resolved =
