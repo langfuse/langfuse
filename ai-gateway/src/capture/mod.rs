@@ -653,8 +653,8 @@ pub(crate) struct RequestInput {
     members: Option<BTreeMap<String, Box<RawValue>>>,
     body_bytes: usize,
     /// Counted only for a streamed request, which can end before its usage
-    /// arrives. `None` when the input is unknown: not streamed, too large to
-    /// walk, or billing context stored at the provider.
+    /// arrives, at any size. `None` when the input is unknown: not streamed or
+    /// billing context stored at the provider.
     text: Option<TokenEstimate>,
 }
 
@@ -702,15 +702,11 @@ impl RequestInput {
         estimate_for: Option<ApiFormat>,
         reservation: R,
     ) -> Option<(Self, R)> {
-        let within_limit = body.len() <= MAX_INPUT_CAPTURE_BYTES;
-        let estimate_for = estimate_for.filter(|_| within_limit);
-        // A streamed body within the capture limit is walked a second time, at
-        // about three quarters of the parse's cost, to estimate its input tokens.
-        let passes = match (within_limit, estimate_for) {
-            (false, _) => 0,
-            (true, None) => 1,
-            (true, Some(_)) => 2,
-        };
+        // Members are parsed only within the capture limit; a streamed body of
+        // any size is also walked, at about three quarters of the parse's cost,
+        // to estimate its input tokens.
+        let passes = usize::from(body.len() <= MAX_INPUT_CAPTURE_BYTES)
+            + usize::from(estimate_for.is_some());
         let parse_bytes = body.len().saturating_mul(passes);
         cpu.run(
             crate::cpu::CpuJob::ParseRequest,
@@ -718,8 +714,8 @@ impl RequestInput {
             parse_bytes,
             move || {
                 let mut input = Self::from_body(&body);
-                if let (Some(format), Some(members)) = (estimate_for, &input.members) {
-                    input.text = TokenEstimate::from_request(format, &body, members);
+                if let Some(format) = estimate_for {
+                    input.text = TokenEstimate::from_request(format, &body);
                 }
                 (input, reservation)
             },
