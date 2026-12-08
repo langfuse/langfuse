@@ -99,6 +99,7 @@ export type InAppAgentEntryPoint =
   | "keyboard_shortcut"
   | "command_menu"
   | "dashboard_widget"
+  | "new_dashboard"
   | "v4_migration"
   | "evaluators_empty_state"
   | "skill_editor";

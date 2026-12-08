@@ -1,6 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable @repo/no-style-props */
 import { api } from "@/src/utils/api";
+import { cn } from "@/src/utils/tailwind";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
@@ -124,7 +125,13 @@ export function ScoreAnalytics(props: {
           ref={props.contentRef}
           className="flex shrink-0 flex-col gap-4 p-4"
         >
-          <div className="flex flex-col">
+          <div
+            data-card-drag-handle={actions?.draggable ? "" : undefined}
+            className={cn(
+              "flex flex-col",
+              actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
+            )}
+          >
             <div className="flex min-h-5 min-w-0 items-center justify-between gap-3">
               <h3
                 className="truncate text-base leading-5 font-bold tracking-tight"
