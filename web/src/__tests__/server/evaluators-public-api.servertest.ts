@@ -816,7 +816,7 @@ describe("stable evaluators public API", () => {
     expect(dropped.body).toMatchObject({ version: 3, variableMapping: null });
   });
 
-  it("round-trips threads mappings and exposes trace rule assignments", async () => {
+  it("round-trips threads mappings and exposes trace rule assignments but not Topics ones", async () => {
     const { auth, projectId } = await createOrgProjectAndApiKey();
     const variableMapping = [
       {
@@ -857,6 +857,32 @@ describe("stable evaluators public API", () => {
       null,
     );
     const traceAssignments = [{ evaluationRuleId: traceRule.id }];
+    const facet = await prisma.evaluator.create({
+      data: {
+        projectId,
+        name: "internal facet",
+        type: EvalTemplateType.FACET,
+        versions: { create: { version: 1 } },
+      },
+    });
+    await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "topics rule",
+        targetObject: TopicsTargetObject,
+        status: "ACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+        assignments: {
+          create: [
+            { projectId, evaluatorId: facet.id },
+            { projectId, evaluatorId: created.body.id },
+          ],
+        },
+      },
+    });
 
     const fetched = await makeZodVerifiedAPICall(
       LlmAsJudgeEvaluator,
