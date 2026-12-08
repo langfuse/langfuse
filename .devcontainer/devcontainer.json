@@ -4,5 +4,10 @@
     "dockerfile": "Dockerfile"
   },
   "forwardPorts": [3000, 5432, 6379, 8123, 9000],
+  // Turbo replays host-specific outputs such as the native addon, so the
+  // container must not share the host checkout's turbo cache.
+  "mounts": [
+    "source=langfuse-turbo-cache,target=${containerWorkspaceFolder}/.turbo,type=volume"
+  ],
   "postCreateCommand": "cp .env.dev.example .env && pnpm i"
 }
