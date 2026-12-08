@@ -1447,6 +1447,17 @@ describe("createAgUiStream", () => {
       url: "/project/project-1/sessions/session%29with%28parens",
     });
 
+    await expect(
+      productUrlTool?.execute?.({
+        label: "Open topics",
+        destination: "topics",
+        params: { mapId: "live_rule-1", facetId: "issues" },
+      }),
+    ).resolves.toEqual({
+      label: "Open topics",
+      url: "/project/project-1/topics?map=live_rule-1&topicFacet=issues",
+    });
+
     for (const params of [
       {},
       {

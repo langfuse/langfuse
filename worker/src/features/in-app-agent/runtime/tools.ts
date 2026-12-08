@@ -28,6 +28,7 @@ import {
   buildScoresPath,
   buildSessionPath,
   buildSessionsPath,
+  buildTopicsPath,
   buildTracePath,
   buildTracesPath,
 } from "@langfuse/shared/src/server";
@@ -320,6 +321,7 @@ const InAppAgentRedirectDestinationSchema = z.enum([
   "scores",
   "session",
   "sessions",
+  "topics",
   "trace",
   "traces",
 ]);
@@ -409,6 +411,12 @@ const InAppAgentTracesParamsSchema = z.object({
   timeRange: InAppAgentTableTimeRangeSchema.optional(),
 });
 
+// Public topic map id as returned by the Topics tools.
+const InAppAgentTopicMapIdSchema = z
+  .string()
+  .max(200)
+  .regex(/^(live|snapshot)_.+$/, "Use a `live_<id>` or `snapshot_<id>` map id");
+
 const InAppAgentProjectSettingsPageSchema = z.enum([
   "index",
   "api-keys",
@@ -478,6 +486,15 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
     }),
     InAppAgentRedirectBaseSchema.extend({ destination: z.literal("sessions") }),
     InAppAgentRedirectBaseSchema.extend({
+      destination: z.literal("topics"),
+      params: z
+        .object({
+          mapId: InAppAgentTopicMapIdSchema.optional(),
+          facetId: z.string().min(1).max(200).optional(),
+        })
+        .optional(),
+    }),
+    InAppAgentRedirectBaseSchema.extend({
       destination: z.literal("trace"),
       params: z.object({
         timestamp: isoDateTime().optional(),
@@ -493,7 +510,9 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
 
 const InAppAgentRedirectParamsSchema = z.object({
   dashboardId: z.string().min(1).max(200).optional(),
+  facetId: z.string().min(1).max(200).optional(),
   folder: z.string().min(1).max(200).optional(),
+  mapId: InAppAgentTopicMapIdSchema.optional(),
   page: InAppAgentProjectSettingsPageSchema.optional(),
   sessionId: z.string().min(1).max(200).optional(),
   timestamp: isoDateTime().optional(),
@@ -706,6 +725,14 @@ function getProductUrlHref(
 
   if (input.destination === "sessions") {
     return buildSessionsPath({ projectId });
+  }
+
+  if (input.destination === "topics") {
+    return buildTopicsPath({
+      projectId,
+      mapId: input.params?.mapId,
+      facetId: input.params?.facetId,
+    });
   }
 
   if (input.destination === "trace") {
