@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
@@ -26,7 +26,6 @@ export type SessionConversationTimelineScrollTarget = {
 export function useSessionConversationTimelineController(
   traces: readonly { trace: Pick<EventSessionTrace, "id">; itemId?: string }[],
   onVisibleTraceIdsChange?: (traceIds: string[]) => void,
-  initialTraceId?: string,
 ) {
   const items = traces.map(({ trace, itemId }) => ({
     ...trace,
@@ -69,9 +68,7 @@ export function useSessionConversationTimelineController(
   const navigationCleanupRef = useRef<(() => void) | null>(null);
   const highlightCleanupRef = useRef<(() => void) | null>(null);
   const latestTracesRef = useRef(traces);
-  useLayoutEffect(() => {
-    latestTracesRef.current = traces;
-  }, [traces]);
+  latestTracesRef.current = traces;
   useEffect(
     () => () => {
       navigationCleanupRef.current?.();
@@ -355,46 +352,6 @@ export function useSessionConversationTimelineController(
     timeout = window.setTimeout(cancel, 5_000);
     correctPosition();
   };
-
-  const initialTraceRequestRef = useRef<string | null>(null);
-  const dismissInitialTraceRef = useRef(false);
-  const onSelectRef = useRef(onSelect);
-  onSelectRef.current = onSelect;
-  const initialTraceKey = traces.map((item) => item.trace.id).join("\n");
-  useLayoutEffect(() => {
-    if (!initialTraceId) return;
-    if (
-      initialTraceRequestRef.current !== null &&
-      initialTraceRequestRef.current !== initialTraceId
-    ) {
-      dismissInitialTraceRef.current = false;
-    }
-    if (initialTraceRequestRef.current === initialTraceId) return;
-    const feed = feedRef.current;
-    if (!feed) return;
-    const dismiss = () => {
-      dismissInitialTraceRef.current = true;
-    };
-    feed.addEventListener("wheel", dismiss, { passive: true });
-    feed.addEventListener("touchstart", dismiss, { passive: true });
-    feed.addEventListener("pointerdown", dismiss, { passive: true });
-    feed.addEventListener("keydown", dismiss);
-    const index = latestTracesRef.current.findIndex(
-      (item) => item.trace.id === initialTraceId,
-    );
-    if (dismissInitialTraceRef.current || index >= 0) {
-      initialTraceRequestRef.current = initialTraceId;
-    }
-    if (!dismissInitialTraceRef.current && index >= 0) {
-      onSelectRef.current(index);
-    }
-    return () => {
-      feed.removeEventListener("wheel", dismiss);
-      feed.removeEventListener("touchstart", dismiss);
-      feed.removeEventListener("pointerdown", dismiss);
-      feed.removeEventListener("keydown", dismiss);
-    };
-  }, [feedRef, initialTraceId, initialTraceKey]);
 
   const selectedItem = selection
     ? (traces.find(

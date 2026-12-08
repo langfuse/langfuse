@@ -1,5 +1,6 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
 import { type ComponentProps, useRef, useState } from "react";
+import { SessionTimelineInitialSelection } from "@/src/features/sessions/components/SessionTimelineInitialSelection/SessionTimelineInitialSelection";
 import { type FilterState } from "@langfuse/shared";
 
 import {
@@ -150,11 +151,16 @@ export function ConnectedModernSessionBodyTimeline({
       };
     }),
   );
+  const timelineItems = entries.map((entry) => ({
+    trace: traces[entry.traceIndex]!,
+    itemId: entry.itemId,
+  }));
+  const consumedInitialTraceIdsRef = useRef(new Set<string>());
+  const initialTraceIndex = initialTraceId
+    ? timelineItems.findIndex((item) => item.trace.id === initialTraceId)
+    : -1;
   const timelineController = useSessionConversationTimelineController(
-    entries.map((entry) => ({
-      trace: traces[entry.traceIndex]!,
-      itemId: entry.itemId,
-    })),
+    timelineItems,
     (nextTraceIds) =>
       setTimelineVisibleTraceIds((current) => {
         if (
@@ -164,8 +170,11 @@ export function ConnectedModernSessionBodyTimeline({
           return current;
         return nextTraceIds;
       }),
-    initialTraceId,
   );
+  const selectTimelineItem: typeof timelineController.onSelect = (...args) => {
+    if (initialTraceId) consumedInitialTraceIdsRef.current.add(initialTraceId);
+    timelineController.onSelect(...args);
+  };
   const expandedTraceIds = new Set(
     entries
       .filter((entry) => !collapsedTraceIds.has(entry.itemId))
@@ -250,36 +259,47 @@ export function ConnectedModernSessionBodyTimeline({
         requestId: scrollRequestIdRef.current,
       });
     }
-    timelineController.onSelect(index, observationId, rowId, toolGroupId);
+    selectTimelineItem(index, observationId, rowId, toolGroupId);
   };
 
   return (
-    <ConnectedSessionConversationTimeline
-      customization={customization}
-      {...(tracesState.type === "loading"
-        ? { state: "loading" }
-        : {
-            state: "loaded",
-            activePeek,
-            search,
-            searchQuery,
-            isSearchPending,
-            onSearchChange: handleSearchChange,
-            expandedTraceIds,
-            onToggleTraceExpanded: toggleTraceExpanded,
-            onSelect: handleSelect,
-            onVisibleTraceIdsChange: handleVisibleTraceIdsChange,
-            isLoadingTranscripts: isSearchPending || isLoadingTranscripts,
-            transcriptLoadError,
-          })}
-      traces={timelineTraces}
-      projectId={projectId}
-      openPeek={openPeek}
-      controller={timelineController}
-      resultsByTraceId={resultsByTraceId}
-      scrollTarget={scrollTarget}
-      sidebarMode={sidebarMode}
-      annotationActions={annotationActions}
-    />
+    <>
+      <ConnectedSessionConversationTimeline
+        customization={customization}
+        {...(tracesState.type === "loading"
+          ? { state: "loading" }
+          : {
+              state: "loaded",
+              activePeek,
+              search,
+              searchQuery,
+              isSearchPending,
+              onSearchChange: handleSearchChange,
+              expandedTraceIds,
+              onToggleTraceExpanded: toggleTraceExpanded,
+              onSelect: handleSelect,
+              onVisibleTraceIdsChange: handleVisibleTraceIdsChange,
+              isLoadingTranscripts: isSearchPending || isLoadingTranscripts,
+              transcriptLoadError,
+            })}
+        traces={timelineTraces}
+        projectId={projectId}
+        openPeek={openPeek}
+        controller={timelineController}
+        resultsByTraceId={resultsByTraceId}
+        scrollTarget={scrollTarget}
+        sidebarMode={sidebarMode}
+        annotationActions={annotationActions}
+      />
+      {initialTraceId && initialTraceIndex >= 0 ? (
+        <SessionTimelineInitialSelection
+          key={initialTraceId}
+          traceId={initialTraceId}
+          index={initialTraceIndex}
+          onSelect={selectTimelineItem}
+          consumedTraceIds={consumedInitialTraceIdsRef}
+        />
+      ) : null}
+    </>
   );
 }

@@ -1,5 +1,5 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useMemo, useState, type ComponentProps } from "react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 import { useRouter } from "next/router";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { useSessionMessageTraces } from "@/src/features/traces/hooks/useSessionMessageTraces";
@@ -12,6 +12,7 @@ import { useSessionConversationTimelineController } from "@/src/features/session
 import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { getSessionConversationEntries } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionConversationEntries";
 import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
+import { SessionTimelineInitialSelection } from "@/src/features/sessions/components/SessionTimelineInitialSelection/SessionTimelineInitialSelection";
 
 const TRANSCRIPT_CHUNK_SIZE = 20;
 
@@ -25,8 +26,11 @@ export function ConnectedSessionMessagesView({
   enabled: boolean;
 }) {
   const router = useRouter();
-  const { nodeMap, trace } = useTraceData();
-  const { openDetails } = useSelection();
+  const { nodeMap, trace: anchorTrace } = useTraceData();
+  const { openDetails, selectedNodeId } = useSelection();
+  const initialTraceId =
+    (selectedNodeId ? nodeMap.get(selectedNodeId)?.traceId : undefined) ??
+    anchorTrace?.id;
   const tracesQuery = useSessionMessageTraces({
     projectId,
     sessionId,
@@ -55,11 +59,16 @@ export function ConnectedSessionMessagesView({
   const traceIndexById = new Map(
     traces.map((trace, index) => [trace.id, index]),
   );
+  const timelineItems = entries.map((entry) => ({
+    trace: traces[entry.traceIndex]!,
+    itemId: entry.itemId,
+  }));
+  const consumedInitialTraceIdsRef = useRef(new Set<string>());
+  const initialTraceIndex = initialTraceId
+    ? timelineItems.findIndex((item) => item.trace.id === initialTraceId)
+    : -1;
   const controller = useSessionConversationTimelineController(
-    entries.map((entry) => ({
-      trace: traces[entry.traceIndex]!,
-      itemId: entry.itemId,
-    })),
+    timelineItems,
     (visibleTraceIds) => {
       const lastVisibleIndex = visibleTraceIds.reduce(
         (last, id) => Math.max(last, traceIndexById.get(id) ?? -1),
@@ -73,8 +82,11 @@ export function ConnectedSessionMessagesView({
         ),
       );
     },
-    trace?.id,
   );
+  const selectTimelineItem: typeof controller.onSelect = (...args) => {
+    if (initialTraceId) consumedInitialTraceIdsRef.current.add(initialTraceId);
+    controller.onSelect(...args);
+  };
   const openTrace = (
     row: (typeof traces)[number],
     observationId: string | undefined,
@@ -170,8 +182,17 @@ export function ConnectedSessionMessagesView({
     >
       <SessionConversationTimeline
         traces={timelineTraces}
-        controller={controller}
+        controller={{ ...controller, onSelect: selectTimelineItem }}
       />
+      {initialTraceId && initialTraceIndex >= 0 ? (
+        <SessionTimelineInitialSelection
+          key={initialTraceId}
+          traceId={initialTraceId}
+          index={initialTraceIndex}
+          onSelect={selectTimelineItem}
+          consumedTraceIds={consumedInitialTraceIdsRef}
+        />
+      ) : null}
     </ErrorBoundary>
   );
 }

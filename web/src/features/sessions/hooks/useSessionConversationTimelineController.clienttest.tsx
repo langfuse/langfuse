@@ -1,5 +1,13 @@
-import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
+import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionTimelineInitialSelection } from "@/src/features/sessions/components/SessionTimelineInitialSelection/SessionTimelineInitialSelection";
 import { useSessionConversationTimelineController } from "./useSessionConversationTimelineController";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
 import { getScrollSpyAnchor } from "@/src/hooks/useVirtualizedScrollSpy";
@@ -531,13 +539,27 @@ describe("useSessionConversationTimelineController", () => {
         new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
       feed.append(entry);
     }
-    const { rerender } = renderHook(
-      ({ items }: { items: { trace: typeof trace; itemId: string }[] }) =>
-        useSessionConversationTimelineController(items, undefined, "trace-b"),
-      { initialProps: { items: traces.slice(0, 4) } },
-    );
+    function Harness({
+      items,
+    }: {
+      items: { trace: typeof trace; itemId: string }[];
+    }) {
+      const consumedTraceIds = useRef(new Set<string>());
+      const controller = useSessionConversationTimelineController(items);
+      const index = items.findIndex((item) => item.trace.id === "trace-b");
+      if (index < 0) return null;
+      return (
+        <SessionTimelineInitialSelection
+          traceId="trace-b"
+          index={index}
+          onSelect={controller.onSelect}
+          consumedTraceIds={consumedTraceIds}
+        />
+      );
+    }
+    const view = render(<Harness items={traces.slice(0, 4)} />);
     expect(feed.scrollTop).toBe(0);
-    rerender({ items: traces });
+    view.rerender(<Harness items={traces} />);
     expect(feed.scrollTop).toBe(300);
     await act(
       async () =>
@@ -545,7 +567,14 @@ describe("useSessionConversationTimelineController", () => {
     );
     feed.scrollTop = 40;
     virtualizer.scrollOffset = 40;
-    rerender({ items: [...traces] });
+    view.rerender(
+      <Harness
+        items={[
+          ...traces,
+          { trace: { ...trace, id: "trace-c" }, itemId: "trace-c" },
+        ]}
+      />,
+    );
     expect(feed.scrollTop).toBe(40);
   });
 
