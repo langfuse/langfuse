@@ -23,6 +23,28 @@ describe("componentIdForDesignSystemStory", () => {
 });
 
 describe("buildComponentRelationshipGraph", () => {
+  it("groups nested pure implementations with their wrappers and resolves pure imports", () => {
+    const graph = buildComponentRelationshipGraph({
+      "src/components/design-system/charts/internal/ChartCore.tsx":
+        'export { ChartCore } from "./ChartCore.pure";',
+      "src/components/design-system/charts/internal/ChartCore.pure.tsx": "",
+      "src/components/design-system/charts/BarChart/BarChart.tsx":
+        'import { ChartCore } from "../internal/ChartCore.pure";',
+    });
+
+    expect(graph.nodes.map(({ id }) => id)).toEqual([
+      "Charts / BarChart",
+      "Charts / ChartCore",
+    ]);
+    expect(graph.edges).toEqual([
+      {
+        id: "Charts / BarChart->Charts / ChartCore",
+        source: "Charts / BarChart",
+        target: "Charts / ChartCore",
+      },
+    ]);
+  });
+
   it("matches Windows source paths to their story node IDs", () => {
     const graph = buildComponentRelationshipGraph({
       "src\\components\\design-system\\Button\\Button.tsx": "",

@@ -49,9 +49,18 @@ import {
   type LimitByNode,
   type WithFillNode,
 } from "./nodes";
-import { QueryCompileError, UnscopedRelationError } from "./errors";
+import {
+  QueryCompileError,
+  TypeCompatibilityError,
+  UnscopedRelationError,
+} from "./errors";
 import { selectRelations } from "./relations";
-import { DATETIME_MAX_SECONDS, TABLE_BIND_TYPES, lookupTable } from "./schema";
+import {
+  DATETIME_MAX_SECONDS,
+  NUMERIC_BIND_TYPES,
+  TABLE_BIND_TYPES,
+  lookupTable,
+} from "./schema";
 import { assertTenancyStamped } from "./tenancy";
 import { cteName } from "./ctes";
 
@@ -283,6 +292,13 @@ const TYPE_PRESERVING_AGGREGATES = new Set([
   "argMin",
   "argMax",
 ]);
+
+/**
+ * `sum` and `avg` fail in ClickHouse on a String or Map argument, so the
+ * compiler rejects one up front. Lower-case names only: the allowlist pass
+ * (`functionGuard.ts`) rejects `SUM` before the compiler sees it.
+ */
+const NUMERIC_AGGREGATES = new Set(["sum", "avg"]);
 
 /** The operand whose type `node` keeps: the first argument of a type-preserving aggregate, else `node`. */
 function typePreservedOperand(node: OperationNode): OperationNode {
@@ -671,7 +687,34 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
 
   protected override visitAggregateFunction(node: AggregateFunctionNode): void {
     assertPlainName("Aggregate function", node.func, "Rename it.");
+    this.assertNumericArguments(node);
     super.visitAggregateFunction(node);
+  }
+
+  /**
+   * Rejects `sum()` / `avg()` over a column whose own relation types it
+   * non-numeric, resolved as a comparison bind's column is:
+   * - `t.metadata` over `scores as t` (a Map) throws `TypeCompatibilityError`;
+   * - `x.metadata` over a CTE `x` selecting `value AS metadata` (Float64) passes;
+   * - an argument with no column type (expression, computed output, opaque relation) passes.
+   */
+  private assertNumericArguments(node: AggregateFunctionNode): void {
+    if (!NUMERIC_AGGREGATES.has(node.func)) return;
+    for (const argument of node.aggregated) {
+      const ref = columnReference(argument);
+      // Not a column (an expression, function call, literal, raw SQL or `t.*`): ClickHouse checks it.
+      if (!ref) continue;
+      const bindType = this.columnBindType(ref.column, ref.qualifier);
+      if (typeof bindType !== "string" || NUMERIC_BIND_TYPES.has(bindType)) {
+        continue;
+      }
+      const name = ref.qualifier
+        ? `${ref.qualifier}.${ref.column}`
+        : ref.column;
+      throw new TypeCompatibilityError(
+        `Aggregate ${node.func}() is not compatible with ${bindType} column "${name}"`,
+      );
+    }
   }
 
   /**

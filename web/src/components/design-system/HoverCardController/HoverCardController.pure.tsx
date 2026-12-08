@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { FloatingController } from "../FloatingController/FloatingController";
+import { FloatingController } from "../FloatingController/FloatingController.pure";
 
 function HoverCardController({
   content,
