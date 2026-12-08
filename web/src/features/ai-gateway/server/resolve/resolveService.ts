@@ -43,6 +43,8 @@ import { findGatewayModelPricing } from "@/src/features/ai-gateway/server/resolv
 
 export { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 
+const FALLBACK_CONNECTION_AUTH_TIMEOUT_MS = 1_500;
+
 let cachedGatewayIngestionTokenSigner:
   | {
       privateKey: string;
@@ -105,12 +107,7 @@ export class GatewayResolveService {
     const modelsToPrice = [
       ...new Set(
         getResolvedRequestSteps(context).flatMap((step) =>
-          step.targets
-            .filter(
-              (target) =>
-                !providerReportsBilledCost(target.connection.provider),
-            )
-            .map((target) => target.providerModel),
+          step.targets.map((target) => target.providerModel),
         ),
       ),
     ];
@@ -322,13 +319,26 @@ export class GatewayResolveService {
       }
     }
 
+    const primaryConnectionIds = new Set(
+      (routeSteps[0]?.targets ?? []).map((target) => target.connection.id),
+    );
     const settledConnectionsPromise = Promise.allSettled(
       [...uniqueConnections.values()].map(async (connection) => {
-        const resolved = await this.resolveConnectionBase({
+        const resolveBase = this.resolveConnectionBase({
           organizationId: context.organizationId,
           connection,
           apiFormat,
         });
+        // Bound non-primary fallback credential exchanges so a hanging fallback
+        // token endpoint (Vertex/Bedrock-IAM/Azure) cannot stall a healthy primary
+        // past the gateway's 5s /resolve timeout.
+        const resolved =
+          virtualModel && !primaryConnectionIds.has(connection.id)
+            ? await withTimeout(
+                resolveBase,
+                FALLBACK_CONNECTION_AUTH_TIMEOUT_MS,
+              )
+            : await resolveBase;
         return [connection.id, resolved] as const;
       }),
     );
@@ -530,6 +540,26 @@ export class GatewayResolveService {
         Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
     };
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(
+        new Error(`Fallback connection auth timed out after ${timeoutMs}ms`),
+      );
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 // Applied after the resolve cache, so an entry cached as NONE still captures

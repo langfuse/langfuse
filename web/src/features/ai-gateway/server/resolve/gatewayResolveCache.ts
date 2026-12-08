@@ -37,9 +37,6 @@ const invalidatedEntryTtlSeconds = 5;
  */
 export const GATEWAY_RESOLVE_KEY_NON_EXISTENT = "gateway-key-non-existent";
 
-export const GATEWAY_VIRTUAL_MODEL_NON_EXISTENT =
-  "gateway-virtual-model-non-existent";
-
 const CachedVirtualModelStepSchema = z.object({
   strategy: z.enum(GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES),
   targets: z.array(
@@ -57,11 +54,6 @@ const CachedVirtualModelSchema = z.object({
   steps: z.array(CachedVirtualModelStepSchema),
 });
 export type CachedVirtualModel = z.infer<typeof CachedVirtualModelSchema>;
-
-const CachedVirtualModelEntry = z.union([
-  CachedVirtualModelSchema,
-  z.literal(GATEWAY_VIRTUAL_MODEL_NON_EXISTENT),
-]);
 
 export const CachedResolveContext = z.object({
   organizationId: z.string(),
@@ -248,9 +240,7 @@ export class GatewayResolveCache {
   async getVirtualModel(params: {
     organizationId: string;
     slug: string;
-  }): Promise<
-    CachedVirtualModel | typeof GATEWAY_VIRTUAL_MODEL_NON_EXISTENT | null
-  > {
+  }): Promise<CachedVirtualModel | null> {
     if (!this.enabled) return null;
 
     const key = virtualModelCacheKey(params.organizationId, params.slug);
@@ -258,7 +248,7 @@ export class GatewayResolveCache {
       const cached = await this.redis!.get(key);
       if (!cached) return null;
 
-      const parsed = CachedVirtualModelEntry.safeParse(JSON.parse(cached));
+      const parsed = CachedVirtualModelSchema.safeParse(JSON.parse(cached));
       if (!parsed.success) {
         await this.redis!.del(key);
         return null;
@@ -273,9 +263,7 @@ export class GatewayResolveCache {
   async setVirtualModel(params: {
     organizationId: string;
     slug: string;
-    virtualModel:
-      | CachedVirtualModel
-      | typeof GATEWAY_VIRTUAL_MODEL_NON_EXISTENT;
+    virtualModel: CachedVirtualModel;
   }) {
     if (!this.enabled) return;
 

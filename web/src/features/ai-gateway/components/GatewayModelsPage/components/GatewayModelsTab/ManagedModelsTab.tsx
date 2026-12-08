@@ -97,7 +97,8 @@ export function ManagedModelsTab({
   if (
     !connections ||
     (connectionId === GATEWAY_VIRTUAL_MODELS_FILTER_VALUE &&
-      (virtualModelsQuery.isPending || viewerAccess.isPending))
+      virtualModelsQuery.isPending) ||
+    (isVirtualModelsSelected && viewerAccess.isPending)
   ) {
     return <ConnectionModelsSkeleton />;
   }

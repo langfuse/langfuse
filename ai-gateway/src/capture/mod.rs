@@ -549,11 +549,20 @@ impl ExecutionCapture {
             return;
         };
         let api_format = protocol.api_format();
-        let mut inference = protocol.facts().clone();
-        if let Some(headers) = headers {
-            inference.provider_request_id =
-                transport::provider_request_id(headers, api_format).map(str::to_owned);
-        }
+        let source = protocol.facts();
+        // Omit full request input/output on intermediate failed attempts so a
+        // multi-step outage cannot multiply 5 MiB payloads in the shared
+        // telemetry buffer; the final generation carries the full input.
+        let inference = ProviderFacts {
+            model: source.model.clone(),
+            requested_model: source.requested_model.clone(),
+            model_parameters: source.model_parameters.clone(),
+            request_metadata: source.request_metadata.clone(),
+            provider_request_id: headers
+                .and_then(|headers| transport::provider_request_id(headers, api_format))
+                .map(str::to_owned),
+            ..ProviderFacts::default()
+        };
         let facts = InferenceFacts {
             api_format,
             start_time_unix_ms: self.start_time_unix_ms,

@@ -17,7 +17,11 @@ import {
 } from "@langfuse/shared/src/server";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
+  GATEWAY_VIRTUAL_MODEL_MAX_SLUG_LENGTH,
+  GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+  GATEWAY_VIRTUAL_MODEL_SLUG_PATTERN,
+} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
@@ -45,7 +49,6 @@ import {
   type CachedResolveContext,
   type CachedVirtualModel,
   GATEWAY_RESOLVE_KEY_NON_EXISTENT,
-  GATEWAY_VIRTUAL_MODEL_NON_EXISTENT,
   GatewayResolveCache,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GatewayResolveRepository } from "@/src/features/ai-gateway/server/resolve/gatewayResolveRepository";
@@ -224,8 +227,13 @@ export class GatewayApiKeyAuthenticator {
     organizationId: string,
     slug: string,
   ): Promise<CachedVirtualModel | null> {
+    if (
+      slug.length > GATEWAY_VIRTUAL_MODEL_MAX_SLUG_LENGTH ||
+      !GATEWAY_VIRTUAL_MODEL_SLUG_PATTERN.test(slug)
+    ) {
+      return null;
+    }
     const cached = await this.cache.getVirtualModel({ organizationId, slug });
-    if (cached === GATEWAY_VIRTUAL_MODEL_NON_EXISTENT) return null;
     if (cached) return cached;
 
     const row = await this.repository.findVirtualModelBySlug({
@@ -239,11 +247,13 @@ export class GatewayApiKeyAuthenticator {
       row && steps && steps.length > 0
         ? { id: row.id, slug: row.slug, steps }
         : null;
-    await this.cache.setVirtualModel({
-      organizationId,
-      slug,
-      virtualModel: virtualModel ?? GATEWAY_VIRTUAL_MODEL_NON_EXISTENT,
-    });
+    if (virtualModel) {
+      await this.cache.setVirtualModel({
+        organizationId,
+        slug,
+        virtualModel,
+      });
+    }
     return virtualModel;
   }
 
@@ -266,29 +276,34 @@ export class GatewayApiKeyAuthenticator {
         GATEWAY_VIRTUAL_MODEL_NAMESPACE
     ) {
       const virtualModelSlug = parsedSlug.providerModel.toLowerCase();
-      const virtualModel = await this.resolveVirtualModel(
-        context.organizationId,
+      const fullSlug = formatGatewayModelSlug(
+        GATEWAY_VIRTUAL_MODEL_NAMESPACE,
         virtualModelSlug,
       );
-      const hasLegacyRouterConnection =
-        !virtualModel &&
-        context.connections.some(
-          (connection) =>
-            connection.name.toLowerCase() === GATEWAY_VIRTUAL_MODEL_NAMESPACE,
-        );
+      const hasLegacyRouterConnection = context.connections.some(
+        (connection) =>
+          connection.name.toLowerCase() === GATEWAY_VIRTUAL_MODEL_NAMESPACE,
+      );
       if (!hasLegacyRouterConnection) {
-        const fullSlug = formatGatewayModelSlug(
-          GATEWAY_VIRTUAL_MODEL_NAMESPACE,
-          virtualModelSlug,
-        );
-        // Enforce policy before existence check so denied callers cannot probe slugs.
+        // Enforce policy before any Redis/DB lookup so denied keys cannot probe
+        // slugs or drive lookups for arbitrary `router:<random>` values.
         assertModelSlugAllowed({
           slug: fullSlug,
           keyAllowedModels: context.keyAllowedModels,
           policyMatcher,
         });
-        if (!virtualModel) {
-          throw new GatewayControlPlaneError("Virtual model not found", 404);
+      }
+      const virtualModel = await this.resolveVirtualModel(
+        context.organizationId,
+        virtualModelSlug,
+      );
+      if (virtualModel) {
+        if (hasLegacyRouterConnection) {
+          assertModelSlugAllowed({
+            slug: fullSlug,
+            keyAllowedModels: context.keyAllowedModels,
+            policyMatcher,
+          });
         }
         return {
           policySlug: fullSlug,
@@ -300,6 +315,9 @@ export class GatewayApiKeyAuthenticator {
           fallbackModel: null,
           virtualModel: { id: virtualModel.id, slug: virtualModel.slug },
         };
+      }
+      if (!hasLegacyRouterConnection) {
+        throw new GatewayControlPlaneError("Virtual model not found", 404);
       }
     }
 

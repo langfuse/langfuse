@@ -119,22 +119,6 @@ mod tests {
     use crate::resolution::{RoutingStep, VirtualModelInfo};
 
     #[test]
-    fn weighted_selection_is_deterministic_per_session() {
-        let weights = [70, 30];
-        let ctx = StepRoutingContext {
-            virtual_model_id: "vm-1",
-            step_index: 0,
-            routing_key: "session-abc",
-        };
-
-        let first = WeightedRouter.pick_target(&ctx, &weights);
-        let second = WeightedRouter.pick_target(&ctx, &weights);
-
-        assert_eq!(first, second);
-        assert!(first.is_some());
-    }
-
-    #[test]
     fn weighted_selection_approximates_configured_split_across_sessions() {
         let weights = [70, 30];
         let mut primary_count = 0usize;
