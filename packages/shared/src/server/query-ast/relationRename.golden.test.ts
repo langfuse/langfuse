@@ -414,6 +414,7 @@ describe("relation rename pass alone: node kinds", () => {
     expect(renamed(query)).toContain("select t.id as id, __lf_s.name as s");
   });
 
+  // The EXISTS reads `o` qualified, as a relation of the select around it.
   it("renames a relation that a bare column's added alias names", () => {
     const query = db
       .with(
@@ -422,8 +423,17 @@ describe("relation rename pass alone: node kinds", () => {
       )
       .selectFrom("c")
       .innerJoin("scores as o", "o.name", "c.o")
-      .select(["c.o", "o.id as c"]);
+      .select(["c.o", "o.id as c"])
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("traces as t")
+            .select("t.id as x")
+            .whereRef("t.id", "=", "o.trace_id"),
+        ),
+      );
     expect(renamed(query)).toContain("select __lf_c.o as o, __lf_o.id as c");
+    expect(renamed(query)).toContain("t.id = __lf_o.trace_id");
     expect(() => compileClickhouseQuery(query, projectId)).not.toThrow();
   });
 
