@@ -1,7 +1,7 @@
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText.pure";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink.pure";
+import { TextLink } from "@/src/components/design-system/table/internal/TextLink/TextLink.pure";
 import {
   createTableColumn,
   type TableColumnOptions,

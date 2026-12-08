@@ -1,5 +1,5 @@
-# FIPS 140-3 base: UBI 9 with the nodejs:24 module-stream RPM
-# instead of node:24-alpine. The RPM Node dynamically links the system
+# FIPS 140-3 base: UBI 9 with the nodejs:26 module-stream RPM.
+# The RPM Node dynamically links the system
 # libcrypto.so.3, so node:crypto routes through RHEL's CMVP-validated OpenSSL
 # FIPS provider (/usr/lib64/ossl-modules/fips.so). Upstream node images
 # statically bundle their own non-validated OpenSSL and bypass the platform
@@ -16,20 +16,18 @@ ARG MICRO_BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-micro:9.9
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 
-# nodejs:24 and openssl (incl. the FIPS provider) come from the freely
+# nodejs:26 and openssl (incl. the FIPS provider) come from the freely
 # redistributable UBI repos, so no RHEL entitlement is required.
 # nodejs-full-i18n is required: the RPM Node is a small-ICU build and V8
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
 RUN dnf -y upgrade && \
-    dnf -y module enable nodejs:24 && \
-    dnf -y install --setopt=install_weak_deps=0 nodejs npm nodejs-full-i18n && \
+    dnf -y install --setopt=install_weak_deps=0 @nodejs:26/common nodejs-full-i18n && \
     dnf clean all
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
-# pnpm is installed pinned via npm instead of corepack: the corepack shim would
-# fetch pnpm from an unpinned CDN on first use.
+# Node 26 does not bundle Corepack; install pinned build tools with npm.
 RUN npm install -g turbo@2.11.9 pnpm@12.23.0
 # Pass --build-arg NODE_USE_ENV_PROXY=1 when building behind a proxy.
 ARG NODE_USE_ENV_PROXY
@@ -49,19 +47,17 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0 \
-    --disableexcludes=all \
-    module enable nodejs:24 && \
-    dnf -y --installroot /mnt/rootfs --releasever 9 \
+RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
+    --setopt=module_platform_id=platform:el9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
     --disableexcludes=all \
-    install nodejs nodejs-full-i18n bash coreutils-single sed \
+    install @nodejs:26/minimal nodejs-full-i18n bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
+    test "$(rpm --root /mnt/rootfs -q nodejs nodejs-full-i18n)" = "$(rpm -q nodejs nodejs-full-i18n)" && \
     dnf --installroot /mnt/rootfs clean all && \
     rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
 
-# The nodejs RPM drags npm in as a dependency; the runtime image must carry
-# no package manager, so remove it from the rootfs (rpmdb stays consistent).
+# Keep the runtime rootfs free of npm if a Node RPM pulls it in.
 RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
     rpm --root /mnt/rootfs -e --nodeps npm; \
     fi
@@ -99,6 +95,12 @@ RUN echo "expressjs:x:${GID}:" >> /mnt/rootfs/etc/group && \
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} ${MICRO_BASE_IMAGE} AS runtime-base
 COPY --from=rpm-installer /mnt/rootfs /
+# Verify provider activation with the packaged FIPS policy.
+RUN OPENSSL_FORCE_FIPS_MODE=1 OPENSSL_CONF=/etc/pki/tls/openssl-fips.cnf node -e ' \
+    const assert = require("node:assert/strict"); \
+    const crypto = require("node:crypto"); \
+    assert.equal(crypto.getFips(), 1, "FIPS provider not active"); \
+    assert.throws(() => crypto.createHash("md5"), { code: "ERR_OSSL_EVP_UNSUPPORTED" });'
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} build-base AS pruner
 

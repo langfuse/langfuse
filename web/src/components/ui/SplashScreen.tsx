@@ -4,7 +4,7 @@ import { cn } from "@/src/utils/tailwind";
 import { type IconComponent } from "@langfuse/icons";
 import { ActionButton } from "@/src/components/ActionButton";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
@@ -186,9 +186,7 @@ export function SplashScreen({
               {prop.action && (
                 <>
                   {" "}
-                  <Button
-                    type="button"
-                    variant="text"
+                  <InlineButton
                     text={prop.action.label}
                     onClick={prop.action.onClick}
                   />

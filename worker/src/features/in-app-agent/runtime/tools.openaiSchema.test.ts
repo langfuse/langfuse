@@ -3,10 +3,10 @@ import type { MastraModelConfig } from "@mastra/core/llm";
 import { describe, expect, it } from "vitest";
 
 import {
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "@langfuse/shared/in-app-agent";
-import { createQuestionnaireTool, createRedirectActionTool } from "./tools";
+import { createProductUrlTool, createQuestionnaireTool } from "./tools";
 
 type OpenAIResponsesModel = Extract<
   MastraModelConfig,
@@ -85,8 +85,8 @@ describe("in-app agent local tool schemas on OpenAI", () => {
   // `max_output_tokens` with zero usage; nesting 2 (~12 KB) is accepted.
   it.each([
     {
-      toolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
-      tool: createRedirectActionTool({
+      toolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+      tool: createProductUrlTool({
         projectId: "project-id",
         isV4Enabled: true,
       }),

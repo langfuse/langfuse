@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { Button as TextButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Button } from "@/src/components/ui/button";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
@@ -154,8 +154,7 @@ export function ManagedProvidersTab({
           <div className="flex flex-col gap-4">
             <p className="text-muted-foreground text-sm">
               {GATEWAY_SETUP.description}{" "}
-              <TextButton
-                variant="text"
+              <InlineButton
                 text="How to set up the gateway"
                 href={GATEWAY_SETUP.docsUrl}
               />

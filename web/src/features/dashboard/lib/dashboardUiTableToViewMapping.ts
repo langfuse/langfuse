@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import type { z } from "zod";
 import { singleFilterList } from "@langfuse/shared";
 import {
@@ -567,31 +566,6 @@ export const mapLegacyUiTableFilterToView = (
   return mappedViewFilters(
     partitionStoredUiTableFiltersToView(view, filters).mappedFilters,
   );
-};
-
-export const mapWidgetUiTableFilterToView = (
-  view: z.infer<typeof views>,
-  filters: z.infer<typeof FilterArray>,
-): z.infer<typeof FilterArray> => {
-  return partitionWidgetUiTableFiltersToView(view, filters).mappedFilters;
-};
-
-export const normalizeStoredWidgetFiltersForEditor = (
-  view: z.infer<typeof views>,
-  filters: z.infer<typeof FilterArray>,
-): {
-  editorFilters: z.infer<typeof FilterArray>;
-  unsupportedFilters: z.infer<typeof FilterArray>;
-} => {
-  const partitionedFilters = partitionStoredUiTableFiltersToView(view, filters);
-
-  return {
-    editorFilters: [
-      ...mapViewFilterToUiTableFilter(view, partitionedFilters.mappedFilters),
-      ...partitionedFilters.unsupportedFilters,
-    ],
-    unsupportedFilters: partitionedFilters.unsupportedFilters,
-  };
 };
 
 /** displayNameForFilterColumn resolves any filter column spelling to the label the filter builder shows. */

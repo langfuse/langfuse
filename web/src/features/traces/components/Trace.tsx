@@ -493,7 +493,6 @@ function TraceContent({
   sessionError: { onRetry: () => void } | null;
 } & Pick<TraceProps, "header">) {
   const isMobile = useIsMobile();
-  const { isGraphViewAvailable } = useTraceGraphData();
   const { isPlaceholderData, scope, projectId, trace } = useTraceData();
   const { presentation, isEmbedded } = useTracePresentation();
   const [traceView, setTraceView] = useQueryParam("traceView", StringParam);
@@ -568,7 +567,7 @@ function TraceContent({
   ) : null;
 
   const panels = isMobile ? (
-    <MobileTraceContent shouldShowGraph={isGraphViewAvailable} />
+    <MobileTraceContent />
   ) : (
     <DesktopTraceContent desktopLayout={desktopLayout} />
   );
@@ -904,13 +903,32 @@ function DesktopTraceWorkspace({
  *   has no mobile entry point yet — its input lives in the desktop-only
  *   navigation header — so no TraceSearchList is wired on mobile (follow-up).
  */
-function MobileTraceContent({ shouldShowGraph }: { shouldShowGraph: boolean }) {
+function MobileTraceContent() {
+  const {
+    isGraphViewAvailable,
+    isLoading: isGraphLoading,
+    agentGraphData,
+  } = useTraceGraphData();
+  const showGraphTab = isGraphViewAvailable || isGraphLoading;
+  const hasGraphContent =
+    showGraphTab &&
+    (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
+  const graph = useMemo((): ReactNode => {
+    if (!hasGraphContent) {
+      return null;
+    }
+    if (isGraphLoading) {
+      return <TraceGraphView variant="loading" />;
+    }
+    return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
+  }, [agentGraphData, hasGraphContent, isGraphLoading]);
+
   return (
     <TraceLayoutMobile
-      showGraph={shouldShowGraph}
+      showGraph={showGraphTab}
       tree={<TraceTree />}
       timeline={<TraceTimeline />}
-      graph={shouldShowGraph ? <TraceGraphView /> : null}
+      graph={graph}
       info={<TracePanelDetail />}
     />
   );

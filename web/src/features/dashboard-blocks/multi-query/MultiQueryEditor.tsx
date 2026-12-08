@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import {
   multiQueryConfigSaveSchema,
@@ -10,11 +10,20 @@ import {
 import { ChevronDown, ChevronRight } from "@langfuse/icons";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { formatDateRange } from "@/src/utils/date-range-utils";
+import { TimeRangePicker } from "@/src/components/date-picker";
+import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
+import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
+import {
+  DASHBOARD_AGGREGATION_OPTIONS,
+  dashboardDateRangeAggregationSettings,
+  toAbsoluteTimeRange,
+  type TimeRange,
+} from "@/src/utils/date-range-utils";
 import { buildMultiQueryPlan, createMultiQueryTab } from "./multiQueryModel";
 import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
@@ -80,7 +89,35 @@ export function MultiQueryEditor({
   const active = singleChart(config);
   // What is checked, previewed and saved. The inputs keep editing `active`.
   const checked = numberFormatForUnitFormulas(active, readPath);
-  const context = { projectId, dateRange, filterState, readPath };
+  // The preview has its own range. The page keeps the one it had.
+  const [previewTimeRange, setPreviewTimeRange] = useState<TimeRange>();
+  const previewRange = useMemo(
+    () =>
+      (previewTimeRange && toAbsoluteTimeRange(previewTimeRange)) ?? undefined,
+    [previewTimeRange],
+  );
+  const pageTimeRange = useDashboardDateRange().timeRange;
+  const lookbackLimit = useEntitlementLimit("data-access-days");
+  // Until a range is picked, the page's preset shows only when the editor was handed that window.
+  // A preset's two ends are read from the clock separately, so its length can be off by a few milliseconds.
+  const openedOn = (() => {
+    if (!dateRange) return pageTimeRange;
+    if (!("range" in pageTimeRange)) return dateRange;
+    const minutes =
+      dashboardDateRangeAggregationSettings[
+        pageTimeRange.range as keyof typeof dashboardDateRangeAggregationSettings
+      ]?.minutes;
+    const length = dateRange.to.getTime() - dateRange.from.getTime();
+    return minutes && Math.abs(length - minutes * 60_000) < 1000
+      ? pageTimeRange
+      : dateRange;
+  })();
+  const context = {
+    projectId,
+    dateRange: previewRange ?? dateRange,
+    filterState,
+    readPath,
+  };
   const activeFiltersComplete = !invalidFilters.size;
   const schema = multiQueryConfigSaveSchema.safeParse({
     ...config,
@@ -199,7 +236,7 @@ export function MultiQueryEditor({
           </Tabs.List>
         </Tabs>
       </div>
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(24rem,3fr)_minmax(0,5fr)]">
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(24rem,2fr)_minmax(0,3fr)]">
         <div
           className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex md:border-r`}
         >
@@ -245,18 +282,33 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="min-w-0 shrink-0">
+          <div className="flex min-w-0 shrink-0 items-center justify-between gap-3">
             <div className="flex items-center gap-1.5">
               <h3 className="text-sm font-bold">Preview</h3>
               {scopeNotes.length > 0 ? (
                 <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
               ) : null}
             </div>
-            <p className="text-muted-foreground text-sm">
-              {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
-            </p>
+            <TimeRangePicker
+              timeRange={previewTimeRange ?? openedOn}
+              onTimeRangeChange={(timeRange) => {
+                setPreviewTimeRange(timeRange);
+                track("multi_query_preview_range_changed");
+              }}
+              timeRangePresets={DASHBOARD_AGGREGATION_OPTIONS}
+              className="my-0"
+              disabled={
+                lookbackLimit
+                  ? {
+                      before: new Date(
+                        Date.now() - lookbackLimit * 24 * 60 * 60 * 1000,
+                      ),
+                    }
+                  : undefined
+              }
+            />
           </div>
-          <div className="shrink-0">
+          <div className="shrink-0 pb-5">
             <ChartTypePicker
               field
               value={active.display.chartType}
@@ -277,13 +329,8 @@ export function MultiQueryEditor({
               </p>
               <p className="text-muted-foreground text-xs">
                 {plotUnits.map(unitName).join(" · ")}. Choose{" "}
-                <Button
-                  variant="text"
-                  size="sm"
-                  text="Table"
-                  onClick={chooseTable}
-                />{" "}
-                to see the values together, or give each unit its own widget.
+                <InlineButton text="Table" onClick={chooseTable} /> to see the
+                values together, or give each unit its own widget.
               </p>
             </div>
           )}

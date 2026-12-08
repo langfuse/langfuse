@@ -110,18 +110,20 @@ describe("events transcript access", () => {
       allowed: true,
     },
     {
-      name: "external user opt-out on self-hosted",
+      name: "external user opt-out without evaluator access on self-hosted",
       email: "user@example.com",
       flags: [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
       defaults: ["sessionViewV2", "sessionViewV2Timeline"],
+      role: "NONE" as const,
       selfHosted: true,
       allowed: false,
     },
     {
-      name: "trace evals access on Langfuse Cloud despite the opt-out",
+      name: "trace evals access on self-hosted despite the opt-out",
       email: "user@example.com",
       flags: [getFeaturePreviewOptOutFlag("sessionViewV2Timeline")],
       defaults: [],
+      selfHosted: true,
       allowed: true,
     },
     {
@@ -137,6 +139,7 @@ describe("events transcript access", () => {
       defaults,
       allowed,
       email = "user@example.com",
+      role,
       selfHosted = false,
     } = testCase;
     if (selfHosted) {
@@ -146,6 +149,7 @@ describe("events transcript access", () => {
       email,
       flags,
       defaults,
+      role,
     }).events.transcriptByTraceId({
       context: "session",
       projectId: "project-id",

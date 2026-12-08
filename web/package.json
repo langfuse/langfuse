@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "engines": {
-    "node": "24"
+    "node": "26"
   },
   "scripts": {
     "build": "INLINE_RUNTIME_CHUNK=false dotenv -e ../.env -- next build && pnpm run build:otel-worker",
@@ -19,10 +19,10 @@
     "analyze": "dotenv -e ../.env -- next analyze",
     "clean": "rm -rf node_modules",
     "start": "dotenv -e ../.env -- sh -c 'NEXT_MANUAL_SIG_HANDLE=true next start'",
-    "test": "vitest run --config vitest.server.config.mts --project server --project server-isolated --project server-shared-source --project server-unit --project server-shared-source-unit --project in-source",
+    "test": "vitest run --config vitest.server.config.mts --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --project in-source",
     "test:in-source": "vitest run --config vitest.server.config.mts --project in-source",
     "test-client": "vitest run --config vitest.client.config.mts --project client",
-    "test:watch": "vitest --project client --project server --project server-isolated --project server-shared-source --project server-unit --project server-shared-source-unit --project in-source",
+    "test:watch": "vitest --project client --project server --project server-isolated --project server-shared-source --project server-unit --project server-unit-isolated --project server-shared-source-unit --project in-source",
     "test-storybook": "vitest run --config vitest.storybook.config.mts --project storybook",
     "test:e2e": "dotenv -e ../.env.test -e ../.env -- playwright test --reporter=line",
     "test:e2e:server": "vitest run --config vitest.server.config.mts --project e2e-server",
@@ -188,7 +188,7 @@
     "@langfuse/core": "6.1.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",
-    "@playwright/test": "^1.57.0",
+    "@playwright/test": "^1.60.0",
     "@repo/oxlint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@storybook/addon-a11y": "10.6.2",
@@ -209,7 +209,7 @@
     "@types/d3-shape": "^3.2.0",
     "@types/d3-zoom": "^3.0.8",
     "@types/lodash": "^4.17.24",
-    "@types/node": "24.3.0",
+    "@types/node": "26.6.11",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@types/react-grid-layout": "^1.3.6",

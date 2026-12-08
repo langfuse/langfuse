@@ -173,14 +173,14 @@ describe("MCP public API tools", () => {
     );
   });
 
-  it("keeps new widget authoring out of Halo without feature access", async () => {
+  it("keeps widget authoring out of Halo without an authorized key creator", async () => {
     const toolNames = await getToolNames();
     const inAppToolNames = await getToolNames(
       mockServerContext({ inAppAgent: { permissions: "read" } }),
     );
 
     // Halo renders renderWidget natively, so it keeps the tool.
-    const externalOnlyTools = [
+    const authoringTools = [
       "getDashboardWidgetGuide",
       "createDashboardWidget",
       "updateDashboardWidget",
@@ -188,10 +188,10 @@ describe("MCP public API tools", () => {
       "convertDashboardPlacement",
     ];
     expect(toolNames).toEqual(
-      expect.arrayContaining(["renderWidget", ...externalOnlyTools]),
+      expect.arrayContaining(["renderWidget", ...authoringTools]),
     );
     expect(inAppToolNames.sort()).toEqual(
-      toolNames.filter((name) => !externalOnlyTools.includes(name)).sort(),
+      toolNames.filter((name) => !authoringTools.includes(name)).sort(),
     );
   });
 
@@ -235,7 +235,7 @@ describe("MCP public API tools", () => {
     ).resolves.toBeTruthy();
   });
 
-  it("requires feature access as well as a widget creation override for Halo", async () => {
+  it("allows widget creation without preview opt-in but requires Halo approval", async () => {
     const setup = await createMcpTestSetup();
     const { userId } = await createUserWithOrgRole({
       orgId: setup.orgId,
@@ -253,13 +253,6 @@ describe("MCP public API tools", () => {
           allowedToolNames: ["createDashboardWidget" as const],
         },
       };
-      await expect(
-        findCallableTool("createDashboardWidget", context),
-      ).resolves.toBeUndefined();
-      await prisma.user.update({
-        where: { id: userId },
-        data: { featureFlags: ["dashboardWidgets"] },
-      });
       await expect(
         findCallableTool("createDashboardWidget", context),
       ).resolves.toBeTruthy();
