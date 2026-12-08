@@ -54,6 +54,7 @@ import {
 } from "../clickhouse/client";
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
+import { normalizeXaiChatCompletionUsage } from "../../domain/normalizeXaiChatCompletionUsage";
 
 export const AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME = "langfuse-ai-gateway";
 
@@ -591,13 +592,19 @@ export class OtelIngestionProcessor {
                   span.name,
                 );
 
+                const modelName = skipModelUsageAndCost
+                  ? undefined
+                  : this.extractModelName(spanAttributes);
                 const usageDetails = UsageDetails.safeParse(
                   skipModelUsageAndCost
                     ? {}
-                    : this.extractUsageDetails(
-                        spanAttributes,
-                        scopeSpan?.scope?.name ?? "",
-                        spanContext,
+                    : normalizeXaiChatCompletionUsage(
+                        modelName,
+                        this.extractUsageDetails(
+                          spanAttributes,
+                          scopeSpan?.scope?.name ?? "",
+                          spanContext,
+                        ),
                       ),
                 );
                 if (!usageDetails.success) {
@@ -700,9 +707,7 @@ export class OtelIngestionProcessor {
                     spanAttributes,
                     scopeSpan?.scope?.name ?? "",
                   ),
-                  modelName: skipModelUsageAndCost
-                    ? undefined
-                    : this.extractModelName(spanAttributes),
+                  modelName,
                   completionStartTime: this.extractCompletionStartTime(
                     spanAttributes,
                     startTimeISO,

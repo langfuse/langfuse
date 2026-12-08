@@ -4,13 +4,14 @@
 //! valid counts. `extract_cost_details` reads reported costs;
 //! `otel_enrichment::enrich` calculates costs later when none were supplied.
 
+use super::fields::extract_model_name;
 use super::payload::{GENKIT_IO, VERTEX_IO};
 use super::{parse_javascript_number, select_first, trim_javascript};
 use crate::otel::attributes::{
     is_js_truthy, javascript_array_index, javascript_string, value_as_f64, JsonParseCache,
 };
 use crate::otel::types::JsonObject;
-use crate::otel::value::{JsString, Value};
+use crate::otel::value::{JsString, Number, Value};
 use crate::otel_enrichment::{check_usage_upper_bound, number_value};
 use indexmap::IndexMap;
 use std::collections::BTreeMap;
@@ -124,7 +125,13 @@ pub fn extract_usage_details(
         .filter(|value| is_js_truthy(value));
     let mut usage = match explicit {
         Some(Value::String(_)) => match parse_cache.parse(explicit) {
-            Some(Value::Object(value)) => normalize_explicit_usage(value),
+            Some(Value::Object(value)) => match normalize_xai_chat_completion_usage(
+                extract_model_name(attributes).as_deref(),
+                value,
+            ) {
+                Some(value) => normalize_explicit_usage(&value),
+                None => normalize_explicit_usage(value),
+            },
             Some(_) => Usage::new(),
             None => provider_usage(attributes, scope_name, parse_cache),
         },
@@ -487,6 +494,55 @@ fn normalize_explicit_usage(object: &JsonObject) -> Usage {
     result
 }
 
+/// Mirror the TypeScript `normalizeXaiChatCompletionUsage`. xAI's Chat Completions usage
+/// counts cached tokens inside `prompt_tokens_details.text_tokens` and leaves reasoning tokens
+/// out of `completion_tokens`; return it in OpenAI's meaning, or `None` for other usage.
+fn normalize_xai_chat_completion_usage(
+    model: Option<&str>,
+    object: &JsonObject,
+) -> Option<JsonObject> {
+    if !model.is_some_and(is_xai_model) {
+        return None;
+    }
+    let count = |key: &str| nonnegative_integer(object.get(key));
+    let (prompt, completion, total) = (
+        count("prompt_tokens")?,
+        count("completion_tokens")?,
+        count("total_tokens")?,
+    );
+
+    let mut normalized = object.clone();
+    if let Some(details) = normalized
+        .get_mut("prompt_tokens_details")
+        .and_then(Value::as_object_mut)
+    {
+        details.shift_remove("text_tokens");
+    }
+    let reasoning = nonnegative_integer(
+        object
+            .get("completion_tokens_details")
+            .and_then(|details| details.get("reasoning_tokens")),
+    );
+    // The gateway uploads usage it already normalized under the Grok model name;
+    // only a total that still counts reasoning apart from the completion is xAI's.
+    if let Some(reasoning) = reasoning.filter(|reasoning| total >= prompt + completion + reasoning)
+    {
+        if let Some(count) = Number::from_f64(completion + reasoning) {
+            normalized.insert("completion_tokens".into(), Value::Number(count));
+        }
+    }
+    Some(normalized)
+}
+
+fn is_xai_model(model: &str) -> bool {
+    let model = model.to_ascii_lowercase();
+    let model = ["xai/", "x-ai/"]
+        .iter()
+        .find_map(|prefix| model.strip_prefix(prefix))
+        .unwrap_or(&model);
+    model.starts_with("grok-")
+}
+
 const OPENAI_COMPLETION_USAGE: [&str; 5] = [
     "prompt_tokens",
     "completion_tokens",
@@ -753,6 +809,51 @@ mod tests {
         assert_eq!(usage.get("input"), Some(&json!(7)));
         assert_eq!(usage.get("output"), Some(&json!(6)));
         assert_eq!(usage.get("__proto__"), None);
+    }
+
+    #[test]
+    fn explicit_xai_usage_is_read_in_openai_meaning() {
+        let raw = r#"{"prompt_tokens":100,"completion_tokens":20,"total_tokens":150,"prompt_tokens_details":{"text_tokens":100,"cached_tokens":40},"completion_tokens_details":{"reasoning_tokens":30}}"#;
+        let gateway_normalized = r#"{"prompt_tokens":100,"completion_tokens":50,"total_tokens":150,"prompt_tokens_details":{"cached_tokens":40},"completion_tokens_details":{"reasoning_tokens":30}}"#;
+        let grok: &[(&str, i64)] = &[
+            ("input", 60),
+            ("input_cached_tokens", 40),
+            ("output", 20),
+            ("output_reasoning_tokens", 30),
+            ("total", 150),
+        ];
+        let unchanged: &[(&str, i64)] = &[
+            ("input", 0),
+            ("input_text_tokens", 100),
+            ("input_cached_tokens", 40),
+            ("output", 0),
+            ("output_reasoning_tokens", 30),
+            ("total", 150),
+        ];
+        for (model, usage_details, expected) in [
+            ("grok-4.20-reasoning", raw, grok),
+            ("xai/Grok-4.3", raw, grok),
+            ("grok-4.20-reasoning", gateway_normalized, grok),
+            ("gpt-4o", raw, unchanged),
+        ] {
+            let attrs = json!({
+                "langfuse.observation.model.name": model,
+                "langfuse.observation.usage_details": usage_details,
+            });
+            let usage = extract_usage_details(
+                attrs.as_object().unwrap(),
+                "langfuse-sdk",
+                &mut JsonParseCache::default(),
+            );
+            for (key, count) in expected {
+                assert_eq!(
+                    usage.get(*key),
+                    Some(&json!(count)),
+                    "{model} {usage_details} {key}"
+                );
+            }
+            assert_eq!(usage.len(), expected.len(), "{model} {usage_details}");
+        }
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { isoDateTime, NonEmptyString, jsonSchema } from "../../utils/zod";
 import { ModelUsageUnit } from "../../constants";
 import { ScoreSourceType, TEXT_SCORE_MAX_LENGTH } from "../../domain/scores";
+import { normalizeXaiChatCompletionUsage } from "../../domain/normalizeXaiChatCompletionUsage";
 
 import { applyScoreValidation } from "../../utils/scores";
 
@@ -275,6 +276,22 @@ export const UsageDetails = z
   ])
   .nullish();
 
+// xAI's usage can only be told apart by the generation's model, which the
+// field-level `UsageDetails` schema does not see.
+function normalizeXaiGenerationUsage(body: unknown) {
+  if (typeof body !== "object" || body === null || !("usageDetails" in body)) {
+    return body;
+  }
+  const generation = body as { model?: unknown; usageDetails: unknown };
+  const usageDetails = normalizeXaiChatCompletionUsage(
+    generation.model,
+    generation.usageDetails,
+  );
+  return usageDetails === generation.usageDetails
+    ? body
+    : { ...generation, usageDetails };
+}
+
 /** Default environment name used when no environment is specified. */
 export const DEFAULT_TRACE_ENVIRONMENT = "default" as const;
 
@@ -542,37 +559,47 @@ const createAllIngestionSchemas = ({
     endTime: stringDateTime,
   });
 
-  const CreateGenerationBody = CreateSpanBody.extend({
-    completionStartTime: stringDateTime,
-    model: z.string().nullish(),
-    modelParameters: ModelParameters,
-    usage: usage,
-    usageDetails: UsageDetails,
-    costDetails: CostDetails,
-    promptName: z.string().nullish(),
-    promptVersion: z.number().int().nullish(),
-  }).refine((value) => {
-    // ensure that either promptName and promptVersion are set, or none
-    if (!value.promptName && !value.promptVersion) return true;
-    if (value.promptName && value.promptVersion) return true;
-    return false;
-  });
+  const CreateGenerationBody = z
+    .preprocess(
+      normalizeXaiGenerationUsage,
+      CreateSpanBody.extend({
+        completionStartTime: stringDateTime,
+        model: z.string().nullish(),
+        modelParameters: ModelParameters,
+        usage: usage,
+        usageDetails: UsageDetails,
+        costDetails: CostDetails,
+        promptName: z.string().nullish(),
+        promptVersion: z.number().int().nullish(),
+      }),
+    )
+    .refine((value) => {
+      // ensure that either promptName and promptVersion are set, or none
+      if (!value.promptName && !value.promptVersion) return true;
+      if (value.promptName && value.promptVersion) return true;
+      return false;
+    });
 
-  const UpdateGenerationBody = UpdateSpanBody.extend({
-    completionStartTime: stringDateTime,
-    model: z.string().nullish(),
-    modelParameters: ModelParameters,
-    usage: usage,
-    usageDetails: UsageDetails,
-    costDetails: CostDetails,
-    promptName: z.string().nullish(),
-    promptVersion: z.number().int().nullish(),
-  }).refine((value) => {
-    // ensure that either promptName and promptVersion are set, or none
-    if (!value.promptName && !value.promptVersion) return true;
-    if (value.promptName && value.promptVersion) return true;
-    return false;
-  });
+  const UpdateGenerationBody = z
+    .preprocess(
+      normalizeXaiGenerationUsage,
+      UpdateSpanBody.extend({
+        completionStartTime: stringDateTime,
+        model: z.string().nullish(),
+        modelParameters: ModelParameters,
+        usage: usage,
+        usageDetails: UsageDetails,
+        costDetails: CostDetails,
+        promptName: z.string().nullish(),
+        promptVersion: z.number().int().nullish(),
+      }),
+    )
+    .refine((value) => {
+      // ensure that either promptName and promptVersion are set, or none
+      if (!value.promptName && !value.promptVersion) return true;
+      if (value.promptName && value.promptVersion) return true;
+      return false;
+    });
 
   const BaseScoreBody = z.object({
     id: idSchema.nullish(),
