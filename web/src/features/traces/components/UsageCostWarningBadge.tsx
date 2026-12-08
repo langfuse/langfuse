@@ -24,7 +24,10 @@ export function UsageCostWarningBadge({
               title="Model settings"
               prefetch={false}
             >
-              <span className="inline-block max-w-full truncate align-middle leading-normal">
+              <span
+                className="inline-block max-w-full truncate align-middle leading-normal"
+                title="Model settings"
+              >
                 Model settings
               </span>
             </Link>
@@ -37,7 +40,10 @@ export function UsageCostWarningBadge({
               target="_blank"
               rel="noopener noreferrer"
             >
-              <span className="inline-block max-w-full truncate align-middle leading-normal">
+              <span
+                className="inline-block max-w-full truncate align-middle leading-normal"
+                title="Docs"
+              >
                 Docs
               </span>
             </Link>
