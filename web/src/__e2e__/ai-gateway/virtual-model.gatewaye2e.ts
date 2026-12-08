@@ -716,21 +716,23 @@ describe("AI Gateway Virtual Models E2E", () => {
             expect(obs).toBeDefined();
             expect(obs?.model).toBe("mock-fallback");
 
-            // All 3 attempts (2 failed Step 1 targets + 1 winning Step 2 fallback)
-            // are recorded as separate generations under the same trace_id.
+            // Both attempts (1 failed Step 1 target + 1 winning Step 2 fallback)
+            // are recorded as separate generations under the same trace_id —
+            // failing Step 1 jumps straight to Step 2 without retrying the other
+            // load-balanced model in Step 1.
             const { observations: traceObservations } =
               await getObservationsForTraceFromEventsTable({
                 projectId,
                 traceId: traceId!,
               });
-            expect(traceObservations).toHaveLength(3);
+            expect(traceObservations).toHaveLength(2);
             const errorObs = traceObservations.filter(
               (row) => row.level === "ERROR",
             );
             const successObs = traceObservations.filter(
               (row) => row.level === "DEFAULT",
             );
-            expect(errorObs).toHaveLength(2);
+            expect(errorObs).toHaveLength(1);
             expect(successObs).toHaveLength(1);
             expect(successObs[0]?.id).toBe(observationId);
           },

@@ -12,22 +12,24 @@ struct StepRoutingContext<'a> {
 }
 
 trait StepRouter {
-    fn order_targets(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Vec<usize>;
+    fn pick_target(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Option<usize>;
 }
 
 struct WeightedRouter;
 
 impl StepRouter for WeightedRouter {
-    fn order_targets(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Vec<usize> {
-        if weights.len() <= 1 {
-            return (0..weights.len()).collect();
+    fn pick_target(&self, ctx: &StepRoutingContext<'_>, weights: &[u32]) -> Option<usize> {
+        match weights.len() {
+            0 => None,
+            1 => Some(0),
+            _ => {
+                let seed = format!(
+                    "{}:{}:{}",
+                    ctx.virtual_model_id, ctx.step_index, ctx.routing_key
+                );
+                Some(pick_weighted_start(weights, normalized_hash(&seed)))
+            }
         }
-        let seed = format!(
-            "{}:{}:{}",
-            ctx.virtual_model_id, ctx.step_index, ctx.routing_key
-        );
-        let start = pick_weighted_start(weights, normalized_hash(&seed));
-        (start..weights.len()).chain(0..start).collect()
     }
 }
 
@@ -48,22 +50,21 @@ pub(crate) fn routing_key(
         .unwrap_or_else(|| fallback_seed.to_owned())
 }
 
-/// Orders target indices within a single routing step using that step's
-/// configured [`StepRouter`].
-pub(crate) fn order_step_targets(
+/// Picks the single target index to try for a routing step using that step's
+/// configured [`StepRouter`]. If that target fails, execution advances directly
+/// to the next fallback step rather than retrying sibling targets in the same step.
+pub(crate) fn pick_step_target(
     plan: &RoutingPlan,
     step_index: usize,
     routing_key: &str,
-) -> Vec<usize> {
-    let Some((strategy, weights)) = plan.step_strategy_and_weights(step_index) else {
-        return Vec::new();
-    };
+) -> Option<usize> {
+    let (strategy, weights) = plan.step_strategy_and_weights(step_index)?;
     let ctx = StepRoutingContext {
         virtual_model_id: &plan.virtual_model.id,
         step_index,
         routing_key,
     };
-    router_for(strategy).order_targets(&ctx, &weights)
+    router_for(strategy).pick_target(&ctx, &weights)
 }
 
 /// Whether an upstream HTTP response status should trigger fallback to the next
@@ -126,11 +127,11 @@ mod tests {
             routing_key: "session-abc",
         };
 
-        let first = WeightedRouter.order_targets(&ctx, &weights);
-        let second = WeightedRouter.order_targets(&ctx, &weights);
+        let first = WeightedRouter.pick_target(&ctx, &weights);
+        let second = WeightedRouter.pick_target(&ctx, &weights);
 
         assert_eq!(first, second);
-        assert_eq!(first.len(), 2);
+        assert!(first.is_some());
     }
 
     #[test]
@@ -146,8 +147,7 @@ mod tests {
                 step_index: 0,
                 routing_key: &key,
             };
-            let ordered = WeightedRouter.order_targets(&ctx, &weights);
-            if ordered[0] == 0 {
+            if WeightedRouter.pick_target(&ctx, &weights) == Some(0) {
                 primary_count += 1;
             }
         }
@@ -218,8 +218,8 @@ mod tests {
         assert_eq!(first_key, "codex:thread-42");
         assert_eq!(second_key, "codex:thread-42");
         assert_eq!(
-            order_step_targets(&plan, 0, &first_key),
-            order_step_targets(&plan, 0, &second_key)
+            pick_step_target(&plan, 0, &first_key),
+            pick_step_target(&plan, 0, &second_key)
         );
 
         let mut other_metadata = client_metadata.clone();

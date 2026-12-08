@@ -191,8 +191,8 @@ async fn dispatch_attempts(
     }
 }
 
-/// Lazy per-step candidate cursor: each routing step's weighted target order is
-/// computed only when execution actually enters that step.
+/// Lazy per-step candidate cursor: picks one target per step when execution
+/// enters that step, and on failure advances directly to the next fallback step.
 enum CandidateCursor {
     Direct {
         done: bool,
@@ -200,8 +200,6 @@ enum CandidateCursor {
     Routed {
         routing_key: String,
         next_step_index: usize,
-        current_step_index: usize,
-        current_step_targets: std::vec::IntoIter<usize>,
     },
 }
 
@@ -221,33 +219,25 @@ impl CandidateCursor {
             Self::Routed {
                 routing_key,
                 next_step_index,
-                current_step_index,
-                current_step_targets,
             } => {
                 let plan = context.routing_plan()?;
-                let target_index = loop {
-                    if let Some(target_index) = current_step_targets.next() {
-                        break target_index;
-                    }
+                while *next_step_index < plan.step_count() {
                     let step_index = *next_step_index;
-                    if step_index >= plan.step_count() {
-                        return None;
-                    }
                     *next_step_index += 1;
-                    *current_step_index = step_index;
-                    *current_step_targets =
-                        routing_policy::order_step_targets(plan, step_index, routing_key)
-                            .into_iter();
-                };
-                let has_more = current_step_targets.len() > 0
-                    || plan.has_non_empty_step_from(*next_step_index);
-                Some((
-                    CandidateTarget::Routed {
-                        step_index: *current_step_index,
-                        target_index,
-                    },
-                    !has_more,
-                ))
+                    if let Some(target_index) =
+                        routing_policy::pick_step_target(plan, step_index, routing_key)
+                    {
+                        let has_more = plan.has_non_empty_step_from(*next_step_index);
+                        return Some((
+                            CandidateTarget::Routed {
+                                step_index,
+                                target_index,
+                            },
+                            !has_more,
+                        ));
+                    }
+                }
+                None
             }
         }
     }
@@ -299,8 +289,6 @@ async fn prepare_candidates(
     Ok(CandidateCursor::Routed {
         routing_key,
         next_step_index: 0,
-        current_step_index: 0,
-        current_step_targets: Vec::new().into_iter(),
     })
 }
 
