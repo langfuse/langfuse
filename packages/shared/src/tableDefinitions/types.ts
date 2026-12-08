@@ -13,6 +13,11 @@ export type UiColumnMapping = UiColumnMatchable &
     clickhouseTypeOverwrite?: string;
     queryPrefix?: string;
     emptyEqualsNull?: boolean;
+    /**
+     * Field id of the events predicate whose lowering this column reads; its
+     * null filter takes the field's emptiness rule.
+     */
+    eventsFieldId?: string;
   }>;
 
 export const matchesUiColumnMapping = (
