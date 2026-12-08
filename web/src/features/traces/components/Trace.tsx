@@ -918,9 +918,9 @@ function MobileTraceContent() {
       return null;
     }
     if (isGraphLoading) {
-      return <TraceGraphView.Loading />;
+      return <TraceGraphView variant="loading" />;
     }
-    return <TraceGraphView />;
+    return <TraceGraphView variant="ready" />;
   }, [hasGraphContent, isGraphLoading]);
 
   return (

@@ -15,6 +15,8 @@ import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTrac
 import { useTraceSearchMatches } from "@/src/features/traces/hooks/useTraceSearchMatches";
 import { useSelection } from "../../contexts/SelectionProvider";
 
+export type TraceGraphViewProps = { variant: "loading" } | { variant: "ready" };
+
 function TraceGraphViewReady() {
   const {
     defaultObservationId,
@@ -85,17 +87,14 @@ function TraceGraphViewReady() {
   );
 }
 
-/** Placeholder while agent graph data loads. Mount from the parent only. */
-function TraceGraphViewLoading() {
-  return (
-    <div className="flex h-full w-full items-center justify-center">
-      <span className="text-muted-foreground text-sm">Loading graph...</span>
-    </div>
-  );
-}
+export function TraceGraphView(props: TraceGraphViewProps) {
+  if (props.variant === "loading") {
+    return (
+      <div className="flex h-full w-full items-center justify-center">
+        <span className="text-muted-foreground text-sm">Loading graph...</span>
+      </div>
+    );
+  }
 
-export function TraceGraphView() {
   return <TraceGraphViewReady />;
 }
-
-TraceGraphView.Loading = TraceGraphViewLoading;

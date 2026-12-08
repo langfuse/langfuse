@@ -60,9 +60,9 @@ export function TracePanelNavigation() {
     // change.
     if (isGraphView) {
       if (isGraphLoading) {
-        return <TraceGraphView.Loading />;
+        return <TraceGraphView variant="loading" />;
       }
-      return <TraceGraphView />;
+      return <TraceGraphView variant="ready" />;
     }
     if (isTimelineView) {
       return <TraceTimeline />;
