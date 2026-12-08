@@ -6,6 +6,7 @@ import type { InAppAgentMessageContent } from "../InAppAgentMessage";
 import { deduplicateBy } from "@/src/utils/arrays";
 import { safeJsonParse, stableJsonStringify } from "@langfuse/shared";
 import {
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_REDIRECT_TOOL_NAME,
   IN_APP_AGENT_TOOL_REJECTION_ERROR_CODE,
   AgUiMessageSchema,
@@ -239,8 +240,12 @@ function getInAppAgentToolProgressNounKey(toolName: string): string | null {
 }
 
 export function getInAppAgentActivityProgressLabel(
-  toolNames: string[],
+  allToolNames: string[],
 ): string {
+  // Building a link is bookkeeping, not progress the user should read about.
+  const toolNames = allToolNames.filter(
+    (toolName) => toolName !== IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+  );
   const latestToolName = toolNames.at(-1);
   if (!latestToolName) {
     return "Working…";

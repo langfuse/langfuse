@@ -23,8 +23,8 @@ import {
   type AgUiEvent,
   type InAppAgentToolApprovalRequest,
   IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
   IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_MAX_STEPS } from "@langfuse/shared/in-app-agent/server/tunables";
 import type { AgUiRunAgentInput, ResumeForwardedProps } from "./types";
@@ -45,7 +45,7 @@ import {
 import {
   createSandboxTools,
   createQuestionnaireTool,
-  createRedirectActionTool,
+  createProductUrlTool,
   getToolCallId,
   hasCallableExecute,
   withModelHiddenMcpResultMeta,
@@ -294,7 +294,10 @@ export async function createAgUiStream(params: {
     langfuseClient: params.options.langfuseClient,
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
-      redirectToolName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
+      productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
+      // Kept so pre-sync managed prompt versions do not leave an unresolved
+      // {{redirectToolName}} placeholder; managed prompts are synced on deploy.
+      redirectToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
@@ -1220,7 +1223,7 @@ async function createMastraAdapter(params: {
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
-            [IN_APP_AGENT_REDIRECT_TOOL_NAME]: createRedirectActionTool({
+            [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
               projectId: params.options.redirectAction.projectId,
               isV4Enabled: params.options.redirectAction.isV4Enabled,
             }),
@@ -1558,6 +1561,7 @@ async function getSystemPromptInstructions(params: {
   useLocalPrompt: boolean;
   variables: {
     currentDate: string;
+    productUrlToolName: string;
     redirectToolName: string;
     sandboxFilesystem: string;
     screenContext: string;
