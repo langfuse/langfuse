@@ -23,6 +23,7 @@ import {
   type BannerAction,
 } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
@@ -2119,20 +2120,17 @@ function CustomRegexFieldError({
       {(showDocsLink || showSupportLink) && (
         <div className="flex flex-wrap items-center gap-3">
           {showDocsLink && (
-            <Button
-              variant="text"
-              size="sm"
-              text="Read docs"
-              href={GATEWAY_GUARDRAILS_DOCS_URL}
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton
+                text="Read docs"
+                href={GATEWAY_GUARDRAILS_DOCS_URL}
+              />
+            </span>
           )}
           {showSupportLink && (
-            <Button
-              variant="text"
-              size="sm"
-              text="Contact support"
-              onClick={onContactSupport}
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton text="Contact support" onClick={onContactSupport} />
+            </span>
           )}
         </div>
       )}

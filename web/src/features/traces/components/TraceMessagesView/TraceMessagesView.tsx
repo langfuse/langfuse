@@ -4,7 +4,7 @@ import { useRouter } from "next/router";
 import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { GitBranch } from "@langfuse/icons";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import {
   useTraceData,
@@ -185,7 +185,7 @@ function HiddenThreadsDivider({
         {label}
       </span>
       <span aria-hidden="true">·</span>
-      <Button variant="text" size="sm" text="Show" onClick={onShow} />
+      <InlineButton text="Show" onClick={onShow} />
       <div className="border-border min-w-0 flex-1 border-t border-dashed" />
     </div>
   );

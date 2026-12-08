@@ -10,6 +10,7 @@ import {
 import { ChevronDown, ChevronRight } from "@langfuse/icons";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
@@ -328,13 +329,8 @@ export function MultiQueryEditor({
               </p>
               <p className="text-muted-foreground text-xs">
                 {plotUnits.map(unitName).join(" · ")}. Choose{" "}
-                <Button
-                  variant="text"
-                  size="sm"
-                  text="Table"
-                  onClick={chooseTable}
-                />{" "}
-                to see the values together, or give each unit its own widget.
+                <InlineButton text="Table" onClick={chooseTable} /> to see the
+                values together, or give each unit its own widget.
               </p>
             </div>
           )}
