@@ -67,7 +67,7 @@ export async function listHaloAutomations(
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: {
         id: true,
-        creatorId: true,
+        createdByUserId: true,
         name: true,
         pausedAt: true,
         deletedAt: true,
@@ -88,9 +88,9 @@ export async function listHaloAutomations(
   const runs30d = new Map(
     counts30d.map((row) => [row.automationId, row._count._all]),
   );
-  return automations.map(({ creatorId, ...automation }) => ({
+  return automations.map(({ createdByUserId, ...automation }) => ({
     ...automation,
-    isOwner: creatorId === userId,
+    isOwner: createdByUserId === userId,
     triggers: automation.triggers.map(({ cron }) => cron),
     timeZone: automation.triggers[0]?.timeZone ?? "UTC",
     runCount7d: runs7d.get(automation.id) ?? 0,
@@ -123,7 +123,7 @@ export async function createHaloAutomation(
             position,
           })),
         },
-        creatorId: session.user.id,
+        createdByUserId: session.user.id,
         scheduleCursor: new Date(),
         maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
       },
@@ -228,7 +228,7 @@ function queueManualRun(
   return tx.haloAutomationRun.create({
     data: {
       automationId: automation.id,
-      triggeredByUserId: userId,
+      manuallyTriggeredByUserId: userId,
       instruction: automation.instruction,
       requestedDurationSeconds: automation.maxDurationSeconds,
       status: "QUEUED",
@@ -365,7 +365,10 @@ export async function getHaloAutomationHistory(
   session: AutomationSession,
   input: { projectId: string; automationId: string; cursor?: string },
 ) {
-  const where = { ...projectAutomation(input), creatorId: session.user.id };
+  const where = {
+    ...projectAutomation(input),
+    createdByUserId: session.user.id,
+  };
   const automation = await prisma.haloAutomation.findFirst({ where });
   if (!automation) {
     throw notFound();
@@ -383,9 +386,8 @@ export async function getHaloAutomationHistory(
     select: {
       id: true,
       occurrenceKey: true,
-      triggeredByUserId: true,
-      intendedLocalTime: true,
-      timeZone: true,
+      manuallyTriggeredByUserId: true,
+      scheduledAt: true,
       startedAt: true,
       finishedAt: true,
       status: true,
@@ -445,7 +447,10 @@ export async function getHaloAutomationTranscript(
   const run = await prisma.haloAutomationRun.findFirst({
     where: {
       id: input.runId,
-      automation: { ...projectAutomation(input), creatorId: session.user.id },
+      automation: {
+        ...projectAutomation(input),
+        createdByUserId: session.user.id,
+      },
     },
     select: {
       conversationId: true,
@@ -494,7 +499,11 @@ async function loadActiveAutomation(
   userId: string,
 ) {
   const automation = await tx.haloAutomation.findFirst({
-    where: { ...projectAutomation(input), creatorId: userId, deletedAt: null },
+    where: {
+      ...projectAutomation(input),
+      createdByUserId: userId,
+      deletedAt: null,
+    },
     include: {
       triggers: { select: { type: true, cron: true, timeZone: true } },
     },

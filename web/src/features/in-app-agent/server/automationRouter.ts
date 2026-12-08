@@ -124,7 +124,7 @@ export const haloAutomationRouter = createTRPCRouter({
         },
         select: {
           id: true,
-          creatorId: true,
+          createdByUserId: true,
           instruction: true,
           name: true,
           triggers: scheduleTriggers,
@@ -135,10 +135,10 @@ export const haloAutomationRouter = createTRPCRouter({
       if (!automation) {
         throw new TRPCError({ code: "NOT_FOUND" });
       }
-      const { creatorId, ...detail } = automation;
+      const { createdByUserId, ...detail } = automation;
       return {
         ...detail,
-        isOwner: creatorId === ctx.session.user.id,
+        isOwner: createdByUserId === ctx.session.user.id,
         triggers: automation.triggers.map(({ cron }) => cron),
         timeZone: automation.triggers[0]?.timeZone ?? "UTC",
       };

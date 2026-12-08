@@ -239,7 +239,7 @@ it("attributes creation to the caller", async () => {
   } as unknown as PrismaClient;
   expect((await mutation("create", config, prisma)).status).toBe(200);
   expect(create.mock.calls[0][0].data).toMatchObject({
-    creatorId: "user-1",
+    createdByUserId: "user-1",
     projectId,
   });
   expect(auditLog).toHaveBeenCalledWith(
@@ -300,14 +300,14 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
   const automation = {
     id: "automation-1",
     projectId,
-    creatorId: "user-1",
+    createdByUserId: "user-1",
     pausedAt: new Date(),
     scheduleCursor: new Date(),
     triggers: [],
   };
-  const findFirst = vi.fn(({ where }: { where: { creatorId: string } }) =>
+  const findFirst = vi.fn(({ where }: { where: { createdByUserId: string } }) =>
     Promise.resolve(
-      where.creatorId === automation.creatorId ? automation : null,
+      where.createdByUserId === automation.createdByUserId ? automation : null,
     ),
   );
   const tx = {
@@ -332,7 +332,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
     $transaction: (fn: (transaction: typeof tx) => unknown) => fn(tx),
   } as unknown as PrismaClient;
   const input = { ...config, automationId: "automation-1" };
-  automation.creatorId = "other-user";
+  automation.createdByUserId = "other-user";
   expect((await mutation("save", input, prisma)).status).toBe(404);
   for (const action of ["pause", "resume", "delete", "cancel", "runNow"]) {
     expect(
@@ -341,7 +341,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
   }
   expect(update).not.toHaveBeenCalled();
   expect(tx.haloAutomationRun.create).not.toHaveBeenCalled();
-  automation.creatorId = "user-1";
+  automation.createdByUserId = "user-1";
   expect((await mutation("save", input, prisma)).status).toBe(200);
   expect(
     (await mutation("lifecycle", { ...input, action: "resume" }, prisma))
@@ -375,16 +375,16 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
   ).toBe(503);
   expect(tx.haloAutomationRun.create.mock.calls[0][0].data).toMatchObject({
     automationId: "automation-1",
-    triggeredByUserId: "user-1",
+    manuallyTriggeredByUserId: "user-1",
     status: "QUEUED",
   });
   expect(findFirst.mock.calls.at(-1)?.[0].where).toEqual({
     id: "automation-1",
     projectId,
-    creatorId: "user-1",
+    createdByUserId: "user-1",
     deletedAt: null,
   });
-  expect(update.mock.calls[0][0].data).not.toHaveProperty("creatorId");
+  expect(update.mock.calls[0][0].data).not.toHaveProperty("createdByUserId");
   expect(update).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({ pausedAt: null }),

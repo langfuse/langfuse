@@ -37,23 +37,17 @@ const columns: TableCardProps<HaloAutomationRun>["columns"] = [
         "Scheduled"
       ) : (
         <span className="ph-no-capture">
-          Manual · {run.triggeredByUserId ?? "Unknown user"}
+          Manual · {run.manuallyTriggeredByUserId ?? "Unknown user"}
         </span>
       ),
   },
   {
     id: "scheduled",
-    accessorKey: "intendedLocalTime",
+    accessorKey: "scheduledAt",
     header: "Scheduled",
     size: 230,
     cell: ({ row: { original: run } }) =>
-      run.intendedLocalTime ? (
-        <span className="ph-no-capture">
-          {run.intendedLocalTime.replace("T", " ")} · {run.timeZone}
-        </span>
-      ) : (
-        "—"
-      ),
+      run.scheduledAt?.toLocaleString() ?? "—",
   },
   {
     id: "finished",

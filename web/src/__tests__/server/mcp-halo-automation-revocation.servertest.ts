@@ -63,7 +63,7 @@ it("rejects a revoked automation credential even when authentication is stale", 
     const automation = await prisma.haloAutomation.create({
       data: {
         projectId,
-        creatorId: userId,
+        createdByUserId: userId,
         name: "Test automation",
         instruction: "List datasets",
         maxDurationSeconds: 60,
@@ -89,12 +89,16 @@ it("rejects a revoked automation credential even when authentication is stale", 
         id: runId,
         projectId,
         conversationId: runId,
-        haloAutomationRunId: runId,
         mcpApiKeyId: key.id,
         status: "RUNNING",
         leaseExpiresAt: expiresAt,
         expiresAt,
       },
+    });
+
+    await prisma.haloAutomationRun.update({
+      where: { id: runId },
+      data: { agentRunId: runId, agentRunProjectId: projectId },
     });
 
     const request = async () => {

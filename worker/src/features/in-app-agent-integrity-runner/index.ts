@@ -242,7 +242,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
   private async cleanupAutomationMcpApiKeys(): Promise<void> {
     const runs = await prisma.inAppAgentRun.findMany({
       where: {
-        haloAutomationRunId: { not: null },
+        haloAutomationRun: { isNot: null },
         finishedAt: { not: null },
         mcpApiKeyId: { not: null },
       },
@@ -333,7 +333,7 @@ function staleRunWhere(now: number): Prisma.InAppAgentRunWhereInput {
   const approvalCutoff = new Date(now - IN_APP_AGENT_APPROVAL_TTL_MS);
 
   return {
-    haloAutomationRunId: null,
+    haloAutomationRun: { is: null },
     OR: [
       {
         status: InAppAgentRunStatus.QUEUED,

@@ -61,7 +61,7 @@ export async function recordHaloAutomationOccurrences(
       automation.scheduleCursor,
       through,
     )) {
-      const { scheduledAt } = occurrence;
+      const { scheduledAt, timeZone, intendedLocalTime } = occurrence;
       const reason = (() => {
         if (!scheduledAt) return "DAYLIGHT_SAVING_TIME";
         if (scheduledAt.getTime() <= startWindowExpiredThrough)
@@ -69,11 +69,10 @@ export async function recordHaloAutomationOccurrences(
         return null;
       })();
       pendingRuns.push({
-        ...occurrence,
+        scheduledAt,
         automationId: automation.id,
         occurrenceKey:
-          scheduledAt?.toISOString() ??
-          `${occurrence.timeZone}:${occurrence.intendedLocalTime}`,
+          scheduledAt?.toISOString() ?? `${timeZone}:${intendedLocalTime}`,
         instruction: automation.instruction,
         requestedDurationSeconds: automation.maxDurationSeconds,
         status: reason ? "SKIPPED" : "QUEUED",

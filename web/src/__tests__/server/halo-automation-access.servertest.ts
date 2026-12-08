@@ -33,7 +33,7 @@ it("enforces project and owner access against persisted automations and transcri
     const automation = await prisma.haloAutomation.create({
       data: {
         projectId: first.projectId,
-        creatorId: creator.id,
+        createdByUserId: creator.id,
         name: "Shared automation",
         instruction: "Summarize project activity",
         maxDurationSeconds: 600,
@@ -65,10 +65,13 @@ it("enforces project and owner access against persisted automations and transcri
         id: runId,
         projectId: first.projectId,
         conversationId,
-        haloAutomationRunId: runId,
         status: "SUCCEEDED",
         finishedAt: new Date(),
       },
+    });
+    await prisma.haloAutomationRun.update({
+      where: { id: runId },
+      data: { agentRunId: runId, agentRunProjectId: first.projectId },
     });
     await prisma.inAppAgentEvent.create({
       data: {

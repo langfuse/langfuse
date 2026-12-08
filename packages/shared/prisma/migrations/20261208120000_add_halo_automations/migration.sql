@@ -3,14 +3,13 @@ CREATE TYPE "HaloAutomationTriggerType" AS ENUM ('SCHEDULE');
 
 -- AlterTable
 ALTER TABLE "in_app_agent_runs" ADD COLUMN     "expires_at" TIMESTAMP(3),
-ADD COLUMN     "halo_automation_run_id" TEXT,
 ADD COLUMN     "lease_expires_at" TIMESTAMP(3);
 
 -- CreateTable
 CREATE TABLE "halo_automations" (
     "id" TEXT NOT NULL,
     "project_id" TEXT NOT NULL,
-    "creator_id" TEXT,
+    "created_by_user_id" TEXT,
     "name" TEXT NOT NULL,
     "instruction" TEXT NOT NULL,
     "max_duration_seconds" INTEGER NOT NULL,
@@ -40,10 +39,10 @@ CREATE TABLE "halo_automation_runs" (
     "id" TEXT NOT NULL,
     "automation_id" TEXT NOT NULL,
     "occurrence_key" TEXT,
-    "intended_local_time" TEXT,
-    "time_zone" TEXT,
+    "agent_run_id" TEXT,
+    "agent_run_project_id" TEXT,
     "scheduled_at" TIMESTAMP(3),
-    "triggered_by_user_id" TEXT,
+    "manually_triggered_by_user_id" TEXT,
     "instruction" TEXT NOT NULL,
     "requested_duration_seconds" INTEGER NOT NULL,
     "effective_duration_seconds" INTEGER,
@@ -59,7 +58,7 @@ CREATE TABLE "halo_automation_runs" (
 );
 
 -- CreateIndex
-CREATE INDEX "halo_automations_project_id_creator_id_deleted_at_idx" ON "halo_automations"("project_id", "creator_id", "deleted_at");
+CREATE INDEX "halo_automations_project_id_created_by_user_id_deleted_at_idx" ON "halo_automations"("project_id", "created_by_user_id", "deleted_at");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "halo_automation_triggers_automation_id_type_position_key" ON "halo_automation_triggers"("automation_id", "type", "position");
@@ -74,7 +73,7 @@ CREATE INDEX "halo_automation_runs_status_scheduled_at_idx" ON "halo_automation_
 CREATE UNIQUE INDEX "halo_automation_runs_automation_id_occurrence_key_key" ON "halo_automation_runs"("automation_id", "occurrence_key");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "in_app_agent_runs_halo_automation_run_id_key" ON "in_app_agent_runs"("halo_automation_run_id");
+CREATE UNIQUE INDEX "halo_automation_runs_agent_run_id_agent_run_project_id_key" ON "halo_automation_runs"("agent_run_id", "agent_run_project_id");
 
 -- CreateIndex
 CREATE INDEX "in_app_agent_runs_project_id_mcp_api_key_id_idx" ON "in_app_agent_runs"("project_id", "mcp_api_key_id");
@@ -83,7 +82,7 @@ CREATE INDEX "in_app_agent_runs_project_id_mcp_api_key_id_idx" ON "in_app_agent_
 ALTER TABLE "halo_automations" ADD CONSTRAINT "halo_automations_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "halo_automations" ADD CONSTRAINT "halo_automations_creator_id_fkey" FOREIGN KEY ("creator_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "halo_automations" ADD CONSTRAINT "halo_automations_created_by_user_id_fkey" FOREIGN KEY ("created_by_user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "halo_automation_triggers" ADD CONSTRAINT "halo_automation_triggers_automation_id_fkey" FOREIGN KEY ("automation_id") REFERENCES "halo_automations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -92,4 +91,7 @@ ALTER TABLE "halo_automation_triggers" ADD CONSTRAINT "halo_automation_triggers_
 ALTER TABLE "halo_automation_runs" ADD CONSTRAINT "halo_automation_runs_automation_id_fkey" FOREIGN KEY ("automation_id") REFERENCES "halo_automations"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "in_app_agent_runs" ADD CONSTRAINT "in_app_agent_runs_halo_automation_run_id_fkey" FOREIGN KEY ("halo_automation_run_id") REFERENCES "halo_automation_runs"("id") ON DELETE SET NULL ON UPDATE CASCADE NOT VALID;
+ALTER TABLE "halo_automation_runs" ADD CONSTRAINT "halo_automation_runs_manually_triggered_by_user_id_fkey" FOREIGN KEY ("manually_triggered_by_user_id") REFERENCES "users"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "halo_automation_runs" ADD CONSTRAINT "halo_automation_runs_agent_run_id_agent_run_project_id_fkey" FOREIGN KEY ("agent_run_id", "agent_run_project_id") REFERENCES "in_app_agent_runs"("id", "project_id") ON DELETE SET NULL ON UPDATE CASCADE;

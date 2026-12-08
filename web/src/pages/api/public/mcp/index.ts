@@ -220,7 +220,7 @@ async function resolveMcpCredentialContext(
     where: {
       projectId,
       mcpApiKeyId: apiKeyId,
-      haloAutomationRunId: { not: null },
+      haloAutomationRun: { isNot: null },
     },
     select: {
       haloAutomationRun: { select: { id: true, automationId: true } },

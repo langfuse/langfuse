@@ -650,7 +650,7 @@ async function reconcileConversationRunsInTransaction(params: {
     where: {
       projectId,
       conversationId,
-      haloAutomationRunId: null,
+      haloAutomationRun: { is: null },
       status: {
         in: [...IN_APP_AGENT_UNSETTLED_RUN_STATUSES],
       },

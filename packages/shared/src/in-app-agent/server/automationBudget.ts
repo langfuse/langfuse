@@ -19,7 +19,7 @@ export async function checkHaloAutomationBudget(
   await tx.$queryRaw`SELECT id FROM organizations WHERE id = ${project.orgId} FOR NO KEY UPDATE`;
   const orgRuns = {
     project: { orgId: project.orgId },
-    haloAutomationRunId: { not: null },
+    haloAutomationRun: { isNot: null },
   };
   const activeRuns = await tx.inAppAgentRun.findMany({
     where: { ...orgRuns, finishedAt: null },

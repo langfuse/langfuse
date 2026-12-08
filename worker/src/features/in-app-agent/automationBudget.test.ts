@@ -34,7 +34,7 @@ describe("Halo automation organization budget", () => {
     expect(tx.inAppAgentRun.findMany).toHaveBeenNthCalledWith(1, {
       where: {
         project: { orgId: "org" },
-        haloAutomationRunId: { not: null },
+        haloAutomationRun: { isNot: null },
         finishedAt: null,
       },
       select: { id: true },
@@ -43,7 +43,7 @@ describe("Halo automation organization budget", () => {
     expect(tx.inAppAgentRun.findMany).toHaveBeenNthCalledWith(2, {
       where: {
         project: { orgId: "org" },
-        haloAutomationRunId: { not: null },
+        haloAutomationRun: { isNot: null },
         createdAt: { gt: new Date("2026-12-06T12:00:00Z") },
       },
       select: { id: true },

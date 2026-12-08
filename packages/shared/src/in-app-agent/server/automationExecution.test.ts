@@ -28,7 +28,7 @@ describe("Halo automation authorization", () => {
     const tx = {
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
-          automation: { creatorId: "owner", project: { orgId: "org" } },
+          automation: { createdByUserId: "owner", project: { orgId: "org" } },
         }),
       },
       organizationMembership: {
@@ -185,12 +185,12 @@ describe("automation execution ownership", () => {
           findFirst: vi.fn().mockResolvedValue({
             id: "run",
             automationId: "automation",
-            triggeredByUserId: null,
+            manuallyTriggeredByUserId: null,
             requestedDurationSeconds: 60,
             createdAt: now,
             scheduledAt: null,
             automation: {
-              creatorId: "owner",
+              createdByUserId: "owner",
               project: {
                 deletedAt: null,
                 orgId: "org",
@@ -216,7 +216,6 @@ describe("automation execution ownership", () => {
         data: expect.objectContaining({
           id: "run",
           projectId: "project",
-          haloAutomationRunId: "run",
           status: "RUNNING",
           claimedAt: now,
           heartbeatAt: now,
@@ -335,7 +334,7 @@ describe("automation execution ownership", () => {
             createdAt: now,
             scheduledAt: null,
             automation: {
-              creatorId: "owner",
+              createdByUserId: "owner",
               project: {
                 deletedAt: null,
                 orgId: "org",
@@ -391,7 +390,7 @@ describe("automation execution ownership", () => {
           scheduledAt: null,
           createdAt: new Date(),
           automation: {
-            creatorId: "owner",
+            createdByUserId: "owner",
             pausedAt: null,
             project: {
               deletedAt: null,

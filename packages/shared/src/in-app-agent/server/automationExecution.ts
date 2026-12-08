@@ -24,11 +24,11 @@ async function getOwnerProjectScopes(
   tx: Prisma.TransactionClient,
   projectId: string,
   orgId: string,
-  creatorId: string | null,
+  createdByUserId: string | null,
 ) {
-  if (!creatorId) return null;
+  if (!createdByUserId) return null;
   const membership = await tx.organizationMembership.findFirst({
-    where: { orgId, userId: creatorId },
+    where: { orgId, userId: createdByUserId },
     select: {
       role: true,
       ProjectMemberships: {
@@ -209,7 +209,7 @@ export async function claimHaloAutomationRun(
     tx,
     projectId,
     run.automation.project.orgId,
-    run.automation.creatorId,
+    run.automation.createdByUserId,
   );
   if (!scopes) {
     await tx.haloAutomationRun.update({
@@ -258,8 +258,7 @@ export async function claimHaloAutomationRun(
       id: run.id,
       projectId,
       conversationId: run.id,
-      haloAutomationRunId: run.id,
-      triggeredByUserId: run.triggeredByUserId,
+      triggeredByUserId: run.manuallyTriggeredByUserId,
       status: InAppAgentRunStatus.RUNNING,
       claimedAt: now,
       heartbeatAt: now,
@@ -273,6 +272,8 @@ export async function claimHaloAutomationRun(
       status: "RUNNING",
       reason: null,
       startedAt: now,
+      agentRunId: run.id,
+      agentRunProjectId: projectId,
       effectiveDurationSeconds,
       conversationId: run.id,
     },
@@ -355,7 +356,7 @@ export async function authorizeHaloAutomationTools(
     },
     select: {
       automation: {
-        select: { creatorId: true, project: { select: { orgId: true } } },
+        select: { createdByUserId: true, project: { select: { orgId: true } } },
       },
     },
   });
@@ -368,7 +369,7 @@ export async function authorizeHaloAutomationTools(
     tx,
     projectId,
     run.automation.project.orgId,
-    run.automation.creatorId,
+    run.automation.createdByUserId,
   );
   if (!scopes) {
     throw new ForbiddenError(
@@ -387,7 +388,7 @@ export async function reconcileHaloAutomationRuns(
   const runsWithExpiredLeases = await tx.inAppAgentRun.findMany({
     where: {
       projectId,
-      haloAutomationRunId: { not: null },
+      haloAutomationRun: { isNot: null },
       status: InAppAgentRunStatus.RUNNING,
       finishedAt: null,
       OR: [{ leaseExpiresAt: { lte: now } }, { expiresAt: { lte: now } }],

@@ -8,7 +8,7 @@ describe("recordHaloAutomationOccurrences", () => {
   const automation = {
     id: "automation",
     projectId: "project",
-    creatorId: "creator",
+    createdByUserId: "creator",
     triggers: [{ type: "SCHEDULE", cron: "0 9 * * *", timeZone: "UTC" }],
     name: "Project activity summary",
     instruction: "Summarize project activity",
