@@ -100,7 +100,7 @@ pub(super) async fn forward(
             correlation,
         )
         .await?;
-    let candidates = plan_candidates(
+    let candidates = prepare_candidates(
         transport,
         &context,
         route,
@@ -109,10 +109,7 @@ pub(super) async fn forward(
         capture.client_metadata(),
         correlation.id(),
     )
-    .await;
-    if candidates.is_empty() {
-        return Err(ProviderError::Configuration.into());
-    }
+    .await?;
     // Capture the caller's body shape, then slice around `model` once for upstream delivery.
     let (body_prefix, body_suffix) = split_upstream_body(
         route,
@@ -184,7 +181,72 @@ async fn dispatch_attempts(
     }
 }
 
-async fn plan_candidates(
+/// Lazy per-step candidate cursor: each routing step's weighted target order is
+/// computed only when execution actually enters that step.
+enum CandidateCursor {
+    Direct {
+        done: bool,
+    },
+    Routed {
+        routing_key: String,
+        next_step_index: usize,
+        current_step_index: usize,
+        current_step_targets: std::vec::IntoIter<usize>,
+    },
+}
+
+impl CandidateCursor {
+    fn next_candidate(
+        &mut self,
+        context: &ResolvedRequestContext,
+    ) -> Option<(CandidateTarget, bool)> {
+        match self {
+            Self::Direct { done } => {
+                if *done {
+                    return None;
+                }
+                *done = true;
+                Some((CandidateTarget::Direct, true))
+            }
+            Self::Routed {
+                routing_key,
+                next_step_index,
+                current_step_index,
+                current_step_targets,
+            } => {
+                let plan = context.routing_plan()?;
+                let target_index = loop {
+                    if let Some(target_index) = current_step_targets.next() {
+                        break target_index;
+                    }
+                    let step_index = *next_step_index;
+                    if step_index >= plan.steps.len() {
+                        return None;
+                    }
+                    *next_step_index += 1;
+                    *current_step_index = step_index;
+                    *current_step_targets =
+                        routing_policy::order_step_targets(plan, step_index, routing_key)
+                            .into_iter();
+                };
+                let has_more = current_step_targets.len() > 0
+                    || plan
+                        .steps
+                        .get(*next_step_index..)
+                        .is_some_and(|rest| rest.iter().any(|step| !step.targets.is_empty()));
+                Some((
+                    CandidateTarget::Routed {
+                        step_index: *current_step_index,
+                        target_index,
+                    },
+                    !has_more,
+                ))
+            }
+        }
+    }
+}
+
+async fn prepare_candidates(
     transport: &ProviderTransport,
     context: &ResolvedRequestContext,
     route: Route,
@@ -192,39 +254,47 @@ async fn plan_candidates(
     body: &Bytes,
     captured_client_metadata: Option<&Map<String, Value>>,
     correlation_id: &str,
-) -> Vec<CandidateTarget> {
+) -> Result<CandidateCursor, ProviderError> {
     let Some(plan) = context.routing_plan() else {
-        return vec![CandidateTarget::Direct];
+        return Ok(CandidateCursor::Direct { done: false });
     };
-    // When capture skipped body parsing (e.g. IngestionMode::None or >5 MiB),
-    // still inspect Codex's `client_metadata` on Responses routes if headers
-    // carried no session ID so weighted routing stays session-pinned.
-    let extracted_client_metadata = if captured_client_metadata.is_none()
-        && matches!(route, Route::OpenAiResponses)
-        && crate::telemetry::session_id_from_request(headers, None).is_none()
-    {
-        let body_for_parse = body.clone();
-        transport
-            .cpu()
-            .run(
-                CpuJob::ParseRequest,
-                CpuClass::for_context(context),
-                body.len(),
-                move || extract_client_metadata(&body_for_parse),
-            )
-            .await
-            .flatten()
+    if !plan.steps.iter().any(|step| !step.targets.is_empty()) {
+        return Err(ProviderError::Configuration);
+    }
+    let needs_weighted_key = plan.steps.iter().any(|step| step.targets.len() > 1);
+    let routing_key = if needs_weighted_key {
+        // When capture skipped body parsing (e.g. IngestionMode::None or >5 MiB),
+        // still inspect Codex's `client_metadata` on Responses routes if headers
+        // carried no session ID so weighted routing stays session-pinned.
+        let extracted_client_metadata = if captured_client_metadata.is_none()
+            && matches!(route, Route::OpenAiResponses)
+            && crate::telemetry::session_id_from_request(headers, None).is_none()
+        {
+            let body_for_parse = body.clone();
+            transport
+                .cpu()
+                .run(
+                    CpuJob::ParseRequest,
+                    CpuClass::for_context(context),
+                    body.len(),
+                    move || extract_client_metadata(&body_for_parse),
+                )
+                .await
+                .flatten()
+        } else {
+            None
+        };
+        let client_metadata = captured_client_metadata.or(extracted_client_metadata.as_ref());
+        routing_policy::routing_key(headers, client_metadata, correlation_id)
     } else {
-        None
+        String::new()
     };
-    let client_metadata = captured_client_metadata.or(extracted_client_metadata.as_ref());
-    routing_policy::plan_candidate_indices(plan, headers, client_metadata, correlation_id)
-        .into_iter()
-        .map(|(step_index, target_index)| CandidateTarget::Routed {
-            step_index,
-            target_index,
-        })
-        .collect()
+    Ok(CandidateCursor::Routed {
+        routing_key,
+        next_step_index: 0,
+        current_step_index: 0,
+        current_step_targets: Vec::new().into_iter(),
+    })
 }
 
 fn resolve_candidate(
@@ -280,7 +350,7 @@ struct ForwardAttempts {
     body_prefix: Bytes,
     body_suffix: Bytes,
     streaming: bool,
-    candidates: Vec<CandidateTarget>,
+    candidates: CandidateCursor,
 }
 
 impl ForwardAttempts {
@@ -335,15 +405,17 @@ impl ForwardAttempts {
 
 async fn send_attempts(
     mut execution: InFlight,
-    attempts: ForwardAttempts,
+    mut attempts: ForwardAttempts,
     observation: &RequestObservation,
     started: Instant,
     disconnected: Option<Arc<AtomicBool>>,
 ) -> SendResult {
-    let total = attempts.candidates.len();
     let mut last_prepare_error: Option<ProviderError> = None;
     let mut last_upstream: Option<UpstreamTarget> = None;
-    for (index, &candidate) in attempts.candidates.iter().enumerate() {
+    let mut attempt_index = 0usize;
+    while let Some((candidate, is_last)) = attempts.candidates.next_candidate(&execution.context) {
+        let index = attempt_index;
+        attempt_index += 1;
         // Never start a fresh fallback call after the caller hung up; an attempt
         // already in flight still finishes via `Handoff` for spend billing.
         if index > 0
@@ -357,7 +429,6 @@ async fn send_attempts(
             return Err((ProviderError::Transport, Box::new(meta)));
         }
 
-        let is_last = index + 1 == total;
         let Some((connection, pricing)) = resolve_candidate(&execution.context, candidate) else {
             continue;
         };

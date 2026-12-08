@@ -37,33 +37,33 @@ fn router_for(strategy: RoutingStrategy) -> &'static dyn StepRouter {
     }
 }
 
-/// Resolves the ordered sequence of `(step_index, target_index)` pairs to try
-/// for a virtual model routing plan.
-///
-/// Steps execute in order; targets within each step are ordered by that step's
-/// [`StepRouter`] using the caller's session ID (falling back to `fallback_seed`
-/// when no session identity is present in headers or body `client_metadata`).
-pub(crate) fn plan_candidate_indices(
-    plan: &RoutingPlan,
+/// Resolves the session-pinned routing key for weighted target selection,
+/// falling back to `fallback_seed` when no session identity is present.
+pub(crate) fn routing_key(
     headers: &HeaderMap,
     client_metadata: Option<&Map<String, Value>>,
     fallback_seed: &str,
-) -> Vec<(usize, usize)> {
-    let session_id = crate::telemetry::session_id_from_request(headers, client_metadata);
-    let routing_key = session_id.as_deref().unwrap_or(fallback_seed);
+) -> String {
+    crate::telemetry::session_id_from_request(headers, client_metadata)
+        .unwrap_or_else(|| fallback_seed.to_owned())
+}
 
-    let mut indices = Vec::new();
-    for (step_index, step) in plan.steps.iter().enumerate() {
-        let ctx = StepRoutingContext {
-            virtual_model_id: &plan.virtual_model.id,
-            step_index,
-            routing_key,
-        };
-        for target_index in router_for(step.strategy).order_targets(&ctx, &step.targets) {
-            indices.push((step_index, target_index));
-        }
-    }
-    indices
+/// Orders target indices within a single routing step using that step's
+/// configured [`StepRouter`].
+pub(crate) fn order_step_targets(
+    plan: &RoutingPlan,
+    step_index: usize,
+    routing_key: &str,
+) -> Vec<usize> {
+    let Some(step) = plan.steps.get(step_index) else {
+        return Vec::new();
+    };
+    let ctx = StepRoutingContext {
+        virtual_model_id: &plan.virtual_model.id,
+        step_index,
+        routing_key,
+    };
+    router_for(step.strategy).order_targets(&ctx, &step.targets)
 }
 
 /// Whether an upstream HTTP response status should trigger fallback to the next
@@ -224,8 +224,10 @@ mod tests {
         let mut client_metadata = Map::new();
         client_metadata.insert("thread_id".into(), Value::String("thread-42".into()));
 
-        let first = plan_candidate_indices(&plan, &headers, Some(&client_metadata), "req-1");
-        let second = plan_candidate_indices(&plan, &headers, Some(&client_metadata), "req-2");
+        let first_key = routing_key(&headers, Some(&client_metadata), "req-1");
+        let second_key = routing_key(&headers, Some(&client_metadata), "req-2");
+        let first = order_step_targets(&plan, 0, &first_key);
+        let second = order_step_targets(&plan, 0, &second_key);
         assert_eq!(first, second);
     }
 
