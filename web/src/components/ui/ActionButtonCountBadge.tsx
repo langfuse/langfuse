@@ -1,22 +1,6 @@
-import { cn } from "@/src/utils/tailwind";
-
-export function ActionButtonCountBadge({
-  count,
-  variant = "default",
-}: {
-  count: number;
-  /** "muted" for quiet contexts (e.g. tab labels) where the primary fill shouts. */
-  variant?: "default" | "muted";
-}) {
+export function ActionButtonCountBadge({ count }: { count: number }) {
   return (
-    <span
-      className={cn(
-        "flex h-3.5 w-fit items-center justify-center rounded-sm px-1 text-xs",
-        variant === "muted"
-          ? "bg-muted text-muted-foreground"
-          : "bg-primary/65 text-primary-foreground shadow-xs",
-      )}
-    >
+    <span className="bg-primary/65 text-primary-foreground flex h-3.5 w-fit items-center justify-center rounded-sm px-1 text-xs shadow-xs">
       {count > 99 ? "99+" : count}
     </span>
   );
