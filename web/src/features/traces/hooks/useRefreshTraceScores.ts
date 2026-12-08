@@ -37,13 +37,10 @@ export function useRefreshTraceScores({
       })
     ) {
       try {
-        // Refetch every partial match (including the timestamped observer in
-        // useEventsTraceData) without cancelling an in-flight scoresForTrace.
-        await utils.events.scoresForTrace.invalidate(
-          { projectId, traceId },
-          undefined,
-          { cancelRefetch: false },
-        );
+        // Fetch on { projectId, traceId } so we do not join the timestamped
+        // observer in useEventsTraceData. Cancel that in-flight query (silent)
+        // so it cannot overwrite, then write this result into every partial
+        // match.
         const refreshed = await utils.events.scoresForTrace.fetch(
           { projectId, traceId },
           { staleTime: 0 },
@@ -52,6 +49,15 @@ export function useRefreshTraceScores({
           scores: refreshed,
           dataTypes: ScoreDataTypeArray,
         });
+        await utils.events.scoresForTrace.cancel(
+          { projectId, traceId },
+          { silent: true },
+        );
+        utils.events.scoresForTrace.setQueriesData(
+          { projectId, traceId },
+          {},
+          () => refreshed,
+        );
         utils.sessions.observationsForSessionFromEvents.setData(
           { projectId, sessionId },
           (data) =>
