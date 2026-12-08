@@ -12,6 +12,7 @@ export function canViewTraceTranscriptsEvals(
   session: Session | null,
   projectId: string | null | undefined,
 ) {
+  // Legacy deployments never write the events table trace rules run on.
   if (session?.environment.v4WriteMode === "legacy") return false;
   return (
     !!projectId &&
