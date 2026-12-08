@@ -10,10 +10,10 @@
  * and the joins, whose keys differ per query. Not for the v3 and experiment
  * score aggregates: other tuple shapes, raw SQL (`query-fragments.ts`).
  *
- * Its relations (`__lf_scores`, `__lf_tmp`) carry the `__lf_` prefix that
- * the events batch export keeps out of its score columns: a score name there
- * becomes an output alias, and an alias named like a relation fails the
- * compile (`shadowing.ts`).
+ * Its relations (`__lf_scores`, `__lf_tmp`) are in the events batch export's
+ * relation list, whose names it keeps out of its score columns: a score name
+ * there becomes an output alias, and an alias named like a relation fails
+ * the compile (`shadowing.ts`).
  */
 import {
   type Expression,

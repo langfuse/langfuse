@@ -10,7 +10,10 @@ import {
   groupEventsObservationFilters,
 } from "./events-observation-row-selection";
 import { BatchExportFileFormat } from "../../../features/batchExport/types";
-import { buildEventsBatchExportFormattedQuery } from "./events-batch-export-format";
+import {
+  buildEventsBatchExportFormattedQuery,
+  EVENTS_BATCH_EXPORT_RELATION_NAMES,
+} from "./events-batch-export-format";
 import {
   buildEventsBlobExportStreamQuery,
   buildEventsStreamQuery,
@@ -278,8 +281,8 @@ describe("buildEventsBlobExportStreamQuery", () => {
   });
 
   // Score names become output aliases of the formatted export, which drops
-  // those starting with `__lf_`; any other relation name could be shadowed.
-  it("names every relation of the formatted export with the `__lf_` prefix", () => {
+  // those in the relation list; a relation missing from it could be shadowed.
+  it("names exactly the listed relations in the formatted export", () => {
     const { query, params } = build([nativeFilter, scoreFilter]);
     const { query: formatted } = buildEventsBatchExportFormattedQuery({
       query,
@@ -288,11 +291,9 @@ describe("buildEventsBlobExportStreamQuery", () => {
       fileFormat: BatchExportFileFormat.JSONL,
     });
 
-    const unprefixed = relationNames(formatted).filter(
-      (name) => !name.startsWith("__lf_"),
+    expect(relationNames(formatted).sort()).toEqual(
+      [...EVENTS_BATCH_EXPORT_RELATION_NAMES].sort(),
     );
-
-    expect(unprefixed).toEqual([]);
     expect(formatted).not.toMatch(/\be\./);
   });
 

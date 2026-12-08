@@ -43,7 +43,7 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       "`quality`",
       "`we\\`ird\\\\name`",
     ]);
-    // Duplicates, empty names and `__lf_` names get no column.
+    // Duplicates, empty names and relation names get no column.
     expect(names.filter((name) => name === "`quality`")).toHaveLength(1);
     expect(names).toHaveLength(34);
     expect(params).toEqual({
@@ -54,6 +54,17 @@ describe("buildEventsBatchExportFormattedQuery", () => {
       exportScoreName3: "comments",
     });
     expect(query).toMatchSnapshot();
+  });
+
+  it("drops only score names equal to a relation name, not every `__lf_` name", () => {
+    const { query, params } = build(
+      ["__lf_quality", "__lf_r", "__lf_e"],
+      BatchExportFileFormat.JSONL,
+    );
+
+    expect(columnNames(query).slice(-1)).toEqual(["`__lf_quality`"]);
+    expect(columnNames(query)).toHaveLength(32);
+    expect(params).toEqual({ p1: "project", exportScoreName0: "__lf_quality" });
   });
 
   it.each([

@@ -193,8 +193,9 @@ export const buildEventsBlobExportStreamQuery = ({
 
 /**
  * The events relation's name in the export. Score names become output
- * aliases of the formatted export, which drops those starting with `__lf_`,
- * so no score column can shadow it.
+ * aliases of the formatted export, which drops those equal to a relation
+ * name (`EVENTS_BATCH_EXPORT_RELATION_NAMES`), so no score column can
+ * shadow it.
  */
 const EXPORT_EVENTS_RELATION = "__lf_e";
 

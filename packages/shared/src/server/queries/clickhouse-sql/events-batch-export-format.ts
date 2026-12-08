@@ -8,11 +8,24 @@ type OutputColumn = { name: string; sql: string; jsonTextInCsv?: boolean };
 const SCORE_NAME_PARAM_PREFIX = "exportScoreName";
 
 /**
- * The prefix of every relation name in the export query: this wrapper's and
+ * Every relation name of the export query: this wrapper's and
  * `buildEventsBlobExportStreamQuery`'s. A score name becomes an output alias,
- * so a score with this prefix gets no column, as it could name a relation.
+ * so a score named like one of these gets no column, as it would shadow the
+ * relation. All carry the `__lf_` prefix, so a real score rarely matches.
+ *
+ * @knipignore Keep this export; the guard test checks it against the compiled query.
  */
-const RELATION_NAME_PREFIX = "__lf_";
+export const EVENTS_BATCH_EXPORT_RELATION_NAMES: ReadonlySet<string> = new Set([
+  "__lf_e",
+  "__lf_s",
+  "__lf_ts",
+  "__lf_scores_agg",
+  "__lf_trace_scores_agg",
+  "__lf_scores",
+  "__lf_tmp",
+  "__lf_export_rows",
+  "__lf_r",
+]);
 
 /** The score array of one name, as either of the two types it can take. */
 const SCORE_VARIANT_TYPE = "Variant(Array(Float64), Array(String))";
@@ -145,8 +158,9 @@ function scoreMapColumnsSql(fileFormat: BatchExportFileFormat): string {
  * - CSV quotes strings only, not numbers, and writes a header for zero rows;
  * - the order of values inside one score array may differ (it is unordered
  *   in both paths);
- * - a score name that is empty, holds a NUL byte or starts with `__lf_`
- *   (the prefix of the query's relation names) gets no column.
+ * - a score name that is empty, holds a NUL byte or equals one of the
+ *   query's relation names ({@link EVENTS_BATCH_EXPORT_RELATION_NAMES})
+ *   gets no column.
  *
  * Each of `scoreNames` becomes a column after the fixed ones; a score named
  * like a fixed column replaces that column's value at its position, as the
@@ -178,7 +192,7 @@ export function buildEventsBatchExportFormattedQuery({
     (name) =>
       name.length > 0 &&
       !name.includes("\0") &&
-      !name.startsWith(RELATION_NAME_PREFIX),
+      !EVENTS_BATCH_EXPORT_RELATION_NAMES.has(name),
   );
   columnScoreNames.forEach((scoreName, index) => {
     const paramName = `${SCORE_NAME_PARAM_PREFIX}${index}`;
