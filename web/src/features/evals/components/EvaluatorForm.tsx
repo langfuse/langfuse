@@ -1,4 +1,4 @@
-import { type EvalTemplate, type EvalTargetObject } from "@langfuse/shared";
+import { type EvalTemplate } from "@langfuse/shared";
 import { InnerEvaluatorForm } from "@/src/features/evals/components/InnerEvaluatorForm";
 import { type PartialConfig } from "@/src/features/evals/types";
 import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
@@ -18,12 +18,8 @@ export const EvaluatorForm = (props: {
   mode?: "create" | "edit";
   shouldWrapVariables?: boolean;
   hideTargetSection?: boolean;
-  hideTargetSelection?: boolean;
   preventRedirect?: boolean;
   preprocessFormValues?: (values: any) => any;
-  defaultRunOnLive?: boolean;
-  hidePreviewTable?: boolean;
-  defaultTarget?: EvalTargetObject;
 }) => {
   const evalCapabilities = useEvalCapabilities(props.projectId, {
     isCodeEvalTemplate: isCodeEvalTemplate(props.evalTemplate),
@@ -40,15 +36,11 @@ export const EvaluatorForm = (props: {
       onFormSuccess={props.onFormSuccess}
       shouldWrapVariables={props.shouldWrapVariables}
       hideTargetSection={props.hideTargetSection}
-      hideTargetSelection={props.hideTargetSelection}
       mode={props.mode}
       preventRedirect={props.preventRedirect ?? true}
       preprocessFormValues={props.preprocessFormValues}
       useDialog={props.useDialog}
       evalCapabilities={evalCapabilities}
-      defaultRunOnLive={props.defaultRunOnLive}
-      hidePreviewTable={props.hidePreviewTable}
-      defaultTarget={props.defaultTarget}
     />
   );
 };

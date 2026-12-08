@@ -26,9 +26,8 @@ const DropdownMenuSubTrigger = React.forwardRef<
   React.ComponentRef<typeof DropdownMenuPrimitive.SubTrigger>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger> & {
     inset?: boolean;
-    hasCustomIcon?: boolean;
   }
->(({ className, inset, children, hasCustomIcon = false, ...props }, ref) => (
+>(({ className, inset, children, ...props }, ref) => (
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
@@ -39,11 +38,9 @@ const DropdownMenuSubTrigger = React.forwardRef<
     {...props}
   >
     {children}
-    {!hasCustomIcon && (
-      <span className="ml-auto flex">
-        <DropdownIndicator direction="right" />
-      </span>
-    )}
+    <span className="ml-auto flex">
+      <DropdownIndicator direction="right" />
+    </span>
   </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName =
@@ -258,7 +255,6 @@ type DropdownMenuControllerProps = {
     isOpen: boolean;
     Trigger: typeof DropdownMenuTrigger;
   }) => React.ReactNode;
-  maxWidth?: React.CSSProperties["maxWidth"];
   /** Customizes Radix focus restoration after the menu closes. */
   onCloseAutoFocus?: React.ComponentProps<
     typeof DropdownMenuContent
@@ -270,7 +266,6 @@ const DropdownMenuController = ({
   align,
   isActive = true,
   children,
-  maxWidth,
   onCloseAutoFocus,
   renderMenu,
 }: DropdownMenuControllerProps) => {
@@ -281,7 +276,6 @@ const DropdownMenuController = ({
       {children({ isOpen: isActive && isOpen, Trigger: DropdownMenuTrigger })}
       <DropdownMenuContent
         align={align}
-        style={maxWidth === undefined ? undefined : { maxWidth }}
         onClick={(event) => event.stopPropagation()}
         onCloseAutoFocus={(event) => {
           if (!isActive) event.preventDefault();
