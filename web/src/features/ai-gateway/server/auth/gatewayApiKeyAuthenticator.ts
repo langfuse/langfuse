@@ -18,6 +18,7 @@ import {
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import {
+  GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
   GATEWAY_VIRTUAL_MODEL_MAX_SLUG_LENGTH,
   GATEWAY_VIRTUAL_MODEL_NAMESPACE,
   GATEWAY_VIRTUAL_MODEL_SLUG_PATTERN,
@@ -238,17 +239,33 @@ export class GatewayApiKeyAuthenticator {
 
     const rows =
       await this.repository.findVirtualModelsForOrganization(organizationId);
+    const isTruncated =
+      rows.length > GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION;
     const virtualModels: CachedVirtualModel[] = rows.flatMap((row) => {
       const steps = GatewayVirtualModelStepsSchema.safeParse(row.steps).data;
       return steps && steps.length > 0
         ? [{ id: row.id, slug: row.slug, steps }]
         : [];
     });
-    await this.cache.setVirtualModels({
+    if (!isTruncated) {
+      await this.cache.setVirtualModels({
+        organizationId,
+        virtualModels,
+      });
+    }
+    const found = virtualModels.find((vm) => vm.slug === slug);
+    if (found || !isTruncated) return found ?? null;
+
+    const exact = await this.repository.findVirtualModelBySlug({
       organizationId,
-      virtualModels,
+      slug,
     });
-    return virtualModels.find((vm) => vm.slug === slug) ?? null;
+    const exactSteps = exact
+      ? GatewayVirtualModelStepsSchema.safeParse(exact.steps).data
+      : undefined;
+    return exact && exactSteps && exactSteps.length > 0
+      ? { id: exact.id, slug: exact.slug, steps: exactSteps }
+      : null;
   }
 
   private async resolveRequestTargets(params: {
