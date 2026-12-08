@@ -133,7 +133,10 @@ function deleteOrganizationDialogBody({
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span className="inline-block max-w-full truncate align-middle leading-normal">
+            <span
+              className="inline-block max-w-full truncate align-middle leading-normal"
+              title="Deleting an organization"
+            >
               Deleting an organization
             </span>
           </Link>
