@@ -225,6 +225,7 @@ async function evaluatorWhere(params: {
   projectId: string;
   search?: string;
   filter?: FilterState;
+  includeTraceTranscriptAssignments?: boolean;
 }): Promise<Prisma.EvaluatorWhereInput> {
   const modelFilters = params.filter?.filter(isModelFilter) ?? [];
   const otherFilters = params.filter?.filter(
@@ -259,6 +260,15 @@ async function evaluatorWhere(params: {
     },
     status: {
       stringOptions: (filter) => {
+        const activeAssignment = {
+          AND: [
+            visibleAssignmentWhere(
+              params.projectId,
+              params.includeTraceTranscriptAssignments,
+            ),
+            { evaluationRule: { status: "ACTIVE" } },
+          ],
+        } satisfies Prisma.EvaluationRuleEvaluatorAssignmentWhereInput;
         const statuses: Prisma.EvaluatorWhereInput[] = filter.value.map(
           (status) => {
             if (status === "BLOCKED") {
@@ -267,22 +277,12 @@ async function evaluatorWhere(params: {
             if (status === "ACTIVE") {
               return {
                 blockedAt: null,
-                assignments: {
-                  some: {
-                    projectId: params.projectId,
-                    evaluationRule: { status: "ACTIVE" },
-                  },
-                },
+                assignments: { some: activeAssignment },
               };
             }
             return {
               blockedAt: null,
-              assignments: {
-                none: {
-                  projectId: params.projectId,
-                  evaluationRule: { status: "ACTIVE" },
-                },
-              },
+              assignments: { none: activeAssignment },
             };
           },
         );
@@ -507,6 +507,7 @@ export async function listEvaluatorIds(params: {
   projectId: string;
   search?: string;
   filter?: FilterState;
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   const where = await evaluatorWhere(params);
   const evaluators = await params.prisma.evaluator.findMany({

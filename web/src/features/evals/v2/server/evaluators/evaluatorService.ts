@@ -605,7 +605,10 @@ export class EvaluatorService {
     await this.audit({ action: "delete", projectId, evaluatorId });
   }
 
-  async deleteMany(input: DeleteEvaluatorsInput) {
+  async deleteMany(
+    input: DeleteEvaluatorsInput,
+    options?: { includeTraceTranscriptAssignments?: boolean },
+  ) {
     const evaluatorIds = await this.prisma.$transaction(async (prisma) => {
       const ids =
         "evaluatorIds" in input
@@ -615,6 +618,8 @@ export class EvaluatorService {
               projectId: input.projectId,
               search: input.search,
               filter: input.filter,
+              includeTraceTranscriptAssignments:
+                options?.includeTraceTranscriptAssignments,
             });
 
       for (const evaluatorId of ids) {
