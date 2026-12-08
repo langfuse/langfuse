@@ -71,7 +71,8 @@ export function DashboardBlocksProvider({
   const capabilities = canAuthor
     ? (capabilitiesQuery.data ?? { multiQuery: false, markdown: false })
     : { multiQuery: false, markdown: false };
-  const capabilitiesPending = canAuthor && capabilitiesQuery.isPending;
+  const capabilitiesPending =
+    !dashboardReady || (canAuthor && capabilitiesQuery.isPending);
   const track: DashboardBlocksContextValue["track"] = (
     action,
     blockKind,
