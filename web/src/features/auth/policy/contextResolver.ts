@@ -117,15 +117,33 @@ export class ContextResolver {
   }: ApiKeyCredential): Promise<Resolved> {
     const org = await this.getPrincipalOrganization(apiKey);
     if (!org.success) return org;
-    return {
-      success: true,
-      context: await materialize(
-        apiKey,
-        authorization,
-        org.organization,
-        this.prisma,
-      ),
+    const { organization } = org;
+    const principal: Principal = {
+      kind: "apiKey",
+      apiKeyId: apiKey.id,
+      userId: apiKey.createdByUserId,
+      isInAppAgentKey: apiKey.isInAppAgentKey,
+      publicKey: apiKey.publicKey,
+      scope: apiKey.scope,
+      presentation: authorization,
+      organizations: [organization],
+      boundResource: boundResourceFor(apiKey, organization),
     };
+    const policies = await getPoliciesForApiKey(this.prisma, {
+      apiKeyId: apiKey.id,
+      userId: apiKey.userId,
+      scope: apiKey.scope,
+    });
+    if (authorization === "publicKey") {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
+      const narrowed = publicBearerPolicies(
+        { principal, policies },
+        apiKey,
+        organization,
+      );
+      return { success: true, context: { principal, policies: narrowed } };
+    }
+    return { success: true, context: { principal, policies } };
   }
 
   /** getPrincipalOrganization loads and derives the key's `PrincipalOrganization`, collapsing a null miss to a 500 invariant break. */
@@ -165,40 +183,6 @@ export class ContextResolver {
     }
     return this.orgs.getOrganizationByProjectId(apiKey.projectId);
   }
-}
-
-/** materialize expands the `ApiKey` row and its presentation into the policy sets the credential implies. */
-async function materialize(
-  apiKey: ApiKey,
-  authorization: "publicKey" | "privateKey",
-  org: PrincipalOrganization,
-  prisma: PrismaClient,
-): Promise<AuthorizationContext> {
-  const principal: Principal = {
-    kind: "apiKey",
-    apiKeyId: apiKey.id,
-    userId: apiKey.createdByUserId,
-    isInAppAgentKey: apiKey.isInAppAgentKey,
-    publicKey: apiKey.publicKey,
-    scope: apiKey.scope,
-    presentation: authorization,
-    organizations: [org],
-    boundResource: boundResourceFor(apiKey, org),
-  };
-
-  const context = {
-    principal,
-    policies: await getPoliciesForApiKey(prisma, {
-      apiKeyId: apiKey.id,
-      userId: apiKey.userId,
-      scope: apiKey.scope,
-    }),
-  };
-  if (authorization === "publicKey") {
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-    return { principal, policies: publicBearerPolicies(context, apiKey, org) };
-  }
-  return context;
 }
 
 /** getPoliciesForApiKey loads one policy set per principal an api key acts as: its user's for a user key, then its own. */
