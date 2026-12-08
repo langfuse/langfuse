@@ -186,6 +186,10 @@ export function DashboardBlocksProvider({
             dateRange,
             filterState,
             capabilitiesPending,
+            capabilitiesError: capabilitiesQuery.isError
+              ? "Could not load widget permissions. Please try again."
+              : null,
+            retryCapabilities: () => capabilitiesQuery.refetch(),
             capabilities,
             openEditor: (request) => {
               if (!canEdit || !capabilities[request.kind]) return;

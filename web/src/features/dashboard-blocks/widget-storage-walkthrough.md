@@ -537,7 +537,7 @@ The adapter maps `width`/`height` to stored `x_size`/`y_size`. Classic public wi
 
 REST and MCP read paths expose rich definitions and revisions alongside classic fields. That does not make the legacy public widget write contract a rich authoring endpoint. A non-null `definition` in public widget POST/PATCH is rejected. An omitted or null definition does not opt into rich writes; null is ignored by the classic input shape, and a PATCH still needs an actual supported update field. Classic PATCH against an already rich widget is rejected with a conflict.
 
-MCP provides `saveDashboardWidget` and a widget guide for versioned definitions. Project API keys require dashboard write permission. Halo rechecks its key creator's dashboard permissions and requires explicit write approval. The external MCP Apps renderer can render saved or supplied definitions, including Markdown and formulas. Halo does not have that visual preview tool; it verifies data through its available metrics-query tool. Reading/rendering a rich widget and authoring one are separate capabilities.
+MCP provides `saveDashboardWidget` and a widget guide for versioned definitions. Project API keys require dashboard write permission. Halo rechecks its key creator's dashboard permissions and requires explicit write approval. When the deployment exposes analytics tools, `renderWidget` renders saved or supplied definitions, including Markdown and formulas. External MCP Apps hosts display its widget view; Halo renders the returned widget payload natively in the conversation. These previews show the data returned for that call. Reading/rendering a rich widget and authoring one are separate capabilities.
 
 ## Deployment and rollback: additive does not mean identical
 

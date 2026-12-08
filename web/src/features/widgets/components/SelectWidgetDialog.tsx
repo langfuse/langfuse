@@ -1,4 +1,9 @@
-import React, { useContext, useEffect, useRef } from "react";
+import React, {
+  type ComponentProps,
+  useContext,
+  useEffect,
+  useRef,
+} from "react";
 import { DashboardBlocksContext } from "@/src/features/dashboard-blocks/dashboard-block-context";
 import { api } from "@/src/utils/api";
 import { type WidgetDefinition } from "@langfuse/shared/dashboards";
@@ -112,9 +117,24 @@ export function SelectWidgetDialog({
 
   // An unresolved session reads as v3: wait rather than list v3 templates.
   const ready = !widgets.isPending && isResolved;
+  const availability: ComponentProps<typeof AddWidgetDialog>["availability"] =
+    (() => {
+      if (authoring?.capabilities.multiQuery) return undefined;
+      if (authoring?.capabilitiesPending) return { type: "loading" };
+      return {
+        type: "unavailable",
+        message:
+          authoring?.capabilitiesError ??
+          "You do not have permission to add widgets to this dashboard.",
+        onRetry: authoring?.capabilitiesError
+          ? authoring.retryCapabilities
+          : undefined,
+      };
+    })();
   return (
     <AddWidgetDialog
-      open={open && Boolean(authoring?.capabilities.multiQuery)}
+      open={open}
+      availability={availability}
       onOpenChange={onOpenChange}
       halo={isAvailable ? { openAssistant, submit } : undefined}
       chartTypes={[
