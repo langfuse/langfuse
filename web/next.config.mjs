@@ -240,6 +240,15 @@ const nextConfig = {
         destination: "/api/oauth/.well-known/openid-configuration",
       },
       {
+        source: "/.well-known/oauth-protected-resource",
+        destination: "/api/well-known/oauth-protected-resource",
+      },
+      {
+        // RFC 9728 puts the resource path after the well-known segment.
+        source: "/.well-known/oauth-protected-resource/:path*",
+        destination: "/api/well-known/oauth-protected-resource",
+      },
+      {
         source: "/api/openapi.yaml",
         destination: "/generated/api/openapi.yml",
       },

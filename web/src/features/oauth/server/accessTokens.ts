@@ -21,7 +21,7 @@ const scopeRoleId = CustomRoleId("oauth-scopes");
 
 /**
  * authenticateOAuthAccessToken resolves an OAuth access token issued for the
- * Langfuse API into an authorization context with two policy sets that must
+ * resource the caller serves into an authorization context with two policy sets that must
  * both allow an action: the user's current roles, and the actions the
  * token's scopes grant on its bound project. Each request reads the token,
  * its grant and the user's roles, so revocation and role changes apply
@@ -29,12 +29,13 @@ const scopeRoleId = CustomRoleId("oauth-scopes");
  */
 export async function authenticateOAuthAccessToken(
   token: string,
+  resource: string = getApiResource(),
 ): Promise<ApiKeyAuthResults> {
   if (!isOAuthServerEnabled()) return unauthorizedError(invalidCredentials);
   try {
     const provider = await getOAuthProvider();
     const accessToken = await provider.AccessToken.find(token);
-    if (!accessToken || accessToken.aud !== getApiResource()) {
+    if (!accessToken || accessToken.aud !== resource) {
       return unauthorizedError("Invalid or expired OAuth access token");
     }
     const { accountId: userId, clientId, grantId } = accessToken;

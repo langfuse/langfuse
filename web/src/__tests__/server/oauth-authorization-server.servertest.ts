@@ -18,9 +18,14 @@ import {
   generateOAuthApplicationCredentials,
   hashClientSecret,
 } from "@/src/features/oauth/server/applications";
-import { getApiResource, getIssuer } from "@/src/features/oauth/server/config";
+import {
+  getApiResource,
+  getIssuer,
+  getMcpResource,
+} from "@/src/features/oauth/server/config";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import oidcRoute from "@/src/pages/api/oauth/[...oidc]";
+import registerRoute from "@/src/pages/api/oauth/register";
 import decisionRoute from "@/src/pages/api/oauth/interaction/[uid]/decision";
 import detailsRoute from "@/src/pages/api/oauth/interaction/[uid]/details";
 import interactionRoute from "@/src/pages/api/oauth/interaction/[uid]/index";
@@ -86,6 +91,14 @@ beforeAll(async () => {
       await INTERACTION_STEPS[interaction[2]](nextReq, nextRes);
       return;
     }
+    if (url.pathname === "/api/oauth/register") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const nextReq = req as unknown as NextApiRequest;
+      nextReq.body = raw ? JSON.parse(raw) : undefined;
+      await registerRoute(nextReq, nextRes);
+      return;
+    }
     const nextReq = req as unknown as NextApiRequest;
     nextReq.query = {
       ...Object.fromEntries(url.searchParams),
@@ -135,13 +148,38 @@ const postJson = (body: Record<string, unknown>): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+type TestClient = {
+  clientId: string;
+  clientSecret: string | null;
+  redirectUri: string;
+};
+
+/** registerExampleApp registers a confidential application allowed traces:read and prompts:read. */
+async function registerExampleApp(): Promise<TestClient> {
+  const { clientId, clientSecret } = generateOAuthApplicationCredentials(true);
+  const redirectUri = "https://app.example.com/callback";
+  await prisma.oAuthApplication.create({
+    data: {
+      clientId,
+      clientSecretHash: await hashClientSecret(clientSecret!),
+      name: "Example app",
+      redirectUris: [redirectUri],
+      scopes: ["traces:read", "prompts:read"],
+    },
+  });
+  return { clientId, clientSecret, redirectUri };
+}
+
 describe("OAuth authorization server", () => {
   /**
-   * connect registers an application allowed traces:read and prompts:read,
-   * has a member of a new project authorize it for traces:read and
-   * traces:write, and exchanges the code.
+   * connect has a member of a new project authorize a client, by default the
+   * example app asking for traces:read and traces:write, and exchanges the code.
    */
-  async function connect() {
+  async function connect({
+    client,
+    scope = "openid email traces:read traces:write",
+    resource,
+  }: { client?: TestClient; scope?: string; resource?: string } = {}) {
     const { orgId, projectId } = await createOrgProjectAndApiKey();
     const user = await prisma.user.create({
       data: { email: `oauth-${randomUUID()}@example.com`, name: "OAuth User" },
@@ -155,27 +193,21 @@ describe("OAuth authorization server", () => {
       createSession({ user: { id: user.id } }),
     );
 
-    const { clientId, clientSecret } =
-      generateOAuthApplicationCredentials(true);
-    const redirectUri = "https://app.example.com/callback";
-    await prisma.oAuthApplication.create({
-      data: {
-        clientId,
-        clientSecretHash: await hashClientSecret(clientSecret!),
-        name: "Example app",
-        redirectUris: [redirectUri],
-        scopes: ["traces:read", "prompts:read"],
-      },
-    });
-    const basicAuth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
+    const { clientId, clientSecret, redirectUri } =
+      client ?? (await registerExampleApp());
+    const basicAuth = clientSecret
+      ? `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`
+      : undefined;
     const tokenRequest = (params: Record<string, string>) =>
       fetch(`${baseUrl}/api/oauth/token`, {
         method: "POST",
         headers: {
-          authorization: basicAuth,
+          ...(basicAuth ? { authorization: basicAuth } : {}),
           "content-type": "application/x-www-form-urlencoded",
         },
-        body: new URLSearchParams(params),
+        body: new URLSearchParams(
+          basicAuth ? params : { ...params, client_id: clientId },
+        ),
       });
 
     const verifier = randomBytes(32).toString("base64url");
@@ -185,7 +217,8 @@ describe("OAuth authorization server", () => {
         client_id: clientId,
         redirect_uri: redirectUri,
         response_type: "code",
-        scope: "openid email traces:read traces:write",
+        scope,
+        ...(resource ? { resource } : {}),
         state: "state-1",
         code_challenge: createHash("sha256")
           .update(verifier)
@@ -208,12 +241,7 @@ describe("OAuth authorization server", () => {
     const view = await (
       await go(`/api/oauth/interaction/${uid}/details`)
     ).json();
-    expect(view).toMatchObject({
-      kind: "consent",
-      clientName: "Example app",
-      oidcScopes: ["openid", "email"],
-      apiScopes: ["traces:read"],
-    });
+    expect(view.kind).toBe("consent");
 
     // The consent page navigates to the URL the decision returns.
     const { redirectTo } = await (
@@ -236,12 +264,9 @@ describe("OAuth authorization server", () => {
         code_verifier: verifier,
       })
     ).json();
-    expect(tokens).toMatchObject({
-      token_type: "Bearer",
-      scope: "traces:read",
-    });
-    expect(tokens.id_token).toEqual(expect.any(String));
+    expect(tokens.token_type).toBe("Bearer");
     return {
+      view,
       orgId,
       projectId,
       user,
@@ -254,6 +279,7 @@ describe("OAuth authorization server", () => {
 
   it("issues project-bound tokens limited to the application's scopes through the authorization code flow", async () => {
     const {
+      view,
       orgId,
       projectId,
       user,
@@ -262,12 +288,19 @@ describe("OAuth authorization server", () => {
       tokenRequest,
       tokens,
     } = await connect();
+    expect(view).toMatchObject({
+      clientName: "Example app",
+      oidcScopes: ["openid", "email"],
+      apiScopes: ["traces:read"],
+    });
+    expect(tokens.scope).toBe("traces:read");
+    expect(tokens.id_token).toEqual(expect.any(String));
 
     const introspection = await (
       await fetch(`${baseUrl}/api/oauth/introspect`, {
         method: "POST",
         headers: {
-          authorization: basicAuth,
+          authorization: basicAuth!,
           "content-type": "application/x-www-form-urlencoded",
         },
         body: new URLSearchParams({ token: tokens.access_token }),
@@ -328,12 +361,59 @@ describe("OAuth authorization server", () => {
     await fetch(`${baseUrl}/api/oauth/revoke`, {
       method: "POST",
       headers: {
-        authorization: basicAuth,
+        authorization: basicAuth!,
         "content-type": "application/x-www-form-urlencoded",
       },
       body: new URLSearchParams({ token: tokens.access_token }),
     });
     expect(await authorizeAs("traces:read")).toMatchObject({
+      success: false,
+      error: expect.any(UnauthorizedError),
+    });
+  });
+
+  it("lets MCP clients register themselves and get tokens that only work at the MCP endpoint", async () => {
+    const register = (redirectUris: string[]) =>
+      fetch(`${baseUrl}/api/oauth/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          client_name: "Example MCP client",
+          redirect_uris: redirectUris,
+          token_endpoint_auth_method: "client_secret_basic",
+        }),
+      });
+    expect((await register(["https://attacker.example/callback"])).status).toBe(
+      400,
+    );
+    const registration = await register(["http://127.0.0.1/callback"]);
+    expect(registration.status).toBe(201);
+    const registered = await registration.json();
+    expect(registered.token_endpoint_auth_method).toBe("none");
+    expect(registered.client_secret).toBeUndefined();
+
+    // Loopback callbacks may use any port.
+    const { tokens } = await connect({
+      client: {
+        clientId: registered.client_id,
+        clientSecret: null,
+        redirectUri: "http://127.0.0.1:53682/callback",
+      },
+      scope: "prompts:read",
+      resource: getMcpResource(),
+    });
+    const authorizeFor = (oauthResource?: string) =>
+      enforceAuth({
+        req: {
+          headers: { authorization: `Bearer ${tokens.access_token}` },
+          query: {},
+          url: "/api/public/mcp",
+        } as unknown as NextApiRequest,
+        action: "prompts:read",
+        oauthResource,
+      });
+    expect((await authorizeFor(getMcpResource())).success).toBe(true);
+    expect(await authorizeFor()).toMatchObject({
       success: false,
       error: expect.any(UnauthorizedError),
     });

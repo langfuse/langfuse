@@ -8,7 +8,7 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { authorize } from "@/src/features/rbac/authorize";
 
-import { consentPagePath, getApiResource } from "./config";
+import { consentPagePath } from "./config";
 import { getOAuthProvider } from "./provider";
 
 type Http = { req: IncomingMessage; res: ServerResponse };
@@ -26,6 +26,13 @@ export type InteractionView =
 
 /** InteractionMismatchError means the browser's interaction cookie belongs to a different request than the page. */
 export class InteractionMismatchError extends Error {}
+
+/** requestedApiScopes lists the Langfuse API scopes asked for across resources: the API and the MCP endpoint, whichever the client named. */
+function requestedApiScopes(
+  missingResourceScopes: Record<string, string[]> | undefined,
+): string[] {
+  return [...new Set(Object.values(missingResourceScopes ?? {}).flat())];
+}
 
 function needsLogin(interaction: Interaction, userId: string): boolean {
   return (
@@ -80,7 +87,7 @@ export async function readInteraction(
     clientName,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
     oidcScopes: details.missingOIDCScope ?? [],
-    apiScopes: details.missingResourceScopes?.[getApiResource()] ?? [],
+    apiScopes: requestedApiScopes(details.missingResourceScopes),
   };
 }
 
@@ -152,7 +159,7 @@ export async function decideInteraction(
       missingOIDCClaims?: string[];
       missingResourceScopes?: Record<string, string[]>;
     };
-    const apiScopes = details.missingResourceScopes?.[getApiResource()] ?? [];
+    const apiScopes = requestedApiScopes(details.missingResourceScopes);
 
     let project: { id: string; orgId: string } | null = null;
     if (apiScopes.length > 0) {

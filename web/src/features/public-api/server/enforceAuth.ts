@@ -52,6 +52,8 @@ export type EnforceAuthParams = {
   action: ApiAction;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
+  /** The resource OAuth access tokens must be issued for; the Langfuse API by default. */
+  oauthResource?: string;
 };
 
 /** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
@@ -86,6 +88,7 @@ export async function enforceAuth({
   action,
   allowInAppAgentKey,
   isAdminApiKeyAuthAllowed,
+  oauthResource,
 }: EnforceAuthParams): Promise<EnforceAuthResult> {
   return instrumentAsync({ name: "api-auth-enforce" }, async (span) => {
     span.setAttribute("langfuse.authz.action", action);
@@ -93,6 +96,7 @@ export async function enforceAuth({
       headers: req.headers,
       allowInAppAgentKey: allowInAppAgentKey,
       isAdminApiKeyAuthAllowed: isAdminApiKeyAuthAllowed,
+      oauthResource,
     });
     if (!auth.success) return auth;
 
