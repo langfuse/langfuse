@@ -186,11 +186,15 @@ export const startTimeBoundsOf = (predicate: PredicateAnd): StartTimeBounds => {
   return { from, to };
 };
 
+/** The lower bound of `bounds`, if any. */
+export const startTimeLowerBoundOf = (bounds: StartTimeBounds): Date | null =>
+  bounds.from === undefined ? null : new Date(bounds.from);
+
 /** The lower bound of `bounds` as ClickHouse text, if any. */
-export const startTimeFromOf = (bounds: StartTimeBounds): string | null =>
-  bounds.from === undefined
-    ? null
-    : convertDateToClickhouseDateTime(new Date(bounds.from));
+export const startTimeFromOf = (bounds: StartTimeBounds): string | null => {
+  const from = startTimeLowerBoundOf(bounds);
+  return from === null ? null : convertDateToClickhouseDateTime(from);
+};
 
 /**
  * `filter` without its `positionInTrace` leaves. They select events by their
