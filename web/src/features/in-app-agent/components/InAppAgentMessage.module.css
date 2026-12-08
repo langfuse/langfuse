@@ -16,8 +16,16 @@
   @apply text-muted-foreground;
 }
 
-.Streamdown a {
+.Streamdown a:not([data-in-app-agent-cta]) {
   @apply text-primary-accent;
+}
+
+.Streamdown [data-in-app-agent-cta] {
+  @apply h-7 no-underline;
+}
+
+.Streamdown.compact [data-in-app-agent-cta] {
+  @apply h-6 px-2 text-xs;
 }
 
 .Streamdown > div > *:first-child {

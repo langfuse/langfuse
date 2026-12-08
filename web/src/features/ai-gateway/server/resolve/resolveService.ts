@@ -25,6 +25,7 @@ import {
   type GatewayProviderId,
   type GatewayResolveGuardrails,
   type GatewayResolveResponse,
+  type GatewayResolveVersion,
   getGatewayUpstream,
   getGatewayUpstreamSecret,
 } from "@/src/features/ai-gateway/server/provider/registry";
@@ -105,6 +106,7 @@ export class GatewayResolveService {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
     pricing: ReturnType<GatewayResolveService["findPricing"]>;
+    resolveVersion?: GatewayResolveVersion;
   }): Promise<GatewayResolveResponse> {
     return instrumentAsync({ name: "gateway-resolve" }, async (span) => {
       span.setAttribute(
@@ -155,8 +157,9 @@ export class GatewayResolveService {
         }),
         resolveGuardrails(context.guardrails, context.organizationId),
       ]);
+      const resolveVersion = params.resolveVersion ?? 1;
       return {
-        version: 1 as const,
+        version: resolveVersion,
         connection: {
           id: context.connection.id,
           name: context.connection.name,
@@ -192,6 +195,10 @@ export class GatewayResolveService {
             : null,
         spend_limits: spendLimits,
         ...resolvedGuardrails,
+        request_limits: {
+          allow_fast_mode: context.requestOptions.allowFastMode,
+          max_reasoning_level: context.requestOptions.maxReasoningLevel,
+        },
         pricing,
       };
     });

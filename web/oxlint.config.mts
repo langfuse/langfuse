@@ -842,8 +842,8 @@ export default defineConfig({
         "src/components/ui/popover.tsx",
         "src/components/ui/dropdown-menu.tsx",
         "src/components/ui/select.tsx",
-        "src/components/design-system/HoverCardController/HoverCardController.tsx",
-        "src/components/design-system/ControlledHoverCard/ControlledHoverCard.tsx",
+        "src/components/design-system/HoverCardController/HoverCardController.pure.tsx",
+        "src/components/design-system/ControlledHoverCard/ControlledHoverCard.pure.tsx",
       ],
       jsPlugins: ["@repo/eslint-plugin"],
       rules: {

@@ -421,6 +421,65 @@ describe("createEvaluatorSetupStore", () => {
     expect(store.getState().sourceCode).toBe("def evaluate(ctx):\n  return []");
   });
 
+  it("keeps the selected code template when switching between TypeScript and Python", () => {
+    const tsTemplate = "function evaluate(ctx) { return { scores: [] }; }";
+    const pyTemplate =
+      "def evaluate(ctx):\n  return EvaluationResult(scores=[])";
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: {
+        name: "Check if Output Is an Exact Match",
+        description: "Checks exact match.",
+        definition: {
+          type: "CODE",
+          sourceCode: tsTemplate,
+          sourceCodeLanguage: "TYPESCRIPT",
+        },
+        sourceCodeDrafts: {
+          TYPESCRIPT: tsTemplate,
+          PYTHON: pyTemplate,
+        },
+      },
+      mode: "create",
+    });
+
+    store.getState().actions.setSourceCodeLanguage("PYTHON");
+    expect(store.getState()).toMatchObject({
+      name: "Check if Output Is an Exact Match",
+      sourceCodeLanguage: "PYTHON",
+      sourceCode: pyTemplate,
+    });
+
+    const editedPy =
+      "def evaluate(ctx):\n  return EvaluationResult(scores=[Score(name='x', value=True)])";
+    store.getState().actions.setSourceCode(editedPy);
+    store.getState().actions.setSourceCodeLanguage("TYPESCRIPT");
+    expect(store.getState().sourceCode).toBe(tsTemplate);
+
+    store.getState().actions.setSourceCodeLanguage("PYTHON");
+    expect(store.getState().sourceCode).toBe(editedPy);
+  });
+
+  it("falls back to the trace starter when a trace code evaluator without a Python draft switches to Python", () => {
+    const store = createEvaluatorSetupStore({
+      initialEvaluator: {
+        name: "Custom trace code",
+        description: null,
+        definition: {
+          type: "CODE",
+          sourceCode: "function evaluate(ctx) { return { scores: [] }; }",
+          sourceCodeLanguage: "TYPESCRIPT",
+        },
+      },
+      initialTargetObject: TopicsTargetObject,
+      mode: "edit",
+    });
+
+    store.getState().actions.setSourceCodeLanguage("PYTHON");
+    expect(store.getState().sourceCode).toBe(
+      getDefaultCodeEvalSource("PYTHON", TopicsTargetObject),
+    );
+  });
+
   it("keeps sample filters available for the rule creation handoff", () => {
     const store = createEvaluatorSetupStore({
       initialEvaluator: null,

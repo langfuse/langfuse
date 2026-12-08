@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
 import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 import {
@@ -30,12 +30,10 @@ import { nanoid } from "nanoid";
 export const StripeCancellationButton = ({
   orgId,
   variant,
-  className,
 }: {
   orgId: string;
   /** "quiet-link" is small grey text: for a cancel that should be findable, not inviting. */
   variant: "secondary" | "default" | "quiet-link";
-  className?: string;
 }) => {
   const capture = usePostHogClientCapture();
   const { cancellation, organization, billingProvider } =
@@ -162,7 +160,6 @@ export const StripeCancellationButton = ({
               variant={variant}
               disabled={loading}
               title="Reactivate Subscription"
-              className={className}
             >
               {loading ? "Working…" : "Reactivate Subscription"}
             </Button>

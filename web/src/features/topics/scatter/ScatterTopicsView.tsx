@@ -44,6 +44,7 @@ import { type useTopicTraceFilters } from "../useTopicTraceFilters";
 import { useTopicResultsTraceSuggestions } from "../useTopicTraceFilter";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useTopicsCapture } from "../useTopicsCapture";
+import { compareTopicMatches, type TopicMatch } from "./prepare-topic-map";
 import { ScatterMap } from "./ScatterMap";
 
 /** The scatter above one-line topic rows, with the selected topic's traces beside them. */
@@ -539,8 +540,6 @@ function TopicRow({
   );
 }
 
-type TopicMatch = { matched: number; mapped: number };
-
 /** Per topic, the map's dots and how many of them meet the server-side filters. */
 function countTopicMatches(
   points: { traceId: string; topicId: string | null }[],
@@ -557,9 +556,6 @@ function countTopicMatches(
   return counts;
 }
 
-/** Fewer map dots than this make a share too noisy to rank by, e.g. 1 of 1. */
-const MIN_RANKED_MAPPED = 3;
-
 /**
  * Highest matching share first, then most matches; topics with too few map
  * dots follow by matches, and Unassigned stays last.
@@ -568,19 +564,10 @@ function byMatchRatio(
   topics: TopicDisplay[],
   matches: ReadonlyMap<string, TopicMatch>,
 ) {
-  const share = (id: string) => {
-    const match = matches.get(id);
-    return match && match.mapped >= MIN_RANKED_MAPPED
-      ? match.matched / match.mapped
-      : -1;
-  };
   return topics.toSorted((a, b) => {
     if (a.id === UNASSIGNED_TOPIC_ID) return 1;
     if (b.id === UNASSIGNED_TOPIC_ID) return -1;
-    return (
-      share(b.id) - share(a.id) ||
-      (matches.get(b.id)?.matched ?? 0) - (matches.get(a.id)?.matched ?? 0)
-    );
+    return compareTopicMatches(matches.get(a.id), matches.get(b.id));
   });
 }
 

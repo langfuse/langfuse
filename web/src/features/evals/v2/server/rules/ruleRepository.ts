@@ -34,14 +34,17 @@ export type RulePrisma = PrismaClient | Prisma.TransactionClient;
 
 const MAX_REUSABLE_FILTER_CANDIDATES = 20;
 
-/** Opt-in for trace transcript rules; only the gated rule router sets it. */
+/**
+ * Opt-in for trace transcript rules. The gated rule router and the public
+ * REST API set it; MCP leaves it off.
+ */
 export type RuleVisibility = { includeTraceTranscriptRules?: boolean };
 
 /**
  * FACET (Topics) rules are always excluded; trace transcript rules too, unless
  * the caller opts in through `RuleVisibility`.
  */
-function visibleRuleWhere(visibility?: RuleVisibility) {
+export function visibleRuleWhere(visibility?: RuleVisibility) {
   return {
     assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
     ...(visibility?.includeTraceTranscriptRules
@@ -184,13 +187,23 @@ export async function listRules(params: {
   return { rules, totalItems };
 }
 
+export type ListRulesCursorInput = Omit<
+  ListRulesInput,
+  "page" | "targetObjects"
+> & {
+  targetObjects?: (EvalTargetObject | typeof TopicsTargetObject)[];
+  cursor?: { createdAt: Date; id: string };
+};
+
 export async function listRulesCursor(params: {
   prisma: PrismaClient;
-  input: Omit<ListRulesInput, "page"> & {
-    cursor?: { createdAt: Date; id: string };
-  };
+  input: ListRulesCursorInput;
+  visibility?: RuleVisibility;
 }) {
-  const baseWhere = ruleWhere(params.input);
+  const baseWhere = ruleWhere({
+    ...params.input,
+    visibility: params.visibility,
+  });
   const where: Prisma.EvaluationRuleWhereInput = params.input.cursor
     ? {
         AND: [
