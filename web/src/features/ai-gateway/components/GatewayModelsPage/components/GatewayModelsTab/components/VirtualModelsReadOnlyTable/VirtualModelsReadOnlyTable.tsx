@@ -5,12 +5,12 @@ import {
   TableCard,
   type TableCardProps,
 } from "@/src/components/TableCard/TableCard";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
-import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import {
   GatewayModelAccessFilter,
   type GatewayModelAccessFilterValue,
@@ -317,12 +317,21 @@ export function VirtualModelsReadOnlyTable({
     return (
       <div className="flex flex-col gap-3">
         {filters}
-        <GatewayLoadError
-          kind="models"
-          onRetry={() => {
-            pricedModels.refetch();
-          }}
-        />
+        <Banner
+          variant="error"
+          title="Model pricing could not be loaded"
+          actions={[
+            {
+              text: "Retry",
+              onClick: () => {
+                pricedModels.refetch();
+              },
+            },
+          ]}
+        >
+          Retry to check which virtual models are available under your pricing
+          policy.
+        </Banner>
       </div>
     );
   }
