@@ -8,41 +8,46 @@ const hasMedia = (message: PreparedMessage) =>
 
 /**
  * Pair historical media messages replaced in place by non-media placeholders
- * (for example, sliding-window screenshot compaction) when followed by a
+ * (for example, sliding-window screenshot replacement) when followed by a
  * matching continuity anchor. Tail messages without a following anchor are
- * never treated as compacted.
+ * never treated as replaced.
  */
-function findCompactedMedia(
+function findReplacedMedia(
   messages: PreparedMessage[],
   input: PreparedMessage[],
 ) {
-  const compactedShown = new Set<PreparedMessage>();
-  const compactedInput = new Set<PreparedMessage>();
-  const shown = messages.filter(contributesToContinuity);
-  if (!shown.some(hasMedia)) return { compactedShown, compactedInput };
+  const shown = new Set<PreparedMessage>();
+  const placeholders = new Set<PreparedMessage>();
+  if (
+    !messages.some(
+      (message) => contributesToContinuity(message) && hasMedia(message),
+    )
+  )
+    return { shown, placeholders };
+  const previous = messages.filter(contributesToContinuity);
   const incoming = input.filter(contributesToContinuity);
 
-  for (let i = 0; i < shown.length && i < incoming.length; i++) {
-    if (shown[i]!.identityKey === incoming[i]!.identityKey) continue;
+  for (let i = 0; i < previous.length && i < incoming.length; i++) {
+    if (previous[i]!.identityKey === incoming[i]!.identityKey) continue;
     let j = i;
     while (
-      j < shown.length &&
+      j < previous.length &&
       j < incoming.length &&
-      hasMedia(shown[j]!) &&
+      hasMedia(previous[j]!) &&
       !hasMedia(incoming[j]!) &&
-      shown[j]!.role === incoming[j]!.role
+      previous[j]!.role === incoming[j]!.role
     ) {
       j++;
     }
     if (
       j > i &&
-      j < shown.length &&
+      j < previous.length &&
       j < incoming.length &&
-      shown[j]!.identityKey === incoming[j]!.identityKey
+      previous[j]!.identityKey === incoming[j]!.identityKey
     ) {
       for (let k = i; k < j; k++) {
-        compactedShown.add(shown[k]!);
-        compactedInput.add(incoming[k]!);
+        shown.add(previous[k]!);
+        placeholders.add(incoming[k]!);
       }
       i = j;
       continue;
@@ -50,7 +55,7 @@ function findCompactedMedia(
     break;
   }
 
-  return { compactedShown, compactedInput };
+  return { shown, placeholders };
 }
 
 /** Match each input occurrence to one already-shown occurrence within a generation. */
@@ -60,10 +65,7 @@ export function createMessageDeduplicator(
 ) {
   const identities = new Map<string, Occurrences>();
   const enrichments = new Map<string, Occurrences>();
-  const { compactedShown, compactedInput } = findCompactedMedia(
-    messages,
-    input,
-  );
+  const replacedMedia = findReplacedMedia(messages, input);
 
   const countsFor = (
     counts: Map<string, Occurrences>,
@@ -78,12 +80,12 @@ export function createMessageDeduplicator(
   };
 
   // Identity and enrichment parts may be replayed together or separately.
-  // Exclude media slots compacted in this replay so identical new media later
-  // in the input is not suppressed as a duplicate of the compacted slot.
+  // Exclude media slots replaced in this replay so identical new media later
+  // in the input is not suppressed as a duplicate of the replaced slot.
   for (const message of messages) {
     const identity = countsFor(identities, message.identityKey);
     const enrichment = countsFor(enrichments, message.enrichmentKey);
-    if (identity && !compactedShown.has(message)) identity.shown++;
+    if (identity && !replacedMedia.shown.has(message)) identity.shown++;
     if (enrichment) enrichment.shown++;
   }
 
@@ -98,10 +100,10 @@ export function createMessageDeduplicator(
 
     const identity = countsFor(identities, message.identityKey);
     const enrichment = countsFor(enrichments, message.enrichmentKey);
-    // Compacted placeholders replay an earlier media slot without counting
-    // against literal matching text emitted later in the same input.
+    // Placeholders replay an earlier media slot without counting against
+    // literal matching text emitted later in the same input.
     const repeatsIdentity =
-      compactedInput.has(message) ||
+      replacedMedia.placeholders.has(message) ||
       !identity ||
       ++identity.seen <= identity.shown;
     const repeatsEnrichment =

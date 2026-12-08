@@ -60,7 +60,9 @@ export function append(
   toolCalls: ToolCallRegistry,
 ) {
   const calls = toolCalls.forGeneration(thread, observation, input, output);
-  const splitParts = (message: PreparedMessage) => {
+  // Strip claimed tool results first so replay deduplication compares the same
+  // continuity positions stored on the thread.
+  const entries = [...input, ...output].map((message) => {
     const results: NormalizedMessage["parts"] = [];
     const parts: NormalizedMessage["parts"] = [];
     for (const part of message.parts) {
@@ -72,20 +74,16 @@ export function append(
         results.length > 0 ? prepareMessage({ ...message, parts }) : message;
     }
     return { message, results, remaining };
-  };
+  });
 
-  // Strip claimed tool results from input first so replay deduplication compares
-  // the same continuity positions stored on the thread.
-  const preparedInput = input.map(splitParts);
   const deduplicate = createMessageDeduplicator(
     thread.messages,
-    preparedInput.flatMap(({ remaining }) => (remaining ? [remaining] : [])),
+    entries
+      .slice(0, input.length)
+      .flatMap(({ remaining }) => (remaining ? [remaining] : [])),
   );
 
-  for (const { message, results, remaining } of [
-    ...preparedInput,
-    ...output.map(splitParts),
-  ]) {
+  for (const { message, results, remaining } of entries) {
     if (remaining) {
       const retained = deduplicate(remaining);
       if (retained) {
