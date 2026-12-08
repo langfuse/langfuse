@@ -1,6 +1,12 @@
 -- CreateEnum
 CREATE TYPE "HaloAutomationTriggerType" AS ENUM ('SCHEDULE');
 
+-- CreateEnum
+CREATE TYPE "HaloAutomationRunStatus" AS ENUM ('QUEUED', 'RESERVED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELED', 'TIMED_OUT', 'SKIPPED');
+
+-- CreateEnum
+CREATE TYPE "HaloAutomationRunReason" AS ENUM ('AGENT_ERROR', 'AI_FEATURES_DISABLED', 'AUTOMATION_DELETED', 'AUTOMATION_PAUSED', 'DAYLIGHT_SAVING_TIME', 'NO_WORKER_AVAILABLE', 'ORG_CONCURRENCY_LIMIT', 'ORG_DAILY_BUDGET_EXHAUSTED', 'OWNER_ACCESS_REVOKED', 'PREVIOUS_RUN_STILL_ACTIVE', 'PROJECT_CONCURRENCY_LIMIT', 'PROJECT_UNAVAILABLE', 'SCHEDULER_UNAVAILABLE', 'WORKER_LOST');
+
 -- AlterTable
 ALTER TABLE "in_app_agent_runs" ADD COLUMN     "expires_at" TIMESTAMP(3),
 ADD COLUMN     "halo_automation_run_id" TEXT,
@@ -14,7 +20,7 @@ CREATE TABLE "halo_automations" (
     "name" TEXT NOT NULL,
     "instruction" TEXT NOT NULL,
     "max_duration_seconds" INTEGER NOT NULL,
-    "evaluated_through" TIMESTAMP(3) NOT NULL,
+    "schedule_cursor" TIMESTAMP(3) NOT NULL,
     "paused_at" TIMESTAMP(3),
     "deleted_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -47,8 +53,8 @@ CREATE TABLE "halo_automation_runs" (
     "instruction" TEXT NOT NULL,
     "requested_duration_seconds" INTEGER NOT NULL,
     "effective_duration_seconds" INTEGER,
-    "status" TEXT NOT NULL,
-    "reason" TEXT,
+    "status" "HaloAutomationRunStatus" NOT NULL,
+    "reason" "HaloAutomationRunReason",
     "dispatched_at" TIMESTAMP(3),
     "started_at" TIMESTAMP(3),
     "finished_at" TIMESTAMP(3),
@@ -60,11 +66,23 @@ CREATE TABLE "halo_automation_runs" (
 
 -- CreateIndex
 CREATE INDEX "halo_automations_project_id_creator_id_deleted_at_idx" ON "halo_automations"("project_id", "creator_id", "deleted_at");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "halo_automation_triggers_automation_id_type_position_key" ON "halo_automation_triggers"("automation_id", "type", "position");
+
+-- CreateIndex
 CREATE INDEX "halo_automation_runs_automation_id_created_at_id_idx" ON "halo_automation_runs"("automation_id", "created_at", "id");
+
+-- CreateIndex
 CREATE INDEX "halo_automation_runs_status_scheduled_at_idx" ON "halo_automation_runs"("status", "scheduled_at");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "halo_automation_runs_automation_id_occurrence_key_key" ON "halo_automation_runs"("automation_id", "occurrence_key");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "in_app_agent_runs_halo_automation_run_id_key" ON "in_app_agent_runs"("halo_automation_run_id");
+
+-- CreateIndex
 CREATE INDEX "in_app_agent_runs_project_id_mcp_api_key_id_idx" ON "in_app_agent_runs"("project_id", "mcp_api_key_id");
 
 -- AddForeignKey
