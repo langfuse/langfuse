@@ -28,7 +28,7 @@ pub struct TopicClusteringResult {
 }
 
 /// Fits topic clusters and a separate 2D display projection in memory.
-/// This is CPU-bound, synchronous and uses two threads; call it in a killable child process.
+/// This is CPU-bound and synchronous; call it in a killable child process.
 #[napi]
 pub fn cluster_topic_embeddings(
     embeddings: Vec<Vec<f64>>,
