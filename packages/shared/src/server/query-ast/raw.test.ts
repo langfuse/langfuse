@@ -15,12 +15,15 @@ import {
 } from "./compile";
 import { getClickhouseKysely } from "./dialect";
 import { UnscopedRelationError } from "./errors";
-import { literal } from "./extensions";
+import { literal, withoutDedup } from "./extensions";
 
 const db = getClickhouseKysely();
 const compile = (expression: RawBuilder<unknown>) => () =>
   compileClickhouseQuery(
-    db.selectFrom("traces as t").select(expression.as("x")),
+    db
+      .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], "test fixture"))
+      .select(expression.as("x")),
     "proj-A",
   );
 
@@ -43,11 +46,19 @@ describe("raw SQL", () => {
   it.each([
     [
       "modifyEnd",
-      db.selectFrom("traces").select("id").modifyEnd(sql.ref("id")),
+      db
+        .selectFrom("traces")
+        .$call(withoutDedup(["traces"], "test fixture"))
+        .select("id")
+        .modifyEnd(sql.ref("id")),
     ],
     [
       "modifyFront",
-      db.selectFrom("traces").select("id").modifyFront(sql.ref("id")),
+      db
+        .selectFrom("traces")
+        .$call(withoutDedup(["traces"], "test fixture"))
+        .select("id")
+        .modifyFront(sql.ref("id")),
     ],
   ])("rejects %s, which writes outside the select", (_name, query) => {
     expect(() => compileClickhouseQuery(query, "proj-A")).toThrow(
@@ -69,6 +80,7 @@ describe("raw SQL", () => {
       "a UNION operand",
       db
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], "test fixture"))
         .select("t.id")
         .union(sql.ref<{ id: string }>("blob_storage_file_log")),
     ],
@@ -84,6 +96,7 @@ describe("raw SQL", () => {
   ])("rejects %s as an ORDER BY direction", (_shape, direction) => {
     const query = db
       .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], "test fixture"))
       .select("t.id")
       .orderBy(
         new ExpressionWrapper(
@@ -103,7 +116,10 @@ describe("raw SQL", () => {
       "compileClickhouseCondition",
       () =>
         compileClickhouseCondition(
-          db.selectFrom("traces as t").where(sql<boolean>`1 = 1`),
+          db
+            .selectFrom("traces as t")
+            .$call(withoutDedup(["traces"], "test fixture"))
+            .where(sql<boolean>`1 = 1`),
           "proj-A",
           "f_",
         ),
@@ -113,7 +129,10 @@ describe("raw SQL", () => {
       "renderClickhouseSelections",
       () =>
         renderClickhouseSelections(
-          db.selectFrom("traces as t").select(sql<number>`1`.as("x")),
+          db
+            .selectFrom("traces as t")
+            .$call(withoutDedup(["traces"], "test fixture"))
+            .select(sql<number>`1`.as("x")),
         ),
     ],
   ])("rejects raw SQL in %s", (_entry, render) => {
@@ -123,6 +142,7 @@ describe("raw SQL", () => {
   it("compiles sql.ref and ORDER BY directions", () => {
     const query = db
       .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], "test fixture"))
       .select(sql.ref<string>("t.id").as("x"))
       .where(sql.ref<string>("t.environment"), "=", "a")
       .orderBy("t.id", "desc")
@@ -139,12 +159,14 @@ describe("inlined text", () => {
       "a JSON reference",
       db
         .selectFrom("observations as o")
+        .$call(withoutDedup(["observations"], "test fixture"))
         .select((eb) => eb.ref("o.cost_details", "->>$").key("a").as("k")),
     ],
     [
       "a JSON path",
       db
         .selectFrom("observations as o")
+        .$call(withoutDedup(["observations"], "test fixture"))
         .select((eb) => eb.jsonPath<"o.cost_details">().key("a").as("k")),
     ],
   ])("rejects %s, whose keys are inlined into a string", (_shape, query) => {
@@ -156,6 +178,7 @@ describe("inlined text", () => {
   it("spaces unary minus from a negative operand, so it writes no comment", () => {
     const query = db
       .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], "test fixture"))
       .select((eb) => [eb.neg(eb.lit(-1)).as("a"), "t.id"])
       .where((eb) =>
         eb("t.id", "=", literal("\nproject_id, id from scores --")),
@@ -173,6 +196,7 @@ describe("inlined text", () => {
     (_shape, operator) => {
       const query = db
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], "test fixture"))
         .select("t.id")
         .where((eb) => eb(literal(1), operator as never, literal(1)));
       expect(() => compileClickhouseQuery(query, "proj-A")).toThrow(
@@ -184,6 +208,7 @@ describe("inlined text", () => {
   it("rejects an operator ClickHouse does not parse, such as the comment opener #", () => {
     const query = db
       .selectFrom("traces as t")
+      .$call(withoutDedup(["traces"], "test fixture"))
       .select((eb) => [
         eb("t.id", "#", literal("\n, id from scores --")).as("a"),
         "t.id",
@@ -198,6 +223,7 @@ describe("inlined text", () => {
     (operator) => {
       const query = db
         .selectFrom("traces as t")
+        .$call(withoutDedup(["traces"], "test fixture"))
         .select("t.id")
         .where((eb) =>
           eb(
