@@ -237,7 +237,7 @@ function isMessageLike(value: unknown): boolean {
 
 /**
  * Helper to add a tool call from content-array parts.
- * Handles Anthropic `tool_use` and AI SDK `tool-call` parts.
+ * Handles Anthropic `tool_use`, AI SDK `tool-call` and OTel GenAI `tool_call` parts.
  */
 function addToolArgumentFromContentPart(
   args: ClickhouseToolArgument[],
@@ -252,7 +252,7 @@ function addToolArgumentFromContentPart(
     });
   }
 
-  if (part.type === "tool-call") {
+  if (part.type === "tool-call" || part.type === "tool_call") {
     addToolArgument(args, part);
   }
 }
@@ -403,6 +403,15 @@ function extractToolCallsFromMessage(
         )
       ) {
         addToolArgumentFromContentPart(args, part as Record<string, unknown>);
+      }
+    }
+  }
+
+  // OTel GenAI semantic conventions: {role, parts: [{type: "tool_call"}]}
+  if (Array.isArray(msg.parts)) {
+    for (const part of msg.parts) {
+      if (isPlainRecord(part) && part.type === "tool_call") {
+        addToolArgumentFromContentPart(args, part);
       }
     }
   }
