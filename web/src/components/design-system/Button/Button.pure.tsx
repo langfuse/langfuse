@@ -9,7 +9,7 @@ import {
 } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner.pure";
-import { getExternalLinkAttributes } from "../internal/getExternalLinkAttributes.pure";
+import { getExternalLinkAttributes } from "../internal/fns/getExternalLinkAttributes.pure";
 
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
