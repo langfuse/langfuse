@@ -15,6 +15,8 @@ type Http = { req: IncomingMessage; res: ServerResponse };
 
 export type ConsentRequest = {
   clientName: string;
+  /** True for Langfuse's own applications, which an instance admin marks. */
+  firstParty: boolean;
   redirectTarget: string;
   oidcScopes: string[];
   apiScopes: string[];
@@ -67,13 +69,20 @@ export async function readConsentRequest(
     throw new InteractionMismatchError("Sign in again from the application");
   }
   const clientId = String(interaction.params.client_id);
-  const client = await provider.Client.find(clientId);
+  const [client, application] = await Promise.all([
+    provider.Client.find(clientId),
+    prisma.oAuthApplication.findUnique({
+      where: { clientId },
+      select: { isFirstParty: true },
+    }),
+  ]);
   const details = interaction.prompt.details as {
     missingOIDCScope?: string[];
     missingResourceScopes?: Record<string, string[]>;
   };
   return {
     clientName: client?.clientName ?? clientId,
+    firstParty: application?.isFirstParty ?? false,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
     oidcScopes: details.missingOIDCScope ?? [],
     apiScopes: requestedApiScopes(details.missingResourceScopes),

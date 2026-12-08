@@ -569,6 +569,7 @@ describe("OAuth authorization server", () => {
       redirectUris: ["https://app.example.com/callback"],
       scopes: ["traces:read"],
       confidential: true,
+      firstParty: false,
       createdAt: expect.any(String),
     });
 
@@ -598,5 +599,52 @@ describe("OAuth authorization server", () => {
       success: false,
       error: expect.any(UnauthorizedError),
     });
+  });
+
+  it("marks an application as verified on the consent page once an admin flags it first-party", async () => {
+    const redirectUri = "https://first-party.example.com/callback";
+    const admin = (path: string, method: string, body: unknown) =>
+      fetch(`${baseUrl}/api/admin/oauth-applications${path}`, {
+        method,
+        body: JSON.stringify(body),
+        headers: {
+          authorization: `Bearer ${ADMIN_API_KEY}`,
+          "content-type": "application/json",
+        },
+      });
+    const created = await admin("", "POST", {
+      name: "Langfuse CLI",
+      redirectUris: [redirectUri],
+      scopes: ["traces:read"],
+    });
+    const application = await created.json();
+    expect(application.firstParty).toBe(false);
+    const client = {
+      clientId: application.clientId,
+      clientSecret: application.clientSecret,
+      redirectUri,
+    };
+
+    const before = await openConsent({ client, scope: "traces:read" });
+    expect(before.view.firstParty).toBe(false);
+
+    const flagged = await admin(`/${application.clientId}`, "PATCH", {
+      firstParty: true,
+    });
+    expect(flagged.status).toBe(200);
+    expect(await flagged.json()).toEqual({
+      clientId: application.clientId,
+      firstParty: true,
+    });
+    const after = await openConsent({ client, scope: "traces:read" });
+    expect(after.view.firstParty).toBe(true);
+
+    expect(
+      (await admin("/lf_oauth_missing", "PATCH", { firstParty: true })).status,
+    ).toBe(404);
+    expect(
+      (await admin(`/${application.clientId}`, "PATCH", { firstParty: "yes" }))
+        .status,
+    ).toBe(400);
   });
 });

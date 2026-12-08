@@ -271,6 +271,8 @@ model OAuthApplication {
   name             String
   redirectUris     String[] @map("redirect_uris")
   scopes           String[]
+  // Set by an instance admin for Langfuse's own applications; the consent page marks them as verified.
+  isFirstParty     Boolean  @default(false) @map("is_first_party")
 
   @@map("oauth_applications")
 }

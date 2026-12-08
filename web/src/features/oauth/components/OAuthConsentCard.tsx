@@ -1,11 +1,14 @@
 import { type ReactNode } from "react";
 
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { describeScope } from "@/src/features/oauth/scopes";
 
 type OAuthConsentCardProps = {
   clientName: string;
+  /** Marks one of Langfuse's own applications as verified. */
+  firstParty: boolean;
   redirectTarget: string;
   scopes: string[];
   onDecide: (approve: boolean) => void;
@@ -20,6 +23,7 @@ type OAuthConsentCardProps = {
 
 export function OAuthConsentCard({
   clientName,
+  firstParty,
   redirectTarget,
   scopes,
   onDecide,
@@ -35,6 +39,9 @@ export function OAuthConsentCard({
           <h1 className="text-xl font-bold">
             Allow {clientName} to access Langfuse?
           </h1>
+          {firstParty ? (
+            <Badge color="success" text="Verified Langfuse application" />
+          ) : null}
           <p className="text-muted-foreground text-sm">
             After you allow it, you are sent back to {redirectTarget}.
           </p>
