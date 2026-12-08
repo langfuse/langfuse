@@ -105,13 +105,18 @@ export function VirtualModelStepCard({
 
   const handleWeightChange = (targetIndex: number, raw: string) => {
     const digits = raw.replace(/[^0-9]/g, "");
+    const maxWeight = step.targets.length === 2 ? 99 : 100;
     const parsed =
-      digits === "" ? 0 : Math.min(100, Number.parseInt(digits, 10));
+      digits === "" ? 0 : Math.min(maxWeight, Number.parseInt(digits, 10));
+    const shouldAutoComplement =
+      step.targets.length === 2 && parsed >= 1 && parsed <= 99;
     onChange({
       ...step,
-      targets: step.targets.map((target, index) =>
-        index === targetIndex ? { ...target, weight: parsed } : target,
-      ),
+      targets: step.targets.map((target, index) => {
+        if (index === targetIndex) return { ...target, weight: parsed };
+        if (shouldAutoComplement) return { ...target, weight: 100 - parsed };
+        return target;
+      }),
     });
   };
 
@@ -192,7 +197,7 @@ export function VirtualModelStepCard({
                 <span className="text-muted-foreground min-w-0 flex-1 text-xs">
                   Model
                 </span>
-                <span className="text-muted-foreground w-20 text-left text-xs">
+                <span className="text-muted-foreground w-24 text-left text-xs">
                   Traffic
                 </span>
                 <span className="w-6 shrink-0" aria-hidden />
@@ -252,10 +257,13 @@ export function VirtualModelStepCard({
 
                       {isWeightedSplit ? (
                         <>
-                          <div className="flex w-20 shrink-0 items-center gap-1">
+                          <div className="flex w-24 shrink-0 items-center gap-1">
                             <Input
-                              type="text"
+                              type="number"
                               inputMode="numeric"
+                              min={1}
+                              max={step.targets.length === 2 ? 99 : 100}
+                              step={1}
                               aria-label={`Traffic percentage for model ${targetIndex + 1}`}
                               value={
                                 target.weight === 0 ? "" : String(target.weight)
