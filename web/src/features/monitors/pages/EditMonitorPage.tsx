@@ -1,5 +1,4 @@
 /* oxlint-disable eqeqeq -- tRPC error code guard matches existing APIError typing */
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useRouter } from "next/router";
 import { useState } from "react";
 
@@ -18,36 +17,32 @@ import { api, type APIError } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { type Monitor } from "@langfuse/shared/monitors";
 
-/** EditMonitorPage gates the edit-monitor route and defers all data fetching to EditMonitorPageContent so blocked users never trigger the monitor query. */
-export default function EditMonitorPage() {
+/** getHeaderProps returns the page header properties for the EditMonitors page */
+const getHeaderProps = (projectId: string, monitorName?: string) => ({
+  title: `Edit Alert${monitorName ? " - " + monitorName : ""}`,
+  breadcrumb: [{ name: "Alerts", href: `/project/${projectId}/alerts` }],
+});
+
+/** EditMonitorLoadingPage renders a loading page while the monitor is loading */
+const EditMonitorLoadingPage = ({ projectId }: { projectId: string }) => (
+  <Page withPadding headerProps={getHeaderProps(projectId)} />
+);
+
+/** GetMonitorErrorPage renders the error message returned by the api.monitors.get method */
+const GetMonitorErrorPage = ({ error }: { error: APIError }) => {
+  if (error?.data?.code == "NOT_FOUND") {
+    return (
+      <ErrorPage
+        title="Alert not found"
+        message="This alert doesn't exist or has been deleted."
+      />
+    );
+  }
+
   return (
-    <MonitorPagePermissions scope="alerts:read">
-      <EditMonitorPageRouter />
-    </MonitorPagePermissions>
+    <ErrorPage title="Alert could not be edited" message={error.message} />
   );
-}
-
-/** EditMonitorPageRouter fetches data and renders loading, error and editor pages based on the state of the query */
-function EditMonitorPageRouter() {
-  const router = useRouter();
-  const projectId = router.query.projectId as string;
-  const monitorId = router.query.monitorId as string;
-
-  const { data, error, isPending } = api.monitors.get.useQuery(
-    { projectId, id: monitorId },
-    { enabled: Boolean(monitorId) },
-  );
-
-  if (isPending) {
-    return <EditMonitorLoadingPage projectId={projectId} />;
-  }
-
-  if (error) {
-    return <GetMonitorErrorPage error={error} />;
-  }
-
-  return <EditMonitorFormPage monitor={data} />;
-}
+};
 
 /** EditMonitorFormPage renders the edit monitors form */
 const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
@@ -117,29 +112,33 @@ const EditMonitorFormPage = ({ monitor }: { monitor: Monitor }) => {
   );
 };
 
-/** GetMonitorErrorPage renders the error message returned by the api.monitors.get method */
-const GetMonitorErrorPage = ({ error }: { error: APIError }) => {
-  if (error?.data?.code == "NOT_FOUND") {
-    return (
-      <ErrorPage
-        title="Alert not found"
-        message="This alert doesn't exist or has been deleted."
-      />
-    );
+/** EditMonitorPageRouter fetches data and renders loading, error and editor pages based on the state of the query */
+function EditMonitorPageRouter() {
+  const router = useRouter();
+  const projectId = router.query.projectId as string;
+  const monitorId = router.query.monitorId as string;
+
+  const { data, error, isPending } = api.monitors.get.useQuery(
+    { projectId, id: monitorId },
+    { enabled: Boolean(monitorId) },
+  );
+
+  if (isPending) {
+    return <EditMonitorLoadingPage projectId={projectId} />;
   }
 
+  if (error) {
+    return <GetMonitorErrorPage error={error} />;
+  }
+
+  return <EditMonitorFormPage monitor={data} />;
+}
+
+/** EditMonitorPage gates the edit-monitor route and defers all data fetching to EditMonitorPageContent so blocked users never trigger the monitor query. */
+export default function EditMonitorPage() {
   return (
-    <ErrorPage title="Alert could not be edited" message={error.message} />
+    <MonitorPagePermissions scope="alerts:read">
+      <EditMonitorPageRouter />
+    </MonitorPagePermissions>
   );
-};
-
-/** EditMonitorLoadingPage renders a loading page while the monitor is loading */
-const EditMonitorLoadingPage = ({ projectId }: { projectId: string }) => (
-  <Page withPadding headerProps={getHeaderProps(projectId)} />
-);
-
-/** getHeaderProps returns the page header properties for the EditMonitors page */
-const getHeaderProps = (projectId: string, monitorName?: string) => ({
-  title: `Edit Alert${monitorName ? " - " + monitorName : ""}`,
-  breadcrumb: [{ name: "Alerts", href: `/project/${projectId}/alerts` }],
-});
+}
