@@ -1,7 +1,7 @@
 //! Token counts for a stream that ended before the provider reported its usage.
 //! Every estimate goes through [`TokenEstimate`], so a tokenizer can replace the
 //! byte heuristic in one place.
-use std::{borrow::Cow, collections::BTreeMap};
+use std::borrow::Cow;
 
 use serde::de::{DeserializeSeed, Deserializer, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value, json, value::RawValue};
@@ -49,23 +49,15 @@ impl TokenEstimate {
 
     /// The text a request sends the model: object keys and strings, without
     /// opaque payloads. `None` when a Responses request also bills stored context.
-    pub(crate) fn from_request(
-        format: ApiFormat,
-        body: &[u8],
-        members: &BTreeMap<String, Box<RawValue>>,
-    ) -> Option<Self> {
-        let stored_context = format == ApiFormat::OpenAiResponses
-            && STORED_CONTEXT_KEYS
-                .iter()
-                .any(|key| members.get(*key).is_some_and(|value| value.get() != "null"));
-        if stored_context {
-            return None;
-        }
+    pub(crate) fn from_request(format: ApiFormat, body: &[u8]) -> Option<Self> {
         let mut estimate = Self::default();
+        let mut stored_context = false;
+        let stored_context_seen =
+            (format == ApiFormat::OpenAiResponses).then_some(&mut stored_context);
         // A body the walk cannot read keeps the text counted before the error.
-        let _ =
-            Text::new(&mut estimate).deserialize(&mut serde_json::Deserializer::from_slice(body));
-        Some(estimate)
+        let _ = Text::new(&mut estimate, stored_context_seen)
+            .deserialize(&mut serde_json::Deserializer::from_slice(body));
+        (!stored_context).then_some(estimate)
     }
 }
 
@@ -115,15 +107,18 @@ struct Text<'e> {
     audio: bool,
     depth: usize,
     payload_depth: usize,
+    /// Set on the body's top level only, to flag a non-null [`STORED_CONTEXT_KEYS`] member.
+    stored_context: Option<&'e mut bool>,
 }
 
 impl<'e> Text<'e> {
-    fn new(estimate: &'e mut TokenEstimate) -> Self {
+    fn new(estimate: &'e mut TokenEstimate, stored_context: Option<&'e mut bool>) -> Self {
         Self {
             estimate,
             audio: false,
             depth: 0,
             payload_depth: 0,
+            stored_context,
         }
     }
 
@@ -133,6 +128,7 @@ impl<'e> Text<'e> {
             audio,
             depth: self.depth + 1,
             payload_depth: self.payload_depth,
+            stored_context: None,
         }
     }
 
@@ -203,6 +199,13 @@ impl<'de> Visitor<'de> for Text<'_> {
         let mut payloads: Vec<&'de RawValue> = Vec::new();
         let mut opaque_type = false;
         while let Some(key) = members.next_key::<Cow<'de, str>>()? {
+            if let Some(seen) = self.stored_context.as_deref_mut()
+                && STORED_CONTEXT_KEYS.contains(&key.as_ref())
+            {
+                self.estimate.add(&key);
+                *seen |= members.next_value::<&RawValue>()?.get() != "null";
+                continue;
+            }
             if OPAQUE_KEYS.contains(&key.as_ref()) {
                 members.next_value::<IgnoredAny>()?;
                 continue;
@@ -267,13 +270,8 @@ mod tests {
             r#"{"data":{"type":"#.repeat(depth),
             "}}".repeat(depth)
         );
-        let members = serde_json::from_str(r#"{"model":"m"}"#).unwrap();
-        let estimate = TokenEstimate::from_request(
-            ApiFormat::OpenAiChatCompletions,
-            body.as_bytes(),
-            &members,
-        )
-        .unwrap();
+        let estimate =
+            TokenEstimate::from_request(ApiFormat::OpenAiChatCompletions, body.as_bytes()).unwrap();
         assert!(estimate.tokens() > 0);
     }
 }

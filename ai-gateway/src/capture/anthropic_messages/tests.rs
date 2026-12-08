@@ -816,11 +816,7 @@ async fn cut_off_stream_estimates_input_only_when_all_reported_counts_are_zero()
         ),
     ] {
         let mut input = RequestInput::from_body(request);
-        input.text = TokenEstimate::from_request(
-            ApiFormat::AnthropicMessages,
-            request,
-            input.members.as_ref().unwrap(),
-        );
+        input.text = TokenEstimate::from_request(ApiFormat::AnthropicMessages, request);
         let mut observer = ExecutionCapture::for_request(
             ApiFormat::AnthropicMessages,
             &context,
