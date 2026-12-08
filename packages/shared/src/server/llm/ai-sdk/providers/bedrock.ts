@@ -124,11 +124,48 @@ type DefaultBedrockCredentials = Awaited<
 // Refresh 5 minutes before expiry (matching @aws-sdk/credential-provider-node)
 // while still serving cached credentials down to 1 minute before expiry if a
 // background refresh is pending or backing off.
-const DEFAULT_BEDROCK_REFRESH_MARGIN_MS = 5 * 60 * 1000;
-const DEFAULT_BEDROCK_MIN_REMAINING_MS = 60 * 1000;
+/** @internal */
+export const DEFAULT_BEDROCK_REFRESH_MARGIN_MS = 5 * 60 * 1000;
+/** @internal */
+export const DEFAULT_BEDROCK_MIN_REMAINING_MS = 60 * 1000;
+// Bounds a stalled STS, IMDS, or credential_process lookup so one hung
+// resolution cannot block the shared in-flight cache entry indefinitely.
+/** @internal */
+export const DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS = 10_000;
 
 const defaultBedrockCredentials =
   createSessionCache<DefaultBedrockCredentials>();
+
+async function resolveDefaultBedrockCredentials(
+  profile: string | undefined,
+): Promise<DefaultBedrockCredentials> {
+  const resolution = Promise.resolve().then(() =>
+    fromNodeProviderChain(profile ? { profile } : {})(),
+  );
+  // If the timeout wins, the underlying SDK promise may still reject later.
+  resolution.catch(() => {});
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      resolution,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                "Timed out resolving default AWS credentials for Bedrock.",
+              ),
+            ),
+          DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS,
+        );
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 /**
  * Returns the Bedrock auth options for the AWS default credential chain.
@@ -154,10 +191,11 @@ export function createDefaultBedrockProviderAuth(params?: {
       defaultBedrockCredentials(
         cacheKey,
         "",
-        async () => fromNodeProviderChain(profile ? { profile } : {})(),
+        () => resolveDefaultBedrockCredentials(profile),
         {
           refreshMarginMs: DEFAULT_BEDROCK_REFRESH_MARGIN_MS,
           minRemainingMs: DEFAULT_BEDROCK_MIN_REMAINING_MS,
+          backoffWithoutValidCredentials: false,
         },
       ),
     ...SUPPRESS_BEARER_TOKEN_ENV_FALLBACK,

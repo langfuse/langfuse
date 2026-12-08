@@ -45,6 +45,9 @@ import {
   assertValidBedrockRegion,
   buildBedrockModel,
   createDefaultBedrockProviderAuth,
+  DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS,
+  DEFAULT_BEDROCK_MIN_REMAINING_MS,
+  DEFAULT_BEDROCK_REFRESH_MARGIN_MS,
   resolveBedrockProviderAuth,
   translateBedrockProviderOptions,
 } from "./bedrock";
@@ -282,11 +285,12 @@ describe("resolveBedrockProviderAuth", () => {
     process.on("unhandledRejection", unhandledRejection);
 
     try {
+      const lifetimeMs = DEFAULT_BEDROCK_REFRESH_MARGIN_MS * 12;
       const initialCredentials = {
         accessKeyId: "ASIA-INITIAL",
         secretAccessKey: "initial-secret",
         sessionToken: "initial-token",
-        expiration: new Date(Date.now() + 60 * 60 * 1000),
+        expiration: new Date(Date.now() + lifetimeMs),
       };
       const resolveCredentials = vi
         .fn()
@@ -308,7 +312,12 @@ describe("resolveBedrockProviderAuth", () => {
       expect(resolveCredentials).toHaveBeenCalledTimes(1);
 
       // Advance into the proactive refresh window while credentials remain valid.
-      vi.advanceTimersByTime(56 * 60 * 1000);
+      vi.advanceTimersByTime(
+        lifetimeMs -
+          (DEFAULT_BEDROCK_REFRESH_MARGIN_MS +
+            DEFAULT_BEDROCK_MIN_REMAINING_MS) /
+            2,
+      );
 
       const duringFailedRefresh = await createDefaultBedrockProviderAuth({
         profile: "cached-bedrock-test",
@@ -327,6 +336,47 @@ describe("resolveBedrockProviderAuth", () => {
       expect(resolveCredentials).toHaveBeenCalledTimes(2);
     } finally {
       process.off("unhandledRejection", unhandledRejection);
+      fromNodeProviderChain.mockReset();
+      fromNodeProviderChain.mockImplementation(() => vi.fn());
+      vi.useRealTimers();
+    }
+  });
+
+  it("times out a stalled default credential lookup and retries on the next call", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const recoveredCredentials = {
+        accessKeyId: "ASIA-RECOVERED",
+        secretAccessKey: "recovered-secret",
+        sessionToken: "recovered-token",
+        expiration: new Date(
+          Date.now() + DEFAULT_BEDROCK_REFRESH_MARGIN_MS * 12,
+        ),
+      };
+      const resolveCredentials = vi
+        .fn()
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValueOnce(recoveredCredentials);
+      fromNodeProviderChain.mockReset();
+      fromNodeProviderChain.mockImplementation(() => resolveCredentials);
+
+      const stalled = createDefaultBedrockProviderAuth({
+        profile: "stalled-bedrock-test",
+      }).credentialProvider();
+      const expectation = expect(stalled).rejects.toThrow(
+        "Timed out resolving default AWS credentials for Bedrock.",
+      );
+
+      await vi.advanceTimersByTimeAsync(DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS);
+      await expectation;
+
+      const recovered = await createDefaultBedrockProviderAuth({
+        profile: "stalled-bedrock-test",
+      }).credentialProvider();
+      expect(recovered).toBe(recoveredCredentials);
+      expect(resolveCredentials).toHaveBeenCalledTimes(2);
+    } finally {
       fromNodeProviderChain.mockReset();
       fromNodeProviderChain.mockImplementation(() => vi.fn());
       vi.useRealTimers();

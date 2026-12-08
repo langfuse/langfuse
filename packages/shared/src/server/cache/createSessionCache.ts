@@ -1,19 +1,22 @@
-const REFRESH_MARGIN_MS = 10 * 60 * 1000;
+/** @internal */
+export const REFRESH_MARGIN_MS = 10 * 60 * 1000;
 const MAX_CACHED_SESSIONS = 10_000;
-const FAILURE_BACKOFF_MS = 30 * 1000;
+/** @internal */
+export const FAILURE_BACKOFF_MS = 30 * 1000;
 // Callers presign URLs that live up to 5 minutes, so a session must outlive
 // them. A session closer to expiry than this is not served, even while its
 // refresh is pending or backing off.
-const MIN_REMAINING_MS = 6 * 60 * 1000;
+/** @internal */
+export const MIN_REMAINING_MS = 6 * 60 * 1000;
 
 /**
  * Caches one session per key. Concurrent callers share the in-flight request,
  * and a new version (e.g. the integration's updatedAt) discards the old
  * session. While a refresh is pending or after it fails, callers keep the
  * previous session if it has at least `minRemainingMs` left. After a failure,
- * no new refresh starts for `FAILURE_BACKOFF_MS`: callers keep that session or,
- * without one, get the failure, so a broken credential does not cause a remote
- * call per request.
+ * no new refresh starts for `FAILURE_BACKOFF_MS` (or, when
+ * `backoffWithoutValidCredentials` is `false` and no valid session remains,
+ * the entry is cleared so the next caller can retry immediately).
  */
 export function createSessionCache<T extends ExpiringCredentials>() {
   const entries = new Map<string, CacheEntry<T>>();
@@ -23,11 +26,13 @@ export function createSessionCache<T extends ExpiringCredentials>() {
     version,
     valid,
     assume,
+    backoffWithoutValidCredentials,
   }: {
     key: string;
     version: string;
     valid: T | undefined;
     assume: () => Promise<T>;
+    backoffWithoutValidCredentials: boolean;
   }) => {
     const inFlight = assume().then(
       (credentials) => {
@@ -38,11 +43,15 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       },
       (error: unknown) => {
         if (entries.get(key)?.inFlight === inFlight) {
-          entries.set(key, {
-            version,
-            credentials: valid,
-            failure: { error, retryAfter: Date.now() + FAILURE_BACKOFF_MS },
-          });
+          if (valid || backoffWithoutValidCredentials) {
+            entries.set(key, {
+              version,
+              credentials: valid,
+              failure: { error, retryAfter: Date.now() + FAILURE_BACKOFF_MS },
+            });
+          } else {
+            entries.delete(key);
+          }
         }
         throw error;
       },
@@ -65,7 +74,11 @@ export function createSessionCache<T extends ExpiringCredentials>() {
     key: string,
     version: string,
     assume: () => Promise<T>,
-    options?: { refreshMarginMs?: number; minRemainingMs?: number },
+    options?: {
+      refreshMarginMs?: number;
+      minRemainingMs?: number;
+      backoffWithoutValidCredentials?: boolean;
+    },
   ) => {
     const entry = entries.get(key);
     const current = entry?.version === version ? entry : undefined;
@@ -78,7 +91,14 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       throw current?.failure?.error;
     }
 
-    const inFlight = startRefresh({ key, version, valid, assume });
+    const inFlight = startRefresh({
+      key,
+      version,
+      valid,
+      assume,
+      backoffWithoutValidCredentials:
+        options?.backoffWithoutValidCredentials ?? true,
+    });
     store(key, { version, credentials: valid, inFlight });
     return valid ?? inFlight;
   };

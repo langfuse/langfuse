@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSessionCache } from "./createSessionCache";
-
-const ONE_MINUTE_MS = 60 * 1000;
+import {
+  createSessionCache,
+  FAILURE_BACKOFF_MS,
+  MIN_REMAINING_MS,
+  REFRESH_MARGIN_MS,
+} from "./createSessionCache";
 
 const credentials = (expiresInMs: number) => ({
   accessKeyId: `key-${expiresInMs}`,
@@ -21,7 +24,7 @@ describe("createSessionCache", () => {
 
   it("keeps a still-valid session when its refresh fails", async () => {
     const cache = createSessionCache();
-    const expiring = credentials(8 * ONE_MINUTE_MS);
+    const expiring = credentials((REFRESH_MARGIN_MS + MIN_REMAINING_MS) / 2);
     await cache("key", "v1", async () => expiring);
 
     const failingRefresh = vi.fn().mockRejectedValue(new Error("Throttling"));
@@ -33,9 +36,9 @@ describe("createSessionCache", () => {
 
   it("waits for the refresh instead of serving a session about to expire", async () => {
     const cache = createSessionCache();
-    await cache("key", "v1", async () => credentials(3 * ONE_MINUTE_MS));
+    await cache("key", "v1", async () => credentials(MIN_REMAINING_MS / 2));
 
-    const refreshed = credentials(60 * ONE_MINUTE_MS);
+    const refreshed = credentials(REFRESH_MARGIN_MS * 6);
     await expect(cache("key", "v1", async () => refreshed)).resolves.toBe(
       refreshed,
     );
@@ -49,11 +52,11 @@ describe("createSessionCache", () => {
     await expect(cache("key", "v1", assume)).rejects.toThrow("AccessDenied");
     expect(assume).toHaveBeenCalledTimes(1);
 
-    vi.advanceTimersByTime(31 * 1000);
+    vi.advanceTimersByTime(FAILURE_BACKOFF_MS + 1000);
     await expect(cache("key", "v1", assume)).rejects.toThrow("AccessDenied");
     expect(assume).toHaveBeenCalledTimes(2);
 
-    const fixed = credentials(60 * ONE_MINUTE_MS);
+    const fixed = credentials(REFRESH_MARGIN_MS * 6);
     await expect(cache("key", "v2", async () => fixed)).resolves.toBe(fixed);
   });
 });
