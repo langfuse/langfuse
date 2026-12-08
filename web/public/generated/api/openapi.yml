@@ -1299,8 +1299,8 @@ paths:
         Create an evaluation rule using stable evaluator identifiers.
 
 
-        An evaluation rule defines **which** incoming observations should be
-        evaluated and how prompt variables should be populated.
+        An evaluation rule defines **which** incoming observations or traces
+        should be evaluated and how prompt variables should be populated.
 
 
         Key behavior:
@@ -1311,12 +1311,31 @@ paths:
 
         - an enabled rule requires at least one evaluator assignment
 
-        - omit `sampling` to evaluate every matching observation
+        - omit `target` to create an observation rule; set `target=trace` to
+        evaluate the messages of whole traces. The target cannot be changed
+        later.
 
-        - omit `filter` to match every incoming observation
+        - omit `sampling` to evaluate every matching observation, or every
+        matching trace for trace rules
+
+        - omit `filter` to match every incoming observation, or every trace for
+        trace rules
 
         - `datasetId` is the public filter name for selecting experiment
-        datasets
+        datasets on observation rules
+
+
+        Trace rules accept only the trace filter columns and operators listed on
+        `EvaluationRuleFilter`. Every `llm_as_judge` and `decision_model`
+        assignment must read only `threads`, from the evaluator's default
+        mapping or a rule-specific `variableMapping`; Langfuse does not fill one
+        in. Observation rules reject `threads` mappings. Both are rejected with
+        `400`.
+
+
+        Deployments that run `LANGFUSE_MIGRATION_V4_WRITE_MODE=legacy` do not
+        write the events table that trace rules read, so creating a trace rule
+        there returns `403`.
       operationId: evaluationRules_create
       tags:
         - EvaluationRules
@@ -1383,8 +1402,9 @@ paths:
         List evaluation rules in newest-first creation order.
 
 
-        This includes legacy trace and dataset rules so they can be inspected
-        and migrated. Treat the cursor as opaque and return it unchanged.
+        This includes legacy rules, so they can be inspected and migrated. Use
+        `target` to list one kind of rule. Treat the cursor as opaque and return
+        it unchanged.
       operationId: evaluationRules_list
       tags:
         - EvaluationRules
@@ -1401,6 +1421,16 @@ paths:
         - name: cursor
           in: query
           description: Opaque cursor returned by the previous page.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: target
+          in: query
+          description: >-
+            Return only rules with this `target`: `observation`, `trace`,
+            `legacy_trace`, or `legacy_dataset`. Any other value is rejected
+            with `400`. Omit to list every rule.
           required: false
           schema:
             type: string
@@ -1453,8 +1483,8 @@ paths:
   /api/public/v2/evaluation-rules/{evaluationRuleId}:
     get:
       description: >-
-        Get one evaluation rule, including a legacy trace or dataset rule, by
-        its stable identifier.
+        Get one evaluation rule, including a legacy rule, by its stable
+        identifier.
       operationId: evaluationRules_get
       tags:
         - EvaluationRules
@@ -1524,9 +1554,14 @@ paths:
         in the same request.
 
 
-        Legacy trace and dataset rules follow the existing lifecycle
-        restrictions: they can be deactivated with `enabled=false`, but their
-        name, filters, sampling, and evaluator assignments cannot be changed.
+        A rule's `target` cannot be changed. Trace rules accept trace filter
+        columns and only `threads` variable mappings; observation rules reject
+        `threads` mappings. Both are rejected with `400`.
+
+
+        Legacy rules follow the existing lifecycle restrictions: they can be
+        deactivated with `enabled=false`, but their name, filters, sampling, and
+        evaluator assignments cannot be changed.
       operationId: evaluationRules_update
       tags:
         - EvaluationRules
@@ -1605,8 +1640,8 @@ paths:
         evaluators or scores already produced by them.
 
 
-        Legacy trace and dataset rules can also be deleted. Their evaluators and
-        previously produced scores are preserved.
+        Legacy rules can also be deleted. Their evaluators and previously
+        produced scores are preserved.
       operationId: evaluationRules_delete
       tags:
         - EvaluationRules
@@ -1674,8 +1709,8 @@ paths:
         evaluators define a prompt, expected structured output, and optional
         model configuration. Code evaluators define source code and a runtime
         language. Decision-model evaluators define typed questions, a
-        decision-model configuration, and a mapping from observation data to
-        state keys.
+        decision-model configuration, and a mapping from observation or trace
+        data to state keys.
 
 
         This always creates a new evaluator with version `1`. Names are not
@@ -11912,6 +11947,7 @@ components:
         - tool_calls
         - expected_output
         - experiment_item_metadata
+        - threads
       description: >-
         Source field used to populate a prompt variable.
 
@@ -11938,6 +11974,20 @@ components:
 
         - `experiment_item_metadata`: the experiment item's metadata when the
         observation belongs to an experiment.
+
+        - `threads`: the trace messages, for trace rules only. The value is a
+        list of threads, each shaped `{messages: [{role, parts}]}`. Use
+        `jsonPath` `$[0].messages` for the first thread's messages or
+        `$[-1:].messages` for the last thread's. Negative indices such as
+        `$[-1]` are rejected with `400`; use a slice instead.
+
+
+        Trace rules read only `threads`, and observation rules never read it, so
+        an evaluator's default mapping uses either `threads` or the other
+        sources, not both. Langfuse does not fill in a `threads` mapping for
+        you: an `llm_as_judge` or `decision_model` evaluator used on a trace
+        rule needs a `threads` default mapping or a rule-specific `threads`
+        mapping.
     EvaluatorOutputScoreType:
       title: EvaluatorOutputScoreType
       type: string
@@ -12139,6 +12189,7 @@ components:
         - does not contain
         - starts with
         - ends with
+        - is not empty
     EvaluationRuleStringObjectFilterOperator:
       title: EvaluationRuleStringObjectFilterOperator
       type: string
@@ -12373,7 +12424,7 @@ components:
       title: PromptVariableMappingInput
       type: object
       description: >-
-        Connects one prompt variable to data from an observation or experiment.
+        Connects one prompt variable to data from an observation or trace.
 
 
         Manual mappings are used for `llm_as_judge` evaluators. `code`
@@ -12417,7 +12468,8 @@ components:
 
 
             Available sources are `input`, `output`, `metadata`, `tool_calls`,
-            `expected_output`, and `experiment_item_metadata`.
+            `expected_output`, and `experiment_item_metadata` for observation
+            rules, and `threads` for trace rules.
         jsonPath:
           type: string
           nullable: true
@@ -12432,7 +12484,10 @@ components:
 
             - Must be a syntactically valid JSONPath expression
 
-            - Most useful with `source=metadata`
+            - Must not use negative indices such as `$[-1]`; use a slice such as
+            `$[-1:]`
+
+            - Most useful with `source=metadata` or `source=threads`
       required:
         - variable
         - source
@@ -12651,11 +12706,12 @@ components:
           title: NullEvaluationRuleFilter
       description: >-
         One filter condition used to decide whether a live-ingested observation
-        should be evaluated.
+        or trace should be evaluated.
 
 
-        All filters must be satisfied for the rule to run. Experiment scope is
-        expressed with filters rather than a separate target field:
+        All filters must be satisfied for the rule to run. On observation rules,
+        experiment scope is expressed with filters rather than a separate target
+        field:
 
         - `isExperimentItemRootSpan = true` limits execution to experiment item
         roots.
@@ -12671,7 +12727,7 @@ components:
         Operator quick reference by filter `type`:
 
         - `string`: `"="`, `contains`, `does not contain`, `starts with`, `ends
-        with`
+        with`, `is not empty`
 
         - `number`: `"="`, `">"`, `"<"`, `">="`, `"<="`
 
@@ -12707,6 +12763,14 @@ components:
 
         - `version`: `string`
 
+        - `release`: `string`
+
+        - `statusMessage`: `string`
+
+        - `providedModelName`: `string`
+
+        - `promptName`: `string`
+
         - `traceName`: `stringOptions`
 
         - `userId`: `string`
@@ -12732,6 +12796,30 @@ components:
 
         - `datasetId`: `stringOptions`. Use dataset `id` values from `GET
         /api/public/v2/datasets`, not dataset names.
+
+
+        Trace rules (`target=trace`) evaluate a whole trace when one of its
+        observations satisfies every filter. They accept `traceName`, `userId`,
+        `sessionId`, `tags`, `metadata`, `name`, `type`, `environment`,
+        `version`, `release`, `level`, `statusMessage`, `providedModelName`,
+        `promptName`, and `isRootObservation`, with these operators:
+
+        - `string`: `"="`, `contains`, `starts with`, `ends with`, `is not
+        empty`
+
+        - `stringOptions`: `any of`
+
+        - `arrayOptions`: `any of`, `all of`
+
+        - `stringObject`: `"="`, `contains`, `starts with`, `ends with`, `is
+        set`
+
+        - `boolean`: `"="`
+
+
+        Trace rules reject any other column, such as `parentObservationId`,
+        `calledToolNames`, or `toolCalls`, and the negated operators `does not
+        contain`, `none of`, `is not set`, and `"<>"`, with `400`.
     EvaluationRuleReadFilterBase:
       title: EvaluationRuleReadFilterBase
       type: object
@@ -12911,12 +12999,12 @@ components:
       title: EvaluationRule
       type: object
       description: >-
-        Live evaluation rule for incoming observations.
+        Live evaluation rule for incoming observations or traces.
 
 
-        A rule determines which evaluators should be used, which observations
-        should trigger scoring, how often scoring should run, and which
-        observation fields should populate prompt variables.
+        A rule determines which evaluators should be used, which observations or
+        traces should trigger scoring, how often scoring should run, and which
+        fields should populate prompt variables.
       properties:
         id:
           type: string
@@ -12926,6 +13014,23 @@ components:
           description: >-
             Human-readable rule name. This is independent from evaluator names
             and does not need to be unique.
+        target:
+          type: string
+          nullable: true
+          description: >-
+            What the rule evaluates. One of:
+
+            - `observation`: each matching observation, including experiment
+            observations.
+
+            - `trace`: the messages of each matching trace, read through the
+            `threads` mapping source.
+
+            - `legacy_trace`: a legacy trace rule. Read-only apart from
+            deactivation and deletion.
+
+            - `legacy_dataset`: a legacy dataset rule. Read-only apart from
+            deactivation and deletion.
         createdBy:
           $ref: '#/components/schemas/Creator'
           nullable: true
@@ -12936,12 +13041,16 @@ components:
         sampling:
           type: number
           format: double
-          description: |-
-            Fraction of matching observations that should be evaluated.
+          description: >-
+            Fraction of matching observations, or traces for trace rules, that
+            should be evaluated.
+
 
             Must be between `0` and `1`.
-            - `1` evaluates every matching observation.
-            - `0.25` evaluates approximately 25% of matching observations.
+
+            - `1` evaluates every match.
+
+            - `0.25` evaluates approximately 25% of matches.
         filter:
           type: array
           items:
@@ -12974,6 +13083,21 @@ components:
         - evaluatorAssignments
         - createdAt
         - updatedAt
+    EvaluationRuleTarget:
+      title: EvaluationRuleTarget
+      type: string
+      enum:
+        - observation
+        - trace
+      description: >-
+        What a new evaluation rule evaluates. Legacy rules cannot be created, so
+        this list is narrower than the `target` returned on `EvaluationRule`.
+
+        - `observation`: each matching observation, including experiment
+        observations.
+
+        - `trace`: the messages of each matching trace, read through the
+        `threads` mapping source.
     CreateEvaluationRuleRequest:
       title: CreateEvaluationRuleRequest
       type: object
@@ -12983,6 +13107,13 @@ components:
           description: >-
             Human-readable rule name. Names are not identifiers and do not need
             to be unique.
+        target:
+          $ref: '#/components/schemas/EvaluationRuleTarget'
+          nullable: true
+          description: >-
+            What the rule evaluates. Omit this field to use the default of
+            `observation`. `null` is not accepted. Cannot be changed after
+            creation.
         enabled:
           type: boolean
           description: >-
@@ -12993,17 +13124,18 @@ components:
           format: double
           nullable: true
           description: >-
-            Fraction of matching observations to evaluate. Omit this field to
-            use the default of `1`, which evaluates every match. `null` is not
-            accepted.
+            Fraction of matching observations, or traces for trace rules, to
+            evaluate. Omit this field to use the default of `1`, which evaluates
+            every match. `null` is not accepted.
         filter:
           type: array
           items:
             $ref: '#/components/schemas/EvaluationRuleFilter'
           nullable: true
           description: >-
-            Conditions used to select observations. Defaults to an empty list,
-            which matches every incoming observation.
+            Conditions used to select observations, or traces for trace rules.
+            Defaults to an empty list, which matches every incoming observation,
+            or every trace for trace rules.
         evaluatorAssignments:
           type: array
           items:
@@ -13033,8 +13165,8 @@ components:
           format: double
           nullable: true
           description: >-
-            New fraction of matching observations to evaluate. Omit to keep the
-            current value.
+            New fraction of matching observations, or traces for trace rules, to
+            evaluate. Omit to keep the current value.
         filter:
           type: array
           items:
@@ -13042,7 +13174,7 @@ components:
           nullable: true
           description: >-
             Complete replacement filter list. An empty list matches every
-            incoming observation.
+            incoming observation, or every trace for trace rules.
         evaluatorAssignments:
           type: array
           items:
@@ -13477,7 +13609,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PromptVariableMappingRead'
-          description: Default mapping from observation data to state keys.
+          description: Default mapping from observation or trace data to state keys.
         modelConfig:
           $ref: '#/components/schemas/EvaluatorModelConfig'
           description: Decision-model connection and model used for evaluation.
@@ -13592,7 +13724,7 @@ components:
           items:
             $ref: '#/components/schemas/EvaluationRuleAssignment'
           description: >-
-            All modern and legacy evaluation-rule assignments in
+            All evaluation-rule assignments, including legacy ones, in
             newest-assignment-first order. Rule-specific mappings are exposed as
             `variableMappingOverride`; inherited defaults are omitted.
         createdAt:
@@ -13722,8 +13854,8 @@ components:
           items:
             $ref: '#/components/schemas/PromptVariableMappingRead'
           description: >-
-            Default mapping from observation data to state keys for the latest
-            version.
+            Default mapping from observation or trace data to state keys for the
+            latest version.
         modelConfig:
           $ref: '#/components/schemas/EvaluatorModelConfig'
           description: Decision-model connection and model used by the latest version.
@@ -13904,9 +14036,9 @@ components:
           items:
             $ref: '#/components/schemas/PromptVariableMappingInput'
           description: >-
-            At least one mapping from observation data to a state key. Each
-            `variable` is a state key that starts with a letter or underscore
-            and contains only letters, digits, and underscores.
+            At least one mapping from observation or trace data to a state key.
+            Each `variable` is a state key that starts with a letter or
+            underscore and contains only letters, digits, and underscores.
       required:
         - name
         - type
@@ -14066,7 +14198,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PromptVariableMappingInput'
-          description: Complete replacement mapping from observation data to state keys.
+          description: >-
+            Complete replacement mapping from observation or trace data to state
+            keys.
       required:
         - type
         - questions

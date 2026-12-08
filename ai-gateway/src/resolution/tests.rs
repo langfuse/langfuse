@@ -124,6 +124,7 @@ async fn signs_the_exact_key_and_sends_api_format_and_model() {
         assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
         assert_eq!(request.headers()[CONTENT_TYPE], "application/json");
         assert_eq!(request.headers()["langfuse-gateway-request-id"], REQUEST_ID);
+        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "1");
         assert_eq!(request.headers()["langfuse-gateway-authorization"],
             "HMAC timestamp=1800000000,signature=e104b6baa50d9b766b036e27876683aa1f4bff7f31bb6af66dce6b636a53b2bd");
         assert_eq!(to_bytes(request.into_body(), 1024).await.unwrap(),

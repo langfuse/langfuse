@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   type CloudPlan,
   cloudPlans,
@@ -77,12 +77,12 @@ export function PlanPickerChange({
         <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-baseline justify-between gap-x-4">
             <h3 className="text-lg leading-tight font-bold">{picked.name}</h3>
-            <Button
-              variant="text"
-              size="sm"
-              text="Learn more"
-              href="https://langfuse.com/pricing"
-            />
+            <span className="inline-flex text-xs">
+              <InlineButton
+                text="Learn more"
+                href="https://langfuse.com/pricing"
+              />
+            </span>
           </div>
           <p className="text-muted-foreground">{picked.description}</p>
           <div className="pt-2">

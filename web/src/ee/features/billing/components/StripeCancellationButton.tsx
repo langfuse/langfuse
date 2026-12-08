@@ -1,6 +1,6 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
-import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   Dialog,
   DialogBody,
@@ -30,12 +30,10 @@ import { nanoid } from "nanoid";
 export const StripeCancellationButton = ({
   orgId,
   variant,
-  className,
 }: {
   orgId: string;
   /** "quiet-link" is small grey text: for a cancel that should be findable, not inviting. */
   variant: "secondary" | "default" | "quiet-link";
-  className?: string;
 }) => {
   const capture = usePostHogClientCapture();
   const { cancellation, organization, billingProvider } =
@@ -149,25 +147,26 @@ export const StripeCancellationButton = ({
   if (cancellation?.isCancelled) {
     return (
       <Dialog>
-        <DialogTrigger asChild>
-          {variant === "quiet-link" ? (
-            <DesignSystemButton
-              variant="text"
-              size="sm"
-              text={loading ? "Working…" : "Reactivate Subscription"}
-              disabled={loading}
-            />
-          ) : (
+        {variant === "quiet-link" ? (
+          <span className="inline-flex text-xs">
+            <DialogTrigger asChild>
+              <InlineButton
+                text={loading ? "Working…" : "Reactivate Subscription"}
+                disabled={loading}
+              />
+            </DialogTrigger>
+          </span>
+        ) : (
+          <DialogTrigger asChild>
             <Button
               variant={variant}
               disabled={loading}
               title="Reactivate Subscription"
-              className={className}
             >
               {loading ? "Working…" : "Reactivate Subscription"}
             </Button>
-          )}
-        </DialogTrigger>
+          </DialogTrigger>
+        )}
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="text-lg">

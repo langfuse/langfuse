@@ -1,0 +1,138 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: topics lookups > getTopicDefinitions ids=one 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "golden-topic-version",
+      ],
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-02 00:00:00.000",
+    },
+    "route": "topics-definitions",
+    "sql": "SELECT
+    t.project_id AS projectId,
+    t.id AS topicVersionId,
+    t.stable_id AS topicId,
+    t.created_by_run_id AS createdByRunId,
+    toUnixTimestamp64Milli(t.created_at) AS createdAtMs,
+    t.name AS name,
+    t.description AS description,
+    t.centroid AS centroid,
+    t.radius AS radius,
+    t.labels AS labels,
+    t.representative_summaries AS representativeSummaries,
+    t.metadata AS metadataJson,
+    t.cost_details AS costDetails
+FROM topics AS t
+WHERE (t.project_id = {param1:String})
+    AND (t.id IN ({param2:Array(String)}))
+    AND (t.created_at >= {param3:DateTime64(3, 'UTC')})
+    AND (t.created_at < {param4:DateTime64(3, 'UTC')})
+ORDER BY t.created_at DESC
+LIMIT 1 BY
+    t.project_id,
+    t.id",
+  },
+]
+`;
+
+exports[`golden: topics lookups > getTopicNames ids=one 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": [
+        "golden-topic-version",
+      ],
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-02 00:00:00.000",
+    },
+    "route": "topics-names",
+    "sql": "SELECT
+    t.id AS topicVersionId,
+    t.stable_id AS topicId,
+    t.name AS name
+FROM topics AS t
+WHERE (t.project_id = {param1:String})
+    AND (t.id IN ({param2:Array(String)}))
+    AND (t.created_at >= {param3:DateTime64(3, 'UTC')})
+    AND (t.created_at < {param4:DateTime64(3, 'UTC')})
+ORDER BY t.created_at DESC
+LIMIT 1 BY
+    t.project_id,
+    t.id",
+  },
+]
+`;
+
+exports[`golden: topics lookups > getTopicTraceUnitTimeRange 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-01 00:00:00.000",
+      "param3": "2026-01-02 00:00:00.000",
+      "param4": [
+        "golden-trace",
+      ],
+    },
+    "route": "topics-trace-unit-time",
+    "sql": "SELECT
+    count() AS found,
+    toUnixTimestamp64Milli(min(s.unit_start_time)) AS fromMs,
+    toUnixTimestamp64Milli(max(s.unit_start_time)) AS toMs
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (s.trace_id IN ({param4:Array(String)}))",
+  },
+]
+`;
+
+exports[`golden: topics lookups > hasStoredTopicSummaries cache=miss 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+    },
+    "route": "topics-has-summaries",
+    "sql": "SELECT 1 AS found
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.unit_type = 'trace')
+    AND (s.processing_state = 'complete')
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
+LIMIT 1",
+  },
+]
+`;
+
+exports[`golden: topics lookups > hasTopicEmbeddings 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-model",
+      "param3": 256,
+    },
+    "route": "topics-has-embeddings",
+    "sql": "SELECT 1 AS found
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.processing_state = 'complete')
+    AND (s.embedding_model = {param2:String})
+    AND (s.embedding.size0 = {param3:UInt32})
+LIMIT 1",
+  },
+]
+`;

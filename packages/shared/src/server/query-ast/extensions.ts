@@ -173,6 +173,7 @@ export { toStartOfMinute } from "./extensions/dates";
 export { toStartOfHour } from "./extensions/dates";
 export { toMonday } from "./extensions/dates";
 export { toStartOfMonth } from "./extensions/dates";
+export { toUnixTimestamp64Milli } from "./extensions/dates";
 export type { IntervalUnit } from "./extensions/dates";
 export type { IntervalValue } from "./extensions/dates";
 export { interval } from "./extensions/dates";

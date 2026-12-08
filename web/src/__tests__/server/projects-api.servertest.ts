@@ -56,6 +56,10 @@ const ProjectResponseSchema = z.object({
 const ProjectCreationResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
+  organization: z.object({
+    id: z.literal("seed-org-id"),
+    name: z.string(),
+  }),
   metadata: z.object({}).optional(),
   retentionDays: z.number().nullable().optional(),
 });
@@ -64,6 +68,10 @@ const ProjectCreationResponseSchema = z.object({
 const ProjectUpdateResponseSchema = z.object({
   id: z.string(),
   name: z.string(),
+  organization: z.object({
+    id: z.literal("seed-org-id"),
+    name: z.string(),
+  }),
   metadata: z.object({}).optional(),
   retentionDays: z.number().nullable().optional(),
 });

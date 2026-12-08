@@ -70,6 +70,18 @@ export function toStartOfMonth(
   return functionCall("toStartOfMonth", [dateArg(value)]);
 }
 
+/**
+ * ClickHouse `toUnixTimestamp64Milli(value)`: milliseconds since the epoch.
+ * `value` must be a `DateTime64` column; ClickHouse rejects `DateTime` and
+ * `Date`, which the registry also types as `Date`. The `Int64` result arrives
+ * as a JS `number`.
+ */
+export function toUnixTimestamp64Milli(
+  value: Expression<Date>,
+): ChExpression<number> {
+  return functionCall("toUnixTimestamp64Milli", [value]);
+}
+
 /** Units of {@link interval}, by the ClickHouse function that builds one. */
 const INTERVAL_FUNCTIONS = {
   minute: "toIntervalMinute",

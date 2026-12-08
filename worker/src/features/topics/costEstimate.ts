@@ -5,10 +5,10 @@ import {
   assembleTranscriptContext,
   getTopicCostEstimateEventStream,
   getTopicCostEstimateSample,
+  getTraceTranscriptMaxCharacters,
   getTracingReadinessSettings,
   logger,
   orderObservations,
-  TRACE_TRANSCRIPT_MAX_CHARACTERS,
   type EventsDispatchEventRow,
 } from "@langfuse/shared/src/server";
 import {
@@ -188,7 +188,7 @@ export async function runTopicCostEstimate(
         record.skipped.noContent++;
         return;
       }
-      if (JSON.stringify(context).length > TRACE_TRANSCRIPT_MAX_CHARACTERS) {
+      if (JSON.stringify(context).length > getTraceTranscriptMaxCharacters()) {
         record.skipped.tooLarge++;
         return;
       }
