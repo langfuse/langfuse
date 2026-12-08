@@ -49,10 +49,12 @@ export function TeamInviteDialog({
       <Dialog.Body>
         <p className="text-muted-foreground">
           {TEAM_NOTIFY_COPY.description}{" "}
-          <InlineButton
-            text="About roles"
-            href={TEAM_NOTIFY_COPY.rolesDocsUrl}
-          />
+          <span className="inline-flex text-xs">
+            <InlineButton
+              text="About roles"
+              href={TEAM_NOTIFY_COPY.rolesDocsUrl}
+            />
+          </span>
         </p>
         <TeamInviteFields {...form.fieldsProps} />
         {errorMessage ? (
