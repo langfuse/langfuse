@@ -60,7 +60,7 @@ export function useGatewayAnalyticsFilters({
 
   const filters = useMemo(
     () => [
-      ...anyOfArray(GATEWAY_GROUP_SPEND_DIMENSION, groupIds),
+      ...anyOf(GATEWAY_GROUP_SPEND_DIMENSION, groupIds, "arrayOptions"),
       ...anyOf("aiGatewayKeyOwnerUserId", userIds),
       ...anyOf("aiGatewayKeyId", apiKeyIds),
     ],
@@ -169,12 +169,11 @@ function filterMatchingGatewayKeys(
   });
 }
 
-function anyOf(column: string, values: string[]): FilterState {
+function anyOf(
+  column: string,
+  values: string[],
+  type: "stringOptions" | "arrayOptions" = "stringOptions",
+): FilterState {
   if (values.length === 0) return [];
-  return [{ column, operator: "any of", value: values, type: "stringOptions" }];
-}
-
-function anyOfArray(column: string, values: string[]): FilterState {
-  if (values.length === 0) return [];
-  return [{ column, operator: "any of", value: values, type: "arrayOptions" }];
+  return [{ column, operator: "any of", value: values, type }];
 }

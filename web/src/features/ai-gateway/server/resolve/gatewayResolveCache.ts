@@ -20,6 +20,7 @@ import {
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
   GatewayResolveSpendLimitsSchema,
+  GatewayResolveUserGroupsSchema,
   gatewayApiFormats,
   gatewayProviders,
 } from "@/src/features/ai-gateway/server/provider/registry";
@@ -44,9 +45,7 @@ export const CachedResolveContext = z.object({
   apiKeyName: z.string().nullable().default(null),
   userName: z.string().nullable().default(null),
   userEmail: z.string().nullable().default(null),
-  userGroups: z
-    .array(z.object({ id: z.string(), name: z.string() }))
-    .default([]),
+  userGroups: GatewayResolveUserGroupsSchema.default([]),
   keyMetadata: GatewayMetadataSchema,
   /**
    * Model patterns of the key; null allows every model the admin enabled.

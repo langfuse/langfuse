@@ -4,8 +4,6 @@ import { GatewayAnalyticsFilterBar } from "@/src/features/ai-gateway/components/
 import { useGatewayAnalyticsFilters } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFilters";
 import { useGatewayAnalyticsLabels } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsLabels";
 import { useGatewayAnalyticsView } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsView";
-import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 
 /** Group, user, and gateway key filters next to the Overview title, as on the project Home page. */
 export function GatewayAnalyticsTitleFilters({
@@ -15,16 +13,10 @@ export function GatewayAnalyticsTitleFilters({
   organizationId: string;
   canManageGateway: boolean;
 }) {
-  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
-  const { labels, groupLabels, apiKeyOwnerById, hasGroups } =
-    useGatewayAnalyticsLabels(organizationId);
+  const labelState = useGatewayAnalyticsLabels(organizationId);
   const { showGroupFilter, group, user, apiKey } = useGatewayAnalyticsFilters({
-    labels,
-    groupLabels,
-    apiKeyOwnerById,
+    ...labelState,
     canFilterByUser: canManageGateway,
-    hasGroupsEntitlement,
-    hasGroups,
   });
 
   return (

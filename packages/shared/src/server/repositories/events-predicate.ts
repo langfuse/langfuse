@@ -601,40 +601,54 @@ function lowerStringOptions<B>(
   ]);
 }
 
+function withGuard(
+  guard: Condition | undefined,
+  condition: Condition,
+  mode: "match" | "absent",
+): Condition[] {
+  if (!guard) return [condition];
+  return mode === "match"
+    ? [guard, condition]
+    : [ops.or([ops.not(ops.parens(guard)), condition])];
+}
+
 function lowerArrayOptions<B>(
   eb: B,
   lowering: Extract<ScalarFieldLowering<B>, { kind: "array" }>,
   { op, value: values }: ConditionOf<"arrayOptions">,
 ): Condition[] {
   const array = lowering.value(eb);
-  const prefixedValues = lowering.valuePrefix
-    ? values.map((v) => `${lowering.valuePrefix}${v}`)
-    : values;
-  const list = typedValue<string[]>(prefixedValues, STRING_ARRAY);
+  const hasPrefix = lowering.valuePrefix !== undefined;
+  const list = typedValue<string[]>(
+    hasPrefix ? values.map((v) => `${lowering.valuePrefix}${v}`) : values,
+    STRING_ARRAY,
+  );
   const guard = lowering.guard?.(eb);
   switch (op) {
-    case "any of": {
+    case "any of":
       // ClickHouse's bloom_filter skip index on `metadata_names` requires the
       // indexed column as the first argument of `hasAny`.
-      const match =
-        lowering.valuePrefix !== undefined
+      return withGuard(
+        guard,
+        hasPrefix
           ? hasAny(array, list)
-          : ops(hasAny(list, array), "=", literal(true));
-      return guard ? [guard, match] : [match];
-    }
-    case "none of": {
-      const noMatch =
-        lowering.valuePrefix !== undefined
+          : ops(hasAny(list, array), "=", literal(true)),
+        "match",
+      );
+    case "none of":
+      return withGuard(
+        guard,
+        hasPrefix
           ? ops.not(hasAny(array, list))
-          : ops(hasAny(list, array), "=", literal(false));
-      return guard
-        ? [ops.or([ops.not(ops.parens(guard)), noMatch])]
-        : [noMatch];
-    }
-    case "all of": {
-      const match = ops(hasAll(array, list), "=", literal(true));
-      return guard ? [guard, match] : [match];
-    }
+          : ops(hasAny(list, array), "=", literal(false)),
+        "absent",
+      );
+    case "all of":
+      return withGuard(
+        guard,
+        ops(hasAll(array, list), "=", literal(true)),
+        "match",
+      );
   }
 }
 
@@ -653,27 +667,25 @@ function lowerNull<B>(
   if (lowering.kind === "array") {
     const value = lowering.value(eb);
     const guard = lowering.guard?.(eb);
-    if (lowering.valuePrefix !== undefined || guard) {
-      const hasElement =
-        lowering.valuePrefix !== undefined
-          ? arrayExists(
-              (element) =>
-                startsWith(
-                  element as Expression<string>,
-                  literal(lowering.valuePrefix!),
-                ),
-              [value],
-              { params: ["name"] },
-            )
-          : notEmpty(value);
-      if (op === "is not null") {
-        return guard ? ops.and([guard, hasElement]) : hasElement;
-      }
-      return guard
-        ? ops.or([ops.not(ops.parens(guard)), ops.not(hasElement)])
-        : ops.not(hasElement);
+    if (lowering.valuePrefix === undefined && !guard) {
+      return op === "is null" ? empty(value) : notEmpty(value);
     }
-    return op === "is null" ? empty(value) : notEmpty(value);
+    const hasElement =
+      lowering.valuePrefix !== undefined
+        ? arrayExists(
+            (element) =>
+              startsWith(
+                element as Expression<string>,
+                literal(lowering.valuePrefix!),
+              ),
+            [value],
+            { params: ["name"] },
+          )
+        : notEmpty(value);
+    if (op === "is not null") {
+      return guard ? ops.and([guard, hasElement]) : hasElement;
+    }
+    return withGuard(guard, ops.not(hasElement), "absent")[0];
   }
   const value = lowering.value(eb);
   if (lowering.emptyEqualsNull || lowering.kind === "string") {

@@ -312,6 +312,10 @@ export type GatewayResolveGuardrails = z.infer<
 export const MAX_GATEWAY_RESOLVE_VERSION = 1;
 export type GatewayResolveVersion = 1;
 
+export const GatewayResolveUserGroupsSchema = z.array(
+  z.object({ id: z.string(), name: z.string() }).strict(),
+);
+
 export const GatewayResolveResponseSchema = z
   .object({
     version: z.literal(1),
@@ -349,9 +353,7 @@ export const GatewayResolveResponseSchema = z
         key_name: z.string().nullable(),
         user_name: z.string().nullable(),
         user_email: z.string().nullable(),
-        user_groups: z.array(
-          z.object({ id: z.string(), name: z.string() }).strict(),
-        ),
+        user_groups: GatewayResolveUserGroupsSchema,
         key_metadata: GatewayMetadataSchema,
         provider_connection_id: z.string(),
       })

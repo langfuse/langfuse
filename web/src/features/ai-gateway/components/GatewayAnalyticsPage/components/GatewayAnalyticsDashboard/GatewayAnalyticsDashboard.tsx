@@ -11,8 +11,6 @@ import {
 import { useGatewayAnalyticsFilters } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFilters";
 import { useGatewayAnalyticsLabels } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsLabels";
 import { useGatewayUnpricedUsage } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayUnpricedUsage";
-import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   toAbsoluteTimeRange,
@@ -38,21 +36,10 @@ export function GatewayAnalyticsDashboard({
     [timeRange],
   );
   const fetchQuery = useGatewayAnalyticsFetchQuery(organizationId);
-  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
-  const {
-    labels,
-    groupLabels,
-    apiKeyOwnerById,
-    isPending: labelsPending,
-    hasGroups,
-  } = useGatewayAnalyticsLabels(organizationId);
+  const labelState = useGatewayAnalyticsLabels(organizationId);
   const { filters } = useGatewayAnalyticsFilters({
-    labels,
-    groupLabels,
-    apiKeyOwnerById,
+    ...labelState,
     canFilterByUser: canManageGateway,
-    hasGroupsEntitlement,
-    hasGroups,
   });
 
   return (
@@ -63,8 +50,8 @@ export function GatewayAnalyticsDashboard({
           fetchQuery={fetchQuery}
           timeRange={absoluteTimeRange}
           filters={filters}
-          labels={labels}
-          labelsPending={labelsPending}
+          labels={labelState.labels}
+          labelsPending={labelState.isPending}
           canManageGateway={canManageGateway}
         />
       )}
