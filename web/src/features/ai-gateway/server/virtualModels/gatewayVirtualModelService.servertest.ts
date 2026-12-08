@@ -15,7 +15,7 @@ import {
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 describe("virtual model schemas, API format compatibility, and access policy patterns", () => {
-  it("validates slug format and rejects uppercase or invalid characters", () => {
+  it("normalizes slug casing and rejects invalid characters", () => {
     expect(GatewayVirtualModelSlugSchema.parse("coding-v2")).toBe("coding-v2");
     expect(GatewayVirtualModelSlugSchema.parse("  Coding-V2 ")).toBe(
       "coding-v2",
@@ -163,9 +163,11 @@ describe("virtual model schemas, API format compatibility, and access policy pat
         ],
         session: { user: { id: "user-1" } } as never,
       }),
-    ).rejects.toThrow(
-      "All models in a virtual model must support at least one common API format",
-    );
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      message:
+        "All models in a virtual model must support at least one common API format",
+    });
   });
 
   it("matches router:* and router:<slug> in model access policies and pattern helpers", () => {
