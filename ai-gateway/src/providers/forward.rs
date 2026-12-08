@@ -25,7 +25,7 @@ use tokio::time::Instant;
 use super::{
     DestinationClients, ForwardError, ForwardRequest, InFlight, ProviderError, ProviderTransport,
     RequestBody, Route, StreamOptions, apply_connection_auth, chat_completions,
-    extra_connection_headers, finish_forward_response, routing, spawn_detached,
+    extra_connection_headers, finish_forward_response, routing_policy, spawn_detached,
 };
 use crate::{
     capture::RelayOutcome,
@@ -218,7 +218,7 @@ async fn plan_candidates(
         None
     };
     let client_metadata = captured_client_metadata.or(extracted_client_metadata.as_ref());
-    routing::plan_candidate_indices(plan, headers, client_metadata, correlation_id)
+    routing_policy::plan_candidate_indices(plan, headers, client_metadata, correlation_id)
         .into_iter()
         .map(|(step_index, target_index)| CandidateTarget::Routed {
             step_index,
@@ -395,7 +395,7 @@ async fn send_attempts(
         let attempt_deadline = attempt_headers_deadline(&attempts, &execution);
         match send_one_attempt(upstream, attempt_deadline).await {
             Ok(response) => {
-                if !is_last && routing::should_fallback_status(response.status()) {
+                if !is_last && routing_policy::should_fallback_status(response.status()) {
                     execution.capture.emit_failed_attempt(
                         RelayOutcome::Eof,
                         Some(response.status().as_u16()),

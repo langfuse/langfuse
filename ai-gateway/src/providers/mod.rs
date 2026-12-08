@@ -1,9 +1,9 @@
 mod chat_completions;
 pub(crate) use chat_completions::StreamOptions;
+mod forward;
 pub(crate) mod model_list;
 mod outbound;
-mod routed;
-mod routing;
+mod routing_policy;
 pub(crate) mod usage;
 
 use std::{
@@ -343,7 +343,7 @@ impl ProviderTransport {
         input: ForwardRequest<'_>,
         correlation: &mut RequestCorrelation,
     ) -> Result<Response<Body>, ForwardError> {
-        Box::pin(routed::forward(self, input, correlation)).await
+        Box::pin(forward::forward(self, input, correlation)).await
     }
 
     pub(super) fn stall_timeout(&self) -> Duration {
