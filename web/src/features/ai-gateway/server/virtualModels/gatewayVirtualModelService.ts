@@ -6,10 +6,10 @@ import {
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 
 import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
-import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayVirtualModelSlug";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
-import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/intersectGatewayApiFormats";
-import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSteps";
+import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/formatGatewayVirtualModelSlug";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
+import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
+import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSteps";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
   GatewayVirtualModelRow,

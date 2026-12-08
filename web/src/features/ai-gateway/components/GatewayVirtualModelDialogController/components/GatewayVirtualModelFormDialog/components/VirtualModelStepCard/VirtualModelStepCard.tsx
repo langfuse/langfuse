@@ -7,9 +7,9 @@ import { SelectInput } from "@/src/components/design-system/fields/SelectInput/S
 import { GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
-import { distributeVirtualModelWeights } from "@/src/features/ai-gateway/fns/distributeVirtualModelWeights";
-import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/formatVirtualModelTargetValue";
-import { parseVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/parseVirtualModelTargetValue";
+import { distributeVirtualModelWeights } from "@/src/features/ai-gateway/fns/virtualModels/distributeVirtualModelWeights";
+import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
+import { parseVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/parseVirtualModelTargetValue";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayVirtualModelStep } from "@/src/features/ai-gateway/types/gatewayVirtualModel";

@@ -6,7 +6,7 @@ import {
   type GatewayVirtualModelFormValues,
 } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/GatewayVirtualModelFormDialog";
 import type { VirtualModelSelectableOption } from "@/src/features/ai-gateway/components/GatewayVirtualModelDialogController/components/GatewayVirtualModelFormDialog/components/VirtualModelStepCard/VirtualModelStepCard";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useInvalidateGatewayVirtualModels } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayVirtualModels";
 import type { GatewayVirtualModelRow } from "@/src/features/ai-gateway/types/gatewayVirtualModel";

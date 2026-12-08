@@ -19,11 +19,11 @@ import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/
 import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayVirtualModelSlug";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
+import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/formatGatewayVirtualModelSlug";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
-import { parseGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSlug";
-import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSteps";
+import { parseGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSlug";
+import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSteps";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";

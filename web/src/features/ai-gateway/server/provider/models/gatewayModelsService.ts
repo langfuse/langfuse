@@ -9,12 +9,12 @@ import type { Cluster, Redis } from "ioredis";
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayVirtualModelSlug";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
+import { formatGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/formatGatewayVirtualModelSlug";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
-import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSteps";
+import { parseGatewayVirtualModelSteps } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSteps";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {

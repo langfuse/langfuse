@@ -13,7 +13,7 @@ import {
   type GatewayApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 
-import { parseGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/parseGatewayVirtualModelSlug";
+import { parseGatewayVirtualModelSlug } from "@/src/features/ai-gateway/fns/virtualModels/parseGatewayVirtualModelSlug";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
 

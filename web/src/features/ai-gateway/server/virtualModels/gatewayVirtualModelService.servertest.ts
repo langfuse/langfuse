@@ -6,8 +6,8 @@ import {
   describeGatewayModelPattern,
   toTypedGatewayModelPattern,
 } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
-import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/getVirtualModelTargetApiFormats";
-import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/intersectGatewayApiFormats";
+import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
+import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
 import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
 import {
   GatewayVirtualModelSlugSchema,

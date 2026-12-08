@@ -15,7 +15,7 @@ import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
   GATEWAY_VIRTUAL_MODEL_PREFIX,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
-import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/formatVirtualModelTargetValue";
+import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import {
   GatewayVirtualModelSlugSchema,
