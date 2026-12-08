@@ -1,6 +1,6 @@
 import { ArrowRight, User } from "@langfuse/icons";
 
-import preview from "../../../../.storybook/preview";
+import preview from "../../../../../../.storybook/preview";
 import { TextLink } from "./TextLink";
 
 const meta = preview.meta({

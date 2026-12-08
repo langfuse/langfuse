@@ -264,7 +264,7 @@ type CreateAgUiStreamOptions = {
     toolPolicy: InAppAgentToolPolicy;
     runOverride?: string;
   };
-  redirectAction: {
+  productUrl: {
     projectId: string;
     isV4Enabled: boolean;
   };
@@ -295,18 +295,10 @@ export async function createAgUiStream(params: {
     useLocalPrompt: params.options.useLocalPrompt,
     variables: {
       productUrlToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
-      // Kept so pre-sync managed prompt versions do not leave an unresolved
-      // {{redirectToolName}} placeholder; managed prompts are synced on deploy.
-      redirectToolName: IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
       sandboxFilesystem: formatSandboxContext(params.options.sandbox),
       sidebarHiddenEnvironments: DEFAULT_SIDEBAR_HIDDEN_ENVIRONMENTS.map(
         (environment) => `"${environment}"`,
       ).join(", "),
-      // Older managed prompt versions still interpolate these slots.
-      // Keep them empty so they do not leak into the cached system prefix.
-      currentDate: "",
-      screenContext: "",
-      userContext: "",
     },
   });
   const instrumentation = createInAppAgentInstrumentation({
@@ -1224,8 +1216,8 @@ async function createMastraAdapter(params: {
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
             [IN_APP_AGENT_PRODUCT_URL_TOOL_NAME]: createProductUrlTool({
-              projectId: params.options.redirectAction.projectId,
-              isV4Enabled: params.options.redirectAction.isV4Enabled,
+              projectId: params.options.productUrl.projectId,
+              isV4Enabled: params.options.productUrl.isV4Enabled,
             }),
             [IN_APP_AGENT_QUESTIONNAIRE_TOOL_NAME]: createQuestionnaireTool(),
             ...(params.options.sandbox
@@ -1560,12 +1552,8 @@ async function getSystemPromptInstructions(params: {
   langfuseClient?: LangfuseClient;
   useLocalPrompt: boolean;
   variables: {
-    currentDate: string;
     productUrlToolName: string;
-    redirectToolName: string;
     sandboxFilesystem: string;
-    screenContext: string;
-    userContext: string;
     sidebarHiddenEnvironments: string;
   };
 }): Promise<{ instructions: string; prompt: InAppAgentPromptMetadata }> {

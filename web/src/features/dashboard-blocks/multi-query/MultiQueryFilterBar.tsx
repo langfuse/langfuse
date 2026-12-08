@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { type z } from "zod";
 import { type FilterState } from "@langfuse/shared";
 import { type ViewVersion, type views } from "@langfuse/shared/query";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { SearchComposer } from "@/src/features/search-bar/components/SearchComposer/SearchComposer";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { SearchBarStoreProvider } from "@/src/features/search-bar/store/SearchBarStoreProvider";
@@ -131,9 +131,7 @@ export function MultiQueryFilterBar({
             {"value" in filter ? JSON.stringify(filter.value) : ""}. Switch to a
             compatible data source to edit it.
           </span>
-          <Button
-            variant="text"
-            size="sm"
+          <InlineButton
             text="Remove"
             onClick={() =>
               apply(editorFilters.filter((item) => item !== filter))
