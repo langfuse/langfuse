@@ -354,7 +354,10 @@ fn generic_usage(
             }
         }
     }
-    let mut usage = normalize_generic_usage(generic);
+    let xai_model = extract_model_name(attributes)
+        .as_deref()
+        .is_some_and(is_xai_model);
+    let mut usage = normalize_generic_usage(generic, xai_model);
     if scope_name == "gcp.vertex.agent" && !usage.contains_key("input_cached_tokens") {
         if let Some(cached) = parse_cache
             .parse_or_self(attributes.get(VERTEX_IO[0][1]))
@@ -742,10 +745,22 @@ const CLAUDE_CACHE_WRITE_TTL_ATTRIBUTES: [(&str, &str); 2] = [
     ),
 ];
 
-fn normalize_generic_usage(raw: Usage) -> Usage {
+fn normalize_generic_usage(raw: Usage, xai_model: bool) -> Usage {
     let mut values =
         GENERIC_USAGE.map(|(_, sources)| sources.iter().find_map(|key| raw.get(*key)).copied());
-    let [input, output, _, cached, creation, five_minute, one_hour, reasoning, audio] = values;
+    let [input, output, total, cached, creation, five_minute, one_hour, reasoning, audio] = values;
+    // xAI leaves reasoning out of the completion count; its total counts both.
+    let reasoning_counted_apart = xai_model
+        && matches!(
+            (input, output, total),
+            (Some(input), Some(output), Some(total))
+                if total >= input + output + reasoning.unwrap_or(0.0)
+        );
+    let reasoning = if reasoning_counted_apart {
+        0.0
+    } else {
+        reasoning.unwrap_or(0.0)
+    };
     let breakdown = five_minute.unwrap_or(0.0) + one_hour.unwrap_or(0.0);
     let remainder = if creation.is_some() && (five_minute.is_some() || one_hour.is_some()) {
         (creation.unwrap_or(0.0) - breakdown).max(0.0)
@@ -754,8 +769,7 @@ fn normalize_generic_usage(raw: Usage) -> Usage {
     };
     // Keep the arithmetic order: cache TTLs split the aggregate before reducing total input.
     values[0] = input.map(|value| (value - cached.unwrap_or(0.0) - remainder - breakdown).max(0.0));
-    values[1] =
-        output.map(|value| (value - reasoning.unwrap_or(0.0) - audio.unwrap_or(0.0)).max(0.0));
+    values[1] = output.map(|value| (value - reasoning - audio.unwrap_or(0.0)).max(0.0));
     values[4] = creation.map(|_| remainder);
     let mut result = raw
         .into_iter()
@@ -825,6 +839,34 @@ mod tests {
         assert_eq!(usage.get("input"), Some(&json!(7)));
         assert_eq!(usage.get("output"), Some(&json!(6)));
         assert_eq!(usage.get("__proto__"), None);
+    }
+
+    #[test]
+    fn generic_xai_usage_keeps_completion_when_total_counts_reasoning_apart() {
+        for (model, expected_output) in [("grok-4.20-reasoning", 20), ("gpt-4o", 0)] {
+            let attrs = json!({
+                "llm.model_name": model,
+                "llm.token_count.prompt": 100,
+                "llm.token_count.completion": 20,
+                "llm.token_count.completion_details.reasoning": 30,
+                "llm.token_count.total": 150,
+            });
+            let usage = extract_usage_details(
+                attrs.as_object().unwrap(),
+                "unknown",
+                &mut JsonParseCache::default(),
+            );
+            assert_eq!(
+                usage.get("output"),
+                Some(&json!(expected_output)),
+                "{model}"
+            );
+            assert_eq!(
+                usage.get("output_reasoning_tokens"),
+                Some(&json!(30)),
+                "{model}"
+            );
+        }
     }
 
     #[test]

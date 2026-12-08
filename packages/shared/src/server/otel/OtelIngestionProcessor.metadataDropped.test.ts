@@ -299,6 +299,24 @@ describe("xAI Grok usage on direct events", () => {
 
     expect(event.providedUsageDetails).toEqual(grokUsage);
   });
+
+  it("keeps the completion count of OpenInference token counts", () => {
+    const batch = buildBatch(
+      Object.entries({
+        "langfuse.observation.type": "generation",
+        "llm.model_name": "grok-4.20-reasoning",
+        "llm.token_count.prompt": "100",
+        "llm.token_count.prompt_details.cache_read": "40",
+        "llm.token_count.completion": "20",
+        "llm.token_count.completion_details.reasoning": "30",
+        "llm.token_count.total": "150",
+      }).map(([key, value]) => ({ key, value: { stringValue: value } })),
+    );
+
+    const [event] = createProcessor().processToEvent(batch);
+
+    expect(event.providedUsageDetails).toEqual(grokUsage);
+  });
 });
 
 describe("raw OTLP empty attribute values", () => {

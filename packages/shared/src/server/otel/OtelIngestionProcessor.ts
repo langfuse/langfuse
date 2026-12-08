@@ -55,6 +55,7 @@ import {
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
 import { normalizeXaiChatCompletionUsage } from "../../domain/normalizeXaiChatCompletionUsage";
+import { isXaiModel } from "../../domain/isXaiModel";
 
 export const AI_GATEWAY_INSTRUMENTATION_SCOPE_NAME = "langfuse-ai-gateway";
 
@@ -3483,6 +3484,13 @@ export class OtelIngestionProcessor {
       rawUsageDetails["reasoning.output_tokens"] ??
       rawUsageDetails["completion_details.reasoning"];
     const outputAudioTokens = rawUsageDetails["completion_details.audio"];
+    // xAI leaves reasoning out of the completion count; its total counts both.
+    const reasoningCountedApart =
+      isXaiModel(this.extractModelName(attributes)) &&
+      inputTokens !== undefined &&
+      outputTokens !== undefined &&
+      totalTokens !== undefined &&
+      totalTokens >= inputTokens + outputTokens + (outputReasoningTokens ?? 0);
 
     const normalizedUsageDetails = Object.entries(rawUsageDetails).reduce(
       (acc: Record<string, number>, [key, value]) => {
@@ -3543,7 +3551,9 @@ export class OtelIngestionProcessor {
 
     if (outputTokens !== undefined) {
       normalizedUsageDetails.output = Math.max(
-        outputTokens - (outputReasoningTokens ?? 0) - (outputAudioTokens ?? 0),
+        outputTokens -
+          (reasoningCountedApart ? 0 : (outputReasoningTokens ?? 0)) -
+          (outputAudioTokens ?? 0),
         0,
       );
     }

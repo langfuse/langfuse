@@ -1,4 +1,4 @@
-const XAI_MODEL_PATTERN = /^(?:xai\/|x-ai\/)?grok-/i;
+import { isXaiModel } from "./isXaiModel";
 
 type ChatCompletionUsage = Record<string, unknown> & {
   prompt_tokens: number;
@@ -19,10 +19,6 @@ export function normalizeXaiChatCompletionUsage(
 ): unknown {
   if (!isXaiModel(model) || !isChatCompletionUsage(usage)) return usage;
   return countReasoningAsCompletion(dropPromptTextTokens(usage));
-}
-
-function isXaiModel(model: unknown): boolean {
-  return typeof model === "string" && XAI_MODEL_PATTERN.test(model);
 }
 
 function isChatCompletionUsage(usage: unknown): usage is ChatCompletionUsage {

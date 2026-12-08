@@ -276,20 +276,20 @@ export const UsageDetails = z
   ])
   .nullish();
 
-// xAI's usage can only be told apart by the generation's model, which the
+// xAI's usage can only be told apart by the observation's model, which the
 // field-level `UsageDetails` schema does not see.
-function normalizeXaiGenerationUsage(body: unknown) {
+function normalizeXaiObservationUsage(body: unknown) {
   if (typeof body !== "object" || body === null || !("usageDetails" in body)) {
     return body;
   }
-  const generation = body as { model?: unknown; usageDetails: unknown };
+  const observation = body as { model?: unknown; usageDetails: unknown };
   const usageDetails = normalizeXaiChatCompletionUsage(
-    generation.model,
-    generation.usageDetails,
+    observation.model,
+    observation.usageDetails,
   );
-  return usageDetails === generation.usageDetails
+  return usageDetails === observation.usageDetails
     ? body
-    : { ...generation, usageDetails };
+    : { ...observation, usageDetails };
 }
 
 /** Default environment name used when no environment is specified. */
@@ -445,32 +445,35 @@ export const LegacyGenerationPatchSchema = z.object({
   version: z.string().nullish(),
 });
 
-export const LegacyObservationBody = z.object({
-  id: idSchema.nullish(),
-  traceId: idSchema.nullish(),
-  type: z.enum(["GENERATION", "SPAN", "EVENT"]),
-  name: z.string().nullish(),
-  startTime: stringDateTime,
-  endTime: stringDateTime,
-  completionStartTime: stringDateTime,
-  model: z.string().nullish(),
-  modelParameters: z
-    .record(
-      z.string(),
-      z.union([z.string(), z.number(), z.boolean()]).nullish(),
-    )
-    .nullish(),
-  input: jsonSchema.nullish(),
-  output: jsonSchema.nullish(),
-  usage: usage,
-  usageDetails: UsageDetails,
-  costDetails: CostDetails,
-  metadata: jsonSchema.nullish(),
-  parentObservationId: z.string().nullish(),
-  level: ObservationLevel.nullish(),
-  statusMessage: z.string().nullish(),
-  version: z.string().nullish(),
-});
+export const LegacyObservationBody = z.preprocess(
+  normalizeXaiObservationUsage,
+  z.object({
+    id: idSchema.nullish(),
+    traceId: idSchema.nullish(),
+    type: z.enum(["GENERATION", "SPAN", "EVENT"]),
+    name: z.string().nullish(),
+    startTime: stringDateTime,
+    endTime: stringDateTime,
+    completionStartTime: stringDateTime,
+    model: z.string().nullish(),
+    modelParameters: z
+      .record(
+        z.string(),
+        z.union([z.string(), z.number(), z.boolean()]).nullish(),
+      )
+      .nullish(),
+    input: jsonSchema.nullish(),
+    output: jsonSchema.nullish(),
+    usage: usage,
+    usageDetails: UsageDetails,
+    costDetails: CostDetails,
+    metadata: jsonSchema.nullish(),
+    parentObservationId: z.string().nullish(),
+    level: ObservationLevel.nullish(),
+    statusMessage: z.string().nullish(),
+    version: z.string().nullish(),
+  }),
+);
 
 export const SdkLogEvent = z.object({
   log: jsonSchema,
@@ -561,7 +564,7 @@ const createAllIngestionSchemas = ({
 
   const CreateGenerationBody = z
     .preprocess(
-      normalizeXaiGenerationUsage,
+      normalizeXaiObservationUsage,
       CreateSpanBody.extend({
         completionStartTime: stringDateTime,
         model: z.string().nullish(),
@@ -582,7 +585,7 @@ const createAllIngestionSchemas = ({
 
   const UpdateGenerationBody = z
     .preprocess(
-      normalizeXaiGenerationUsage,
+      normalizeXaiObservationUsage,
       UpdateSpanBody.extend({
         completionStartTime: stringDateTime,
         model: z.string().nullish(),

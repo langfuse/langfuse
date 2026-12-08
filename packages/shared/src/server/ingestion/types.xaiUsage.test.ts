@@ -93,4 +93,21 @@ describe("generation usage ingestion", () => {
 
     expect(event.body).toMatchObject({ usageDetails: expected });
   });
+
+  it("reads Grok usage on legacy observation events", () => {
+    const event = createIngestionEventSchema().parse({
+      id: "event-1",
+      timestamp: "2026-12-08T10:00:00.000Z",
+      type: "observation-create",
+      body: {
+        id: "generation-1",
+        traceId: "trace-1",
+        type: "GENERATION",
+        model: "grok-4.20-reasoning",
+        usageDetails: rawGrokUsage,
+      },
+    });
+
+    expect(event.body).toMatchObject({ usageDetails: cases[0].expected });
+  });
 });
