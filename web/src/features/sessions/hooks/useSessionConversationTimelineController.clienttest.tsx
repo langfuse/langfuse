@@ -515,6 +515,40 @@ describe("useSessionConversationTimelineController", () => {
     expect(result.current.activeItemId).toBe("trace:2");
     expect(feed.scrollTop).toBe(600);
   });
+  it("scrolls once to the trace that was open when session messages mount", async () => {
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-1", "trace-2", "trace-3", "trace-b"].map(
+      (id) => ({
+        trace: { ...trace, id },
+        itemId: id,
+      }),
+    );
+    for (const item of traces) {
+      const entry = document.createElement("div");
+      entry.dataset.sessionTraceId = item.trace.id;
+      entry.dataset.sessionItemId = item.itemId;
+      entry.getBoundingClientRect = () =>
+        new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
+      feed.append(entry);
+    }
+    const { rerender } = renderHook(
+      ({ items }: { items: { trace: typeof trace; itemId: string }[] }) =>
+        useSessionConversationTimelineController(items, undefined, "trace-b"),
+      { initialProps: { items: traces.slice(0, 4) } },
+    );
+    expect(feed.scrollTop).toBe(0);
+    rerender({ items: traces });
+    expect(feed.scrollTop).toBe(300);
+    await act(
+      async () =>
+        await new Promise((resolve) => window.setTimeout(resolve, 300)),
+    );
+    feed.scrollTop = 40;
+    virtualizer.scrollOffset = 40;
+    rerender({ items: [...traces] });
+    expect(feed.scrollTop).toBe(40);
+  });
+
   it("scrolls to the exact row when multiple rows share an observation", () => {
     const feed = document.createElement("div");
     Object.defineProperty(feed, "clientHeight", { value: 500 });

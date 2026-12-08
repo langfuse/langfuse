@@ -603,6 +603,7 @@ function TraceContent({
                 observationId: tracePeekParams.get("observation") ?? undefined,
               }
             : undefined,
+          initialTraceId: trace?.id,
           onViewChange: (value) =>
             setTraceView(
               value === "messages" ? "messages" : undefined,

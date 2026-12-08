@@ -35,6 +35,7 @@ type ConnectedModernSessionBodyTimelineProps = {
     ComponentProps<typeof ConnectedSessionConversationTimeline>,
     { state: "loaded" }
   >["activePeek"];
+  initialTraceId?: string;
   filterState?: FilterState;
   sidebarMode: ComponentProps<
     typeof ConnectedSessionConversationTimeline
@@ -51,6 +52,7 @@ export function ConnectedModernSessionBodyTimeline({
   sessionId,
   openPeek,
   activePeek,
+  initialTraceId,
   filterState,
   sidebarMode,
   annotationActions,
@@ -162,6 +164,7 @@ export function ConnectedModernSessionBodyTimeline({
           return current;
         return nextTraceIds;
       }),
+    initialTraceId,
   );
   const expandedTraceIds = new Set(
     entries

@@ -25,7 +25,7 @@ export function ConnectedSessionMessagesView({
   enabled: boolean;
 }) {
   const router = useRouter();
-  const { nodeMap } = useTraceData();
+  const { nodeMap, trace } = useTraceData();
   const { openDetails } = useSelection();
   const tracesQuery = useSessionMessageTraces({
     projectId,
@@ -73,6 +73,7 @@ export function ConnectedSessionMessagesView({
         ),
       );
     },
+    trace?.id,
   );
   const openTrace = (
     row: (typeof traces)[number],
