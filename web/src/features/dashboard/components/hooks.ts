@@ -1,5 +1,5 @@
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
-import { type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import type { MissingBucketValue } from "@/src/features/widgets/chart-library/chart-props";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
@@ -38,8 +38,7 @@ export const useAllModels = (
     {
       projectId,
       version: metricsVersion,
-      query: {
-        view: "observations",
+      query: dashboardQuery(metricsVersion, "observations", {
         dimensions: [{ field: "providedModelName" }],
         metrics: [],
         filters: [
@@ -55,7 +54,7 @@ export const useAllModels = (
         fromTimestamp: fromTimestamp.toISOString(),
         toTimestamp: toTimestamp.toISOString(),
         orderBy: null,
-      },
+      }),
     },
     {
       trpc: {

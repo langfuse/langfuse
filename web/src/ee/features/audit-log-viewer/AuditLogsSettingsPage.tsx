@@ -27,9 +27,7 @@ export function AuditLogsSettingsPage(props: { projectId: string }) {
         </Banner>
       );
     }
-    return (
-      <ConnectedAuditLogsTable scope="project" projectId={props.projectId} />
-    );
+    return <ConnectedAuditLogsTable.Project projectId={props.projectId} />;
   })();
 
   return (

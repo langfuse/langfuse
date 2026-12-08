@@ -196,6 +196,38 @@ pub(crate) fn response_spec(
     }
 }
 
+const FAST_TIERS: &[&str] = &["fast", "priority", "ultrafast"];
+const FAST_SPEED: &[&str] = &["fast"];
+const FAST_MODE_RULES: &[crate::policy_limits::Rule] = &[
+    (
+        &[&["service_tier"]],
+        crate::policy_limits::Check::FastMode(FAST_TIERS),
+    ),
+    (
+        &[&["speed"]],
+        crate::policy_limits::Check::FastMode(FAST_SPEED),
+    ),
+];
+
+/// Where requests on `route` carry reasoning and fast-mode parameters, for policy limits.
+pub(crate) fn policy_limit_rules(
+    route: crate::providers::Route,
+) -> &'static [&'static [crate::policy_limits::Rule]] {
+    use crate::providers::Route;
+    match route {
+        Route::OpenAiChatCompletions => &[
+            FAST_MODE_RULES,
+            openai_responses::POLICY_LIMIT_RULES,
+            openai_chat_completions::POLICY_LIMIT_RULES,
+        ],
+        Route::OpenAiResponses | Route::OpenAiResponsesCompact => {
+            &[FAST_MODE_RULES, openai_responses::POLICY_LIMIT_RULES]
+        }
+        Route::AnthropicMessages => &[FAST_MODE_RULES, anthropic_messages::POLICY_LIMIT_RULES],
+        Route::OpenAiDecisions | Route::OpenAiEmbeddings | Route::AnthropicCountTokens => &[],
+    }
+}
+
 /// Owned before dispatch and moved into the response body. Drop also covers a
 /// cancelled provider future before response headers have arrived.
 pub(crate) struct ExecutionCapture {
@@ -218,7 +250,10 @@ pub(crate) struct ExecutionCapture {
     parse_growth: Option<ResponseParseGrowth>,
     parse_reservation: Option<Box<dyn Send + Sync>>,
     rejection: Option<GatewayRejection>,
+    suppress_input: bool,
     suppress_output: bool,
+    /// The caller left before the response; the execution still ran to its end.
+    client_disconnected: bool,
 }
 
 impl ExecutionCapture {
@@ -245,7 +280,9 @@ impl ExecutionCapture {
             parse_growth: None,
             parse_reservation: None,
             rejection: None,
+            suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
         }
     }
 
@@ -315,7 +352,9 @@ impl ExecutionCapture {
             parse_growth: None,
             parse_reservation: None,
             rejection: None,
+            suppress_input: false,
             suppress_output: false,
+            client_disconnected: false,
         }
     }
 
@@ -352,8 +391,14 @@ impl ExecutionCapture {
         spend_limits: Option<crate::spend::SpendRecording>,
         parse_growth: Option<ResponseParseGrowth>,
     ) {
-        if spend_limits.is_some() {
+        if let Some(recording) = &spend_limits {
             self.parse_growth = parse_growth;
+            let group_limit_ids = recording.group_limit_ids();
+            if !group_limit_ids.is_empty()
+                && let Some(metadata) = self.metadata.as_object_mut()
+            {
+                metadata.insert("group_spend_limit_ids".into(), json!(group_limit_ids));
+            }
         }
         self.spend_limits = spend_limits;
     }
@@ -388,11 +433,29 @@ impl ExecutionCapture {
         self.rejection = Some(rejection);
     }
 
+    /// Drops captured request input while preserving requested model, parameters,
+    /// and request metadata so refused requests on keys with `REDACT`/`ENFORCE`
+    /// guardrails do not persist unredacted input in FULL ingestion.
+    pub(crate) fn suppress_input(&mut self) {
+        self.suppress_input = true;
+    }
+
     /// Drops captured model output while preserving usage, model, and status
     /// facts so aborted or fail-closed response guardrail paths still charge
     /// spend limits without persisting unredacted output in FULL ingestion.
     pub(crate) fn suppress_output(&mut self) {
         self.suppress_output = true;
+    }
+
+    /// Finishing delivers a generation or charges spend limits.
+    pub(crate) fn records_on_finish(&self) -> bool {
+        self.delivery.is_some() || self.spend_limits.is_some()
+    }
+
+    /// The caller hung up before the response arrived, so an execution that still
+    /// reads the response to its end is recorded as cancelled.
+    pub(crate) fn record_client_disconnect(&mut self) {
+        self.client_disconnected = true;
     }
 
     pub(crate) fn record_response(&mut self, status: u16, headers: &HeaderMap) {
@@ -435,6 +498,11 @@ impl ExecutionCapture {
     }
 
     pub(crate) fn finish(&mut self, outcome: RelayOutcome) {
+        let outcome = if self.client_disconnected && outcome == RelayOutcome::Eof {
+            RelayOutcome::Cancelled
+        } else {
+            outcome
+        };
         let span = self.span.clone();
         let _entered = span.enter();
         crate::observability::execution_failed(outcome);
@@ -467,8 +535,17 @@ impl ExecutionCapture {
         self.deliver(facts);
     }
 
-    fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
+    pub(crate) fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
         let (api_format, mut inference) = self.protocol.take()?.into_facts();
+        // Only replace a captured input so USAGE mode and existing omissions
+        // (size_limit, content_encoding) stay unchanged.
+        if self.suppress_input && inference.input.take().is_some() {
+            inference.input_complete = false;
+            inference.input_omission = Some(InputOmission {
+                reason: InputOmissionReason::Guardrail,
+                body_bytes: self.request_body_bytes,
+            });
+        }
         if self.suppress_output {
             inference.output = None;
             inference.output_complete = false;
@@ -486,6 +563,7 @@ impl ExecutionCapture {
             response_body_bytes: self.response_body_bytes,
             metadata: std::mem::take(&mut self.metadata),
             outcome,
+            client_disconnected: self.client_disconnected,
             charged_cost_details: None,
             rejection: self.rejection.take(),
             inference,

@@ -34,7 +34,7 @@ export const SCORE_V2_RELATIONS = {
 // New views build their SQL on the query AST, not from these `sql` strings: see ./AGENTS.md.
 // Make sure to update web/src/features/dashboard/lib/dashboardUiTableToViewMapping.ts if you make changes
 
-export const traceView: ViewDeclarationType = {
+export const traceView = {
   name: "traces",
   description:
     "Traces represent a group of observations and typically represent a single request or operation.",
@@ -179,11 +179,11 @@ export const traceView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "timestamp",
+  timeDimension: "timestamp" as const,
   baseCte: `traces FINAL`,
-};
+} satisfies ViewDeclarationType;
 
-export const eventsTracesView: ViewDeclarationType = {
+export const eventsTracesView = {
   name: "events_traces",
   description:
     "Traces built from events table aggregation - mirrors v1 traces view with 100% API compatibility.",
@@ -376,7 +376,7 @@ export const eventsTracesView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "start_time",
+  timeDimension: "start_time" as const,
   // Trace aggregation can use either semantic-root representation without
   // changing result cardinality, so app roots remain useful here.
   rootEventCondition: {
@@ -384,11 +384,9 @@ export const eventsTracesView: ViewDeclarationType = {
     condition: eventsTableIsRootObservationSqlForAlias("events_traces"),
   },
   baseCte: `events_core events_traces`,
-};
+} satisfies ViewDeclarationType;
 
-const createEvaluatorDimensions = (
-  tableAlias: string,
-): DimensionsDeclarationType => ({
+const createEvaluatorDimensions = (tableAlias: string) => ({
   evaluatorId: {
     sql: `coalesce(nullIf(${tableAlias}.evaluator_id, ''), ${tableAlias}.evaluation_rule_id)`,
     alias: "evaluatorId",
@@ -407,7 +405,7 @@ const createEvaluatorDimensions = (
   },
 });
 
-export const observationsView: ViewDeclarationType = {
+export const observationsView = {
   name: "observations",
   description:
     "Observations represent individual requests or operations within a trace, such as Spans, Generations, Events, and agent-specific types like Agents and Tools.",
@@ -715,11 +713,11 @@ export const observationsView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "start_time",
+  timeDimension: "start_time" as const,
   baseCte: `observations FINAL`,
-};
+} satisfies ViewDeclarationType;
 
-const scoreBaseDimensions: DimensionsDeclarationType = {
+const scoreBaseDimensions = {
   traceName: {
     sql: "traces.name",
     alias: "traceName",
@@ -790,10 +788,10 @@ const scoreBaseDimensions: DimensionsDeclarationType = {
     relationTable: "observations",
     description: "Version of the prompt used for the observation.",
   },
-};
+} satisfies DimensionsDeclarationType;
 
 // v2 scores dimensions
-const scoresV2BaseDimensions: DimensionsDeclarationType = {
+const scoresV2BaseDimensions = {
   sessionId: {
     sql: "scores.session_id",
     alias: "sessionId",
@@ -898,13 +896,16 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     highCardinality: true,
     uiHidden: true,
   },
+} satisfies DimensionsDeclarationType;
+
+/** The score views' base dimensions by version: v1 joins traces and observations, v2 reads the events-backed relations. */
+const scoreBaseDimensionsByVersion = {
+  v1: scoreBaseDimensions,
+  v2: scoresV2BaseDimensions,
 };
 
 // Factory for shared score-specific dimensions (both numeric and categorical)
-const createScoreSpecificDimensions = (
-  tableAlias: string,
-  isV2 = false,
-): DimensionsDeclarationType => ({
+const createScoreSpecificDimensions = (tableAlias: string, isV2 = false) => ({
   id: {
     sql: `${tableAlias}.id`,
     alias: "id",
@@ -1046,9 +1047,9 @@ const createScoreTableRelations = (
   };
 };
 
-function scoresNumericViewBase(version: "v1" | "v2"): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+/** The numeric scores view for `version`; `Ver` keeps that version's base dimension names in the returned type. */
+function scoresNumericViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_numeric",
     description:
@@ -1092,14 +1093,14 @@ function scoresNumericViewBase(version: "v1" | "v2"): ViewDeclarationType {
         type: "stringOptions" as const,
       },
     ], // Numeric
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_numeric FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-function scoresCategoricalViewBase(version: "v1" | "v2"): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+/** The categorical scores view for `version`; `Ver` keeps that version's base dimension names in the returned type. */
+function scoresCategoricalViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_categorical",
     description:
@@ -1133,14 +1134,14 @@ function scoresCategoricalViewBase(version: "v1" | "v2"): ViewDeclarationType {
         type: "string" as const,
       },
     ], // Categorical
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_categorical FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-function scoresBooleanViewBase(version: "v1" | "v2"): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+/** The boolean scores view for `version`; `Ver` keeps that version's base dimension names in the returned type. */
+function scoresBooleanViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_boolean",
     description:
@@ -1183,29 +1184,23 @@ function scoresBooleanViewBase(version: "v1" | "v2"): ViewDeclarationType {
         type: "string" as const,
       },
     ],
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_boolean FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-export const scoresNumericView: ViewDeclarationType =
-  scoresNumericViewBase("v1");
+export const scoresNumericView = scoresNumericViewBase("v1");
 
-export const scoresBooleanView: ViewDeclarationType =
-  scoresBooleanViewBase("v1");
+export const scoresBooleanView = scoresBooleanViewBase("v1");
 
-export const scoresCategoricalView: ViewDeclarationType =
-  scoresCategoricalViewBase("v1");
+export const scoresCategoricalView = scoresCategoricalViewBase("v1");
 
 // v2 Scores Views
-export const scoresNumericViewV2: ViewDeclarationType =
-  scoresNumericViewBase("v2");
+export const scoresNumericViewV2 = scoresNumericViewBase("v2");
 
-export const scoresBooleanViewV2: ViewDeclarationType =
-  scoresBooleanViewBase("v2");
+export const scoresBooleanViewV2 = scoresBooleanViewBase("v2");
 
-export const scoresCategoricalViewV2: ViewDeclarationType =
-  scoresCategoricalViewBase("v2");
+export const scoresCategoricalViewV2 = scoresCategoricalViewBase("v2");
 
 /**
  * Count-only view scoped to every listable score type (see
@@ -1213,13 +1208,11 @@ export const scoresCategoricalViewV2: ViewDeclarationType =
  * which each cover only a subset. Powers `ScoresOutlierStrip`'s "Count"
  * mode; deliberately has no `value` measure, since categorical/text rows
  * carry no real numeric value — "Value" mode stays a separate query against
- * the unchanged `scores-numeric` view instead.
+ * the unchanged `scores-numeric` view instead. `Ver` keeps that version's
+ * base dimension names in the returned type.
  */
-function scoresListableCountViewBase(
-  version: "v1" | "v2",
-): ViewDeclarationType {
-  const baseDimensions =
-    version === "v1" ? scoreBaseDimensions : scoresV2BaseDimensions;
+function scoresListableCountViewBase<Ver extends ViewVersion>(version: Ver) {
+  const baseDimensions = scoreBaseDimensionsByVersion[version];
   return {
     name: "scores_listable_count",
     description:
@@ -1250,15 +1243,13 @@ function scoresListableCountViewBase(
         type: "stringOptions" as const,
       },
     ],
-    timeDimension: "timestamp",
+    timeDimension: "timestamp" as const,
     baseCte: `scores scores_listable_count FINAL`,
-  };
+  } satisfies ViewDeclarationType;
 }
 
-export const scoresListableCountView: ViewDeclarationType =
-  scoresListableCountViewBase("v1");
-export const scoresListableCountViewV2: ViewDeclarationType =
-  scoresListableCountViewBase("v2");
+export const scoresListableCountView = scoresListableCountViewBase("v1");
+export const scoresListableCountViewV2 = scoresListableCountViewBase("v2");
 
 /**
  * Billable units from the append-only `billable_events` ledger, bucketed by
@@ -1272,8 +1263,9 @@ export const scoresListableCountViewV2: ViewDeclarationType =
  * with the read path. The query AST builds its SQL from
  * `server/billableUnitsRegistry.ts`; the `sql` strings here only describe it.
  */
-export const billableUnitsView: ViewDeclarationType = {
+export const billableUnitsView = {
   name: "billable_units",
+  hasMetadata: false,
   description:
     "Billable units (traces, observations, scores and topic facet summaries) by ingestion time, from the append-only billing ledger. Deleting data does not lower them.",
   dimensions: {
@@ -1315,9 +1307,9 @@ export const billableUnitsView: ViewDeclarationType = {
   },
   tableRelations: {},
   segments: [],
-  timeDimension: "ingested_at",
+  timeDimension: "ingested_at" as const,
   baseCte: "billable_events billable_units",
-};
+} satisfies ViewDeclarationType;
 
 /**
  * The columns a billable-units query can filter by: its dimensions and its
@@ -1331,7 +1323,7 @@ export const BILLABLE_UNITS_FILTER_COLUMNS = [
 ] as const;
 
 // Events-Observations View - queries from events table instead of observations table
-export const eventsObservationsView: ViewDeclarationType = {
+export const eventsObservationsView = {
   name: "events_observations",
   description:
     "Observations represent individual requests or operations within a trace, such as Spans, Generations, Events, and agent-specific types like Agents and Tools.",
@@ -1817,9 +1809,9 @@ export const eventsObservationsView: ViewDeclarationType = {
     },
   },
   segments: [],
-  timeDimension: "start_time",
+  timeDimension: "start_time" as const,
   baseCte: "events_core events_observations", // No FINAL modifier needed for events_core table
-};
+} satisfies ViewDeclarationType;
 
 // Define versioned structure type
 // Both v1 and v2 have all views (traces, observations, and score views)
@@ -1830,8 +1822,8 @@ type VersionedViewDeclarations = {
   };
 };
 
-// Versioned view declarations
-export const viewDeclarations: VersionedViewDeclarations = {
+// Versioned view declarations, with their literal field names
+const declaredViews = {
   v1: {
     traces: traceView,
     observations: observationsView, // Old: observations table
@@ -1848,12 +1840,30 @@ export const viewDeclarations: VersionedViewDeclarations = {
     "scores-categorical": scoresCategoricalViewV2,
     "billable-units": billableUnitsView,
   },
-} as const;
+} as const satisfies VersionedViewDeclarations;
 
-// Helper function for view resolution
-const internalViewDeclarations: Record<ViewVersion, ViewDeclarationType> = {
+/**
+ * The view declarations by version, for readers that look a view or field up
+ * by a run-time name. `TypedViewDeclarations` keeps their literal names.
+ */
+export const viewDeclarations: VersionedViewDeclarations = declaredViews;
+
+// The internal view's declaration by version
+const internalViewDeclarations = {
   v1: scoresListableCountView,
   v2: scoresListableCountViewV2,
+} satisfies Record<ViewVersion, ViewDeclarationType>;
+
+/**
+ * Every view a dashboard query can name, the internal
+ * `SCORES_LISTABLE_COUNT_VIEW` included, by version and view name, with the
+ * literal dimension and measure names of its declaration. `TypedQuery`
+ * and its field-name types derive from it.
+ */
+export type TypedViewDeclarations = {
+  [Ver in ViewVersion]: (typeof declaredViews)[Ver] & {
+    [SCORES_LISTABLE_COUNT_VIEW]: (typeof internalViewDeclarations)[Ver];
+  };
 };
 
 export function getViewDeclaration(
@@ -1880,6 +1890,10 @@ export function getViewDeclaration(
 
   return versionViews[viewName as keyof typeof versionViews];
 }
+
+/** viewHasMetadata reports whether the view has a keyed `metadata` map to filter on. */
+export const viewHasMetadata = (view: ViewDeclarationType): boolean =>
+  view.hasMetadata !== false;
 
 /** isNumericMetadataFilter reports whether the filter compares metadata values as numbers. */
 export const isNumericMetadataFilter = (filter: {

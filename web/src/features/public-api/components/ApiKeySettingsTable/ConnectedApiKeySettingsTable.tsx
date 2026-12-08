@@ -4,7 +4,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { SEPARATE_GATEWAY_API_KEYS } from "@/src/features/ai-gateway/fns/separateGatewayApiKeys";
 import { type AsyncTableData } from "@/src/components/design-system/table/Table";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";

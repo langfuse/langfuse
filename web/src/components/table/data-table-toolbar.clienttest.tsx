@@ -7,6 +7,7 @@ import {
   type MultiSelect,
 } from "@/src/components/table/data-table-toolbar";
 import { registerSelectAllBannerSlot } from "@/src/components/table/selectAllBannerSlot";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { useStore } from "zustand";
 
@@ -359,7 +360,7 @@ describe("DataTableToolbar presentation controls", () => {
   }
 
   it("keeps the row-height menu to the presets unless a free height is enabled", () => {
-    render(<DataTableToolbar {...settingsProps} />);
+    render(<DataTableToolbar {...settingsProps} />, { wrapper: LayerProvider });
     openRowHeightMenu();
 
     expect(
@@ -384,6 +385,7 @@ describe("DataTableToolbar presentation controls", () => {
           onSelect,
         }}
       />,
+      { wrapper: LayerProvider },
     );
     openRowHeightMenu();
 
@@ -416,6 +418,7 @@ describe("DataTableToolbar presentation controls", () => {
           onSelect,
         }}
       />,
+      { wrapper: LayerProvider },
     );
     openRowHeightMenu();
 
@@ -440,6 +443,7 @@ describe("DataTableToolbar presentation controls", () => {
           onSelect: vi.fn(),
         }}
       />,
+      { wrapper: LayerProvider },
     );
     openRowHeightMenu();
 

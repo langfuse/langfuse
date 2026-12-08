@@ -14,7 +14,7 @@ import {
 } from "@/src/utils/date-range-utils";
 import React, { useMemo } from "react";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { useLineChartTimeSeries } from "@/src/features/widgets/chart-library/useLineChartTimeSeries";
@@ -44,8 +44,7 @@ export function NumericScoreTimeSeriesCard(props: {
     onActiveKeyChange: (key: string | undefined) => void;
   };
 }) {
-  const scoresQuery: QueryType = {
-    view: "scores-numeric",
+  const scoresQuery = dashboardQuery(props.metricsVersion, "scores-numeric", {
     dimensions: [{ field: "name" }],
     metrics: [{ measure: "value", aggregation: "avg" }],
     filters: [
@@ -79,7 +78,7 @@ export function NumericScoreTimeSeriesCard(props: {
     fromTimestamp: props.fromTimestamp.toISOString(),
     toTimestamp: props.toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const scores = useScheduledDashboardExecuteQuery(
     {

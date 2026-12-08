@@ -5,7 +5,11 @@ import {
   type PrismaClient,
   prisma as defaultPrisma,
 } from "@langfuse/shared/src/db";
-import { CloudConfigSchema, type InternalServerError } from "@langfuse/shared";
+import {
+  CloudConfigSchema,
+  type InternalServerError,
+  type ServiceUnavailableError,
+} from "@langfuse/shared";
 import {
   ApiKeyId,
   OrganizationId,
@@ -15,7 +19,10 @@ import {
   systemRoleAccessRights,
 } from "@langfuse/shared/rbac";
 
-import { getRolesForPrincipal } from "@/src/features/rbac/getRolesForPrincipal";
+import {
+  getGroupRolesForUser,
+  getRolesForPrincipal,
+} from "@/src/features/rbac/getRolesForPrincipal";
 import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
 import {
   OrganizationRepository,
@@ -24,8 +31,8 @@ import {
 } from "./organizationRepository";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy, type Role } from "@/src/features/rbac/types";
+import { infrastructureError } from "./infrastructureError";
 import {
-  internalServerError,
   type AuthorizationContext,
   type BoundResource,
   type ErrorResult,
@@ -41,24 +48,31 @@ export class ContextResolver {
     private readonly prisma: PrismaClient = defaultPrisma,
   ) {}
 
-  /** resolve turns a verified credential into its context, collapsing a missing org to a 500 invariant break. */
+  /** resolve turns a verified credential into its context, collapsing a missing org to a 500 invariant break and a failed policy load to a generic infrastructure error. */
   async resolve(params: ResolveContextParams): Promise<Resolved> {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
     if (params.authorization === "admin") {
       return { success: true, context: adminContext() };
     }
-    const org = await this.getPrincipalOrganization(params.apiKey);
-    if (!org.success) return org;
-    return {
-      success: true,
-      context: await materialize(
-        params.apiKey,
-        // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
-        params.authorization,
-        org.organization,
-        this.prisma,
-      ),
-    };
+    try {
+      const org = await this.getPrincipalOrganization(params.apiKey);
+      if (!org.success) return org;
+      return {
+        success: true,
+        context: await materialize(
+          params.apiKey,
+          // eslint-disable-next-line @typescript-eslint/no-deprecated -- Compatibility until the next major version.
+          params.authorization,
+          org.organization,
+          this.prisma,
+        ),
+      };
+    } catch (error) {
+      return infrastructureError(
+        `failed to resolve authorization context for api key ${params.apiKey.id}`,
+        error,
+      );
+    }
   }
 
   /** getPrincipalOrganization loads and derives the key's `PrincipalOrganization`, collapsing a null miss to a 500 invariant break. */
@@ -66,12 +80,12 @@ export class ContextResolver {
     apiKey: ApiKey,
   ): Promise<
     | (Success & { organization: PrincipalOrganization })
-    | ErrorResult<InternalServerError>
+    | ErrorResult<InternalServerError | ServiceUnavailableError>
   > {
     const found = await this.loadOrganization(apiKey);
     if (!found.success) return found;
     if (!found.organization) {
-      return internalServerError(
+      return infrastructureError(
         `verified key ${apiKey.id} resolved to no organization`,
       );
     }
@@ -87,14 +101,14 @@ export class ContextResolver {
   ): Promise<GetOrganizationResult> {
     if (apiKey.scope === "ORGANIZATION" || apiKey.scope === "USER") {
       if (apiKey.orgId === null) {
-        return internalServerError(
+        return infrastructureError(
           `${apiKey.scope.toLowerCase()} key ${apiKey.id} has no orgId`,
         );
       }
       return this.orgs.getOrganizationByOrgId(apiKey.orgId);
     }
     if (apiKey.projectId === null) {
-      return internalServerError(`project key ${apiKey.id} has no projectId`);
+      return infrastructureError(`project key ${apiKey.id} has no projectId`);
     }
     return this.orgs.getOrganizationByProjectId(apiKey.projectId);
   }
@@ -154,12 +168,16 @@ export async function getPoliciesForApiKey(
   return [userPolicies, toPolicies(ownRoles)];
 }
 
-/** getPoliciesForUser loads the policy set a user's roles bind. */
+/** getPoliciesForUser loads the policy set a user's own and group roles bind. */
 export async function getPoliciesForUser(
   tx: Prisma.TransactionClient,
   userId: string,
 ): Promise<Policy[]> {
-  return toPolicies(await getRolesForPrincipal(tx, UserId(userId)));
+  const [ownRoles, groupRoles] = await Promise.all([
+    getRolesForPrincipal(tx, UserId(userId)),
+    getGroupRolesForUser(tx, userId),
+  ]);
+  return toPolicies([...ownRoles, ...groupRoles]);
 }
 
 /**
@@ -191,7 +209,7 @@ function publicBearerPolicies(
 }
 
 /** adminContext grants the admin principal OWNER permissions across all tenants. */
-function adminContext(): AuthorizationContext {
+export function adminContext(): AuthorizationContext {
   const principal: Principal = { kind: "admin", userId: null };
   const roleId = SystemRoleId("OWNER");
   const tenantId = OrganizationId("*");
@@ -258,7 +276,7 @@ export type ResolveContextParams =
     }
   | { authorization: "admin" };
 
-/** Resolved is the materialized context, or a 500 when a verified key's org is missing. */
+/** Resolved is the materialized context, or a generic 500/503 when the key's org or policies cannot be loaded. */
 export type Resolved =
   | (Success & { context: AuthorizationContext })
-  | ErrorResult<InternalServerError>;
+  | ErrorResult<InternalServerError | ServiceUnavailableError>;

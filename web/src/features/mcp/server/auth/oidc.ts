@@ -164,7 +164,7 @@ const OIDC_ACCESS_DENIED = "OIDC authentication failed";
 // authorization context are filled in by the caller from the project's org.
 export type OidcIdentity = Omit<
   ServerContext,
-  "plan" | "rateLimitOverrides" | "accessAuditLogEnabled"
+  "plan" | "rateLimitOverrides" | "accessAuditLogEnabled" | "auth"
 > & { userId: string };
 
 export async function resolveOidcContextFromRequest(
@@ -256,7 +256,6 @@ export async function resolveOidcContextFromRequest(
     orgId: membership.organizationMembership.orgId,
     userId: user.id,
     apiKeyId: `oidc:${user.id}`,
-    accessLevel: "project",
     publicKey: "oidc",
     userAgent: req.headers["user-agent"],
     authMethod: "oidc",

@@ -18,6 +18,7 @@ import {
   getTraceCodeEvalVariableMapping,
   observationForEvalSchema,
   observationVariableMappingList,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   type EvalTemplateWithType,
   canRunEvalRule,
 } from "@langfuse/shared";
@@ -31,6 +32,7 @@ import {
 } from "@prisma/client";
 import { prisma, JobExecutionStatus } from "@langfuse/shared/src/db";
 import { UnrecoverableError } from "../../../errors/UnrecoverableError";
+import { isDecryptionError } from "@langfuse/shared/src/server/ee/encryption/errors";
 import {
   EvalFailureError,
   EvalFailureReason,
@@ -296,6 +298,12 @@ async function downloadObservationForEval(
       observationS3Path as string,
     );
   } catch (e) {
+    if (isDecryptionError(e)) {
+      throw new UnrecoverableEvalFailureError(
+        `Invalid observation data from S3 at ${observationS3Path}: ${e.message}`,
+        EvalFailureReason.InvalidObservationData,
+      );
+    }
     // S3 download failures are retryable (network issues, temporary unavailability)
     throw new EvalFailureError(
       `Failed to download observation from S3 at ${observationS3Path}: ${e}`,
@@ -403,9 +411,23 @@ function observationTarget(params: {
     observationId: (observation) => observation.span_id,
     experimentId: (observation) => observation.experiment_id,
     extract(observation, variableMapping) {
+      const parsedMapping =
+        observationVariableMappingList.parse(variableMapping);
+      const threadsVariables = parsedMapping
+        .filter(
+          ({ selectedColumnId }) =>
+            selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
+        )
+        .map(({ templateVariable }) => `"${templateVariable}"`);
+      if (threadsVariables.length > 0) {
+        throw new UnrecoverableEvalFailureError(
+          `Observation rules can't read threads: map ${threadsVariables.join(", ")} to observation columns in this rule's variable mapping.`,
+          EvalFailureReason.InvalidObservationData,
+        );
+      }
       return extractObservationVariables({
         observation,
-        variableMapping: observationVariableMappingList.parse(variableMapping),
+        variableMapping: parsedMapping,
       });
     },
   };
@@ -423,7 +445,11 @@ function transcriptTarget(
       } catch (error) {
         if (error instanceof UnsupportedTraceTranscriptVersionError)
           throw error;
-        if (error instanceof SyntaxError || error instanceof z.ZodError) {
+        if (
+          error instanceof SyntaxError ||
+          error instanceof z.ZodError ||
+          isDecryptionError(error)
+        ) {
           throw new UnrecoverableEvalFailureError(
             `Invalid transcript at ${path}: ${error}`,
             EvalFailureReason.InvalidObservationData,

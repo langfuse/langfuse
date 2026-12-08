@@ -1,4 +1,11 @@
-import { Dataset, DatasetItem, DatasetStatus, prisma, Prisma } from "../../db";
+import {
+  Dataset,
+  DatasetItem,
+  DatasetStatus,
+  prisma,
+  Prisma,
+  withPostgresQueryName,
+} from "../../db";
 import type { FilterState } from "../../types";
 import { tableColumnsToSqlFilterAndPrefix } from "../filterToPrisma";
 import { datasetItemsFilterCols } from "./dataset-items-columns";
@@ -29,6 +36,7 @@ import {
 
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
 import { postgresSearchCondition } from "../queries/postgres-sql/search";
@@ -1488,7 +1496,10 @@ async function getDatasetItemsInternal<
     params.offset,
   );
 
-  const result = await prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query);
+  const result = await withPostgresQueryName(
+    "dataset_items.list_at_version",
+    () => prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query),
+  );
 
   // Deduplicate by id in application code (keep first occurrence, which is most recent due to ORDER BY valid_from DESC)
   // This is needed because during migration transition, there may be multiple rows with valid_to IS NULL for the same id.
@@ -1530,7 +1541,10 @@ async function getDatasetItemsCountAtVersionInternal(params: {
     params.searchType,
   );
 
-  const result = await prisma.$queryRaw<Array<{ count: bigint }>>(query);
+  const result = await withPostgresQueryName(
+    "dataset_items.count_at_version",
+    () => prisma.$queryRaw<Array<{ count: bigint }>>(query),
+  );
 
   return result.length > 0 ? Number(result[0].count) : 0;
 }
@@ -1695,8 +1709,10 @@ export async function getDatasetItems<
           offset,
         );
 
-        const result =
-          await prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query);
+        const result = await withPostgresQueryName(
+          "dataset_items.list_stateful",
+          () => prisma.$queryRaw<QueryGetLatestDatasetItemRow[]>(query),
+        );
 
         return result.map((row) =>
           convertLatestRowToDomain(row, includeIO, includeDatasetName),
@@ -1788,7 +1804,10 @@ export async function getDatasetItemsCount(props: {
           props.searchType,
         );
 
-        const result = await prisma.$queryRaw<Array<{ count: bigint }>>(query);
+        const result = await withPostgresQueryName(
+          "dataset_items.count_stateful",
+          () => prisma.$queryRaw<Array<{ count: bigint }>>(query),
+        );
         return result.length > 0 ? Number(result[0].count) : 0;
       }
 

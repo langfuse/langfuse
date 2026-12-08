@@ -153,6 +153,12 @@ describe("events.sessionAll", () => {
           operator: ">=",
           value: 1,
         },
+        {
+          column: "Comment Content",
+          type: "string",
+          operator: "contains",
+          value: "private comment",
+        },
       ],
       searchQuery: null,
       searchType: [],
@@ -195,6 +201,32 @@ describe("events.sessionAll", () => {
       limit: 25,
       orderBy: { column: "startTime", order: "ASC" },
     });
+
+    expect(mocks.getEventList).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unsupported comment filter type as a bad request", async () => {
+    const sessionId = await createTraceSession(false);
+
+    await expect(
+      memberCaller.sessionAll({
+        projectId,
+        sessionId,
+        filter: [
+          {
+            column: "commentContent",
+            type: "stringOptions",
+            operator: "any of",
+            value: ["private comment"],
+          },
+        ],
+        searchQuery: null,
+        searchType: [],
+        page: 1,
+        limit: 25,
+        orderBy: { column: "startTime", order: "ASC" },
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     expect(mocks.getEventList).not.toHaveBeenCalled();
   });

@@ -3,7 +3,11 @@ import type { z } from "zod";
 import { singleFilterList } from "@langfuse/shared";
 import {
   isNumericMetadataFilter,
+  mappedViewFilters,
+  type MappedViewFilter,
   unsupportedFilterReason,
+  viewDeclarations,
+  viewHasMetadata,
   type ViewVersion,
   type views,
 } from "@langfuse/shared/query";
@@ -516,14 +520,15 @@ export const partitionWidgetUiTableFiltersToView = (
 ): PartitionedWidgetFilters =>
   partitionUiTableFiltersToView(view, filters, "editor");
 
-/** viewLowersNumericMetadata reports whether the view compares metadata as numbers: the other views' servers reject `numberObject` metadata filters. */
+/** viewLowersNumericMetadata reports whether the view compares metadata as numbers: every v2 view with metadata does. */
 export const viewLowersNumericMetadata = (
   view: z.infer<typeof views>,
   viewVersion: ViewVersion,
-): boolean => viewVersion === "v2" && view === "observations";
+): boolean =>
+  viewVersion === "v2" && viewHasMetadata(viewDeclarations.v2[view]);
 
 export const UNSUPPORTED_NUMERIC_METADATA_REASON =
-  "Numeric metadata filters are only supported on observations view (v4).";
+  "Numeric metadata filters need a v4 view that has metadata.";
 
 /**
  * partitionWidgetQueryFiltersToView partitions editor rows for a query on the
@@ -550,11 +555,18 @@ export const partitionWidgetQueryFiltersToView = (
   };
 };
 
+/**
+ * mapLegacyUiTableFilterToView renames dashboard filters to the view's
+ * columns and drops the ones it cannot query. The result is marked as mapped,
+ * so a typed query takes it without checking its run-time columns.
+ */
 export const mapLegacyUiTableFilterToView = (
   view: z.infer<typeof views>,
   filters: z.infer<typeof FilterArray>,
-): z.infer<typeof FilterArray> => {
-  return partitionStoredUiTableFiltersToView(view, filters).mappedFilters;
+): MappedViewFilter[] => {
+  return mappedViewFilters(
+    partitionStoredUiTableFiltersToView(view, filters).mappedFilters,
+  );
 };
 
 export const mapWidgetUiTableFilterToView = (

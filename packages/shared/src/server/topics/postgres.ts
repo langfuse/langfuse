@@ -1,7 +1,8 @@
 import { JobConfigState, prisma, Prisma } from "../../db";
 import {
-  DEFAULT_TOPIC_FACETS,
+  BUILT_IN_TOPIC_FACETS,
   DEFAULT_TOPIC_RULE_NAME,
+  latestBuiltInTopicFacetVersion,
   TOPICS_MAX_RULES,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
@@ -27,6 +28,8 @@ import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
+import { clearTopicRuleSetup } from "./rule-setup";
+import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
@@ -139,7 +142,7 @@ export async function createTopicFacetVersion(
 export async function ensureDefaultTopicFacets(
   projectId: string,
 ): Promise<TopicFacet[]> {
-  const presets = DEFAULT_TOPIC_FACETS;
+  const presets = BUILT_IN_TOPIC_FACETS;
   const facets = await listTopicFacets(projectId);
   if (
     presets.every((preset) =>
@@ -156,15 +159,26 @@ export async function ensureDefaultTopicFacets(
       where: { projectId, type: "FACET", isBuiltIn: true },
       select: { name: true },
     });
-    for (const { prompt, ...preset } of presets) {
+    for (const preset of presets) {
+      const latest = latestBuiltInTopicFacetVersion(preset);
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {
             projectId,
-            ...preset,
+            name: preset.name,
+            description: preset.description,
             type: "FACET",
             isBuiltIn: true,
-            versions: { create: { version: 1, prompt } },
+            versions: {
+              create: {
+                // Numbered like the catalog, so a version compares across projects.
+                version: latest.version,
+                prompt: latest.prompt,
+                outputDefinition: latest.outputDefinition as
+                  | Prisma.InputJsonValue
+                  | undefined,
+              },
+            },
           },
         });
     }
@@ -221,6 +235,33 @@ export async function setTopicRuleEnabled(
   return (await getTopicRule(projectId, id))!;
 }
 
+export async function deleteTopicRule(
+  projectId: string,
+  id: string,
+): Promise<TopicRule> {
+  const deleted = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    const existing = await tx.evaluationRule.findFirst({
+      where: { ...topicRuleWhere(projectId), id },
+      include: { assignments: true },
+    });
+    if (!existing)
+      throw new LangfuseNotFoundError("Topic rule not found in this project.");
+    await tx.evaluationRule.delete({ where: { id: existing.id } });
+    // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, ruleId: existing.id },
+    });
+    return topicRule(existing);
+  });
+  await invalidateProjectEvalConfigCaches(projectId);
+  await Promise.allSettled([
+    clearTopicRuleSetup(projectId, id),
+    clearTopicRuleRefreshCooldown(projectId, id),
+  ]);
+  return deleted;
+}
+
 /** Latest finished refit per rule, for "Updated … · next refit in …". */
 export async function getTopicRuleRefits(
   projectId: string,
@@ -232,7 +273,7 @@ export async function getTopicRuleRefits(
       where: {
         projectId,
         status: "completed",
-        ...(await topicRuleRunWhere(projectId, rule.id)),
+        ruleId: rule.id,
       },
       orderBy: { finishedAt: "desc" },
       select: { finishedAt: true },
@@ -449,6 +490,17 @@ export async function getTopicRuns(
   return hydrateRuns(projectId, rows);
 }
 
+/** Runs without their topic definitions, for listings that show only topic counts. */
+export async function getTopicRunRows(
+  projectId: string,
+  ids: string[],
+): Promise<RunRow[]> {
+  if (ids.length === 0) return [];
+  return prisma.topicClusteringRun.findMany({
+    where: { projectId, id: { in: ids } },
+  });
+}
+
 // Higher facet versions win; a late-finishing older run cannot replace a newer map.
 const servingMapOrder = [
   { facetVersion: "desc" },
@@ -464,28 +516,16 @@ const servingMapOrder = [
 async function findServingRuns(projectId: string, facetIds: string[]) {
   const runs = await Promise.all(
     [...new Set(facetIds)].map(async (facetId) => {
-      // Analyses never serve; runs without the key predate them.
-      const where = {
-        projectId,
-        facetId,
-        status: "completed",
-        config: { path: ["analysis"], equals: Prisma.DbNull },
-      };
-      // One row per query: a facet gains a completed run with every refit.
-      const newest = await prisma.topicClusteringRun.findFirst({
-        where,
-        orderBy: servingMapOrder,
-      });
-      if (!newest || newest.ruleId !== null) return newest;
-      const map = await prisma.topicClusteringRun.findFirst({
+      // Analyses never serve. One row per query: a facet gains a completed run with every refit.
+      return prisma.topicClusteringRun.findFirst({
         where: {
-          ...where,
-          facetVersion: newest.facetVersion,
-          ruleId: { not: null },
+          projectId,
+          facetId,
+          status: "completed",
+          config: { path: ["analysis"], equals: Prisma.DbNull },
         },
         orderBy: servingMapOrder,
       });
-      return map ?? newest;
     }),
   );
   return runs.filter((run) => run !== null);
@@ -503,9 +543,7 @@ type CurrentTopicMap = { ruleId: string | null; run: RunRow };
 
 /**
  * Each rule's current map of the facets, as the Topics map picker shows them.
- * The oldest rule also shows setup's snapshot until its first fit, though online
- * assignment writes only to rule-owned maps; a facet no rule covers keeps its
- * serving map.
+ * A facet no rule covers keeps its serving map, so Tracing still shows its topics.
  */
 export async function getCurrentTopicMapRows(
   projectId: string,
@@ -519,17 +557,13 @@ export async function getCurrentTopicMapRows(
   const maps = await Promise.all(
     [...new Set(facetIds)].flatMap(
       (facetId): Promise<CurrentTopicMap | null>[] => {
-        const fallback = serving.find((run) => run.facetId === facetId) ?? null;
         const owners = rules.filter((rule) => rule.facetIds.includes(facetId));
-        if (owners.length === 0)
-          return [Promise.resolve(fallback && { ruleId: null, run: fallback })];
+        if (owners.length === 0) {
+          const run = serving.find((item) => item.facetId === facetId);
+          return [Promise.resolve(run ? { ruleId: null, run } : null)];
+        }
         return owners.map(async (rule) => {
-          const own = await getTopicRuleMapRow(projectId, rule.id, facetId);
-          const run =
-            own ??
-            (rule.id === rules[0]?.id && fallback && !fallback.ruleId
-              ? fallback
-              : null);
+          const run = await getTopicRuleMapRow(projectId, rule.id, facetId);
           return run && { ruleId: rule.id, run };
         });
       },
@@ -615,38 +649,32 @@ export async function createTopicRun(input: {
     ))
   )
     throw new InvalidRequestError("Facet version not found in this project.");
-  const row = await prisma.topicClusteringRun.create({
-    data: {
-      id: input.id,
-      projectId: input.projectId,
-      facetId: input.facetId,
-      facetVersion: input.facetVersion,
-      config: input.config as Prisma.InputJsonValue,
-      status: input.status ?? "pending",
-      ruleId: input.ruleId ?? null,
-      batchActionId: input.batchActionId ?? null,
-      finishedAt: input.status === "skipped" ? new Date() : null,
-    },
-  });
+  const data = {
+    id: input.id,
+    projectId: input.projectId,
+    facetId: input.facetId,
+    facetVersion: input.facetVersion,
+    config: input.config as Prisma.InputJsonValue,
+    status: input.status ?? "pending",
+    ruleId: input.ruleId ?? null,
+    batchActionId: input.batchActionId ?? null,
+    finishedAt: input.status === "skipped" ? new Date() : null,
+  };
+  const row = input.ruleId
+    ? await prisma.$transaction(async (tx) => {
+        await lockProjectTopicRule(tx, input.projectId);
+        const rule = await tx.evaluationRule.findFirst({
+          where: { ...topicRuleWhere(input.projectId), id: input.ruleId! },
+          select: { id: true },
+        });
+        if (!rule)
+          throw new LangfuseNotFoundError(
+            "Topic rule not found in this project.",
+          );
+        return tx.topicClusteringRun.create({ data });
+      })
+    : await prisma.topicClusteringRun.create({ data });
   return runResult(row, new Map());
-}
-
-/**
- * Runs of one rule's continuous map. Runs written before rules carry neither a
- * rule nor a snapshot and belong to the project's oldest rule.
- */
-export async function topicRuleRunWhere(
-  projectId: string,
-  ruleId: string,
-): Promise<Prisma.TopicClusteringRunWhereInput> {
-  const oldest = await prisma.evaluationRule.findFirst({
-    where: topicRuleWhere(projectId),
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true },
-  });
-  return oldest?.id === ruleId
-    ? { OR: [{ ruleId }, { ruleId: null, batchActionId: null }] }
-    : { ruleId };
 }
 
 /** The rule's published map row of a facet, without reading its topics. */
@@ -660,7 +688,7 @@ export async function getTopicRuleMapRow(
       projectId,
       facetId,
       status: "completed",
-      ...(await topicRuleRunWhere(projectId, ruleId)),
+      ruleId,
     },
     orderBy: servingMapOrder,
   });
@@ -680,8 +708,9 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
   const stored = await prisma.topicClusteringRun.findFirst({
     where: { projectId: run.projectId, id: run.id },
   });
+  if (!stored)
+    throw new LangfuseNotFoundError("Run not found or facet version mismatch.");
   if (
-    !stored ||
     stored.facetId !== run.facetId ||
     stored.facetVersion !== run.facetVersion
   )

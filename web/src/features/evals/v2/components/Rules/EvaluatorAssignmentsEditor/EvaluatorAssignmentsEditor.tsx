@@ -1,7 +1,6 @@
 /* eslint-disable no-nested-ternary */
 import { Check, Link2, Plus } from "@langfuse/icons";
 import { type ReactNode, useState } from "react";
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
@@ -19,19 +18,17 @@ import {
   PopoverTrigger,
 } from "@/src/components/ui/popover";
 import { EvaluatorMappingRow } from "@/src/features/evals/v2/components/Rules/EvaluatorMappingRow/EvaluatorMappingRow";
-import type {
-  RuleEvaluatorOption,
-  RuleSetupStore,
-} from "@/src/features/evals/v2/types/rules";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
+import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 
 import { EvaluatorPickerOption } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/components/EvaluatorPickerOption/EvaluatorPickerOption";
 import type { RuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
+import { useEvaluatorTargetWarnings } from "@/src/features/evals/v2/hooks/useEvaluatorTargetWarnings";
 import { RuleEvaluatorCostEstimate } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleEvaluatorCostEstimate";
 import { cn } from "@/src/utils/tailwind";
 
 export function EvaluatorAssignmentsEditor({
   evaluatorOptions,
-  store,
   search,
   onSearchChange,
   sampleObject,
@@ -47,7 +44,6 @@ export function EvaluatorAssignmentsEditor({
   footerTrailing,
 }: {
   evaluatorOptions: RuleEvaluatorOption[];
-  store: RuleSetupStore;
   search: string;
   onSearchChange: (search: string) => void;
   sampleObject: Record<string, unknown> | null;
@@ -63,17 +59,16 @@ export function EvaluatorAssignmentsEditor({
   footerTrailing: ReactNode;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  const assignments = useStore(store, (state) => state.assignments);
-  const attachedIds = useStore(
-    store,
+  const assignments = useRuleSetupStore((state) => state.assignments);
+  const attachedIds = useRuleSetupStore(
     useShallow((state) =>
       state.assignments.map((assignment) => assignment.evaluatorId),
     ),
   );
-  const attachEvaluator = useStore(
-    store,
+  const attachEvaluator = useRuleSetupStore(
     (state) => state.actions.attachEvaluator,
   );
+  const targetWarnings = useEvaluatorTargetWarnings();
   const attachedIdSet = new Set(attachedIds);
   const attached = evaluatorOptions.filter((evaluator) =>
     attachedIdSet.has(evaluator.id),
@@ -205,10 +200,10 @@ export function EvaluatorAssignmentsEditor({
                     evaluator?.defaultVariableMapping ??
                     []
                   }
-                  store={store}
                   sampleObject={sampleObject}
                   unvalidatedSourceColumnIds={unvalidatedSourceColumnIds}
                   sourceUnavailableMessage={sourceUnavailableMessage}
+                  targetWarning={targetWarnings[evaluatorId]}
                   disabled={disabled}
                   costEstimate={
                     estimatingEvaluatorIds.includes(evaluatorId) ? (

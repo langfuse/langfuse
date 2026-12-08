@@ -68,14 +68,15 @@ export function ConnectedAnnotationQueueSessionViewSettings({
       onChange={onChange}
       disabled={disabled}
     >
-      {({ openDialog }) =>
+      {({ openDialogFrom }) =>
         children({
           viewsState,
           value,
           onChange,
           canSaveViews,
-          onCreate: () => openDialog({ type: "create" }),
-          onEdit: (view) => openDialog({ type: "edit", view }),
+          onCreate: (opener) => openDialogFrom(opener, { type: "create" }),
+          onEdit: (view, opener) =>
+            openDialogFrom(opener, { type: "edit", view }),
         })
       }
     </ConnectedAnnotationQueueSessionViewDialogController>

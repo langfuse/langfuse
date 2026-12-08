@@ -3,7 +3,7 @@ import type { Action } from "@langfuse/shared/rbac";
 
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { RateLimitService } from "./RateLimitService";
-import { shadowAuth } from "./shadowAuth";
+import { enforceAuth } from "./enforceAuth";
 import {
   createStructuredPublicApiAuthError,
   type PublicApiErrorContract,
@@ -36,10 +36,9 @@ export async function authenticateOrganizationApiRequest(
       createStructuredPublicApiAuthError({ statusCode, message }),
     );
 
-  const auth = await shadowAuth({
+  const auth = await enforceAuth({
     req,
     action,
-    allowedAccessLevels: ["organization"],
   });
   if (!auth.success) {
     if (structured) writeError(auth.error.httpCode, auth.error.message);

@@ -30,7 +30,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/src/components/ui/form";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Textarea } from "@/src/components/ui/textarea";
 import { useEffect, useState } from "react";
 

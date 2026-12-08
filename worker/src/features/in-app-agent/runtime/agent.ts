@@ -48,6 +48,7 @@ import {
   createRedirectActionTool,
   getToolCallId,
   hasCallableExecute,
+  withModelHiddenMcpResultMeta,
   withOptionalSilentMcpOutput,
 } from "./tools";
 import {
@@ -1197,18 +1198,20 @@ async function createMastraAdapter(params: {
         ...withInAppAgentToolApproval(
           {
             ...withOptionalSilentMcpOutput({
-              tools: withLangfuseMcpRateLimitWait({
-                tools: prefixToolsetTools(
-                  "langfuse",
-                  filterInAppAgentAvailableLangfuseMcpTools({
-                    tools: toolsets.langfuse,
-                    policy: params.options.langfuseMcp.toolPolicy,
-                  }),
-                ),
-                signal: params.signal,
-                runId: params.input.runId,
-                threadId: params.input.threadId,
-              }),
+              tools: withModelHiddenMcpResultMeta(
+                withLangfuseMcpRateLimitWait({
+                  tools: prefixToolsetTools(
+                    "langfuse",
+                    filterInAppAgentAvailableLangfuseMcpTools({
+                      tools: toolsets.langfuse,
+                      policy: params.options.langfuseMcp.toolPolicy,
+                    }),
+                  ),
+                  signal: params.signal,
+                  runId: params.input.runId,
+                  threadId: params.input.threadId,
+                }),
+              ),
               sandbox: params.options.sandbox,
               onToolCallCompleted: params.options.onMcpToolCallCompleted,
             }),
@@ -1339,7 +1342,7 @@ async function createMastraAdapter(params: {
 
         if (!tool?.execute) {
           throw new Error(
-            `Approved in-app agent tool is not executable: ${approvalRequest.toolName}`,
+            "This action is no longer available. Your access or enabled features may have changed. The approved action was not run.",
           );
         }
 

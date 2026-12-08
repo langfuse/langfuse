@@ -13,7 +13,7 @@ const topic: FilterState[number] = {
   type: "categoryOptions",
   key: "Intent",
   operator: "any of",
-  value: ["Billing questions"],
+  value: ["billing"],
 };
 const assignment: FilterState[number] = {
   column: "assignment",
@@ -63,8 +63,8 @@ beforeEach(() => {
   localStorage.clear();
 });
 
-describe("Topics facet-local filters", () => {
-  it("remembers independent filters and search when switching facets and navigating Back", async () => {
+describe("Topics map-scoped filters", () => {
+  it("keeps filters and search across facet switches and Back within the same map", async () => {
     const { result, getSearch, back } = setup();
     act(() => {
       result.current.setFilters([topic]);
@@ -78,14 +78,8 @@ describe("Topics facet-local filters", () => {
     await waitFor(() =>
       expect(result.current.selectedFacetId).toBe("sentiment"),
     );
-    expect(result.current.filters).toEqual([]);
-    expect(result.current.searchQuery).toBeNull();
-    act(() => {
-      result.current.setFilters([assignment]);
-      result.current.setSearchQuery("happy customer");
-    });
-    expect(result.current.filters).toEqual([assignment]);
-    expect(result.current.searchQuery).toBe("happy customer");
+    expect(result.current.filters).toEqual([topic]);
+    expect(result.current.searchQuery).toBe("invoice");
     expect(new URLSearchParams(getSearch()).get("topicFacet")).toBe(
       "sentiment",
     );
@@ -96,19 +90,13 @@ describe("Topics facet-local filters", () => {
     await waitFor(() => expect(result.current.selectedFacetId).toBe("intent"));
     expect(result.current.filters).toEqual([topic]);
     expect(result.current.searchQuery).toBe("invoice");
-    act(() => result.current.selectFacet("sentiment"));
-    await waitFor(() =>
-      expect(result.current.selectedFacetId).toBe("sentiment"),
-    );
-    expect(result.current.filters).toEqual([assignment]);
-    expect(result.current.searchQuery).toBe("happy customer");
   });
 
   it("keeps a topic filter on the map it was picked on", () => {
     const first = setup("", "project", "map-a");
     act(() => first.result.current.setFilters([topic]));
     first.unmount();
-    // Topic IDs belong to one map; another map of the same facet starts empty.
+    // Topic IDs belong to one map; another map starts empty.
     const other = setup("", "project", "map-b");
     expect(other.result.current.filters).toEqual([]);
     other.unmount();
@@ -164,19 +152,11 @@ describe("Topics facet-local filters", () => {
     expect(withUrl.result.current.searchQuery).toBe("local search");
   });
 
-  it("persists clearing both fields in one event without resetting other facets", async () => {
+  it("persists clearing both fields in one event", async () => {
     const first = setup();
     act(() => {
       first.result.current.setFilters([topic]);
       first.result.current.setSearchQuery("invoice");
-    });
-    act(() => first.result.current.selectFacet("sentiment"));
-    await waitFor(() =>
-      expect(first.result.current.selectedFacetId).toBe("sentiment"),
-    );
-    act(() => {
-      first.result.current.setFilters([assignment]);
-      first.result.current.setSearchQuery("happy");
     });
     act(() => {
       first.result.current.setFilters([]);
@@ -193,8 +173,8 @@ describe("Topics facet-local filters", () => {
     await waitFor(() =>
       expect(cleared.result.current.selectedFacetId).toBe("intent"),
     );
-    expect(cleared.result.current.filters).toEqual([topic]);
-    expect(cleared.result.current.searchQuery).toBe("invoice");
+    expect(cleared.result.current.filters).toEqual([]);
+    expect(cleared.result.current.searchQuery).toBeNull();
   });
 
   it("does not write storage or URL for unchanged filters", () => {
@@ -205,24 +185,9 @@ describe("Topics facet-local filters", () => {
     expect(getSearch()).toBe("");
   });
 
-  it("preserves existing v2 localStorage snapshots with legacy topic names and search queries", () => {
-    localStorage.setItem(
-      "topics-trace-filters-v2",
-      JSON.stringify({
-        [JSON.stringify(["project", "intent"])]: {
-          filter: encodeFiltersGeneric([topic]),
-          search: "invoice",
-        },
-      }),
-    );
-    const { result } = setup();
-    expect(result.current.filters).toEqual([topic]);
-    expect(result.current.searchQuery).toBe("invoice");
-  });
-
   it("ignores malformed cached state", () => {
     localStorage.setItem(
-      "topics-trace-filters-v2",
+      "topics-trace-filters-v3",
       JSON.stringify({ broken: null }),
     );
     const { result } = setup();

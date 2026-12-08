@@ -13,7 +13,13 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 
 export type ActionButtonProps = Pick<
   ButtonProps,
-  "disabled" | "onClick" | "size" | "title" | "type" | "variant"
+  | "aria-haspopup"
+  | "disabled"
+  | "onClick"
+  | "size"
+  | "title"
+  | "type"
+  | "variant"
 > & {
   icon?: React.ReactNode;
   loading?: boolean;
@@ -139,7 +145,10 @@ const isExternalUrl = (url: string) => {
 
 const ButtonContent = React.forwardRef<
   HTMLButtonElement,
-  Pick<ButtonProps, "onClick" | "size" | "title" | "type" | "variant"> & {
+  Pick<
+    ButtonProps,
+    "aria-haspopup" | "onClick" | "size" | "title" | "type" | "variant"
+  > & {
     icon?: React.ReactNode;
     isDisabled: boolean;
     loading: boolean;

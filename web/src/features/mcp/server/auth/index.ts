@@ -23,8 +23,10 @@ import {
 } from "@langfuse/shared";
 import { type ServerContext } from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
-import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import {
+  __dangerouslySkipAuthz,
+  enforceAuth,
+} from "@/src/features/public-api/server/enforceAuth";
 import { OrganizationRepository } from "@/src/features/auth/policy/organizationRepository";
 import {
   getPoliciesForUser,
@@ -94,10 +96,9 @@ async function authenticateApiKeyRequest(
   req: NextApiRequest,
 ): Promise<McpAuthResult> {
   // Each tool authorizes its own action.
-  const authResult = await shadowAuth({
+  const authResult = await enforceAuth({
     req,
     action: __dangerouslySkipAuthz,
-    allowedAccessLevels: ["project"],
     allowInAppAgentKey: true,
   });
 
@@ -107,8 +108,13 @@ async function authenticateApiKeyRequest(
 
   const { scope, ctx } = authResult;
 
-  // MCP requires project-scoped access (no org-level keys)
-  if (scope.accessLevel !== "project" || !scope.projectId) {
+  // MCP requires a secret key resolved to a project: public keys and
+  // org keys without a target project are rejected.
+  if (
+    ctx.principal.kind !== "apiKey" ||
+    ctx.principal.presentation !== "privateKey" ||
+    !scope.projectId
+  ) {
     throw new ForbiddenError(
       "Access denied: MCP requires project-scoped API keys with BasicAuth",
     );
@@ -134,7 +140,6 @@ async function authenticateApiKeyRequest(
     orgId: scope.orgId,
     userId: undefined, // API keys don't have associated users
     apiKeyId: scope.apiKeyId,
-    accessLevel: "project",
     publicKey: scope.publicKey,
     plan: scope.plan,
     rateLimitOverrides: scope.rateLimitOverrides,
@@ -186,7 +191,6 @@ async function authenticateOidcRequest(
     organizationCreatedAt: organization.organizationCreatedAt,
     apiKeyId: identity.apiKeyId,
     publicKey: identity.publicKey,
-    accessLevel: "project",
     plan: organization.plan,
     rateLimitOverrides: organization.rateLimitOverrides,
     isIngestionSuspended: organization.isIngestionSuspended,

@@ -86,7 +86,7 @@ Decided: 2026-11-16 · PRs: #18868, #20194
 
 **Consequences:** A new ClickHouse function needs an allowlist entry ([Escape hatches](./README.md#escape-hatches-and-their-cost)).
 
-**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `functions.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim"), `functions.test.ts` ("function allowlist").
+**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `functionGuard.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim"), `functions.test.ts` ("function allowlist").
 
 ## DR-008 · Caller values bind with the column's type; only code constants inline
 
@@ -110,7 +110,7 @@ Decided: 2026-10-20 · PRs: #18868, #19038
 
 **Consequences:** Widening a marked helper's parameters needs a helper guard or a pass that walks them, plus a test with a truncated column per new parameter.
 
-**Enforced in:** `nodes.ts:ArrayIndexNode`, `extensions.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
+**Enforced in:** `nodes.ts:ArrayIndexNode`, `metadata.ts:assertMetadataColumns`; `extensions.test.ts` ("rejects a lookup over anything but one relation's metadata columns").
 
 ## DR-010 · A new node kind joins `CustomNode` and adds one `CUSTOM_NODE_OPS` entry
 

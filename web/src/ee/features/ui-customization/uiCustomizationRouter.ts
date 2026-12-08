@@ -30,6 +30,7 @@ export const uiCustomizationRouter = createTRPCRouter({
       defaultBaseUrlAnthropic: env.LANGFUSE_UI_DEFAULT_BASE_URL_ANTHROPIC,
       defaultBaseUrlAzure: env.LANGFUSE_UI_DEFAULT_BASE_URL_AZURE,
       instanceLinks,
+      bookACallHref: env.LANGFUSE_UI_BOOK_A_CALL_HREF,
       visibleModules: getVisibleProductModules(
         env.LANGFUSE_UI_VISIBLE_PRODUCT_MODULES,
         env.LANGFUSE_UI_HIDDEN_PRODUCT_MODULES,

@@ -49,6 +49,16 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
 5. **Verify observation access**
    In Claude Code: `List recent Langfuse observations`
 
+## Dashboard widgets
+
+External project keys can author charts and Markdown without a user feature flag. Reads require `dashboards:read`; writes require `dashboards:CUD`. Halo additionally requires its user's authoring access and approval for mutations.
+
+Read `getDashboardWidgetGuide` before authoring. `createDashboardWidget` accepts `{definition: {schemaVersion: 1, kind, config}}`; `updateDashboardWidget` requires the complete definition, `widgetId`, and `expectedRevision` from the last read. `saveDashboardWidget` supports both operations. Classic request bodies are rejected; refresh the tool schema and express a classic chart as a single-query `multiQuery` widget. The guide contains executable Markdown and named formula-only examples, including bounded filtered queries for populations that cannot use a breakdown.
+
+Widget reads adapt classic records without writing them and retain invalid widgets with an error. Check conversion warnings before saving: legacy row limits and sorting can differ. Saving upgrades a classic widget; classic REST PATCH then returns 409. Public REST write schemas are unchanged.
+
+Managed dashboard examples are read-only definitions from the code catalog. Copy their widget definitions into project-owned widgets before creating an editable dashboard. Existing legacy Home cards remain in place until explicitly converted with `convertDashboardPlacement`. Supply the expected placement from `getDashboard` and its explicit legacy `queryVersion` (`v1` or `v2`) for external calls, plus any required model or score selections. The API key does not identify which legacy read path the user sees; Halo infers it from its actual user. The tool replaces the card atomically with separate charts. New preset placements cannot be created through MCP. The curated catalog follows the deployment’s supported data version. On deployments without metrics tools, the guide explains that analytics results cannot be verified through MCP.
+
 ## Architecture
 
 MCP requests are limited to 4.5 MB and 50,000 object members/array elements combined.
@@ -99,8 +109,8 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
   projectId: "proj-123",      // Auto-injected from API key
   orgId: "org-456",           // Auto-injected from API key
   apiKeyId: "key-789",        // For audit logging
-  accessLevel: "project",     // Required for MCP
-  publicKey: "pk-lf-..."      // For reference
+  publicKey: "pk-lf-...",     // For reference
+  auth: { principal, policies } // Authorizes each tool call
 }
 ```
 

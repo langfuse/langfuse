@@ -36,6 +36,8 @@ pub(crate) enum InputOmissionReason {
     ContentEncoding,
     RecordLimit,
     TelemetryBuffer,
+    /// Refused before an active `REDACT` or `ENFORCE` guardrail could rewrite the input.
+    Guardrail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -70,6 +72,8 @@ pub(crate) struct InferenceFacts {
     pub response_body_bytes: u64,
     pub metadata: Value,
     pub outcome: RelayOutcome,
+    /// The caller left before the response, which the gateway still read to its end.
+    pub client_disconnected: bool,
     /// What a spend-limited key was charged, priced from the model's tiers. The
     /// generation carries it so Langfuse stores the amount the limit counted.
     pub charged_cost_details: Option<crate::spend::UsageCostType>,

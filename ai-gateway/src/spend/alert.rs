@@ -5,7 +5,7 @@
 //! together are reported, and emailed, together.
 use std::sync::Arc;
 
-use super::store::{Counter, RedisCounters};
+use super::store::{Counter, Expiry, RedisCounters};
 use crate::resolution::{ControlPlaneClient, ReachedSpendLimit};
 
 /// Where one request reports reached limit thresholds.
@@ -43,7 +43,7 @@ pub(super) struct TriggeredAlert {
     pub id: String,
     pub counting_started_at: i64,
     pub window_start: i64,
-    pub expires_at: Option<i64>,
+    pub expiry: Expiry,
     pub threshold_percent: u8,
     pub alerted_flag: String,
 }
@@ -65,7 +65,7 @@ impl CountedLimit {
             id: self.id,
             counting_started_at: self.counting_started_at,
             window_start: self.window_start,
-            expires_at: self.counter.expires_at,
+            expiry: self.counter.expiry,
             threshold_percent: highest.percent,
             alerted_flag: highest.flag,
         })
@@ -103,7 +103,7 @@ impl SpendAlerts {
             .claim(
                 alerts
                     .iter()
-                    .map(|alert| (alert.alerted_flag.as_str(), alert.expires_at)),
+                    .map(|alert| (alert.alerted_flag.as_str(), alert.expiry)),
             )
             .await;
         let claimed: Vec<TriggeredAlert> = match claims {
