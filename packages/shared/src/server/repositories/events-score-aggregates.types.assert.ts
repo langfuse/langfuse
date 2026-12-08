@@ -33,17 +33,21 @@ import {
  */
 export function scoreAggregateTypeAssertions(condition: PredicateCondition) {
   const db = getClickhouseKysely();
-  const options = { startTimeFrom: null, skipDedup: false };
+  const options = {
+    startTimeFrom: null,
+    skipDedup: false,
+    tupleEncoding: false,
+  };
   const rows = expressionBuilder<
     {
-      __lf_tmp: {
+      tmp: {
         name: string;
         data_type: string;
         string_value: string | null;
         avg_value: number;
       };
     },
-    "__lf_tmp"
+    "tmp"
   >();
   const isBoolean = rows("data_type", "=", literal("BOOLEAN"));
 
@@ -66,18 +70,15 @@ export function scoreAggregateTypeAssertions(condition: PredicateCondition) {
 
   // Consumer side: a filter's bind against a branded column passed first.
   const filters = (eb: ScoreAggregatesExpressionBuilder) => [
-    has(
-      eb.ref("__lf_ts.score_booleans"),
-      // @ts-expect-error a plain string bind is not a `ScoreBooleanEntry`
-      typedValue<string>("a:true", "String"),
-    ),
+    // @ts-expect-error a plain string bind is not a `ScoreBooleanEntry`
+    has(eb.ref("ts.score_booleans"), typedValue<string>("a:true", "String")),
     hasAny(
-      eb.ref("__lf_s.score_categories"),
+      eb.ref("s.score_categories"),
       // @ts-expect-error plain strings are not `ScoreCategoryEntry`s
       typedValue<string[]>(["a:b"], "Array(String)"),
     ),
     hasAll(
-      eb.ref("__lf_s.score_categories"),
+      eb.ref("s.score_categories"),
       // @ts-expect-error plain strings are not `ScoreCategoryEntry`s
       typedValue<string[]>(["a:b"], "Array(String)"),
     ),
@@ -100,22 +101,18 @@ export function scoreAggregateTypeAssertions(condition: PredicateCondition) {
 
   // Partial joins: `joined` names only aliases the query joins.
   const traceScoresOnly = db
-    .with("__lf_trace_scores_agg", (qb) => traceScoresAggregate(qb, options))
+    .with("trace_scores_agg", (qb) => traceScoresAggregate(qb, options))
     .selectFrom("events as e")
-    .leftJoin(
-      "__lf_trace_scores_agg as __lf_ts",
-      "__lf_ts.trace_id",
-      "e.trace_id",
-    )
+    .leftJoin("trace_scores_agg as ts", "ts.trace_id", "e.trace_id")
     .select("e.span_id");
   traceScoresOnly.where((eb) =>
-    // @ts-expect-error the query does not join `__lf_s`
-    lowerEventsScoreCondition(eb, condition, ["__lf_s", "__lf_ts"]),
+    // @ts-expect-error the query does not join `s`
+    lowerEventsScoreCondition(eb, condition, ["s", "ts"]),
   );
   db.selectFrom("events as e")
     .select("e.span_id")
     // @ts-expect-error the query joins no score aggregate
-    .where((eb) => lowerEventsScoreCondition(eb, condition, ["__lf_ts"]));
+    .where((eb) => lowerEventsScoreCondition(eb, condition, ["ts"]));
 
   return [booleans, averages, filters, nullables];
 }
