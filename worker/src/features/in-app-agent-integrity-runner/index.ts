@@ -91,18 +91,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
         OR: [
           { status: "RESERVED", createdAt: { lte: cutoff } },
           { status: "QUEUED", scheduledAt: { lte: cutoff } },
-          {
-            status: "RUNNING",
-            agentRun: {
-              is: {
-                OR: [
-                  { finishedAt: { not: null } },
-                  { leaseExpiresAt: { lte: now } },
-                  { expiresAt: { lte: now } },
-                ],
-              },
-            },
-          },
+          { status: "RUNNING" },
         ],
       },
       select: { automation: { select: { projectId: true } } },

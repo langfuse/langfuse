@@ -90,8 +90,8 @@ it("rejects a revoked automation credential even when authentication is stale", 
         conversationId: runId,
         mcpApiKeyId: key.id,
         status: "RUNNING",
-        leaseExpiresAt: expiresAt,
-        expiresAt,
+        claimedAt: new Date(),
+        heartbeatAt: new Date(),
       },
     });
 

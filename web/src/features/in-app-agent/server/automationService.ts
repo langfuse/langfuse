@@ -212,7 +212,6 @@ async function stopSchedule(
     data: {
       status: "SKIPPED",
       reason: deleted ? "AUTOMATION_DELETED" : "AUTOMATION_PAUSED",
-      finishedAt: now,
     },
   });
   if (deleted) {
@@ -394,11 +393,8 @@ export async function getHaloAutomationHistory(
       occurrenceKey: true,
       manuallyTriggeredByUserId: true,
       scheduledAt: true,
-      startedAt: true,
-      finishedAt: true,
       status: true,
       reason: true,
-      effectiveDurationSeconds: true,
       agentRun: {
         select: {
           status: true,
@@ -421,8 +417,8 @@ export async function getHaloAutomationHistory(
   const runs = page.map(({ agentRun, ...run }) => ({
     ...run,
     status: executionStatus(agentRun, run.status),
-    startedAt: agentRun?.claimedAt ?? run.startedAt,
-    finishedAt: agentRun?.finishedAt ?? run.finishedAt,
+    startedAt: agentRun?.claimedAt ?? null,
+    finishedAt: agentRun?.finishedAt ?? null,
     reason:
       agentRun?.errorCode === InAppAgentRunErrorCode.WORKER_LOST
         ? "WORKER_LOST"

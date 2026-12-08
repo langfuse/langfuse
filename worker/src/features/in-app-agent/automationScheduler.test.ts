@@ -133,7 +133,7 @@ describe("Halo automation scheduler", () => {
     {
       kind: "manual",
       scheduledAt: null,
-      outcome: { status: "SKIPPED", finishedAt: expect.any(Date) },
+      outcome: { status: "SKIPPED" },
     },
   ])(
     "handles an over-budget $kind run without claiming it",

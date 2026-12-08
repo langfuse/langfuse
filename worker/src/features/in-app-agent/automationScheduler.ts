@@ -37,7 +37,7 @@ async function deleteAutomationForDeletedProject(
   });
   await tx.haloAutomationRun.updateMany({
     where: { automationId: id, status: "QUEUED" },
-    data: { status: "SKIPPED", reason, finishedAt: now },
+    data: { status: "SKIPPED", reason },
   });
   await cancelHaloAutomationRuns(tx, projectId, id, now, reason);
 }
@@ -139,9 +139,7 @@ export class HaloAutomationScheduler {
                   agentRunId: null,
                   status: { in: ["QUEUED", "RESERVED"] },
                 },
-                data: scheduledAt
-                  ? { reason }
-                  : { reason, status: "SKIPPED", finishedAt: new Date() },
+                data: scheduledAt ? { reason } : { reason, status: "SKIPPED" },
               });
               return false;
             }

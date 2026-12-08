@@ -118,12 +118,7 @@ export async function executeInAppAgentRun(params: {
   const automationRunId = linkedRun?.haloAutomationRun?.id;
   const automation = automationRunId
     ? await prisma.$transaction((tx) =>
-        claimHaloAutomationRun(
-          tx,
-          projectId,
-          automationRunId,
-          IN_APP_AGENT_RUN_MAX_DURATION_MS / 1_000,
-        ),
+        claimHaloAutomationRun(tx, projectId, automationRunId),
       )
     : null;
   if (automationRunId && !automation) {

@@ -17,8 +17,23 @@ import {
 import { createHaloAutomationToolPolicy } from "./mcpPolicy";
 import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
 
+import {
+  IN_APP_AGENT_HEARTBEAT_STALE_MS,
+  IN_APP_AGENT_RUN_MAX_DURATION_MS,
+} from "./tunables";
+
 export const HALO_AUTOMATION_PROJECT_CONCURRENCY = 3;
-const LEASE_MS = 30_000;
+
+function automationDurationMs(requestedDurationSeconds: number) {
+  return Math.min(
+    requestedDurationSeconds * 1_000,
+    IN_APP_AGENT_RUN_MAX_DURATION_MS,
+  );
+}
+
+function heartbeatCutoff(now: Date) {
+  return new Date(now.getTime() - IN_APP_AGENT_HEARTBEAT_STALE_MS);
+}
 
 async function getOwnerProjectScopes(
   tx: Prisma.TransactionClient,
@@ -171,11 +186,7 @@ export async function prepareHaloAutomationRun(
       where: { id: runId },
       data: run.scheduledAt
         ? { reason: capacityConflict }
-        : {
-            reason: capacityConflict,
-            status: "SKIPPED",
-            finishedAt: new Date(),
-          },
+        : { reason: capacityConflict, status: "SKIPPED" },
     });
     return false;
   }
@@ -208,7 +219,6 @@ export async function claimHaloAutomationRun(
   tx: Prisma.TransactionClient,
   projectId: string,
   runId: string,
-  platformDurationSeconds: number,
 ): Promise<ClaimedHaloAutomationRun | null> {
   await lockHaloAutomationProject(tx, projectId);
   const run = await tx.haloAutomationRun.findFirst({
@@ -231,7 +241,6 @@ export async function claimHaloAutomationRun(
       data: {
         status: "SKIPPED",
         reason: "AI_FEATURES_DISABLED",
-        finishedAt: now,
       },
     });
     return null;
@@ -261,7 +270,7 @@ export async function claimHaloAutomationRun(
         where: { id: runId },
         data: run.scheduledAt
           ? { reason: capacityConflict }
-          : { reason: capacityConflict, status: "SKIPPED", finishedAt: now },
+          : { reason: capacityConflict, status: "SKIPPED" },
       });
       return null;
     }
@@ -280,7 +289,6 @@ export async function claimHaloAutomationRun(
       data: {
         status: "SKIPPED",
         reason: "OWNER_ACCESS_REVOKED",
-        finishedAt: now,
       },
     });
     if (!run.automation.pausedAt) {
@@ -297,18 +305,14 @@ export async function claimHaloAutomationRun(
         data: {
           status: "SKIPPED",
           reason: "AUTOMATION_PAUSED",
-          finishedAt: now,
         },
       });
     }
     return null;
   }
 
-  const effectiveDurationSeconds = Math.min(
-    run.requestedDurationSeconds,
-    platformDurationSeconds,
-  );
-  const deadline = now.getTime() + effectiveDurationSeconds * 1_000;
+  const deadline =
+    now.getTime() + automationDurationMs(run.requestedDurationSeconds);
   const claimedAgent = await tx.inAppAgentRun.updateMany({
     where: {
       id: run.agentRunId,
@@ -320,8 +324,6 @@ export async function claimHaloAutomationRun(
       status: InAppAgentRunStatus.RUNNING,
       claimedAt: now,
       heartbeatAt: now,
-      expiresAt: new Date(deadline),
-      leaseExpiresAt: new Date(Math.min(deadline, now.getTime() + LEASE_MS)),
     },
   });
   if (!claimedAgent.count) return null;
@@ -330,8 +332,6 @@ export async function claimHaloAutomationRun(
     data: {
       status: "RUNNING",
       reason: null,
-      startedAt: now,
-      effectiveDurationSeconds,
     },
   });
   return {
@@ -350,7 +350,7 @@ export async function renewHaloAutomationLease(
   deadline: number,
 ) {
   const now = new Date();
-  const leaseExpiresAt = new Date(Math.min(deadline, now.getTime() + LEASE_MS));
+  if (now.getTime() >= deadline) return false;
   const renewed = await tx.inAppAgentRun.updateMany({
     where: {
       id: runId,
@@ -358,12 +358,58 @@ export async function renewHaloAutomationLease(
       status: InAppAgentRunStatus.RUNNING,
       finishedAt: null,
       cancelRequestedAt: null,
-      leaseExpiresAt: { gt: now },
-      expiresAt: { gt: now },
+      heartbeatAt: { gt: heartbeatCutoff(now) },
     },
-    data: { leaseExpiresAt, heartbeatAt: now },
+    data: { heartbeatAt: now },
   });
   return renewed.count > 0;
+}
+
+function activeAutomationAgent(now: Date) {
+  return {
+    status: InAppAgentRunStatus.RUNNING,
+    finishedAt: null,
+    cancelRequestedAt: null,
+    heartbeatAt: { gt: heartbeatCutoff(now) },
+  };
+}
+
+const automationTimingSelect = {
+  requestedDurationSeconds: true,
+  agentRun: { select: { claimedAt: true } },
+} as const;
+
+function beforeAutomationDeadline(
+  run: {
+    requestedDurationSeconds: number;
+    agentRun: { claimedAt: Date | null } | null;
+  },
+  now: Date,
+) {
+  const claimedAt = run.agentRun?.claimedAt;
+  return (
+    claimedAt != null &&
+    now.getTime() <
+      claimedAt.getTime() + automationDurationMs(run.requestedDurationSeconds)
+  );
+}
+
+export async function hasActiveHaloAutomationLease(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  runId: string,
+) {
+  const now = new Date();
+  const run = await tx.haloAutomationRun.findFirst({
+    where: {
+      id: runId,
+      status: "RUNNING",
+      automation: { projectId, deletedAt: null },
+      agentRun: { is: activeAutomationAgent(now) },
+    },
+    select: automationTimingSelect,
+  });
+  return run != null && beforeAutomationDeadline(run, now);
 }
 
 export async function assertHaloAutomationLease(
@@ -371,21 +417,9 @@ export async function assertHaloAutomationLease(
   projectId: string,
   runId: string,
 ) {
-  const running = await tx.inAppAgentRun.findFirst({
-    where: {
-      id: runId,
-      projectId,
-      haloAutomationRun: { is: { automation: { projectId, deletedAt: null } } },
-      status: InAppAgentRunStatus.RUNNING,
-      finishedAt: null,
-      cancelRequestedAt: null,
-      leaseExpiresAt: { gt: new Date() },
-      expiresAt: { gt: new Date() },
-    },
-    select: { id: true },
-  });
-  if (!running)
+  if (!(await hasActiveHaloAutomationLease(tx, projectId, runId))) {
     throw new Error("Halo automation run no longer owns its lease.");
+  }
 }
 
 export async function authorizeHaloAutomationTools(
@@ -393,18 +427,12 @@ export async function authorizeHaloAutomationTools(
   projectId: string,
   runId: string,
 ) {
+  const now = new Date();
   const run = await tx.haloAutomationRun.findFirst({
     where: {
       id: runId,
-      agentRun: {
-        is: {
-          status: InAppAgentRunStatus.RUNNING,
-          finishedAt: null,
-          cancelRequestedAt: null,
-          leaseExpiresAt: { gt: new Date() },
-          expiresAt: { gt: new Date() },
-        },
-      },
+      status: "RUNNING",
+      agentRun: { is: activeAutomationAgent(now) },
       automation: {
         projectId,
         deletedAt: null,
@@ -412,12 +440,13 @@ export async function authorizeHaloAutomationTools(
       },
     },
     select: {
+      ...automationTimingSelect,
       automation: {
         select: { createdByUserId: true, project: { select: { orgId: true } } },
       },
     },
   });
-  if (!run) {
+  if (!run || !beforeAutomationDeadline(run, now)) {
     throw new ForbiddenError(
       "The Halo automation run is no longer authorized.",
     );
@@ -442,26 +471,31 @@ export async function reconcileHaloAutomationRuns(
   now: Date,
 ) {
   await lockHaloAutomationProject(tx, projectId);
-  const runsWithExpiredLeases = await tx.inAppAgentRun.findMany({
+  const running = await tx.inAppAgentRun.findMany({
     where: {
       projectId,
       haloAutomationRun: { isNot: null },
       status: InAppAgentRunStatus.RUNNING,
       finishedAt: null,
-      OR: [{ leaseExpiresAt: { lte: now } }, { expiresAt: { lte: now } }],
     },
     select: {
       id: true,
-      expiresAt: true,
-      leaseExpiresAt: true,
+      claimedAt: true,
+      heartbeatAt: true,
       cancelRequestedAt: true,
+      haloAutomationRun: { select: { requestedDurationSeconds: true } },
     },
   });
-  for (const run of runsWithExpiredLeases) {
-    // Renewals are capped at the deadline. An earlier expiry means the worker stopped renewing.
-    const timedOut =
-      run.expiresAt !== null &&
-      run.leaseExpiresAt?.getTime() === run.expiresAt.getTime();
+  for (const run of running) {
+    if (!run.claimedAt || !run.haloAutomationRun) continue;
+    const deadline =
+      run.claimedAt.getTime() +
+      automationDurationMs(run.haloAutomationRun.requestedDurationSeconds);
+    const staleAt =
+      (run.heartbeatAt ?? run.claimedAt).getTime() +
+      IN_APP_AGENT_HEARTBEAT_STALE_MS;
+    if (now.getTime() < Math.min(deadline, staleAt)) continue;
+    const timedOut = deadline <= staleAt;
     const status: HaloAutomationRunStatus = (() => {
       if (run.cancelRequestedAt) return "CANCELED";
       if (timedOut) return "TIMED_OUT";
@@ -471,7 +505,8 @@ export async function reconcileHaloAutomationRuns(
       where: { id: run.id, status: "RUNNING" },
       agentWhere: {
         cancelRequestedAt: run.cancelRequestedAt,
-        OR: [{ leaseExpiresAt: { lte: now } }, { expiresAt: { lte: now } }],
+        claimedAt: run.claimedAt,
+        heartbeatAt: run.heartbeatAt,
       },
       data: {
         status,
@@ -509,7 +544,6 @@ export async function reconcileHaloAutomationRuns(
           agentRun.errorCode === InAppAgentRunErrorCode.WORKER_LOST
             ? "WORKER_LOST"
             : null,
-        finishedAt: agentRun.finishedAt,
       },
     });
   }
@@ -524,7 +558,7 @@ export async function reconcileHaloAutomationRuns(
         lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
       },
     },
-    data: { status: "SKIPPED", reason: "NO_WORKER_AVAILABLE", finishedAt: now },
+    data: { status: "SKIPPED", reason: "NO_WORKER_AVAILABLE" },
   });
   await tx.haloAutomationRun.updateMany({
     where: {
@@ -536,7 +570,7 @@ export async function reconcileHaloAutomationRuns(
         lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
       },
     },
-    data: { status: "SKIPPED", finishedAt: now },
+    data: { status: "SKIPPED" },
   });
 
   const expiredScheduledRuns: Prisma.HaloAutomationRunWhereInput = {
@@ -551,7 +585,6 @@ export async function reconcileHaloAutomationRuns(
     data: {
       status: "SKIPPED",
       reason: "SCHEDULER_UNAVAILABLE",
-      finishedAt: now,
     },
   });
   await tx.haloAutomationRun.updateMany({
@@ -560,11 +593,11 @@ export async function reconcileHaloAutomationRuns(
       reason: null,
       agentRunId: { not: null },
     },
-    data: { status: "SKIPPED", reason: "NO_WORKER_AVAILABLE", finishedAt: now },
+    data: { status: "SKIPPED", reason: "NO_WORKER_AVAILABLE" },
   });
   await tx.haloAutomationRun.updateMany({
     where: expiredScheduledRuns,
-    data: { status: "SKIPPED", finishedAt: now },
+    data: { status: "SKIPPED" },
   });
   await tx.inAppAgentRun.updateMany({
     where: {
@@ -669,6 +702,6 @@ export async function finalizeHaloAutomationRun(
     where: {
       AND: [{ id: runId, automation: { projectId } }, transition.where],
     },
-    data: transition.data,
+    data: { status: transition.data.status, reason: transition.data.reason },
   });
 }

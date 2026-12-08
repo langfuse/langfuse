@@ -482,7 +482,7 @@ describe("executeInAppAgentRun", () => {
     scenarioRef.current = async ({ options }) => {
       await prisma.inAppAgentRun.update({
         where: { id_projectId: { id: run.id, projectId } },
-        data: { leaseExpiresAt: new Date(0) },
+        data: { heartbeatAt: new Date(0) },
       });
       await options.onEvent(textChunk("must not persist"));
       await options.onComplete();

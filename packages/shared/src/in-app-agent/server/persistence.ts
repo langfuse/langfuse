@@ -9,6 +9,7 @@ import {
 } from "../../features/inAppAgent/types";
 import { ChatMessageRole, ChatMessageType, logger } from "../../server";
 import { isSettledInAppAgentRunStatus } from "../../features/inAppAgent/types";
+import { hasActiveHaloAutomationLease } from "./automationExecution";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { Prisma } from "../../db";
 import type { InAppAgentConversation, PrismaClient } from "../../db";
@@ -180,6 +181,17 @@ export async function appendRunEvents(params: {
       await tx.$queryRaw`SELECT id FROM in_app_agent_runs WHERE id = ${params.runId} AND project_id = ${params.projectId} FOR UPDATE`;
     }
 
+    if (
+      params.automationRunId &&
+      !(await hasActiveHaloAutomationLease(
+        tx,
+        params.projectId,
+        params.automationRunId,
+      ))
+    ) {
+      return false;
+    }
+
     const automationLease: Prisma.InAppAgentRunWhereInput =
       params.automationRunId
         ? {
@@ -191,8 +203,6 @@ export async function appendRunEvents(params: {
               },
             },
             cancelRequestedAt: null,
-            leaseExpiresAt: { gt: new Date() },
-            expiresAt: { gt: new Date() },
           }
         : {};
 
@@ -242,7 +252,6 @@ export async function appendRunEvents(params: {
           data: {
             status: status[params.finish.status],
             reason,
-            finishedAt: new Date(),
           },
         });
       }

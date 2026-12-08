@@ -77,7 +77,6 @@ export async function recordHaloAutomationOccurrences(
         requestedDurationSeconds: automation.maxDurationSeconds,
         status: reason ? "SKIPPED" : "QUEUED",
         reason,
-        finishedAt: reason ? through : null,
       });
       if (pendingRuns.length === 500) {
         await tx.haloAutomationRun.createMany({

@@ -29,6 +29,8 @@ describe("Halo automation authorization", () => {
     const tx = {
       haloAutomationRun: {
         findFirst: vi.fn().mockResolvedValue({
+          requestedDurationSeconds: 60,
+          agentRun: { claimedAt: new Date() },
           automation: { createdByUserId: "owner", project: { orgId: "org" } },
         }),
       },
@@ -69,8 +71,7 @@ describe("Halo automation authorization", () => {
               status: "RUNNING",
               finishedAt: null,
               cancelRequestedAt: null,
-              leaseExpiresAt: { gt: expect.any(Date) },
-              expiresAt: { gt: expect.any(Date) },
+              heartbeatAt: { gt: expect.any(Date) },
             }),
           },
           automation: expect.objectContaining({
@@ -202,15 +203,12 @@ describe("automation execution ownership", () => {
         inAppAgentRun: { updateMany: createRun },
       } as unknown as Prisma.TransactionClient;
 
-      expect(
-        await claimHaloAutomationRun(tx, "project", "run", 120),
-      ).toBeNull();
+      expect(await claimHaloAutomationRun(tx, "project", "run")).toBeNull();
       expect(update).toHaveBeenCalledWith({
         where: { id: "run" },
         data: {
           status: "SKIPPED",
           reason: "AI_FEATURES_DISABLED",
-          finishedAt: expect.any(Date),
         },
       });
       expect(createConversation).not.toHaveBeenCalled();
@@ -257,7 +255,7 @@ describe("automation execution ownership", () => {
         inAppAgentConversation: { create: vi.fn() },
         inAppAgentRun: { updateMany: createRun },
       } as unknown as Prisma.TransactionClient;
-      await claimHaloAutomationRun(tx, "project", "run", 120);
+      await claimHaloAutomationRun(tx, "project", "run");
       expect(createRun).toHaveBeenCalledWith({
         where: {
           id: "run",
@@ -269,8 +267,6 @@ describe("automation execution ownership", () => {
           status: "RUNNING",
           claimedAt: now,
           heartbeatAt: now,
-          expiresAt: new Date(now.getTime() + 60_000),
-          leaseExpiresAt: new Date(now.getTime() + 30_000),
         }),
       });
     } finally {
@@ -326,9 +322,7 @@ describe("automation execution ownership", () => {
           inAppAgentRun: { updateMany: createRun },
         } as unknown as Prisma.TransactionClient;
 
-        expect(
-          await claimHaloAutomationRun(tx, "project", "run", 120),
-        ).toBeNull();
+        expect(await claimHaloAutomationRun(tx, "project", "run")).toBeNull();
         expect(createConversation).not.toHaveBeenCalled();
         expect(createRun).not.toHaveBeenCalled();
         expect(update).not.toHaveBeenCalled();
@@ -362,7 +356,7 @@ describe("automation execution ownership", () => {
       inAppAgentRun: { updateMany: createRun },
     } as unknown as Prisma.TransactionClient;
 
-    expect(await claimHaloAutomationRun(tx, "project", "run", 120)).toBeNull();
+    expect(await claimHaloAutomationRun(tx, "project", "run")).toBeNull();
     expect(update).toHaveBeenCalledWith({
       where: { id: "run" },
       data: { reason: "PREVIOUS_RUN_STILL_ACTIVE" },
@@ -383,7 +377,7 @@ describe("automation execution ownership", () => {
           findFirst: vi.fn().mockResolvedValue({
             agentRunId: "run",
             id: "run",
-            requestedDurationSeconds: 120,
+            requestedDurationSeconds: 1800,
             createdAt: now,
             scheduledAt: null,
             automation: {
@@ -408,9 +402,9 @@ describe("automation execution ownership", () => {
         inAppAgentConversation: { create: vi.fn() },
         inAppAgentRun: { updateMany: createRun },
       } as unknown as Prisma.TransactionClient;
-      const claimed = await claimHaloAutomationRun(tx, "project", "run", 20);
+      const claimed = await claimHaloAutomationRun(tx, "project", "run");
 
-      expect(claimed?.deadline).toBe(now.getTime() + 20_000);
+      expect(claimed?.deadline).toBe(now.getTime() + 15 * 60_000);
       expect(claimed?.toolPolicy.available).toContain("listDatasets");
       expect(claimed?.toolPolicy.available).toContain("listPrompts");
       expect(claimed?.toolPolicy.available).not.toContain("createTextPrompt");
@@ -422,13 +416,12 @@ describe("automation execution ownership", () => {
           finishedAt: null,
         },
         data: expect.objectContaining({
-          expiresAt: new Date(now.getTime() + 20_000),
-          leaseExpiresAt: new Date(now.getTime() + 20_000),
+          claimedAt: now,
         }),
       });
       expect(update).toHaveBeenCalledWith({
         where: { id: "run" },
-        data: expect.objectContaining({ effectiveDurationSeconds: 20 }),
+        data: { status: "RUNNING", reason: null },
       });
     } finally {
       vi.useRealTimers();
@@ -467,14 +460,13 @@ describe("automation execution ownership", () => {
       inAppAgentConversation: { create },
     } as unknown as Prisma.TransactionClient;
 
-    expect(await claimHaloAutomationRun(tx, "project", "run", 60)).toBeNull();
+    expect(await claimHaloAutomationRun(tx, "project", "run")).toBeNull();
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith({
       where: { id: "run" },
       data: {
         status: "SKIPPED",
         reason: "OWNER_ACCESS_REVOKED",
-        finishedAt: expect.any(Date),
       },
     });
     expect(pause).toHaveBeenCalledWith({
@@ -490,12 +482,11 @@ describe("automation execution ownership", () => {
       data: {
         status: "SKIPPED",
         reason: "AUTOMATION_PAUSED",
-        finishedAt: expect.any(Date),
       },
     });
   });
 
-  it("renews the agent lease and heartbeat together, fencing expired runs", async () => {
+  it("renews the heartbeat only while the worker is still active", async () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 0 });
     const tx = {
       inAppAgentRun: { updateMany },
@@ -510,12 +501,10 @@ describe("automation execution ownership", () => {
         projectId: "project",
         status: "RUNNING",
         finishedAt: null,
-        leaseExpiresAt: { gt: expect.any(Date) },
-        expiresAt: { gt: expect.any(Date) },
+        heartbeatAt: { gt: expect.any(Date) },
       }),
       data: {
         heartbeatAt: expect.any(Date),
-        leaseExpiresAt: new Date(deadline),
       },
     });
   });
@@ -546,7 +535,7 @@ describe("automation execution ownership", () => {
         },
         inAppAgentConversation: { create },
       } as unknown as Prisma.TransactionClient;
-      expect(await claimHaloAutomationRun(tx, "project", "run", 60)).toBeNull();
+      expect(await claimHaloAutomationRun(tx, "project", "run")).toBeNull();
       expect(create).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -595,7 +584,7 @@ describe("automation execution ownership", () => {
 
   it("distinguishes a lost worker from a deadline even when reconciliation is late", async () => {
     const now = new Date("2026-12-02T09:02:00Z");
-    const deadline = new Date("2026-12-02T09:01:00Z");
+    const claimedAt = new Date("2026-12-02T09:00:00Z");
     const outcomes: string[] = [];
     const tx = {
       $queryRaw: vi.fn(),
@@ -603,14 +592,16 @@ describe("automation execution ownership", () => {
         findMany: vi.fn().mockResolvedValue([
           {
             id: "lost",
-            expiresAt: deadline,
-            leaseExpiresAt: new Date("2026-12-02T09:00:30Z"),
+            claimedAt,
+            heartbeatAt: claimedAt,
+            haloAutomationRun: { requestedDurationSeconds: 90 },
             cancelRequestedAt: null,
           },
           {
             id: "timeout",
-            expiresAt: deadline,
-            leaseExpiresAt: deadline,
+            claimedAt,
+            heartbeatAt: new Date("2026-12-02T09:01:00Z"),
+            haloAutomationRun: { requestedDurationSeconds: 90 },
             cancelRequestedAt: null,
           },
         ]),
@@ -642,7 +633,6 @@ describe("automation execution ownership", () => {
       data: {
         status: "SKIPPED",
         reason: "NO_WORKER_AVAILABLE",
-        finishedAt: now,
       },
     });
     expect(tx.haloAutomationRun.updateMany).toHaveBeenCalledWith({
@@ -655,7 +645,7 @@ describe("automation execution ownership", () => {
           lte: new Date(now.getTime() - HALO_AUTOMATION_START_WINDOW_MS),
         },
       },
-      data: { status: "SKIPPED", finishedAt: now },
+      data: { status: "SKIPPED" },
     });
     expect(tx.inAppAgentRun.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({

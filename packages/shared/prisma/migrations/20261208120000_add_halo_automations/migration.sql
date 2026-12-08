@@ -1,10 +1,6 @@
 -- CreateEnum
 CREATE TYPE "HaloAutomationTriggerType" AS ENUM ('SCHEDULE');
 
--- AlterTable
-ALTER TABLE "in_app_agent_runs" ADD COLUMN     "expires_at" TIMESTAMP(3),
-ADD COLUMN     "lease_expires_at" TIMESTAMP(3);
-
 -- CreateTable
 CREATE TABLE "halo_automations" (
     "id" TEXT NOT NULL,
@@ -45,11 +41,8 @@ CREATE TABLE "halo_automation_runs" (
     "manually_triggered_by_user_id" TEXT,
     "instruction" TEXT NOT NULL,
     "requested_duration_seconds" INTEGER NOT NULL,
-    "effective_duration_seconds" INTEGER,
     "status" TEXT NOT NULL,
     "reason" TEXT,
-    "started_at" TIMESTAMP(3),
-    "finished_at" TIMESTAMP(3),
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "halo_automation_runs_pkey" PRIMARY KEY ("id")
