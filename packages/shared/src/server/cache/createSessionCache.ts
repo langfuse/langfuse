@@ -62,30 +62,38 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       if (timer !== undefined) clearTimeout(timer);
     });
 
+    const adoptCredentials = (credentials: T) => {
+      if (credentials?.expiration !== undefined || cacheWithoutExpiration) {
+        entries.set(key, { version, credentials });
+        return;
+      }
+      entries.delete(key);
+    };
+
+    const recordFailure = (error: unknown) => {
+      if (!valid && !backoffWithoutValidCredentials && !timedOut) {
+        entries.delete(key);
+        return;
+      }
+      const failureEntry: CacheEntry<T> = {
+        version,
+        credentials: valid,
+        failure: { error, retryAfter: Date.now() + FAILURE_BACKOFF_MS },
+      };
+      if (timedOut) timeoutFailureEntry = failureEntry;
+      entries.set(key, failureEntry);
+    };
+
     const inFlight = settled.then(
       (credentials) => {
         if (entries.get(key)?.inFlight === inFlight) {
-          if (credentials?.expiration !== undefined || cacheWithoutExpiration) {
-            entries.set(key, { version, credentials });
-          } else {
-            entries.delete(key);
-          }
+          adoptCredentials(credentials);
         }
         return credentials;
       },
       (error: unknown) => {
         if (entries.get(key)?.inFlight === inFlight) {
-          if (valid || backoffWithoutValidCredentials || timedOut) {
-            const failureEntry: CacheEntry<T> = {
-              version,
-              credentials: valid,
-              failure: { error, retryAfter: Date.now() + FAILURE_BACKOFF_MS },
-            };
-            if (timedOut) timeoutFailureEntry = failureEntry;
-            entries.set(key, failureEntry);
-          } else {
-            entries.delete(key);
-          }
+          recordFailure(error);
         }
         throw error;
       },
@@ -98,18 +106,12 @@ export function createSessionCache<T extends ExpiringCredentials>() {
         async (credentials) => {
           await inFlight.catch(() => {});
           if (
-            timeoutFailureEntry !== undefined &&
-            entries.get(key) === timeoutFailureEntry
+            timeoutFailureEntry === undefined ||
+            entries.get(key) !== timeoutFailureEntry
           ) {
-            if (
-              credentials?.expiration !== undefined ||
-              cacheWithoutExpiration
-            ) {
-              entries.set(key, { version, credentials });
-            } else {
-              entries.delete(key);
-            }
+            return;
           }
+          adoptCredentials(credentials);
         },
         () => {},
       );
