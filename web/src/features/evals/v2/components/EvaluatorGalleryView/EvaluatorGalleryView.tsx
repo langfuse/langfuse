@@ -46,6 +46,7 @@ export function EvaluatorGalleryView({
   hasMoreProjectTemplates = false,
   isLoadingMoreProjectTemplates = false,
   onLoadMoreProjectTemplates,
+  showTarget = false,
   errorMessage,
 }: {
   search: string;
@@ -63,6 +64,7 @@ export function EvaluatorGalleryView({
   hasMoreProjectTemplates?: boolean;
   isLoadingMoreProjectTemplates?: boolean;
   onLoadMoreProjectTemplates?: () => void;
+  showTarget?: boolean;
   errorMessage?: string;
 }) {
   const sidebarItems = gallerySidebarItems(navigationItems, sections);
@@ -171,6 +173,7 @@ export function EvaluatorGalleryView({
                             }
                       }
                       onSelectTemplate={onSelectTemplate}
+                      showTarget={showTarget}
                     />
                   ))
                 ) : (
