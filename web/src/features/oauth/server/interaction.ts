@@ -17,6 +17,8 @@ export type ConsentRequest = {
   clientName: string;
   /** True for Langfuse's own applications, which an instance admin marks. */
   firstParty: boolean;
+  /** For a client identified by its metadata document URL, the host that published it, since anyone can choose the client name. */
+  clientHost: string | null;
   redirectTarget: string;
   oidcScopes: string[];
   apiScopes: string[];
@@ -83,6 +85,9 @@ export async function readConsentRequest(
   return {
     clientName: client?.clientName ?? clientId,
     firstParty: application?.isFirstParty ?? false,
+    clientHost: client?.clientIdMetadataDocument
+      ? new URL(clientId).host
+      : null,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
     oidcScopes: details.missingOIDCScope ?? [],
     apiScopes: requestedApiScopes(details.missingResourceScopes),

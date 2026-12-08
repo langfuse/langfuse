@@ -12,7 +12,12 @@ import Provider, {
 
 import { env } from "@/src/env.mjs";
 
-import { API_SCOPE_NAMES, isApiScope, OIDC_SCOPES } from "../scopes";
+import {
+  API_SCOPE_NAMES,
+  isApiScope,
+  MCP_CLIENT_SCOPES,
+  OIDC_SCOPES,
+} from "../scopes";
 import { API_SCOPES_METADATA, clientSecretMatches } from "./applications";
 import {
   ACCESS_TOKEN_PREFIX,
@@ -23,6 +28,7 @@ import {
   REFRESH_TOKEN_PREFIX,
 } from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
+import { isRegistrableRedirectUri } from "./redirectUris";
 
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
@@ -66,6 +72,19 @@ function requestsApiScope(ctx: KoaContextWithOIDC): boolean {
   return typeof scope === "string" && scope.split(" ").some(isApiScope);
 }
 
+/**
+ * apiScopesAllowed lists the API scopes a client may be granted. A client
+ * identified by its metadata document URL describes itself, so the scopes it
+ * lists are ignored and it gets what self-registered MCP clients get.
+ */
+function apiScopesAllowed(client: {
+  clientIdMetadataDocument?: boolean;
+  [key: string]: unknown;
+}): string[] {
+  if (client.clientIdMetadataDocument) return MCP_CLIENT_SCOPES;
+  return (client[API_SCOPES_METADATA] as string[] | undefined) ?? [];
+}
+
 function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,
@@ -105,8 +124,10 @@ async function createProvider(): Promise<Provider> {
     extraClientMetadata: {
       properties: [API_SCOPES_METADATA],
       validator(_ctx, key, value) {
+        // Metadata documents leave it out; apiScopesAllowed ignores it for them.
         if (
           key === API_SCOPES_METADATA &&
+          value !== undefined &&
           (!Array.isArray(value) ||
             !value.every((s) => typeof s === "string" && isApiScope(s)))
         ) {
@@ -133,6 +154,15 @@ async function createProvider(): Promise<Provider> {
       introspection: { enabled: true },
       revocation: { enabled: true },
       rpInitiatedLogout: { enabled: false },
+      // Clients may use an HTTPS URL as their client_id; the provider fetches
+      // the metadata document there instead of requiring registration.
+      clientIdMetadataDocument: {
+        enabled: true,
+        ack: "draft-03",
+        // Same callbacks as dynamically registered clients.
+        allowClient: async (_ctx, client) =>
+          client.redirectUris?.every(isRegistrableRedirectUri) ?? false,
+      },
       resourceIndicators: {
         enabled: true,
         defaultResource: (ctx, _client, oneOf) =>
@@ -145,7 +175,7 @@ async function createProvider(): Promise<Provider> {
           ) {
             throw new errors.InvalidTarget();
           }
-          const allowed = (client[API_SCOPES_METADATA] as string[]) ?? [];
+          const allowed = apiScopesAllowed(client);
           return {
             scope: allowed.filter(isApiScope).join(" "),
             audience: resourceIndicator,

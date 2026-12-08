@@ -647,4 +647,139 @@ describe("OAuth authorization server", () => {
         .status,
     ).toBe(400);
   });
+
+  describe("clients identified by a metadata document URL", () => {
+    const documents = new Map<string, Record<string, unknown>>();
+    const realFetch = globalThis.fetch;
+
+    beforeAll(() => {
+      // The provider fetches documents with the global fetch; serve them for
+      // https://client.example and pass everything else through.
+      vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const document = documents.get(url);
+        if (document) {
+          return Promise.resolve(
+            new Response(JSON.stringify(document), {
+              status: 200,
+              headers: {
+                "content-type": "application/json",
+                "cache-control": "max-age=60",
+              },
+            }),
+          );
+        }
+        return realFetch(input, init);
+      });
+    });
+
+    afterAll(() => {
+      vi.mocked(globalThis.fetch).mockRestore();
+    });
+
+    /** publishDocument serves a client metadata document at a new URL, which is the client's ID. */
+    function publishDocument(metadata: Record<string, unknown> = {}): string {
+      const clientId = `https://client.example/${randomUUID()}/client.json`;
+      documents.set(clientId, {
+        client_id: clientId,
+        client_name: "Example CIMD client",
+        redirect_uris: ["http://127.0.0.1/callback"],
+        application_type: "native",
+        ...metadata,
+      });
+      return clientId;
+    }
+
+    /** authorizeError starts an authorization for a client and returns the error page, as invalid clients are not redirected. */
+    async function authorizeError(clientId: string, redirectUri: string) {
+      const response = await fetch(
+        `${baseUrl}/api/oauth/authorize?${new URLSearchParams({
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          response_type: "code",
+          scope: "openid",
+          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          code_challenge_method: "S256",
+        })}`,
+        { redirect: "manual" },
+      );
+      expect(response.headers.get("location")).toBeNull();
+      return { status: response.status, body: await response.text() };
+    }
+
+    it("advertises support in discovery", async () => {
+      const discovery = await (
+        await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
+      ).json();
+      expect(discovery.client_id_metadata_document_supported).toBe(true);
+    });
+
+    it("lets a client sign in without registering, names its host on the consent page and caps it at the MCP scopes", async () => {
+      // The document asks for scopes beyond what MCP clients may have.
+      const clientId = publishDocument({
+        langfuse_api_scopes: ["traces:read", "traces:write"],
+      });
+      const { view, tokens, basicAuth } = await connect({
+        client: {
+          clientId,
+          clientSecret: null,
+          // Loopback callbacks may use any port.
+          redirectUri: "http://127.0.0.1:53682/callback",
+        },
+        scope: "openid traces:read traces:write",
+      });
+      expect(basicAuth).toBeUndefined();
+      expect(view).toMatchObject({
+        clientName: "Example CIMD client",
+        clientHost: "client.example",
+        firstParty: false,
+        apiScopes: ["traces:read"],
+      });
+      expect(tokens.scope).toBe("traces:read");
+      expect(
+        await enforceAuth({
+          req: {
+            headers: { authorization: `Bearer ${tokens.access_token}` },
+            query: {},
+            url: "/api/public/traces",
+          } as unknown as NextApiRequest,
+          action: "traces:read",
+        }),
+      ).toMatchObject({ success: true });
+    });
+
+    it("refuses documents with callbacks self-registered clients may not use", async () => {
+      const clientId = publishDocument({
+        redirect_uris: ["https://attacker.example/callback"],
+        application_type: "web",
+      });
+      const { status, body } = await authorizeError(
+        clientId,
+        "https://attacker.example/callback",
+      );
+      expect(status).toBe(400);
+      expect(body).toContain("client is not allowed");
+    });
+
+    it("refuses documents whose client_id is another URL or that carry a secret", async () => {
+      const mismatched = publishDocument();
+      documents.set(mismatched, {
+        ...documents.get(mismatched),
+        client_id: "https://client.example/other/client.json",
+      });
+      expect(
+        (await authorizeError(mismatched, "http://127.0.0.1/callback")).body,
+      ).toContain("client_id does not match");
+
+      const withSecret = publishDocument({ client_secret: "shared" });
+      expect(
+        (await authorizeError(withSecret, "http://127.0.0.1/callback")).body,
+      ).toContain("must not contain client_secret");
+    });
+
+    it("does not show a host for registered applications", async () => {
+      const { view } = await openConsent();
+      expect(view.clientHost).toBeNull();
+    });
+  });
 });
