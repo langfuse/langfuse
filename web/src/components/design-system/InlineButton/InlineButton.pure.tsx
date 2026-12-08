@@ -7,7 +7,7 @@ import {
   type Ref,
 } from "react";
 
-import { getExternalLinkAttributes } from "../internal/fns/getExternalLinkAttributes.pure";
+import { getExternalLinkAttributes } from "../internal/getExternalLinkAttributes.pure";
 
 // Offset the focus padding so the focus ring clears the text without shifting layout.
 const inlineButtonClasses = cva(
