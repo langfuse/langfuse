@@ -87,7 +87,7 @@ export const [testEvaluatorTool, handleTestEvaluator] = defineTool({
     "Test an evaluator draft or the latest saved version of an evaluator against one observation or one trace in the current Langfuse project.",
     "For a saved evaluator, provide evaluatorId. For an unsaved draft, omit evaluatorId and provide type plus the matching LLM-as-a-judge, code, or decision-model evaluator fields.",
     "To test against an observation, pass the observationId, traceId, and startTime returned by the observation tools.",
-    "To test against a whole trace, omit observationId and pass the traceId plus the startTime of any observation in that trace. The evaluator then reads the trace messages: code evaluators receive them as the `threads` variable, and saved LLM-as-a-judge or decision-model evaluators need every variable mapped to `threads`.",
+    "To test against a whole trace, omit observationId and pass the traceId plus the startTime of any observation in that trace. The evaluator then reads the trace messages: code evaluators receive them as the `threads` variable, and LLM-as-a-judge or decision-model evaluators need every variable mapped to `threads`.",
     "This executes the evaluator, emits an internal trace, and may incur model or code execution cost.",
   ].join(" "),
   action: "evaluator:CUD",
