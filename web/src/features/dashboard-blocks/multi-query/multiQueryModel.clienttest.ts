@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 import {
   curatedDashboardWidgets,
+  multiQueryConfigSaveSchema,
   multiQueryTabSchema,
   multiQueryTabSaveSchema,
   type MultiQueryTab,
@@ -101,11 +102,7 @@ describe("multi-query ordinary query composition", () => {
         widget.definition.config.queries[0]?.dimensions.length,
       ).toBeLessThanOrEqual(MAX_PIVOT_TABLE_DIMENSIONS);
       expect(
-        multiQueryTabSaveSchema.safeParse({
-          ...widget.definition.config,
-          id: "main",
-          label: widget.definition.config.title,
-        }).success,
+        multiQueryConfigSaveSchema.safeParse(widget.definition.config).success,
       ).toBe(true);
     }
 
@@ -117,17 +114,24 @@ describe("multi-query ordinary query composition", () => {
       { field: "type" },
       { field: "providedModelName" },
     ];
-    const rejected = multiQueryTabSaveSchema.safeParse(pivot);
+    const saved = {
+      title: pivot.label,
+      description: "",
+      queries: pivot.queries,
+      display: pivot.display,
+    };
+    const rejected = multiQueryConfigSaveSchema.safeParse(saved);
     expect(rejected.success).toBe(false);
     if (!rejected.success) {
       expect(rejected.error.issues.map((issue) => issue.message)).toContain(
         `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
       );
     }
+    expect(multiQueryTabSaveSchema.safeParse(pivot).success).toBe(true);
 
-    const series = structuredClone(pivot);
+    const series = structuredClone(saved);
     series.display.chartType = "LINE_TIME_SERIES";
-    expect(multiQueryTabSaveSchema.safeParse(series).success).toBe(true);
+    expect(multiQueryConfigSaveSchema.safeParse(series).success).toBe(true);
   });
   it("preserves a classic pivot table's saved dimension sort", () => {
     const pivot = structuredClone(config);

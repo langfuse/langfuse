@@ -171,17 +171,6 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
         });
       }
     }
-    if (
-      tab.display.chartType === "PIVOT_TABLE" &&
-      q.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: [...queryPath, "dimensions"],
-        message: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
-      });
-    }
-
     const metricIds = new Set<string>();
     const metricPairs = new Set<string>();
     for (const [index, m] of q.metrics.entries()) {
@@ -297,6 +286,27 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
 export const multiQueryTabSaveSchema =
   multiQueryTabSchema.superRefine(validateTab);
 
+function validateSavedPivotDimensions(
+  tab: MultiQueryTab,
+  ctx: z.RefinementCtx,
+) {
+  if (tab.display.chartType !== "PIVOT_TABLE") return;
+  for (const [queryIndex, query] of tab.queries.entries()) {
+    if (query.dimensions.length <= MAX_PIVOT_TABLE_DIMENSIONS) continue;
+    ctx.addIssue({
+      code: "custom",
+      path: ["queries", queryIndex, "dimensions"],
+      message: `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+    });
+  }
+}
+
 export const multiQueryConfigSaveSchema = multiQueryConfigSchema
   .extend({ title: z.string().min(1), description: z.string().max(10_000) })
-  .superRefine((config, ctx) => validateTab(singleChart(config), ctx));
+  .superRefine((config, ctx) => {
+    const tab = singleChart(config);
+    validateTab(tab, ctx);
+    // The chart planner uses multiQueryTabSaveSchema, so a pivot saved with
+    // three breakdowns still draws. Only a new save is rejected.
+    validateSavedPivotDimensions(tab, ctx);
+  });

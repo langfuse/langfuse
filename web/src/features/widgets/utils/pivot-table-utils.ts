@@ -133,27 +133,8 @@ export function getPivotTableConfigIssue(
  * @internal
  */
 export function validatePivotTableConfig(config: PivotTableConfig): void {
-  if (config.dimensions.length > MAX_PIVOT_TABLE_DIMENSIONS) {
-    throw new Error(
-      `Cannot create pivot table with ${config.dimensions.length} dimensions. ` +
-        `Maximum supported dimensions: ${MAX_PIVOT_TABLE_DIMENSIONS}`,
-    );
-  }
-
-  if (config.metrics.length === 0) {
-    throw new Error("At least one metric is required for pivot table");
-  }
-
-  if (config.metrics.length > MAX_PIVOT_TABLE_METRICS) {
-    throw new Error(
-      `Cannot create pivot table with ${config.metrics.length} metrics. ` +
-        `Maximum supported metrics: ${MAX_PIVOT_TABLE_METRICS}`,
-    );
-  }
-
-  if (config.rowLimit !== undefined && config.rowLimit <= 0) {
-    throw new Error("Row limit must be a positive number");
-  }
+  const issue = getPivotTableConfigIssue(config);
+  if (issue) throw new Error(issue);
 }
 
 /**
