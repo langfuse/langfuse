@@ -151,8 +151,12 @@ impl ProtocolCapture {
     }
 
     /// Estimates what a stream that ended before its final usage event never
-    /// reported, as the provider still bills it.
+    /// reported, as the provider still bills it. A provider-reported failure is
+    /// not estimated.
     fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
+        if self.facts_mut().provider_status.as_deref() == Some("failed") {
+            return false;
+        }
         match self {
             Self::OpenAiResponses(capture) => capture.complete_stream_usage(input),
             Self::OpenAiChatCompletions(capture) => capture.complete_stream_usage(input),
@@ -698,17 +702,16 @@ impl RequestInput {
         estimate_for: Option<ApiFormat>,
         reservation: R,
     ) -> Option<(Self, R)> {
+        let within_limit = body.len() <= MAX_INPUT_CAPTURE_BYTES;
+        let estimate_for = estimate_for.filter(|_| within_limit);
         // A streamed body within the capture limit is walked a second time, at
         // about three quarters of the parse's cost, to estimate its input tokens.
-        let estimate_for = estimate_for.filter(|_| body.len() <= MAX_INPUT_CAPTURE_BYTES);
-        let parse_bytes = match (
-            body.len() <= MAX_INPUT_CAPTURE_BYTES,
-            estimate_for.is_some(),
-        ) {
-            (true, true) => body.len().saturating_mul(2),
-            (true, false) => body.len(),
+        let passes = match (within_limit, estimate_for) {
             (false, _) => 0,
+            (true, None) => 1,
+            (true, Some(_)) => 2,
         };
+        let parse_bytes = body.len().saturating_mul(passes);
         cpu.run(
             crate::cpu::CpuJob::ParseRequest,
             class,

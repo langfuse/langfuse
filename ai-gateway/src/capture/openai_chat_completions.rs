@@ -339,20 +339,16 @@ impl OpenAiChatCompletionsCapture {
     }
 
     pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
+        // Usage of only zeros is a placeholder, not the final count.
         let reported = self
             .facts
             .usage_details
             .as_ref()
             .and_then(Value::as_object)
             .is_some_and(estimate::reports_counts);
-        let Some(output) = self
-            .unreported_output
-            .as_ref()
-            .filter(|_| !reported && self.facts.provider_status.as_deref() != Some("failed"))
-        else {
+        let Some(output) = self.unreported_output.as_ref().filter(|_| !reported) else {
             return false;
         };
-        // Usage of only zeros is a placeholder, not the final count.
         let mut usage = Map::new();
         estimate::complete_usage(
             &mut usage,

@@ -86,9 +86,9 @@ pub(super) fn complete_usage(
     let placeholder = !reports_counts(usage);
     let input_tokens = count(usage, input.0)
         .filter(|_| !placeholder)
-        .or_else(|| input.1.map(TokenEstimate::tokens));
+        .or_else(|| input.1.map(TokenEstimate::tokens))
+        .unwrap_or(0);
     let output_tokens = count(usage, output.0).unwrap_or(0).max(output.1.tokens());
-    let input_tokens = input_tokens.unwrap_or(0);
     usage.insert(input.0.to_owned(), json!(input_tokens));
     usage.insert(output.0.to_owned(), json!(output_tokens));
     if let Some(total) = total {

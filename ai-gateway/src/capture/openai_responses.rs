@@ -69,11 +69,7 @@ impl OpenAiResponsesCapture {
     }
 
     pub(super) fn complete_stream_usage(&mut self, input: Option<&TokenEstimate>) -> bool {
-        let Some(output) = self
-            .unreported_output
-            .as_ref()
-            .filter(|_| self.facts.provider_status.as_deref() != Some("failed"))
-        else {
+        let Some(output) = self.unreported_output.as_ref() else {
             return false;
         };
         // Usage before a terminal event, such as Vercel's zeros on
