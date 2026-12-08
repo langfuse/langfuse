@@ -49,9 +49,6 @@ if (!clickhouseFormatAvailable()) {
 describeWithClickhouse("golden: topics lookups", () => {
   beforeEach(resetCaptures);
 
-  // The window binds UTC wall-clock strings under a timezone-less
-  // `DateTime64(3)`, so the server timezone parses them; the same rows only
-  // on a UTC server.
   it("getTopicDefinitions ids=one", async () => {
     await getTopicDefinitions(
       FIXED_PROJECT_ID,
@@ -88,8 +85,8 @@ describeWithClickhouse("golden: topics lookups", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
-  // The excluded internal environments are code constants sent as binds, so
-  // only `params` (not the SQL) shows which environments are skipped.
+  // The excluded internal environments are code constants, inlined into the
+  // SQL as literals.
   it("hasStoredTopicSummaries cache=miss", async () => {
     await hasStoredTopicSummaries(FIXED_PROJECT_ID);
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();

@@ -115,6 +115,9 @@
         "!src/components/illustrations/**!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.tsx!",
           "!src/components/design-system/AvatarGroup/AvatarGroup.pure.tsx!",
+        // DateRangeInput remains part of the documented Fields catalog.
+        "!src/components/design-system/fields/DateRangeInput/DateRangeInput.tsx!",
+        "!src/components/design-system/fields/DateRangeInput/DateRangeInput.pure.tsx!",
         // Maintenance script invoked directly, not imported by the app.
         "!src/ee/features/sfdc-sync/scripts/**!",
         ".storybook/{docs/*,{fixtures,illustrations,prototypes}/**/*}.{ts,tsx}",

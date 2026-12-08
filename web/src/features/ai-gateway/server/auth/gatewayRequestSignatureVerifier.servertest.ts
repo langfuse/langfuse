@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { signHmacSha256 } from "@/src/server/utils/hmac";
 import { createShaHash } from "@langfuse/shared/src/server/auth/apiKeys";
 
+import { MAX_GATEWAY_RESOLVE_VERSION } from "@/src/features/ai-gateway/server/provider/registry";
+
 import {
   contextWithGatewayRequestId,
   withGatewayModelsSignatureVerification,
@@ -46,6 +48,7 @@ function response() {
 function request(input: {
   authorization?: string;
   gatewayAuthorization?: string;
+  resolveVersion?: string | string[];
   body?: string;
   method?: string;
   query?: NextApiRequest["query"];
@@ -55,6 +58,9 @@ function request(input: {
     headers: {
       authorization: input.authorization,
       "langfuse-gateway-authorization": input.gatewayAuthorization,
+      ...(input.resolveVersion !== undefined
+        ? { "langfuse-gateway-resolve-version": input.resolveVersion }
+        : {}),
     },
     body: undefined,
     query: input.query ?? {},
@@ -129,9 +135,31 @@ describe("withGatewayResolveSignatureVerification", () => {
         apiFormat: "openai.responses",
         model: "gpt-5",
         requestBytes: 512,
+        resolveVersion: 1,
       });
     },
   );
+
+  it("clamps a newer langfuse-gateway-resolve-version header to the max supported version", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const handler = vi.fn().mockResolvedValue(undefined);
+    const req = request({
+      authorization: "Bearer sk-gateway",
+      gatewayAuthorization: gatewayAuthorization({
+        secret: "current-service-secret",
+      }),
+      resolveVersion: String(MAX_GATEWAY_RESOLVE_VERSION + 1),
+      body: '{"apiFormat":"openai.responses","model":"gpt-5","requestBytes":0}',
+    });
+    const res = response();
+
+    await withGatewayResolveSignatureVerification(handler)(req, res);
+
+    expect(handler).toHaveBeenCalledWith(
+      expect.objectContaining({ resolveVersion: MAX_GATEWAY_RESOLVE_VERSION }),
+    );
+  });
 
   it.each(["production: ", "production:\t"])(
     "rejects a whitespace-only provider model in %j",

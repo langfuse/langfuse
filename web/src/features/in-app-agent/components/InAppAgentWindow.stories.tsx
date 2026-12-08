@@ -178,7 +178,7 @@ const streamingInvestigations = [
       },
     ],
     conclusion:
-      "The slowest traces are retrieval-heavy. The expensive step is document reranking, not the initial vector search.",
+      "The slowest traces are retrieval-heavy. The expensive step is document reranking, not the initial vector search.\n\n[Open slow retrieval traces](/project/storybook-project/traces?search=retrieval)",
   },
   {
     prompt: "Compare the same window against quality scores.",
@@ -1451,6 +1451,9 @@ export const DarkConversation = meta.story({
 });
 
 export const Streaming = meta.story({
+  parameters: {
+    nextjs: { router: { query: { projectId: "storybook-project" } } },
+  },
   args: {
     isAssistantTurnInProgress: true,
     selectedConversationId: "conversation-1",

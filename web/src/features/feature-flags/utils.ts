@@ -45,15 +45,6 @@ export const isInternalViewEnabled = (session: Session | null | undefined) =>
       session?.environment?.enableExperimentalFeatures === true,
   }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
 
-export const hasDashboardWidgetAccess = (
-  user: { featureFlags: Flags } | null | undefined,
-  isExperimentalFeaturesEnabled = false,
-) =>
-  !!user &&
-  isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: true }) &&
-  (isExperimentalFeaturesEnabled ||
-    user.featureFlags.dashboardWidgets === true);
-
 export const parseFlags = (
   dbFlags: string[],
   context: FeaturePreviewAvailabilityContext & {
@@ -152,15 +143,4 @@ export const getContextualFeatureFlags = (
       : undefined;
 
   return organization?.featureFlags ?? user.featureFlags;
-};
-
-export const canAuthorDashboardBlocks = (
-  session: Session | null | undefined,
-  projectId?: string,
-) => {
-  const featureFlags = getContextualFeatureFlags(session?.user, { projectId });
-  return hasDashboardWidgetAccess(
-    featureFlags ? { featureFlags } : undefined,
-    session?.environment.enableExperimentalFeatures === true,
-  );
 };

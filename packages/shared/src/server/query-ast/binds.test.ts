@@ -248,6 +248,17 @@ describe("typed params from the column registry", () => {
     expect(sql).toMatch(/value in \(\{p\d+:Array\(Float64\)\}\)/);
   });
 
+  it("binds a numeric IN list against a function result as Array(Float64) when any value is a decimal", () => {
+    const { sql, params } = compile(
+      getClickhouseKysely()
+        .selectFrom("events")
+        .select("span_id")
+        .where((eb) => eb(eb.fn("length", ["name"]), "in", [4, 4.5])),
+    );
+    expect(sql).toMatch(/length\(name\) in \(\{p\d+:Array\(Float64\)\}\)/);
+    expect(Object.values(params)).toContainEqual([4, 4.5]);
+  });
+
   it("binds a number compared to total_cost as Decimal(18, 12)", () => {
     const { sql } = compile(
       getClickhouseKysely()

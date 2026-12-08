@@ -76,30 +76,39 @@ function withCurrentLlmJudgeDefaults(
         }
       : {}),
     ...(input.variableMapping === undefined
-      ? { variableMapping: writableStoredVariableMapping(latestVersion) }
+      ? {
+          variableMapping: storedVariableMappingForPrompt(
+            latestVersion,
+            definition.promptMessages,
+          ),
+        }
       : {}),
   };
 }
 
-// The caller never sent the stored mapping, so a legacy one it cannot write
-// back, even with aliased columns normalized, falls back to no default.
-function writableStoredVariableMapping(version: ServiceEvaluatorVersion) {
+// The caller never sent the stored mapping, so keep it, as stored or with
+// legacy column aliases normalized, only when it fits the new prompt.
+// Otherwise reject the update: clearing the mapping would silently drop the
+// default that evaluation rules inherit.
+function storedVariableMappingForPrompt(
+  version: ServiceEvaluatorVersion,
+  promptMessages: Array<{ content: string }>,
+) {
   const stored = jsonSchema.nullable().parse(version.variableMapping);
   if (stored === null) return null;
-  const promptVariables = extractEvaluatorPromptVariables(
-    version.promptMessages ?? [],
-  );
-  const candidates = [stored, toRoundTrippedStoredMappingList(stored)];
-  return (
-    candidates.find(
-      (variableMapping) =>
-        variableMapping !== null &&
-        isWritableVariableMapping(promptVariables, variableMapping),
-    ) ?? null
+  const promptVariables = extractEvaluatorPromptVariables(promptMessages);
+  const roundTripped = toRoundTrippedStoredMappingList(stored);
+  let mismatch: string | null = null;
+  for (const candidate of roundTripped ? [stored, roundTripped] : [stored]) {
+    mismatch = variableMappingMismatch(promptVariables, candidate);
+    if (mismatch === null) return candidate;
+  }
+  throw new InvalidRequestError(
+    `The evaluator's current variableMapping does not fit the new prompt. Send variableMapping with this update, or null to clear it. ${mismatch}`,
   );
 }
 
-function isWritableVariableMapping(
+function variableMappingMismatch(
   promptVariables: string[],
   variableMapping: unknown,
 ) {
@@ -108,9 +117,9 @@ function isWritableVariableMapping(
       promptVariables,
       variableMapping,
     });
-    return true;
+    return null;
   } catch (error) {
-    if (error instanceof InvalidRequestError) return false;
+    if (error instanceof InvalidRequestError) return error.message;
     throw error;
   }
 }
@@ -138,6 +147,7 @@ export async function listEvaluatorsForPublicApi(params: {
     projectId: params.projectId,
     limit: params.limit,
     types: PUBLIC_API_EVALUATOR_TYPES,
+    includeTraceTranscriptAssignments: true,
     cursor: params.cursor
       ? {
           createdAt: new Date(params.cursor.lastCreatedAt),
@@ -168,6 +178,7 @@ export async function getEvaluatorForPublicApi(params: {
     await evaluatorService(params.auditScope).get(
       params.projectId,
       params.evaluatorId,
+      { includeTraceTranscriptAssignments: true },
     ),
   );
 }
@@ -221,6 +232,10 @@ export async function updateEvaluatorForPublicApi(params: {
         definition,
       },
       null,
+      {
+        ruleVisibility: { includeTraceTranscriptRules: true },
+        includeTraceTranscriptAssignments: true,
+      },
     ),
   );
 }

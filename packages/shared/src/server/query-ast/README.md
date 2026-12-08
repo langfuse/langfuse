@@ -15,13 +15,14 @@ changing how it emits SQL.
 - `exec.ts` — `queryClickhouseAst(query, { projectId, … })`: compiles a select, runs it through `queryClickhouse` and types its rows from the builder (`WireRow`).
 - `schemaReferences.ts` — the first pass: rejects three-part column
   references (`a.b.c`), so later passes read a qualifier as its relation.
-- `ctes.ts` — the second pass: rejects CTE and FROM/JOIN names that could
+- `outputNames.ts` — the second pass: rejects two different select-list items of one select under one alias (`t.id as x, t.name as x`), where ClickHouse would fail at run time with `MULTIPLE_EXPRESSIONS_FOR_ALIAS`.
+- `ctes.ts` — the third pass: rejects CTE and FROM/JOIN names that could
   mean two relations, so later passes read every registry name as its table.
-- `shadowing.ts` — the third pass: rejects an expression alias, ARRAY JOIN alias or lambda parameter named like a FROM/JOIN relation or CTE, and a FROM/JOIN alias named like a registry column, so `t.project_id` always reads relation `t`.
+- `shadowing.ts` — the fourth pass: rejects an expression alias, ARRAY JOIN alias or lambda parameter named like a FROM/JOIN relation or CTE, and a FROM/JOIN alias named like a registry column, so `t.project_id` always reads relation `t`.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the bind types the compiler types values and checks `sum()` / `avg()` arguments with (`TABLE_BIND_TYPES`, `NUMERIC_BIND_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect. The compiler rejects `sum()` / `avg()` over a non-numeric column it can type: one read through its qualifier, `sql.ref`, an output alias, or a CTE or subquery column passed through unchanged. Computed outputs, untyped subcolumns (`metadata.a`), ARRAY JOIN aliases and unresolved names pass to ClickHouse unchecked.
-- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `interval`, `minusInterval`, `arrayFilter`, `arrayExists`, `arrayMap`, `arrayEnumerateUniq`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
+- `extensions.ts` — the `$call` helpers (`arrayJoin`, `limitBy`, `withFill`, `useFinal`) and typed ClickHouse functions and aggregates (`argMaxIf`, `countIf`, `sumMap`, `multiIf`, `metadataValue`, `firstMetadataValue`, `mapContains`, `arrayDistinct`, `countEqual`, `tupleArrayField`, `arraySize`, `toNullable`, `toBool`, `cast`, `typedNull`, `formatDateTime`, `templateAggregate`, `quantile`, `histogram`, `toStartOfInterval`, `toUnixTimestamp64Milli`, `interval`, `minusInterval`, `arrayFilter`, `arrayExists`, `arrayMap`, `arrayEnumerateUniq`, `groupArrayIf`, `lowerUTF8`, `literal`, `utcDateTime`, …) that take `eb.ref(...)` expressions. `interval(count, unit)` takes an `IntervalUnit`: `minute`, `hour`, `day`, `week` or `month`.
   - The typed helpers live in the `extensions/` topic modules (`values`, `conditionals`, `strings`, `arrays`, `lambdas`, `tuples`, `maps`, `aggregates`, `grouping`, `dates`, `metadata`) and are re-exported from `extensions.ts`. Import them from `extensions.ts`. Shared builders are in `builders.ts`, which isn't re-exported.
   - The lambda helpers `arrayFilter`, `arrayExists` and `arrayMap` share one call shape, `(callback, [arrays], { params }?)`: they walk one to three arrays in step and pass the callback one parameter per array, the elements at the same position. Passing the arrays without the tuple brackets fails to compile, with the error on the callback.
   - The parameters are named `x`, `y`, `z` by default (`v` for `arrayMap` over one array). To keep the first occurrence of each metadata key: `arrayFilter((_key, n) => eb(n, "=", literal(1)), [eb.ref("e.metadata_names"), arrayEnumerateUniq(eb.ref("e.metadata_names"))])` emits `arrayFilter((x, y) -> y = 1, e.metadata_names, arrayEnumerateUniq(e.metadata_names))`.
@@ -457,8 +458,12 @@ and it is where tenancy is enforced:
 1. A missing/empty `projectId` throws (`QueryCompileError`) — `projectId` is a
    required parameter, so omitting it is also a compile-time type error.
    `SchemaReferencePlugin` rejects three-part column references (`a.b.c`; use
-   `tupleArrayField` for a tuple field). `CteNamePlugin` then rejects the CTE
-   names the rules above forbid; it runs before every pass but the first. A
+   `tupleArrayField` for a tuple field). `DuplicateOutputNamePlugin` then
+   rejects with `QueryCompileError` two select-list items of one select under
+   one alias whose expressions differ as written (`t.id as x, t.name as x`);
+   one expression twice under one alias, and unaliased items, pass.
+   `CteNamePlugin` then rejects the CTE names the rules above forbid; it runs
+   after those two. A
    FROM/JOIN name that resolves to no registry table or CTE in scope, a schema-qualified name, and a name two FROM/JOIN items of one select share, throw `UnscopedRelationError`; naming errors throw
    `QueryCompileError`. `NameShadowingPlugin` then rejects names ClickHouse could resolve before a relation (see `shadowing.ts`) with `UnscopedRelationError`. A root that is not a select (delete, update, insert) throws `QueryCompileError` before any pass runs.
 2. `TenancyInjectionPlugin` walks every FROM/JOIN and injects
@@ -549,6 +554,7 @@ A pass's guarantee is tested with only that pass applied, so another pass cannot
 - tenancy, `new TenancyInjectionPlugin(projectId)` from `./tenancy`: `tenancy.golden.test.ts`, every join type × FROM table or subquery × ON scope, caller WHERE scope or a caller WHERE on `project_id` that does not scope, plus reads in an IN subquery, a scalar subquery and a CTE body, each rejected or executed with no other project's row surviving; the other tenancy rejections in "tenancy injection" in `nodes.test.ts`;
 - dedup, `new DedupLoweringPlugin()` from `./dedup`: `dedup.golden.test.ts`, one row per key, the latest version, per read shape;
 - routing, `new EventsTableRoutingPlugin()` from `./eventsRouting`: "routing pass alone" in `eventsRouting.test.ts`;
+- duplicate output names, `new DuplicateOutputNamePlugin()` from `./outputNames`: `outputNames.test.ts`;
 - CTE names, `new CteNamePlugin()` from `./ctes`: the CTE-name rejections in `nodes.test.ts`;
 - schema references, `new SchemaReferencePlugin()` from `./schemaReferences`: `schemaReferences.test.ts`;
 - ARRAY JOIN, LIMIT BY, WITH FILL, FINAL and views are builder plugins, not passes: "builder plugins alone" in `composition.test.ts` renders the builder's own tree, `renderPassOutput(query.toOperationNode())`, and checks each clause survives each pass, FINAL and views attaching where called.

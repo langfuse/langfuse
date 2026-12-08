@@ -14,28 +14,28 @@ exports[`golden: topics lookups > getTopicDefinitions ids=one 1`] = `
     },
     "route": "topics-definitions",
     "sql": "SELECT
-    project_id AS projectId,
-    id AS topicVersionId,
-    stable_id AS topicId,
-    created_by_run_id AS createdByRunId,
-    toUnixTimestamp64Milli(created_at) AS createdAtMs,
-    name,
-    description,
-    centroid,
-    radius,
-    labels,
-    representative_summaries AS representativeSummaries,
-    metadata AS metadataJson,
-    cost_details AS costDetails
-FROM topics
-WHERE (project_id = {param1:String})
-    AND (id IN ({param2:Array(String)}))
-    AND (created_at >= {param3:DateTime64(3)})
-    AND (created_at < {param4:DateTime64(3)})
-ORDER BY created_at DESC
+    t.project_id AS projectId,
+    t.id AS topicVersionId,
+    t.stable_id AS topicId,
+    t.created_by_run_id AS createdByRunId,
+    toUnixTimestamp64Milli(t.created_at) AS createdAtMs,
+    t.name AS name,
+    t.description AS description,
+    t.centroid AS centroid,
+    t.radius AS radius,
+    t.labels AS labels,
+    t.representative_summaries AS representativeSummaries,
+    t.metadata AS metadataJson,
+    t.cost_details AS costDetails
+FROM topics AS t
+WHERE (t.project_id = {param1:String})
+    AND (t.id IN ({param2:Array(String)}))
+    AND (t.created_at >= {param3:DateTime64(3, 'UTC')})
+    AND (t.created_at < {param4:DateTime64(3, 'UTC')})
+ORDER BY t.created_at DESC
 LIMIT 1 BY
-    project_id,
-    id",
+    t.project_id,
+    t.id",
   },
 ]
 `;
@@ -54,18 +54,18 @@ exports[`golden: topics lookups > getTopicNames ids=one 1`] = `
     },
     "route": "topics-names",
     "sql": "SELECT
-    id AS topicVersionId,
-    stable_id AS topicId,
-    name
-FROM topics
-WHERE (project_id = {param1:String})
-    AND (id IN ({param2:Array(String)}))
-    AND (created_at >= {param3:DateTime64(3)})
-    AND (created_at < {param4:DateTime64(3)})
-ORDER BY created_at DESC
+    t.id AS topicVersionId,
+    t.stable_id AS topicId,
+    t.name AS name
+FROM topics AS t
+WHERE (t.project_id = {param1:String})
+    AND (t.id IN ({param2:Array(String)}))
+    AND (t.created_at >= {param3:DateTime64(3, 'UTC')})
+    AND (t.created_at < {param4:DateTime64(3, 'UTC')})
+ORDER BY t.created_at DESC
 LIMIT 1 BY
-    project_id,
-    id",
+    t.project_id,
+    t.id",
   },
 ]
 `;
@@ -85,13 +85,13 @@ exports[`golden: topics lookups > getTopicTraceUnitTimeRange 1`] = `
     "route": "topics-trace-unit-time",
     "sql": "SELECT
     count() AS found,
-    toUnixTimestamp64Milli(min(unit_start_time)) AS fromMs,
-    toUnixTimestamp64Milli(max(unit_start_time)) AS toMs
-FROM topic_facet_summaries
-WHERE (project_id = {param1:String})
-    AND (unit_start_time >= {param2:DateTime64(3)})
-    AND (unit_start_time < {param3:DateTime64(3)})
-    AND (trace_id IN ({param4:Array(String)}))",
+    toUnixTimestamp64Milli(min(s.unit_start_time)) AS fromMs,
+    toUnixTimestamp64Milli(max(s.unit_start_time)) AS toMs
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.unit_start_time >= {param2:DateTime64(3, 'UTC')})
+    AND (s.unit_start_time < {param3:DateTime64(3, 'UTC')})
+    AND (s.trace_id IN ({param4:Array(String)}))",
   },
 ]
 `;
@@ -102,20 +102,15 @@ exports[`golden: topics lookups > hasStoredTopicSummaries cache=miss 1`] = `
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "langfuse",
-      "param3": [
-        "llm-as-a-judge",
-        "topics-internal",
-      ],
     },
     "route": "topics-has-summaries",
     "sql": "SELECT 1 AS found
-FROM topic_facet_summaries
-WHERE (project_id = {param1:String})
-    AND (unit_type = 'trace')
-    AND (processing_state = 'complete')
-    AND (NOT startsWith(environment, {param2:String}))
-    AND (environment NOT IN ({param3:Array(String)}))
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.unit_type = 'trace')
+    AND (s.processing_state = 'complete')
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
 LIMIT 1",
   },
 ]
@@ -132,11 +127,11 @@ exports[`golden: topics lookups > hasTopicEmbeddings 1`] = `
     },
     "route": "topics-has-embeddings",
     "sql": "SELECT 1 AS found
-FROM topic_facet_summaries
-WHERE (project_id = {param1:String})
-    AND (processing_state = 'complete')
-    AND (embedding_model = {param2:String})
-    AND (embedding.size0 = {param3:UInt32})
+FROM topic_facet_summaries AS s
+WHERE (s.project_id = {param1:String})
+    AND (s.processing_state = 'complete')
+    AND (s.embedding_model = {param2:String})
+    AND (s.embedding.size0 = {param3:UInt32})
 LIMIT 1",
   },
 ]

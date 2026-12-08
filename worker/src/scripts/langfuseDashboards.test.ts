@@ -13,7 +13,7 @@ import {
 } from "../../../packages/shared/src/server/services/DashboardService/widget-definition-storage";
 
 describe("langfuse template dashboards", () => {
-  it("publishes valid independent charts and section notes for every flagged managed dashboard", () => {
+  it("selects valid managed charts on both read paths and preserves project copies", () => {
     const definitions = new Map(
       curatedDashboardWidgets.map((widget) => [widget.id, widget.definition]),
     );
@@ -28,7 +28,7 @@ describe("langfuse template dashboards", () => {
       { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
     ]) {
       for (const isV4 of [false, true]) {
-        const current = selectCuratedDashboard(dashboard, true, isV4);
+        const current = selectCuratedDashboard(dashboard, isV4);
         expect(current.id).toBe(dashboard.id);
         expect(
           current.definition.widgets.every(
@@ -46,7 +46,33 @@ describe("langfuse template dashboards", () => {
           if (placement.type === "widget")
             expect(definitions.has(placement.widgetId)).toBe(true);
         }
-        expect(selectCuratedDashboard(dashboard, false, isV4)).toBe(dashboard);
+        if (dashboard.id === LANGFUSE_HOME_DASHBOARD.id) {
+          const traces = current.definition.widgets
+            .flatMap((placement) =>
+              placement.type === "widget"
+                ? [definitions.get(placement.widgetId)]
+                : [],
+            )
+            .find((definition) => definition?.config.title === "Traces");
+          expect(traces).toMatchObject({
+            kind: "multiQuery",
+            config: {
+              queries: [
+                isV4
+                  ? {
+                      view: "observations",
+                      metrics: [{ measure: "traceId", aggregation: "uniq" }],
+                    }
+                  : {
+                      view: "traces",
+                      metrics: [{ measure: "count", aggregation: "count" }],
+                    },
+              ],
+            },
+          });
+        }
+        const projectCopy = { ...dashboard, owner: "PROJECT" };
+        expect(selectCuratedDashboard(projectCopy, isV4)).toBe(projectCopy);
       }
     }
   });

@@ -129,6 +129,71 @@ export const AssistantTextWithRedirectAction = meta.story({
   },
 });
 
+// Only top-level lines that hold nothing but an in-project link become buttons,
+// including lines after a single line break.
+export const AssistantTextWithCallToActionLinks = meta.story({
+  name: "(Test) Call To Action Links",
+  parameters: {
+    nextjs: { router: { query: { projectId: "project-1" } } },
+  },
+  args: {
+    role: "assistant",
+    content: {
+      type: "text",
+      text: [
+        "Created the dashboard. See the [members settings](/project/project-1/settings/members) to share it.",
+        "",
+        "| Trace | Cost |",
+        "| --- | --- |",
+        "| [trace-1](/project/project-1/traces/trace-1) | $0.01 |",
+        "",
+        "- [Loose list item](/project/project-1/traces/trace-2)",
+        "",
+        "- [Another loose item](/project/project-1/traces/trace-3)",
+        "",
+        "> [Quoted link](/project/project-1/sessions)",
+        "",
+        "[Read the docs](https://langfuse.com/docs)",
+        "",
+        "[Other project](/project/project-2/traces)",
+        "",
+        "The dashboard is ready.",
+        "[Open dashboard](/project/project-1/dashboards/dashboard-1)",
+        "[Open tracing](/project/project-1/traces)",
+      ].join("\n"),
+    },
+  },
+  play: async ({ canvas }) => {
+    const links = canvas.getAllByRole("link");
+    await expect(links).toHaveLength(9);
+    await expect(
+      links
+        .filter((link) => link.hasAttribute("data-in-app-agent-cta"))
+        .map((link) => link.textContent),
+    ).toEqual(["Open dashboard", "Open tracing"]);
+    await expect(canvas.getByText("The dashboard is ready.")).toBeVisible();
+  },
+});
+
+export const StreamingCallToActionLink = meta.story({
+  name: "(Test) Streaming Call To Action Link",
+  parameters: {
+    nextjs: { router: { query: { projectId: "project-1" } } },
+  },
+  args: {
+    role: "assistant",
+    content: {
+      type: "text",
+      text: "Created the dashboard.\n\n[Open dashboard]",
+      isStreaming: true,
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Created the dashboard.")).toBeVisible();
+    await expect(canvas.queryByText(/Open dashboard/)).toBeNull();
+  },
+});
+
 export const AssistantMarkdown = meta.story({
   args: {
     role: "assistant",
