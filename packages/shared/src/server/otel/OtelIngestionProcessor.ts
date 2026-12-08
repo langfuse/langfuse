@@ -1761,18 +1761,22 @@ export class OtelIngestionProcessor {
     const normalized = isUrlSafe
       ? input.replace(/-/g, "+").replace(/_/g, "/")
       : input;
-    const unpadded = hasPadding ? normalized.replace(/=+$/, "") : normalized;
+    const inputPadLen = normalized.endsWith("==") ? 2 : hasPadding ? 1 : 0;
+    const unpadded =
+      inputPadLen > 0 ? normalized.slice(0, -inputPadLen) : normalized;
     if (unpadded.length % 4 === 1) {
       return undefined;
     }
-    if (
-      hasPadding &&
-      normalized.length - unpadded.length !== (4 - (unpadded.length % 4)) % 4
-    ) {
+    const expectedPadLen = (4 - (unpadded.length % 4)) % 4;
+    if (hasPadding && inputPadLen !== expectedPadLen) {
       return undefined;
     }
-    const decoded = Buffer.from(unpadded, "base64");
-    if (decoded.toString("base64").replace(/=+$/, "") !== unpadded) {
+    const canonical =
+      expectedPadLen === 0
+        ? unpadded
+        : `${unpadded}${"=".repeat(expectedPadLen)}`;
+    const decoded = Buffer.from(canonical, "base64");
+    if (decoded.toString("base64") !== canonical) {
       return undefined;
     }
     return decoded;
