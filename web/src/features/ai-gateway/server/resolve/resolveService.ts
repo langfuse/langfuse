@@ -14,7 +14,11 @@ import {
 
 import { getEffectiveGatewayIngestionMode } from "@/src/features/ai-gateway/fns/gatewayIngestionModePolicy";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
-import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import {
+  type GatewayApiKeyAuthContext,
+  type GatewayVirtualModelResolvedStep,
+  getResolvedRequestSteps,
+} from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import { resolveGatewayJwtKeys } from "@/src/features/ai-gateway/server/auth/gatewayJwtKeys";
 import { GATEWAY_INGESTION_TOKEN_TTL_SECONDS } from "@/src/features/ai-gateway/server/auth/ingestionTokenVerifier";
 import { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -138,20 +142,7 @@ export class GatewayResolveService {
         );
       }
       const spendLimits = getEnforcedSpendLimits(context);
-      const steps = context.virtualModelRoute
-        ? context.virtualModelRoute.steps
-        : [
-            {
-              strategy: "weighted" as const,
-              targets: [
-                {
-                  connection: context.connection,
-                  providerModel: context.providerModel,
-                  weight: 100,
-                },
-              ],
-            },
-          ];
+      const steps = getResolvedRequestSteps(context);
       const [resolvedTarget, resolvedGuardrails] = await Promise.all([
         this.resolveTargetSteps({
           context,
@@ -245,7 +236,7 @@ export class GatewayResolveService {
 
   private async resolveTargetSteps(params: {
     context: GatewayApiKeyAuthContext;
-    steps: NonNullable<GatewayApiKeyAuthContext["virtualModelRoute"]>["steps"];
+    steps: GatewayVirtualModelResolvedStep[];
     virtualModel: { id: string; slug: string } | null;
     apiFormat: GatewayApiFormat;
     spendLimits: GatewayResolveResponse["spend_limits"];
@@ -377,26 +368,25 @@ export class GatewayResolveService {
       );
     }
 
-    const steps =
-      virtualModel && needsPricing
-        ? allSteps
-            .map((step) => ({
-              ...step,
-              targets: step.targets.filter((target) => {
-                const connection = uniqueConnections.get(target.connection.id);
-                const reportsBilled = connection
-                  ? providerReportsBilledCost(connection.provider)
-                  : false;
-                const hasPricing = Boolean(
-                  target.pricing?.tiers.some(
-                    (tier) => Object.keys(tier.prices).length > 0,
-                  ),
-                );
-                return reportsBilled || hasPricing;
-              }),
-            }))
-            .filter((step) => step.targets.length > 0)
-        : allSteps;
+    const steps = needsPricing
+      ? allSteps
+          .map((step) => ({
+            ...step,
+            targets: step.targets.filter((target) => {
+              const connection = uniqueConnections.get(target.connection.id);
+              const reportsBilled = connection
+                ? providerReportsBilledCost(connection.provider)
+                : false;
+              const hasPricing = Boolean(
+                target.pricing?.tiers.some(
+                  (tier) => Object.keys(tier.prices).length > 0,
+                ),
+              );
+              return reportsBilled || hasPricing;
+            }),
+          }))
+          .filter((step) => step.targets.length > 0)
+      : allSteps;
 
     if (steps.length === 0) {
       const unpricedTarget = allSteps[0]!.targets[0]!;

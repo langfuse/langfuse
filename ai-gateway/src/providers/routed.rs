@@ -1,7 +1,10 @@
-//! Virtual model multi-step fallback execution.
+//! Unified upstream request forwarding for both direct and virtual-model routes.
 //!
-//! Keeps virtual model routing, zero-copy body slicing, and per-attempt fallback
-//! telemetry isolated from the single-connection forwarding path in `providers`.
+//! Direct requests execute as a single `CandidateTarget::Direct` attempt;
+//! virtual-model requests iterate through the ordered fallback plan built from
+//! `routing_plan`. Both share zero-copy `(prefix, model, suffix)` body slicing,
+//! per-attempt `SigV4` signing, detached billing on caller disconnect, and
+//! unified response guardrail/relay handling.
 use std::{
     ops::Range,
     sync::{
@@ -28,16 +31,25 @@ use crate::{
     capture::RelayOutcome,
     correlation::{GenerationIds, RequestCorrelation, UpstreamTarget},
     observability::{RequestObservation, Wait},
-    resolution::ProviderConnection,
+    resolution::{ModelPricing, ProviderConnection, ResolvedRequestContext},
     transport,
 };
+
+#[derive(Clone, Copy)]
+enum CandidateTarget {
+    Direct,
+    Routed {
+        step_index: usize,
+        target_index: usize,
+    },
+}
 
 struct AttemptMeta {
     upstream: Option<UpstreamTarget>,
     generation_ids: Option<GenerationIds>,
 }
 
-type RoutedSendResult =
+type SendResult =
     Result<((reqwest::Response, InFlight), AttemptMeta), (ProviderError, Box<AttemptMeta>)>;
 
 pub(super) async fn forward(
@@ -62,6 +74,13 @@ pub(super) async fn forward(
         parse_growth,
     } = request;
     let api_format = route.api_format();
+    // For single-target direct calls, reject blocked destinations before recording a generation.
+    if context.routing_plan().is_none() {
+        let _ = transport
+            .destinations
+            .resolve(route, context.connection())?;
+        let _ = extra_connection_headers(context.connection())?;
+    }
     let redactions = std::mem::take(&mut permit.redactions);
     let (mut capture, reservation) = transport
         .start_capture(
@@ -76,7 +95,7 @@ pub(super) async fn forward(
             correlation,
         )
         .await?;
-    let candidate_indices = plan_routed_candidates(
+    let candidates = plan_candidates(
         &context,
         route,
         headers,
@@ -84,9 +103,10 @@ pub(super) async fn forward(
         capture.client_metadata(),
         correlation.id(),
     );
-    if candidate_indices.is_empty() {
+    if candidates.is_empty() {
         return Err(ProviderError::Configuration.into());
     }
+    // Capture the caller's body shape, then slice around `model` once for upstream delivery.
     let (body_prefix, body_suffix) = split_upstream_body(
         route,
         body,
@@ -98,14 +118,14 @@ pub(super) async fn forward(
     capture.charge_on_finish(permit.spend_limits.take(), parse_growth);
     capture.record_guardrails(&permit.guardrails);
 
-    let attempts = RoutedAttempts {
+    let attempts = ForwardAttempts {
         destinations: transport.destinations.clone(),
         route,
         base_headers: transport::request_headers(headers, api_format),
         body_prefix,
         body_suffix,
         streaming,
-        candidate_indices,
+        candidates,
     };
     let started = Instant::now();
     let observation = correlation.observation().clone();
@@ -117,22 +137,8 @@ pub(super) async fn forward(
         api_format,
         stall_timeout: transport.stall_timeout(),
     };
-    let sent =
-        if streaming || !route.captures_generation() || !execution.capture.records_on_finish() {
-            send_attempts(execution, attempts, &observation, started, None).await
-        } else {
-            send_attempts_detached(execution, attempts, observation.clone(), started).await
-        };
-    let (response, execution) = match sent {
-        Ok(((response, execution), meta)) => {
-            record_attempt_meta(meta, correlation);
-            (response, execution)
-        }
-        Err((error, meta)) => {
-            record_attempt_meta(*meta, correlation);
-            return Err(error.into());
-        }
-    };
+    let (response, execution) =
+        dispatch_attempts(execution, attempts, &observation, started, correlation).await?;
     finish_forward_response(
         response,
         execution,
@@ -144,14 +150,44 @@ pub(super) async fn forward(
     .await
 }
 
-fn plan_routed_candidates(
-    context: &crate::resolution::ResolvedRequestContext,
+async fn dispatch_attempts(
+    execution: InFlight,
+    attempts: ForwardAttempts,
+    observation: &RequestObservation,
+    started: Instant,
+    correlation: &mut RequestCorrelation,
+) -> Result<(reqwest::Response, InFlight), ForwardError> {
+    let sent = if attempts.streaming
+        || !attempts.route.captures_generation()
+        || !execution.capture.records_on_finish()
+    {
+        send_attempts(execution, attempts, observation, started, None).await
+    } else {
+        send_attempts_detached(execution, attempts, observation.clone(), started).await
+    };
+    match sent {
+        Ok((result, meta)) => {
+            record_attempt_meta(meta, correlation);
+            Ok(result)
+        }
+        Err((error, meta)) => {
+            record_attempt_meta(*meta, correlation);
+            Err(error.into())
+        }
+    }
+}
+
+fn plan_candidates(
+    context: &ResolvedRequestContext,
     route: Route,
     headers: &HeaderMap,
     body: &[u8],
     captured_client_metadata: Option<&Map<String, Value>>,
     correlation_id: &str,
-) -> Vec<(usize, usize)> {
+) -> Vec<CandidateTarget> {
+    let Some(plan) = context.routing_plan() else {
+        return vec![CandidateTarget::Direct];
+    };
     // When capture skipped body parsing (e.g. IngestionMode::None or >5 MiB),
     // still inspect Codex's `client_metadata` on Responses routes if headers
     // carried no session ID so weighted routing stays session-pinned.
@@ -164,10 +200,28 @@ fn plan_routed_candidates(
         None
     };
     let client_metadata = captured_client_metadata.or(extracted_client_metadata.as_ref());
-    context
-        .routing_plan()
-        .map(|plan| routing::plan_candidate_indices(plan, headers, client_metadata, correlation_id))
-        .unwrap_or_default()
+    routing::plan_candidate_indices(plan, headers, client_metadata, correlation_id)
+        .into_iter()
+        .map(|(step_index, target_index)| CandidateTarget::Routed {
+            step_index,
+            target_index,
+        })
+        .collect()
+}
+
+fn resolve_candidate(
+    context: &ResolvedRequestContext,
+    candidate: CandidateTarget,
+) -> Option<(&ProviderConnection, Option<&ModelPricing>)> {
+    match candidate {
+        CandidateTarget::Direct => Some((context.connection(), context.pricing())),
+        CandidateTarget::Routed {
+            step_index,
+            target_index,
+        } => context
+            .routing_target(step_index, target_index)
+            .map(|target| (&target.connection, target.pricing.as_ref())),
+    }
 }
 
 fn record_attempt_meta(meta: AttemptMeta, correlation: &mut RequestCorrelation) {
@@ -192,19 +246,19 @@ fn extract_client_metadata(body: &[u8]) -> Option<Map<String, Value>> {
 }
 
 /// Holds the zero-copy `(body_prefix, body_suffix)` slices around the `model`
-/// JSON member so every virtual model attempt streams `[prefix, model, suffix]`
-/// without copying the body and signs `SigV4` payloads right before each send.
-struct RoutedAttempts {
+/// JSON member so every attempt streams `[prefix, model, suffix]` without
+/// copying the body and signs `SigV4` payloads right before each send.
+struct ForwardAttempts {
     destinations: DestinationClients,
     route: Route,
     base_headers: HeaderMap,
     body_prefix: Bytes,
     body_suffix: Bytes,
     streaming: bool,
-    candidate_indices: Vec<(usize, usize)>,
+    candidates: Vec<CandidateTarget>,
 }
 
-impl RoutedAttempts {
+impl ForwardAttempts {
     fn build_request(
         &self,
         connection: &ProviderConnection,
@@ -256,15 +310,15 @@ impl RoutedAttempts {
 
 async fn send_attempts(
     mut execution: InFlight,
-    attempts: RoutedAttempts,
+    attempts: ForwardAttempts,
     observation: &RequestObservation,
     started: Instant,
     disconnected: Option<Arc<AtomicBool>>,
-) -> RoutedSendResult {
-    let total = attempts.candidate_indices.len();
+) -> SendResult {
+    let total = attempts.candidates.len();
     let mut last_prepare_error: Option<ProviderError> = None;
     let mut last_upstream: Option<UpstreamTarget> = None;
-    for (index, &(step_index, target_index)) in attempts.candidate_indices.iter().enumerate() {
+    for (index, &candidate) in attempts.candidates.iter().enumerate() {
         // Never start a fresh fallback call after the caller hung up; an attempt
         // already in flight still finishes via `Handoff` for spend billing.
         if index > 0
@@ -279,10 +333,10 @@ async fn send_attempts(
         }
 
         let is_last = index + 1 == total;
-        let Some(target) = execution.context.routing_target(step_index, target_index) else {
+        let Some((connection, pricing)) = resolve_candidate(&execution.context, candidate) else {
             continue;
         };
-        let upstream = match attempts.build_request(&target.connection) {
+        let upstream = match attempts.build_request(connection) {
             Ok(upstream) => upstream,
             Err(error) => {
                 last_prepare_error = Some(error);
@@ -295,15 +349,22 @@ async fn send_attempts(
                 ));
             }
         };
-        execution
-            .capture
-            .begin_attempt(&target.connection, index + 1);
-        execution
-            .capture
-            .update_spend_target(target.connection.provider(), target.pricing.as_ref());
+        match candidate {
+            CandidateTarget::Direct => {
+                execution
+                    .capture
+                    .set_provider_model(connection.provider_model());
+            }
+            CandidateTarget::Routed { .. } => {
+                execution.capture.begin_attempt(connection, index + 1);
+                execution
+                    .capture
+                    .update_spend_target(connection.provider(), pricing);
+            }
+        }
         last_upstream = Some(UpstreamTarget::for_connection(
-            &target.connection,
-            Some(target.connection.provider_model().to_owned()),
+            connection,
+            Some(connection.provider_model().to_owned()),
         ));
 
         let attempt_deadline = attempt_headers_deadline(&attempts, &execution);
@@ -351,10 +412,10 @@ fn current_attempt_meta(upstream: Option<UpstreamTarget>, execution: &InFlight) 
     }
 }
 
-/// Match `ProviderTransport::headers_deadline`: cap streaming and non-generating
-/// calls per attempt at `stall_timeout`, while letting non-streamed generations
-/// use the remaining `permit.deadline` so long reasoning responses are not cut off.
-fn attempt_headers_deadline(attempts: &RoutedAttempts, execution: &InFlight) -> Instant {
+/// A stream, or a call that does not generate, that goes quiet before its
+/// headers is stalled. A non-streamed generation sends nothing until the whole
+/// response is generated, so it uses the remaining `permit.deadline`.
+fn attempt_headers_deadline(attempts: &ForwardAttempts, execution: &InFlight) -> Instant {
     if attempts.streaming || !attempts.route.captures_generation() {
         execution
             .permit
@@ -383,12 +444,16 @@ async fn send_one_attempt(
         })
 }
 
+/// The provider generates and bills a non-streamed response even when the
+/// caller hangs up before it arrives, so the call runs in its own task. Without
+/// a caller, that task reads the response to its end, still holding the
+/// admission, memory and deadline, to record its usage and spend.
 async fn send_attempts_detached(
     execution: InFlight,
-    attempts: RoutedAttempts,
+    attempts: ForwardAttempts,
     observation: RequestObservation,
     started: Instant,
-) -> RoutedSendResult {
+) -> SendResult {
     let (response, execution, meta) = spawn_detached(
         |disconnected| async move {
             let ((response, execution), meta) = send_attempts(
@@ -422,7 +487,7 @@ async fn send_attempts_detached(
     clippy::needless_pass_by_value,
     reason = "ownership releases the caller body when edits produce a single spliced buffer"
 )]
-fn split_upstream_body(
+pub(super) fn split_upstream_body(
     route: Route,
     body: Bytes,
     model_range: Range<usize>,

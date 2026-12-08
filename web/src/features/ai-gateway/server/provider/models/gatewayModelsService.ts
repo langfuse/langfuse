@@ -193,11 +193,7 @@ function collectCandidateVirtualModels(params: {
           connection.provider,
           target.model,
         );
-        const matchesFamily =
-          params.apiFormat === "anthropic.messages"
-            ? formats.includes("anthropic.messages")
-            : formats.some((format) => format !== "anthropic.messages");
-        return matchesFamily
+        return formatsMatchApiFamily(formats, params.apiFormat)
           ? [{ model: target.model, provider: connection.provider }]
           : [];
       }),
@@ -257,6 +253,16 @@ function providerListsModelsFor(
   );
 }
 
+function formatsMatchApiFamily(
+  formats: readonly GatewayApiFormat[],
+  apiFormat: GatewayApiFormat,
+): boolean {
+  if (apiFormat === "anthropic.messages") return formats.includes(apiFormat);
+  // The gateway asks for OpenAI models with `openai.responses` on every OpenAI
+  // route, so a model serving only Chat Completions must still be listed.
+  return formats.some((format) => format !== "anthropic.messages");
+}
+
 function modelMatchesApiFormat(
   model: GatewayModelCatalogEntry,
   apiFormat: GatewayApiFormat,
@@ -265,10 +271,7 @@ function modelMatchesApiFormat(
     model.apiFormats ??
     (model.provider === "BEDROCK" ? getBedrockModelApiFormats(model.id) : null);
   if (!formats) return true;
-  if (apiFormat === "anthropic.messages") return formats.includes(apiFormat);
-  // The gateway asks for OpenAI models with `openai.responses` on every OpenAI
-  // route, so a model serving only Chat Completions must still be listed.
-  return formats.some((format) => format !== "anthropic.messages");
+  return formatsMatchApiFamily(formats, apiFormat);
 }
 
 // The gateway renders and validates entries by API family, so Bedrock,

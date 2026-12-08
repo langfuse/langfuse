@@ -443,7 +443,7 @@ impl ExecutionCapture {
         self.provider_model = bounded_string(model);
     }
 
-    pub(crate) fn set_served_connection(&mut self, connection: &ProviderConnection) {
+    fn set_served_connection(&mut self, connection: &ProviderConnection) {
         self.provider_model = bounded_string(connection.provider_model());
         if let Some(metadata) = self.metadata.as_object_mut() {
             metadata.insert(

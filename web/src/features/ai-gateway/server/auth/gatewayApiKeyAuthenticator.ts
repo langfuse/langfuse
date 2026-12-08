@@ -65,7 +65,7 @@ type GatewayVirtualModelResolvedTarget = {
   weight: number;
 };
 
-type GatewayVirtualModelResolvedStep = {
+export type GatewayVirtualModelResolvedStep = {
   strategy: GatewayVirtualModelStepStrategy;
   targets: GatewayVirtualModelResolvedTarget[];
 };
@@ -75,6 +75,33 @@ type GatewayVirtualModelRoute = {
   slug: string;
   steps: GatewayVirtualModelResolvedStep[];
 };
+
+function singleTargetSteps(
+  connection: CachedResolveContext["connections"][number],
+  providerModel: string,
+): GatewayVirtualModelResolvedStep[] {
+  return [
+    {
+      strategy: "weighted",
+      targets: [{ connection, providerModel, weight: 100 }],
+    },
+  ];
+}
+
+export function getResolvedRequestSteps(
+  context: Pick<
+    GatewayApiKeyAuthContext,
+    "connection" | "providerModel" | "virtualModelRoute"
+  >,
+): GatewayVirtualModelResolvedStep[] {
+  if (context.virtualModelRoute) {
+    return context.virtualModelRoute.steps;
+  }
+  if (context.connection && context.providerModel) {
+    return singleTargetSteps(context.connection, context.providerModel);
+  }
+  return [];
+}
 
 export type GatewayApiKeyAuthContext = Omit<
   CachedResolveContext,
@@ -182,23 +209,7 @@ export class GatewayApiKeyAuthenticator {
     ) {
       return Promise.resolve();
     }
-    let steps: GatewayVirtualModelResolvedStep[] = [];
-    if (context.virtualModelRoute) {
-      steps = context.virtualModelRoute.steps;
-    } else if (context.connection && context.providerModel) {
-      steps = [
-        {
-          strategy: "weighted",
-          targets: [
-            {
-              connection: context.connection,
-              providerModel: context.providerModel,
-              weight: 100,
-            },
-          ],
-        },
-      ];
-    }
+    const steps = getResolvedRequestSteps(context);
     if (steps.length === 0) return Promise.resolve();
 
     const check = this.applyTargetPriceCheck(context, steps);
@@ -277,18 +288,7 @@ export class GatewayApiKeyAuthenticator {
         route.connection.name,
         route.providerModel,
       ),
-      steps: [
-        {
-          strategy: "weighted",
-          targets: [
-            {
-              connection: route.connection,
-              providerModel: route.providerModel,
-              weight: 100,
-            },
-          ],
-        },
-      ],
+      steps: singleTargetSteps(route.connection, route.providerModel),
       fallbackModel: route.providerModel,
       virtualModel: null,
     };

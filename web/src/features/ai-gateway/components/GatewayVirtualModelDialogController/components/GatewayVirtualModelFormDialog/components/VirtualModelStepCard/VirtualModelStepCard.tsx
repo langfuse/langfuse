@@ -74,7 +74,6 @@ export function VirtualModelStepCard({
         ? providerLabels[option.provider]
         : `${providerLabels[option.provider]} · ${option.connectionName}`,
     icon: providerIcons[option.provider],
-    apiFormats: option.apiFormats,
   }));
 
   const selectedKeys = new Set(
@@ -131,10 +130,7 @@ export function VirtualModelStepCard({
   const handleRemoveTarget = (targetIndex: number) => {
     if (step.targets.length <= 1) return;
     const remaining = step.targets.filter((_, index) => index !== targetIndex);
-    const nextWeights =
-      remaining.length === 1
-        ? [100]
-        : distributeVirtualModelWeights(remaining.length);
+    const nextWeights = distributeVirtualModelWeights(remaining.length);
     onChange({
       ...step,
       targets: remaining.map((target, index) => ({
@@ -210,24 +206,17 @@ export function VirtualModelStepCard({
                     )
                   : "";
               const targetError = targetErrors?.[targetIndex];
-              const rowOptions = selectOptions.map(
-                ({ apiFormats: _apiFormats, ...option }) => {
-                  if (
-                    option.value !== currentValue &&
-                    selectedKeys.has(option.value)
-                  ) {
-                    return {
+              const rowOptions = selectOptions.map((option) =>
+                option.value !== currentValue && selectedKeys.has(option.value)
+                  ? {
                       ...option,
                       disabled: true as const,
                       disabledReason: "Already added to this step",
-                    };
-                  }
-                  return option;
-                },
+                    }
+                  : option,
               );
               const hasMissingOption =
-                Boolean(currentValue) &&
-                !selectOptions.some((option) => option.value === currentValue);
+                Boolean(currentValue) && !optionByValue.has(currentValue);
               const effectiveOptions = hasMissingOption
                 ? [
                     {
