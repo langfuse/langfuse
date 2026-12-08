@@ -457,9 +457,11 @@ impl IngestionGrant {
 }
 
 #[derive(Deserialize)]
-struct ResolutionResponse {
+struct WireResolutionResponse {
     version: u8,
-    connection: ProviderConnection,
+    /// Present on version 1 responses (older Web pods or v1 clients).
+    #[serde(default)]
+    connection: Option<ProviderConnection>,
     attribution: RequestAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
@@ -468,7 +470,7 @@ struct ResolutionResponse {
     /// Empty when the key has no limits or its spend is not recorded.
     #[serde(default)]
     spend_limits: Vec<SpendLimit>,
-    /// The provider model's prices; absent when the key has no limits or the
+    /// Present on version 1 responses; absent when the key has no limits or the
     /// model has no prices.
     #[serde(default)]
     pricing: Option<ModelPricing>,
@@ -482,9 +484,32 @@ struct ResolutionResponse {
     /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
     #[serde(default)]
     request_limits: RequestPolicyLimits,
-    /// Ordered routing steps for virtual model (`router:<slug>`) requests.
+    /// Present on version 2 responses: unified ordered routing steps for both
+    /// direct (1 step, 1 target) and virtual model (`router:<slug>`) requests.
     #[serde(default)]
-    routing_plan: Option<Box<RoutingPlan>>,
+    steps: Option<Vec<RoutingStep>>,
+    /// Present on version 2 responses for virtual model (`router:<slug>`) requests.
+    #[serde(default)]
+    virtual_model: Option<VirtualModelInfo>,
+}
+
+enum ResolvedTarget {
+    Direct {
+        connection: Box<ProviderConnection>,
+        pricing: Option<ModelPricing>,
+    },
+    Virtual(Box<RoutingPlan>),
+}
+
+struct ResolutionResponse {
+    target: ResolvedTarget,
+    attribution: RequestAttribution,
+    ingestion_mode: IngestionMode,
+    ingestion: Option<IngestionGrant>,
+    spend_limits: Vec<SpendLimit>,
+    guardrails: Vec<crate::guardrails::Guardrail>,
+    response_guardrails: Vec<crate::guardrails::Guardrail>,
+    request_limits: RequestPolicyLimits,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -644,9 +669,25 @@ fn option_reasoning_level_cap<'de, D: Deserializer<'de>>(
     )))
 }
 
+impl RoutingPlan {
+    fn primary_target(&self) -> &RoutingTarget {
+        #[expect(
+            clippy::expect_used,
+            reason = "decode guarantees virtual routing plans have a primary target"
+        )]
+        self.steps
+            .first()
+            .and_then(|step| step.targets.first())
+            .expect("virtual routing plan has primary target")
+    }
+}
+
 impl ResolvedRequestContext {
     pub fn connection(&self) -> &ProviderConnection {
-        &self.0.connection
+        match &self.0.target {
+            ResolvedTarget::Direct { connection, .. } => connection,
+            ResolvedTarget::Virtual(plan) => &plan.primary_target().connection,
+        }
     }
     pub fn attribution(&self) -> &RequestAttribution {
         &self.0.attribution
@@ -661,7 +702,14 @@ impl ResolvedRequestContext {
         &self.0.spend_limits
     }
     pub(crate) fn pricing(&self) -> Option<&ModelPricing> {
-        self.0.pricing.as_ref()
+        match &self.0.target {
+            ResolvedTarget::Direct { pricing, .. } => pricing.as_ref(),
+            ResolvedTarget::Virtual(plan) => plan
+                .steps
+                .first()
+                .and_then(|step| step.targets.first())
+                .and_then(|target| target.pricing.as_ref()),
+        }
     }
     pub(crate) fn guardrails(&self) -> &[crate::guardrails::Guardrail] {
         &self.0.guardrails
@@ -673,16 +721,17 @@ impl ResolvedRequestContext {
         self.0.request_limits
     }
     pub(crate) fn routing_plan(&self) -> Option<&RoutingPlan> {
-        self.0.routing_plan.as_deref()
+        match &self.0.target {
+            ResolvedTarget::Direct { .. } => None,
+            ResolvedTarget::Virtual(plan) => Some(plan),
+        }
     }
     pub(crate) fn routing_target(
         &self,
         step_index: usize,
         target_index: usize,
     ) -> Option<&RoutingTarget> {
-        self.0
-            .routing_plan
-            .as_ref()?
+        self.routing_plan()?
             .steps
             .get(step_index)?
             .targets
@@ -743,13 +792,18 @@ fn ingestion_claims_match(token: &str, attribution: &RequestAttribution) -> bool
 
 /// A grant must be valid and bound to the attributed tenant whenever it is sent;
 /// only [`IngestionMode::None`] may omit it.
-fn valid_ingestion(response: &ResolutionResponse, now: u64) -> bool {
-    match &response.ingestion {
-        None => response.ingestion_mode == IngestionMode::None,
+fn valid_ingestion(
+    ingestion: Option<&IngestionGrant>,
+    ingestion_mode: IngestionMode,
+    attribution: &RequestAttribution,
+    now: u64,
+) -> bool {
+    match ingestion {
+        None => ingestion_mode == IngestionMode::None,
         Some(grant) => {
             let token = grant.access_token.expose_secret();
             valid_token(token)
-                && ingestion_claims_match(token, &response.attribution)
+                && ingestion_claims_match(token, attribution)
                 && grant.expires_at > now
         }
     }
@@ -787,18 +841,62 @@ pub(super) fn decode(
     expected_format: ApiFormat,
     now: u64,
 ) -> Result<ResolvedRequestContext, ResolutionError> {
-    let response: ResolutionResponse =
+    let wire: WireResolutionResponse =
         serde_json::from_slice(bytes).map_err(|_| ResolutionError::InvalidResponse)?;
-    let connection = &response.connection;
-    let attribution = &response.attribution;
-    if response.version != 1
-        || !valid_provider_connection(connection, expected_format)
-        || !valid_ingestion(&response, now)
-        || !response
-            .guardrails
-            .iter()
-            .chain(&response.response_guardrails)
-            .all(crate::guardrails::Guardrail::is_valid_from_resolve)
+    let target = match wire.version {
+        1 => {
+            let connection = wire.connection.ok_or(ResolutionError::InvalidResponse)?;
+            if !valid_provider_connection(&connection, expected_format) {
+                return Err(ResolutionError::InvalidResponse);
+            }
+            ResolvedTarget::Direct {
+                connection: Box::new(connection),
+                pricing: wire.pricing,
+            }
+        }
+        2 => {
+            let steps = wire.steps.ok_or(ResolutionError::InvalidResponse)?;
+            let primary = steps
+                .first()
+                .and_then(|step| step.targets.first())
+                .ok_or(ResolutionError::InvalidResponse)?;
+            if !valid_provider_connection(&primary.connection, expected_format) {
+                return Err(ResolutionError::InvalidResponse);
+            }
+            if let Some(virtual_model) = wire.virtual_model {
+                ResolvedTarget::Virtual(Box::new(RoutingPlan {
+                    virtual_model,
+                    steps,
+                }))
+            } else {
+                let first_step = steps
+                    .into_iter()
+                    .next()
+                    .ok_or(ResolutionError::InvalidResponse)?;
+                let primary = first_step
+                    .targets
+                    .into_iter()
+                    .next()
+                    .ok_or(ResolutionError::InvalidResponse)?;
+                ResolvedTarget::Direct {
+                    connection: Box::new(primary.connection),
+                    pricing: primary.pricing,
+                }
+            }
+        }
+        _ => return Err(ResolutionError::InvalidResponse),
+    };
+    let attribution = &wire.attribution;
+    if !valid_ingestion(
+        wire.ingestion.as_ref(),
+        wire.ingestion_mode,
+        attribution,
+        now,
+    ) || !wire
+        .guardrails
+        .iter()
+        .chain(&wire.response_guardrails)
+        .all(crate::guardrails::Guardrail::is_valid_from_resolve)
         || [
             attribution.organization_id.as_str(),
             attribution.key_id.as_str(),
@@ -811,5 +909,14 @@ pub(super) fn decode(
     {
         return Err(ResolutionError::InvalidResponse);
     }
-    Ok(ResolvedRequestContext(response))
+    Ok(ResolvedRequestContext(ResolutionResponse {
+        target,
+        attribution: wire.attribution,
+        ingestion_mode: wire.ingestion_mode,
+        ingestion: wire.ingestion,
+        spend_limits: wire.spend_limits,
+        guardrails: wire.guardrails,
+        response_guardrails: wire.response_guardrails,
+        request_limits: wire.request_limits,
+    }))
 }

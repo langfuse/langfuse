@@ -314,8 +314,8 @@ export type GatewayResolveGuardrails = z.infer<
   typeof GatewayResolveGuardrailsSchema
 >;
 
-export const MAX_GATEWAY_RESOLVE_VERSION = 1;
-export type GatewayResolveVersion = 1;
+export const MAX_GATEWAY_RESOLVE_VERSION = 2;
+export type GatewayResolveVersion = 1 | 2;
 
 const GatewayResolveConnectionSchema = z
   .object({
@@ -381,97 +381,116 @@ const GatewayResolvePricingSchema = z
   .nullable();
 export type GatewayResolvePricing = z.infer<typeof GatewayResolvePricingSchema>;
 
-const GatewayResolveRoutingPlanSchema = z
+const GatewayResolveVirtualModelSchema = z
   .object({
-    virtual_model: z
-      .object({
-        id: z.string(),
-        slug: z.string(),
-      })
-      .strict(),
-    steps: z
-      .array(
-        z
-          .object({
-            strategy: GatewayVirtualModelStepStrategySchema,
-            targets: z
-              .array(
-                z
-                  .object({
-                    connection: GatewayResolveConnectionSchema,
-                    pricing: GatewayResolvePricingSchema,
-                    weight: z.number().int().min(1),
-                  })
-                  .strict(),
-              )
-              .min(1)
-              .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS),
+    id: z.string(),
+    slug: z.string(),
   })
   .strict();
-export type GatewayResolveRoutingPlan = z.infer<
-  typeof GatewayResolveRoutingPlanSchema
->;
 
-export const GatewayResolveResponseSchema = z
+const GatewayResolveStepsSchema = z
+  .array(
+    z
+      .object({
+        strategy: GatewayVirtualModelStepStrategySchema,
+        targets: z
+          .array(
+            z
+              .object({
+                connection: GatewayResolveConnectionSchema,
+                pricing: GatewayResolvePricingSchema,
+                weight: z.number().int().min(1),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
+export type GatewayResolveSteps = z.infer<typeof GatewayResolveStepsSchema>;
+
+const gatewayResolveResponseBaseFields = {
+  attribution: z
+    .object({
+      organization_id: z.string(),
+      // Null only in "none" mode, which needs no ingestion project.
+      project_id: z.string().nullable(),
+      key_id: z.string(),
+      // The bound user is the key's owner. Null for keys created before
+      // keys were bound to users.
+      user_id: z.string().nullable(),
+      key_name: z.string().nullable(),
+      user_name: z.string().nullable(),
+      user_email: z.string().nullable(),
+      key_metadata: GatewayMetadataSchema,
+      provider_connection_id: z.string(),
+    })
+    .strict(),
+  ingestion_mode: z.enum(["none", "usage", "full"]),
+  // Null exactly in "none" mode: nothing is delivered, so no grant is minted.
+  ingestion: z
+    .object({
+      access_token: z.string(),
+      token_type: z.literal("Bearer"),
+      expires_at: z.number().int().positive(),
+    })
+    .strict()
+    .nullable(),
+  // Empty in "none" mode, where spend is not recorded.
+  spend_limits: GatewayResolveSpendLimitsSchema,
+  // Checked by the gateway on requests in every ingestion mode. A gateway
+  // without guardrail support ignores this field, so deploy the gateway first.
+  guardrails: GatewayResolveGuardrailsSchema,
+  // Checked by the gateway on provider responses. Sent separately from
+  // `guardrails` so gateways predating response guardrails ignore it instead
+  // of evaluating output-only guardrails on incoming requests.
+  response_guardrails: GatewayResolveGuardrailsSchema,
+  // Checked by the gateway on incoming inference request bodies. Gateways
+  // predating request_limits ignore this field, so deploy the gateway first.
+  request_limits: z
+    .object({
+      allow_fast_mode: z.boolean(),
+      max_reasoning_level: GatewayReasoningLevelSchema.nullable(),
+    })
+    .strict(),
+};
+
+const GatewayResolveResponseV1Schema = z
   .object({
     version: z.literal(1),
     connection: GatewayResolveConnectionSchema,
-    attribution: z
-      .object({
-        organization_id: z.string(),
-        // Null only in "none" mode, which needs no ingestion project.
-        project_id: z.string().nullable(),
-        key_id: z.string(),
-        // The bound user is the key's owner. Null for keys created before
-        // keys were bound to users.
-        user_id: z.string().nullable(),
-        key_name: z.string().nullable(),
-        user_name: z.string().nullable(),
-        user_email: z.string().nullable(),
-        key_metadata: GatewayMetadataSchema,
-        provider_connection_id: z.string(),
-      })
-      .strict(),
-    ingestion_mode: z.enum(["none", "usage", "full"]),
-    // Null exactly in "none" mode: nothing is delivered, so no grant is minted.
-    ingestion: z
-      .object({
-        access_token: z.string(),
-        token_type: z.literal("Bearer"),
-        expires_at: z.number().int().positive(),
-      })
-      .strict()
-      .nullable(),
-    // Empty in "none" mode, where spend is not recorded.
-    spend_limits: GatewayResolveSpendLimitsSchema,
-    // Checked by the gateway on requests in every ingestion mode. A gateway
-    // without guardrail support ignores this field, so deploy the gateway first.
-    guardrails: GatewayResolveGuardrailsSchema,
-    // Checked by the gateway on provider responses. Sent separately from
-    // `guardrails` so gateways predating response guardrails ignore it instead
-    // of evaluating output-only guardrails on incoming requests.
-    response_guardrails: GatewayResolveGuardrailsSchema,
-    // Checked by the gateway on incoming inference request bodies. Gateways
-    // predating request_limits ignore this field, so deploy the gateway first.
-    request_limits: z
-      .object({
-        allow_fast_mode: z.boolean(),
-        max_reasoning_level: GatewayReasoningLevelSchema.nullable(),
-      })
-      .strict(),
+    ...gatewayResolveResponseBaseFields,
     // Prices of the model the request is priced with; null without spend
     // limits or when no model in the ingestion project matches.
     pricing: GatewayResolvePricingSchema,
-    // Ordered routing steps for virtual model (`router:<slug>`) requests.
-    // Omitted for direct connection/model requests.
-    routing_plan: GatewayResolveRoutingPlanSchema.optional(),
   })
   .strict();
+
+const GatewayResolveResponseV2Schema = z
+  .object({
+    version: z.literal(2),
+    ...gatewayResolveResponseBaseFields,
+    // Unified ordered routing steps for both direct (1 step, 1 target) and
+    // virtual model (`router:<slug>`) requests.
+    steps: GatewayResolveStepsSchema,
+    // Present only for virtual model (`router:<slug>`) requests.
+    virtual_model: GatewayResolveVirtualModelSchema.optional(),
+  })
+  .strict();
+
+export const GatewayResolveResponseSchema = z.discriminatedUnion("version", [
+  GatewayResolveResponseV1Schema,
+  GatewayResolveResponseV2Schema,
+]);
+export type GatewayResolveResponseV1 = z.infer<
+  typeof GatewayResolveResponseV1Schema
+>;
+export type GatewayResolveResponseV2 = z.infer<
+  typeof GatewayResolveResponseV2Schema
+>;
 export type GatewayResolveResponse = z.infer<
   typeof GatewayResolveResponseSchema
 >;

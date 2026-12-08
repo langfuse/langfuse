@@ -32,7 +32,9 @@ import {
   type GatewayResolveGuardrails,
   type GatewayResolvePricing,
   type GatewayResolveResponse,
-  type GatewayResolveRoutingPlan,
+  type GatewayResolveResponseV1,
+  type GatewayResolveResponseV2,
+  type GatewayResolveSteps,
   type GatewayResolveVersion,
   getGatewayUpstream,
   getGatewayUpstreamSecret,
@@ -130,12 +132,36 @@ export class GatewayResolveService {
     return pricing;
   }
 
+  resolve(params: {
+    context: GatewayApiKeyAuthContext;
+    apiFormat: GatewayApiFormat;
+    pricing:
+      | ReturnType<GatewayResolveService["findPricing"]>
+      | Promise<GatewayResolvePricing>;
+    resolveVersion?: 1;
+  }): Promise<GatewayResolveResponseV1>;
+  resolve(params: {
+    context: GatewayApiKeyAuthContext;
+    apiFormat: GatewayApiFormat;
+    pricing:
+      | ReturnType<GatewayResolveService["findPricing"]>
+      | Promise<GatewayResolvePricing>;
+    resolveVersion: 2;
+  }): Promise<GatewayResolveResponseV2>;
+  resolve(params: {
+    context: GatewayApiKeyAuthContext;
+    apiFormat: GatewayApiFormat;
+    pricing:
+      | ReturnType<GatewayResolveService["findPricing"]>
+      | Promise<GatewayResolvePricing>;
+    resolveVersion: GatewayResolveVersion;
+  }): Promise<GatewayResolveResponse>;
   async resolve(params: {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
     pricing:
       | ReturnType<GatewayResolveService["findPricing"]>
-      | Promise<GatewayResolveResponse["pricing"]>;
+      | Promise<GatewayResolvePricing>;
     resolveVersion?: GatewayResolveVersion;
   }): Promise<GatewayResolveResponse> {
     return instrumentAsync({ name: "gateway-resolve" }, async (span) => {
@@ -181,9 +207,7 @@ export class GatewayResolveService {
         resolveGuardrails(context.guardrails, context.organizationId),
       ]);
       const resolveVersion = params.resolveVersion ?? 1;
-      return {
-        version: resolveVersion,
-        connection: resolvedTarget.primaryConnection,
+      const base = {
         attribution: {
           organization_id: context.organizationId,
           project_id: ingestionProjectId,
@@ -211,10 +235,22 @@ export class GatewayResolveService {
           allow_fast_mode: context.requestOptions.allowFastMode,
           max_reasoning_level: context.requestOptions.maxReasoningLevel,
         },
+      };
+      if (resolveVersion === 2) {
+        return {
+          version: 2 as const,
+          ...base,
+          steps: resolvedTarget.steps,
+          ...(resolvedTarget.virtualModel
+            ? { virtual_model: resolvedTarget.virtualModel }
+            : {}),
+        };
+      }
+      return {
+        version: 1 as const,
+        connection: resolvedTarget.primaryConnection,
+        ...base,
         pricing: resolvedTarget.primaryPricing,
-        ...(resolvedTarget.routingPlan
-          ? { routing_plan: resolvedTarget.routingPlan }
-          : {}),
       };
     });
   }
@@ -262,9 +298,10 @@ export class GatewayResolveService {
     spendLimits: GatewayResolveResponse["spend_limits"];
     pricingPromise:
       | ReturnType<GatewayResolveService["findPricing"]>
-      | Promise<GatewayResolveResponse["pricing"]>;
+      | Promise<GatewayResolvePricing>;
   }): Promise<{
-    routingPlan: GatewayResolveRoutingPlan | undefined;
+    virtualModel: { id: string; slug: string } | null;
+    steps: GatewayResolveSteps;
     primaryConnection: GatewayResolveConnection;
     primaryPricing: GatewayResolvePricing;
   }> {
@@ -338,7 +375,7 @@ export class GatewayResolveService {
       }
     }
 
-    const allSteps: GatewayResolveRoutingPlan["steps"] = routeSteps
+    const allSteps: GatewayResolveSteps = routeSteps
       .map((step) => ({
         strategy: step.strategy,
         targets: step.targets.flatMap((target) => {
@@ -389,9 +426,16 @@ export class GatewayResolveService {
       : allSteps;
 
     if (steps.length === 0) {
-      const unpricedTarget = allSteps[0]!.targets[0]!;
+      const firstStep = allSteps[0]!;
+      const unpricedTarget = firstStep.targets[0]!;
       return {
-        routingPlan: undefined,
+        virtualModel,
+        steps: [
+          {
+            strategy: firstStep.strategy,
+            targets: [{ ...unpricedTarget, pricing: null }],
+          },
+        ],
         primaryConnection: unpricedTarget.connection,
         primaryPricing: null,
       };
@@ -399,12 +443,8 @@ export class GatewayResolveService {
 
     const firstTarget = steps[0]!.targets[0]!;
     return {
-      routingPlan: virtualModel
-        ? {
-            virtual_model: virtualModel,
-            steps,
-          }
-        : undefined,
+      virtualModel,
+      steps,
       primaryConnection: firstTarget.connection,
       primaryPricing: firstTarget.pricing,
     };
@@ -423,7 +463,7 @@ export class GatewayResolveService {
     credential: string;
     externalId: string | null;
     authType: "bearer" | "x-api-key";
-  }): Promise<GatewayResolveResponse["connection"]["auth"]> {
+  }): Promise<GatewayResolveConnection["auth"]> {
     try {
       if (params.provider === "BEDROCK") {
         const sigv4Auth = await resolveGatewayBedrockConnectionAuth(params);

@@ -1531,5 +1531,37 @@ describe("GatewayResolveService", () => {
     expect(context.virtualModelRoute?.steps[0]?.targets[0]?.providerModel).toBe(
       "openai/text-embedding-3-small",
     );
+
+    const service = new GatewayResolveService();
+    const v1 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 1,
+      }),
+    );
+    expect(v1.version).toBe(1);
+    expect("connection" in v1).toBe(true);
+    expect("steps" in v1).toBe(false);
+
+    const v2 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context,
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 2,
+      }),
+    );
+    expect(v2.version).toBe(2);
+    expect("connection" in v2).toBe(false);
+    expect("pricing" in v2).toBe(false);
+    if (v2.version === 2) {
+      expect(v2.virtual_model).toEqual({ id: "vm-embed", slug: "embed" });
+      expect(v2.steps).toHaveLength(1);
+      expect(v2.steps[0]?.targets[0]?.connection.provider_model).toBe(
+        "openai/text-embedding-3-small",
+      );
+    }
   });
 });
