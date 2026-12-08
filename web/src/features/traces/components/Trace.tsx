@@ -914,10 +914,15 @@ function MobileTraceContent() {
   const hasGraphContent =
     showGraphTab &&
     (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
-  let graph: ReactNode = null;
-  if (hasGraphContent) {
-    graph = isGraphLoading ? <TraceGraphViewLoading /> : <TraceGraphView />;
-  }
+  const graph = useMemo((): ReactNode => {
+    if (!hasGraphContent) {
+      return null;
+    }
+    if (isGraphLoading) {
+      return <TraceGraphViewLoading />;
+    }
+    return <TraceGraphView />;
+  }, [hasGraphContent, isGraphLoading]);
 
   return (
     <TraceLayoutMobile
