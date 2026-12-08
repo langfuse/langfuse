@@ -40,10 +40,29 @@ export function useGatewayEnabledModels(
     connections.data && catalog.results
       ? {
           ...listGatewayEnabledModels(connections.data, catalog.results),
-          virtualModels: virtualModelRows.map((vm) => ({
-            slug: vm.slug,
-            fullSlug: vm.fullSlug,
-          })),
+          virtualModels: virtualModelRows.map((vm) => {
+            const targets = vm.steps.flatMap((step) => step.targets);
+            return {
+              slug: vm.slug,
+              fullSlug: vm.fullSlug,
+              hasBilledCostTarget: targets.some(
+                (target) =>
+                  target.provider !== null &&
+                  providerReportsBilledCost(target.provider),
+              ),
+              nonBilledTargetModels: [
+                ...new Set(
+                  targets
+                    .filter(
+                      (target) =>
+                        target.provider !== null &&
+                        !providerReportsBilledCost(target.provider),
+                    )
+                    .map((target) => target.model),
+                ),
+              ],
+            };
+          }),
         }
       : undefined;
 

@@ -3,6 +3,8 @@ import type { GatewayEnabledModel } from "@/src/features/ai-gateway/types/gatewa
 export type GatewayEnabledVirtualModel = {
   slug: string;
   fullSlug: string;
+  hasBilledCostTarget?: boolean;
+  nonBilledTargetModels?: readonly string[];
 };
 
 /**

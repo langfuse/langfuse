@@ -123,9 +123,15 @@ export function ManagedModelsTab({
             <div className="flex h-full min-h-0 flex-col gap-3">
               <div className="min-h-0 flex-1">
                 <VirtualModelsReadOnlyTable
+                  organizationId={organizationId}
                   virtualModels={virtualModels}
                   catalogResults={catalog.results}
                   matchesModel={viewerAccess.matchesModel}
+                  needsPricing={Boolean(
+                    viewerAccess.patterns?.some(
+                      (policy) => policy.onlyPricedModels,
+                    ),
+                  )}
                   filters={
                     <ConnectionFilter
                       connections={connections}

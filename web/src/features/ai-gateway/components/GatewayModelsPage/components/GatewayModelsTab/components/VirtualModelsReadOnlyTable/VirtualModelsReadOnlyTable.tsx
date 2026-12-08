@@ -26,6 +26,8 @@ import { formatVirtualModelRoutingSummary } from "@/src/features/ai-gateway/fns/
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayVirtualModelRow } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import type { RouterOutputs } from "@/src/utils/api";
@@ -107,17 +109,21 @@ const columns: LangfuseColumnDef<ReadOnlyVirtualModelRow>[] = [
 ];
 
 export type VirtualModelsReadOnlyTableProps = {
+  organizationId: string;
   virtualModels: readonly GatewayVirtualModelRow[];
   catalogResults?: readonly VirtualModelCatalogResult[];
-  matchesModel?: (slug: string) => boolean;
+  matchesModel?: (slug: string, options?: { isPriced?: boolean }) => boolean;
+  needsPricing?: boolean;
   filters?: ReactNode;
 };
 
 /** Read-only view of virtual models inside the Models tab, showing exact `router:<slug>` IDs, routes, and viewer access. */
 export function VirtualModelsReadOnlyTable({
+  organizationId,
   virtualModels,
   catalogResults,
   matchesModel,
+  needsPricing = false,
   filters,
 }: VirtualModelsReadOnlyTableProps) {
   const [search, setSearch] = useState("");
@@ -147,37 +153,78 @@ export function VirtualModelsReadOnlyTable({
     return map;
   }, [catalogResults]);
 
+  const nonBilledTargetModels = useMemo(
+    () =>
+      needsPricing
+        ? [
+            ...new Set(
+              virtualModels.flatMap((vm) =>
+                vm.steps.flatMap((step) =>
+                  step.targets
+                    .filter(
+                      (target) =>
+                        target.provider !== null &&
+                        !providerReportsBilledCost(target.provider),
+                    )
+                    .map((target) => target.model),
+                ),
+              ),
+            ),
+          ]
+        : [],
+    [needsPricing, virtualModels],
+  );
+  const pricedModels = useGatewayPricedModels({
+    organizationId,
+    models: nonBilledTargetModels,
+    enabled: needsPricing && nonBilledTargetModels.length > 0,
+    silentErrorToast: true,
+  });
+
   const normalizedSearch = search.trim().toLowerCase();
   const baseRows = useMemo<ReadOnlyVirtualModelRow[]>(
     () =>
       virtualModels.map((vm) => {
-        const targetFormatLists = vm.steps.flatMap((step) =>
-          step.targets.flatMap((target) => {
-            if (!target.provider) return [];
-            const reported = reportedFormatsByTarget.get(
-              formatVirtualModelTargetValue(target.connectionId, target.model),
-            );
-            return [
-              getVirtualModelTargetApiFormats(
-                target.provider,
-                target.model,
-                reported,
-              ),
-            ];
-          }),
-        );
+        const targets = vm.steps.flatMap((step) => step.targets);
+        const targetFormatLists = targets.flatMap((target) => {
+          if (!target.provider) return [];
+          const reported = reportedFormatsByTarget.get(
+            formatVirtualModelTargetValue(target.connectionId, target.model),
+          );
+          return [
+            getVirtualModelTargetApiFormats(
+              target.provider,
+              target.model,
+              reported,
+            ),
+          ];
+        });
         const sharedFormats =
           intersectGatewayApiFormats(targetFormatLists) ?? [];
+        const isPriced = targets.some(
+          (target) =>
+            (target.provider !== null &&
+              providerReportsBilledCost(target.provider)) ||
+            (pricedModels.pricedModels?.has(target.model) ?? false),
+        );
         return {
           id: vm.id,
           slug: vm.slug,
           fullSlug: vm.fullSlug,
           routingSummary: formatVirtualModelRoutingSummary(vm.steps),
           apiFormats: sharedFormats.map(formatGatewayApiFormatLabel),
-          enabled: matchesModel ? matchesModel(vm.fullSlug) : true,
+          enabled: matchesModel
+            ? matchesModel(vm.fullSlug, needsPricing ? { isPriced } : undefined)
+            : true,
         };
       }),
-    [virtualModels, reportedFormatsByTarget, matchesModel],
+    [
+      virtualModels,
+      reportedFormatsByTarget,
+      matchesModel,
+      needsPricing,
+      pricedModels.pricedModels,
+    ],
   );
 
   const apiFormatFilter = filterGatewayModelsByApiFormat(

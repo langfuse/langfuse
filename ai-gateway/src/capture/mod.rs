@@ -479,8 +479,7 @@ impl ExecutionCapture {
         }
     }
 
-    /// Starts a routing attempt with its own start timestamp and, on retries,
-    /// a fresh observation ID under the same trace ID.
+    /// Starts a routing attempt with its own start timestamp and routing metadata.
     pub(crate) fn begin_attempt(&mut self, connection: &ProviderConnection, attempt_number: usize) {
         self.started = Instant::now();
         self.start_time_unix_ms = SystemTime::now()
@@ -490,11 +489,6 @@ impl ExecutionCapture {
         self.set_served_connection(connection);
         if let Some(metadata) = self.metadata.as_object_mut() {
             metadata.insert("routing_attempt".into(), json!(attempt_number));
-        }
-        if attempt_number > 1
-            && let Some((_, delivery)) = &mut self.delivery
-        {
-            *delivery = delivery.for_next_attempt();
         }
     }
 
@@ -521,9 +515,10 @@ impl ExecutionCapture {
     }
 
     /// Emits a generation for a failed intermediate fallback attempt under the
-    /// same trace ID before advancing to the next candidate.
+    /// same trace ID and immediately rotates the observation ID so any later
+    /// attempt or terminal `finish`/`Drop` cannot overwrite this failed record.
     pub(crate) fn emit_failed_attempt(
-        &self,
+        &mut self,
         outcome: RelayOutcome,
         http_status: Option<u16>,
         headers: Option<&HeaderMap>,
@@ -542,7 +537,7 @@ impl ExecutionCapture {
             };
             spend_limits.record_abandoned_attempt(reason);
         }
-        let Some((telemetry, delivery)) = &self.delivery else {
+        let Some((telemetry, delivery)) = &mut self.delivery else {
             return;
         };
         let Some(protocol) = &self.protocol else {
@@ -586,6 +581,7 @@ impl ExecutionCapture {
         let _entered = span.enter();
         telemetry::debug_record(&facts);
         telemetry.record(delivery.clone(), facts);
+        *delivery = delivery.for_next_attempt();
     }
 
     pub(crate) fn update_spend_target(
