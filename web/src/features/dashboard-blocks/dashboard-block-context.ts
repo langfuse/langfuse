@@ -45,6 +45,8 @@ export type DashboardBlocksContextValue = {
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
   capabilitiesPending: boolean;
+  capabilitiesError: string | null;
+  retryCapabilities: () => void;
   capabilities: { multiQuery: boolean; markdown: boolean };
   openEditor: (request: BlockEditorRequest) => void;
   track: (

@@ -441,8 +441,8 @@ export const curatedDashboardWidgets = widgets.map(({ id, definition }) => ({
 /** Only managed dashboards receive the new layout; project copies retain their saved placements. */
 export function selectCuratedDashboard<
   T extends { id: string; owner: string; definition: DashboardDefinition },
->(dashboard: T, enabled: boolean, isV4 = false): T {
-  if (!enabled || dashboard.owner !== "LANGFUSE") return dashboard;
+>(dashboard: T, isV4 = false): T {
+  if (dashboard.owner !== "LANGFUSE") return dashboard;
   const definition = layouts.get(`${dashboard.id}:${isV4 ? "v4" : "v3"}`);
   return definition
     ? { ...dashboard, definition: structuredClone(definition) }

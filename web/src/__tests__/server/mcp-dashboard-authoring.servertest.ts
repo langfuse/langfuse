@@ -127,7 +127,7 @@ it("lets project API keys author and read versioned widgets without a user flag"
   });
 });
 
-it("offers Halo chart authoring only to eligible authors and rechecks access on calls", async () => {
+it("offers Halo chart authoring without preview opt-in and rechecks permission on calls", async () => {
   const setup = await createMcpTestSetup();
   const other = await createMcpTestSetup();
   cleanup.push({ orgId: other.orgId });
@@ -139,7 +139,7 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
     where: { id: userId },
     data: {
       email: `${userId}@example.com`,
-      featureFlags: ["dashboardWidgets"],
+      featureFlags: [],
     },
   });
   cleanup.push({ orgId: setup.orgId, userId });
@@ -295,7 +295,7 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
   });
   expect(await getEnabledTool("saveDashboardWidget", approved)).toBeUndefined();
   await expect(tool.handler({ definition }, approved)).rejects.toThrow(
-    /not enabled/i,
+    /permission/i,
   );
   await updateOrgMembership(prisma, {
     orgId: setup.orgId,
@@ -303,20 +303,11 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
     role: "ADMIN",
   });
 
-  await prisma.organization.update({
-    where: { id: setup.orgId },
-    data: { featureFlagOrgDefaults: ["dashboardWidgets"] },
-  });
-  await prisma.user.update({
-    where: { id: userId },
-    data: { featureFlags: [] },
-  });
-  expect(await getEnabledTool("saveDashboardWidget", approved)).toBeDefined();
   await prisma.user.update({
     where: { id: userId },
     data: { featureFlags: ["feature-preview:dashboardWidgets:disabled"] },
   });
-  const disabledTools = (await getEnabledTools(approved)).map(
+  const availableTools = (await getEnabledTools(approved)).map(
     (enabledTool) => enabledTool.definition.name,
   );
   for (const name of [
@@ -325,26 +316,29 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
     "saveDashboardWidget",
     "convertDashboardPlacement",
   ]) {
-    expect(disabledTools).not.toContain(name);
-    expect(await getEnabledTool(name, approved)).toBeUndefined();
+    expect(availableTools).toContain(name);
+    expect(await getEnabledTool(name, approved)).toBeDefined();
   }
-  await expect(tool.handler({ definition }, approved)).rejects.toThrow(
-    /not enabled/i,
+  await expect(tool.handler({ definition }, approved)).resolves.toHaveProperty(
+    "widget.id",
   );
-  await prisma.organization.update({
-    where: { id: setup.orgId },
-    data: { featureFlagOrgDefaults: [] },
-  });
-  await prisma.user.update({
-    where: { id: userId },
-    data: { featureFlags: [], email: `${userId}@langfuse.com` },
-  });
-  expect(await getEnabledTool("saveDashboardWidget", approved)).toBeUndefined();
 });
 
-it("uses the deployment's trace read path for external managed dashboards", async () => {
+it("uses the deployment's trace read path for external keys and Halo dashboard readers", async () => {
   const setup = await createMcpTestSetup();
-  cleanup.push({ orgId: setup.orgId });
+  const { userId: viewerId } = await createUserWithOrgRole({
+    orgId: setup.orgId,
+    role: "VIEWER",
+  });
+  cleanup.push({ orgId: setup.orgId, userId: viewerId });
+  const { context: viewerContext } = await createInAppAgentMcpContext({
+    ...setup,
+    createdByUserId: viewerId,
+  });
+  const viewer = {
+    ...viewerContext,
+    inAppAgent: { permissions: "read" as const },
+  };
   const existingHome = await prisma.dashboard.findUnique({
     where: { id: LANGFUSE_HOME_DASHBOARD_ID },
   });
@@ -375,6 +369,16 @@ it("uses the deployment's trace read path for external managed dashboards", asyn
         { dashboardId: LANGFUSE_HOME_DASHBOARD_ID },
         setup.context,
       )) as { definition: { widgets: Array<{ widgetId: string }> } };
+      await prisma.user.update({
+        where: { id: viewerId },
+        data: { v4BetaEnabled: deployment.observationEvents, featureFlags: [] },
+      });
+      await expect(
+        handleGetDashboard({ dashboardId: LANGFUSE_HOME_DASHBOARD_ID }, viewer),
+      ).resolves.toMatchObject({ definition: dashboard.definition });
+      expect(
+        await getEnabledTool("saveDashboardWidget", viewer),
+      ).toBeUndefined();
       const widgets = await Promise.all(
         dashboard.definition.widgets.map(({ widgetId }) =>
           handleGetDashboardWidget({ widgetId }, setup.context),

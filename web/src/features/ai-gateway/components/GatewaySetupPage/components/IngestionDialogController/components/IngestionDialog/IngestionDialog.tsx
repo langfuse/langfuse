@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { IngestionSettingsFields } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/IngestionSettingsFields/IngestionSettingsFields";
 import { IngestionProjectAccessAlert } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/IngestionDialogController/components/IngestionDialog/components/IngestionProjectAccessAlert";
@@ -57,8 +57,7 @@ export function IngestionDialog({
       <Dialog.Body>
         <p className="text-muted-foreground">
           Choose what Langfuse records for requests sent through the gateway.{" "}
-          <Button
-            variant="text"
+          <InlineButton
             text="How ingestion modes work"
             href={GATEWAY_SETUP.docsUrl}
           />

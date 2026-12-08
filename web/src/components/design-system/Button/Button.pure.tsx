@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner.pure";
+import { getExternalLinkAttributes } from "../internal/fns/getExternalLinkAttributes.pure";
 
 const buttonVariants = cva(
   "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
@@ -25,9 +26,6 @@ const buttonVariants = cva(
           "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
-        // TODO: Migrate callers off the text variant, then remove it.
-        /** Inline text action: muted, underlined, no box. */
-        text: "text-muted-foreground hover:text-foreground underline focus-visible:ring-foreground/20",
       },
       size: {
         default: "text-sm",
@@ -49,13 +47,6 @@ const buttonVariants = cva(
         class: "h-7 px-2",
       },
       {
-        variant: "text",
-        // Keyboard focus adds padding so the focus halo clears the letters;
-        // the negative margin cancels it in layout.
-        class:
-          "h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
-      },
-      {
         variant: "outline",
         class: "aria-pressed:border-primary aria-pressed:bg-primary/5",
       },
@@ -71,13 +62,7 @@ type ButtonProps = {
   text: string;
   /** Stretch to the width of the parent. Used by dialog footer actions. */
   shouldFill?: boolean;
-  variant?:
-    | "primary"
-    | "secondary"
-    | "outline"
-    | "destructive"
-    | "ghost"
-    | "text";
+  variant?: "primary" | "secondary" | "outline" | "destructive" | "ghost";
   size?: "default" | "sm";
 } & (
   | {
@@ -128,22 +113,16 @@ export function Button(props: ButtonProps) {
     const onClick = onAnalyticsEvent
       ? () => onAnalyticsEvent("click")
       : undefined;
-    const isExternal =
-      props.href.startsWith("https://") || props.href.startsWith("http://");
+    const externalLinkAttributes = getExternalLinkAttributes(props.href);
 
-    if (isExternal) {
-      const hostname = new URL(props.href).hostname;
-      const isLangfuseDomain =
-        hostname === "langfuse.com" || hostname.endsWith(".langfuse.com");
-
+    if (externalLinkAttributes) {
       return (
         <a
           className={`${className} gap-1`}
           href={props.href}
           ref={props.ref}
           onClick={onClick}
-          target="_blank"
-          rel={isLangfuseDomain ? "noopener" : "noopener noreferrer"}
+          {...externalLinkAttributes}
         >
           {Icon ? <Icon color={iconColor} aria-hidden /> : null}
           {props.text}

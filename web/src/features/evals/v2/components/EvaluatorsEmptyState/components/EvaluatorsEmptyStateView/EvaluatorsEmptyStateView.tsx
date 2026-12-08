@@ -5,6 +5,7 @@ import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGall
 type EvaluatorsEmptyStateViewProps = {
   startingPoints: Extract<GalleryTemplate, { source: "managed" }>[];
   docsHref: string;
+  showTarget?: boolean;
   onSelectTemplate: (template: GalleryTemplate) => void;
   onBrowseLibrary: () => void;
 };
@@ -12,6 +13,7 @@ type EvaluatorsEmptyStateViewProps = {
 export function EvaluatorsEmptyStateView({
   startingPoints,
   docsHref,
+  showTarget = false,
   onSelectTemplate,
   onBrowseLibrary,
 }: EvaluatorsEmptyStateViewProps) {
@@ -42,6 +44,7 @@ export function EvaluatorsEmptyStateView({
               key={template.key}
               template={template}
               onSelect={onSelectTemplate}
+              showTarget={showTarget}
             />
           ))}
         </EvaluatorRecommendedCards>

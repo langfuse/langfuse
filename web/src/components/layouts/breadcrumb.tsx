@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/component-file-structure */
+/* eslint-disable @repo/component-file-structure */
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -26,10 +26,8 @@ import { ProjectDropdownMenu } from "@/src/components/ProjectDropdownMenu/Projec
 
 const BreadcrumbComponent = ({
   items,
-  className,
 }: {
   items?: { name: string; href?: string }[];
-  className?: string;
 }) => {
   const session = useSession();
   const { organization, project } = useQueryProjectOrOrganization();
@@ -47,7 +45,7 @@ const BreadcrumbComponent = ({
   });
 
   return (
-    <Breadcrumb className={className}>
+    <Breadcrumb>
       <BreadcrumbList>
         {organization && (
           <OrganizationDropdownMenu

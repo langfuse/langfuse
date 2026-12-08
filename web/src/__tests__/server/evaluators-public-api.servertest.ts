@@ -3,6 +3,7 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   LLMAdapter,
+  TopicsTargetObject,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
@@ -740,6 +741,24 @@ describe("stable evaluators public API", () => {
     );
     expect(preserved.body).toMatchObject({ version: 2, variableMapping });
 
+    const changedVariables = await makeAPICall(
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      { ...definition, prompt: "Judge {{output}}" },
+      auth,
+    );
+    expect(changedVariables.status).toBe(400);
+    expect(PublicApiError.parse(changedVariables.body)).toMatchObject({
+      code: "invalid_request",
+      message:
+        "The evaluator's current variableMapping does not fit the new prompt. Send variableMapping with this update, or null to clear it. Mappings reference unknown evaluator variables: input",
+    });
+    await expect(
+      prisma.evaluatorVersion.count({
+        where: { evaluatorId: created.body.id },
+      }),
+    ).resolves.toBe(2);
+
     const cleared = await makeZodVerifiedAPICall(
       LlmAsJudgeEvaluator,
       "PATCH",
@@ -750,7 +769,7 @@ describe("stable evaluators public API", () => {
     expect(cleared.body).toMatchObject({ version: 3, variableMapping: null });
   });
 
-  it("carries an omitted stored mapping over only in a form the API can write", async () => {
+  it("carries an omitted stored mapping over only when it fits the new prompt", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const created = await makeZodVerifiedAPICall(
       LlmAsJudgeEvaluator,
@@ -765,35 +784,37 @@ describe("stable evaluators public API", () => {
       auth,
       201,
     );
-    const storeMapping = (selectedColumnId: string) =>
+    const evaluatorUrl = `/api/public/v2/evaluators/${created.body.id}`;
+    const storeMapping = (columnByVariable: Record<string, string>) =>
       prisma.evaluatorVersion.updateMany({
         where: { evaluatorId: created.body.id },
         data: {
-          variableMapping: [
-            {
-              templateVariable: "expected",
+          variableMapping: Object.entries(columnByVariable).map(
+            ([templateVariable, selectedColumnId]) => ({
+              templateVariable,
               langfuseObject: "dataset_item",
               objectName: null,
               selectedColumnId,
               jsonSelector: null,
-            },
-          ],
+            }),
+          ),
         },
       });
+    const definition = (prompt: string) => ({
+      type: "llm_as_judge",
+      prompt,
+      outputDefinition: { dataType: "BOOLEAN" },
+    });
     const patchPrompt = (prompt: string) =>
       makeZodVerifiedAPICall(
         LlmAsJudgeEvaluator,
         "PATCH",
-        `/api/public/v2/evaluators/${created.body.id}`,
-        {
-          type: "llm_as_judge",
-          prompt,
-          outputDefinition: { dataType: "BOOLEAN" },
-        },
+        evaluatorUrl,
+        definition(prompt),
         auth,
       );
 
-    await storeMapping("expected_output");
+    await storeMapping({ expected: "expected_output" });
     const normalized = await patchPrompt("Judge carefully: {{expected}}");
     expect(normalized.body).toMatchObject({
       version: 2,
@@ -810,9 +831,148 @@ describe("stable evaluators public API", () => {
       },
     ]);
 
-    await storeMapping("unknown_column");
-    const dropped = await patchPrompt("Judge strictly: {{expected}}");
-    expect(dropped.body).toMatchObject({ version: 3, variableMapping: null });
+    await storeMapping({ expected: "expected_output", question: "input" });
+    const fitsNewPrompt = await patchPrompt(
+      "Judge {{question}} against {{expected}}",
+    );
+    expect(fitsNewPrompt.body).toMatchObject({
+      version: 3,
+      variableMapping: [
+        { variable: "expected", source: "expected_output" },
+        { variable: "question", source: "input" },
+      ],
+    });
+
+    await storeMapping({ expected: "unknown_column" });
+    const unwritable = await makeAPICall(
+      "PATCH",
+      evaluatorUrl,
+      definition("Judge strictly: {{expected}}"),
+      auth,
+    );
+    expect(unwritable.status).toBe(400);
+    expect(PublicApiError.parse(unwritable.body)).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining(
+        'Variable "expected" maps to unknown column "unknown_column"',
+      ),
+    });
+    await expect(
+      prisma.evaluatorVersion.count({
+        where: { evaluatorId: created.body.id },
+      }),
+    ).resolves.toBe(3);
+
+    const cleared = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "PATCH",
+      evaluatorUrl,
+      { ...definition("Judge strictly: {{expected}}"), variableMapping: null },
+      auth,
+    );
+    expect(cleared.body).toMatchObject({ version: 4, variableMapping: null });
+  });
+
+  it("round-trips threads mappings and exposes trace rule assignments but not Topics ones", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const variableMapping = [
+      {
+        variable: "conversation",
+        source: "threads",
+        jsonPath: "$[0].messages",
+      },
+    ];
+    const definition = {
+      type: "llm_as_judge",
+      prompt: "Judge {{conversation}}",
+      outputDefinition: { dataType: "BOOLEAN" },
+    };
+    const created = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      { name: "trace evaluator", ...definition, variableMapping },
+      auth,
+      201,
+    );
+    expect(created.body.variableMapping).toEqual(variableMapping);
+
+    const traceRule = await new RuleService(prisma, async () => undefined, {
+      includeTraceTranscriptRules: true,
+    }).createTraceTranscriptRule(
+      {
+        projectId,
+        name: "trace rule inheriting threads",
+        targetObject: TopicsTargetObject,
+        filter: [],
+        sampling: 1,
+        enabled: true,
+        evaluatorAssignments: [
+          { evaluatorId: created.body.id, variableMapping: null },
+        ],
+      },
+      null,
+    );
+    const traceAssignments = [{ evaluationRuleId: traceRule.id }];
+    const facet = await prisma.evaluator.create({
+      data: {
+        projectId,
+        name: "internal facet",
+        type: EvalTemplateType.FACET,
+        versions: { create: { version: 1 } },
+      },
+    });
+    await prisma.evaluationRule.create({
+      data: {
+        projectId,
+        name: "topics rule",
+        targetObject: TopicsTargetObject,
+        status: "ACTIVE",
+        filter: [],
+        sampling: 1,
+        delay: 0,
+        timeScope: ["NEW"],
+        assignments: {
+          create: [
+            { projectId, evaluatorId: facet.id },
+            { projectId, evaluatorId: created.body.id },
+          ],
+        },
+      },
+    });
+
+    const fetched = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "GET",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      undefined,
+      auth,
+    );
+    expect(fetched.body.evaluationRuleAssignments).toEqual(traceAssignments);
+    const listed = await makeZodVerifiedAPICall(
+      ListEvaluatorsResponse,
+      "GET",
+      "/api/public/v2/evaluators",
+      undefined,
+      auth,
+    );
+    expect(listed.body.data).toEqual([
+      expect.objectContaining({ evaluationRuleAssignments: traceAssignments }),
+    ]);
+
+    const drifted = await makeAPICall(
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      {
+        ...definition,
+        variableMapping: [{ variable: "conversation", source: "input" }],
+      },
+      auth,
+    );
+    expect(drifted.status).toBe(400);
+    expect(PublicApiError.parse(drifted.body).message).toContain(
+      '"trace rule inheriting threads"',
+    );
   });
 
   it("patches an evaluator", async () => {

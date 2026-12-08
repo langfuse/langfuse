@@ -80,6 +80,7 @@ import {
   toStartOfHour,
   toStartOfInterval,
   toStartOfMonth,
+  toUnixTimestamp64Milli,
   tupleArrayField,
   tupleElement,
   typedNull,
@@ -98,6 +99,7 @@ import {
   ParametricAggregateNode,
   asOperationNode,
 } from "./nodes";
+import { DuplicateOutputNamePlugin } from "./outputNames";
 import type { ClickHouseDatabase } from "./schema";
 import { SchemaReferencePlugin } from "./schemaReferences";
 import { NameShadowingPlugin } from "./shadowing";
@@ -892,6 +894,7 @@ describe("compiler passes in production", () => {
   it("are the passes the pass suites test, in their order", () => {
     expect(compilerPasses(projectId).map((pass) => pass.constructor)).toEqual([
       SchemaReferencePlugin,
+      DuplicateOutputNamePlugin,
       CteNamePlugin,
       NameShadowingPlugin,
       FunctionAllowlistPlugin,
@@ -1233,6 +1236,9 @@ describe("64-bit results", () => {
     expectTypeOf(grouping(eb.ref("e.name")).expressionType).toEqualTypeOf<
       number | undefined
     >();
+    expectTypeOf(
+      toUnixTimestamp64Milli(eb.ref("e.start_time")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
   });
 
   it("types a result over a Nullable date as nullable", () => {
@@ -1500,6 +1506,20 @@ describe("time buckets", () => {
     );
     expect(compiled).toContain(
       "select toStartOfHour(e.start_time) as h, toMonday(e.start_time) as w, toStartOfMonth(e.start_time) as m, toStartOfInterval(e.start_time, toIntervalMinute(5)) as five, arrayJoin(e.tags) as tag from",
+    );
+  });
+
+  it("renders epoch milliseconds of an aggregated date", () => {
+    const { sql: compiled } = compileClickhouseQuery(
+      getClickhouseKysely()
+        .selectFrom("topic_facet_summaries as s")
+        .select((eb) => [
+          toUnixTimestamp64Milli(eb.fn.min("s.unit_start_time")).as("fromMs"),
+        ]),
+      projectId,
+    );
+    expect(compiled).toBe(
+      "select toUnixTimestamp64Milli(min(s.unit_start_time)) as fromMs from topic_facet_summaries as s where s.project_id = {p1:String}",
     );
   });
 

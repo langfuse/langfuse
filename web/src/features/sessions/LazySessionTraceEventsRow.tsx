@@ -19,7 +19,6 @@ type LazySessionTraceEventsRowProps = {
   traceCommentCounts: Map<string, number> | undefined;
   filterState: FilterState;
   viewLabel: string | null;
-  hideTracePanel?: boolean;
   surface?: TraceEventsSurface;
   contentMode?: IOPreviewContentMode;
   showSystemPrompt?: boolean;
