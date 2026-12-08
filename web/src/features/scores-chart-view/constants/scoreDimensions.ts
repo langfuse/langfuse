@@ -16,8 +16,7 @@ const NO_BREAKDOWN: ScoreDimensionDef = {
  * The breakdown dimensions offered for a dataset — read straight off the
  * same view declaration the real dashboard widget builder uses
  * (`viewDeclarations` in `packages/shared/src/features/query/dataModel.ts`),
- * with the same `uiHidden` filter and `startCase` labeling `WidgetForm.tsx`'s
- * `availableDimensions` applies. Deliberately NOT a hand-maintained list —
+ * with the `uiHidden` filter and `startCase` labeling. Deliberately NOT a hand-maintained list —
  * a hand-picked subset is exactly what drifted out of sync with the boolean
  * view earlier, and would silently drift again the next time a dimension is
  * added to/removed from a view declaration.

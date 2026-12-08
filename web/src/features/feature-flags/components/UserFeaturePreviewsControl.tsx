@@ -65,12 +65,6 @@ export function UserFeaturePreviewsControl({
       await utils.members.allFromOrg.invalidate();
       if (variables.userId === session.data?.user?.id) {
         await session.update();
-        if (variables.flag === "dashboardWidgets") {
-          await Promise.all([
-            utils.dashboard.invalidate(),
-            utils.dashboardWidgets.invalidate(),
-          ]);
-        }
       }
       showSuccessToast({
         operation: "user_feature_preview.update",

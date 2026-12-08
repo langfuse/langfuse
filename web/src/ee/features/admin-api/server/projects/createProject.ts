@@ -98,6 +98,7 @@ export async function handleCreateProject(
         retentionDays: retention,
         metadata: parsedMetadata,
       },
+      include: { organization: { select: { id: true, name: true } } },
     });
     await createDefaultScoreConfigs(project.id);
     await auditLog({
@@ -123,6 +124,7 @@ export async function handleCreateProject(
     return res.status(201).json({
       id: project.id,
       name: project.name,
+      organization: project.organization,
       metadata: project.metadata ?? {},
       ...(project.retentionDays // Do not add if null or 0
         ? { retentionDays: project.retentionDays }

@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { type SystemRole } from "@langfuse/shared";
 
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   rolePermissionCountLabel,
   type RoleOrRoles,
@@ -21,12 +21,12 @@ export function RolePermissionsLink({
   const [isOpen, setIsOpen] = useState(false);
   return (
     <>
-      <Button
-        variant="text"
-        size="sm"
-        text={`View ${rolePermissionCountLabel(role)}`}
-        onClick={() => setIsOpen(true)}
-      />
+      <span className="inline-flex text-xs">
+        <InlineButton
+          text={`View ${rolePermissionCountLabel(role)}`}
+          onClick={() => setIsOpen(true)}
+        />
+      </span>
       <RolePermissionPopup
         open={isOpen}
         onOpenChange={setIsOpen}

@@ -22,5 +22,26 @@ describe("managedEvaluatorTemplateService", () => {
       "topic-decision-model",
     ]);
     expect(codeTemplates.categories.length).toBeGreaterThan(0);
+
+    const defaultCodeKeys = managedEvaluatorTemplateService
+      .list({ type: "CODE" })
+      .templates.map(({ key }) => key);
+    expect(defaultCodeKeys).not.toContain("required-tools");
+    expect(defaultCodeKeys).not.toContain("tool-call-order");
+
+    const traceCodeKeys = managedEvaluatorTemplateService
+      .list({ type: "CODE", includeTraceOnly: true })
+      .templates.map(({ key }) => key);
+    expect(traceCodeKeys).toContain("required-tools");
+    expect(traceCodeKeys).toContain("tool-call-order");
+
+    expect(
+      managedEvaluatorTemplateService.get("required-tools"),
+    ).toBeUndefined();
+    expect(
+      managedEvaluatorTemplateService.get("required-tools", {
+        includeTraceOnly: true,
+      })?.key,
+    ).toBe("required-tools");
   });
 });

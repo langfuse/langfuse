@@ -1,7 +1,7 @@
 /* eslint-disable @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useState } from "react";
 import { Button } from "@/src/components/ui/button";
-import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import {
   Dialog,
   DialogBody,
@@ -71,7 +71,7 @@ export const BillingDiscountCodeButton = ({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <DesignSystemButton variant="text" text={label} />
+        <InlineButton text={label} />
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>

@@ -29,6 +29,7 @@ const h = vi.hoisted(() => {
     emittedError: false,
     emitErrorOnShutdown: false,
     shutdownError: undefined as Error | undefined,
+    sendError: undefined as Error | undefined,
     rowCounts: {
       scores: 2,
       traces: 2,
@@ -220,7 +221,7 @@ vi.mock("posthog-node", () => ({
         this.capture.mock.calls.length > 0
       ) {
         h.state.emittedError = true;
-        this.errorHandler?.(new Error("send failed"));
+        this.errorHandler?.(h.state.sendError ?? new Error("send failed"));
       }
     });
     shutdown = vi.fn(async () => {
@@ -259,13 +260,19 @@ vi.mock("../env", () => ({
 }));
 
 // Import after mocks are registered.
-import { handlePostHogIntegrationProjectJob } from "../features/posthog/handlePostHogIntegrationProjectJob";
+import {
+  handlePostHogIntegrationProjectJob,
+  POSTHOG_NOT_FOUND_DISABLE_AFTER_MS,
+  postHogNotFoundError,
+  postHogNotFoundDisabledError,
+} from "../features/posthog/handlePostHogIntegrationProjectJob";
 import { env } from "../env";
 
-function makeJob() {
+function makeJob({ attemptsMade = 0 }: { attemptsMade?: number } = {}) {
   return {
     data: { id: "job-1", payload: { projectId: "project-1" } },
-    attemptsMade: 0,
+    attemptsMade,
+    opts: { attempts: 5 },
   } as unknown as Parameters<typeof handlePostHogIntegrationProjectJob>[0];
 }
 
@@ -277,6 +284,7 @@ function resetSharedState() {
   h.state.emittedError = false;
   h.state.emitErrorOnShutdown = false;
   h.state.shutdownError = undefined;
+  h.state.sendError = undefined;
   h.state.rowCounts.scores = 2;
   h.state.rowCounts.traces = 2;
   h.state.rowCounts.generations = 2;
@@ -689,6 +697,135 @@ describe("handlePostHogIntegrationProjectJob customer-fault auto-disable", () =>
       expect(h.dispatchProjectNotification).not.toHaveBeenCalled();
     },
   );
+
+  // A 404 from the capture route means the host is not a PostHog endpoint, but
+  // a self-hosted PostHog can 404 for a while during a redeploy, so a 404 only
+  // disables once it has persisted across runs for the whole window.
+  describe("PostHog 404", () => {
+    const host = "https://us.posthog.com";
+    const longAgo = () =>
+      new Date(Date.now() - POSTHOG_NOT_FOUND_DISABLE_AFTER_MS - 60_000);
+    const recently = () => new Date(Date.now() - 60_000);
+
+    // Writes recording the 404 while leaving the integration enabled.
+    const markerWrites = () =>
+      h.posthogIntegrationUpdateMany.mock.calls
+        .map((call) => (call[0] as { data?: any } | undefined)?.data)
+        .filter((data) => data && data.enabled === undefined && data.lastError);
+
+    it.each([
+      {
+        label: "rethrows and records nothing on a non-final attempt",
+        attemptsMade: 0,
+        lastError: null,
+        lastErrorAt: null,
+        expected: "rethrow",
+      },
+      {
+        label: "records the first 404 and stays enabled",
+        attemptsMade: 4,
+        lastError: null,
+        lastErrorAt: null,
+        expected: "record",
+      },
+      {
+        label: "stays enabled while the 404 is younger than the window",
+        attemptsMade: 4,
+        lastError: postHogNotFoundError(host),
+        lastErrorAt: recently(),
+        expected: "rethrow",
+      },
+      {
+        label: "restarts the window when the host changed",
+        attemptsMade: 4,
+        lastError: postHogNotFoundError("https://old.example.com"),
+        lastErrorAt: longAgo(),
+        expected: "record",
+      },
+      {
+        label: "restarts the window after a disable and re-enable",
+        attemptsMade: 4,
+        lastError: postHogNotFoundDisabledError(host),
+        lastErrorAt: longAgo(),
+        expected: "record",
+      },
+      {
+        label: "disables once the 404 outlasted the window",
+        attemptsMade: 4,
+        lastError: postHogNotFoundError(host),
+        lastErrorAt: longAgo(),
+        expected: "disable",
+      },
+    ] as const)(
+      "$label",
+      async ({ attemptsMade, lastError, lastErrorAt, expected }) => {
+        class PostHogFetchHttpError extends Error {
+          name = "PostHogFetchHttpError";
+          get status() {
+            return 404;
+          }
+        }
+        h.db.integration = {
+          ...h.db.integration,
+          posthogHostName: host,
+          lastError,
+          lastErrorAt,
+        };
+        h.state.emitErrorAfterNonEmptyFlush = true;
+        h.state.sendError = new PostHogFetchHttpError("status=404");
+
+        const run = handlePostHogIntegrationProjectJob(
+          makeJob({ attemptsMade }),
+        );
+
+        if (expected === "disable") {
+          await run;
+        } else {
+          await expect(run).rejects.toThrow("status=404");
+        }
+        expect(markerWrites()).toEqual(
+          expected === "record"
+            ? [
+                expect.objectContaining({
+                  lastError: postHogNotFoundError(host),
+                  lastErrorAt: expect.any(Date),
+                }),
+              ]
+            : [],
+        );
+        expect(disableWrites().map((write) => write.data?.lastError)).toEqual(
+          expected === "disable" ? [postHogNotFoundDisabledError(host)] : [],
+        );
+        expect(disableMetrics()).toEqual(
+          expected === "disable"
+            ? [[expect.any(String), 1, { reason: "endpoint_not_found" }]]
+            : [],
+        );
+      },
+    );
+  });
+
+  it("clears the 404 record when a final attempt fails for another reason", async () => {
+    const host = "https://us.posthog.com";
+    h.db.integration = {
+      ...h.db.integration,
+      posthogHostName: host,
+      lastError: postHogNotFoundError(host),
+      lastErrorAt: new Date(Date.now() - POSTHOG_NOT_FOUND_DISABLE_AFTER_MS),
+    };
+    h.state.emitErrorAfterNonEmptyFlush = true;
+    h.state.sendError = new Error("status=503");
+
+    await expect(
+      handlePostHogIntegrationProjectJob(makeJob({ attemptsMade: 4 })),
+    ).rejects.toThrow("status=503");
+
+    expect(h.posthogIntegrationUpdateMany).toHaveBeenCalledWith({
+      where: { projectId: "project-1", lastError: postHogNotFoundError(host) },
+      data: { lastError: null, lastErrorAt: null },
+    });
+    expect(disableWrites()).toEqual([]);
+  });
 
   // Cheap addition (Semantics table success row): a healthy run clears any
   // prior error state so a fixed + re-enabled integration reads as healthy.

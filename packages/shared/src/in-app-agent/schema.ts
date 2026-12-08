@@ -35,13 +35,6 @@ export const InAppAgentRateLimitErrorResponseSchema = z.object({
   }),
 });
 
-// Changes to this schema need to be backwards-compatible as messages with this are already persisted.
-export const InAppAgentRedirectActionToolResultSchema = z.object({
-  type: z.literal("redirectAction"),
-  label: z.string().min(1).max(80),
-  href: z.string().min(1),
-});
-
 export const InAppAgentSandboxToolNameSchema = z.enum([
   "read",
   "write",
