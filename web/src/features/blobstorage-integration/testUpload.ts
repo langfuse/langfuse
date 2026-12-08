@@ -319,16 +319,31 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number) {
   }
 }
 
+// StorageService wraps provider and credential-provider errors in
+// `new Error(msg, { cause })`, so the type checks walk the cause chain.
+function hasCauseOfType(
+  error: unknown,
+  type: abstract new (...args: never[]) => Error,
+): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 10 && current instanceof Error; depth++) {
+    const { cause } = current;
+    if (current instanceof type) return true;
+    current = cause;
+  }
+  return false;
+}
+
 function classifyTestUploadError(
   error: unknown,
 ): BlobStorageTestUploadResult & { outcome: "customer_fault" | "transient" } {
   // STS on Langfuse's side failed, not the customer's role.
-  if (error instanceof CrossAccountRoleError) {
+  if (hasCauseOfType(error, CrossAccountRoleError)) {
     return { outcome: "transient", error };
   }
   const reason = classifyCustomerFault(error);
   if (reason) return { outcome: "customer_fault", reason, error };
-  if (error instanceof InvalidRequestError) {
+  if (hasCauseOfType(error, InvalidRequestError)) {
     return { outcome: "customer_fault", reason: "invalid_config", error };
   }
   return { outcome: "transient", error };

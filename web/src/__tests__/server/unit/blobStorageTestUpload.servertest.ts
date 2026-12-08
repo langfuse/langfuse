@@ -5,6 +5,7 @@ import { encrypt } from "@langfuse/shared/encryption";
 import {
   BlobStorageIntegrationType,
   GCS_USE_DEFAULT_CREDENTIALS,
+  InvalidRequestError,
   StorageIntegrationAuthType,
 } from "@langfuse/shared";
 import { runBlobStorageTestUpload } from "@/src/features/blobstorage-integration/testUpload";
@@ -73,8 +74,17 @@ describe("runBlobStorageTestUpload", () => {
     },
     {
       label: "cross-account role",
-      error: new CrossAccountRoleError("sts down"),
+      error: new Error("Failed to upload file to S3", {
+        cause: new CrossAccountRoleError("sts down"),
+      }),
       outcome: "transient",
+    },
+    {
+      label: "role trust policy without external ID",
+      error: new Error("Failed to upload file to S3", {
+        cause: new InvalidRequestError("trust policy lacks the external ID"),
+      }),
+      outcome: "customer_fault",
     },
   ])("classifies $label as $outcome", async ({ error, outcome }) => {
     fakeStorage({ upload: () => Promise.reject(error) });

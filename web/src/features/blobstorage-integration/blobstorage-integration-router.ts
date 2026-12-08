@@ -433,7 +433,14 @@ export const blobStorageIntegrationRouter = createTRPCRouter({
         const result = await runBlobStorageTestUpload({
           projectId: input.projectId,
           orgId: integration.project.orgId,
-          config: { ...integration, secretAccessKey: null },
+          // The row's own secret, as the export uses it, not the save
+          // path's reuse rule.
+          config: {
+            ...integration,
+            secretAccessKey: integration.secretAccessKey
+              ? decrypt(integration.secretAccessKey)
+              : null,
+          },
           stored: integration,
         });
         if (result.outcome !== "success") {
