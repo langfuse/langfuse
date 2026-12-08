@@ -1390,7 +1390,7 @@ describe("GatewayResolveService", () => {
             },
           }),
       },
-      gatewayVirtualModel: { findUnique: () => Promise.resolve(null) },
+      gatewayVirtualModel: { findMany: () => Promise.resolve([]) },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {
         findMany: () =>
@@ -1473,23 +1473,25 @@ describe("GatewayResolveService", () => {
           }),
       },
       gatewayVirtualModel: {
-        findUnique: () =>
-          Promise.resolve({
-            id: "vm-embed",
-            slug: "embed",
-            steps: [
-              {
-                strategy: "weighted",
-                targets: [
-                  {
-                    connectionId: "conn-vercel",
-                    model: "openai/text-embedding-3-small",
-                    weight: 100,
-                  },
-                ],
-              },
-            ],
-          }),
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "vm-embed",
+              slug: "embed",
+              steps: [
+                {
+                  strategy: "weighted",
+                  targets: [
+                    {
+                      connectionId: "conn-vercel",
+                      model: "openai/text-embedding-3-small",
+                      weight: 100,
+                    },
+                  ],
+                },
+              ],
+            },
+          ]),
       },
       gatewayGuardrail: { findMany: () => Promise.resolve([]) },
       gatewayModelAccessPolicy: {

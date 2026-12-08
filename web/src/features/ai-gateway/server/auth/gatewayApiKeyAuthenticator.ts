@@ -234,27 +234,21 @@ export class GatewayApiKeyAuthenticator {
       return null;
     }
     const cached = await this.cache.getVirtualModel({ organizationId, slug });
-    if (cached) return cached;
+    if (cached.hit) return cached.virtualModel;
 
-    const row = await this.repository.findVirtualModelBySlug({
-      organizationId,
-      slug,
+    const rows =
+      await this.repository.findVirtualModelsForOrganization(organizationId);
+    const virtualModels: CachedVirtualModel[] = rows.flatMap((row) => {
+      const steps = GatewayVirtualModelStepsSchema.safeParse(row.steps).data;
+      return steps && steps.length > 0
+        ? [{ id: row.id, slug: row.slug, steps }]
+        : [];
     });
-    const steps = row
-      ? GatewayVirtualModelStepsSchema.safeParse(row.steps).data
-      : undefined;
-    const virtualModel =
-      row && steps && steps.length > 0
-        ? { id: row.id, slug: row.slug, steps }
-        : null;
-    if (virtualModel) {
-      await this.cache.setVirtualModel({
-        organizationId,
-        slug,
-        virtualModel,
-      });
-    }
-    return virtualModel;
+    await this.cache.setVirtualModels({
+      organizationId,
+      virtualModels,
+    });
+    return virtualModels.find((vm) => vm.slug === slug) ?? null;
   }
 
   private async resolveRequestTargets(params: {

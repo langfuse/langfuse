@@ -122,8 +122,11 @@ const CachedResolveEntry = z.union([
 const contextCacheKey = (fastHashedSecretKey: string, apiFormat: string) =>
   createGatewayResolveContextCacheKey(apiFormat, fastHashedSecretKey);
 
-const virtualModelCacheKey = (organizationId: string, slug: string) =>
-  `${CACHE_PREFIX}:vm:${organizationId}:${slug}`;
+const virtualModelsHashKey = (organizationId: string) =>
+  `${CACHE_PREFIX}:vm:${organizationId}`;
+
+// Slugs only allow `[a-z0-9-]`, so `__loaded` cannot collide with any slug.
+const VIRTUAL_MODELS_LOADED_FIELD = "__loaded";
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by
@@ -240,44 +243,53 @@ export class GatewayResolveCache {
   async getVirtualModel(params: {
     organizationId: string;
     slug: string;
-  }): Promise<CachedVirtualModel | null> {
-    if (!this.enabled) return null;
+  }): Promise<
+    { hit: true; virtualModel: CachedVirtualModel | null } | { hit: false }
+  > {
+    if (!this.enabled) return { hit: false };
 
-    const key = virtualModelCacheKey(params.organizationId, params.slug);
+    const key = virtualModelsHashKey(params.organizationId);
     try {
-      const cached = await this.redis!.get(key);
-      if (!cached) return null;
+      const [loaded, raw] = await this.redis!.hmget(
+        key,
+        VIRTUAL_MODELS_LOADED_FIELD,
+        params.slug,
+      );
+      if (loaded !== "1") return { hit: false };
+      if (!raw) return { hit: true, virtualModel: null };
 
-      const parsed = CachedVirtualModelSchema.safeParse(JSON.parse(cached));
+      const parsed = CachedVirtualModelSchema.safeParse(JSON.parse(raw));
       if (!parsed.success) {
         await this.redis!.del(key);
-        return null;
+        return { hit: false };
       }
-      return parsed.data;
+      return { hit: true, virtualModel: parsed.data };
     } catch (error) {
       logger.error("Error reading gateway virtual model resolve cache", error);
-      return null;
+      return { hit: false };
     }
   }
 
-  async setVirtualModel(params: {
+  async setVirtualModels(params: {
     organizationId: string;
-    slug: string;
-    virtualModel: CachedVirtualModel;
+    virtualModels: readonly CachedVirtualModel[];
   }) {
     if (!this.enabled) return;
 
-    const key = virtualModelCacheKey(params.organizationId, params.slug);
+    const key = virtualModelsHashKey(params.organizationId);
     const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
     const index = organizationIndexKey(params.organizationId);
+    const fields: Record<string, string> = {
+      [VIRTUAL_MODELS_LOADED_FIELD]: "1",
+    };
+    for (const vm of params.virtualModels) {
+      fields[vm.slug] = JSON.stringify(vm);
+    }
     try {
+      await this.redis!.del(key);
+      await this.redis!.hset(key, fields);
       await Promise.all([
-        this.redis!.set(
-          key,
-          JSON.stringify(params.virtualModel),
-          "EX",
-          configuredTtl,
-        ),
+        this.redis!.expire(key, configuredTtl),
         this.redis!.sadd(index, key),
         this.redis!.expire(index, configuredTtl * 2),
       ]);

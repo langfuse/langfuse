@@ -43,7 +43,7 @@ import { findGatewayModelPricing } from "@/src/features/ai-gateway/server/resolv
 
 export { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 
-const FALLBACK_CONNECTION_AUTH_TIMEOUT_MS = 1_500;
+const FALLBACK_CONNECTION_AUTH_TIMEOUT_MS = 3_500;
 
 let cachedGatewayIngestionTokenSigner:
   | {
@@ -543,6 +543,8 @@ export class GatewayResolveService {
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  // Prevent unhandled rejections if the underlying exchange fails after timeout.
+  promise.catch(() => {});
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(
