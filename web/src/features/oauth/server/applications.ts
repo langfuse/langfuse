@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual } from "crypto";
+import { pbkdf2, randomBytes, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 
 import { prisma, type OAuthApplication } from "@langfuse/shared/src/db";
@@ -10,21 +10,24 @@ const CLIENT_SECRET_PREFIX = "lf_oauth_secret_";
 /** API_SCOPES_METADATA is the client metadata listing the API scopes an application may request. */
 export const API_SCOPES_METADATA = "langfuse_api_scopes";
 
-const scryptAsync = promisify(scrypt) as (
-  password: string,
-  salt: Buffer,
-  keylen: number,
-) => Promise<Buffer>;
+const pbkdf2Async = promisify(pbkdf2);
 
-const SECRET_HASH_SCHEME = "scrypt";
+// PBKDF2 is FIPS-approved. Secrets are only checked at the token endpoint, so
+// the slow hash stays off API requests.
+const SECRET_HASH_SCHEME = "pbkdf2-sha256";
+const SECRET_HASH_ITERATIONS = 210_000;
 const SECRET_HASH_BYTES = 32;
 
-// Secrets are only checked at the token endpoint, so the slow hash stays off API requests.
+function deriveSecretHash(secret: string, salt: Buffer, iterations: number) {
+  return pbkdf2Async(secret, salt, iterations, SECRET_HASH_BYTES, "sha256");
+}
+
 export async function hashClientSecret(secret: string): Promise<string> {
   const salt = randomBytes(16);
-  const hash = await scryptAsync(secret, salt, SECRET_HASH_BYTES);
+  const hash = await deriveSecretHash(secret, salt, SECRET_HASH_ITERATIONS);
   return [
     SECRET_HASH_SCHEME,
+    SECRET_HASH_ITERATIONS,
     salt.toString("base64url"),
     hash.toString("base64url"),
   ].join("$");
@@ -34,15 +37,16 @@ export async function clientSecretMatches(
   presented: string,
   storedHash: string,
 ): Promise<boolean> {
-  const [scheme, salt, hash] = storedHash.split("$");
-  if (scheme !== SECRET_HASH_SCHEME || !salt || !hash) return false;
-  const expected = Buffer.from(hash, "base64url");
-  const actual = await scryptAsync(
+  const [scheme, iterations, salt, hash] = storedHash.split("$");
+  if (scheme !== SECRET_HASH_SCHEME || !iterations || !salt || !hash) {
+    return false;
+  }
+  const actual = await deriveSecretHash(
     presented,
     Buffer.from(salt, "base64url"),
-    expected.length,
+    Number(iterations),
   );
-  return timingSafeEqual(actual, expected);
+  return timingSafeEqual(actual, Buffer.from(hash, "base64url"));
 }
 
 /** toClientMetadata maps public applications to native PKCE clients and confidential ones to HTTP Basic web clients. */
