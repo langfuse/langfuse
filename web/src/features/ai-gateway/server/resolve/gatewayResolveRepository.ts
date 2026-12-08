@@ -1,6 +1,7 @@
 import type { GatewayProvider, PrismaClient } from "@langfuse/shared/src/db";
 import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 
+import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 
@@ -116,6 +117,7 @@ export class GatewayResolveRepository {
             },
             gatewayVirtualModels: {
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              take: GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
               select: {
                 id: true,
                 slug: true,

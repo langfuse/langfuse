@@ -72,7 +72,7 @@ export class GatewayVirtualModelService {
 
   async listSummary(organizationId: string) {
     const records =
-      await this.repository.findAllForOrganization(organizationId);
+      await this.repository.findSummariesForOrganization(organizationId);
     return records.map((record) => ({
       id: record.id,
       slug: record.slug,

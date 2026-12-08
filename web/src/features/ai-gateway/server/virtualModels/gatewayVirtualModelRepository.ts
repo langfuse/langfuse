@@ -1,6 +1,8 @@
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
+import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
 const virtualModelSelect = {
@@ -58,6 +60,18 @@ export class GatewayVirtualModelRepository {
       where: { organizationId },
       select: virtualModelSelect,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
+    });
+  }
+
+  findSummariesForOrganization(
+    organizationId: string,
+  ): Promise<Array<{ id: string; slug: string }>> {
+    return this.db.gatewayVirtualModel.findMany({
+      where: { organizationId },
+      select: { id: true, slug: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
     });
   }
 
