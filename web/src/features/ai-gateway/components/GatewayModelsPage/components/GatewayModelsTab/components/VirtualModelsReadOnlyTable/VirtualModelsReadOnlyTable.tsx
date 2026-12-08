@@ -10,6 +10,7 @@ import { SkeletonText } from "@/src/components/design-system/SkeletonText/Skelet
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
+import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import {
   GatewayModelAccessFilter,
   type GatewayModelAccessFilterValue,
@@ -312,12 +313,24 @@ export function VirtualModelsReadOnlyTable({
     },
   ];
 
-  const tableData = toVirtualModelsTableData({
-    rows,
-    pricingEnabled,
-    isPricingPending: pricedModels.isPending,
-    isPricingError: pricedModels.isError,
-  });
+  if (pricingEnabled && pricedModels.isError) {
+    return (
+      <div className="flex flex-col gap-3">
+        {filters}
+        <GatewayLoadError
+          kind="models"
+          onRetry={() => {
+            pricedModels.refetch();
+          }}
+        />
+      </div>
+    );
+  }
+
+  const tableData: TableCardProps<ReadOnlyVirtualModelRow>["data"] =
+    pricingEnabled && pricedModels.isPending
+      ? { status: "loading" }
+      : { status: "success", data: rows };
 
   return (
     <TableCard
@@ -346,19 +359,4 @@ export function VirtualModelsReadOnlyTable({
       noResultsMessage="No virtual models match the current filters."
     />
   );
-}
-
-function toVirtualModelsTableData(params: {
-  rows: ReadOnlyVirtualModelRow[];
-  pricingEnabled: boolean;
-  isPricingPending: boolean;
-  isPricingError: boolean;
-}): TableCardProps<ReadOnlyVirtualModelRow>["data"] {
-  if (params.pricingEnabled && params.isPricingPending) {
-    return { status: "loading" };
-  }
-  if (params.pricingEnabled && params.isPricingError) {
-    return { status: "error", error: "Failed to load model pricing." };
-  }
-  return { status: "success", data: params.rows };
 }
