@@ -67,7 +67,7 @@ it("rejects a revoked automation credential even when authentication is stale", 
         name: "Test automation",
         instruction: "List datasets",
         maxDurationSeconds: 60,
-        evaluatedThrough: new Date(),
+        scheduleCursor: new Date(),
       },
     });
     const runId = randomUUID();

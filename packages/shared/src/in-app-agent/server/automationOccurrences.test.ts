@@ -17,7 +17,7 @@ describe("recordHaloAutomationOccurrences", () => {
     deletedAt: null,
     createdAt: new Date("2026-12-01T08:00:00Z"),
     updatedAt: new Date("2026-12-02T08:59:50Z"),
-    evaluatedThrough: new Date("2026-12-02T08:59:50Z"),
+    scheduleCursor: new Date("2026-12-02T08:59:50Z"),
   } satisfies Parameters<typeof recordHaloAutomationOccurrences>[1];
 
   it("enforces minimum spacing across triggers", async () => {

@@ -17,7 +17,7 @@ export async function recordHaloAutomationOccurrences(
   if (
     automation.deletedAt ||
     automation.pausedAt ||
-    through <= automation.evaluatedThrough
+    through <= automation.scheduleCursor
   ) {
     return false;
   }
@@ -29,10 +29,10 @@ export async function recordHaloAutomationOccurrences(
       id: automation.id,
       deletedAt: null,
       pausedAt: null,
-      evaluatedThrough: automation.evaluatedThrough,
+      scheduleCursor: automation.scheduleCursor,
       updatedAt: automation.updatedAt,
     },
-    data: { evaluatedThrough: through },
+    data: { scheduleCursor: through },
   });
   if (advanced.count === 0) return false;
 
@@ -41,7 +41,7 @@ export async function recordHaloAutomationOccurrences(
     (trigger) => trigger.timeZone,
   );
 
-  const pendingRuns = [];
+  const pendingRuns: Prisma.HaloAutomationRunCreateManyInput[] = [];
   const startWindowExpiredThrough =
     through.getTime() - HALO_AUTOMATION_START_WINDOW_MS;
   for (const [timeZone, triggers] of schedulesByTimeZone) {
@@ -51,7 +51,7 @@ export async function recordHaloAutomationOccurrences(
     );
     for (const occurrence of automationOccurrences(
       schedule,
-      automation.evaluatedThrough,
+      automation.scheduleCursor,
       through,
     )) {
       const { scheduledAt } = occurrence;

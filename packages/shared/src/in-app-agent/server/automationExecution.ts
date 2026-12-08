@@ -1,4 +1,4 @@
-import { type Prisma } from "../../db";
+import { type HaloAutomationRunReason, type Prisma } from "../../db";
 import { ForbiddenError } from "../../errors/ForbiddenError";
 import {
   groupRoleGrants,
@@ -15,7 +15,6 @@ import { HALO_AUTOMATION_START_WINDOW_MS } from "./automationOccurrences";
 
 export const HALO_AUTOMATION_PROJECT_CONCURRENCY = 3;
 const LEASE_MS = 30_000;
-const occupyingStatuses = ["RESERVED", "RUNNING"];
 
 async function getOwnerProjectScopes(
   tx: Prisma.TransactionClient,
@@ -469,7 +468,7 @@ export async function reconcileHaloAutomationRuns(
     data: { status: "SKIPPED", finishedAt: now },
   });
 
-  const expiredScheduledRuns = {
+  const expiredScheduledRuns: Prisma.HaloAutomationRunWhereInput = {
     automation: { projectId },
     status: "QUEUED",
     scheduledAt: {
@@ -510,13 +509,13 @@ export async function cancelHaloAutomationRuns(
   projectId: string,
   automationId: string,
   finishedAt: Date,
-  reason: string | null,
+  reason: HaloAutomationRunReason | null,
 ) {
-  const where = {
+  const where: Prisma.HaloAutomationRunWhereInput = {
     automationId,
     automation: { projectId },
     OR: [
-      { status: { in: occupyingStatuses } },
+      { status: { in: ["RESERVED", "RUNNING"] } },
       { status: "QUEUED", scheduledAt: null },
     ],
   };
@@ -541,7 +540,7 @@ export async function finalizeHaloAutomationRun(
     agentWhere?: Prisma.InAppAgentRunWhereInput;
     data: {
       status: keyof typeof transcriptStatuses;
-      reason: string | null;
+      reason: HaloAutomationRunReason | null;
       finishedAt: Date;
     };
   },

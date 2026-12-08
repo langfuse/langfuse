@@ -37,7 +37,7 @@ it("enforces project and owner access against persisted automations and transcri
         name: "Shared automation",
         instruction: "Summarize project activity",
         maxDurationSeconds: 600,
-        evaluatedThrough: new Date(),
+        scheduleCursor: new Date(),
         pausedAt: new Date(),
       },
     });

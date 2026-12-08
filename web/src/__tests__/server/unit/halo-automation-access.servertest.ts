@@ -302,7 +302,7 @@ it("restricts edits and lifecycle actions to the automation owner", async () => 
     projectId,
     creatorId: "user-1",
     pausedAt: new Date(),
-    evaluatedThrough: new Date(),
+    scheduleCursor: new Date(),
     triggers: [],
   };
   const findFirst = vi.fn(({ where }: { where: { creatorId: string } }) =>

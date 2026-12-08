@@ -124,7 +124,7 @@ export async function createHaloAutomation(
           })),
         },
         creatorId: session.user.id,
-        evaluatedThrough: new Date(),
+        scheduleCursor: new Date(),
         maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
       },
     });
@@ -269,7 +269,7 @@ async function resumeAutomation(
   }
   await tx.haloAutomation.update({
     where: { id: automation.id },
-    data: { pausedAt: null, evaluatedThrough: now },
+    data: { pausedAt: null, scheduleCursor: now },
   });
 }
 
@@ -537,8 +537,8 @@ async function updateAutomationConfig(
     data: {
       name: input.name,
       instruction: input.instruction,
-      evaluatedThrough:
-        now > automation.evaluatedThrough ? now : automation.evaluatedThrough,
+      scheduleCursor:
+        now > automation.scheduleCursor ? now : automation.scheduleCursor,
     },
   });
 }
