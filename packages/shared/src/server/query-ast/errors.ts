@@ -1,6 +1,9 @@
 import { recordIncrement } from "../instrumentation";
 
-/** Counter of failed query compilations, one increment per error raised. */
+/**
+ * Counter of failed query compilations, one increment per error raised.
+ * @internal
+ */
 export const QUERY_COMPILE_ERROR_METRIC = "langfuse.query_ast.compile_error";
 
 /** Bounded `kind` tag of a `QueryCompileError`. */
