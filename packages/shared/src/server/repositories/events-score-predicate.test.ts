@@ -69,6 +69,6 @@ describe("lowerEventsScoreCondition on a query that joins one score aggregate", 
       "project",
     );
 
-    expect(sql).toContain("s.scores_avg is not null");
+    expect(sql).toContain("notEmpty(s.scores_avg)");
   });
 });
