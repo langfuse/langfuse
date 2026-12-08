@@ -26,6 +26,7 @@ import type { ApiKeyExpirationPreset } from "@/src/features/apiKey/constants/api
 import { resolveApiKeyExpiration } from "@/src/features/apiKey/fns/resolveApiKeyExpiration";
 import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKeyDetailContent";
 import { apiKeyPermissionPopupDisplay } from "@/src/features/apiKey/fns/apiKeyPermissionPopupDisplay";
+import { apiKeyResourceKinds } from "@/src/features/apiKey/fns/apiKeyResourceKinds";
 import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { apiKeyRoleGrowthNote } from "@/src/features/apiKey/constants/apiKeyRoleGrowthNote";
 import { apiKeyRolesOfferedForScope } from "@/src/features/apiKey/fns/apiKeyRolesOfferedForScope";
@@ -99,6 +100,7 @@ function ApiKeyCreateForm({
   isPending,
 }: Extract<ApiKeyCreateDialogContentProps, { type: "form" }>) {
   const roles = apiKeyRolesOfferedForScope(scope);
+  const resourceKinds = apiKeyResourceKinds(scope);
   const { data: session } = useSession();
   const roleSelectionEnabled =
     (scope === "project"
@@ -208,7 +210,7 @@ function ApiKeyCreateForm({
                 >
                   View{" "}
                   <span className="inline-flex items-center gap-0.5 underline">
-                    {rolePermissionCountLabel(role)}
+                    {rolePermissionCountLabel(role, resourceKinds)}
                     <ArrowUpRight size="sm" />
                   </span>
                 </button>
@@ -223,6 +225,7 @@ function ApiKeyCreateForm({
             onOpenChange={setPermissionsOpen}
             role={permissionsRole}
             display={(target) => apiKeyPermissionPopupDisplay(target, scope)}
+            resourceKinds={resourceKinds}
           />
         )}
       </DialogBody>
