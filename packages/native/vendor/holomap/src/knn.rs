@@ -8,6 +8,8 @@
 //! umap-learn's behaviour on the same lists.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::metric::{Metric, cosine, euclidean};
 
@@ -101,6 +103,13 @@ pub fn cosine_knn(data: &[f32], n_features: usize, k: usize) -> Knn {
             row.iter_mut().for_each(|x| *x /= norm);
         }
     }
+    // f32 rounding leaves identical rows a small residue that would become rho, so rows that
+    // `exact_knn` puts at 0 (bitwise duplicates, and any pair with an all-zero row) get exactly 0.
+    let twin = identical_rows(data, n_features);
+    let zero: Vec<bool> = data
+        .chunks_exact(n_features)
+        .map(|row| row.iter().all(|&x| x == 0.0))
+        .collect();
     let sel = k.min(n);
     let order =
         |x: &(f32, u32), y: &(f32, u32)| -> Ordering { x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)) };
@@ -132,9 +141,11 @@ pub fn cosine_knn(data: &[f32], n_features: usize, k: usize) -> Knn {
                 let a = &unit[i * n_features..(i + 1) * n_features];
                 for j in jb.max(i + 1)..(jb + TILE).min(n) {
                     let b = &unit[j * n_features..(j + 1) * n_features];
-                    let d = (1.0 - dot(a, b)).max(0.0);
-                    // Rounding leaves exact duplicates a residue above zero, which would become rho.
-                    let d = if d < 1e-6 && a == b { 0.0 } else { d };
+                    let d = if twin[i] == twin[j] || zero[i] || zero[j] {
+                        0.0
+                    } else {
+                        (1.0 - dot(a, b)).max(0.0)
+                    };
                     insert(&mut rows[i], (d, j as u32));
                     insert(&mut rows[j], (d, i as u32));
                 }
@@ -150,6 +161,28 @@ pub fn cosine_knn(data: &[f32], n_features: usize, k: usize) -> Knn {
         }
     }
     Knn { k, indices, dists }
+}
+
+/// For every row, the index of the first row with the same bits.
+fn identical_rows(data: &[f32], n_features: usize) -> Vec<u32> {
+    let rows: Vec<&[f32]> = data.chunks_exact(n_features).collect();
+    let same = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits());
+    let mut seen: HashMap<u64, Vec<u32>> = HashMap::new();
+    rows.iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let mut hasher = DefaultHasher::new();
+            row.iter().for_each(|x| x.to_bits().hash(&mut hasher));
+            let candidates = seen.entry(hasher.finish()).or_default();
+            match candidates.iter().find(|&&j| same(rows[j as usize], row)) {
+                Some(&j) => j,
+                None => {
+                    candidates.push(i as u32);
+                    i as u32
+                }
+            }
+        })
+        .collect()
 }
 
 // Eight independent lanes let the compiler vectorise the sum; the summation order is fixed.
@@ -220,10 +253,11 @@ mod tests {
     }
 
     #[test]
-    fn cosine_knn_matches_exact_knn_without_near_ties() {
-        // 300 pseudo-random 20-d points (with a duplicate pair), far from f32 near-ties
+    fn cosine_knn_matches_exact_knn_at_embedding_width() {
+        // 300 pseudo-random 1024-d rows with three duplicate pairs and two all-zero rows
+        let dims = 1024;
         let mut state = 0x2545_f491_4f6c_dd1du64;
-        let mut data: Vec<f32> = (0..300 * 20)
+        let mut data: Vec<f32> = (0..300 * dims)
             .map(|_| {
                 state ^= state << 13;
                 state ^= state >> 7;
@@ -231,13 +265,38 @@ mod tests {
                 (state >> 40) as f32 / (1u64 << 24) as f32 - 0.5
             })
             .collect();
-        let duplicate = data[..20].to_vec();
-        data[40..60].copy_from_slice(&duplicate);
-        let exact = exact_knn(&data, 20, 15, Metric::Cosine);
-        let fast = cosine_knn(&data, 20, 15);
-        assert_eq!(fast.indices, exact.indices);
-        for (a, b) in fast.dists.iter().zip(&exact.dists) {
-            assert!((a - b).abs() < 1e-5);
+        for (from, to) in [(0, 2), (10, 200), (37, 299)] {
+            let row = data[from * dims..(from + 1) * dims].to_vec();
+            data[to * dims..(to + 1) * dims].copy_from_slice(&row);
         }
+        for zero in [50, 51] {
+            data[zero * dims..(zero + 1) * dims].fill(0.0);
+        }
+        let exact = exact_knn(&data, dims, 15, Metric::Cosine);
+        let fast = cosine_knn(&data, dims, 15);
+        for i in 0..300 {
+            let (fi, ei) = (
+                &fast.indices[i * 15..][..15],
+                &exact.indices[i * 15..][..15],
+            );
+            let (fd, ed) = (&fast.dists[i * 15..][..15], &exact.dists[i * 15..][..15]);
+            // Duplicates and zero rows are exactly 0; the f64 path can leave them 1e-16 apart,
+            // which reorders that zero-distance prefix but nothing after it.
+            let ties = fd.iter().take_while(|&&d| d == 0.0).count();
+            assert!(ed[..ties].iter().all(|&d| d < 1e-12), "row {i}");
+            let (mut a, mut b) = (fi[..ties].to_vec(), ei[..ties].to_vec());
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "row {i}");
+            assert_eq!(fi[ties..], ei[ties..], "row {i}");
+            for (a, b) in fd.iter().zip(ed) {
+                assert!((a - b).abs() < 1e-5, "row {i}");
+            }
+        }
+        assert!(
+            [(0, 2), (10, 200), (37, 299)]
+                .iter()
+                .all(|&(a, b)| { fast.indices[a * 15..][..15].contains(&(b as u32)) })
+        );
     }
 }
