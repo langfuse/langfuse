@@ -114,22 +114,23 @@ export function SavedWidgetEditor({
     if (!mutation.isPending) back();
   };
   if (
-    widget?.definition &&
+    widget &&
+    definition &&
     router.isReady &&
     isResolved &&
     readPath !== "unknown" &&
     !capabilities.isPending &&
-    !capabilities.data?.[widget.definition.kind]
+    !capabilities.data?.[definition.kind]
   ) {
     return (
       <Page
         withPadding
-        headerProps={{ title: widget.definition.config.title || widget.name }}
+        headerProps={{ title: definition.config.title || widget.name }}
       >
-        {widget.definition.kind === "markdown" ? (
+        {definition.kind === "markdown" ? (
           <DashboardMarkdown
-            title={widget.definition.config.title}
-            content={widget.definition.config.content}
+            title={definition.config.title}
+            content={definition.config.content}
           />
         ) : (
           <div className="flex h-[70vh] min-h-[400px] flex-col">
@@ -138,7 +139,7 @@ export function SavedWidgetEditor({
               {dateRange.to.toLocaleString()}
             </p>
             <MultiQueryChart
-              config={widget.definition.config}
+              config={definition.config}
               projectId={projectId}
               readPath={readPath}
               dateRange={dateRange}
@@ -171,7 +172,7 @@ export function SavedWidgetEditor({
       return (
         <Dialog title="Widget authoring unavailable" noCapture>
           <Dialog.Body>
-            Enable the New dashboards feature preview to edit this widget.
+            You do not have permission to edit widgets in this project.
           </Dialog.Body>
         </Dialog>
       );

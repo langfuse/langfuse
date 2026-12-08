@@ -1,4 +1,3 @@
-import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 import { DashboardBlockEditor } from "./DashboardBlockEditor";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -67,9 +66,7 @@ export function DashboardBlocksProvider({
   useEffect(() => {
     if (pendingEdit) clearPendingPresetEdit(pendingEdit);
   }, [pendingEdit]);
-  const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
-  const canAuthor =
-    dashboardReady && authoringEnabled && (canEdit || canCloneToEdit);
+  const canAuthor = dashboardReady && (canEdit || canCloneToEdit);
   const capabilitiesQuery = useDashboardBlockCapabilities(projectId, canAuthor);
   const capabilities = canAuthor
     ? (capabilitiesQuery.data ?? { multiQuery: false, markdown: false })

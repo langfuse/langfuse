@@ -5,7 +5,7 @@ import { widgetDefinitionSaveSchema } from "@langfuse/shared/dashboards";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import type { McpFeatureModule } from "../tools";
-import { getDashboardAuthoringUser } from "./authoringAccess";
+import { getDashboardUser } from "./authoringAccess";
 import {
   widgetDefinitionInput,
   widgetSaveInput,
@@ -93,9 +93,9 @@ const [guideTool, guideHandler] = defineTool({
   inputSchema: z.object({}),
   annotations: { readOnlyHint: true },
   handler: async (_input, context) => {
-    if (context.inAppAgent && !(await getDashboardAuthoringUser(context)))
+    if (context.inAppAgent && !(await getDashboardUser(context)))
       throw new ForbiddenError(
-        "New dashboard widget authoring is not enabled for this user.",
+        "You do not have permission to edit dashboard widgets.",
       );
     const metricsAvailable =
       env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true" &&
@@ -201,7 +201,7 @@ export const dashboardWidgetAuthoringFeature = {
   name: "dashboardWidgetAuthoring",
   description: "Dashboard chart and Markdown authoring",
   isEnabled: async (context) =>
-    !context.inAppAgent || Boolean(await getDashboardAuthoringUser(context)),
+    !context.inAppAgent || Boolean(await getDashboardUser(context)),
   tools: [
     { definition: guideTool, handler: guideHandler },
     { definition: saveTool, handler: saveHandler },
