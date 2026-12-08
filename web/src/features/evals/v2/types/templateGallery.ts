@@ -13,10 +13,17 @@ import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/serv
 type ObservationColumnId =
   (typeof experimentTargetEvalVariableColumns)[number]["id"];
 
+type ManagedCodeEvaluator = {
+  type: Extract<EvalTemplateType, "CODE">;
+  language: EvalTemplateSourceCodeLanguage;
+  sourceByLanguage: Record<EvalTemplateSourceCodeLanguage, string>;
+};
+
 export type EvaluatorSetupDraft = {
   name: string;
   description: string | null;
   definition: NormalizedEvaluatorDefinition;
+  sourceCodeDrafts?: Partial<Record<EvalTemplateSourceCodeLanguage, string>>;
 };
 
 export type ManagedTemplate = {
@@ -38,11 +45,7 @@ export type ManagedTemplate = {
         }>;
         outputDefinition: PersistedEvalOutputDefinition;
       }
-    | {
-        type: Extract<EvalTemplateType, "CODE">;
-        language: EvalTemplateSourceCodeLanguage;
-        source: string;
-      }
+    | ManagedCodeEvaluator
     | {
         type: Extract<EvalTemplateType, "DECISION_MODEL">;
         questions: DecisionModelQuestions;

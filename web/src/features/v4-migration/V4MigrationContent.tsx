@@ -431,7 +431,7 @@ export function V4MigrationAgentUpgradeSection({
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <RainbowButton className="w-full" onClick={handleCopyPrompt}>
+        <RainbowButton fullWidth onClick={handleCopyPrompt}>
           <Copy size="base" __rawClassName="mr-1.5" />
           <span className="min-w-0 truncate" title="Copy prompt">
             Copy prompt

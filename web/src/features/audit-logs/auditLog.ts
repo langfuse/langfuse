@@ -4,7 +4,10 @@ import {
   AuditLogRecordType,
   type Prisma,
 } from "@langfuse/shared/src/db";
-import { type AuditLogActor as StagedAuditLogActor } from "@langfuse/shared";
+import {
+  type AuditLogActor as StagedAuditLogActor,
+  type AuditRequestContext,
+} from "@langfuse/shared";
 import { OrganizationId, ProjectId, SystemRoleId } from "@langfuse/shared/rbac";
 import { type Session } from "next-auth";
 import {
@@ -103,6 +106,10 @@ export type AuditLog = {
   action: string;
   before?: unknown;
   after?: unknown;
+  // The caller's IP, User-Agent and request id, from getAuditRequestContext.
+  // Only the staged ClickHouse event stores it; the Postgres row has no column
+  // for it.
+  request?: AuditRequestContext;
 } & AuditLogActor;
 
 const STAGED_RECORD_SELECT = {
@@ -418,6 +425,7 @@ async function stageChangeEvent(
       // Postgres row.
       before: log.before || undefined,
       after: log.after || undefined,
+      request: log.request,
     };
     // Only the base client has $transaction.
     if ("$transaction" in db) {

@@ -1,5 +1,7 @@
 import { type InferResult } from "kysely";
 
+import { type TopicAssignment, type TopicSummaryState } from "../../topics";
+
 import { getClickhouseKysely } from "./dialect";
 import { queryClickhouseAst } from "./exec";
 import {
@@ -92,6 +94,68 @@ export function schemaTypeAssertions(): void {
   ];
   // @ts-expect-error skills_available elements have no filePath
   type _NoFilePath = SkillsRow["skills_available"][number]["filePath"];
+}
+
+/**
+ * Compile-time assertions that the Topics columns read as the Topics domain
+ * types. An enum's TS union is parsed from its registry spelling, which the
+ * DDL servertest holds to ClickHouse, so a value a migration adds to the
+ * enum fails here until the domain union has it too. `tsc` is the test.
+ */
+export function topicsColumnTypeAssertions(): void {
+  const db = getClickhouseKysely();
+
+  const _summaries = db
+    .selectFrom("topic_facet_summaries as s")
+    .select(["s.processing_state", "s.embedding"]);
+  type SummaryRow = InferResult<typeof _summaries>[number];
+  const _summaryRow: Equal<
+    SummaryRow,
+    { processing_state: TopicSummaryState; embedding: number[] }
+  > = true;
+
+  const _assignments = db
+    .selectFrom("topic_assignments as a")
+    .select([
+      "a.origin",
+      "a.distance",
+      "a.runner_up_distance",
+      "a.coordinates",
+      "a.unit_hash",
+    ]);
+  type AssignmentRow = InferResult<typeof _assignments>[number];
+  const _assignmentRow: Equal<
+    AssignmentRow,
+    {
+      origin: TopicAssignment["origin"];
+      distance: number | null;
+      runner_up_distance: number | null;
+      coordinates: number[];
+      unit_hash: number;
+    }
+  > = true;
+
+  const _topics = db
+    .selectFrom("topics as t")
+    .select(["t.centroid", "t.representative_summaries"]);
+  type TopicRow = InferResult<typeof _topics>[number];
+  const _topicRow: Equal<
+    TopicRow,
+    {
+      centroid: number[];
+      representative_summaries: {
+        facet_id: string;
+        facet_version: number;
+        trace_id: string;
+        session_id: string;
+      }[];
+    }
+  > = true;
+
+  db.selectFrom("topic_facet_summaries as s")
+    .select("s.trace_id")
+    // @ts-expect-error an enum column compares to one of its value names
+    .where("s.processing_state", "=", "finished");
 }
 
 /**

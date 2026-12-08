@@ -706,6 +706,115 @@ describe("stable evaluators public API", () => {
     });
   });
 
+  it("preserves an omitted variable mapping and clears an explicit null", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const variableMapping = [
+      { variable: "input", source: "input", jsonPath: "$.question" },
+    ];
+    const created = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      {
+        name: "mapped evaluator",
+        type: "llm_as_judge",
+        prompt: "Judge {{input}}",
+        variableMapping,
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+      201,
+    );
+    const definition = {
+      type: "llm_as_judge",
+      prompt: "Judge carefully: {{input}}",
+      outputDefinition: { dataType: "BOOLEAN" },
+    };
+
+    const preserved = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      definition,
+      auth,
+    );
+    expect(preserved.body).toMatchObject({ version: 2, variableMapping });
+
+    const cleared = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      { ...definition, variableMapping: null },
+      auth,
+    );
+    expect(cleared.body).toMatchObject({ version: 3, variableMapping: null });
+  });
+
+  it("carries an omitted stored mapping over only in a form the API can write", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const created = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      {
+        name: "migrated dataset evaluator",
+        type: "llm_as_judge",
+        prompt: "Judge {{expected}}",
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+      201,
+    );
+    const storeMapping = (selectedColumnId: string) =>
+      prisma.evaluatorVersion.updateMany({
+        where: { evaluatorId: created.body.id },
+        data: {
+          variableMapping: [
+            {
+              templateVariable: "expected",
+              langfuseObject: "dataset_item",
+              objectName: null,
+              selectedColumnId,
+              jsonSelector: null,
+            },
+          ],
+        },
+      });
+    const patchPrompt = (prompt: string) =>
+      makeZodVerifiedAPICall(
+        LlmAsJudgeEvaluator,
+        "PATCH",
+        `/api/public/v2/evaluators/${created.body.id}`,
+        {
+          type: "llm_as_judge",
+          prompt,
+          outputDefinition: { dataType: "BOOLEAN" },
+        },
+        auth,
+      );
+
+    await storeMapping("expected_output");
+    const normalized = await patchPrompt("Judge carefully: {{expected}}");
+    expect(normalized.body).toMatchObject({
+      version: 2,
+      variableMapping: [{ variable: "expected", source: "expected_output" }],
+    });
+    const normalizedVersion = await prisma.evaluatorVersion.findFirstOrThrow({
+      where: { evaluatorId: created.body.id, version: 2 },
+    });
+    expect(normalizedVersion.variableMapping).toEqual([
+      {
+        templateVariable: "expected",
+        selectedColumnId: "experimentItemExpectedOutput",
+        jsonSelector: null,
+      },
+    ]);
+
+    await storeMapping("unknown_column");
+    const dropped = await patchPrompt("Judge strictly: {{expected}}");
+    expect(dropped.body).toMatchObject({ version: 3, variableMapping: null });
+  });
+
   it("patches an evaluator", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const evaluator = await createCodeEvaluator("concurrent evaluator", auth);

@@ -49,7 +49,6 @@ export type DashboardBlocksContextValue = {
   openEditor: (request: BlockEditorRequest) => void;
   track: (
     action:
-      | "preview"
       | "add"
       | "edit"
       | "save"
