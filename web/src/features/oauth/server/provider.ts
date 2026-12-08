@@ -27,7 +27,7 @@ import { PrismaOidcAdapter } from "./prismaAdapter";
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 
-/** signingKeys reads LANGFUSE_OAUTH_JWKS, or outside production generates a key that lasts until the process restarts. */
+/** signingKeys outside production falls back to a key that lasts until the process restarts. */
 async function signingKeys(): Promise<JWK[]> {
   if (env.LANGFUSE_OAUTH_JWKS) {
     const { keys } = JSON.parse(env.LANGFUSE_OAUTH_JWKS) as { keys?: JWK[] };
@@ -61,7 +61,6 @@ function signingAlgorithm(key: JWK): SigningAlgorithm {
   return key.kty === "RSA" ? "RS256" : "ES256";
 }
 
-/** requestsApiScope reports whether an authorization request asks for any Langfuse API scope. */
 function requestsApiScope(ctx: KoaContextWithOIDC): boolean {
   const scope = ctx.oidc.params?.scope;
   return typeof scope === "string" && scope.split(" ").some(isApiScope);
@@ -117,7 +116,7 @@ async function createProvider(): Promise<Provider> {
         }
       },
     },
-    // Applications register with a secret the server stores only as a hash.
+    // Secrets are stored hashed, which rules out client_secret_jwt.
     clientAuthMethods: ["client_secret_basic", "none"],
     routes: {
       authorization: "/authorize",
@@ -166,7 +165,7 @@ async function createProvider(): Promise<Provider> {
       RefreshToken: 30 * DAY,
     },
     rotateRefreshToken: true,
-    // Clients that may refresh get refresh tokens without asking for offline_access, as OAuth (not only OIDC) clients expect.
+    // OAuth clients expect refresh tokens without asking for offline_access.
     issueRefreshToken: async (_ctx, client) =>
       client.grantTypeAllowed("refresh_token"),
     // Every authorization asks for consent, so the user picks the project each time.
@@ -266,7 +265,6 @@ async function createProvider(): Promise<Provider> {
 
 let providerPromise: Promise<Provider> | undefined;
 
-/** getOAuthProvider returns the process's authorization server, creating it on first use. */
 export function getOAuthProvider(): Promise<Provider> {
   if (providerPromise === undefined) {
     providerPromise = createProvider().catch((error) => {

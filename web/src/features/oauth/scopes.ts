@@ -1,6 +1,6 @@
 import { type ProjectScope } from "@langfuse/shared";
 
-/** OIDC_SCOPES identify the user to the application; they never reach project data. */
+/** OIDC_SCOPES identify the user; they never reach project data. */
 export const OIDC_SCOPES = {
   openid: "Sign you in with your Langfuse account",
   profile: "Read your name and avatar",
@@ -12,13 +12,12 @@ type OidcScope = keyof typeof OIDC_SCOPES;
 
 type ApiScopeDefinition = {
   description: string;
-  /** actions are the project RBAC actions a token with this scope may perform, still capped by the user's own role. */
+  /** actions are the project actions the scope allows, still capped by the user's role. */
   actions: readonly ProjectScope[];
 };
 
+/** API_SCOPES apply to the one project the user picks at consent. A `:write` scope includes its `:read` actions. */
 /**
- * API_SCOPES grant access to the Langfuse API in the one project the user
- * picks at consent. A `:write` scope includes its `:read` scope's actions.
  */
 const API_SCOPES = {
   "project:read": {
@@ -162,6 +161,14 @@ const API_SCOPES = {
     description: "Read topic maps and summaries",
     actions: ["topics:read"],
   },
+  "alerts:read": {
+    description: "Read alerts",
+    actions: ["alerts:read"],
+  },
+  "alerts:write": {
+    description: "Create, update and delete alerts",
+    actions: ["alerts:read", "alerts:CUD"],
+  },
 } as const satisfies Record<string, ApiScopeDefinition>;
 
 export type ApiScope = keyof typeof API_SCOPES;
@@ -190,11 +197,8 @@ const MCP_TOOL_SCOPES = [
   "llm_connections:read",
 ] as const satisfies readonly ApiScope[];
 
-/** MCP_CLIENT_SCOPES are the scopes an MCP client that registers itself may request: MCP_SCOPES and the read scope of each write scope. */
-export const MCP_CLIENT_SCOPES: ApiScope[] = API_SCOPE_NAMES.filter((scope) =>
-  (MCP_SCOPES as readonly string[]).some(
-    (mcpScope) =>
-      mcpScope === scope || mcpScope === scope.replace(/:read$/, ":write"),
+/** MCP_CLIENT_SCOPES are what self-registered MCP clients may request: MCP_SCOPES and their read counterparts. */
+export const MCP_CLIENT_SCOPES: ApiScope[] = [
 /**
  * MCP_SCOPES are what the MCP tools need, with the read scope of each write
  * scope so that a user can grant read-only access. MCP clients are told to ask
@@ -202,12 +206,12 @@ export const MCP_CLIENT_SCOPES: ApiScope[] = API_SCOPE_NAMES.filter((scope) =>
  */
 export const MCP_SCOPES: ApiScope[] = [
   ...new Set(
+    MCP_SCOPES.flatMap((scope) => [scope.replace(/:write$/, ":read"), scope]),
     MCP_TOOL_SCOPES.flatMap((scope) => [
       scope.replace(/:write$/, ":read"),
       scope,
     ]),
   ),
-);
 ].filter(isApiScope);
 
 export function isApiScope(scope: string): scope is ApiScope {

@@ -6,10 +6,15 @@ import { z } from "zod";
 
 import { getServerAuthSession } from "@/src/server/auth";
 
-import { consentPagePath, getIssuer, isOAuthServerEnabled } from "./config";
+import {
+  consentPagePath,
+  getIssuer,
+  isOAuthServerEnabled,
+  OAUTH_MOUNT_PATH,
+  withBasePath,
+} from "./config";
 import { InteractionMismatchError } from "./interaction";
 
-/** InteractionErrorCode is what the consent page is told when a step fails; it maps each code to fixed wording. */
 export type InteractionErrorCode =
   | "expired"
   | "forbidden"
@@ -32,7 +37,6 @@ function errorCode(error: unknown): InteractionErrorCode {
   }
   if (error instanceof ForbiddenError) return "forbidden";
   if (error instanceof z.ZodError) return "invalid";
-  logger.error("OAuth interaction failed", error);
   return "failed";
 }
 
@@ -61,11 +65,8 @@ function allowedMethod(
   return true;
 }
 
-/**
- * isSameOriginJson tells whether a POST is a JSON request from a Langfuse
- * page. Cross-site pages cannot send a JSON body without a CORS preflight,
- * which these routes do not answer, and browsers always send Origin on POST.
- */
+// Cross-site pages cannot send a JSON body without a CORS preflight, which
+// these routes do not answer, and browsers always send Origin on POST.
 function isSameOriginJson(req: NextApiRequest): boolean {
   return (
     req.headers.origin === new URL(getIssuer()).origin &&
@@ -73,11 +74,7 @@ function isSameOriginJson(req: NextApiRequest): boolean {
   );
 }
 
-/**
- * interactionJsonRoute runs a step of an interaction for the signed-in user's
- * consent page and answers with JSON: a read-only question for GET, the
- * user's answer for POST.
- */
+/** interactionJsonRoute serves the consent page's requests for the signed-in user. */
 export function interactionJsonRoute<T>(
   method: "GET" | "POST",
   step: InteractionStep<T>,
@@ -103,32 +100,41 @@ export function interactionJsonRoute<T>(
       res.status(200).json(body);
     } catch (error) {
       const code = errorCode(error);
+      if (code === "failed") logger.error("OAuth interaction failed", error);
       res.status(ERROR_STATUS[code]).json({ error: code });
     }
   };
 }
 
-/**
- * interactionRedirectRoute runs a step of an interaction as a browser
- * navigation and redirects to the URL the step returns. Signed-out users and
- * failures go to the consent page, which signs the user in or explains the
- * error.
- */
+/** interactionRedirectRoute runs a step as a browser navigation; signed-out users sign in and come back here. */
 export function interactionRedirectRoute(step: InteractionStep<string>) {
   return async (req: NextApiRequest, res: NextApiResponse) => {
     if (!allowedMethod(req, res, "GET")) return;
-    const uid = String(req.query.uid);
-    const consentPage = consentPagePath(encodeURIComponent(uid));
+    const uid = encodeURIComponent(String(req.query.uid));
     const session = await getServerAuthSession({ req, res });
     if (!session?.user) {
-      res.redirect(303, consentPage);
+      const targetPath = `${OAUTH_MOUNT_PATH}/interaction/${uid}`;
+      res.redirect(
+        303,
+        withBasePath(
+          `/auth/sign-in?targetPath=${encodeURIComponent(targetPath)}`,
+        ),
+      );
       return;
     }
     let location: string;
     try {
-      location = await step({ req, res, uid, userId: session.user.id });
+      location = await step({
+        req,
+        res,
+        uid: String(req.query.uid),
+        userId: session.user.id,
+      });
     } catch (error) {
-      location = `${consentPage}?error=${errorCode(error)}`;
+      if (errorCode(error) === "failed") {
+        logger.error("OAuth interaction failed", error);
+      }
+      location = consentPagePath(uid);
     }
     res.redirect(303, location);
   };

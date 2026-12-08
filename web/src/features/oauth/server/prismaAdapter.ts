@@ -3,15 +3,6 @@ import { type Adapter, type AdapterPayload } from "oidc-provider";
 
 import { findOAuthApplicationMetadata } from "./applications";
 
-/** GRANT_SCOPED_MODELS are the models revoked together when their grant ends. */
-const GRANT_SCOPED_MODELS = [
-  "AccessToken",
-  "AuthorizationCode",
-  "RefreshToken",
-  "DeviceCode",
-  "BackchannelAuthenticationRequest",
-];
-
 function toPayload(row: {
   payload: Prisma.JsonValue;
   expiresAt: Date | null;
@@ -26,10 +17,7 @@ function toPayload(row: {
   };
 }
 
-/**
- * PrismaOidcAdapter stores oidc-provider's models in Postgres. Clients are
- * read from registered OAuth applications and cannot be written through it.
- */
+/** PrismaOidcAdapter stores oidc-provider's models in Postgres; clients come from oauth_applications. */
 export class PrismaOidcAdapter implements Adapter {
   constructor(private readonly model: string) {}
 
@@ -96,10 +84,7 @@ export class PrismaOidcAdapter implements Adapter {
   async revokeByGrantId(grantId: string): Promise<void> {
     await prisma.$transaction([
       prisma.oidcProviderRecord.deleteMany({
-        where: {
-          grantId,
-          model: { in: [...GRANT_SCOPED_MODELS, "Grant"] },
-        },
+        where: { OR: [{ grantId }, { model: "Grant", id: grantId }] },
       }),
       prisma.oAuthGrantProject.deleteMany({ where: { grantId } }),
     ]);
