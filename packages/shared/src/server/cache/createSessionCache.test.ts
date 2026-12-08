@@ -59,4 +59,45 @@ describe("createSessionCache", () => {
     const fixed = credentials(REFRESH_MARGIN_MS * 6);
     await expect(cache("key", "v2", async () => fixed)).resolves.toBe(fixed);
   });
+
+  it("backs off on timeout without stacking lookups and adopts late credentials", async () => {
+    const cache = createSessionCache<ReturnType<typeof credentials>>();
+    let resolveLate!: (value: ReturnType<typeof credentials>) => void;
+    const assume = vi.fn(
+      () =>
+        new Promise<ReturnType<typeof credentials>>((resolve) => {
+          resolveLate = resolve;
+        }),
+    );
+
+    const first = cache("key", "v1", assume, {
+      backoffWithoutValidCredentials: false,
+      timeoutMs: 1_000,
+    });
+    const firstExpectation = expect(first).rejects.toThrow("Timed out");
+    await vi.advanceTimersByTimeAsync(1_000);
+    await firstExpectation;
+
+    // Backoff prevents stacking a second hung lookup while the first is still running.
+    await expect(
+      cache("key", "v1", assume, {
+        backoffWithoutValidCredentials: false,
+        timeoutMs: 1_000,
+      }),
+    ).rejects.toThrow("Timed out");
+    expect(assume).toHaveBeenCalledTimes(1);
+
+    // Late credentials from the timed-out lookup are adopted and clear backoff.
+    const late = credentials(REFRESH_MARGIN_MS * 6);
+    resolveLate(late);
+    await vi.advanceTimersByTimeAsync(0);
+
+    await expect(
+      cache("key", "v1", assume, {
+        backoffWithoutValidCredentials: false,
+        timeoutMs: 1_000,
+      }),
+    ).resolves.toBe(late);
+    expect(assume).toHaveBeenCalledTimes(1);
+  });
 });

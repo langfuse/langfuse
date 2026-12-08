@@ -130,7 +130,9 @@ export const DEFAULT_BEDROCK_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 export const DEFAULT_BEDROCK_MIN_REMAINING_MS = 60 * 1000;
 
 // A stalled STS/SSO call would otherwise hold the shared in-flight refresh
-// forever; IMDS/container metadata providers already enforce a 1s timeout.
+// forever. Set the backstop timeout above requestTimeout so STS/SSO aborts its
+// own socket first, while still bounding container HTTP and credential_process
+// lookups that do not enforce throwOnRequestTimeout.
 const DEFAULT_BEDROCK_CLIENT_CONFIG = {
   requestHandler: {
     connectionTimeout: 3_000,
@@ -138,6 +140,7 @@ const DEFAULT_BEDROCK_CLIENT_CONFIG = {
     throwOnRequestTimeout: true,
   },
 };
+const DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS = 15_000;
 
 const defaultBedrockCredentials =
   createSessionCache<DefaultBedrockCredentials>();
@@ -175,6 +178,7 @@ export function createDefaultBedrockProviderAuth(params?: {
           refreshMarginMs: DEFAULT_BEDROCK_REFRESH_MARGIN_MS,
           minRemainingMs: DEFAULT_BEDROCK_MIN_REMAINING_MS,
           backoffWithoutValidCredentials: false,
+          timeoutMs: DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS,
         },
       ),
     ...SUPPRESS_BEARER_TOKEN_ENV_FALLBACK,

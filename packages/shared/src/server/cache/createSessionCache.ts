@@ -14,9 +14,11 @@ export const MIN_REMAINING_MS = 6 * 60 * 1000;
  * and a new version (e.g. the integration's updatedAt) discards the old
  * session. While a refresh is pending or after it fails, callers keep the
  * previous session if it has at least `minRemainingMs` left. After a failure,
- * no new refresh starts for `FAILURE_BACKOFF_MS` (or, when
+ * no new refresh starts for `FAILURE_BACKOFF_MS` (when
  * `backoffWithoutValidCredentials` is `false` and no valid session remains,
- * the entry is cleared so the next caller can retry immediately).
+ * non-timeout failures clear the entry so the next caller retries immediately;
+ * timed-out refreshes back off to avoid stacking hung lookups and adopt late
+ * credentials if they arrive before another refresh supersedes them).
  */
 export function createSessionCache<T extends ExpiringCredentials>() {
   const entries = new Map<string, CacheEntry<T>>();
@@ -27,14 +29,38 @@ export function createSessionCache<T extends ExpiringCredentials>() {
     valid,
     assume,
     backoffWithoutValidCredentials,
+    timeoutMs,
   }: {
     key: string;
     version: string;
     valid: T | undefined;
     assume: () => Promise<T>;
     backoffWithoutValidCredentials: boolean;
+    timeoutMs?: number;
   }) => {
-    const inFlight = assume().then(
+    const attempt = Promise.resolve().then(assume);
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timeoutFailureEntry: CacheEntry<T> | undefined;
+
+    const settled = (
+      timeoutMs === undefined
+        ? attempt
+        : Promise.race([
+            attempt,
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(() => {
+                timedOut = true;
+                reject(new Error("Timed out resolving session credentials."));
+              }, timeoutMs);
+              timer.unref?.();
+            }),
+          ])
+    ).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    });
+
+    const inFlight = settled.then(
       (credentials) => {
         if (entries.get(key)?.inFlight === inFlight) {
           entries.set(key, { version, credentials });
@@ -43,12 +69,14 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       },
       (error: unknown) => {
         if (entries.get(key)?.inFlight === inFlight) {
-          if (valid || backoffWithoutValidCredentials) {
-            entries.set(key, {
+          if (valid || backoffWithoutValidCredentials || timedOut) {
+            const failureEntry: CacheEntry<T> = {
               version,
               credentials: valid,
               failure: { error, retryAfter: Date.now() + FAILURE_BACKOFF_MS },
-            });
+            };
+            if (timedOut) timeoutFailureEntry = failureEntry;
+            entries.set(key, failureEntry);
           } else {
             entries.delete(key);
           }
@@ -56,6 +84,24 @@ export function createSessionCache<T extends ExpiringCredentials>() {
         throw error;
       },
     );
+
+    if (timeoutMs !== undefined) {
+      // If the timeout won, suppress any late rejection and adopt late
+      // credentials if no newer refresh has superseded the timed-out entry.
+      attempt.then(
+        async (credentials) => {
+          await inFlight.catch(() => {});
+          if (
+            timeoutFailureEntry !== undefined &&
+            entries.get(key) === timeoutFailureEntry
+          ) {
+            entries.set(key, { version, credentials });
+          }
+        },
+        () => {},
+      );
+    }
+
     // Callers served from the previous session do not await the refresh.
     inFlight.catch(() => {});
     return inFlight;
@@ -78,6 +124,7 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       refreshMarginMs?: number;
       minRemainingMs?: number;
       backoffWithoutValidCredentials?: boolean;
+      timeoutMs?: number;
     },
   ) => {
     const entry = entries.get(key);
@@ -98,6 +145,7 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       assume,
       backoffWithoutValidCredentials:
         options?.backoffWithoutValidCredentials ?? true,
+      timeoutMs: options?.timeoutMs,
     });
     store(key, { version, credentials: valid, inFlight });
     return valid ?? inFlight;
