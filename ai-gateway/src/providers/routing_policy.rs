@@ -222,13 +222,27 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("user-agent", "codex_cli_rs/0.1.0".parse().unwrap());
         let mut client_metadata = Map::new();
+        client_metadata.insert(
+            "x-codex-turn-metadata".into(),
+            Value::String("{\"turn\":1}".into()),
+        );
         client_metadata.insert("thread_id".into(), Value::String("thread-42".into()));
 
         let first_key = routing_key(&headers, Some(&client_metadata), "req-1");
         let second_key = routing_key(&headers, Some(&client_metadata), "req-2");
-        let first = order_step_targets(&plan, 0, &first_key);
-        let second = order_step_targets(&plan, 0, &second_key);
-        assert_eq!(first, second);
+        assert_eq!(first_key, "codex:thread-42");
+        assert_eq!(second_key, "codex:thread-42");
+        assert_eq!(
+            order_step_targets(&plan, 0, &first_key),
+            order_step_targets(&plan, 0, &second_key)
+        );
+
+        let mut other_metadata = client_metadata.clone();
+        other_metadata.insert("thread_id".into(), Value::String("thread-99".into()));
+        assert_eq!(
+            routing_key(&headers, Some(&other_metadata), "req-1"),
+            "codex:thread-99"
+        );
     }
 
     #[test]
