@@ -44,6 +44,17 @@ import { env, v4WritesToLegacyTables } from "../../env";
 export const POSTHOG_INTEGRATION_DISABLED_METRIC =
   "langfuse.posthog.integration_disabled.count";
 
+// How long a host must keep answering 404 before the export is disabled. A
+// self-hosted PostHog can 404 while it redeploys, longer than one run's retries.
+/** @internal */
+export const POSTHOG_NOT_FOUND_DISABLE_AFTER_MS = 6 * 60 * 60 * 1000;
+
+// Stored in lastError while the integration stays enabled, and shown in the
+// settings status section. Naming the host restarts the window on a host change.
+/** @internal */
+export const postHogNotFoundError = (host: string) =>
+  `PostHog returned 404 for ${host}. This host does not accept PostHog events; check the PostHog host setting.`;
+
 type PostHogExecutionConfig = {
   projectId: string;
   projectName: string;
@@ -461,18 +472,20 @@ export const handlePostHogIntegrationProjectJob = async (
     // that will never clear on its own. Transient/infra faults stay on the
     // retry+alert path unchanged.
     const faultReason = classifyCustomerFault(error);
-    // A self-hosted PostHog can 404 briefly while it redeploys, so a 404
-    // disables only once every retry has failed.
     const reason =
-      faultReason === "endpoint_not_found" && !isFinalBullmqAttempt(job, error)
-        ? undefined
+      faultReason === "endpoint_not_found"
+        ? await confirmPersistentNotFound(job, error, postHogIntegration)
         : faultReason;
     // Bounded like blob's extractStorageErrorMessage: today's classified
     // messages are short static strings, but persisted error text should not
     // grow unbounded if a future classified path carries a large SDK body.
-    const message = (
-      error instanceof Error ? error.message : String(error)
-    ).slice(0, 1000);
+    const message =
+      reason === "endpoint_not_found"
+        ? postHogNotFoundError(postHogIntegration.posthogHostName)
+        : (error instanceof Error ? error.message : String(error)).slice(
+            0,
+            1000,
+          );
 
     if (reason === undefined) {
       // Defensive fallback: every code today either classifies above and
@@ -534,6 +547,43 @@ export const handlePostHogIntegrationProjectJob = async (
     return;
   }
 };
+
+// Returns "endpoint_not_found" once this host has answered 404 on the final
+// attempt of runs spanning POSTHOG_NOT_FOUND_DISABLE_AFTER_MS. The first such
+// run records the start in lastError/lastErrorAt; a successful run clears it.
+async function confirmPersistentNotFound(
+  job: Job,
+  error: unknown,
+  integration: {
+    projectId: string;
+    posthogHostName: string;
+    encryptedPosthogApiKey: string;
+    lastError: string | null;
+    lastErrorAt: Date | null;
+  },
+): Promise<"endpoint_not_found" | undefined> {
+  if (!isFinalBullmqAttempt(job, error)) return undefined;
+
+  const marker = postHogNotFoundError(integration.posthogHostName);
+  if (integration.lastError === marker && integration.lastErrorAt) {
+    const age = Date.now() - integration.lastErrorAt.getTime();
+    return age >= POSTHOG_NOT_FOUND_DISABLE_AFTER_MS
+      ? "endpoint_not_found"
+      : undefined;
+  }
+
+  // Same predicate as the disable: a run with stale config records nothing.
+  await prisma.posthogIntegration.updateMany({
+    where: {
+      projectId: integration.projectId,
+      enabled: true,
+      posthogHostName: integration.posthogHostName,
+      encryptedPosthogApiKey: integration.encryptedPosthogApiKey,
+    },
+    data: { lastError: marker, lastErrorAt: new Date() },
+  });
+  return undefined;
+}
 
 // Best effort: lastSyncAt has already advanced, so a failed enqueue only delays
 // the next window until the scheduler's next tick and must not fail the run.
