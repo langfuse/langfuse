@@ -64,17 +64,6 @@ export class GatewayVirtualModelRepository {
     });
   }
 
-  findSummariesForOrganization(
-    organizationId: string,
-  ): Promise<Array<{ id: string; slug: string }>> {
-    return this.db.gatewayVirtualModel.findMany({
-      where: { organizationId },
-      select: { id: true, slug: true },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
-    });
-  }
-
   findById(params: {
     organizationId: string;
     id: string;

@@ -70,19 +70,6 @@ export class GatewayVirtualModelService {
     };
   }
 
-  async listSummary(organizationId: string) {
-    const records =
-      await this.repository.findSummariesForOrganization(organizationId);
-    return records.map((record) => ({
-      id: record.id,
-      slug: record.slug,
-      fullSlug: formatGatewayModelSlug(
-        GATEWAY_VIRTUAL_MODEL_NAMESPACE,
-        record.slug,
-      ),
-    }));
-  }
-
   async create(params: {
     organizationId: string;
     slug: string;

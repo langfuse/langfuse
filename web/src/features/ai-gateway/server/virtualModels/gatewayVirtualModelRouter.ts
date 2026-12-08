@@ -38,15 +38,6 @@ export const gatewayVirtualModelRouter = createTRPCRouter({
       });
     }),
 
-  listSummary: protectedOrganizationProcedure
-    .input(organizationInput)
-    .query(async ({ input, ctx }) => {
-      requireGatewayRead({ session: ctx.session, orgId: input.orgId });
-      return new GatewayVirtualModelService(ctx.prisma).listSummary(
-        input.orgId,
-      );
-    }),
-
   create: protectedOrganizationProcedure
     .input(
       organizationInput.extend({

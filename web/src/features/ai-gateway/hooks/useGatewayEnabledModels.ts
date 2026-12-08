@@ -17,8 +17,8 @@ export function useGatewayEnabledModels(
     { orgId: organizationId },
     { enabled },
   );
-  const virtualModels = api.aiGateway.virtualModels.listSummary.useQuery(
-    { orgId: organizationId },
+  const virtualModels = api.aiGateway.virtualModels.list.useQuery(
+    { orgId: organizationId, page: 0, limit: 50 },
     { enabled },
   );
   const catalog = useGatewayModelCatalog(organizationId, {
@@ -34,10 +34,12 @@ export function useGatewayEnabledModels(
     connections.data && catalog.results
       ? {
           ...listGatewayEnabledModels(connections.data, catalog.results),
-          virtualModels: (virtualModels.data ?? []).map((vm) => ({
-            slug: vm.slug,
-            fullSlug: vm.fullSlug,
-          })),
+          virtualModels: (virtualModels.data?.virtualModels ?? []).map(
+            (vm) => ({
+              slug: vm.slug,
+              fullSlug: vm.fullSlug,
+            }),
+          ),
         }
       : undefined;
 
