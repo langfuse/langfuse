@@ -782,19 +782,6 @@ fn valid_provider_connection(connection: &ProviderConnection, expected_format: A
         && !connection.provider_model.trim().is_empty()
 }
 
-fn valid_routing_plan(plan: &RoutingPlan, expected_format: ApiFormat) -> bool {
-    !plan.virtual_model.id.trim().is_empty()
-        && !plan.virtual_model.slug.trim().is_empty()
-        && !plan.steps.is_empty()
-        && plan.steps.iter().all(|step| {
-            !step.targets.is_empty()
-                && step.targets.iter().all(|target| {
-                    target.weight > 0
-                        && valid_provider_connection(&target.connection, expected_format)
-                })
-        })
-}
-
 pub(super) fn decode(
     bytes: &[u8],
     expected_format: ApiFormat,
@@ -806,10 +793,6 @@ pub(super) fn decode(
     let attribution = &response.attribution;
     if response.version != 1
         || !valid_provider_connection(connection, expected_format)
-        || !response
-            .routing_plan
-            .as_ref()
-            .is_none_or(|plan| valid_routing_plan(plan, expected_format))
         || !valid_ingestion(&response, now)
         || !response
             .guardrails
