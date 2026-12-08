@@ -249,15 +249,14 @@ function assertEveryItemNamed(
 }
 
 /**
- * The names `select` and every select below it (subqueries anywhere, CTE
- * bodies) read unqualified: a column (`id`, a lambda parameter too) or a
- * qualifier that names no relation of that select or a select around it
- * (`metadata` of `metadata.keys`). A nested read is counted even when it
- * resolves inside its own select (`id` of `in (select id from c)`): telling
- * that from a correlated read takes scope resolution. CTE names and their
- * column lists are not reads. `outer` holds the relation names of the
- * selects around `select`; each recursion goes one nested select down the
- * finite tree.
+ * The names `select` and every select below it read unqualified:
+ * - a column (`id`, a lambda parameter too);
+ * - a qualifier naming no relation of that select or one around it
+ *   (`metadata` of `metadata.keys`); `outer` holds the latter.
+ *
+ * A nested read counts even when it resolves in its own select: telling it
+ * from a correlated one takes scope resolution. CTE names and column lists
+ * are not reads. Each recursion goes one select down the finite tree.
  */
 function unqualifiedReads(
   select: SelectQueryNode,
