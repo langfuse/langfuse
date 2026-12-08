@@ -395,6 +395,25 @@ describe("buildEventsObservationRowSelection", () => {
     },
   );
 
+  // The v4 raw observations export renders its score filters through the
+  // same level-agnostic rewrite.
+  it("reads a null score filter as its own level's array emptiness", () => {
+    const { query } = buildSelection({
+      filter: [
+        { type: "null", column: "scores_avg", operator: "is null", value: "" },
+        {
+          type: "null",
+          column: "trace_scores_avg",
+          operator: "is not null",
+          value: "",
+        },
+      ],
+    });
+
+    expect(query).toContain("empty(s.scores_avg)");
+    expect(query).toContain("notEmpty(ts.scores_avg)");
+  });
+
   it("does not invent score time bounds without an Events lower bound", () => {
     const { query, rowConditions } = buildSelection({
       filter: [

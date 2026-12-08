@@ -30,6 +30,7 @@ import {
   has,
   hasAny,
   literal,
+  notEmpty,
   tupleElement,
   typedValue,
 } from "../query-ast/extensions";
@@ -254,11 +255,10 @@ function acceptedConditionsOf(field: PredicateSourceField): string {
 
 /**
  * A `null` condition with operator `op` on `column` of the score aggregate
- * `relation`. The left-joined score arrays are `[]`, never NULL, so `is null`
- * excludes every row and `is not null` is a no-op. Rendered as the events
- * list renders it, on the field's own aggregate only; becomes `empty` /
- * `notEmpty` once the events list compiles through this lowering too. `R`:
- * the joined aggregates, as in {@link lowerEventsScoreCondition}.
+ * `relation`, the field's own level only: `is null` as `empty(<column>)`,
+ * `is not null` as `notEmpty(<column>)`. A left-joined score array is `[]`
+ * where the row has no scores, never NULL. `R`: the joined aggregates, as in
+ * {@link lowerEventsScoreCondition}.
  */
 function lowerNullOn<R extends ScoreRelation>(
   eb: ScoreAggregatesExpressionBuilder<R>,
@@ -266,11 +266,8 @@ function lowerNullOn<R extends ScoreRelation>(
   column: keyof ScoreAggregateColumns,
   op: Extract<PredicateCondition, { type: "null" }>["op"],
 ): Condition {
-  return ops(
-    eb.ref(`${relation}.${column}`),
-    op === "is null" ? "is" : "is not",
-    null,
-  );
+  const scores = eb.ref(`${relation}.${column}`);
+  return op === "is null" ? empty(scores) : notEmpty(scores);
 }
 
 /** `condition` on the score aggregate `relation`, one of the joined `R`. */

@@ -1908,10 +1908,9 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     });
   });
 
-  // A null score filter turns the name pushdown off and renders
-  // `IS [NOT] NULL` on the left-joined aggregate, whose columns default to
-  // empty arrays rather than NULL: legacy behavior pinned until the null
-  // semantics change.
+  // A null score filter turns the name pushdown off and renders `empty` /
+  // `notEmpty` on its own level's left-joined aggregate, whose columns
+  // default to empty arrays rather than NULL.
   it("planner filter=obsScore is null", async () => {
     await captureRowSelection([
       { column: "scores_avg", type: "null", operator: "is null", value: "" },
