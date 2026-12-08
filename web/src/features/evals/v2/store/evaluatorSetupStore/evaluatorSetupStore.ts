@@ -26,6 +26,7 @@ import type {
 import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import type { ScoreOutputFormState } from "@/src/features/evals/v2/scoreOutputTypes";
 import type { NormalizedEvaluatorDefinition } from "@/src/features/evals/v2/server/evaluators/evaluatorTypes";
+import type { EvaluatorSetupDraft } from "@/src/features/evals/v2/types/templateGallery";
 
 type EditableEvaluatorType = NormalizedEvaluatorDefinition["type"];
 import { toScoreOutputFormState } from "@/src/features/evals/v2/fns/scoreOutput/toScoreOutputFormState";
@@ -312,7 +313,8 @@ function starterForTarget(
         getDefaultCodeEvalSource(sourceCodeLanguage, TopicsTargetObject));
   return isUneditedStarter
     ? getDefaultCodeEvalSource(sourceCodeLanguage, targetObject)
-    : (sourceCode ?? getDefaultCodeEvalSource(sourceCodeLanguage));
+    : (sourceCode ??
+        getDefaultCodeEvalSource(sourceCodeLanguage, targetObject));
 }
 
 export function createEvaluatorSetupStore({
@@ -322,11 +324,7 @@ export function createEvaluatorSetupStore({
   initialTargetObject,
   defaultModel = null,
 }: {
-  initialEvaluator: {
-    name: string;
-    description: string | null;
-    definition: NormalizedEvaluatorDefinition;
-  } | null;
+  initialEvaluator: EvaluatorSetupDraft | null;
   initialSampleFilter?: FilterState;
   initialType?: EditableEvaluatorType;
   initialTargetObject?: EvaluatorTargetObject;
@@ -370,6 +368,9 @@ export function createEvaluatorSetupStore({
     sourceCode: initialSourceCode,
     sourceCodeLanguage: initialSourceCodeLanguage,
     sourceCodeDrafts: {
+      ...(initialDefinition?.type === "CODE"
+        ? initialEvaluator?.sourceCodeDrafts
+        : undefined),
       [initialSourceCodeLanguage]: initialSourceCode,
     },
     scoreOutput: buildInitialScoreOutput(initialDefinition),

@@ -33,6 +33,9 @@ import { useDashboardChartSync } from "@/src/features/dashboard/hooks/DashboardC
 export type WidgetDuplicateSurface = "grid_menu" | "grid_toolbar";
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
 
+// Controls inside a card header keep their own clicks; the rest of the header drags the card.
+const DRAG_CANCEL = "button, a, input, [role='tab'], [role='combobox']";
+
 // Hook to detect screen size
 function useMediaQuery(query: string) {
   const [matches, setMatches] = useState(false);
@@ -172,6 +175,8 @@ export function DashboardGrid({
   // grid-mode sizing (e.g. smaller chart flex bases that rely on grow), so the
   // stacked layout must never overlap them. (LFE-10813)
   const isSmallScreen = useMediaQuery("(max-width: 1023.98px)");
+  // On touch a swipe over a card header scrolls the page; only the grip drags.
+  const isTouch = useMediaQuery("(pointer: coarse), (hover: none)");
 
   const contentSizedIds = new Set(
     widgets
@@ -224,6 +229,17 @@ export function DashboardGrid({
     placeholder.h = rows;
   };
 
+  // Each card's position and size as the grid held it when a drag or resize began.
+  const gestureStartLayout = useRef(new Map<string, string>());
+  const rememberGestureStart = (gridLayout: any[]) => {
+    gestureStartLayout.current = new Map(
+      gridLayout.map((item) => [
+        item.i,
+        `${item.x},${item.y},${item.w},${item.h}`,
+      ]),
+    );
+  };
+
   const handleLayoutChange = (newLayout: any[]) => {
     // Safety checks: prevent layout changes on small screens and when editing is disabled
     // This prevents unintended saves during responsive transitions or on mobile devices
@@ -231,6 +247,14 @@ export function DashboardGrid({
 
     // Additional safety: ensure the layout change is meaningful
     if (!newLayout || newLayout.length === 0) return;
+
+    // A press on a drag or resize handle without a move leaves the layout as it was.
+    const unchanged = newLayout.every(
+      (item) =>
+        gestureStartLayout.current.get(item.i) ===
+        `${item.x},${item.y},${item.w},${item.h}`,
+    );
+    if (unchanged) return;
 
     const updatedWidgets = persistedGridLayout(
       widgets,
@@ -243,7 +267,10 @@ export function DashboardGrid({
   };
 
   const [isGestureActive, setIsGestureActive] = useState(false);
-  const handleGestureStart = () => setIsGestureActive(true);
+  const handleGestureStart = (gridLayout: Layout[]) => {
+    rememberGestureStart(gridLayout);
+    setIsGestureActive(true);
+  };
   const handleGestureStop = (newLayout: Layout[]) => {
     setIsGestureActive(false);
     handleLayoutChange(newLayout);
@@ -396,7 +423,10 @@ export function DashboardGrid({
           }}
           onDragStop={handleGestureStop} // Save immediately when drag stops
           onResizeStop={handleGestureStop} // Save immediately when resize stops
-          draggableHandle=".drag-handle"
+          draggableHandle={
+            isTouch ? ".drag-handle" : ".drag-handle, [data-card-drag-handle]"
+          }
+          draggableCancel={DRAG_CANCEL}
           useCSSTransforms
         >
           {widgets.map((widget) => (

@@ -11,12 +11,14 @@ import {
 } from "./GatewayGuardrailTemplateGallery";
 
 function StoryGuardrailTemplateGallery({
+  initialTab = "built-in",
   onSelectTemplate,
 }: {
+  initialTab?: GatewayGuardrailTemplateGalleryTab;
   onSelectTemplate: (template: GatewayGuardrailTemplate) => void;
 }) {
   const [activeTab, setActiveTab] =
-    useState<GatewayGuardrailTemplateGalleryTab>("built-in");
+    useState<GatewayGuardrailTemplateGalleryTab>(initialTab);
   const [selectedTemplate, setSelectedTemplate] =
     useState<GatewayGuardrailTemplate | null>(null);
 
@@ -59,6 +61,13 @@ const meta = preview.meta({
 
 export const Default = meta.story({
   args: {
+    onSelectTemplate: fn(),
+  },
+});
+
+export const Integrations = meta.story({
+  args: {
+    initialTab: "integrations",
     onSelectTemplate: fn(),
   },
 });

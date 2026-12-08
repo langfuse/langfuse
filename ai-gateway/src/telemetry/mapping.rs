@@ -422,6 +422,9 @@ fn upstream_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         "langfuse.gateway.request.body_bytes".into(),
         json!(facts.request_body_bytes),
     );
+    if facts.usage_estimated {
+        metadata.insert("langfuse.gateway.usage.estimated".into(), json!(true));
+    }
     if facts.http_status.is_some() {
         metadata.insert(
             "langfuse.gateway.response.body_bytes".into(),
@@ -592,6 +595,7 @@ mod tests {
             metadata: json!({"ingestion_mode": "full", "key_id": "key", "key_metadata": {"team": "search"}}),
             outcome: RelayOutcome::Eof,
             client_disconnected: false,
+            usage_estimated: false,
             charged_cost_details: None,
             rejection: None,
             inference: crate::capture::ProviderFacts::default(),

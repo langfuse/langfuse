@@ -74,6 +74,8 @@ pub(crate) struct InferenceFacts {
     pub outcome: RelayOutcome,
     /// The caller left before the response, which the gateway still read to its end.
     pub client_disconnected: bool,
+    /// `usage_details` holds the gateway's estimate for counts the provider never reported.
+    pub usage_estimated: bool,
     /// What a spend-limited key was charged, priced from the model's tiers. The
     /// generation carries it so Langfuse stores the amount the limit counted.
     pub charged_cost_details: Option<crate::spend::UsageCostType>,

@@ -948,7 +948,15 @@ describe("MCP Read Tools", () => {
         mockServerContext(),
       )) as {
         schemaVersion: number;
-        templates: Array<{ key: string; evaluator: { type: string } }>;
+        templates: Array<{
+          key: string;
+          evaluator: {
+            type: string;
+            language?: string;
+            source?: string;
+            sourceByLanguage?: unknown;
+          };
+        }>;
       };
 
       expect(result.schemaVersion).toBe(1);
@@ -956,14 +964,21 @@ describe("MCP Read Tools", () => {
         expect.arrayContaining([
           expect.objectContaining({
             key: "exact-match",
-            evaluator: expect.objectContaining({ type: "CODE" }),
+            evaluator: expect.objectContaining({
+              type: "CODE",
+              language: "TYPESCRIPT",
+              source: expect.any(String),
+            }),
           }),
         ]),
       );
       expect(result.templates.length).toBeGreaterThan(0);
       expect(
         result.templates.every(
-          (template) => template.evaluator.type === "CODE",
+          (template) =>
+            template.evaluator.type === "CODE" &&
+            typeof template.evaluator.source === "string" &&
+            !("sourceByLanguage" in template.evaluator),
         ),
       ).toBe(true);
     });
