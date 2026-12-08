@@ -308,7 +308,10 @@ db.selectFrom("traces as t")
     count().as("n"),
   ])
   .groupBy((eb) => [
-    groupingSets([[eb.ref("t.id"), eb.ref("t.environment")], [eb.ref("t.id")]]),
+    groupingSets([
+      [eb.ref("t.id"), eb.ref("t.environment")],
+      [eb.ref("t.id")],
+    ]),
   ]);
 // … group by grouping sets ((t.id, t.environment), (t.id))
 ```
@@ -392,7 +395,9 @@ const { predicate, search } = fromFilterState({
 const query = getClickhouseKysely()
   .selectFrom("events as e")
   .select((eb) =>
-    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(eb),
+    eventsRowFieldSelects(orderedFieldKeys(["id", "traceId", "startTime"]))(
+      eb,
+    ),
   )
   .where((eb) => lowerEventsPredicate(eb, predicate))
   .$if(search !== undefined, (qb) =>
