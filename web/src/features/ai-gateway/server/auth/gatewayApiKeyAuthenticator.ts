@@ -122,48 +122,44 @@ export class GatewayApiKeyAuthenticator {
     const policyMatcher = compileGatewayModelAccessPolicies(
       context.modelAccessPolicies,
     );
-    const virtualModelSlug = parseGatewayVirtualModelSlug(params.model);
-    if (virtualModelSlug !== null) {
-      return this.authenticateVirtualModelRequest({
-        context,
-        policyMatcher,
-        virtualModelSlug,
-        apiFormat: params.apiFormat,
-        deferModelPriceCheck: params.deferModelPriceCheck,
-      });
-    }
-    const route = this.modelRoutingService.resolve(
-      params.model,
-      context.connections,
-      params.apiFormat,
-      context.keyAllowedModels,
+    const resolved = this.resolveRequestTargets({
+      context,
       policyMatcher,
-    );
-    if (!route) {
-      throw new GatewayControlPlaneError("Invalid gateway model", 400);
-    }
-    let accessState: EvaluatedModelAccess = {
-      requestOptions: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
-      requiresModelPriceCheck: false,
-      deferredPricedRequestOptions: undefined,
-    };
-    if (route.connection) {
-      const slug = formatGatewayModelSlug(
-        route.connection.name,
-        route.providerModel,
-      );
-      accessState = evaluateModelAccessPolicy({
-        slug,
-        keyAllowedModels: context.keyAllowedModels,
-        policyMatcher,
-        reportsBilledCost: providerReportsBilledCost(route.connection.provider),
-      });
-    }
+      model: params.model,
+      apiFormat: params.apiFormat,
+    });
+    const primaryTarget = resolved.steps[0]?.targets[0] ?? null;
+
+    const accessState: EvaluatedModelAccess =
+      primaryTarget && resolved.policySlug
+        ? evaluateModelAccessPolicy({
+            slug: resolved.policySlug,
+            keyAllowedModels: context.keyAllowedModels,
+            policyMatcher,
+            reportsBilledCost: resolved.steps.every((step) =>
+              step.targets.every((target) =>
+                providerReportsBilledCost(target.connection.provider),
+              ),
+            ),
+          })
+        : {
+            requestOptions: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+            requiresModelPriceCheck: false,
+            deferredPricedRequestOptions: undefined,
+          };
 
     const authContext: GatewayApiKeyAuthContext = {
       ...context,
-      providerModel: route.providerModel,
-      connection: route.connection,
+      connection: primaryTarget?.connection ?? null,
+      providerModel: primaryTarget?.providerModel ?? resolved.fallbackModel,
+      virtualModelRoute:
+        resolved.virtualModel && primaryTarget
+          ? {
+              id: resolved.virtualModel.id,
+              slug: resolved.virtualModel.slug,
+              steps: resolved.steps,
+            }
+          : null,
       ...accessState,
     };
     if (!params.deferModelPriceCheck) {
@@ -178,116 +174,123 @@ export class GatewayApiKeyAuthenticator {
    * `/resolve` can run it alongside rate limiting.
    */
   verifyModelPrice(context: GatewayApiKeyAuthContext): Promise<void> {
+    if (
+      !context.requiresModelPriceCheck &&
+      !context.deferredPricedRequestOptions
+    ) {
+      return Promise.resolve();
+    }
+    let steps: GatewayVirtualModelResolvedStep[] = [];
     if (context.virtualModelRoute) {
-      if (
-        !context.requiresModelPriceCheck &&
-        !context.deferredPricedRequestOptions
-      ) {
-        return Promise.resolve();
-      }
-      const check = this.verifyVirtualModelPrice(context);
-      check.catch(() => {});
-      return check;
+      steps = context.virtualModelRoute.steps;
+    } else if (context.connection && context.providerModel) {
+      steps = [
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connection: context.connection,
+              providerModel: context.providerModel,
+              weight: 100,
+            },
+          ],
+        },
+      ];
     }
-    if (!context.providerModel) return Promise.resolve();
-    if (context.requiresModelPriceCheck) {
-      const check = this.assertModelPriced(
-        context.organizationId,
-        context.providerModel,
-      );
-      // Avoid an unhandled rejection if rate limiting rejects before callers await this.
-      check.catch(() => {});
-      return check;
-    }
-    if (context.deferredPricedRequestOptions) {
-      const pricedOptions = context.deferredPricedRequestOptions;
-      const check = this.isModelPriced(
-        context.organizationId,
-        context.providerModel,
-      ).then((isPriced) => {
-        if (isPriced) context.requestOptions = pricedOptions;
-      });
-      check.catch(() => {});
-      return check;
-    }
-    return Promise.resolve();
+    if (steps.length === 0) return Promise.resolve();
+
+    const check = this.applyTargetPriceCheck(context, steps);
+    // Avoid an unhandled rejection if rate limiting rejects before callers await this.
+    check.catch(() => {});
+    return check;
   }
 
-  private async authenticateVirtualModelRequest(params: {
+  private resolveRequestTargets(params: {
     context: CachedResolveContext;
     policyMatcher: ReturnType<typeof compileGatewayModelAccessPolicies>;
-    virtualModelSlug: string;
+    model: string;
     apiFormat: GatewayApiFormat;
-    deferModelPriceCheck?: boolean;
-  }): Promise<GatewayApiKeyAuthContext> {
-    const { context, policyMatcher, virtualModelSlug } = params;
-    const fullSlug = formatGatewayVirtualModelSlug(virtualModelSlug);
-    assertModelSlugAllowed({
-      slug: fullSlug,
-      keyAllowedModels: context.keyAllowedModels,
-      policyMatcher,
-    });
-
-    const virtualModel = (context.virtualModels ?? []).find(
-      (candidate) => candidate.slug === virtualModelSlug,
-    );
-    if (!virtualModel) {
-      throw new GatewayControlPlaneError("Virtual model not found", 404);
-    }
-
-    const steps = buildVirtualModelRouteSteps(
-      virtualModel.steps,
-      context.connections,
-      params.apiFormat,
-    );
-    const primaryTarget = steps[0]?.targets[0] ?? null;
-    if (!primaryTarget) {
+  }): {
+    policySlug: string | null;
+    steps: GatewayVirtualModelResolvedStep[];
+    fallbackModel: string | null;
+    virtualModel: { id: string; slug: string } | null;
+  } {
+    const { context, policyMatcher, model, apiFormat } = params;
+    const virtualModelSlug = parseGatewayVirtualModelSlug(model);
+    if (virtualModelSlug !== null) {
+      const fullSlug = formatGatewayVirtualModelSlug(virtualModelSlug);
+      // Enforce policy before existence check so denied callers cannot probe slugs.
+      assertModelSlugAllowed({
+        slug: fullSlug,
+        keyAllowedModels: context.keyAllowedModels,
+        policyMatcher,
+      });
+      const virtualModel = (context.virtualModels ?? []).find(
+        (candidate) => candidate.slug === virtualModelSlug,
+      );
+      if (!virtualModel) {
+        throw new GatewayControlPlaneError("Virtual model not found", 404);
+      }
       return {
-        ...context,
-        connection: null,
-        providerModel: null,
-        virtualModelRoute: null,
-        requestOptions: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
+        policySlug: fullSlug,
+        steps: buildVirtualModelRouteSteps(
+          virtualModel.steps,
+          context.connections,
+          apiFormat,
+        ),
+        fallbackModel: null,
+        virtualModel: { id: virtualModel.id, slug: virtualModel.slug },
       };
     }
 
-    const allTargetsReportBilledCost = steps.every((step) =>
-      step.targets.every((target) =>
-        providerReportsBilledCost(target.connection.provider),
-      ),
-    );
-    const accessState = evaluateModelAccessPolicy({
-      slug: fullSlug,
-      keyAllowedModels: context.keyAllowedModels,
+    const route = this.modelRoutingService.resolve(
+      model,
+      context.connections,
+      apiFormat,
+      context.keyAllowedModels,
       policyMatcher,
-      reportsBilledCost: allTargetsReportBilledCost,
-    });
-
-    const authContext: GatewayApiKeyAuthContext = {
-      ...context,
-      connection: primaryTarget.connection,
-      providerModel: primaryTarget.providerModel,
-      virtualModelRoute: {
-        id: virtualModel.id,
-        slug: virtualModel.slug,
-        steps,
-      },
-      ...accessState,
-    };
-    if (!params.deferModelPriceCheck) {
-      await this.verifyModelPrice(authContext);
+    );
+    if (!route) {
+      throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
-    return authContext;
+    if (!route.connection) {
+      return {
+        policySlug: null,
+        steps: [],
+        fallbackModel: route.providerModel,
+        virtualModel: null,
+      };
+    }
+    return {
+      policySlug: formatGatewayModelSlug(
+        route.connection.name,
+        route.providerModel,
+      ),
+      steps: [
+        {
+          strategy: "weighted",
+          targets: [
+            {
+              connection: route.connection,
+              providerModel: route.providerModel,
+              weight: 100,
+            },
+          ],
+        },
+      ],
+      fallbackModel: route.providerModel,
+      virtualModel: null,
+    };
   }
 
-  private async verifyVirtualModelPrice(
+  private async applyTargetPriceCheck(
     context: GatewayApiKeyAuthContext,
+    steps: GatewayVirtualModelResolvedStep[],
   ): Promise<void> {
-    const route = context.virtualModelRoute;
-    if (!route) return;
     const nonBilledModels = [
       ...new Set(
-        route.steps.flatMap((step) =>
+        steps.flatMap((step) =>
           step.targets
             .filter(
               (target) =>
@@ -310,16 +313,12 @@ export class GatewayApiKeyAuthenticator {
       Object.hasOwn(orgPrices, target.providerModel);
 
     if (context.requiresModelPriceCheck) {
-      const filteredSteps: GatewayVirtualModelResolvedStep[] = [];
-      for (const step of route.steps) {
-        const pricedTargets = step.targets.filter(isTargetPriced);
-        if (pricedTargets.length > 0) {
-          filteredSteps.push({
-            strategy: step.strategy,
-            targets: pricedTargets,
-          });
-        }
-      }
+      const filteredSteps = steps
+        .map((step) => ({
+          strategy: step.strategy,
+          targets: step.targets.filter(isTargetPriced),
+        }))
+        .filter((step) => step.targets.length > 0);
       const primary = filteredSteps[0]?.targets[0];
       if (!primary) {
         throw new GatewayControlPlaneError(
@@ -328,44 +327,21 @@ export class GatewayApiKeyAuthenticator {
           "model_not_allowed",
         );
       }
-      route.steps = filteredSteps;
+      if (context.virtualModelRoute) {
+        context.virtualModelRoute.steps = filteredSteps;
+      }
       context.connection = primary.connection;
       context.providerModel = primary.providerModel;
       return;
     }
 
     if (context.deferredPricedRequestOptions) {
-      const allPriced = route.steps.every((step) =>
+      const allPriced = steps.every((step) =>
         step.targets.every(isTargetPriced),
       );
       if (allPriced) {
         context.requestOptions = context.deferredPricedRequestOptions;
       }
-    }
-  }
-
-  private async isModelPriced(
-    organizationId: string,
-    providerModel: string,
-  ): Promise<boolean> {
-    const prices = await findOrganizationModelPrices({
-      organizationId,
-      models: [providerModel],
-      prismaClient: this.prisma,
-    });
-    return Object.hasOwn(prices, providerModel);
-  }
-
-  private async assertModelPriced(
-    organizationId: string,
-    providerModel: string,
-  ): Promise<void> {
-    if (!(await this.isModelPriced(organizationId, providerModel))) {
-      throw new GatewayControlPlaneError(
-        "Model is not allowed for this provider connection",
-        403,
-        "model_not_allowed",
-      );
     }
   }
 
