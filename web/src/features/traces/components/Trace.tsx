@@ -35,6 +35,7 @@ import { TraceTimeline } from "@/src/features/traces/components/TraceTimeline/Tr
 import { useIsMobile } from "@/src/hooks/use-mobile";
 import { useTraceComments } from "@/src/features/traces/hooks/useTraceComments";
 import { TraceGraphView } from "@/src/features/traces/components/TraceGraphView/TraceGraphView";
+import { TraceGraphViewLoading } from "@/src/features/traces/components/TraceGraphView/TraceGraphViewLoading";
 
 import { useMemo, type ReactNode } from "react";
 import { useRouter } from "next/router";
@@ -493,7 +494,6 @@ function TraceContent({
   sessionError: { onRetry: () => void } | null;
 } & Pick<TraceProps, "header">) {
   const isMobile = useIsMobile();
-  const { isGraphViewAvailable } = useTraceGraphData();
   const { isPlaceholderData, scope, projectId, trace } = useTraceData();
   const { presentation, isEmbedded } = useTracePresentation();
   const [traceView, setTraceView] = useQueryParam("traceView", StringParam);
@@ -568,7 +568,7 @@ function TraceContent({
   ) : null;
 
   const panels = isMobile ? (
-    <MobileTraceContent shouldShowGraph={isGraphViewAvailable} />
+    <MobileTraceContent />
   ) : (
     <DesktopTraceContent desktopLayout={desktopLayout} />
   );
@@ -904,13 +904,28 @@ function DesktopTraceWorkspace({
  *   has no mobile entry point yet — its input lives in the desktop-only
  *   navigation header — so no TraceSearchList is wired on mobile (follow-up).
  */
-function MobileTraceContent({ shouldShowGraph }: { shouldShowGraph: boolean }) {
+function MobileTraceContent() {
+  const {
+    isGraphViewAvailable,
+    isLoading: isGraphLoading,
+    agentGraphData,
+  } = useTraceGraphData();
+  const showGraphTab = isGraphViewAvailable || isGraphLoading;
+  const hasGraphContent =
+    showGraphTab &&
+    (isGraphLoading || (isGraphViewAvailable && agentGraphData.length > 0));
+  const graph = !hasGraphContent ? null : isGraphLoading ? (
+    <TraceGraphViewLoading />
+  ) : (
+    <TraceGraphView />
+  );
+
   return (
     <TraceLayoutMobile
-      showGraph={shouldShowGraph}
+      showGraph={showGraphTab}
       tree={<TraceTree />}
       timeline={<TraceTimeline />}
-      graph={shouldShowGraph ? <TraceGraphView /> : null}
+      graph={graph}
       info={<TracePanelDetail />}
     />
   );

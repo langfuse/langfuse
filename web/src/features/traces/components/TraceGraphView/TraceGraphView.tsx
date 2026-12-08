@@ -23,7 +23,7 @@ export function TraceGraphView() {
     selectNode,
     selectionLocked,
   } = useSelection();
-  const { agentGraphData, isLoading } = useTraceGraphData();
+  const { agentGraphData } = useTraceGraphData();
   const { graphViewMode, setGraphViewMode } = useViewPreferences();
   // The trace panel's search box, resolved by the same hook the Timeline reads.
   // The graph projects these observation ids onto its own nodes, which is
@@ -64,22 +64,6 @@ export function TraceGraphView() {
     },
     [setSelectedNodeId, selectNode],
   );
-
-  if (isLoading) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <span className="text-muted-foreground text-sm">Loading graph...</span>
-      </div>
-    );
-  }
-
-  if (agentGraphData.length === 0) {
-    return (
-      <div className="flex h-full w-full items-center justify-center">
-        <span className="text-muted-foreground text-sm">No graph data</span>
-      </div>
-    );
-  }
 
   return (
     <TraceGraphViewComponent
