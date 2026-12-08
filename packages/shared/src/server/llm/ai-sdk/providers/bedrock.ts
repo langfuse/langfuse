@@ -178,6 +178,7 @@ export function createDefaultBedrockProviderAuth(params?: {
           refreshMarginMs: DEFAULT_BEDROCK_REFRESH_MARGIN_MS,
           minRemainingMs: DEFAULT_BEDROCK_MIN_REMAINING_MS,
           backoffWithoutValidCredentials: false,
+          cacheWithoutExpiration: false,
           timeoutMs: DEFAULT_BEDROCK_CREDENTIAL_TIMEOUT_MS,
         },
       ),

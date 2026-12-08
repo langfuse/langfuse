@@ -29,6 +29,7 @@ export function createSessionCache<T extends ExpiringCredentials>() {
     valid,
     assume,
     backoffWithoutValidCredentials,
+    cacheWithoutExpiration,
     timeoutMs,
   }: {
     key: string;
@@ -36,6 +37,7 @@ export function createSessionCache<T extends ExpiringCredentials>() {
     valid: T | undefined;
     assume: () => Promise<T>;
     backoffWithoutValidCredentials: boolean;
+    cacheWithoutExpiration: boolean;
     timeoutMs?: number;
   }) => {
     const attempt = Promise.resolve().then(assume);
@@ -63,7 +65,11 @@ export function createSessionCache<T extends ExpiringCredentials>() {
     const inFlight = settled.then(
       (credentials) => {
         if (entries.get(key)?.inFlight === inFlight) {
-          entries.set(key, { version, credentials });
+          if (credentials?.expiration !== undefined || cacheWithoutExpiration) {
+            entries.set(key, { version, credentials });
+          } else {
+            entries.delete(key);
+          }
         }
         return credentials;
       },
@@ -95,7 +101,14 @@ export function createSessionCache<T extends ExpiringCredentials>() {
             timeoutFailureEntry !== undefined &&
             entries.get(key) === timeoutFailureEntry
           ) {
-            entries.set(key, { version, credentials });
+            if (
+              credentials?.expiration !== undefined ||
+              cacheWithoutExpiration
+            ) {
+              entries.set(key, { version, credentials });
+            } else {
+              entries.delete(key);
+            }
           }
         },
         () => {},
@@ -124,6 +137,7 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       refreshMarginMs?: number;
       minRemainingMs?: number;
       backoffWithoutValidCredentials?: boolean;
+      cacheWithoutExpiration?: boolean;
       timeoutMs?: number;
     },
   ) => {
@@ -145,6 +159,7 @@ export function createSessionCache<T extends ExpiringCredentials>() {
       assume,
       backoffWithoutValidCredentials:
         options?.backoffWithoutValidCredentials ?? true,
+      cacheWithoutExpiration: options?.cacheWithoutExpiration ?? true,
       timeoutMs: options?.timeoutMs,
     });
     store(key, { version, credentials: valid, inFlight });

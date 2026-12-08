@@ -379,6 +379,39 @@ describe("resolveBedrockProviderAuth", () => {
       fromNodeProviderChain.mockImplementation(() => vi.fn());
     }
   });
+
+  it("does not cache default credentials without an expiration so rotated static keys take effect", async () => {
+    try {
+      const initialKey = {
+        accessKeyId: "AKIA-FIRST",
+        secretAccessKey: "first-secret",
+      };
+      const rotatedKey = {
+        accessKeyId: "AKIA-SECOND",
+        secretAccessKey: "second-secret",
+      };
+      const resolveCredentials = vi
+        .fn()
+        .mockResolvedValueOnce(initialKey)
+        .mockResolvedValueOnce(rotatedKey);
+      fromNodeProviderChain.mockReset();
+      fromNodeProviderChain.mockImplementation(() => resolveCredentials);
+
+      const first = await createDefaultBedrockProviderAuth({
+        profile: "static-key-bedrock-test",
+      }).credentialProvider();
+      const second = await createDefaultBedrockProviderAuth({
+        profile: "static-key-bedrock-test",
+      }).credentialProvider();
+
+      expect(first).toBe(initialKey);
+      expect(second).toBe(rotatedKey);
+      expect(resolveCredentials).toHaveBeenCalledTimes(2);
+    } finally {
+      fromNodeProviderChain.mockReset();
+      fromNodeProviderChain.mockImplementation(() => vi.fn());
+    }
+  });
 });
 
 function writeProcessEnv(name: string, value: string | undefined) {
