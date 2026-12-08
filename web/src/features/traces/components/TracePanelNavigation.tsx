@@ -62,7 +62,7 @@ export function TracePanelNavigation() {
       if (isGraphLoading) {
         return <TraceGraphView variant="loading" />;
       }
-      return <TraceGraphView variant="ready" />;
+      return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
     }
     if (isTimelineView) {
       return <TraceTimeline />;
@@ -71,7 +71,7 @@ export function TracePanelNavigation() {
       return <TraceSearchList />;
     }
     return <TraceTree />;
-  }, [hasQuery, isGraphLoading, isGraphView, isTimelineView]);
+  }, [agentGraphData, hasQuery, isGraphLoading, isGraphView, isTimelineView]);
 
   return content;
 }

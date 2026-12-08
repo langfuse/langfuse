@@ -920,8 +920,8 @@ function MobileTraceContent() {
     if (isGraphLoading) {
       return <TraceGraphView variant="loading" />;
     }
-    return <TraceGraphView variant="ready" />;
-  }, [hasGraphContent, isGraphLoading]);
+    return <TraceGraphView variant="ready" agentGraphData={agentGraphData} />;
+  }, [agentGraphData, hasGraphContent, isGraphLoading]);
 
   return (
     <TraceLayoutMobile

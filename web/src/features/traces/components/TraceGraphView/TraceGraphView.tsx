@@ -2,22 +2,30 @@
  * TraceGraphView wrapper
  *
  * This component wraps the TraceGraphView from features/trace-graph-view/
- * and uses data from GraphDataContext.
+ * Parent panels pass agent graph data when variant is ready.
  */
 
 import { useCallback } from "react";
 import { TraceGraphView as TraceGraphViewComponent } from "@/src/features/trace-graph-view/components/TraceGraphView";
-import { type GraphViewMode } from "@/src/features/trace-graph-view/types";
-import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataProvider";
+import {
+  type AgentGraphDataResponse,
+  type GraphViewMode,
+} from "@/src/features/trace-graph-view/types";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
 import { useTraceSearchMatches } from "@/src/features/traces/hooks/useTraceSearchMatches";
 import { useSelection } from "../../contexts/SelectionProvider";
 
-export type TraceGraphViewProps = { variant: "loading" } | { variant: "ready" };
+export type TraceGraphViewProps =
+  | { variant: "loading" }
+  | { variant: "ready"; agentGraphData: AgentGraphDataResponse[] };
 
-function TraceGraphViewReady() {
+function TraceGraphViewReady({
+  agentGraphData,
+}: {
+  agentGraphData: AgentGraphDataResponse[];
+}) {
   const {
     defaultObservationId,
     selectedNodeId,
@@ -25,7 +33,6 @@ function TraceGraphViewReady() {
     selectNode,
     selectionLocked,
   } = useSelection();
-  const { agentGraphData } = useTraceGraphData();
   const { graphViewMode, setGraphViewMode } = useViewPreferences();
   // The trace panel's search box, resolved by the same hook the Timeline reads.
   // The graph projects these observation ids onto its own nodes, which is
@@ -96,5 +103,5 @@ export function TraceGraphView(props: TraceGraphViewProps) {
     );
   }
 
-  return <TraceGraphViewReady />;
+  return <TraceGraphViewReady agentGraphData={props.agentGraphData} />;
 }
