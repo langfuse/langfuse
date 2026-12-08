@@ -6,12 +6,16 @@
 export function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
-  message = `Operation timed out after ${timeoutMs}ms`,
+  onTimeout:
+    | string
+    | (() => Error) = `Operation timed out after ${timeoutMs}ms`,
 ): Promise<T> {
   promise.catch(() => {});
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error(message));
+      reject(
+        typeof onTimeout === "function" ? onTimeout() : new Error(onTimeout),
+      );
     }, timeoutMs);
     promise.then(
       (value) => {
