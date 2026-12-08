@@ -4257,6 +4257,48 @@ describe("batch export test suite", () => {
         expect(parseFile(clickhouseFile, format)).toEqual(workerRows);
       }
     });
+
+    it("exports a score named like a relation of the export query", async () => {
+      // Each score name becomes an output column, so short names like `e` or
+      // `s` must not collide with the export query's relations. A score
+      // named exactly like one of those relations (`__lf_s`) gets no column.
+      const { projectId } = await createOrgProjectAndApiKey();
+      const traceId = randomUUID();
+      const event = createEvent({ project_id: projectId, trace_id: traceId });
+      await createEventsCh([event]);
+      const names = ["e", "s", "ts", "r", "scores_agg", "__lf_s"];
+      await createScoresCh(
+        names.map((name, index) =>
+          createTraceScore({
+            project_id: projectId,
+            trace_id: traceId,
+            observation_id: event.span_id,
+            name,
+            value: index,
+          }),
+        ),
+      );
+
+      const chunks: Buffer[] = [];
+      for await (const chunk of await getEventsExportFileStream({
+        projectId,
+        cutoffCreatedAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+        filter: [],
+        fileFormat: "JSON",
+      })) {
+        chunks.push(Buffer.from(chunk));
+      }
+      const [row] = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+
+      expect(row).toMatchObject({
+        e: [0],
+        s: [1],
+        ts: [2],
+        r: [3],
+        scores_agg: [4],
+      });
+      expect(row).not.toHaveProperty("__lf_s");
+    });
   });
 });
 
