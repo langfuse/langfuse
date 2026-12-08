@@ -37,11 +37,12 @@ export function useRefreshTraceScores({
       })
     ) {
       try {
-        // Mark stale without refetching. A refetching invalidate cancels any
-        // in-flight scoresForTrace observer and rejects with CancelledError.
+        // Refetch every partial match (including the timestamped observer in
+        // useEventsTraceData) without cancelling an in-flight scoresForTrace.
         await utils.events.scoresForTrace.invalidate(
           { projectId, traceId },
-          { refetchType: "none" },
+          undefined,
+          { cancelRefetch: false },
         );
         const refreshed = await utils.events.scoresForTrace.fetch(
           { projectId, traceId },

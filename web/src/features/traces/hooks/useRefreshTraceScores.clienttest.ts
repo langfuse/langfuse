@@ -64,6 +64,11 @@ describe("useRefreshTraceScores", () => {
     mocks.fetchScores.mockRejectedValue(new CancelledError());
 
     await expect(refresh()()).resolves.toBeUndefined();
+    expect(mocks.invalidateScores).toHaveBeenCalledWith(
+      { projectId: "project", traceId: "trace" },
+      undefined,
+      { cancelRefetch: false },
+    );
     expect(mocks.setSessionObservations).not.toHaveBeenCalled();
   });
 });
