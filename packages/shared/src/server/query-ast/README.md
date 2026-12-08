@@ -15,9 +15,10 @@ changing how it emits SQL.
 - `exec.ts` — `queryClickhouseAst(query, { projectId, … })`: compiles a select, runs it through `queryClickhouse` and types its rows from the builder (`WireRow`).
 - `schemaReferences.ts` — the first pass: rejects three-part column
   references (`a.b.c`), so later passes read a qualifier as its relation.
-- `ctes.ts` — the second pass: rejects CTE and FROM/JOIN names that could
+- `outputNames.ts` — the second pass: rejects two different select-list items of one select under one alias (`t.id as x, t.name as x`), where ClickHouse would fail at run time with `MULTIPLE_EXPRESSIONS_FOR_ALIAS`.
+- `ctes.ts` — the third pass: rejects CTE and FROM/JOIN names that could
   mean two relations, so later passes read every registry name as its table.
-- `shadowing.ts` — the third pass: rejects an expression alias, ARRAY JOIN alias or lambda parameter named like a FROM/JOIN relation or CTE, and a FROM/JOIN alias named like a registry column, so `t.project_id` always reads relation `t`.
+- `shadowing.ts` — the fourth pass: rejects an expression alias, ARRAY JOIN alias or lambda parameter named like a FROM/JOIN relation or CTE, and a FROM/JOIN alias named like a registry column, so `t.project_id` always reads relation `t`.
 - `tenancy.ts` — the tenancy injection pass.
 - `schema.ts` — the physical table registry: one `defineTable` declaration per relation drives the Kysely row types (`ClickHouseDatabase`), the bind types the compiler types values and checks `sum()` / `avg()` arguments with (`TABLE_BIND_TYPES`, `NUMERIC_BIND_TYPES`) and the per-table dedup specs (`DEDUP_SPECS`) — instead of hand-maintained tables that drift.
 - `compiler.ts` / `transformer.ts` / `dialect.ts` / `nodes.ts` — the dialect. The compiler rejects `sum()` / `avg()` over a non-numeric column it can type: one read through its qualifier, `sql.ref`, an output alias, or a CTE or subquery column passed through unchanged. Computed outputs, untyped subcolumns (`metadata.a`), ARRAY JOIN aliases and unresolved names pass to ClickHouse unchecked.
@@ -122,7 +123,7 @@ must carry the `.golden.test.ts` suffix to run there.
 - **New helpers go in the matching `extensions/` topic module, are re-exported from `extensions.ts`, and follow the existing ones.** Declare the result as `ChExpression<T>`, not the spelled-out `ExpressionWrapper` type, and build calls through `functionCall` / `aggregate`, or compose existing helpers (`literal`, `mapFilter`, …), instead of creating `FunctionNode` / `AggregateFunctionNode` by hand. Custom nodes (`ArrayIndexNode`, `ParametricAggregateNode`, …) and operators no helper covers stay hand-built. The checklist for a new function is in [`AGENTS.md`](./AGENTS.md).
   - **`aggregate` for aggregates, `functionCall` for the rest.** Dedup (`dedup.ts`) and the `sum`/`avg` type check (`compiler.ts`) find aggregates by node kind (`AggregateFunctionNode`), so an aggregate built with `functionCall` slips past them.
   - **Type the result as ClickHouse returns it.** A result that is NULL for a `Nullable` argument carries the argument's `null` (`dateDiff`, `sum`); an aggregate that is NULL or NaN over no rows or all-NULL rows is `T | null` (`medianExact`, `avgIf`); integers, 64-bit included, are `number` (`count`, `cityHash64`).
-  - **Higher-order functions take a callback and build the lambda with the private `lambda()`**, never a hand-written `->`: copy `arrayFilter` (fixed parameter) or `arrayMap` (caller-named parameter, checked against `PARAM_NAME`). `lambda()` suffixes nested parameters with their depth so an inner one cannot shadow an outer one.
+  - **Higher-order functions take a callback and build the lambda with the private `lambda()`**, never a hand-written `->`, so they go in the `lambdas` topic module, an array helper too: `lambda()` is private to it. Copy `arrayFilter` (fixed parameter) or `arrayMap` (caller-named parameter, checked against `PARAM_NAME`). `lambda()` suffixes nested parameters with their depth so an inner one cannot shadow an outer one.
   - **Test a new helper with one case in `extensions.test.ts`** that compiles it through `compileClickhouseQuery` and asserts the exact SQL; add an `expectTypeOf` line to "64-bit results" when the result type is the point. `*.golden.test.ts` baselines are for migrated call sites, not helpers.
 - **An array column of a left-joined relation is never NULL.** Kysely types every column on the right of a left join as nullable, but ClickHouse has no `Nullable(Array(…))` and, with the default `join_use_nulls = 0`, fills a row without a match with the column default, `[]`. Pass such a column to an array helper as `eb.ref("s.scores_avg").$notNull()`, not via `ifNull` or a cast.
 - **ClickHouse-only clauses use `$call(helper())`** — not fluent builder
@@ -457,8 +458,12 @@ and it is where tenancy is enforced:
 1. A missing/empty `projectId` throws (`QueryCompileError`) — `projectId` is a
    required parameter, so omitting it is also a compile-time type error.
    `SchemaReferencePlugin` rejects three-part column references (`a.b.c`; use
-   `tupleArrayField` for a tuple field). `CteNamePlugin` then rejects the CTE
-   names the rules above forbid; it runs before every pass but the first. A
+   `tupleArrayField` for a tuple field). `DuplicateOutputNamePlugin` then
+   rejects with `QueryCompileError` two select-list items of one select under
+   one alias whose expressions differ as written (`t.id as x, t.name as x`);
+   one expression twice under one alias, and unaliased items, pass.
+   `CteNamePlugin` then rejects the CTE names the rules above forbid; it runs
+   after those two. A
    FROM/JOIN name that resolves to no registry table or CTE in scope, a schema-qualified name, and a name two FROM/JOIN items of one select share, throw `UnscopedRelationError`; naming errors throw
    `QueryCompileError`. `NameShadowingPlugin` then rejects names ClickHouse could resolve before a relation (see `shadowing.ts`) with `UnscopedRelationError`. A root that is not a select (delete, update, insert) throws `QueryCompileError` before any pass runs.
 2. `TenancyInjectionPlugin` walks every FROM/JOIN and injects
@@ -549,6 +554,7 @@ A pass's guarantee is tested with only that pass applied, so another pass cannot
 - tenancy, `new TenancyInjectionPlugin(projectId)` from `./tenancy`: `tenancy.golden.test.ts`, every join type × FROM table or subquery × ON scope, caller WHERE scope or a caller WHERE on `project_id` that does not scope, plus reads in an IN subquery, a scalar subquery and a CTE body, each rejected or executed with no other project's row surviving; the other tenancy rejections in "tenancy injection" in `nodes.test.ts`;
 - dedup, `new DedupLoweringPlugin()` from `./dedup`: `dedup.golden.test.ts`, one row per key, the latest version, per read shape;
 - routing, `new EventsTableRoutingPlugin()` from `./eventsRouting`: "routing pass alone" in `eventsRouting.test.ts`;
+- duplicate output names, `new DuplicateOutputNamePlugin()` from `./outputNames`: `outputNames.test.ts`;
 - CTE names, `new CteNamePlugin()` from `./ctes`: the CTE-name rejections in `nodes.test.ts`;
 - schema references, `new SchemaReferencePlugin()` from `./schemaReferences`: `schemaReferences.test.ts`;
 - ARRAY JOIN, LIMIT BY, WITH FILL, FINAL and views are builder plugins, not passes: "builder plugins alone" in `composition.test.ts` renders the builder's own tree, `renderPassOutput(query.toOperationNode())`, and checks each clause survives each pass, FINAL and views attaching where called.

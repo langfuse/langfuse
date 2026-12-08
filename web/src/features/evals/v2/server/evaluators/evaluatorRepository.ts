@@ -52,12 +52,17 @@ const visibleEvaluatorWhere = {
   type: { not: EvalTemplateType.FACET },
 } as const satisfies Prisma.EvaluatorWhereInput;
 
-/** Trace transcript rules map `threads`, which the public mapping contract cannot express. */
-const publicEvaluationRuleAssignments = (projectId: string) =>
+/** Trace transcript rule assignments are left out unless the caller opts in. */
+const evaluationRuleAssignments = (
+  projectId: string,
+  includeTraceTranscriptAssignments = false,
+) =>
   ({
     where: {
       projectId,
-      evaluationRule: { targetObject: { not: TopicsTargetObject } },
+      ...(includeTraceTranscriptAssignments
+        ? {}
+        : { evaluationRule: { targetObject: { not: TopicsTargetObject } } }),
     },
     orderBy: { createdAt: "desc" },
     select: {
@@ -391,6 +396,7 @@ export async function listEvaluatorsCursor(params: {
   cursor?: { createdAt: Date; id: string };
   search?: string;
   types?: EvalTemplateType[];
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   const baseWhere: Prisma.EvaluatorWhereInput = {
     AND: [
@@ -421,7 +427,10 @@ export async function listEvaluatorsCursor(params: {
     include: {
       versions: latestVersionWithCreator,
       createdByUser,
-      assignments: publicEvaluationRuleAssignments(params.projectId),
+      assignments: evaluationRuleAssignments(
+        params.projectId,
+        params.includeTraceTranscriptAssignments,
+      ),
     },
   });
   const hasMore = records.length > params.limit;
@@ -568,6 +577,7 @@ export function findEvaluator(params: {
   prisma: PrismaClient | PrismaTransaction;
   projectId: string;
   evaluatorId: string;
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   return params.prisma.evaluator.findFirst({
     where: {
@@ -578,7 +588,10 @@ export function findEvaluator(params: {
     include: {
       versions: latestVersionWithCreator,
       createdByUser,
-      assignments: publicEvaluationRuleAssignments(params.projectId),
+      assignments: evaluationRuleAssignments(
+        params.projectId,
+        params.includeTraceTranscriptAssignments,
+      ),
     },
   });
 }
@@ -711,7 +724,7 @@ export function createEvaluator(params: {
     include: {
       versions: latestVersionWithCreator,
       createdByUser,
-      assignments: publicEvaluationRuleAssignments(params.input.projectId),
+      assignments: evaluationRuleAssignments(params.input.projectId),
     },
   });
 }

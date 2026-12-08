@@ -1,4 +1,8 @@
-import { EvalTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  InvalidRequestError,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import type { ApiAccessScope } from "@langfuse/shared/src/server";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -12,22 +16,28 @@ import {
   encodeResourceCursor,
   type ResourceCursorType,
 } from "@/src/features/public-api/types/evaluation/evaluators";
+import type { PublicEvaluationRuleTargetType } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
   toInternalAssignments,
   toInternalFilters,
   toPublicRule,
+  toPublicRuleTarget,
+  toRuleTargetObjects,
 } from "./evaluationAdapters";
 
 function ruleService(auditScope: ApiAccessScope) {
-  return new RuleService(prisma, ({ action, ruleId, projectId }) =>
-    auditLog({
-      action,
-      resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-      resourceId: ruleId,
-      projectId,
-      orgId: auditScope.orgId,
-      apiKeyId: auditScope.apiKeyId,
-    }),
+  return new RuleService(
+    prisma,
+    ({ action, ruleId, projectId }) =>
+      auditLog({
+        action,
+        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: ruleId,
+        projectId,
+        orgId: auditScope.orgId,
+        apiKeyId: auditScope.apiKeyId,
+      }),
+    { includeTraceTranscriptRules: true },
   );
 }
 
@@ -35,11 +45,15 @@ export async function listEvaluationRulesForPublicApi(params: {
   projectId: string;
   limit: number;
   cursor?: ResourceCursorType;
+  target?: PublicEvaluationRuleTargetType;
   auditScope: ApiAccessScope;
 }) {
   const result = await ruleService(params.auditScope).listCursor({
     projectId: params.projectId,
     limit: params.limit,
+    targetObjects: params.target
+      ? toRuleTargetObjects(params.target)
+      : undefined,
     cursor: params.cursor
       ? {
           createdAt: new Date(params.cursor.lastCreatedAt),
@@ -48,7 +62,10 @@ export async function listEvaluationRulesForPublicApi(params: {
       : undefined,
   });
   return {
-    data: result.rules.map(toPublicRule),
+    // Skipping leaves short pages; the cursor still comes from the stored rows.
+    data: result.rules
+      .filter((rule) => toPublicRuleTarget(rule) !== undefined)
+      .map(toPublicRule),
     meta: result.nextCursor
       ? {
           cursor: encodeResourceCursor({
@@ -97,14 +114,41 @@ export async function createEvaluationRuleForPublicApi(params: {
   );
 }
 
+// Trace rules accept experiment filters internally, but the public API does
+// not offer them.
+const TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS = new Set([
+  "experimentId",
+  "experimentName",
+  "datasetId",
+  "isExperimentItemRootSpan",
+]);
+
 export async function updateEvaluationRuleForPublicApi(params: {
   projectId: string;
   evaluationRuleId: string;
   input: UpdateEvaluationRuleBodyType;
   auditScope: ApiAccessScope;
 }) {
+  const service = ruleService(params.auditScope);
+  if (params.input.filter) {
+    const current = await service.get(
+      params.projectId,
+      params.evaluationRuleId,
+    );
+    const unsupported =
+      current.targetObject === TopicsTargetObject
+        ? params.input.filter.find((filter) =>
+            TRACE_RULE_UNSUPPORTED_FILTER_COLUMNS.has(filter.column),
+          )
+        : undefined;
+    if (unsupported) {
+      throw new InvalidRequestError(
+        `Filter column "${unsupported.column}" is not supported on trace rules.`,
+      );
+    }
+  }
   return toPublicRule(
-    await ruleService(params.auditScope).update({
+    await service.update({
       projectId: params.projectId,
       ruleId: params.evaluationRuleId,
       name: params.input.name,
