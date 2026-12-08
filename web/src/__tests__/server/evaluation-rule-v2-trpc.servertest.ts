@@ -442,22 +442,9 @@ describe("evaluation rule v2 tRPC", () => {
     });
   });
 
-  it("saves the project idle time only inside the trace evals gate and the idle bounds", async () => {
+  it("saves the project idle time on Cloud and self-hosted, only inside the idle bounds", async () => {
     const originalRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
     try {
-      await expect(
-        caller.evalsV2.rules.saveTracingReadinessSettings({
-          projectId,
-          traceIdleMs: 120_000,
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      expect(
-        await prisma.tracingReadinessSettings.findUnique({
-          where: { projectId },
-        }),
-      ).toBeNull();
-
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "DEV";
       await expect(
         caller.evalsV2.rules.saveTracingReadinessSettings({
@@ -495,6 +482,17 @@ describe("evaluation rule v2 tRPC", () => {
         },
       });
       expect(log?.after).toContain("120000");
+
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+      await expect(
+        caller.evalsV2.rules.saveTracingReadinessSettings({
+          projectId,
+          traceIdleMs: 300_000,
+        }),
+      ).resolves.toEqual({ traceIdleMs: 300_000 });
+      await expect(
+        caller.evalsV2.rules.tracingReadinessSettings({ projectId }),
+      ).resolves.toEqual({ traceIdleMs: 300_000 });
     } finally {
       (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalRegion;
       await prisma.tracingReadinessSettings.deleteMany({

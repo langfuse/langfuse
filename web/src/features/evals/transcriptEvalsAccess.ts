@@ -1,9 +1,13 @@
 import { type Session } from "next-auth";
 import { useSession } from "next-auth/react";
-import { env } from "@/src/env.mjs";
 import { hasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 
-/** Visibility gate for every trace evals surface: Langfuse Cloud, and evaluator:read or evaluationRule:read. */
+/**
+ * Visibility gate for every trace evals surface, on Langfuse Cloud and
+ * self-hosted alike: evaluator:read or evaluationRule:read, and never in the
+ * `legacy` v4 write mode, which does not write the events table trace rules
+ * run on.
+ */
 export function canViewTraceTranscriptsEvals(
   session: Session | null,
   projectId: string | null | undefined,
@@ -11,7 +15,6 @@ export function canViewTraceTranscriptsEvals(
   // Legacy deployments never write the events table trace rules run on.
   if (session?.environment.v4WriteMode === "legacy") return false;
   return (
-    Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) &&
     !!projectId &&
     (hasProjectAccess({ session, projectId, scope: "evaluator:read" }) ||
       hasProjectAccess({ session, projectId, scope: "evaluationRule:read" }))
