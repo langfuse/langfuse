@@ -14,6 +14,8 @@ import {
   recordIncrement,
   dispatchProjectNotification,
   fetchWithSecureRedirects,
+  classifyCustomerFault,
+  type CustomerFaultReason,
 } from "@langfuse/shared/src/server";
 import {
   buildAnalyticsRedirectOptions,
@@ -32,10 +34,6 @@ import { PostHog } from "posthog-node";
 import { recordExportVolume } from "../../services/exportVolumeMetric";
 import { isExportCaughtUp } from "../../services/exportStalenessMetric";
 import { assertExportSourceWritable } from "../exportWriteModeGuard";
-import {
-  classifyCustomerFault,
-  type CustomerFaultReason,
-} from "../integrations/customerFaultClassification";
 import { isFinalBullmqAttempt } from "../integrations/bullmqAttempts";
 import { env, v4WritesToLegacyTables } from "../../env";
 

@@ -10,6 +10,8 @@ import {
   getEventsForAnalyticsIntegrations,
   getCurrentSpan,
   recordIncrement,
+  classifyCustomerFault,
+  type CustomerFaultReason,
 } from "@langfuse/shared/src/server";
 import { decrypt } from "@langfuse/shared/encryption";
 import { MixpanelClient } from "./mixpanelClient";
@@ -23,10 +25,6 @@ import {
 } from "./transformers";
 import { env, v4WritesToLegacyTables } from "../../env";
 import { assertExportSourceWritable } from "../exportWriteModeGuard";
-import {
-  classifyCustomerFault,
-  type CustomerFaultReason,
-} from "../integrations/customerFaultClassification";
 
 /** @internal */
 export const MIXPANEL_INTEGRATION_CUSTOMER_FAULT_METRIC =
