@@ -102,11 +102,6 @@ exports[`golden: topics lookups > hasStoredTopicSummaries cache=miss 1`] = `
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "langfuse",
-      "param3": [
-        "llm-as-a-judge",
-        "topics-internal",
-      ],
     },
     "route": "topics-has-summaries",
     "sql": "SELECT 1 AS found
@@ -114,8 +109,8 @@ FROM topic_facet_summaries AS s
 WHERE (s.project_id = {param1:String})
     AND (s.unit_type = 'trace')
     AND (s.processing_state = 'complete')
-    AND (NOT startsWith(s.environment, {param2:String}))
-    AND (s.environment NOT IN ({param3:Array(String)}))
+    AND (NOT startsWith(s.environment, 'langfuse'))
+    AND (s.environment NOT IN ('llm-as-a-judge', 'topics-internal'))
 LIMIT 1",
   },
 ]

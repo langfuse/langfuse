@@ -850,10 +850,17 @@ export async function hasStoredTopicSummaries(
     .where("s.processing_state", "=", literal("complete"))
     .where((eb) =>
       eb.not(
-        startsWith(eb.ref("s.environment"), INTERNAL_EVAL_ENVIRONMENT_PREFIX),
+        startsWith(
+          eb.ref("s.environment"),
+          literal(INTERNAL_EVAL_ENVIRONMENT_PREFIX),
+        ),
       ),
     )
-    .where("s.environment", "not in", [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS])
+    .where(
+      "s.environment",
+      "not in",
+      PUBLIC_INTERNAL_EVAL_ENVIRONMENTS.map((e) => literal(e)),
+    )
     .limit(literal(1));
   const rows = await queryClickhouseAst(query, {
     projectId,
