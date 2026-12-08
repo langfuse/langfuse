@@ -24,7 +24,7 @@ import { env } from "@/src/env.mjs";
 const TEST_UPLOAD_TIMEOUT_MS = 10_000;
 
 /** The destination and credentials to test, before or after they are saved. */
-export type BlobStorageTestUploadConfig = {
+type BlobStorageTestUploadConfig = {
   type: BlobStorageIntegrationType;
   bucketName: string;
   endpoint: string | null;
@@ -40,7 +40,7 @@ export type BlobStorageTestUploadConfig = {
 };
 
 /** The persisted row the config may inherit its secret and external ID from. */
-export type BlobStorageTestUploadStoredRow = {
+type BlobStorageTestUploadStoredRow = {
   type: BlobStorageIntegrationType;
   bucketName: string;
   endpoint: string | null;
@@ -63,7 +63,19 @@ export type BlobStorageTestUploadResult =
   // config may work on retry.
   | { outcome: "transient"; error: unknown };
 
-export class BlobStorageTestUploadTimeoutError extends Error {
+type TestUploadParams = {
+  projectId: string;
+  orgId: string;
+  config: BlobStorageTestUploadConfig;
+  stored: BlobStorageTestUploadStoredRow | null;
+};
+
+type StorageService = ReturnType<typeof StorageServiceFactory.getInstance>;
+type StorageServiceCredentials = Parameters<
+  typeof StorageServiceFactory.getInstance
+>[0]["credentials"];
+
+class BlobStorageTestUploadTimeoutError extends Error {
   constructor(timeoutMs: number) {
     super(`Test upload timed out after ${timeoutMs / 1000} seconds`);
     this.name = "BlobStorageTestUploadTimeoutError";
@@ -89,28 +101,222 @@ export function secretFamily(type: BlobStorageIntegrationType) {
   }
 }
 
+const isGcsConfig = (config: BlobStorageTestUploadConfig) =>
+  config.type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE;
+
+const usesRoleAuth = (config: BlobStorageTestUploadConfig) =>
+  config.authType === StorageIntegrationAuthType.ROLE_ARN;
+
+// Drops what the save path drops: GCS always talks to Google and IAM role auth
+// is Amazon S3 only, so neither keeps an endpoint or access key ID.
+function normalizeConfig(
+  config: BlobStorageTestUploadConfig,
+): BlobStorageTestUploadConfig {
+  const dropsEndpointAndKey = isGcsConfig(config) || usesRoleAuth(config);
+  return {
+    ...config,
+    endpoint: dropsEndpointAndKey ? null : config.endpoint,
+    accessKeyId: dropsEndpointAndKey
+      ? null
+      : config.accessKeyId?.trim() || null,
+    forcePathStyle: usesRoleAuth(config) ? false : config.forcePathStyle,
+  };
+}
+
+const isSavedDestination = (
+  config: BlobStorageTestUploadConfig,
+  stored: BlobStorageTestUploadStoredRow | null,
+) => !!stored && isSameStorageDestination(stored, config);
+
 // A stored secret is reused only within its credential family and for the
-// destination it was entered for, the same rule the save path applies.
+// destination it was entered for, the same rule the save path applies. The
+// keyless GCS sentinel means "no secret" for every other type.
 function resolveSecret(
   config: BlobStorageTestUploadConfig,
   stored: BlobStorageTestUploadStoredRow | null,
 ): string | undefined {
   const submitted = config.secretAccessKey?.trim() || null;
-  if (submitted === GCS_USE_DEFAULT_CREDENTIALS) return undefined;
-  if (submitted) return submitted;
+  if (submitted === GCS_USE_DEFAULT_CREDENTIALS) {
+    if (isGcsConfig(config)) return undefined;
+  } else if (submitted) {
+    return submitted;
+  }
   if (
     stored?.secretAccessKey &&
     secretFamily(stored.type) === secretFamily(config.type) &&
-    isSameStorageDestination(stored, {
-      type: config.type,
-      bucketName: config.bucketName,
-      endpoint: config.endpoint,
-      accessKeyId: config.accessKeyId,
-    })
+    isSavedDestination(config, stored)
   ) {
     return decrypt(stored.secretAccessKey);
   }
   return undefined;
+}
+
+async function assertSafeEndpoint(config: BlobStorageTestUploadConfig) {
+  if (!config.endpoint) return;
+  await validateBlobStorageEndpoint(config.endpoint);
+  await validateBlobStorageBucketHost({
+    type: config.type,
+    endpoint: config.endpoint,
+    bucketName: config.bucketName,
+    forcePathStyle: config.forcePathStyle,
+  });
+}
+
+function resolveCredentials({
+  projectId,
+  orgId,
+  config,
+  stored,
+}: TestUploadParams): {
+  credentials: StorageServiceCredentials;
+  gcsServiceAccountKey?: string;
+} {
+  const secretAccessKey = resolveSecret(config, stored);
+
+  if (isGcsConfig(config)) {
+    // No key means the deployment's default credentials, which only
+    // allowlisted buckets get.
+    if (!secretAccessKey) assertGcsBlobStorageBucketAllowed(config.bucketName);
+    return { credentials: undefined, gcsServiceAccountKey: secretAccessKey };
+  }
+
+  if (usesRoleAuth(config)) {
+    return {
+      credentials: {
+        type: "role",
+        provider: createBlobStorageRoleCredentials({
+          projectId,
+          orgId,
+          roleArn: config.roleArn,
+          externalId: stored?.externalId ?? null,
+          bucketName: config.bucketName,
+          prefix: config.prefix,
+          region: config.region,
+        }),
+      },
+    };
+  }
+
+  const keys = storageKeys(config.accessKeyId || undefined, secretAccessKey);
+  // Without keys the S3 client falls back to the deployment's own identity.
+  // The save path allows that only for self-hosted S3; a destination already
+  // saved that way keeps exporting with it, so it may be tested with it too.
+  const canUseHostCredentials =
+    !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
+    config.type === BlobStorageIntegrationType.S3;
+  if (!keys && !canUseHostCredentials && !isSavedDestination(config, stored)) {
+    throw new InvalidRequestError(
+      "Access Key ID and Secret Access Key are required",
+    );
+  }
+  return { credentials: keys };
+}
+
+function createTestStorageService(
+  config: BlobStorageTestUploadConfig,
+  credentials: StorageServiceCredentials,
+  gcsServiceAccountKey: string | undefined,
+) {
+  return StorageServiceFactory.getInstance({
+    credentials,
+    bucketName: config.bucketName,
+    endpoint: config.endpoint || undefined,
+    region: config.region || undefined,
+    forcePathStyle: config.forcePathStyle || false,
+    useAzureBlob: config.type === BlobStorageIntegrationType.AZURE_BLOB_STORAGE,
+    useGoogleCloudStorage: isGcsConfig(config),
+    useOCIObjectStorage: false, // Not supported in blob storage integration
+    googleCloudCredentials: gcsServiceAccountKey,
+    awsSse: undefined,
+    awsSseKmsKeyId: undefined,
+    externalEndpoint: undefined,
+    connectionValidation: blobStorageEndpointConnectionValidationOptions(),
+    sendContentMd5: true,
+  });
+}
+
+async function uploadTestFile(
+  storageService: StorageService,
+  params: {
+    projectId: string;
+    config: BlobStorageTestUploadConfig;
+    signs: boolean;
+  },
+) {
+  const { projectId, config } = params;
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const testFile = {
+    fileName: `${config.prefix || ""}langfuse-validation-test-${timestamp}.txt`,
+    fileType: "text/plain",
+    data: `Langfuse blob storage validation test
+Project ID: ${projectId}
+Timestamp: ${new Date().toISOString()}
+Configuration: ${config.type} storage
+This file can be safely deleted.`,
+  };
+  if (!params.signs) {
+    await storageService.uploadFile(testFile);
+    return { testFileName: testFile.fileName, signedUrl: undefined };
+  }
+  const { signedUrl } = await storageService.uploadWithSignedUrl({
+    ...testFile,
+    expiresInSeconds: 3600, // 1 hour
+  });
+  return { testFileName: testFile.fileName, signedUrl };
+}
+
+// A missing delete permission or a slow delete must not fail validation.
+async function deleteTestFileBestEffort(
+  storageService: StorageService,
+  testFileName: string,
+) {
+  try {
+    await storageService.deleteFiles([testFileName]);
+  } catch (deleteError) {
+    logger.warn(
+      `Failed to delete blob storage validation test file ${testFileName}`,
+      deleteError,
+    );
+  }
+}
+
+async function checkAndUpload(params: TestUploadParams) {
+  await assertSafeEndpoint(params.config);
+  const { credentials, gcsServiceAccountKey } = resolveCredentials(params);
+  const storageService = createTestStorageService(
+    params.config,
+    credentials,
+    gcsServiceAccountKey,
+  );
+  // Keyless GCS skips the signed URL: V4 signing needs a private key, which
+  // ADC identities (e.g. GKE metadata) don't have, and the export itself never
+  // signs. A GCS key can sign. IAM role sessions cannot read objects, so a
+  // signed URL would not open.
+  const isKeylessGcs = isGcsConfig(params.config) && !gcsServiceAccountKey;
+  const signs = !isKeylessGcs && !usesRoleAuth(params.config);
+  const uploaded = await uploadTestFile(storageService, {
+    projectId: params.projectId,
+    config: params.config,
+    signs,
+  });
+  return { storageService, ...uploaded };
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new BlobStorageTestUploadTimeoutError(timeoutMs)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function classifyTestUploadError(
@@ -128,148 +334,32 @@ function classifyTestUploadError(
   return { outcome: "transient", error };
 }
 
-async function uploadAndDeleteTestFile(params: {
-  projectId: string;
-  orgId: string;
-  config: BlobStorageTestUploadConfig;
-  stored: BlobStorageTestUploadStoredRow | null;
-}) {
-  const { projectId, orgId, config, stored } = params;
-  const { type, bucketName, endpoint, region, prefix, forcePathStyle } = config;
-
-  if (endpoint) {
-    await validateBlobStorageEndpoint(endpoint);
-    await validateBlobStorageBucketHost({
-      type,
-      endpoint,
-      bucketName,
-      forcePathStyle,
-    });
-  }
-
-  const secretAccessKey = resolveSecret(config, stored);
-  const isGcs = type === BlobStorageIntegrationType.GOOGLE_CLOUD_STORAGE;
-  // GCS: secret = customer service account JSON key; none = the deployment's
-  // default credentials, which only allowlisted buckets get.
-  const gcsServiceAccountKey = isGcs ? secretAccessKey : undefined;
-  if (isGcs && !gcsServiceAccountKey) {
-    assertGcsBlobStorageBucketAllowed(bucketName);
-  }
-
-  const usesRole = config.authType === StorageIntegrationAuthType.ROLE_ARN;
-  const keys = isGcs
-    ? undefined
-    : storageKeys(config.accessKeyId || undefined, secretAccessKey);
-  // Without keys the S3 client falls back to the deployment's own identity,
-  // which only self-hosted S3 integrations may use.
-  const canUseHostCredentials =
-    !env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION &&
-    type === BlobStorageIntegrationType.S3;
-  if (!isGcs && !usesRole && !keys && !canUseHostCredentials) {
-    throw new InvalidRequestError(
-      "Access Key ID and Secret Access Key are required",
-    );
-  }
-
-  const storageService = StorageServiceFactory.getInstance({
-    credentials: usesRole
-      ? {
-          type: "role",
-          provider: createBlobStorageRoleCredentials({
-            projectId,
-            orgId,
-            roleArn: config.roleArn,
-            externalId: stored?.externalId ?? null,
-            bucketName,
-            prefix,
-            region,
-          }),
-        }
-      : keys,
-    bucketName,
-    endpoint: endpoint || undefined,
-    region: region || undefined,
-    forcePathStyle: forcePathStyle || false,
-    useAzureBlob: type === BlobStorageIntegrationType.AZURE_BLOB_STORAGE,
-    useGoogleCloudStorage: isGcs,
-    useOCIObjectStorage: false, // Not supported in blob storage integration
-    googleCloudCredentials: gcsServiceAccountKey,
-    awsSse: undefined,
-    awsSseKmsKeyId: undefined,
-    externalEndpoint: undefined,
-    connectionValidation: blobStorageEndpointConnectionValidationOptions(),
-    sendContentMd5: true,
-  });
-
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const testFileName = `${prefix || ""}langfuse-validation-test-${timestamp}.txt`;
-  const testContent = `Langfuse blob storage validation test
-Project ID: ${projectId}
-Timestamp: ${new Date().toISOString()}
-Configuration: ${type} storage
-This file can be safely deleted.`;
-
-  // Keyless GCS skips the signed URL: V4 signing needs a private key, which
-  // ADC identities (e.g. GKE metadata) don't have, and the export itself never
-  // signs. A GCS key can sign. IAM role sessions cannot read objects, so a
-  // signed URL would not open.
-  const testFile = {
-    fileName: testFileName,
-    fileType: "text/plain",
-    data: testContent,
-  };
-  let signedUrl: string | undefined;
-  if ((isGcs && !gcsServiceAccountKey) || usesRole) {
-    await storageService.uploadFile(testFile);
-  } else {
-    ({ signedUrl } = await storageService.uploadWithSignedUrl({
-      ...testFile,
-      expiresInSeconds: 3600, // 1 hour
-    }));
-  }
-
-  // Best-effort cleanup, a missing delete permission must not fail validation.
-  try {
-    await storageService.deleteFiles([testFileName]);
-  } catch (deleteError) {
-    logger.warn(
-      `Failed to delete blob storage validation test file ${testFileName}`,
-      deleteError,
-    );
-  }
-
-  return { testFileName, signedUrl };
-}
-
 /**
- * Uploads and deletes a test file with the given config, after the endpoint
- * and bucket-host SSRF checks. Never throws: failures come back classified as
- * customer fault or transient. On timeout the upload keeps running in the
- * background and still cleans up after itself.
+ * Uploads a test file with the given config, after the endpoint and
+ * bucket-host SSRF checks, then deletes it in the background. Never throws:
+ * failures come back classified as customer fault or transient. The timeout
+ * covers the checks and the upload, not the delete.
  */
-export async function runBlobStorageTestUpload(params: {
-  projectId: string;
-  orgId: string;
-  config: BlobStorageTestUploadConfig;
-  stored: BlobStorageTestUploadStoredRow | null;
-  timeoutMs?: number;
-}): Promise<BlobStorageTestUploadResult> {
-  const timeoutMs = params.timeoutMs ?? TEST_UPLOAD_TIMEOUT_MS;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+export async function runBlobStorageTestUpload(
+  params: TestUploadParams & { timeoutMs?: number },
+): Promise<BlobStorageTestUploadResult> {
+  const upload = checkAndUpload({
+    ...params,
+    config: normalizeConfig(params.config),
+  });
+  // Cleanup follows the upload whenever it lands, even after a timeout.
+  upload.then(
+    ({ storageService, testFileName }) =>
+      deleteTestFileBestEffort(storageService, testFileName),
+    () => {},
+  );
   try {
-    const { testFileName, signedUrl } = await Promise.race([
-      uploadAndDeleteTestFile(params),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new BlobStorageTestUploadTimeoutError(timeoutMs)),
-          timeoutMs,
-        );
-      }),
-    ]);
+    const { testFileName, signedUrl } = await withTimeout(
+      upload,
+      params.timeoutMs ?? TEST_UPLOAD_TIMEOUT_MS,
+    );
     return { outcome: "success", testFileName, signedUrl };
   } catch (error) {
     return classifyTestUploadError(error);
-  } finally {
-    clearTimeout(timer);
   }
 }

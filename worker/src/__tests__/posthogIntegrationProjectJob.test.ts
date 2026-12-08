@@ -177,7 +177,11 @@ vi.mock("@langfuse/shared/src/db", () => ({
   },
 }));
 
-vi.mock("@langfuse/shared/src/server", () => ({
+// The real classifier, so the auto-disable tests exercise the shipped allowlist.
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
+  classifyCustomerFault: (
+    await importOriginal<typeof import("@langfuse/shared/src/server")>()
+  ).classifyCustomerFault,
   QueueName: { PostHogIntegrationProcessingQueue: "posthog" },
   QueueJobs: {
     PostHogIntegrationProcessingJob: "posthog-integration-processing-job",

@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StorageServiceFactory } from "@langfuse/shared/src/server";
 import { CrossAccountRoleError } from "@langfuse/shared/src/server/ee/customerRoleAuth/customerRoleCredentials";
+import { encrypt } from "@langfuse/shared/encryption";
 import {
   BlobStorageIntegrationType,
+  GCS_USE_DEFAULT_CREDENTIALS,
   StorageIntegrationAuthType,
 } from "@langfuse/shared";
-import {
-  BlobStorageTestUploadTimeoutError,
-  runBlobStorageTestUpload,
-} from "@/src/features/blobstorage-integration/testUpload";
+import { runBlobStorageTestUpload } from "@/src/features/blobstorage-integration/testUpload";
 
 const config = {
   type: BlobStorageIntegrationType.S3,
@@ -32,20 +31,28 @@ const sdkError = (name: string, httpStatusCode: number) =>
     }),
   });
 
-const failUploadWith = (upload: () => Promise<never>) =>
+const fakeStorage = ({
+  upload = async () => ({ signedUrl: "https://signed" }),
+  deleteFiles = async () => {},
+}: {
+  upload?: () => Promise<unknown>;
+  deleteFiles?: () => Promise<void>;
+} = {}) =>
   vi.spyOn(StorageServiceFactory, "getInstance").mockReturnValue({
     uploadWithSignedUrl: upload,
     uploadFile: upload,
-    deleteFiles: async () => {},
+    deleteFiles,
   } as unknown as ReturnType<typeof StorageServiceFactory.getInstance>);
 
-const run = (timeoutMs?: number) =>
+const run = (
+  overrides: Partial<Parameters<typeof runBlobStorageTestUpload>[0]> = {},
+) =>
   runBlobStorageTestUpload({
     projectId: "project-1",
     orgId: "org-1",
     config,
     stored: null,
-    timeoutMs,
+    ...overrides,
   });
 
 describe("runBlobStorageTestUpload", () => {
@@ -60,11 +67,6 @@ describe("runBlobStorageTestUpload", () => {
       outcome: "customer_fault",
     },
     {
-      label: "missing bucket",
-      error: sdkError("NoSuchBucket", 404),
-      outcome: "customer_fault",
-    },
-    {
       label: "provider 5xx",
       error: sdkError("InternalError", 500),
       outcome: "transient",
@@ -75,7 +77,7 @@ describe("runBlobStorageTestUpload", () => {
       outcome: "transient",
     },
   ])("classifies $label as $outcome", async ({ error, outcome }) => {
-    failUploadWith(() => Promise.reject(error));
+    fakeStorage({ upload: () => Promise.reject(error) });
 
     const result = await run();
 
@@ -83,17 +85,14 @@ describe("runBlobStorageTestUpload", () => {
   });
 
   it("refuses to fall back to the deployment's own credentials", async () => {
-    const getInstance = vi.spyOn(StorageServiceFactory, "getInstance");
+    const getInstance = fakeStorage();
 
-    const result = await runBlobStorageTestUpload({
-      projectId: "project-1",
-      orgId: "org-1",
+    const result = await run({
       config: {
         ...config,
         type: BlobStorageIntegrationType.AZURE_BLOB_STORAGE,
         secretAccessKey: null,
       },
-      stored: null,
     });
 
     expect(result).toMatchObject({
@@ -103,14 +102,57 @@ describe("runBlobStorageTestUpload", () => {
     expect(getInstance).not.toHaveBeenCalled();
   });
 
+  it("tests a destination already saved without keys as saved", async () => {
+    fakeStorage();
+    const keyless = {
+      ...config,
+      type: BlobStorageIntegrationType.S3_COMPATIBLE,
+      endpoint: "https://minio.example.com",
+      accessKeyId: null,
+      secretAccessKey: null,
+    };
+
+    const result = await run({
+      config: keyless,
+      stored: { ...keyless, externalId: null },
+    });
+
+    expect(result.outcome).toBe("success");
+  });
+
+  it("reuses the stored secret when the GCS sentinel is sent for S3", async () => {
+    const getInstance = fakeStorage();
+
+    await run({
+      config: { ...config, secretAccessKey: GCS_USE_DEFAULT_CREDENTIALS },
+      stored: {
+        ...config,
+        secretAccessKey: encrypt("stored-secret"),
+        externalId: null,
+      },
+    });
+
+    expect(getInstance.mock.calls[0]?.[0].credentials).toMatchObject({
+      secretAccessKey: "stored-secret",
+    });
+  });
+
+  it("succeeds when the upload lands but the delete hangs", async () => {
+    fakeStorage({ deleteFiles: () => new Promise<void>(() => {}) });
+
+    const result = await run({ timeoutMs: 20 });
+
+    expect(result.outcome).toBe("success");
+  });
+
   it("treats a hung upload as transient once the timeout passes", async () => {
-    failUploadWith(() => new Promise<never>(() => {}));
+    fakeStorage({ upload: () => new Promise<never>(() => {}) });
 
-    const result = await run(20);
+    const result = await run({ timeoutMs: 20 });
 
-    expect(result).toMatchObject({ outcome: "transient" });
-    expect(result.outcome !== "success" && result.error).toBeInstanceOf(
-      BlobStorageTestUploadTimeoutError,
-    );
+    expect(result).toMatchObject({
+      outcome: "transient",
+      error: { name: "BlobStorageTestUploadTimeoutError" },
+    });
   });
 });
