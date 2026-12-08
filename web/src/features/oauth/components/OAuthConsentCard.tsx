@@ -9,6 +9,8 @@ type OAuthConsentCardProps = {
   clientName: string;
   /** Marks one of Langfuse's own applications as verified. */
   firstParty: boolean;
+  /** The host that published the client's metadata document, if it has one. */
+  clientHost: string | null;
   redirectTarget: string;
   scopes: string[];
   onDecide: (approve: boolean) => void;
@@ -24,6 +26,7 @@ type OAuthConsentCardProps = {
 export function OAuthConsentCard({
   clientName,
   firstParty,
+  clientHost,
   redirectTarget,
   scopes,
   onDecide,
@@ -41,6 +44,11 @@ export function OAuthConsentCard({
           </h1>
           {firstParty ? (
             <Badge color="success" text="Verified Langfuse application" />
+          ) : null}
+          {clientHost ? (
+            <p className="text-muted-foreground text-sm">
+              This application is described by {clientHost}.
+            </p>
           ) : null}
           <p className="text-muted-foreground text-sm">
             After you allow it, you are sent back to {redirectTarget}.
