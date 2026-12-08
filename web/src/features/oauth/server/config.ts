@@ -33,6 +33,17 @@ export function withBasePath(path: string): string {
   return `${env.NEXT_PUBLIC_BASE_PATH ?? ""}${path}`;
 }
 
+/** getMcpResource is the audience of access tokens for the MCP endpoint; tokens for it are not accepted elsewhere. */
+export function getMcpResource(): string {
+  return `${getIssuer()}/api/public/mcp`;
+}
+
+/** getMcpResourceMetadataUrl is the MCP endpoint's protected resource metadata (RFC 9728), with the well-known segment after the host. */
+export function getMcpResourceMetadataUrl(): string {
+  const resource = new URL(getMcpResource());
+  return `${resource.origin}/.well-known/oauth-protected-resource${resource.pathname}`;
+}
+
 /** interactionPath is the entry point the provider sends the browser to for sign-in and consent. */
 export function interactionPath(uid: string): string {
   return withBasePath(`${OAUTH_MOUNT_PATH}/interaction/${uid}`);

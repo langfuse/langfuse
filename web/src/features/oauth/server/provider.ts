@@ -18,7 +18,10 @@ import {
   ACCESS_TOKEN_PREFIX,
   getApiResource,
   getIssuer,
+  getMcpResource,
   interactionPath,
+  OAUTH_MOUNT_PATH,
+  withBasePath,
   REFRESH_TOKEN_PREFIX,
 } from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
@@ -139,7 +142,10 @@ async function createProvider(): Promise<Provider> {
           oneOf ?? (requestsApiScope(ctx) ? getApiResource() : undefined),
         useGrantedResource: () => true,
         getResourceServerInfo: (_ctx, resourceIndicator, client) => {
-          if (resourceIndicator !== getApiResource()) {
+          if (
+            resourceIndicator !== getApiResource() &&
+            resourceIndicator !== getMcpResource()
+          ) {
             throw new errors.InvalidTarget();
           }
           const allowed = (client[API_SCOPES_METADATA] as string[]) ?? [];
@@ -243,8 +249,12 @@ async function createProvider(): Promise<Provider> {
   provider.use(async (ctx, next) => {
     await next();
     if (ctx.oidc?.route === "discovery") {
-      const body = ctx.body as { scopes_supported: string[] };
+      const body = ctx.body as {
+        scopes_supported: string[];
+        registration_endpoint?: string;
+      };
       body.scopes_supported = [...body.scopes_supported, ...API_SCOPE_NAMES];
+      body.registration_endpoint = `${ctx.origin}${withBasePath(`${OAUTH_MOUNT_PATH}/register`)}`;
     }
   });
   provider.on("server_error", (_ctx, error) => {

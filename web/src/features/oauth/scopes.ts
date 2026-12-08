@@ -127,8 +127,11 @@ const API_SCOPES = {
   },
   "evaluators:read": {
     description: "Read evaluators, evaluation rules and their runs",
-    actions: ["evaluator:read", "evaluationRule:read", "evalJobExecution:read"],
     actions: [
+      "evaluator:read",
+      "evaluationRule:read",
+      "evalJobExecution:read",
+      "evalDefaultModel:read",
     ],
   },
   "evaluators:write": {
@@ -137,8 +140,10 @@ const API_SCOPES = {
       "evaluator:read",
       "evaluationRule:read",
       "evalJobExecution:read",
+      "evalDefaultModel:read",
       "evaluator:CUD",
       "evaluationRule:CUD",
+      "evalDefaultModel:CUD",
     ],
   },
   "experiments:read": {
@@ -163,7 +168,8 @@ export type ApiScope = keyof typeof API_SCOPES;
 
 export const API_SCOPE_NAMES = Object.keys(API_SCOPES) as ApiScope[];
 
-/** apiScopeActions lists the project actions a set of granted API scopes allows. */
+/** MCP_SCOPES are the scopes the Langfuse MCP tools need, which the MCP endpoint suggests to clients. */
+export const MCP_SCOPES = [
 const MCP_TOOL_SCOPES = [
   "project:read",
   "traces:read",
@@ -184,6 +190,11 @@ const MCP_TOOL_SCOPES = [
   "llm_connections:read",
 ] as const satisfies readonly ApiScope[];
 
+/** MCP_CLIENT_SCOPES are the scopes an MCP client that registers itself may request: MCP_SCOPES and the read scope of each write scope. */
+export const MCP_CLIENT_SCOPES: ApiScope[] = API_SCOPE_NAMES.filter((scope) =>
+  (MCP_SCOPES as readonly string[]).some(
+    (mcpScope) =>
+      mcpScope === scope || mcpScope === scope.replace(/:read$/, ":write"),
 /**
  * MCP_SCOPES are what the MCP tools need, with the read scope of each write
  * scope so that a user can grant read-only access. MCP clients are told to ask
@@ -196,6 +207,7 @@ export const MCP_SCOPES: ApiScope[] = [
       scope,
     ]),
   ),
+);
 ].filter(isApiScope);
 
 export function isApiScope(scope: string): scope is ApiScope {
