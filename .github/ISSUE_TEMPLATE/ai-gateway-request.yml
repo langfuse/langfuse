@@ -2,6 +2,7 @@ name: AI Gateway Request
 description: Request a new AI Gateway provider or guardrail
 title: "feat(ai-gateway): "
 labels: ["feature", "feat-ai-gateway"]
+assignees: ["wochinge"]
 body:
   - type: dropdown
     id: category
