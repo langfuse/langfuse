@@ -474,9 +474,9 @@ const GatewayResolveResponseV2Schema = z
     version: z.literal(2),
     ...gatewayResolveResponseBaseFields,
     // Unified ordered routing steps for both direct (1 step, 1 target) and
-    // virtual model (`router:<slug>`) requests.
+    // virtual model (`route:<slug>`) requests.
     steps: GatewayResolveStepsSchema,
-    // Present only for virtual model (`router:<slug>`) requests.
+    // Present only for virtual model (`route:<slug>`) requests.
     virtual_model: GatewayResolveVirtualModelSchema.optional(),
   })
   .strict();

@@ -5634,6 +5634,7 @@ describe("AI gateway control plane", () => {
       ["   ", GATEWAY_CONNECTION_NAME_ERRORS.required],
       ["a".repeat(65), GATEWAY_CONNECTION_NAME_ERRORS.tooLong],
       ["FT", GATEWAY_CONNECTION_NAME_ERRORS.reserved],
+      ["ROUTE", GATEWAY_CONNECTION_NAME_ERRORS.reservedVirtualModel],
     ] as const) {
       await expect(
         caller.aiGateway.createConnection({

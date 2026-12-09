@@ -1348,16 +1348,16 @@ describe("GatewayResolveService", () => {
     );
   });
 
-  it("falls back to an existing connection named router when no virtual model matches", async () => {
+  it("falls back to an existing connection named route when no virtual model matches", async () => {
     const prisma = {
       apiKey: {
         findFirst: () =>
           Promise.resolve({
-            id: "key-router-legacy",
+            id: "key-route-legacy",
             orgId: "org-1",
             scope: "ORGANIZATION",
             userId: null,
-            note: "legacy-router-key",
+            note: "legacy-route-key",
             createdAt: new Date("2026-01-01T00:00:00.000Z"),
             expiresAt: null,
             gatewayAssociation: null,
@@ -1377,8 +1377,8 @@ describe("GatewayResolveService", () => {
               gatewaySpendLimits: [],
               gatewayAiConnections: [
                 {
-                  id: "conn-router",
-                  name: "router",
+                  id: "conn-route",
+                  name: "route",
                   provider: "OPENAI",
                   encryptedCredential: "encrypted",
                   externalId: null,
@@ -1422,11 +1422,11 @@ describe("GatewayResolveService", () => {
     const context = await authenticator.authenticateRequest({
       fastHashedSecretKey: "hashed-secret-key",
       apiFormat: "openai.responses",
-      model: "router:gpt-4o",
+      model: "route:gpt-4o",
     });
 
     expect(context.virtualModelRoute).toBeNull();
-    expect(context.connection?.id).toBe("conn-router");
+    expect(context.connection?.id).toBe("conn-route");
     expect(context.providerModel).toBe("gpt-4o");
   });
 
@@ -1524,7 +1524,7 @@ describe("GatewayResolveService", () => {
     const context = await authenticator.authenticateRequest({
       fastHashedSecretKey: "hashed-secret-key",
       apiFormat: "openai.embeddings",
-      model: "router:embed",
+      model: "route:embed",
     });
 
     expect(context.connection?.id).toBe("conn-vercel");

@@ -118,7 +118,7 @@ export type VirtualModelsReadOnlyTableProps = {
   filters?: ReactNode;
 };
 
-/** Read-only view of virtual models inside the Models tab, showing exact `router:<slug>` IDs, routes, and viewer access. */
+/** Read-only view of virtual models inside the Models tab, showing exact `route:<slug>` IDs, routes, and viewer access. */
 export function VirtualModelsReadOnlyTable({
   organizationId,
   virtualModels,

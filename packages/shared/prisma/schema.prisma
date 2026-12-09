@@ -680,7 +680,7 @@ model GatewayModelAccessPolicyAssignment {
   @@map("gateway_model_access_policy_assignments")
 }
 
-// A virtual model (`router:<slug>`) that routes requests across ordered fallback
+// A virtual model (`route:<slug>`) that routes requests across ordered fallback
 // steps, with optional weighted load balancing within each step.
 model GatewayVirtualModel {
   id             String       @id @default(cuid())

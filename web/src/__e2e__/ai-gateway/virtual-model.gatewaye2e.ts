@@ -592,9 +592,9 @@ describe("AI Gateway Virtual Models E2E", () => {
   }, TEST_TIMEOUT_MS);
 
   it(
-    "enforces model access policies, lists router:<slug>, pins weighted load balancing by session, and falls back on step 1 failure",
+    "enforces model access policies, lists route:<slug>, pins weighted load balancing by session, and falls back on step 1 failure",
     async () => {
-      const fullSlug = `router:${virtualModelSlug}`;
+      const fullSlug = `route:${virtualModelSlug}`;
 
       const key = await adminCaller.aiGateway.createApiKey({
         orgId: ORGANIZATION_ID,
@@ -602,12 +602,12 @@ describe("AI Gateway Virtual Models E2E", () => {
       });
       createdKeyIds.push(key.id);
 
-      // 1. Policy allowing `router:*` exposes the virtual model in `/models` and allows invoking it.
+      // 1. Policy allowing `route:*` exposes the virtual model in `/models` and allows invoking it.
       const allowPolicy =
         await adminCaller.aiGateway.modelAccessPolicies.create({
           orgId: ORGANIZATION_ID,
-          name: `E2E Allow Router ${virtualModelSlug}`,
-          allowedModels: ["router:*"],
+          name: `E2E Allow Route ${virtualModelSlug}`,
+          allowedModels: ["route:*"],
           onlyPricedModels: false,
           assignments: [{ scope: "API_KEY", apiKeyId: key.id }],
         });
@@ -743,12 +743,12 @@ describe("AI Gateway Virtual Models E2E", () => {
         upstreamBehavior.failModels.clear();
       }
 
-      // 5. Updating the policy to exclude `-router:<slug>` denies calls with 403 and removes it from `/models`.
+      // 5. Updating the policy to exclude `-route:<slug>` denies calls with 403 and removes it from `/models`.
       await adminCaller.aiGateway.modelAccessPolicies.update({
         orgId: ORGANIZATION_ID,
         id: allowPolicy.id,
-        name: `E2E Deny Router ${virtualModelSlug}`,
-        allowedModels: ["router:*", `-${fullSlug}`],
+        name: `E2E Deny Route ${virtualModelSlug}`,
+        allowedModels: ["route:*", `-${fullSlug}`],
         onlyPricedModels: false,
         assignments: [{ scope: "API_KEY", apiKeyId: key.id }],
       });

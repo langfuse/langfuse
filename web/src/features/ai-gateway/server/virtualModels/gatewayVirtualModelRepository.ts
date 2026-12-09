@@ -1,7 +1,10 @@
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
-import { GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
+  GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION,
+  GATEWAY_VIRTUAL_MODEL_PREFIX,
+} from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -28,14 +31,17 @@ export class GatewayVirtualModelRepository {
     page: number;
     limit: number;
   }): Promise<[GatewayVirtualModelRecord[], number]> {
+    const normalizedSearch = params.searchQuery
+      ?.toLowerCase()
+      .startsWith(GATEWAY_VIRTUAL_MODEL_PREFIX)
+      ? params.searchQuery.slice(GATEWAY_VIRTUAL_MODEL_PREFIX.length)
+      : params.searchQuery;
     const where: Prisma.GatewayVirtualModelWhereInput = {
       organizationId: params.organizationId,
-      ...(params.searchQuery
+      ...(normalizedSearch
         ? {
             slug: {
-              contains: escapeSqlLikePattern(
-                params.searchQuery.replace(/^router:/i, ""),
-              ),
+              contains: escapeSqlLikePattern(normalizedSearch),
               mode: "insensitive",
             },
           }

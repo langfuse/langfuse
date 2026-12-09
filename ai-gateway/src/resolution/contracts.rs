@@ -485,10 +485,10 @@ struct WireResolutionResponse {
     #[serde(default)]
     request_limits: RequestPolicyLimits,
     /// Present on version 2 responses: unified ordered routing steps for both
-    /// direct (1 step, 1 target) and virtual model (`router:<slug>`) requests.
+    /// direct (1 step, 1 target) and virtual model (`route:<slug>`) requests.
     #[serde(default)]
     steps: Option<Vec<RoutingStep>>,
-    /// Present on version 2 responses for virtual model (`router:<slug>`) requests.
+    /// Present on version 2 responses for virtual model (`route:<slug>`) requests.
     #[serde(default)]
     virtual_model: Option<VirtualModelInfo>,
 }

@@ -291,13 +291,13 @@ export class GatewayApiKeyAuthenticator {
         GATEWAY_VIRTUAL_MODEL_NAMESPACE,
         virtualModelSlug,
       );
-      const hasLegacyRouterConnection = context.connections.some(
+      const hasLegacyRouteConnection = context.connections.some(
         (connection) =>
           connection.name.toLowerCase() === GATEWAY_VIRTUAL_MODEL_NAMESPACE,
       );
-      if (!hasLegacyRouterConnection) {
+      if (!hasLegacyRouteConnection) {
         // Enforce policy before any Redis/DB lookup so denied keys cannot probe
-        // slugs or drive lookups for arbitrary `router:<random>` values.
+        // slugs or drive lookups for arbitrary `route:<random>` values.
         assertModelSlugAllowed({
           slug: fullSlug,
           keyAllowedModels: context.keyAllowedModels,
@@ -309,7 +309,7 @@ export class GatewayApiKeyAuthenticator {
         virtualModelSlug,
       );
       if (virtualModel) {
-        if (hasLegacyRouterConnection) {
+        if (hasLegacyRouteConnection) {
           assertModelSlugAllowed({
             slug: fullSlug,
             keyAllowedModels: context.keyAllowedModels,
@@ -327,7 +327,7 @@ export class GatewayApiKeyAuthenticator {
           virtualModel: { id: virtualModel.id, slug: virtualModel.slug },
         };
       }
-      if (!hasLegacyRouterConnection) {
+      if (!hasLegacyRouteConnection) {
         throw new GatewayControlPlaneError("Virtual model not found", 404);
       }
     }

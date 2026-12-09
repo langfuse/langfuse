@@ -653,7 +653,7 @@ mod tests {
 
     #[test]
     fn split_upstream_body_slices_zero_copy_when_no_edits_apply() {
-        let raw = Bytes::from_static(br#"{"model":"router:coding","input":"hi"}"#);
+        let raw = Bytes::from_static(br#"{"model":"route:coding","input":"hi"}"#);
         let range = super::super::model_range(&raw).unwrap();
         let (prefix, suffix) = split_upstream_body(
             Route::OpenAiResponses,
@@ -670,7 +670,7 @@ mod tests {
 
     #[test]
     fn split_upstream_body_tracks_split_offset_across_redactions_before_and_after_model() {
-        let text = r#"{"before":"SECRET","model":"router:coding","after":"SECRET2"}"#;
+        let text = r#"{"before":"SECRET","model":"route:coding","after":"SECRET2"}"#;
         let raw = Bytes::from_static(text.as_bytes());
         let range = super::super::model_range(&raw).unwrap();
         let before_start = text.find(r#""SECRET""#).unwrap();
@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn extract_client_metadata_reads_codex_thread_id_without_full_capture() {
         let body =
-            br#"{"model":"router:coding","client_metadata":{"thread_id":"t-99"},"input":"hi"}"#;
+            br#"{"model":"route:coding","client_metadata":{"thread_id":"t-99"},"input":"hi"}"#;
         let metadata = extract_client_metadata(body).expect("client_metadata parsed");
         assert_eq!(
             metadata.get("thread_id"),
@@ -716,7 +716,7 @@ mod tests {
     fn extract_client_metadata_ignores_oversized_member() {
         let padding = "x".repeat(MAX_CLIENT_METADATA_BYTES + 1);
         let body =
-            format!(r#"{{"model":"router:coding","client_metadata":{{"thread_id":"{padding}"}}}}"#);
+            format!(r#"{{"model":"route:coding","client_metadata":{{"thread_id":"{padding}"}}}}"#);
         assert!(extract_client_metadata(body.as_bytes()).is_none());
     }
 }

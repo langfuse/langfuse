@@ -170,28 +170,28 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     });
   });
 
-  it("matches router:* and router:<slug> in model access policies and pattern helpers", () => {
-    expect(toTypedGatewayModelPattern("router:coding-v2")).toBe(
-      "router:coding-v2",
+  it("matches route:* and route:<slug> in model access policies and pattern helpers", () => {
+    expect(toTypedGatewayModelPattern("route:coding-v2")).toBe(
+      "route:coding-v2",
     );
-    expect(toTypedGatewayModelPattern("-router:coding-v2")).toBe(
-      "-router:coding-v2",
+    expect(toTypedGatewayModelPattern("-route:coding-v2")).toBe(
+      "-route:coding-v2",
     );
-    expect(describeGatewayModelPattern("router:*")).toBe(
+    expect(describeGatewayModelPattern("route:*")).toBe(
       "Include all virtual models",
     );
-    expect(describeGatewayModelPattern("-router:coding-v2")).toBe(
-      "Exclude virtual model router:coding-v2",
+    expect(describeGatewayModelPattern("-route:coding-v2")).toBe(
+      "Exclude virtual model route:coding-v2",
     );
 
     const matcher = compileGatewayModelAccessPolicies([
       {
-        allowedModels: ["router:*", "-router:private"],
+        allowedModels: ["route:*", "-route:private"],
         onlyPricedModels: false,
       },
     ]);
-    expect(matcher.evaluate("router:coding-v2")).toBe("allowed");
-    expect(matcher.evaluate("router:private")).toBe("denied");
+    expect(matcher.evaluate("route:coding-v2")).toBe("allowed");
+    expect(matcher.evaluate("route:private")).toBe("denied");
     expect(matcher.evaluate("openai:gpt-5")).toBe("denied");
   });
 });

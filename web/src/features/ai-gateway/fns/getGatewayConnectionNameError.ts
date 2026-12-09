@@ -8,12 +8,12 @@ import { GATEWAY_VIRTUAL_MODEL_NAMESPACE } from "@/src/features/ai-gateway/const
 /** Keeps the `<name>:` model slug prefix safe in SDK configs, URLs, and env vars. */
 const CONNECTION_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-/** `ft` collides with the `ft:` prefix of OpenAI fine-tuned model IDs; `router` is reserved for virtual models. */
+/** `ft` collides with the `ft:` prefix of OpenAI fine-tuned model IDs; `route` is reserved for virtual models. */
 const RESERVED_CONNECTION_NAMES = new Map<string, string>([
   ["ft", GATEWAY_CONNECTION_NAME_ERRORS.reserved],
   [
     GATEWAY_VIRTUAL_MODEL_NAMESPACE,
-    GATEWAY_CONNECTION_NAME_ERRORS.reservedRouter,
+    GATEWAY_CONNECTION_NAME_ERRORS.reservedVirtualModel,
   ],
 ]);
 

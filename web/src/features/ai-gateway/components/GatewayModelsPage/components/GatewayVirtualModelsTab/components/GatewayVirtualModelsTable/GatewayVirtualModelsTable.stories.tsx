@@ -8,7 +8,7 @@ const SAMPLE_ROWS: GatewayVirtualModelRow[] = [
   {
     id: "vm-1",
     slug: "coding-v2",
-    fullSlug: "router:coding-v2",
+    fullSlug: "route:coding-v2",
     steps: [
       {
         strategy: "weighted",
