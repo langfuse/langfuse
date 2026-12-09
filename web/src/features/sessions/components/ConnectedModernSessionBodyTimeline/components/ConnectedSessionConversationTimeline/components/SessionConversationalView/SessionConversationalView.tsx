@@ -40,6 +40,7 @@ export function SessionConversationalView(
       typeof SessionConversationTimeline
     >["traces"][number] & { trace: EventSessionTrace })[];
     controller: SessionConversationTimelineController;
+    initialTraceId?: string;
     sidebarMode: "fixed" | "collapsible";
   },
 ) {
@@ -236,7 +237,11 @@ export function SessionConversationalView(
       : {
           ...props,
           traces: sidebarTraces,
-          activeTraceId: props.controller.activeItemId ?? undefined,
+          initialTraceId: props.initialTraceId,
+          activeTraceId:
+            !props.controller.entrySettled && props.initialTraceId
+              ? props.initialTraceId
+              : (props.controller.activeItemId ?? undefined),
           onSelect: (...args: Parameters<typeof props.onSelect>) => {
             const item = timelineItems[args[0]];
             if (item) {

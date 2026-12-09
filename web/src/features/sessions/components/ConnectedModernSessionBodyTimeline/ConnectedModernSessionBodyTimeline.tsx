@@ -269,6 +269,7 @@ export function ConnectedModernSessionBodyTimeline({
 
   return (
     <ConnectedSessionConversationTimeline
+      initialTraceId={initialTraceId}
       customization={customization}
       {...(tracesState.type === "loading"
         ? { state: "loading" }
