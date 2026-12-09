@@ -280,10 +280,23 @@ export function SessionConversationalView(
         className="bg-card dark:bg-background relative h-full min-h-0 min-w-0"
       >
         <style>{`::highlight(${highlightName}) { background-color: ${searchQuery ? "hsl(var(--find-match-background))" : "transparent"}; color: ${searchQuery ? "hsl(var(--foreground))" : "inherit"}; }`}</style>
-        <SessionConversationTimeline
-          traces={timelineItems}
-          controller={props.controller}
-        />
+        <div
+          className={
+            props.controller.entrySettled
+              ? "h-full min-h-0"
+              : "invisible h-full min-h-0"
+          }
+        >
+          <SessionConversationTimeline
+            traces={timelineItems}
+            controller={props.controller}
+          />
+        </div>
+        {props.controller.entrySettled ? null : (
+          <div className="absolute inset-0 overflow-auto">
+            <SessionConversationTimeline.TraceLoading />
+          </div>
+        )}
       </div>
     </SessionViewLayout>
   );

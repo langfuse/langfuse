@@ -91,9 +91,15 @@ export function ConnectedModernSessionBodyTimeline({
   const traceIndexById = new Map(
     traces.map((trace, index) => [trace.id, index] as const),
   );
+  const targetIndex = initialTraceId
+    ? traces.findIndex((trace) => trace.id === initialTraceId)
+    : -1;
   const activeChunkIndices = new Set<number>();
   {
     const highestChunkIndex = Math.max(
+      targetIndex >= 0
+        ? Math.floor(targetIndex / SIDEBAR_TRACE_CHUNK_SIZE)
+        : -1,
       debouncedSearchQuery
         ? Math.ceil(traces.length / SIDEBAR_TRACE_CHUNK_SIZE) - 1
         : Math.min(
@@ -154,6 +160,12 @@ export function ConnectedModernSessionBodyTimeline({
     trace: traces[entry.traceIndex]!,
     itemId: entry.itemId,
   }));
+  const openedPrefixLoaded =
+    targetIndex < 0 ||
+    traces.slice(0, targetIndex + 1).every((trace) => {
+      const result = resultsByTraceId.get(trace.id);
+      return result !== undefined && result.state !== "loading";
+    });
   const timelineController = useSessionConversationTimelineController(
     timelineItems,
     (nextTraceIds) =>
@@ -166,6 +178,7 @@ export function ConnectedModernSessionBodyTimeline({
         return nextTraceIds;
       }),
     initialTraceId,
+    tracesState.type === "loaded" && openedPrefixLoaded,
   );
   const expandedTraceIds = new Set(
     entries
