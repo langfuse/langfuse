@@ -27,6 +27,7 @@ import {
   getIssuer,
   getMcpResource,
   interactionPath,
+  OAUTH_MOUNT_PATH,
   REFRESH_TOKEN_PREFIX,
 } from "./config";
 import { PrismaOidcAdapter } from "./prismaAdapter";
@@ -162,9 +163,16 @@ async function createProvider(): Promise<Provider> {
       devInteractions: { enabled: false },
       // Off until the Langfuse API verifies DPoP proofs for bound tokens.
       dPoP: { enabled: false },
-      introspection: { enabled: true },
+      // An application may only introspect its own tokens: another one that
+      // got hold of a token must not learn its user and organization.
+      introspection: {
+        enabled: true,
+        allowedPolicy: async (_ctx, client, token) =>
+          token.clientId === client.clientId,
+      },
       revocation: { enabled: true },
       rpInitiatedLogout: { enabled: false },
+      pushedAuthorizationRequests: { enabled: false },
       // Clients may use an HTTPS URL as their client_id; the provider fetches
       // the metadata document there instead of requiring registration.
       clientIdMetadataDocument: {
@@ -292,10 +300,8 @@ async function createProvider(): Promise<Provider> {
         registration_endpoint?: string;
       };
       body.scopes_supported = [...body.scopes_supported, ...API_SCOPE_NAMES];
-      body.registration_endpoint = new URL(
-        "register",
-        ctx.oidc.urlFor("token"),
-      ).toString();
+      // From the configured issuer, not the request's forwarded host.
+      body.registration_endpoint = `${getIssuer()}${OAUTH_MOUNT_PATH}/register`;
     }
   });
   provider.on("server_error", (_ctx, error) => {

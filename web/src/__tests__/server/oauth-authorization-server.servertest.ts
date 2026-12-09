@@ -24,7 +24,7 @@ import {
   generateOAuthApplicationCredentials,
   hashClientSecret,
 } from "@/src/features/oauth/server/applications";
-import { accessTokenHash } from "@/src/features/oauth/server/prismaAdapter";
+import { tokenRecordId } from "@/src/features/oauth/server/prismaAdapter";
 import {
   getApiResource,
   getGatewayResource,
@@ -372,6 +372,29 @@ describe("OAuth authorization server", () => {
     });
     expect(introspection).not.toHaveProperty("langfuse_project_id");
 
+    // Another application holding the token learns nothing about it.
+    const other = await registerExampleApp();
+    const otherIntrospection = await (
+      await fetch(`${baseUrl}/api/oauth/introspect`, {
+        method: "POST",
+        headers: {
+          authorization: `Basic ${Buffer.from(`${other.clientId}:${other.clientSecret}`).toString("base64")}`,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ token: tokens.access_token }),
+      })
+    ).json();
+    expect(otherIntrospection).toEqual({ active: false });
+
+    // The database holds no usable token.
+    const stored = await prisma.oidcProviderRecord.findMany({
+      where: { grantId: { not: null } },
+      select: { id: true, payload: true },
+    });
+    const storedText = JSON.stringify(stored);
+    expect(storedText).not.toContain(tokens.access_token);
+    expect(storedText).not.toContain(tokens.refresh_token);
+
     const refreshed = await (
       await tokenRequest({
         grant_type: "refresh_token",
@@ -418,15 +441,16 @@ describe("OAuth authorization server", () => {
       success: true,
       scope: { orgId, projectId: second.id },
     });
-    // Without a project the answer says how to name one and which exist.
+    // Without a project the answer says how to name one. Project names need
+    // project:read, which this token was not granted.
     const unnamed = await authorizeAs("traces:read", null);
     expect(unnamed).toMatchObject({
       success: false,
       error: expect.any(ForbiddenError),
     });
-    expect(!unnamed.success && unnamed.error.message).toContain(
-      `Second project (${second.id})`,
-    );
+    const unnamedMessage = !unnamed.success && unnamed.error.message;
+    expect(unnamedMessage).toContain("'projectId' query parameter");
+    expect(unnamedMessage).not.toContain(second.id);
     // A project of another organization is out of reach.
     const foreign = await createOrgProjectAndApiKey();
     expect(await authorizeAs("traces:read", foreign.projectId)).toMatchObject({
@@ -479,6 +503,12 @@ describe("OAuth authorization server", () => {
     expect(unauthenticated.headers.get("www-authenticate")).toContain(
       `Bearer resource_metadata="${getMcpResourceMetadataUrl()}"`,
     );
+    // A rejected token is told so in OAuth terms, so the client signs in again.
+    const unknownToken = await initializeMcp("Bearer lf_oat_unknown");
+    expect(unknownToken.status).toBe(401);
+    expect(unknownToken.headers.get("www-authenticate")).toContain(
+      'Bearer error="invalid_token"',
+    );
 
     const discovery = await (
       await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
@@ -495,9 +525,16 @@ describe("OAuth authorization server", () => {
           token_endpoint_auth_method: "client_secret_basic",
         }),
       });
-    expect((await register(["https://attacker.example/callback"])).status).toBe(
-      400,
-    );
+    // Codes may not go to a website: not an arbitrary host, not another page of
+    // a hosted client, not through a scheme that opens the URL in a browser.
+    for (const redirectUri of [
+      "https://attacker.example/callback",
+      "https://claude.ai/attacker-readable-page",
+      "microsoft-edge:https://attacker.example/callback",
+      "googlechromes://attacker.example/callback",
+    ]) {
+      expect((await register([redirectUri])).status).toBe(400);
+    }
     const registration = await register(["http://127.0.0.1/callback"]);
     expect(registration.status).toBe(201);
     const registered = await registration.json();
@@ -521,7 +558,11 @@ describe("OAuth authorization server", () => {
     ).toBe(200);
     const unnamed = await initializeMcp(bearer);
     expect(unnamed.status).toBe(403);
-    expect((await unnamed.json()).error).toContain(projectId);
+    // It says how to name the project, without listing projects to a token
+    // that may not read them.
+    const unnamedError = (await unnamed.json()).error;
+    expect(unnamedError).toContain("'projectId' query parameter");
+    expect(unnamedError).not.toContain(projectId);
     const foreign = await createOrgProjectAndApiKey();
     expect(
       (await initializeMcp(bearer, `?projectId=${foreign.projectId}`)).status,
@@ -619,7 +660,7 @@ describe("OAuth authorization server", () => {
     // The gateway only ever sends the credential's hash.
     const resolveAs = (token: string) =>
       new GatewayApiKeyAuthenticator(prisma).authenticateKey({
-        fastHashedSecretKey: accessTokenHash(token),
+        fastHashedSecretKey: tokenRecordId(token),
         apiFormat: "anthropic.messages",
       });
     expect(await resolveAs(tokens.access_token)).toMatchObject({
@@ -664,7 +705,7 @@ describe("OAuth authorization server", () => {
     const { tokens } = await connect();
     await expect(
       new GatewayApiKeyAuthenticator(prisma).authenticateKey({
-        fastHashedSecretKey: accessTokenHash(tokens.access_token),
+        fastHashedSecretKey: tokenRecordId(tokens.access_token),
         apiFormat: "anthropic.messages",
       }),
     ).rejects.toMatchObject({ status: 401 });
@@ -700,6 +741,54 @@ describe("OAuth authorization server", () => {
     expect(callback.searchParams.get("state")).toBe("state-1");
   });
 
+  it("answers invalid_scope instead of asking to approve nothing", async () => {
+    const user = await prisma.user.create({
+      data: { email: `oauth-${randomUUID()}@example.com` },
+    });
+    mockGetServerAuthSession.mockResolvedValue(
+      createSession({ user: { id: user.id } }),
+    );
+    // A public app always gets the consent prompt; it may not have
+    // prompts:write, so nothing is left to grant.
+    const { clientId } = generateOAuthApplicationCredentials(false);
+    const redirectUri = "http://127.0.0.1/callback";
+    await prisma.oAuthApplication.create({
+      data: {
+        clientId,
+        name: "Public app",
+        redirectUris: [redirectUri],
+        scopes: ["traces:read"],
+      },
+    });
+    const go = browser();
+    let response = await go(
+      `/api/oauth/authorize?${new URLSearchParams({
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "prompts:write",
+        state: "state-1",
+        code_challenge: createHash("sha256")
+          .update(randomBytes(32).toString("base64url"))
+          .digest("base64url"),
+        code_challenge_method: "S256",
+      })}`,
+    );
+    let location = response.headers.get("location")!;
+    while (
+      location.startsWith("/api/oauth/") ||
+      location.includes("/api/oauth/authorize/")
+    ) {
+      response = await go(location);
+      location = response.headers.get("location")!;
+    }
+    // Back at the application, not on a consent page with nothing on it.
+    expect(location).toMatch(new RegExp(`^${redirectUri}\\?`));
+    const callback = new URL(location);
+    expect(callback.searchParams.get("error")).toBe("invalid_scope");
+    expect(callback.searchParams.get("state")).toBe("state-1");
+  });
+
   it("registers, lists and deletes applications through the admin API", async () => {
     const admin = (path: string, init: RequestInit = {}) =>
       fetch(`${baseUrl}/api/admin/oauth-applications${path}`, {
@@ -718,6 +807,15 @@ describe("OAuth authorization server", () => {
           name: "Bad app",
           redirectUris: ["https://app.example.com/callback"],
           scopes: ["everything:write"],
+        })
+      ).status,
+    ).toBe(400);
+    // Codes must not travel over plain http outside loopback.
+    expect(
+      (
+        await create({
+          name: "Plain http app",
+          redirectUris: ["http://app.example.com/callback"],
         })
       ).status,
     ).toBe(400);

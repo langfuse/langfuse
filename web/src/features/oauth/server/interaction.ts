@@ -55,12 +55,13 @@ async function loadInteraction({ req, res }: Http, uid: string) {
   return { provider, interaction };
 }
 
+/** describeRedirectTarget names where the code goes: the host of a web callback, or the whole app-scheme URI, which a scheme alone wouldn't identify. */
 function describeRedirectTarget(redirectUri: unknown): string {
   try {
     const url = new URL(String(redirectUri));
     return url.protocol === "http:" || url.protocol === "https:"
       ? url.host
-      : `${url.protocol}//`;
+      : `${url.protocol}${url.host ? `//${url.host}` : ""}${url.pathname}`;
   } catch {
     return "an unknown address";
   }
@@ -109,6 +110,27 @@ export async function resumeInteraction(
 ): Promise<string> {
   const { provider, interaction } = await loadInteraction(http, uid);
   if (!needsLogin(interaction, userId)) {
+    // Unknown scopes and ones the application may not have are dropped; if
+    // nothing is left, the user would be asked to approve nothing.
+    const details = interaction.prompt.details as {
+      missingOIDCScope?: string[];
+      missingResourceScopes?: Record<string, string[]>;
+    };
+    if (
+      interaction.prompt.name === "consent" &&
+      (details.missingOIDCScope ?? []).length === 0 &&
+      requestedApiScopes(details.missingResourceScopes).length === 0
+    ) {
+      return provider.interactionResult(
+        http.req,
+        http.res,
+        {
+          error: "invalid_scope",
+          error_description: "None of the requested scopes can be granted",
+        },
+        { mergeWithLastSubmission: false },
+      );
+    }
     return consentPagePath(uid);
   }
   return provider.interactionResult(
@@ -119,24 +141,33 @@ export async function resumeInteraction(
   );
 }
 
-/** isMember reports whether the user holds any role in the organization, directly or through a group. */
-async function isMember(userId: string, orgId: string): Promise<boolean> {
-  const tenant = OrganizationId(orgId);
-  const policies = await getPoliciesForUser(prisma, userId);
-  return policies.some(
-    (policy) => policy.tenantId === tenant && policy.effect === "ALLOW",
-  );
-}
-
-async function canInvokeGateway(
+/**
+ * assertCanGrant checks the user may bind a grant to the organization: they
+ * hold a role there, directly or through a group, and may call the gateway
+ * when its scope is asked.
+ */
+async function assertCanGrant(
   userId: string,
   orgId: string,
-): Promise<boolean> {
-  if (!isGatewayEnabledForOrganization(orgId)) return false;
+  apiScopes: string[],
+): Promise<void> {
   const tenant = OrganizationId(orgId);
   const policies = await getPoliciesForUser(prisma, userId);
-  return authorize({ policies: [policies] }, tenant, "gateway:invoke", tenant)
-    .success;
+  if (!policies.some((p) => p.tenantId === tenant && p.effect === "ALLOW")) {
+    throw new ForbiddenError("Pick an organization you belong to");
+  }
+  if (
+    apiScopes.includes(GATEWAY_SCOPE) &&
+    !(
+      isGatewayEnabledForOrganization(orgId) &&
+      authorize({ policies: [policies] }, tenant, "gateway:invoke", tenant)
+        .success
+    )
+  ) {
+    throw new ForbiddenError(
+      "Pick an organization where you can use the gateway",
+    );
+  }
 }
 
 /**
@@ -175,24 +206,11 @@ export async function decideInteraction(
 
     let bound: { orgId: string } | null = null;
     if (apiScopes.length > 0) {
-      const organization = decision.organizationId
-        ? await prisma.organization.findUnique({
-            where: { id: decision.organizationId },
-            select: { id: true },
-          })
-        : null;
-      if (!organization || !(await isMember(userId, organization.id))) {
+      if (!decision.organizationId) {
         throw new ForbiddenError("Pick an organization you belong to");
       }
-      if (
-        apiScopes.includes(GATEWAY_SCOPE) &&
-        !(await canInvokeGateway(userId, organization.id))
-      ) {
-        throw new ForbiddenError(
-          "Pick an organization where you can use the gateway",
-        );
-      }
-      bound = { orgId: organization.id };
+      await assertCanGrant(userId, decision.organizationId, apiScopes);
+      bound = { orgId: decision.organizationId };
     }
 
     const clientId = String(interaction.params.client_id);
