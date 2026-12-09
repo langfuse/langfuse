@@ -1,6 +1,9 @@
 import { Check, ChevronDown } from "@langfuse/icons";
 
-import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import {
+  DropdownMenu,
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { AGENT_TOOL_MARKS } from "../../constants/agentToolMarks";
 import { AGENT_TOOL_ORDER } from "../../constants/agentTools";
 import { agentToolLink, type AgentToolLink } from "../../fns/agentToolLink";
@@ -21,6 +24,38 @@ const NOTES: Partial<Record<AgentTool, string>> = {
 
 const HALF =
   "text-secondary-foreground hover:bg-secondary/60 focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none";
+
+/** A tool's row in the menu: it opens the tool, or says why it can't. */
+function menuItem(
+  link: AgentToolLink,
+  rememberedTool: AgentTool | null,
+  onOpenIn: OpenInAgentButtonProps["onOpenIn"],
+): DropdownMenuItemDefinition {
+  const lastUsed =
+    link.tool === rememberedTool ? (
+      <Check size="sm" color="muted" aria-label="Last used" />
+    ) : undefined;
+  const row = {
+    id: link.tool,
+    type: "item" as const,
+    icon: AGENT_TOOL_MARKS[link.tool],
+    title: link.name,
+    badge: lastUsed,
+  };
+  if ("href" in link) {
+    return {
+      ...row,
+      description: NOTES[link.tool],
+      onClick: () => onOpenIn(link.tool, link.href),
+    };
+  }
+  return {
+    ...row,
+    description: "Prompt too long",
+    onClick: () => undefined,
+    disabled: { reason: `The prompt is too long for ${link.name}.` },
+  };
+}
 
 /** One joined control: the main half opens the tool used last in one click, the chevron lists every tool. */
 export function OpenInAgentButton({
@@ -50,25 +85,7 @@ export function OpenInAgentButton({
       <DropdownMenu
         ariaLabel="Open in"
         placement="bottom-end"
-        items={links.map((link) => ({
-          id: link.tool,
-          type: "item" as const,
-          icon: AGENT_TOOL_MARKS[link.tool],
-          title: link.name,
-          description: "href" in link ? NOTES[link.tool] : "Prompt too long",
-          badge:
-            link.tool === rememberedTool ? (
-              <Check size="sm" color="muted" aria-label="Last used" />
-            ) : undefined,
-          ...("href" in link
-            ? { onClick: () => onOpenIn(link.tool, link.href) }
-            : {
-                onClick: () => undefined,
-                disabled: {
-                  reason: `The prompt is ${link.tooLongBy} characters too long for ${link.name}.`,
-                },
-              }),
-        }))}
+        items={links.map((link) => menuItem(link, rememberedTool, onOpenIn))}
       >
         {({ getTriggerProps }) => (
           <button

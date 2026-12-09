@@ -13,9 +13,16 @@ describe("agentToolLink", () => {
     expect(agentToolLink(tool, "add tracing & keys?")).toMatchObject({ href });
   });
 
-  it("says by how much a prompt is too long instead of linking", () => {
-    const link = agentToolLink("claudeCode", "x".repeat(1_003));
-    expect(link).toMatchObject({ tooLongBy: 3 });
+  it("says a prompt is too long instead of linking", () => {
+    const link = agentToolLink("claudeCode", "x".repeat(1_001));
+    expect(link).toMatchObject({ isTooLong: true });
     expect(link).not.toHaveProperty("href");
+  });
+
+  it("counts the prompt in bytes, as the terminal does", () => {
+    expect(agentToolLink("claudeCode", "é".repeat(500))).toHaveProperty("href");
+    expect(agentToolLink("claudeCode", "é".repeat(501))).toMatchObject({
+      isTooLong: true,
+    });
   });
 });
