@@ -185,7 +185,7 @@ describe("dashboard.executeQuery version contract", () => {
         version: "v1",
         agentScope,
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(
       caller.dashboard.executeQuery({
         projectId,
@@ -193,7 +193,7 @@ describe("dashboard.executeQuery version contract", () => {
         version: "v2",
         agentScope,
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(
       caller.dashboard.executeQuery({
         projectId,
@@ -201,7 +201,7 @@ describe("dashboard.executeQuery version contract", () => {
         version: "v2",
         agentScope: { name: "" },
       }),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("rejects a missing version instead of defaulting to v1", async () => {

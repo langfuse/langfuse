@@ -1,6 +1,5 @@
 import { once } from "node:events";
 import type { NextApiRequest, NextApiResponse } from "next";
-import * as z from "zod/v4";
 import {
   isProgressRow,
   isRow,
@@ -16,11 +15,8 @@ import {
   prepareExecuteQuery,
   toClickhouseQueryOpts,
 } from "@langfuse/shared/query/server";
-import {
-  query as customQuery,
-  validateQuery,
-  viewVersions,
-} from "@langfuse/shared/query";
+import { validateQuery } from "@langfuse/shared/query";
+import { executeQueryInput } from "@/src/features/dashboard/server/executeQueryInput";
 export type SSEEvent =
   | { type: "progress"; progress: object }
   | { type: "row"; row: Record<string, unknown> }
@@ -64,14 +60,6 @@ async function writeSSEEvent(
   }
 }
 
-// `version` is required on purpose — see dashboard.executeQuery: an implicit
-// v1 default let unresolved-session clients silently pick the read path.
-const inputSchema = z.object({
-  projectId: z.string(),
-  query: customQuery,
-  version: viewVersions,
-});
-
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -88,13 +76,13 @@ export default async function handler(
     return;
   }
 
-  const parsed = inputSchema.safeParse(req.body);
+  const parsed = executeQueryInput.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: "Invalid input", errors: parsed.error });
     return;
   }
 
-  const { projectId, query, version } = parsed.data;
+  const { projectId, query, version, agentScope } = parsed.data;
 
   // Verify user is a member of this project (mirrors enforceUserIsAuthedAndProjectMember)
   const sessionProject = session.user.organizations
@@ -147,6 +135,7 @@ export default async function handler(
   try {
     const prepared = await prepareExecuteQuery({
       projectId,
+      agentScope,
       query,
       version,
       enableSingleLevelOptimization: version === "v2",
