@@ -299,9 +299,12 @@ export function useEventsSearchBar({
 
     const cachedDraft = draftCache?.current;
     store.getState().actions.resetTo(committedText);
-    // Only restore a draft that belongs to the same applied search state.
+    // Only restore an edited draft that belongs to the same applied search state.
     // External query/filter changes must continue to reset the input.
-    if (cachedDraft?.committedText === committedText) {
+    if (
+      cachedDraft?.committedText === committedText &&
+      cachedDraft.draft !== committedText
+    ) {
       store.getState().actions.setDraft(cachedDraft.draft);
     }
   }, [draftCache, enabled, committedText, store]);
@@ -378,6 +381,7 @@ export function useEventsSearchBar({
         scopes: state.searchType,
       });
       store.getState().actions.setDraft(text);
+      store.getState().actions.revealWarnings();
     },
     [beginCommit, store],
   );

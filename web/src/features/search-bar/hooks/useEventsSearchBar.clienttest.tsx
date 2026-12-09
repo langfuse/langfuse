@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FilterState, TracingSearchType } from "@langfuse/shared";
@@ -11,7 +11,10 @@ import {
   EVENTS_FIELD_REGISTRY,
   withKeyedFieldOptions,
 } from "@/src/features/search-bar/lib/fields";
-import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
+import {
+  SearchBarDraftCacheContext,
+  useEventsSearchBar,
+} from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { SCORES_FIELD_REGISTRY } from "@/src/features/scores/constants/scoresSearchRegistry";
 import * as recentSearches from "@/src/features/search-bar/lib/recent-searches";
 
@@ -653,5 +656,81 @@ describe("useEventsSearchBar label-only registry updates", () => {
       result.current.commit("enter");
     });
     expect(result.current.store.getState().warningsRevealed).toBe(true);
+  });
+
+  it("preserves warningsRevealed across draft-cache remounts of untouched queries and resetDraft", () => {
+    const staleId = "325c74a759b9302d5f2871c95040e983a1aecbe2a38cdd68";
+    const staleFilters: FilterState = [
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Intent",
+        operator: "any of",
+        value: [staleId],
+      },
+    ];
+    const draftCache = {
+      current: null as { committedText: string; draft: string } | null,
+      searchIdentity: "observations",
+    };
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <SearchBarDraftCacheContext.Provider value={draftCache}>
+        {children}
+      </SearchBarDraftCacheContext.Provider>
+    );
+
+    const mount = () =>
+      renderHook(
+        () =>
+          useEventsSearchBar({
+            projectId: "p",
+            tableName: "observations",
+            enabled: true,
+            filterState: staleFilters,
+            searchQuery: null,
+            searchType: DEFAULT_SEARCH_TYPE,
+            observed: undefined,
+            setFilterState: vi.fn(),
+            setSearchQuery: vi.fn(),
+            setSearchType: vi.fn(),
+            registry: hydratedTopicsRegistry,
+          }),
+        { wrapper },
+      );
+
+    // First mount populates draftCache with the untouched committed query.
+    const first = mount();
+    expect(first.result.current.store.getState().warningsRevealed).toBe(true);
+    first.unmount();
+
+    // Remounting (e.g. mobile search sheet) restores from draftCache without hiding warnings.
+    const remounted = mount();
+    expect(remounted.result.current.store.getState().warningsRevealed).toBe(
+      true,
+    );
+
+    // Applying a saved view via resetDraft also keeps warnings revealed.
+    act(() => {
+      remounted.result.current.resetDraft({
+        filters: staleFilters,
+        searchQuery: null,
+        searchType: DEFAULT_SEARCH_TYPE,
+      });
+    });
+    expect(remounted.result.current.store.getState().warningsRevealed).toBe(
+      true,
+    );
+
+    // Remounting an actively edited draft still suppresses warnings until commit.
+    act(() => {
+      remounted.result.current.store
+        .getState()
+        .actions.setDraft("topics.Intent:Bi");
+    });
+    remounted.unmount();
+    const remountedDirty = mount();
+    expect(
+      remountedDirty.result.current.store.getState().warningsRevealed,
+    ).toBe(false);
   });
 });

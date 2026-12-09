@@ -348,4 +348,16 @@ describe("searchBarStore (draft-only)", () => {
     expect(store.getState().draftValid).toBe(false);
     expect(store.getState().draftDiagnostics.length).toBeGreaterThan(0);
   });
+
+  it("keeps warningsRevealed when setDraft receives unchanged text after resetTo", () => {
+    const store = createSearchBarStore();
+    store.getState().actions.resetTo("level:ERROR ");
+    expect(store.getState().warningsRevealed).toBe(true);
+
+    store.getState().actions.setDraft("level:ERROR ");
+    expect(store.getState().warningsRevealed).toBe(true);
+
+    store.getState().actions.setDraft("level:WARN");
+    expect(store.getState().warningsRevealed).toBe(false);
+  });
 });

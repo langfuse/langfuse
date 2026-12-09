@@ -160,7 +160,11 @@ export function createSearchBarStore(
       warningsRevealed: true,
 
       actions: {
-        setDraft: (next) => writeDraft(next, false),
+        setDraft: (next) =>
+          writeDraft(
+            next,
+            next === get().draft ? get().warningsRevealed : false,
+          ),
         resetTo: (committedText) => {
           const draft = get().draft;
           if (committedText === draft) return;
