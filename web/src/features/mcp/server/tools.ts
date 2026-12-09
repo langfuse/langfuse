@@ -125,7 +125,11 @@ export async function getEnabledTools(
         : [],
     ),
   );
-  return enabled.flat();
+  const tools = enabled.flat();
+  const authorization = context.inAppAgent;
+  return authorization?.permissions === "automation"
+    ? tools.filter((tool) => canCallTool(tool, context))
+    : tools;
 }
 
 /**
@@ -157,6 +161,11 @@ export function canCallTool(
   context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
+  if (inAppAgent?.permissions === "automation") {
+    return [...inAppAgent.allowedToolNames].some(
+      (name) => name === tool.definition.name,
+    );
+  }
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||

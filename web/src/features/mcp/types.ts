@@ -74,6 +74,13 @@ export interface ServerContext {
 /** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */
 type InAppAgentContext =
   | {
+      permissions: "automation";
+      automationId: string;
+      owner: { id: string; v4BetaEnabled: boolean } | null;
+      assertToolAccess: (name: string) => Promise<void>;
+      allowedToolNames: ReadonlySet<McpToolName>;
+    }
+  | {
       permissions: "read";
     }
   | {
