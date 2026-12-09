@@ -9,6 +9,7 @@ Employee/Internal View, effective v4 and `traces:read` gates are shared by navig
 - `agentQueries` owns fixed native widget recipes. Model cost uses directly matched generations with explicit recorded-price evidence. Unknown pricing stays unavailable; recorded zero stays zero. Run analytics use the canonical server execution predicate before pagination and aggregation.
 - `AgentRecentCalls` is opt-in. The server bounds candidate traces, spans, bytes and elapsed time. Only complete, unambiguous parent chains establish edges; examples open the native peek focused on the child execution.
 - Native tracing uses `AgentTraceEvidenceProvider` and `AgentRunMarker` for one additional run cue and one observation-header link, preserving type colors and selection behavior.
+- Native Tracing and Observations project the URL's exact agent scope into the shared search bar as `agentName:` (`agent:` is an alias). `agentSearch` validates the single-name contract and removes its virtual field before ordinary filters reach the backend. `AgentSearchBarRow` shares the dropdown's authorized, cached discovery and full-name confirmation. AI filtering stays unavailable on this pilot surface until it can preserve that scope.
 
 The pilot adds no new product analytics events. Native table/peek interactions retain their metadata-only instrumentation. Agent names and scopes are blocked from replay DOM and redacted at telemetry URL/property boundaries.
 

@@ -3,6 +3,8 @@ import {
   type AbsoluteTimeRange,
 } from "@/src/utils/date-range-utils";
 
+export const MAX_AGENT_NAME_QUERY_LENGTH = 1800;
+
 export function agentHref(
   projectId: string,
   name: string,

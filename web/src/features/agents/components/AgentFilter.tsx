@@ -8,6 +8,7 @@ import { useAgentDiscovery } from "../hooks/useAgentDiscovery";
 import { useAgentNameConfirmation } from "../hooks/useAgentNameConfirmation";
 import { isCappedFacetValue } from "../lib/discovery";
 import { agentNameSnapshotScope } from "../lib/nameSnapshot";
+import { MAX_AGENT_NAME_QUERY_LENGTH } from "../lib/agentLinks";
 
 type AgentFilterProps = {
   projectId: string;
@@ -16,16 +17,30 @@ type AgentFilterProps = {
   rangeToken?: string;
   value: string | null;
   onValueChange: (name: string | null) => void;
+  children?: (controls: {
+    control: ReactNode;
+    observed: Array<{ value: string }>;
+  }) => ReactNode;
+  fallback?: ReactNode;
 };
 
 /** Native single-select scope, with the same authorized discovery as the gallery. */
-export function AgentFilter(props: AgentFilterProps) {
+export function AgentFilter({
+  children,
+  fallback,
+  ...props
+}: AgentFilterProps) {
   return (
     <AgentFilterAccess
       projectId={props.projectId}
       rangeToken={props.rangeToken ?? rangeToString(props.dateRange)}
+      fallback={fallback}
     >
-      {(scope) => <AgentFilterOptions key={scope} {...props} scope={scope} />}
+      {(scope) => (
+        <AgentFilterOptions key={scope} {...props} scope={scope}>
+          {children}
+        </AgentFilterOptions>
+      )}
     </AgentFilterAccess>
   );
 }
@@ -34,14 +49,16 @@ function AgentFilterAccess({
   projectId,
   rangeToken,
   children,
+  fallback,
 }: {
   projectId: string;
   rangeToken: string;
   children: (scope: string) => ReactNode;
+  fallback: ReactNode;
 }) {
   const allowed = useCanViewAgents(projectId);
   const session = useSession();
-  if (!allowed || !session.data?.user?.id) return null;
+  if (!allowed || !session.data?.user?.id) return fallback;
   const scope = agentNameSnapshotScope(
     session.data.user.id,
     projectId,
@@ -56,9 +73,10 @@ function AgentFilterOptions({
   value,
   onValueChange,
   scope,
+  children,
 }: Pick<
   AgentFilterProps,
-  "projectId" | "dateRange" | "value" | "onValueChange"
+  "projectId" | "dateRange" | "value" | "onValueChange" | "children"
 > & { scope: string }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -69,7 +87,7 @@ function AgentFilterOptions({
   );
   const confirmations = useAgentNameConfirmation(
     projectId,
-    open && !discovery.accessDenied
+    (open || children !== undefined) && !discovery.accessDenied
       ? [
           ...new Map(
             discovery.names
@@ -111,11 +129,17 @@ function AgentFilterOptions({
     (discovery.isPending && discovery.names.length === 0) ||
     (names.size === 0 &&
       confirmationValues.some((result) => result.status === "loading"));
-  const options = [...names]
+  const exactNames = [...names];
+  const observed = exactNames
+    .filter(
+      (name) => encodeURIComponent(name).length <= MAX_AGENT_NAME_QUERY_LENGTH,
+    )
+    .map((value) => ({ value }));
+  const options = exactNames
     .filter((name) => name.toLocaleLowerCase().includes(searchTerm))
     .map((name) => {
       const option = { value: name, label: name };
-      if (encodeURIComponent(name).length > 1800)
+      if (encodeURIComponent(name).length > MAX_AGENT_NAME_QUERY_LENGTH)
         return {
           ...option,
           disabled: true as const,
@@ -149,7 +173,7 @@ function AgentFilterOptions({
     if (searchTerm) return "No matching agents.";
     return "No agents in this period.";
   })();
-  return (
+  const control = (
     <div className="ph-no-capture w-52 max-w-full min-w-0">
       <ControlledSelectInput
         aria-label="Agent"
@@ -187,4 +211,5 @@ function AgentFilterOptions({
       />
     </div>
   );
+  return children ? children({ control, observed }) : control;
 }

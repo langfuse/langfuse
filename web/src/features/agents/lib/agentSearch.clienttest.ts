@@ -1,0 +1,109 @@
+// @vitest-environment node
+import { expect, it } from "vitest";
+import { EVENTS_FIELD_REGISTRY } from "@/src/features/search-bar/lib/fields";
+import { planCommit } from "@/src/features/search-bar/lib/commit";
+import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
+import {
+  flattenOptions,
+  planInputCompletions,
+} from "@/src/features/search-bar/lib/completions";
+import {
+  projectAgentSearchFilters,
+  splitAgentSearchFilters,
+  withAgentSearchField,
+} from "./agentSearch";
+import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
+
+it("round-trips an exact agent scope separately from ordinary filters and full text", () => {
+  const registry = withAgentSearchField(EVENTS_FIELD_REGISTRY);
+  const name = "Researcher + Planner/研";
+  for (const field of ["agentName:", "agent:", "agent_name:", "agentName:="]) {
+    const result = planCommit(
+      `${field}"${name}" level:ERROR timeout`,
+      undefined,
+      registry,
+    );
+    expect(result.status).toBe("committed");
+    if (result.status !== "committed")
+      throw new Error("Expected valid agent query");
+    const split = splitAgentSearchFilters(result.filters);
+    expect(split.agentName).toBe(name);
+    expect(split.filters).toEqual([
+      {
+        type: "stringOptions",
+        column: "level",
+        operator: "any of",
+        value: ["ERROR"],
+      },
+    ]);
+    expect(result.searchQuery).toBe("timeout");
+    const projected = projectAgentSearchFilters(split.filters, split.agentName);
+    const text = filterStateToQueryText(
+      projected,
+      { searchQuery: result.searchQuery, searchType: result.searchType },
+      registry,
+    );
+    expect(text.skippedFilters).toEqual([]);
+    expect(text.text).toContain("agentName:");
+    const restored = planCommit(text.text, undefined, registry);
+    expect(restored).toMatchObject({
+      status: "committed",
+      filters: projected,
+      searchQuery: "timeout",
+    });
+    expect(
+      splitAgentSearchFilters(projectAgentSearchFilters(split.filters, null)),
+    ).toEqual({ agentName: null, filters: split.filters });
+  }
+  expect(registry.aiFilterPrompt).toBe(false);
+  expect(EVENTS_FIELD_REGISTRY.resolveField("agentName")).toBeNull();
+});
+
+it("refuses unsupported agent expressions before the host can broaden or drop scope", () => {
+  const registry = withAgentSearchField(EVENTS_FIELD_REGISTRY);
+  for (const query of [
+    "-agentName:Researcher",
+    "agentName:*Research*",
+    "agentName:(Researcher OR Planner)",
+    "agentName:Researcher agent:Planner",
+    "has:agentName",
+    "agentName:" + "x".repeat(MAX_AGENT_NAME_QUERY_LENGTH + 1),
+  ]) {
+    expect(planCommit(query, undefined, registry).status, query).toBe(
+      "invalid",
+    );
+  }
+  expect(() =>
+    splitAgentSearchFilters([
+      {
+        type: "stringOptions",
+        column: "agentName",
+        operator: "none of",
+        value: ["Researcher"],
+      },
+    ]),
+  ).toThrow("one exact agentName");
+});
+
+it("completes the canonical field and observed exact names through the native planner", () => {
+  const registry = withAgentSearchField(EVENTS_FIELD_REGISTRY);
+  const options = (input: string) =>
+    flattenOptions(
+      planInputCompletions(
+        {
+          input,
+          caret: input.length,
+          currentQueryText: input,
+          recents: [],
+          observed: { agentName: [{ value: "Researcher" }] },
+        },
+        registry,
+      ),
+    );
+  expect(options("agen")).toContainEqual(
+    expect.objectContaining({ kind: "field", fieldId: "agentName" }),
+  );
+  expect(options("agentName:")).toContainEqual(
+    expect.objectContaining({ kind: "value", value: "Researcher" }),
+  );
+});

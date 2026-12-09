@@ -293,6 +293,14 @@ encode/decode round-trip. The flat URL contract (`FilterState` + `searchQuery`
   interleave is preserved only in the recent-searches entry (`planCommit`'s
   `canonical`), not in the live bar.
 
+Authorized native Tracing and Observations also project their URL-owned
+`agentScope` as the virtual exact field `agentName:` (`agent:` alias).
+`agents/lib/agentSearch` validates the single-name contract and splits that
+field out before writing ordinary filters; it never becomes a backend filter
+column or a shared predicate. The Agent dropdown and bar edit the same URL
+scope and share one authorized name-discovery owner. AI filtering is unavailable
+on this pilot surface until its contract can preserve the host scope.
+
 ## Host-provided query presets
 
 Views can inject complete-query sections through `EventsSearchBarRow`'s

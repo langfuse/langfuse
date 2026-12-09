@@ -3,7 +3,13 @@ import { eventsSearchRegistry } from "../config/eventsSearchRegistry";
 import { withKeyedFieldOptions } from "@/src/features/search-bar/lib/fields";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
-import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
+import { AgentSearchBarRow } from "@/src/features/agents/components/AgentSearchBarRow";
+import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
+import {
+  projectAgentSearchFilters,
+  splitAgentSearchFilters,
+  withAgentSearchField,
+} from "@/src/features/agents/lib/agentSearch";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 import {
   observedScoreNamesFromOptions,
@@ -103,8 +109,6 @@ import {
   rangeToString,
 } from "@/src/utils/date-range-utils";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
-import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import { AgentFilter } from "@/src/features/agents/components/AgentFilter";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataTableRefreshButton } from "@/src/components/table/DataTableRefreshButton";
 import { MobileFiltersSheet } from "@/src/features/events/components/MobileFiltersSheet";
@@ -847,6 +851,8 @@ export default function ObservationsEventsTable({
   // (full-text search — bare text and content:/input:/output: — goes inline in
   // the bar); the sidebar and time/refresh controls stay.
   const searchBarMode = showSearchBar && !externalFilterState;
+  const canViewAgents = useCanViewAgents(projectId);
+  const agentSearchEnabled = canViewAgents && Boolean(onAgentChange);
   const searchRegistry = useMemo(() => {
     const base = eventsSearchRegistry(
       [
@@ -858,9 +864,11 @@ export default function ObservationsEventsTable({
       tableStatePolicy.useHostSearchScopes,
       showTopicFilter,
     );
-    return showTopicFilter && topicFilterOptions
-      ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
-      : base;
+    const registry =
+      showTopicFilter && topicFilterOptions
+        ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
+        : base;
+    return agentSearchEnabled ? withAgentSearchField(registry) : registry;
   }, [
     eventsFilterConfig.omittedFilterColumns,
     userId,
@@ -869,9 +877,10 @@ export default function ObservationsEventsTable({
     tableStatePolicy.useHostSearchScopes,
     showTopicFilter,
     topicFilterOptions,
+    agentSearchEnabled,
   ]);
   const sidebarAiFiltersEnabled =
-    !searchBarMode || !searchRegistry.aiFilterPrompt;
+    !agentSearchEnabled && (!searchBarMode || !searchRegistry.aiFilterPrompt);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -881,6 +890,32 @@ export default function ObservationsEventsTable({
     (filters: FilterState) =>
       queryFilterRef.current?.setFilterState(filters, { origin: "user" }),
     [],
+  );
+  // The bar projects the host's scope as a virtual field. Only ordinary
+  // filters enter the sidebar/backend FilterState; the URL owns the agent.
+  const setSearchBarFilters = (filters: FilterState) => {
+    if (!agentSearchEnabled) {
+      setFiltersWrapper(filters);
+      return;
+    }
+    const next = splitAgentSearchFilters(filters);
+    setFiltersWrapper(next.filters);
+    if (next.agentName !== (agentScope?.name ?? null))
+      onAgentChange?.(next.agentName);
+  };
+  const projectSearchBarFilters = (filters: FilterState) =>
+    agentSearchEnabled
+      ? projectAgentSearchFilters(filters, agentScope?.name ?? null)
+      : filters;
+  const searchBarFilters = useMemo(
+    () =>
+      agentSearchEnabled
+        ? projectAgentSearchFilters(
+            queryFilter.searchBarFilterState,
+            agentScope?.name,
+          )
+        : queryFilter.searchBarFilterState,
+    [agentSearchEnabled, agentScope?.name, queryFilter.searchBarFilterState],
   );
   const setSavedViewFiltersWrapper = useCallback(
     (filters: FilterState) =>
@@ -925,17 +960,17 @@ export default function ObservationsEventsTable({
     tableName: eventsFilterConfig.tableName,
     enabled: searchBarMode,
     registry: searchRegistry,
-    filterState: queryFilter.searchBarFilterState,
+    filterState: searchBarFilters,
     searchQuery,
     searchType,
     observed: observedOptions,
-    setFilterState: setFiltersWrapper,
+    setFilterState: setSearchBarFilters,
     setSearchQuery: handleSearchQueryChange,
     setSearchType: handleSearchTypeChange,
   });
   resetSearchBarDraftRef.current = (filters) => {
     resetSearchBarDraft({
-      filters: projectFiltersForSearchBar(filters),
+      filters: projectSearchBarFilters(projectFiltersForSearchBar(filters)),
       searchQuery,
       searchType,
     });
@@ -2111,7 +2146,9 @@ export default function ObservationsEventsTable({
   const mobileActiveFilterCount =
     new Set(
       (queryFilter.explicitFilterState ?? []).map((filter) => filter.column),
-    ).size + (searchQuery && searchQuery.trim().length > 0 ? 1 : 0);
+    ).size +
+    (searchQuery && searchQuery.trim().length > 0 ? 1 : 0) +
+    (agentSearchEnabled && agentScope ? 1 : 0);
 
   const noResultsMessage = useMemo(() => {
     if (isSilencedError)
@@ -2136,20 +2173,6 @@ export default function ObservationsEventsTable({
   return (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
-        {showControlsInPageHeader &&
-          showToolbar &&
-          !isMobile &&
-          onAgentChange && (
-            <PageHeaderControlsPortal>
-              <AgentFilter
-                projectId={projectId}
-                dateRange={chartTimeWindow}
-                rangeToken={rangeToString(timeRange)}
-                value={agentScope?.name ?? null}
-                onValueChange={onAgentChange}
-              />
-            </PageHeaderControlsPortal>
-          )}
         {showControlsInPageHeader && showToolbar && !isMobile && (
           <TableHeaderControls
             timeRange={timeRange}
@@ -2168,6 +2191,7 @@ export default function ObservationsEventsTable({
               resultCount={totalCount}
               onClearAll={() => {
                 queryFilter.clearAll();
+                if (agentSearchEnabled && agentScope) onAgentChange?.(null);
                 handleSearchQueryChange("");
                 resetSearchBarDraft({
                   filters: projectFiltersForSearchBar([]),
@@ -2179,7 +2203,13 @@ export default function ObservationsEventsTable({
                 showSearchBar &&
                 (searchBarMode ? (
                   <div className="flex min-w-0 flex-col gap-2">
-                    <EventsSearchBarRow
+                    <AgentSearchBarRow
+                      agentEnabled={agentSearchEnabled}
+                      dateRange={chartTimeWindow}
+                      rangeToken={rangeToString(timeRange)}
+                      agentName={agentScope?.name ?? null}
+                      onAgentChange={onAgentChange}
+                      dropdownPlacement="inline"
                       size={showControlsInPageHeader ? "large" : "default"}
                       key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                       registry={searchRegistry}
@@ -2196,12 +2226,17 @@ export default function ObservationsEventsTable({
                       erroredColumns={erroredColumns}
                       fieldReason={
                         chartActive
-                          ? (name, filter) =>
-                              chartSearchFieldReason(
-                                name,
-                                searchRegistry,
-                                filter,
-                              )
+                          ? (name, filter) => {
+                              const field = searchRegistry.resolveField(name);
+                              return field?.type === "field" &&
+                                field.field.id === "agentName"
+                                ? null
+                                : chartSearchFieldReason(
+                                    name,
+                                    searchRegistry,
+                                    filter,
+                                  );
+                            }
                           : undefined
                       }
                       freeTextReason={
@@ -2209,7 +2244,9 @@ export default function ObservationsEventsTable({
                           ? CHART_SEARCH_QUERY_REASON
                           : undefined
                       }
-                      onApplyFilters={searchBarApplyFilters}
+                      onApplyFilters={(filters) =>
+                        searchBarApplyFilters(projectSearchBarFilters(filters))
+                      }
                       onRequestColumns={requestColumns}
                       aiDataContext={aiDataContext}
                       aiScoreNames={aiScoreNames}
@@ -2233,15 +2270,6 @@ export default function ObservationsEventsTable({
               headerControls={
                 showToolbar && (
                   <div className="flex min-w-0 flex-wrap items-center gap-1">
-                    {onAgentChange && (
-                      <AgentFilter
-                        projectId={projectId}
-                        dateRange={chartTimeWindow}
-                        rangeToken={rangeToString(timeRange)}
-                        value={agentScope?.name ?? null}
-                        onValueChange={onAgentChange}
-                      />
-                    )}
                     <TimeRangePicker
                       compact
                       timeRange={timeRange}
@@ -2335,7 +2363,17 @@ export default function ObservationsEventsTable({
             {searchBarMode && (
               <div className="flex min-w-0 items-center gap-2">
                 <div className="min-w-0 flex-1">
-                  <EventsSearchBarRow
+                  <AgentSearchBarRow
+                    agentEnabled={agentSearchEnabled}
+                    dateRange={chartTimeWindow}
+                    rangeToken={rangeToString(timeRange)}
+                    agentName={agentScope?.name ?? null}
+                    onAgentChange={onAgentChange}
+                    dropdownPlacement={
+                      showControlsInPageHeader && showToolbar
+                        ? "header"
+                        : "none"
+                    }
                     size={showControlsInPageHeader ? "large" : "default"}
                     key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
                     registry={searchRegistry}
@@ -2352,8 +2390,17 @@ export default function ObservationsEventsTable({
                     erroredColumns={erroredColumns}
                     fieldReason={
                       chartActive
-                        ? (name, filter) =>
-                            chartSearchFieldReason(name, searchRegistry, filter)
+                        ? (name, filter) => {
+                            const field = searchRegistry.resolveField(name);
+                            return field?.type === "field" &&
+                              field.field.id === "agentName"
+                              ? null
+                              : chartSearchFieldReason(
+                                  name,
+                                  searchRegistry,
+                                  filter,
+                                );
+                          }
                         : undefined
                     }
                     freeTextReason={
@@ -2361,7 +2408,9 @@ export default function ObservationsEventsTable({
                         ? CHART_SEARCH_QUERY_REASON
                         : undefined
                     }
-                    onApplyFilters={searchBarApplyFilters}
+                    onApplyFilters={(filters) =>
+                      searchBarApplyFilters(projectSearchBarFilters(filters))
+                    }
                     onRequestColumns={requestColumns}
                     aiDataContext={aiDataContext}
                     aiScoreNames={aiScoreNames}
