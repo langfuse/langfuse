@@ -6,6 +6,7 @@
 // stranding empty parens, …) the edit falls back to AST surgery + canonical
 // reserialize — structured edits NEVER produce an uncommittable string.
 
+import type { ScoreTypeContext } from "./adapter";
 import { type ASTNode, type Span, astEquals, removeNodeBySpan } from "./ast";
 import {
   EVENTS_FIELD_REGISTRY,
@@ -14,6 +15,7 @@ import {
   type FieldRegistry,
 } from "./fields";
 import { findClosingQuote, parse, serialize } from "./langQ";
+import { validateQuery } from "./validate";
 
 function spliceSpan(
   text: string,
@@ -250,11 +252,12 @@ function pruneUnknownKeyedOptionsNode(
 export function removeUnknownKeyedOptions(
   text: string,
   registry: FieldRegistry = EVENTS_FIELD_REGISTRY,
+  scoreTypes?: ScoreTypeContext,
 ): string {
-  const parsed = parse(text, registry);
-  if (parsed.ast === null) return text;
-  const pruned = pruneUnknownKeyedOptionsNode(parsed.ast, registry);
-  if (pruned === parsed.ast) return text;
+  const validated = validateQuery(text, scoreTypes, registry);
+  if (!validated.valid || validated.ast === null) return text;
+  const pruned = pruneUnknownKeyedOptionsNode(validated.ast, registry);
+  if (pruned === validated.ast) return text;
   if (pruned === null) return "";
   return tidyQueryText(serialize(pruned, registry), registry);
 }

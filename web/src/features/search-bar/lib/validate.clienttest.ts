@@ -430,4 +430,37 @@ describe("validateQuery — keyedOptions value diagnostics", () => {
       ),
     ).toMatchObject({ valid: true, diagnostics: [] });
   });
+
+  it("accepts legacy bare topic names when display values are disambiguated", () => {
+    const disambiguatedRegistry = withKeyedFieldOptions(
+      baseTopicsRegistry,
+      "topics",
+      {
+        Intent: [
+          {
+            value: "topic-a",
+            displayValue: "Support (Rule A)",
+            name: "Support",
+          },
+          {
+            value: "topic-b",
+            displayValue: "Support (Rule B)",
+            name: "Support",
+          },
+        ],
+      },
+    );
+
+    expect(
+      validateQuery("topics.Intent:Support", undefined, disambiguatedRegistry),
+    ).toMatchObject({ valid: true, diagnostics: [] });
+
+    expect(
+      validateQuery(
+        'topics.Intent:"Support (Rule A)"',
+        undefined,
+        disambiguatedRegistry,
+      ),
+    ).toMatchObject({ valid: true, diagnostics: [] });
+  });
 });

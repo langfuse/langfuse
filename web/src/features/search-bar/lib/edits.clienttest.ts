@@ -585,4 +585,43 @@ describe("removeUnknownKeyedOptions", () => {
     const query = "topics.Issues:stale-id env:prod";
     expect(removeUnknownKeyedOptions(query, baseTopicsRegistry)).toBe(query);
   });
+
+  it("preserves legacy bare topic names when display values are disambiguated", () => {
+    const disambiguatedRegistry = withKeyedFieldOptions(
+      baseTopicsRegistry,
+      "topics",
+      {
+        Intent: [
+          {
+            value: "topic-a",
+            displayValue: "Support (Rule A)",
+            name: "Support",
+          },
+          {
+            value: "topic-b",
+            displayValue: "Support (Rule B)",
+            name: "Support",
+          },
+        ],
+      },
+    );
+    expect(
+      removeUnknownKeyedOptions(
+        "topics.Intent:Support topics.Intent:stale-id",
+        disambiguatedRegistry,
+      ),
+    ).toBe("topics.Intent:Support");
+  });
+
+  it("leaves invalid drafts unchanged instead of reserializing parse or semantic errors", () => {
+    const parseErrorDraft = "topics.Issues:stale-id -foo";
+    expect(
+      removeUnknownKeyedOptions(parseErrorDraft, loadedTopicsRegistry),
+    ).toBe(parseErrorDraft);
+
+    const semanticErrorDraft = "topics.Issues:stale-id OR level:ERROR";
+    expect(
+      removeUnknownKeyedOptions(semanticErrorDraft, loadedTopicsRegistry),
+    ).toBe(semanticErrorDraft);
+  });
 });

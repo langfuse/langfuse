@@ -28,6 +28,7 @@ type ProjectionOptions = {
   scoreTypes: ScoreTypeContext | undefined;
   registry: FieldRegistry;
   showDiagnostics: boolean;
+  showWarnings?: boolean;
   fieldReason:
     | ((
         field: string,
@@ -69,7 +70,10 @@ function baseTokenOf(
         ? "freeText"
         : source.kind,
     error: source.kind === "invalid" ? source.message : null,
-    warning: source.kind === "filter" ? (source.warning ?? null) : null,
+    warning:
+      source.kind === "filter" && options.showWarnings
+        ? (source.warning ?? null)
+        : null,
     explanation: explainSegment(source, options.registry, options.draft),
     inactiveReason: deactivationReason(
       source,

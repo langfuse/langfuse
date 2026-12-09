@@ -457,8 +457,10 @@ export function useEventsSearchBar({
         return null;
       }
       // A valid commit clears the error-dedup baseline so a later re-failure of
-      // the same text still emits.
+      // the same text still emits, and reveals any non-blocking warnings on the
+      // now-committed draft.
       lastErrorTextRef.current = null;
+      store.getState().actions.revealWarnings();
       const { setFilterState, setSearchQuery, setSearchType } =
         applyRef.current;
       // Ordinary grammar edits preserve filters the grammar cannot represent.

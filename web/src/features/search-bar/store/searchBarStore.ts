@@ -69,6 +69,13 @@ export type SearchBarStoreState = {
    * red state appears on Enter/blur — not while the user is mid-typing.
    */
   invalidRevealDraft: string | null;
+  /**
+   * True when the draft reflects a settled/committed query (initial load,
+   * saved view, shared URL, sidebar edit, or explicit commit) rather than
+   * in-progress typing. Gates non-blocking stale-option warnings so partial
+   * values being typed never flash warning chrome or shift the layout.
+   */
+  warningsRevealed: boolean;
 
   actions: {
     setDraft: (next: string) => void;
@@ -83,6 +90,8 @@ export type SearchBarStoreState = {
     removeChipSpan: (from: number, to: number) => string;
     /** Mark the current draft as a failed commit so diagnostics can show. */
     revealInvalid: () => void;
+    /** Mark the current draft as settled/committed so non-blocking warnings can show. */
+    revealWarnings: () => void;
     /**
      * Re-run validation on the current draft without changing the draft or the
      * reveal state. Called when async context (observed score types) loads
@@ -123,7 +132,7 @@ export function createSearchBarStore(
     let lastRegistry: FieldRegistry | undefined;
     let hasValidated = false;
 
-    const writeDraft = (next: string) => {
+    const writeDraft = (next: string, warningsRevealed = false) => {
       const scoreTypes = resolveScoreTypes?.();
       const registry = resolveRegistry();
       lastScoreTypes = scoreTypes;
@@ -138,6 +147,7 @@ export function createSearchBarStore(
         draftDiagnostics: res.diagnostics,
         draftValid: res.valid,
         invalidRevealDraft: null,
+        warningsRevealed,
       });
     };
 
@@ -147,9 +157,10 @@ export function createSearchBarStore(
       draftDiagnostics: [],
       draftValid: true,
       invalidRevealDraft: null,
+      warningsRevealed: true,
 
       actions: {
-        setDraft: writeDraft,
+        setDraft: (next) => writeDraft(next, false),
         resetTo: (committedText) => {
           const draft = get().draft;
           if (committedText === draft) return;
@@ -173,15 +184,18 @@ export function createSearchBarStore(
             draftsSemanticallyEqual(committedText, draft, scoreTypes, registry)
           )
             return;
-          writeDraft(committedText);
+          writeDraft(committedText, true);
         },
         removeChipSpan: (from, to) => {
           const registry = resolveRegistry();
           const next = removeToken(get().draft, { from, to }, registry);
-          writeDraft(next);
+          writeDraft(next, false);
           return next;
         },
         revealInvalid: () => set({ invalidRevealDraft: get().draft }),
+        revealWarnings: () => {
+          if (!get().warningsRevealed) set({ warningsRevealed: true });
+        },
         setPreview: (text) => {
           if (get().previewText === text) return;
           set({ previewText: text });

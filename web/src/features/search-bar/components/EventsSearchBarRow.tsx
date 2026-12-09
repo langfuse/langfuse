@@ -22,9 +22,10 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { cn } from "@/src/utils/tailwind";
-import type {
-  ObservedOptions,
-  ObservedScoreNames,
+import {
+  scoreTypeContextFromObserved,
+  type ObservedOptions,
+  type ObservedScoreNames,
 } from "@/src/features/search-bar/lib/observed-options";
 import { aiContextObservedOptionsKeys } from "@/src/features/search-bar/lib/ai-context";
 import { removeUnknownKeyedOptions } from "@/src/features/search-bar/lib/edits";
@@ -226,7 +227,11 @@ function EventsSearchBarRowContent({
               />
             </div>
             {hasStaleKeyedOptions && (
-              <StaleKeyedOptionsAction registry={registry} size={size} />
+              <StaleKeyedOptionsAction
+                observed={observed}
+                registry={registry}
+                size={size}
+              />
             )}
             {hiddenFilters.length > 0 && (
               // Centred on the bar's first line, whose height follows `size`.
@@ -256,13 +261,19 @@ function isStaleKeyedOptionDiagnostic(
 }
 
 function hasStaleKeyedOptionDiagnostics(state: SearchBarStoreState): boolean {
-  return state.draftDiagnostics.some(isStaleKeyedOptionDiagnostic);
+  return (
+    state.warningsRevealed &&
+    state.draftValid &&
+    state.draftDiagnostics.some(isStaleKeyedOptionDiagnostic)
+  );
 }
 
 function StaleKeyedOptionsAction({
+  observed,
   registry,
   size,
 }: {
+  observed: ObservedOptions | undefined;
   registry: FieldRegistry;
   size: React.ComponentProps<typeof QueryInput>["size"];
 }) {
@@ -277,8 +288,13 @@ function StaleKeyedOptionsAction({
       : `Remove ${staleDiagnostics.length} stale filters`;
 
   const handleRemove = () => {
-    const draft = store.getState().draft;
-    const next = removeUnknownKeyedOptions(draft, registry);
+    const { draft, draftValid } = store.getState();
+    if (!draftValid) return;
+    const next = removeUnknownKeyedOptions(
+      draft,
+      registry,
+      scoreTypeContextFromObserved(observed),
+    );
     if (next === draft) return;
     store.getState().actions.setDraft(next);
     if (store.getState().draftValid) commit("pick");
@@ -293,7 +309,7 @@ function StaleKeyedOptionsAction({
     >
       <CustomTooltip
         content={
-          <div className="flex flex-col gap-1 text-xs">
+          <div className="ph-no-capture flex flex-col gap-1 text-xs">
             {staleDiagnostics.map((diagnostic) => (
               <p
                 key={`${diagnostic.from}:${diagnostic.to}:${diagnostic.message}`}

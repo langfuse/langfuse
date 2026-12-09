@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,7 +11,6 @@ import {
   EVENTS_FIELD_REGISTRY,
   withKeyedFieldOptions,
 } from "@/src/features/search-bar/lib/fields";
-import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { SCORES_FIELD_REGISTRY } from "@/src/features/scores/constants/scoresSearchRegistry";
 import * as recentSearches from "@/src/features/search-bar/lib/recent-searches";
@@ -592,7 +591,7 @@ describe("useEventsSearchBar label-only registry updates", () => {
     expect(result.current.store.getState().draft).toBe("name:checkout ");
   });
 
-  it("surfaces a stale keyedOptions warning pill and removes stale values in one click", () => {
+  it("reveals stale keyedOptions warnings on committed queries, suppresses them while typing, and reveals again on commit", () => {
     const staleId = "325c74a759b9302d5f2871c95040e983a1aecbe2a38cdd68";
     const initialFilters: FilterState = [
       {
@@ -611,55 +610,48 @@ describe("useEventsSearchBar label-only registry updates", () => {
     ];
     const setFilterState = vi.fn();
 
-    const { queryByTestId, getByTestId, getAllByTestId, rerender } = render(
-      <TableSearchBar
-        tableName="observations"
-        registry={baseTopicsRegistry}
-        filterState={initialFilters}
-        setFilterState={setFilterState}
-        observed={undefined}
-        isV4
-      />,
+    const { result, rerender } = renderHook(
+      ({ registry }: { registry: typeof baseTopicsRegistry }) =>
+        useEventsSearchBar({
+          projectId: "p",
+          tableName: "observations",
+          enabled: true,
+          filterState: initialFilters,
+          searchQuery: null,
+          searchType: DEFAULT_SEARCH_TYPE,
+          observed: undefined,
+          setFilterState,
+          setSearchQuery: vi.fn(),
+          setSearchType: vi.fn(),
+          registry,
+        }),
+      { initialProps: { registry: baseTopicsRegistry } },
     );
 
-    // While keyed options are still loading, no stale-filter warning appears.
-    expect(queryByTestId("search-bar-remove-stale-filters")).toBeNull();
-    expect(
-      getAllByTestId("search-bar-token").some(
-        (el) => el.getAttribute("data-warning") === "true",
-      ),
-    ).toBe(false);
+    // While keyed options are still loading, no stale-filter warning is emitted.
+    expect(result.current.store.getState().draftDiagnostics).toEqual([]);
+    expect(result.current.store.getState().warningsRevealed).toBe(true);
 
-    // Once options load without the retired ID, the warning pill and one-click action appear.
-    rerender(
-      <TableSearchBar
-        tableName="observations"
-        registry={hydratedTopicsRegistry}
-        filterState={initialFilters}
-        setFilterState={setFilterState}
-        observed={undefined}
-        isV4
-      />,
-    );
-
-    const warningTokens = getAllByTestId("search-bar-token").filter(
-      (el) => el.getAttribute("data-warning") === "true",
-    );
-    expect(warningTokens).toHaveLength(1);
-    expect(warningTokens[0]?.textContent).toContain(staleId);
-
-    const removeButton = getByTestId("search-bar-remove-stale-filters");
-    expect(removeButton.textContent).toContain("Remove stale filter");
-
-    fireEvent.click(removeButton);
-
-    expect(setFilterState).toHaveBeenCalledWith([
-      {
-        type: "stringOptions",
-        column: "environment",
-        operator: "any of",
-        value: ["prod"],
-      },
+    // Once options load without the retired ID, the committed query reveals the warning.
+    rerender({ registry: hydratedTopicsRegistry });
+    expect(result.current.store.getState().warningsRevealed).toBe(true);
+    expect(result.current.store.getState().draftDiagnostics).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        code: "unknown-keyed-option",
+      }),
     ]);
+
+    // Actively typing suppresses warning chrome until commit.
+    act(() => {
+      result.current.store.getState().actions.setDraft("topics.Intent:Bi");
+    });
+    expect(result.current.store.getState().warningsRevealed).toBe(false);
+
+    // Committing reveals warnings on the committed query.
+    act(() => {
+      result.current.commit("enter");
+    });
+    expect(result.current.store.getState().warningsRevealed).toBe(true);
   });
 });
