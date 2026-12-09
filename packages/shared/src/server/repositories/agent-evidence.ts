@@ -82,6 +82,51 @@ const selectionPredicate = (selection: AgentEvidenceSelection) => {
   return { predicate, search };
 };
 
+const agentTraceIdsInPeriod = (fromTimestamp: Date, toTimestamp: Date) =>
+  getClickhouseKysely()
+    .selectFrom("events as e")
+    .select("e.trace_id")
+    .where("e.start_time", ">=", fromTimestamp)
+    .where("e.start_time", "<=", toTimestamp);
+
+/** Resolve revision keys without reading historical metadata or payload columns. */
+const latestAgentSpanKeysInPeriod = (
+  matchingTraces: ReturnType<typeof agentTraceIdsInPeriod>,
+  fromTimestamp: Date,
+  toTimestamp: Date,
+) => {
+  const db = getClickhouseKysely();
+  const latest = db
+    .selectFrom("events as revision")
+    .select([
+      "revision.trace_id as traceId",
+      "revision.span_id as spanId",
+      "revision.start_time as startTime",
+      "revision.event_ts as eventTs",
+      "revision.is_deleted as isDeleted",
+    ])
+    .where("revision.trace_id", "in", matchingTraces)
+    .orderBy("revision.event_ts", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [
+          eb.ref("revision.project_id"),
+          eb.ref("revision.trace_id"),
+          eb.ref("revision.span_id"),
+        ],
+      }),
+    )
+    .as("latest_revisions");
+  return db
+    .selectFrom(latest)
+    .select(["traceId", "spanId", "startTime", "eventTs"])
+    .where("isDeleted", "=", 0)
+    .where("startTime", ">=", fromTimestamp)
+    .where("startTime", "<=", toTimestamp)
+    .$asTuple("traceId", "spanId", "startTime", "eventTs");
+};
+
 /** Recent distinct traces with matching observations; payload columns are never selected. */
 export async function getAgentCallCandidates(
   selection: AgentEvidenceSelection,
@@ -100,12 +145,10 @@ export async function getAgentCallCandidates(
     });
   }
   const db = getClickhouseKysely();
-  let matchingTraces = db
-    .selectFrom("events as e")
-    .select("e.trace_id")
-    .where("e.start_time", ">=", selection.fromTimestamp)
-    .where("e.start_time", "<=", selection.toTimestamp)
-    .where((eb) => lowerEventsPredicate(eb, predicate));
+  let matchingTraces = agentTraceIdsInPeriod(
+    selection.fromTimestamp,
+    selection.toTimestamp,
+  ).where((eb) => lowerEventsPredicate(eb, predicate));
   if (search)
     matchingTraces = matchingTraces.where((eb) =>
       lowerEventsSearch(eb, search),
@@ -123,7 +166,20 @@ export async function getAgentCallCandidates(
         ])
         .as("inScope"),
     ])
+    .where("e.start_time", ">=", selection.fromTimestamp)
+    .where("e.start_time", "<=", selection.toTimestamp)
     .where("e.trace_id", "in", matchingTraces)
+    .where(({ eb, refTuple }) =>
+      eb(
+        refTuple("e.trace_id", "e.span_id", "e.start_time", "e.event_ts"),
+        "in",
+        latestAgentSpanKeysInPeriod(
+          matchingTraces,
+          selection.fromTimestamp,
+          selection.toTimestamp,
+        ),
+      ),
+    )
     .orderBy("e.event_ts", "desc")
     .$call(
       limitBy({
@@ -331,12 +387,10 @@ export async function confirmAgentNames(params: {
         })),
       };
       const db = getClickhouseKysely();
-      const matchingTraces = db
-        .selectFrom("events as e")
-        .select("e.trace_id")
-        .where("e.start_time", ">=", params.fromTimestamp)
-        .where("e.start_time", "<=", params.toTimestamp)
-        .where((eb) => lowerEventsPredicate(eb, predicate));
+      const matchingTraces = agentTraceIdsInPeriod(
+        params.fromTimestamp,
+        params.toTimestamp,
+      ).where((eb) => lowerEventsPredicate(eb, predicate));
       const latest = db
         .selectFrom("events as e")
         .select((eb) => [
@@ -349,7 +403,20 @@ export async function confirmAgentNames(params: {
           "e.start_time as startTime",
           eb.and([lowerEventsPredicate(eb, predicate)]).as("matches"),
         ])
+        .where("e.start_time", ">=", params.fromTimestamp)
+        .where("e.start_time", "<=", params.toTimestamp)
         .where("e.trace_id", "in", matchingTraces)
+        .where(({ eb, refTuple }) =>
+          eb(
+            refTuple("e.trace_id", "e.span_id", "e.start_time", "e.event_ts"),
+            "in",
+            latestAgentSpanKeysInPeriod(
+              matchingTraces,
+              params.fromTimestamp,
+              params.toTimestamp,
+            ),
+          ),
+        )
         .orderBy("e.event_ts", "desc")
         .$call(
           limitBy({
