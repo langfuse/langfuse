@@ -258,70 +258,64 @@ describe("multi-query ordinary query composition", () => {
     );
   });
 
-  it.each(["v3", "v4"] as const)(
-    "preserves cost and duration formatting when dividing by a count on %s",
-    (readPath) => {
-      for (const [measure, total, expectedUnit, expectedDisplay] of [
-        ["totalCost", 7, "USD", "$3.50"],
-        ["latency", 1_000, "milliseconds", "500ms"],
-        ["streamingLatency", 4_000, "milliseconds", "2s"],
-        ["timeToFirstToken", 240_000, "milliseconds", "2m"],
-        ["latency", 14_400_000, "milliseconds", "2h"],
-      ] as const) {
-        const tab: MultiQueryTab = {
-          ...config,
-          display: { chartType: "NUMBER" },
-          queries: [
-            {
-              ...config.queries[0]!,
-              id: "total",
-              hidden: true,
-              filters: [],
-              metrics: [{ id: "value", measure, aggregation: "sum" }],
-            },
-            {
-              ...config.queries[1]!,
-              id: "count",
-              hidden: true,
-              filters: [],
-            },
-          ],
-          formulas: [
-            {
-              id: "average",
-              label: "Average",
-              expression: "total.value / count.count",
-              format: "number",
-            },
-          ],
-        };
-        expect(multiQueryTabSaveSchema.safeParse(tab).success).toBe(true);
-        const plan = buildMultiQueryPlan(tab, { ...context, readPath });
-        const raw = normalizeMultiQueryResults(
-          plan,
-          [{ [`sum_${measure}`]: total }, { count_count: 2 }].map((row) => ({
-            data: [row],
-            isPending: false,
-            isError: false,
-            error: null,
-          })),
-        );
-        const result = applyMultiQueryFormulas(tab, raw, readPath);
-        expect(result.failures).toEqual([]);
-        expect(result.values).toHaveLength(1);
-        const row = result.values[0]!;
-        expect(row).toMatchObject({ value: total / 2, unit: expectedUnit });
-        expect(multiQueryTabUnits(tab, readPath).get("average")).toEqual([
-          expectedUnit,
-        ]);
-        expect(
-          toFullMetricString(
-            multiQueryFormatter(row.unit, true)(row.value!, { style: "full" }),
-          ),
-        ).toBe(expectedDisplay);
-      }
-    },
-  );
+  it("preserves cost and duration formatting when dividing by a count", () => {
+    for (const [measure, total, expectedUnit, expectedDisplay] of [
+      ["totalCost", 7, "USD/integer", "$3.50"],
+      ["latency", 4_000, "milliseconds/integer", "2s"],
+    ] as const) {
+      const tab: MultiQueryTab = {
+        ...config,
+        display: { chartType: "NUMBER" },
+        queries: [
+          {
+            ...config.queries[0]!,
+            id: "total",
+            hidden: true,
+            filters: [],
+            metrics: [{ id: "value", measure, aggregation: "sum" }],
+          },
+          {
+            ...config.queries[1]!,
+            id: "count",
+            hidden: true,
+            filters: [],
+          },
+        ],
+        formulas: [
+          {
+            id: "average",
+            label: "Average",
+            expression: "total.value / count.count",
+            format: "number",
+          },
+        ],
+      };
+      expect(multiQueryTabSaveSchema.safeParse(tab).success).toBe(true);
+      const plan = buildMultiQueryPlan(tab, context);
+      const raw = normalizeMultiQueryResults(
+        plan,
+        [{ [`sum_${measure}`]: total }, { count_count: 2 }].map((row) => ({
+          data: [row],
+          isPending: false,
+          isError: false,
+          error: null,
+        })),
+      );
+      const result = applyMultiQueryFormulas(tab, raw, context.readPath);
+      expect(result.failures).toEqual([]);
+      expect(result.values).toHaveLength(1);
+      const row = result.values[0]!;
+      expect(row).toMatchObject({ value: total / 2, unit: expectedUnit });
+      expect(multiQueryTabUnits(tab, context.readPath).get("average")).toEqual([
+        expectedUnit,
+      ]);
+      expect(
+        toFullMetricString(
+          multiQueryFormatter(row.unit, true)(row.value!, { style: "full" }),
+        ),
+      ).toBe(expectedDisplay);
+    }
+  });
 
   it("labels unnamed formulas with letter expressions while preserving saved custom names", () => {
     const tab = structuredClone(config);

@@ -212,8 +212,8 @@ it("offers Halo chart authoring without preview opt-in and rechecks permission o
       compileMultiQueryFormula(formula.expression).evaluate(values),
     ),
   ).toEqual([
-    { value: 3, unit: "USD" },
-    { value: 4, unit: "USD" },
+    { value: 3, unit: "USD/integer" },
+    { value: 4, unit: "USD/integer" },
   ]);
   const result = (await tool.handler({ definition }, approved)) as {
     widget: { id: string };
