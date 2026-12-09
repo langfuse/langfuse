@@ -8,7 +8,7 @@ const DEFAULT_RELATIVE_TOLERANCE = 0.01;
 /** Below this magnitude numbers are compared absolutely, so 0 vs 1e-12 passes. */
 const ABSOLUTE_FLOOR = 1e-9;
 
-export function numbersClose(
+function numbersClose(
   expected: number,
   actual: number,
   rel = DEFAULT_RELATIVE_TOLERANCE,

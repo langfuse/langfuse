@@ -29,8 +29,3 @@ export function selectCohort(all: Conversation[], tier: Tier): Conversation[] {
     .slice(0, Math.min(TIER_SIZES[tier], ranked.length))
     .map((x) => x.c);
 }
-
-export function cohortHash(conversations: Conversation[]): string {
-  const ids = conversations.map((c) => c.sim.id).sort();
-  return createHash("sha256").update(ids.join("\n")).digest("hex").slice(0, 16);
-}

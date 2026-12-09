@@ -1,0 +1,12 @@
+# Merged by Harbor on top of its base compose; `main` is the agent container.
+# It joins the local stack's network to reach langfuse-web's MCP endpoint.
+services:
+  main:
+    networks:
+      - default
+      - stack
+
+networks:
+  stack:
+    external: true
+    name: ${MCP_BENCH_STACK_NETWORK:-mcp-bench_default}

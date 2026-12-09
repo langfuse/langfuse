@@ -1,94 +1,102 @@
 # mcp-bench
 
-Benchmarks coding agents (Claude Code, Codex) answering questions about seeded Langfuse data
-through the Langfuse MCP server, and records accuracy, cost, tokens, MCP calls and wall time.
+Benchmarks coding agents answering questions about seeded Langfuse data through the Langfuse MCP
+server. [Harbor](https://harborframework.com) runs and grades the trials inside Docker, so you
+need only Docker and Node.
 
-It talks to Langfuse only through public surfaces: OTLP ingestion, the public REST API, the MCP
-endpoint and the Langfuse TypeScript SDK. It imports nothing from `web`, `worker` or
-`@langfuse/shared`.
-
-## Quick start
+## Getting started
 
 ```bash
 pnpm install
-pnpm --filter @repo/mcp-bench run up        # Langfuse on http://localhost:3100, projects created, tiny tier seeded
-pnpm --filter @repo/mcp-bench run doctor
-ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run run:claude -- --tier tiny
+pnpm --filter @repo/mcp-bench run up           # Langfuse on :3100 (seeded), Harbor viewer on :8080
+pnpm --filter @repo/mcp-bench run bench:check  # one trial with a dummy agent, no model key needed
+ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench
+pnpm --filter @repo/mcp-bench run report -- <job>
 ```
 
-Log in at http://localhost:3100 with the repository's usual dev login, `demo@langfuse.com` /
-`password` (org "Seed Org").
+Watch the trials at http://localhost:8080 while they run. Log in to Langfuse at
+http://localhost:3100 as `demo@langfuse.com` / `password`.
 
-Always use `pnpm ... run <script>`: `pnpm up` without `run` is pnpm's own `update` command.
-Extra flags go after `--`, for example `run seed -- --tier small` or `run run:smoke -- --agent codex`.
+## Advanced usage
 
-`--runner host` uses the agent CLIs installed and logged in on this machine instead of the bench
-container (which needs `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`), e.g.
-`pnpm --filter @repo/mcp-bench run run:smoke -- --runner host`.
+### Commands
 
-## Scripts
+All commands are `pnpm --filter @repo/mcp-bench run <command>`, with flags after `--`
+(`pnpm up` without `run` is pnpm's own update command). `run up -- --help` lists every flag.
 
-| Script                     | What it does                                                                                                                                   |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `up`                       | Start `stack/compose.yml` (demo login and project, telemetry project) and seed every experiment's tiny tier; `-- --no-seed`, `-- --tier small` |
-| `down`                     | Stop the stack (`-- --volumes` also deletes its data, keys and seed fixtures)                                                                  |
-| `reset`                    | Delete the stack's data, then the same as `up`: from nothing to ready                                                                          |
-| `status`                   | Target, health, seeded tier and live counts per experiment                                                                                     |
-| `doctor`                   | Check keys, seed vs live data, MCP `tools/list`, agent CLIs                                                                                    |
-| `seed` / `seed:medium`     | Seed the tiny / medium tier into the experiment's data project, creating it if needed                                                          |
-| `run:claude` / `run:codex` | Run all questions with Claude Code / Codex (3 repeats)                                                                                         |
-| `run:smoke`                | One question, one repeat (Claude Code unless `-- --agent codex`)                                                                               |
-| `report -- <run>`          | Rebuild and print a run's summary                                                                                                              |
-| `compare -- <base> <head>` | Markdown delta table; exits 1 if accuracy drops or cost per correct rises more than 15%                                                        |
-| `test` / `typecheck`       | Unit tests / TypeScript                                                                                                                        |
-| `cli -- <command>`         | The CLI with every command and flag (`cli -- help`)                                                                                            |
+| Command                                  | What it does                                                                                                        |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `up`                                     | Start Langfuse and the viewer, make sure the tiny tier is seeded                                                    |
+| `up -- --build`                          | The same with web and worker built from this checkout, to test unreleased MCP changes                               |
+| `up -- --image-tag <tag>`                | A specific released version (default `4`)                                                                           |
+| `up -- --fresh`                          | Delete the stack's data first                                                                                       |
+| `down`                                   | Stop everything (`-- --volumes` also deletes the data)                                                              |
+| `seed -- [<experiment>...] --tier small` | Seed more tiers of the given experiments (default: all), one project each (repeat `--tier`)                         |
+| `bench -- <experiment>`                  | Every question of the experiment with Claude Code, 3 samples each; the name may be left out while there is only one |
+| `bench:compare`                          | Claude Code against Codex on the same tasks, in one job (`claude-vs-codex.yaml`)                                    |
+| `bench -- <experiment> --job codex`      | Another job config from `harbor/jobs/`; repeat `--job` to run several                                               |
+| `bench -- <experiment> --question <id>`  | Only some questions; also `--samples`, `--concurrency`, `--tier`                                                    |
+| `bench:check`                            | One question with Harbor's `nop` agent, to check the pipeline                                                       |
+| `report -- <job>`                        | Accuracy, cost, time and MCP calls per agent and model, and per question                                            |
+| `report -- <job> --base <job>`           | Compare two jobs; exits 1 if accuracy drops or cost per correct answer rises >15%                                   |
 
-`up -- --langfuse build` builds web and worker from this checkout instead of using released images.
+### Agents, models and versions
 
-## How it works
+Each file in `harbor/jobs/` is one agent setup: the model, the agent CLI version, the allowed tools
+and the samples per question. Copy one to compare another model or version. Claude Code may use
+only the `mcp__langfuse` tools; Codex runs with shell, web search and other built-ins off. Model
+credentials (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) are passed to Harbor from your shell.
 
-- **Projects.** One Langfuse instance. `up` sets up the repository's local-dev defaults: user
-  `demo@langfuse.com` / `password`, org "Seed Org" (`seed-org-id`) and project `llm-app` with keys
-  `pk-lf-1234567890` / `sk-lf-1234567890`. The `mcp-bench-telemetry` project in the same org holds
-  the benchmark runs. Each experiment names its data project in `experiment.ts` (`dataProject`,
-  e.g. `mcp-bench-tau2-support`); it holds only seeded data that agents read via MCP.
-- **Targets.** `local` is written by `up` to `.mcp-bench/targets/local.env`. Other instances are
-  hand-written `.mcp-bench/targets/<name>.env` files (see `src/config/targets.ts`) and selected
-  with `--target <name>`. `up` creates the telemetry project and `seed` creates a missing data
-  project. With an organization API key in the target file (`MCP_BENCH_ORG_PUBLIC_KEY` /
-  `MCP_BENCH_ORG_SECRET_KEY`), both go through the public API. Without one, `local` falls back to
-  headless init, which restarts langfuse-web once per new project; on other targets, create the
-  project yourself and add its keys as `MCP_BENCH_PROJECT_<NAME>_PUBLIC_KEY` / `_SECRET_KEY`.
-  `doctor` shows which mode is active.
-- **Enterprise licence (optional).** Put `LANGFUSE_EE_LICENSE_KEY` in your shell or in the
-  gitignored `.mcp-bench/.env` (template: `.env.example`), then run `up`. The stack passes it to web
-  and worker, sets a generated `ADMIN_API_KEY` (kept in `local.env`), and `up` creates the
-  organization API key through `/api/admin/organizations/seed-org-id/apiKeys`. The admin and
-  organization APIs need the licence; without it the restart fallback above is used.
-- **Seeding.** Spans go to `/api/public/otel/v1/traces` with explicit timestamps and
-  deterministic ids, scores to `/api/public/scores`. The seed then polls `/api/public/v2/metrics`
-  until trace, observation and score counts match, and writes
-  `.mcp-bench/fixtures/<target>/<experiment>/fixture.json`. `run` refuses to start when the live
-  project no longer matches it.
-- **Runs.** One fresh agent session per question and repeat (default 3), MCP only: Claude Code
-  with `--strict-mcp-config` and no built-in tools, Codex with user config ignored, a read-only
-  sandbox and its shell, web search and other built-ins disabled. Defaults: `claude-sonnet-5-5`
-  and `gpt-6.2-sol`, no reasoning-effort flag; override with `--model`. The agent must end with
-  one fenced JSON block, which is validated and graded (exact, 1% relative tolerance, or set
-  match). Timeout 10 minutes, max 40 turns.
-- **Telemetry.** Each run is a dataset run of `mcp-bench/<experiment>/v<N>` in the telemetry
-  project: one `mcp-bench.attempt` trace per attempt (session = run id) with a generation per model
-  turn, a tool observation per MCP call, and scores `correct`, `outcome`, `cost_usd`,
-  `mcp_calls`, `mcp_bytes`, `turns`, `duration_s`. Every trace and the dataset run carry the
-  metadata key `mcp_bench_run_id` = run id; `run` prints the run id and a link to the filtered
-  traces table at start and end, and writes both to `run.json` and `summary.md`.
-  `--no-telemetry` turns it off.
-- **Results.** `.mcp-bench/results/<timestamp>_<experiment>_<agent>_<tier>/` holds `run.json`,
-  `attempts.jsonl`, `summary.json`, `summary.md` and raw `transcripts/`. `--resume <run>`
-  continues an interrupted run.
+To run Claude Code on your Claude subscription instead of an API key, create a token with
+`claude setup-token` and run `CLAUDE_CODE_OAUTH_TOKEN=... run bench` (add `CLAUDE_FORCE_OAUTH=1`
+if `ANTHROPIC_API_KEY` is also set).
 
-## Adding an experiment
+### How a run works
 
-Create `experiments/<id>/experiment.ts` default-exporting an `Experiment` (`src/experiment/types.ts`):
-how to load and select the source data, how to map it to spans and scores, and its questions.
-Set `dataProject` to its project name; `seed` creates that project. Bump `version` whenever answers could change.
+1. `bench` turns each question into a Harbor task from `harbor/task/` under `build/tasks/`, and
+   builds `mcp-bench/runtime:local` (the verifier) and `mcp-bench/harbor:local` (Harbor
+   and the Langfuse plugin, pinned in `docker/harbor.Dockerfile`).
+2. It uses the tier's seeded project (see below), seeding it first if it is missing.
+3. In each trial, the agent container joins the stack's network, and its only MCP server is
+   langfuse-web's MCP endpoint with the seeded project's keys. Nothing blocks tools that write, and
+   every trial reads the same project: if a run changes its data, `seed` replaces it.
+4. The agent answers with one fenced JSON block. A separate verifier container reads the final
+   message from the agent's logs and grades it against `tests/expected.json`. `reward.json` holds
+   `correct`, `answer_parsed` and `mcp_calls` (tool calls in the agent's trajectory).
+
+Results land in `jobs/<job>/`, which `report` and the viewer read. Each job is also a dataset run
+per agent and model in the `mcp-bench-telemetry` project, tagged with a hash of the MCP tool list,
+and `bench` prints a link to the job's traces there. There a run is a
+user (the job name) and each question a session (`<job>/<question>`), in the `mcp-bench`
+environment, through the plugin wrapper in `harbor/plugin/` (`--no-telemetry` turns it off).
+
+### Seeded projects
+
+Each experiment has one Langfuse project per tier, named `<dataProject>-<tier>`, for example
+`mcp-bench-tau2-support-tiny` and `mcp-bench-tau2-support-small`. Several tiers live side by
+side: `up` makes sure tiny is there (`--tier` repeatable), `seed -- --tier small --tier medium`
+adds more, and `bench -- --tier small` seeds the project first if it is missing. The project's
+metadata records the experiment version and seed anchor, so every run against it asks about the
+same time window. A project that no longer matches (new experiment version, missing or changed
+data) is replaced by a freshly seeded one. You can browse these projects too; bench only reads them.
+
+### The local stack
+
+`up` runs the repository's `docker-compose.yml` with `docker/compose.yml` on top, as its own
+compose project with its own volumes and only web published, so it runs next to a dev stack.
+Headless init creates the login and the telemetry project; a local test licence enables the admin
+API, which creates the organization API key that creates every other project. Keys are kept in
+`.mcp-bench/targets/local.env`. `--build` adds `docker/compose.build.yml`.
+
+### Other targets
+
+`seed` and `bench` take `--target <name>`, which reads `.mcp-bench/targets/<name>.env` for another
+Langfuse instance with an organization API key (format in `src/target.ts`). Flags after a second
+`--` go to `harbor run` unchanged, e.g. `bench -- --job codex -- --max-retries 1`.
+
+### Adding an experiment
+
+Create `experiments/<id>/experiment.ts` default-exporting an `Experiment`
+(`src/experiment/types.ts`): how to load and select the source data, how to map it to spans and
+scores, and its questions. Set `dataProject` to the base name of its seeded projects, and bump
+`version` whenever answers could change.

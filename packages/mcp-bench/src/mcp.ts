@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { basicAuth, type ProjectKeys } from "./config/targets.ts";
+import { basicAuth, type ProjectKeys } from "./target.ts";
 
 export interface McpTool {
   name: string;
@@ -7,7 +7,7 @@ export interface McpTool {
   inputSchema?: unknown;
 }
 
-export function mcpUrl(baseUrl: string): string {
+function mcpUrl(baseUrl: string): string {
   return `${baseUrl}/api/public/mcp`;
 }
 

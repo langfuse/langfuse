@@ -1,14 +1,8 @@
 import type { Experiment } from "../../src/experiment/types.ts";
 import { questions } from "./questions/index.ts";
-import { cohortHash, selectCohort } from "./seed/cohort.ts";
+import { selectCohort } from "./seed/cohort.ts";
 import { buildSeedPayload } from "./seed/map.ts";
-import {
-  loadAllConversations,
-  TAU2_COMMIT,
-  TAU2_FILES,
-  TAU2_REPO,
-  TAU2_RESULTS_DIR,
-} from "./seed/source.ts";
+import { loadAllConversations } from "./seed/source.ts";
 import type { Tau2Data } from "./seed/types.ts";
 
 const experiment: Experiment<Tau2Data> = {
@@ -36,17 +30,9 @@ const experiment: Experiment<Tau2Data> = {
     "- The simulated customer's messages, and in telecom the customer's own device tool calls, appear only in the",
     "  trace input, never as separate observations.",
   ].join("\n"),
-  source: () => ({
-    repo: TAU2_REPO,
-    commit: TAU2_COMMIT,
-    dir: TAU2_RESULTS_DIR,
-    files: TAU2_FILES.map((f) => ({ name: f.name, sha256: f.sha256 })),
-    licence: "MIT",
-  }),
   load: async (tier, log) => ({
     conversations: selectCohort(await loadAllConversations(log), tier),
   }),
-  cohortHash: (data) => cohortHash(data.conversations),
   buildSeed: (data, ctx) => buildSeedPayload(data.conversations, ctx),
   questions,
 };

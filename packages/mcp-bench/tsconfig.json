@@ -12,11 +12,5 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": [
-    "src/**/*.ts",
-    "experiments/**/*.ts",
-    "stack/**/*.ts",
-    "test/**/*.ts",
-    "vitest.config.ts"
-  ]
+  "include": ["src/**/*.ts", "experiments/**/*.ts"]
 }

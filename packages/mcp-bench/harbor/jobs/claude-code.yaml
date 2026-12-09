@@ -1,0 +1,19 @@
+# Claude Code over MCP only, the default of `pnpm --filter @repo/mcp-bench run bench`.
+# bench adds the tasks, the docker environment, the MCP token and the Langfuse plugin.
+n_samples: 3
+n_concurrent_trials: 2
+agents:
+  - name: claude-code
+    model_name: anthropic/claude-sonnet-5-5
+    kwargs:
+      version: 2.1.335
+      max_turns: 40
+      # The task's langfuse MCP server is the only tool source.
+      allowed_tools: mcp__langfuse
+      disallowed_tools: Bash,BashOutput,KillShell,Read,Write,Edit,MultiEdit,NotebookEdit,Glob,Grep,LS,WebFetch,WebSearch,Task,Agent,TodoWrite,Skill,SlashCommand,ExitPlanMode,AskUserQuestion
+      disable_web_search: true
+    env:
+      # Load MCP tool schemas up front instead of behind the (disabled) search tool.
+      ENABLE_TOOL_SEARCH: "false"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      DISABLE_AUTOUPDATER: "1"

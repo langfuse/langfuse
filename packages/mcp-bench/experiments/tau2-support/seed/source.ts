@@ -10,11 +10,11 @@ import { ResultsFile, type Conversation } from "./types.ts";
  * and verified by sha256 so every machine seeds byte-identical data.
  * One file per (agent model, domain); the user simulator is gpt-4.1 in all.
  */
-export const TAU2_REPO = "sierra-research/tau2-bench";
-export const TAU2_COMMIT = "eb922f20204e3ed2e639699c87c6844f294d48e2";
-export const TAU2_RESULTS_DIR = "data/tau2/results/final";
+const TAU2_REPO = "sierra-research/tau2-bench";
+const TAU2_COMMIT = "eb922f20204e3ed2e639699c87c6844f294d48e2";
+const TAU2_RESULTS_DIR = "data/tau2/results/final";
 
-export const TAU2_FILES: readonly { name: string; sha256: string }[] = [
+const TAU2_FILES: readonly { name: string; sha256: string }[] = [
   {
     name: "claude-3-7-sonnet-20250219_airline_default_gpt-4.1-2025-04-14_4trials.json",
     sha256: "40a2c6a246eab27db5cdefda895fbe7f44be78a23d300817248534aa606d66de",
@@ -108,7 +108,7 @@ async function ensureSourceFiles(
   return out;
 }
 
-export function parseResultsFile(name: string, raw: unknown): Conversation[] {
+function parseResultsFile(name: string, raw: unknown): Conversation[] {
   const parsed = ResultsFile.parse(raw);
   return parsed.simulations.map((sim) => ({
     sim,

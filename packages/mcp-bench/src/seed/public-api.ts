@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { basicAuth, type ProjectKeys } from "../config/targets.ts";
+import { basicAuth, type ProjectKeys } from "../target.ts";
 import { fetchWithRetry } from "../http.ts";
 import type { ScoreSpec } from "./otlp.ts";
 
@@ -33,12 +33,22 @@ export class PublicApi {
     return schema.parse(text ? JSON.parse(text) : {});
   }
 
-  async project(): Promise<{ id: string; name: string }> {
+  async project(): Promise<{
+    id: string;
+    name: string;
+    metadata?: Record<string, unknown>;
+  }> {
     const res = await this.request(
       "GET",
       "/api/public/projects",
       z.object({
-        data: z.array(z.object({ id: z.string(), name: z.string() })),
+        data: z.array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            metadata: z.record(z.string(), z.unknown()).optional(),
+          }),
+        ),
       }),
     );
     const project = res.data[0];
@@ -59,12 +69,15 @@ export class PublicApi {
   }
 
   /** Create a project in the organization (needs an organization API key). */
-  async createProject(name: string): Promise<{ id: string; name: string }> {
+  async createProject(
+    name: string,
+    metadata: Record<string, unknown> = {},
+  ): Promise<{ id: string; name: string }> {
     return this.request(
       "POST",
       "/api/public/projects",
       z.object({ id: z.string(), name: z.string() }),
-      { name },
+      { name, metadata },
     );
   }
 
@@ -78,6 +91,15 @@ export class PublicApi {
       `/api/public/projects/${encodeURIComponent(projectId)}/apiKeys`,
       z.unknown(),
       { note: "mcp-bench", ...keys },
+    );
+  }
+
+  /** Delete a project of the organization (needs an organization API key). */
+  async deleteProject(projectId: string): Promise<void> {
+    await this.request(
+      "DELETE",
+      `/api/public/projects/${encodeURIComponent(projectId)}`,
+      z.unknown(),
     );
   }
 
@@ -101,6 +123,18 @@ export class PublicApi {
       timestamp: new Date(s.timestampMs).toISOString(),
     }));
     await this.request("POST", "/api/public/scores", z.unknown(), body);
+  }
+
+  /** Experiments (dataset runs) started at or after `from`, newest first. */
+  async experiments(from: Date): Promise<{ id: string; name: string }[]> {
+    const res = await this.request(
+      "GET",
+      `/api/public/experiments?limit=100&fromStartTime=${encodeURIComponent(from.toISOString())}`,
+      z.object({
+        data: z.array(z.object({ id: z.string(), name: z.string() })),
+      }),
+    );
+    return res.data;
   }
 
   /** GET /api/public/v2/metrics (events-table backed). Returns raw rows. */

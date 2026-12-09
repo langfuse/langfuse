@@ -30,7 +30,7 @@ from the export.
 
 Simulated-user turns, and in telecom the user's own device tool calls, only appear in the trace
 input. Timestamps keep their relative spacing and are shifted into a window ending at the seed
-anchor (default: now minus one day), which is stored in the fixture and reused.
+anchor: one day before the seed.
 
 ## Tiers (`seed/cohort.ts`)
 
@@ -41,4 +41,3 @@ Conversations are ordered by `sha256("tau2-support/v1:" + id)`: tiny takes the f
 
 16 questions across lookup, filter-count, aggregate, tool-errors, scores, full-text, multi-step and
 cross-model. Each computes its expected answer from the raw export, never from Langfuse.
-`test/questions.test.ts` checks every answer against a hand-written fixture.

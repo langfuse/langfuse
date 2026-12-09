@@ -1,4 +1,4 @@
-import { basicAuth, type ProjectKeys } from "../config/targets.ts";
+import { basicAuth, type ProjectKeys } from "../target.ts";
 import { fetchWithRetry } from "../http.ts";
 
 type AttrValue = string | number | boolean | string[];

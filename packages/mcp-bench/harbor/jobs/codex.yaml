@@ -1,0 +1,24 @@
+# Codex over MCP only. Run with `pnpm --filter @repo/mcp-bench run bench -- --job codex`.
+n_samples: 3
+n_concurrent_trials: 2
+agents:
+  - name: codex
+    model_name: openai/gpt-6.2-sol
+    kwargs:
+      version: 0.170.0
+      disable_web_search: true
+      # Base config.toml; Harbor adds the task's langfuse MCP server to it.
+      config:
+        approval_policy: never
+        web_search: disabled
+        features:
+          shell_tool: false
+          apps: false
+          plugins: false
+          browser_use: false
+          browser_use_external: false
+          computer_use: false
+          in_app_browser: false
+          image_generation: false
+          skill_search: false
+          multi_agent: false

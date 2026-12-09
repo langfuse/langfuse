@@ -1,0 +1,6 @@
+# Pipeline check without model keys: the nop agent answers nothing, so every
+# trial scores 0, but the MCP setup, verifier, artifacts and plugin all run.
+n_samples: 1
+n_concurrent_trials: 1
+agents:
+  - name: nop

@@ -1,114 +1,232 @@
-import { baseUrl, loadTarget, projectKeys } from "../config/targets.ts";
-import type { Tier } from "../config/flags.ts";
-import { dataProjectName, loadExperiment } from "../experiment/registry.ts";
-import { readFixture, writeFixture, type Fixture } from "./manifest.ts";
-import { sendSpans } from "./otlp.ts";
-import { ensureProject } from "./project.ts";
-import { PublicApi } from "./public-api.ts";
+import { z } from "zod";
+import { sleep } from "../http.ts";
+import { Tier, type Experiment } from "../experiment/types.ts";
 import {
-  countsMatch,
-  describeCounts,
-  liveCounts,
-  waitForCounts,
-} from "./verify.ts";
+  baseUrl,
+  newProjectKeys,
+  type ProjectKeys,
+  type Target,
+} from "../target.ts";
+import { sendSpans, type SeedCounts, type SeedPayload } from "./otlp.ts";
+import { metricValue, PublicApi } from "./public-api.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Margin around the seed window so clock rounding never drops a row. */
+const WINDOW_MARGIN_MS = 60 * 60 * 1000;
+const INGESTION_TIMEOUT_MS = 15 * 60 * 1000;
 
-export interface SeedOptions {
-  target: string;
-  experiment: string;
-  tier: Tier;
-  /** ISO time; defaults to the previous fixture's anchor, else now - 1 day. */
-  anchor?: string;
-  force: boolean;
-  timeoutS: number;
-  log: (msg: string) => void;
+/** Anchor for a new seed: one day ago, rounded to the second. */
+function defaultAnchor(): Date {
+  return new Date(Math.floor((Date.now() - DAY_MS) / 1000) * 1000);
 }
 
-export async function seed(opts: SeedOptions): Promise<Fixture> {
-  const { log } = opts;
-  const { experiment, hash } = await loadExperiment(opts.experiment);
-  if (!experiment.tiers.includes(opts.tier)) {
-    throw new Error(`Experiment ${experiment.id} has no tier "${opts.tier}"`);
-  }
-  const target = await ensureProject(
-    loadTarget(opts.target),
-    dataProjectName(experiment),
-    log,
-  );
-  const keys = projectKeys(target, dataProjectName(experiment));
-  const api = new PublicApi(baseUrl(target), keys);
-  const project = await api.project();
-  const previous = readFixture(target.name, experiment.id);
+export interface SeededProject {
+  id: string;
+  name: string;
+  keys: ProjectKeys;
+}
 
-  const anchor = new Date(
-    opts.anchor ??
-      previous?.anchor ??
-      new Date(Math.floor((Date.now() - DAY_MS) / 1000) * 1000).toISOString(),
-  );
-  log(`Loading ${experiment.id} tier ${opts.tier}…`);
-  const data = await experiment.load(opts.tier, log);
-  const cohortHash = experiment.cohortHash(data);
-  const payload = experiment.buildSeed(data, { tier: opts.tier, anchor, log });
-  log(`Seed: ${describeCounts(payload.expected)}`);
+/** A project in the target's organization, with a new API key on it. */
+async function withNewKey(
+  org: PublicApi,
+  project: { id: string; name: string },
+): Promise<SeededProject> {
+  const keys = newProjectKeys();
+  await org.createProjectApiKey(project.id, keys);
+  return { ...project, keys };
+}
 
-  const live = await liveCounts(api, payload.window);
-  if (
-    !opts.force &&
-    countsMatch(payload.expected, live) &&
-    previous?.cohortHash === cohortHash
-  ) {
-    log(
-      "Data project already matches this seed; nothing to send (use --force to resend).",
-    );
-  } else {
-    if (live.traces > payload.expected.traces) {
-      throw new Error(
-        `Data project ${project.name} already holds ${live.traces} traces in the seed window, ` +
-          `more than this tier's ${payload.expected.traces}. Run \`pnpm --filter @repo/mcp-bench cli reset\` first.`,
-      );
-    }
-    log(
-      `Sending ${payload.spans.length} spans to ${project.name} (${project.id})…`,
-    );
-    await sendSpans({
-      baseUrl: baseUrl(target),
-      keys,
-      spans: payload.spans,
-      serviceName: `mcp-bench-seed/${experiment.id}`,
-      log,
-    });
-    log(`Sending ${payload.scores.length} scores…`);
-    for (let i = 0; i < payload.scores.length; i += 500) {
-      await api.createScores(payload.scores.slice(i, i + 500));
-    }
-    log("Waiting for ingestion to catch up…");
-    await waitForCounts({
-      api,
-      expected: payload.expected,
-      window: payload.window,
-      timeoutMs: opts.timeoutS * 1000,
-      log,
-    });
-  }
+function orgApi(target: Target): PublicApi {
+  return new PublicApi(baseUrl(target), target.orgKeys);
+}
 
-  const fixture: Fixture = {
-    schemaVersion: 1,
-    target: target.name,
-    experiment: { id: experiment.id, version: experiment.version, hash },
-    source: experiment.source(),
-    tier: opts.tier,
-    cohortHash,
-    anchor: anchor.toISOString(),
-    window: {
-      from: new Date(payload.window.fromMs).toISOString(),
-      to: new Date(payload.window.toMs).toISOString(),
-    },
-    counts: payload.expected,
-    projectId: project.id,
-    seededAt: new Date().toISOString(),
+/** The Langfuse project holding one tier of an experiment. */
+export function seededProjectName(
+  experiment: Pick<Experiment, "dataProject">,
+  tier: Tier,
+): string {
+  return `${experiment.dataProject}-${tier}`;
+}
+
+/** What a seeded project records about its seed, in its project metadata. */
+const SeedRecord = z.object({
+  experiment: z.string(),
+  experimentVersion: z.number(),
+  tier: Tier,
+  anchor: z.iso.datetime(),
+});
+type SeedRecord = z.infer<typeof SeedRecord>;
+
+async function liveCounts(
+  api: PublicApi,
+  window: { fromMs: number; toMs: number },
+): Promise<SeedCounts> {
+  const range = {
+    fromTimestamp: new Date(window.fromMs - WINDOW_MARGIN_MS).toISOString(),
+    toTimestamp: new Date(window.toMs + WINDOW_MARGIN_MS).toISOString(),
   };
-  const file = writeFixture(fixture);
-  log(`Seeded and verified. Fixture: ${file}`);
-  return fixture;
+  const [byType, traces, scores] = await Promise.all([
+    api.metrics({
+      view: "observations",
+      dimensions: [{ field: "type" }],
+      metrics: [{ measure: "count", aggregation: "count" }],
+      ...range,
+    }),
+    api.metrics({
+      view: "observations",
+      metrics: [{ measure: "traceId", aggregation: "uniq" }],
+      ...range,
+    }),
+    api.metrics({
+      view: "scores-numeric",
+      metrics: [{ measure: "count", aggregation: "count" }],
+      ...range,
+    }),
+  ]);
+  const observationsByType: Record<string, number> = {};
+  for (const row of byType) {
+    const type = String(row.type ?? "unknown").toLowerCase();
+    observationsByType[type] = metricValue(row, "count");
+  }
+  return {
+    traces: traces[0] ? metricValue(traces[0], "traceId") : 0,
+    observations: Object.values(observationsByType).reduce((a, b) => a + b, 0),
+    scores: scores[0] ? metricValue(scores[0], "count") : 0,
+    observationsByType,
+  };
+}
+
+function countsMatch(expected: SeedCounts, live: SeedCounts): boolean {
+  return (
+    expected.traces === live.traces &&
+    expected.observations === live.observations &&
+    expected.scores === live.scores
+  );
+}
+
+function describeCounts(c: SeedCounts): string {
+  const types = Object.entries(c.observationsByType)
+    .sort()
+    .map(([k, v]) => `${k}=${v}`)
+    .join(" ");
+  return `traces=${c.traces} observations=${c.observations} (${types}) scores=${c.scores}`;
+}
+
+/**
+ * Send a seed payload's spans and scores to one project, then wait until
+ * ingestion (queued and asynchronous) has caught up.
+ */
+async function sendPayload(opts: {
+  target: Target;
+  keys: ProjectKeys;
+  payload: SeedPayload;
+  experimentId: string;
+  log: (msg: string) => void;
+}): Promise<void> {
+  const { payload, log } = opts;
+  const url = baseUrl(opts.target);
+  const api = new PublicApi(url, opts.keys);
+  log(
+    `Sending ${payload.spans.length} spans and ${payload.scores.length} scores…`,
+  );
+  await sendSpans({
+    baseUrl: url,
+    keys: opts.keys,
+    spans: payload.spans,
+    serviceName: `mcp-bench-seed/${opts.experimentId}`,
+    log,
+  });
+  for (let i = 0; i < payload.scores.length; i += 500) {
+    await api.createScores(payload.scores.slice(i, i + 500));
+  }
+  const deadline = Date.now() + INGESTION_TIMEOUT_MS;
+  let live: SeedCounts | undefined;
+  let lastLine = "";
+  while (Date.now() < deadline) {
+    live = await liveCounts(api, payload.window);
+    if (countsMatch(payload.expected, live)) {
+      log(`Seeded: ${describeCounts(live)}`);
+      return;
+    }
+    const line = describeCounts(live);
+    if (line !== lastLine) log(`  ingested so far: ${line}`);
+    lastLine = line;
+    await sleep(3000);
+  }
+  throw new Error(
+    `Seed did not converge in ${INGESTION_TIMEOUT_MS / 1000}s.\n` +
+      `  expected: ${describeCounts(payload.expected)}\n` +
+      `  live:     ${live ? describeCounts(live) : "(no response)"}`,
+  );
+}
+
+/**
+ * Make sure the project for one tier of an experiment holds exactly that
+ * tier's data, and return it with a new API key, the data and the seed. The
+ * seed's anchor is kept in the project's metadata, so a later run rebuilds
+ * the same timestamps; a project that does not match (other experiment
+ * version, missing or extra data) is replaced by a freshly seeded one.
+ */
+export async function ensureSeeded<TData>(opts: {
+  target: Target;
+  experiment: Experiment<TData>;
+  tier: Tier;
+  log: (msg: string) => void;
+}): Promise<{ project: SeededProject; data: TData; payload: SeedPayload }> {
+  const { target, experiment, tier, log } = opts;
+  if (!experiment.tiers.includes(tier)) {
+    throw new Error(`Experiment ${experiment.id} has no tier "${tier}"`);
+  }
+  const name = seededProjectName(experiment, tier);
+  const data = await experiment.load(tier, log);
+  const org = orgApi(target);
+
+  const existing = (await org.orgProjects()).find((p) => p.name === name);
+  if (existing) {
+    const project = await withNewKey(org, existing);
+    const api = new PublicApi(baseUrl(target), project.keys);
+    const record = SeedRecord.safeParse(
+      (await api.project()).metadata?.mcpBench,
+    );
+    if (
+      record.success &&
+      record.data.experiment === experiment.id &&
+      record.data.experimentVersion === experiment.version
+    ) {
+      const payload = experiment.buildSeed(data, {
+        tier,
+        anchor: new Date(record.data.anchor),
+        log,
+      });
+      const live = await liveCounts(api, payload.window);
+      if (countsMatch(payload.expected, live)) {
+        log(`${name} is seeded (${describeCounts(live)}).`);
+        return { project, data, payload };
+      }
+    }
+    log(`Replacing ${name}: it does not hold this seed.`);
+    await org.deleteProject(existing.id);
+  }
+
+  const anchor = defaultAnchor();
+  const payload = experiment.buildSeed(data, { tier, anchor, log });
+  const record: SeedRecord = {
+    experiment: experiment.id,
+    experimentVersion: experiment.version,
+    tier,
+    anchor: anchor.toISOString(),
+  };
+  log(`Seeding ${name}…`);
+  const project = await withNewKey(
+    org,
+    await org.createProject(name, { mcpBench: record }),
+  );
+  await sendPayload({
+    target,
+    keys: project.keys,
+    payload,
+    experimentId: experiment.id,
+    log,
+  });
+  return { project, data, payload };
 }

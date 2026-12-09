@@ -1,0 +1,30 @@
+# Overrides for the repository's docker-compose.yml, which defines the stack.
+# The benchmark runs it as its own compose project (mcp-bench), so it has its
+# own volumes and runs next to a dev stack: only langfuse-web is published on
+# the host (default port 3100). The values the root file reads from env (init
+# user and project, MCP allowed hosts) and the two below come from `up`.
+services:
+  langfuse-web:
+    ports: !override
+      - 127.0.0.1:${MCP_BENCH_WEB_PORT:-3100}:3000
+    environment:
+      LANGFUSE_EE_LICENSE_KEY: ${MCP_BENCH_EE_LICENSE_KEY:-}
+      # Lets `up` create the organization API key that creates every other project.
+      ADMIN_API_KEY: ${MCP_BENCH_ADMIN_API_KEY:-}
+      # Session cookies are per host, not per port: without a suffix a dev
+      # Langfuse on localhost:3000 and this stack overwrite each other's login.
+      NEXTAUTH_COOKIE_NAME_SUFFIX: mcp-bench
+  langfuse-worker:
+    ports: !reset []
+    environment:
+      LANGFUSE_EE_LICENSE_KEY: ${MCP_BENCH_EE_LICENSE_KEY:-}
+  langfuse-ai-gateway:
+    ports: !reset []
+  clickhouse:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  postgres:
+    ports: !reset []

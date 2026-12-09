@@ -1,9 +1,10 @@
-import type { z } from "zod";
-import type { Tier } from "../config/flags.ts";
+import { z } from "zod";
 import type { SeedPayload } from "../seed/otlp.ts";
 import type { GradeResult } from "./grading.ts";
 
-export type { Tier };
+/** Data sizes; tiers are nested, so a bigger tier only adds data. */
+export const Tier = z.enum(["tiny", "small", "medium", "full"]);
+export type Tier = z.infer<typeof Tier>;
 
 type QuestionCategory =
   | "lookup"
@@ -41,19 +42,14 @@ export interface SeedContext {
   log: (msg: string) => void;
 }
 
-interface SourceInfo {
-  /** Free-form provenance, e.g. `{ repo, commit, files }`. Lands in the fixture and run.json. */
-  [key: string]: unknown;
-}
-
 export interface Experiment<TData = unknown> {
   id: string;
   description: string;
   /** Bump when questions, seed mapping or cohort change in a way that changes answers. */
   version: number;
   /**
-   * Name of the Langfuse project that holds this experiment's seeded data.
-   * `seed` creates it on the target when it does not exist yet.
+   * Base name of the experiment's seeded projects: one per tier, named
+   * `<dataProject>-<tier>`, created by `up`, `seed` or `bench`.
    */
   dataProject: string;
   /** MCP tool groups the experiment exercises. */
@@ -61,11 +57,8 @@ export interface Experiment<TData = unknown> {
   tiers: readonly Tier[];
   /** Text shown to the agent before every question: what the data is and how it is modelled. */
   context: string;
-  source: () => SourceInfo;
   /** Download (cached) and select the tier's cohort. Deterministic. */
   load: (tier: Tier, log: (msg: string) => void) => Promise<TData>;
-  /** Stable hash of the selected cohort. */
-  cohortHash: (data: TData) => string;
   /** Map the cohort to spans and scores. Deterministic given `anchor`. */
   buildSeed: (data: TData, ctx: SeedContext) => SeedPayload;
   questions: readonly Question<TData, any>[];

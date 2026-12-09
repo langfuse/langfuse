@@ -1,73 +1,216 @@
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { eeLicenseKey } from "./config/license.ts";
-import { parseEnvFile, targetFile } from "./config/targets.ts";
-import { ensureDir, paths, STATE_DIR } from "./paths.ts";
+import { z } from "zod";
+import { fetchWithRetry, sleep } from "./http.ts";
+import { paths, REPO_ROOT } from "./paths.ts";
+import { PublicApi } from "./seed/public-api.ts";
+import {
+  loadTarget,
+  targetFile,
+  writeTarget,
+  type ProjectKeys,
+  type Target,
+} from "./target.ts";
 
+/**
+ * The local stack: the repository's docker-compose.yml with
+ * docker/compose.yml on top (and docker/compose.build.yml for `--build`), as
+ * its own compose project.
+ */
 const COMPOSE_PROJECT = "mcp-bench";
+/** Docker network of the local stack; trial agent containers join it to reach langfuse-web. */
+export const STACK_NETWORK = `${COMPOSE_PROJECT}_default`;
+const INTERNAL_HOST = "http://langfuse-web:3000";
 
-export interface ComposeOptions {
-  /** Build web and worker from this checkout instead of using released images. */
-  build?: boolean;
-  env?: Record<string, string>;
-  quiet?: boolean;
+/**
+ * Fixed local-only values. Langfuse unlocks Enterprise features (the admin
+ * and organization APIs) by the licence key's prefix, as in the repository's
+ * own tests. The stack listens on 127.0.0.1 only.
+ */
+const LOCAL = {
+  licenceKey: "langfuse_ee_mcp_bench_local",
+  adminApiKey: "mcp-bench-local-admin-api-key",
+  org: { id: "mcp-bench", name: "mcp-bench" },
+  user: {
+    email: "demo@langfuse.com",
+    name: "Demo User",
+    password: "password",
+  },
+  /** Created by headless init; gets a dataset run per bench job. */
+  telemetry: {
+    id: "mcp-bench-telemetry",
+    name: "mcp-bench-telemetry",
+    keys: {
+      publicKey: "pk-lf-mcp-bench-telemetry",
+      secretKey: "sk-lf-mcp-bench-telemetry",
+    },
+  },
+} as const;
+
+function stackEnv(port: number, imageTag?: string): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    MCP_BENCH_REPO_ROOT: REPO_ROOT,
+    MCP_BENCH_WEB_PORT: String(port),
+    ...(imageTag ? { LANGFUSE_IMAGE_TAG: imageTag } : {}),
+    MCP_BENCH_EE_LICENSE_KEY: LOCAL.licenceKey,
+    MCP_BENCH_ADMIN_API_KEY: LOCAL.adminApiKey,
+    NEXTAUTH_URL: `http://localhost:${port}`,
+    TELEMETRY_ENABLED: "false",
+    // Trial agent containers reach the MCP endpoint as http://langfuse-web:3000.
+    LANGFUSE_MCP_ALLOWED_HOSTS: "langfuse-web",
+    LANGFUSE_INIT_ORG_ID: LOCAL.org.id,
+    LANGFUSE_INIT_ORG_NAME: LOCAL.org.name,
+    LANGFUSE_INIT_PROJECT_ID: LOCAL.telemetry.id,
+    LANGFUSE_INIT_PROJECT_NAME: LOCAL.telemetry.name,
+    LANGFUSE_INIT_PROJECT_PUBLIC_KEY: LOCAL.telemetry.keys.publicKey,
+    LANGFUSE_INIT_PROJECT_SECRET_KEY: LOCAL.telemetry.keys.secretKey,
+    LANGFUSE_INIT_USER_EMAIL: LOCAL.user.email,
+    LANGFUSE_INIT_USER_NAME: LOCAL.user.name,
+    LANGFUSE_INIT_USER_PASSWORD: LOCAL.user.password,
+  };
 }
 
-function composeArgs(opts: ComposeOptions = {}): string[] {
-  const files = [join(paths.stack, "compose.yml")];
-  if (opts.build) files.push(join(paths.stack, "compose.build.yml"));
-  return [
+function compose(
+  args: string[],
+  opts: { build?: boolean; port?: number; imageTag?: string } = {},
+): Promise<void> {
+  const files = [
+    join(REPO_ROOT, "docker-compose.yml"),
+    join(paths.docker, "compose.yml"),
+    ...(opts.build ? [join(paths.docker, "compose.build.yml")] : []),
+  ];
+  const argv = [
     "compose",
     "--project-name",
     COMPOSE_PROJECT,
     ...files.flatMap((f) => ["-f", f]),
+    ...args,
   ];
-}
-
-/**
- * Environment compose needs on top of the caller's: the state mount, the
- * optional licence and the admin key `up` stored. Passed on every call so
- * that a later compose command does not see a changed service config.
- */
-function composeEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  ensureDir(STATE_DIR);
-  const license = eeLicenseKey();
-  const local = existsSync(targetFile("local"))
-    ? parseEnvFile(readFileSync(targetFile("local"), "utf8"))
-    : {};
-  return {
-    ...process.env,
-    MCP_BENCH_STATE_DIR: STATE_DIR,
-    ...(license ? { LANGFUSE_EE_LICENSE_KEY: license } : {}),
-    ...(local.MCP_BENCH_ADMIN_API_KEY
-      ? { MCP_BENCH_ADMIN_API_KEY: local.MCP_BENCH_ADMIN_API_KEY }
-      : {}),
-    ...extra,
-  };
-}
-
-export function compose(
-  args: string[],
-  opts: ComposeOptions = {},
-): Promise<number> {
   return new Promise((resolve, reject) => {
-    const child = spawn("docker", [...composeArgs(opts), ...args], {
-      env: composeEnv(opts.env),
-      stdio: opts.quiet ? ["ignore", "ignore", "inherit"] : "inherit",
+    const child = spawn("docker", argv, {
+      env: stackEnv(opts.port ?? 3100, opts.imageTag),
+      stdio: "inherit",
     });
     child.on("error", reject);
-    child.on("close", (code) => resolve(code ?? 1));
+    child.on("close", (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`docker ${argv.join(" ")} exited with ${code}`)),
+    );
   });
 }
 
-export async function composeOrThrow(
-  args: string[],
-  opts: ComposeOptions = {},
+/** Stop the stack; with `volumes`, delete its data and its target file too. */
+export async function down(opts: { volumes: boolean }): Promise<void> {
+  await compose(["down", ...(opts.volumes ? ["--volumes"] : [])]);
+  if (opts.volumes) rmSync(targetFile("local"), { force: true });
+}
+
+async function waitFor(
+  check: () => Promise<boolean>,
+  timeoutMs: number,
+  what: string,
 ): Promise<void> {
-  const code = await compose(args, opts);
-  if (code !== 0)
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check().catch(() => false)) return;
+    await sleep(2000);
+  }
+  throw new Error(`Timed out after ${timeoutMs / 1000}s waiting for ${what}`);
+}
+
+/** Create an organization API key in the local org through the admin API. */
+async function createOrgKey(host: string): Promise<ProjectKeys> {
+  const res = await fetchWithRetry(
+    `${host}/api/admin/organizations/${LOCAL.org.id}/apiKeys`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${LOCAL.adminApiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ note: "mcp-bench" }),
+    },
+  );
+  const text = await res.text();
+  if (!res.ok)
     throw new Error(
-      `docker ${composeArgs(opts).join(" ")} ${args.join(" ")} exited with ${code}`,
+      `Creating an organization API key failed (${res.status}): ${text.slice(0, 300)}`,
     );
+  return z
+    .object({ publicKey: z.string(), secretKey: z.string() })
+    .parse(JSON.parse(text));
+}
+
+/**
+ * Start the local stack and write `.mcp-bench/targets/local.env`. Web starts
+ * once; headless init (LANGFUSE_INIT_*) creates the login, the org and the
+ * telemetry project. The organization API key that creates every other
+ * project comes from the admin API and is reused while it works.
+ */
+export async function up(opts: {
+  /** Build web and worker from this checkout instead of using released images. */
+  build: boolean;
+  imageTag?: string;
+  port: number;
+  log: (msg: string) => void;
+}): Promise<Target> {
+  const { log } = opts;
+  const host = `http://localhost:${opts.port}`;
+  log(
+    opts.build
+      ? "Building Langfuse web and worker from this checkout…"
+      : `Starting Langfuse (released images, tag ${opts.imageTag ?? "4"})…`,
+  );
+  await compose(
+    [
+      "up",
+      "--detach",
+      ...(opts.build ? ["--build"] : []),
+      "langfuse-web",
+      "langfuse-worker",
+    ],
+    opts,
+  );
+  // Headless init runs while web starts; the telemetry key works once it is done.
+  await waitFor(
+    () => new PublicApi(host, LOCAL.telemetry.keys).project().then(() => true),
+    300_000,
+    `Langfuse at ${host}`,
+  );
+
+  const previous = existsSync(targetFile("local"))
+    ? loadTarget("local")
+    : undefined;
+  const reusable =
+    previous &&
+    (await new PublicApi(host, previous.orgKeys)
+      .orgProjects()
+      .then(() => true)
+      .catch(() => false));
+  const orgKeys = reusable ? previous.orgKeys : await createOrgKey(host);
+
+  const target: Target = {
+    name: "local",
+    host,
+    internalHost: INTERNAL_HOST,
+    commit: opts.build
+      ? execFileSync("git", ["rev-parse", "HEAD"], {
+          cwd: REPO_ROOT,
+          encoding: "utf8",
+        }).trim()
+      : undefined,
+    orgKeys,
+    telemetryKeys: LOCAL.telemetry.keys,
+  };
+  writeTarget(
+    target,
+    "Written by `up`: local-only credentials of the mcp-bench stack.",
+  );
+  log(
+    `Langfuse is up at ${host}: log in as ${LOCAL.user.email} / ${LOCAL.user.password}.`,
+  );
+  return target;
 }
