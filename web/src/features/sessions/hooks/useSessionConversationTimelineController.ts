@@ -506,7 +506,9 @@ export function useSessionConversationTimelineController(
       initialTraceId !== undefined &&
       openedTraceIdRef.current === null;
     if (!initialTraceId) return "show";
-    if (!feed) return hideAgain ? "hide" : "wait";
+    // A missing feed cannot be placed. Hiding here would put the error
+    // fallback back behind the skeleton after the timeout.
+    if (!feed) return "show";
     const currentTraces = latestTracesRef.current;
     const index = currentTraces.findIndex(
       (item) => item.trace.id === initialTraceId,

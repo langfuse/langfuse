@@ -715,6 +715,22 @@ describe("useSessionConversationTimelineController", () => {
     expect(feed.scrollTop).toBe(0);
   });
 
+  it("stays revealed when the feed never mounts", () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController(
+        [{ trace: { ...trace, id: "trace-b" }, itemId: "trace-b" }],
+        undefined,
+        "trace-b",
+        true,
+      ),
+    );
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    expect(result.current.entrySettled).toBe(true);
+  });
+
   it("reveals after the fallback timeout when positioning never finishes", () => {
     vi.useFakeTimers();
     createMeasuredFeed();

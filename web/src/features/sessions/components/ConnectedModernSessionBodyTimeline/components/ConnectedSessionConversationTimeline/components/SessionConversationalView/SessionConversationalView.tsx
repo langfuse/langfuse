@@ -240,7 +240,9 @@ export function SessionConversationalView(
       : {
           ...props,
           traces: sidebarTraces,
-          initialTraceId: props.initialTraceId,
+          initialTraceId: props.controller.entrySettled
+            ? undefined
+            : props.initialTraceId,
           activeTraceId:
             !props.controller.entrySettled && props.initialTraceId
               ? props.initialTraceId
