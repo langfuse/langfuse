@@ -643,6 +643,118 @@ describe("transcript fixtures", () => {
     ]);
   });
 
+  it("does not strip unclaimed tool results and preserves references for unclaimed mixed media", () => {
+    const screenshot = (url: string) => ({
+      type: "image_url",
+      image_url: { url },
+    });
+    const step = (id: string, input: unknown[], output: unknown[]) => ({
+      ...convertObservation(
+        createObservation({
+          id,
+          trace_id: traceId,
+          type: "GENERATION",
+          start_time: `2026-01-01T12:00:0${id}.000Z`,
+          input: JSON.stringify(input),
+          output: JSON.stringify(output),
+        }),
+      ),
+      nestingLevel: 0,
+    });
+
+    // 1. Thread with an attached tool response must not merge a generation
+    //    carrying an unclaimed tool result alongside matching text.
+    const call1 = {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: "lookup",
+          input: { id: 1 },
+        },
+      ],
+    };
+    const result1 = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "lookup",
+          output: { type: "json", value: { ok: true } },
+        },
+      ],
+    };
+    const done = { role: "assistant", content: "Done." };
+    const unclaimedSplit = assembleTranscript([
+      step("1", [{ role: "user", content: "Start" }], [call1]),
+      step("2", [{ role: "user", content: "Start" }, call1, result1], [done]),
+      step(
+        "3",
+        [
+          {
+            role: "user",
+            content: [
+              {
+                type: "tool-result",
+                toolCallId: "other-call",
+                toolName: "lookup",
+                output: { type: "json", value: { other: true } },
+              },
+              { type: "text", text: "Start" },
+            ],
+          },
+          call1,
+          result1,
+          done,
+        ],
+        [{ role: "assistant", content: "Separate." }],
+      ),
+    ]);
+    expect(unclaimedSplit?.threads).toHaveLength(2);
+
+    // 2. Unclaimed mixed [tool-result, file] history on a thread must still
+    //    match when its image is replaced in place with a placeholder.
+    const histResult = {
+      type: "tool-result",
+      toolCallId: "hist-call",
+      toolName: "capture",
+      output: { type: "json", value: { captured: true } },
+    };
+    const unclaimedMedia = assembleTranscript([
+      step(
+        "1",
+        [
+          {
+            role: "user",
+            content: [histResult, screenshot("https://example.com/hist.png")],
+          },
+          done,
+        ],
+        [{ role: "assistant", content: "Ready." }],
+      ),
+      step(
+        "2",
+        [
+          {
+            role: "user",
+            content: [histResult, { type: "text", text: "<image>" }],
+          },
+          done,
+          { role: "assistant", content: "Ready." },
+          { role: "user", content: "Next" },
+        ],
+        [{ role: "assistant", content: "Finished." }],
+      ),
+    ]);
+    expect(unclaimedMedia?.threads).toHaveLength(1);
+    expect(unclaimedMedia?.threads[0]?.currentTurn.observations).toEqual([
+      { id: "1", traceId },
+      { id: "2", traceId },
+    ]);
+  });
+
   it.each(transcriptFixtures)("$name", (fixture) => {
     const observations = fixture.observations.map((observation) =>
       convertObservation(createObservation(observation)),
