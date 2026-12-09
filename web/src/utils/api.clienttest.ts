@@ -682,6 +682,49 @@ describe("isExpectedTrpcClientError", () => {
     ).toBe(false);
   });
 
+  it("treats a Halo automation scheduler-unavailable run as expected", () => {
+    // runNow throws PRECONDITION_FAILED when the worker heartbeat is missing.
+    // The confirm dialog already shows "Try again later."
+    const error = trpcServerError({
+      code: "PRECONDITION_FAILED",
+      httpStatus: 412,
+      path: "inAppAgent.automations.lifecycle",
+      message: "The Halo automation scheduler is unavailable. Try again later.",
+    });
+
+    expect(isExpectedTrpcClientError(error)).toBe(true);
+  });
+
+  it("does not treat PRECONDITION_FAILED on other procedures as expected", () => {
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "PRECONDITION_FAILED",
+          httpStatus: 412,
+          path: "inAppAgent.startRun",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "INTERNAL_SERVER_ERROR",
+          httpStatus: 500,
+          path: "inAppAgent.automations.lifecycle",
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isExpectedTrpcClientError(
+        trpcServerError({
+          code: "SERVICE_UNAVAILABLE",
+          httpStatus: 503,
+          path: "inAppAgent.automations.lifecycle",
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it("treats BAD_REQUEST on an allowlisted procedure as expected", () => {
     // Each path throws BAD_REQUEST for rejected user input the UI already
     // explains: a remote-experiment URL, a model or gateway connection, an
@@ -1058,6 +1101,26 @@ describe("reportTrpcErrorWithoutToast", () => {
     expect(addBreadcrumbMock.mock.calls[0]![0].data).toMatchObject({
       code: "PRECONDITION_FAILED",
       path: "organizations.delete",
+    });
+  });
+
+  it("suppresses a Halo automation run when the scheduler is unavailable", () => {
+    reportTrpcErrorWithoutToast(
+      trpcServerError({
+        code: "PRECONDITION_FAILED",
+        httpStatus: 412,
+        path: "inAppAgent.automations.lifecycle",
+        message:
+          "The Halo automation scheduler is unavailable. Try again later.",
+      }),
+      "in-app-agent",
+    );
+
+    expect(captureExceptionMock).not.toHaveBeenCalled();
+    expect(addBreadcrumbMock).toHaveBeenCalledTimes(1);
+    expect(addBreadcrumbMock.mock.calls[0]![0].data).toMatchObject({
+      code: "PRECONDITION_FAILED",
+      path: "inAppAgent.automations.lifecycle",
     });
   });
 

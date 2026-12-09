@@ -157,8 +157,9 @@ export const isNetworkConnectivityError = (error: unknown): boolean => {
  * {@link EXPECTED_TRPC_PRECONDITION_FAILED_PATHS}. Empty/too-short fields, stale
  * in-app-agent approvals, a rejected user-configured remote-experiment URL,
  * an invite for someone who is already a member or already invited, a prompt
- * export over the 10,000 version limit, and an organization delete while
- * projects are still being purged are the product working as designed — the
+ * export over the 10,000 version limit, an organization delete while
+ * projects are still being purged, and a Halo automation runNow while the
+ * scheduler heartbeat is missing are the product working as designed — the
  * UI already explains them; Sentry must not log them.
  * A 5xx (`INTERNAL_SERVER_ERROR`), a non-Zod `BAD_REQUEST` outside the
  * allowlist, a CONFLICT outside the allowlist, an unrecognized code, or
@@ -192,9 +193,12 @@ export const EXPECTED_TRPC_CONFLICT_PATHS = [
  *
  * `organizations.delete` throws it while soft-deleted projects are still
  * being purged. The delete dialog renders that inline.
+ * `inAppAgent.automations.lifecycle` throws it on runNow when the worker
+ * heartbeat is missing. The confirm dialog already shows "Try again later."
  */
 const EXPECTED_TRPC_PRECONDITION_FAILED_PATHS = [
   "organizations.delete",
+  "inAppAgent.automations.lifecycle",
 ] as const;
 
 const getTrpcErrorData = (

@@ -322,7 +322,7 @@ async function startManualRun(
   await assertOrganizationAiEnabled(tx, automation.projectId);
   if (!(await isHaloAutomationSchedulerReady())) {
     throw new TRPCError({
-      code: "SERVICE_UNAVAILABLE",
+      code: "PRECONDITION_FAILED",
       message: "The Halo automation scheduler is unavailable. Try again later.",
     });
   }
