@@ -287,7 +287,7 @@ export function SessionConversationSidebar(
   ]);
   const { isPlaced: initialListPlaced } = useInitialScrollPlacement({
     targetId: initialTraceId,
-    revision: `${anchorIndex}:${anchorMeasurement?.start}:${anchorMeasurement?.size}:${sidebarHeight}`,
+    revision: `${anchorIndex}:${anchorMeasurement?.start}:${anchorMeasurement?.size}:${sidebarHeight}:${traces.map((turn) => (turn.transcriptRows === undefined ? "0" : "1")).join("")}`,
     attempt: () => {
       const index = anchorIndex;
       const element = listRef.current;
