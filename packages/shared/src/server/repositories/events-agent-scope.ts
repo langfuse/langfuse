@@ -1,6 +1,14 @@
 import type { AgentScope } from "../../query-ast/agentScope";
 import type { PredicateOr } from "../../query-ast/predicate";
-import { firstMetadataValue, literal } from "../query-ast/extensions";
+import {
+  arrayDistinct,
+  arrayFilter,
+  arrayLength,
+  arrayMap,
+  firstMetadataValue,
+  literal,
+  typedValue,
+} from "../query-ast/extensions";
 import type { EventsExpressionBuilder } from "./events-selects";
 
 /**
@@ -39,21 +47,23 @@ export function agentRunCondition(eb: EventsExpressionBuilder) {
       eb.ref("e.metadata_values"),
       literal(key),
     );
-  const names = AGENT_SCOPE_METADATA_KEYS.map(value);
   const empty = literal("");
+  const names = arrayFilter(
+    (name) => eb(name, "!=", empty),
+    [
+      arrayMap(
+        (key) =>
+          firstMetadataValue(
+            eb.ref("e.metadata_names"),
+            eb.ref("e.metadata_values"),
+            key,
+          ),
+        [typedValue<string[]>([...AGENT_SCOPE_METADATA_KEYS], "Array(String)")],
+      ),
+    ],
+  );
   return eb.and([
-    eb.or(names.map((name) => eb(name, "!=", empty))),
-    ...names.flatMap((name, index) =>
-      names
-        .slice(index + 1)
-        .map((other) =>
-          eb.or([
-            eb(name, "=", empty),
-            eb(other, "=", empty),
-            eb(name, "=", other),
-          ]),
-        ),
-    ),
+    eb(arrayLength(arrayDistinct(names)), "=", literal(1)),
     eb.or([
       eb.and([
         eb(
