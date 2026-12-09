@@ -8,6 +8,7 @@ CREATE TABLE "oauth_applications" (
     "name" TEXT NOT NULL,
     "redirect_uris" TEXT[],
     "scopes" TEXT[],
+    "is_first_party" BOOLEAN NOT NULL DEFAULT false,
 
     CONSTRAINT "oauth_applications_pkey" PRIMARY KEY ("id")
 );
@@ -28,15 +29,14 @@ CREATE TABLE "oidc_provider_records" (
 );
 
 -- CreateTable
-CREATE TABLE "oauth_grant_projects" (
+CREATE TABLE "oauth_grant_organizations" (
     "grant_id" TEXT NOT NULL,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "client_id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
     "org_id" TEXT NOT NULL,
-    "project_id" TEXT NOT NULL,
 
-    CONSTRAINT "oauth_grant_projects_pkey" PRIMARY KEY ("grant_id")
+    CONSTRAINT "oauth_grant_organizations_pkey" PRIMARY KEY ("grant_id")
 );
 
 -- CreateIndex
@@ -55,14 +55,11 @@ CREATE INDEX "oidc_provider_records_user_code_idx" ON "oidc_provider_records"("u
 CREATE INDEX "oidc_provider_records_expires_at_idx" ON "oidc_provider_records"("expires_at");
 
 -- CreateIndex
-CREATE INDEX "oauth_grant_projects_user_id_idx" ON "oauth_grant_projects"("user_id");
+CREATE INDEX "oauth_grant_organizations_user_id_idx" ON "oauth_grant_organizations"("user_id");
 
 -- CreateIndex
-CREATE INDEX "oauth_grant_projects_project_id_idx" ON "oauth_grant_projects"("project_id");
+CREATE INDEX "oauth_grant_organizations_org_id_user_id_idx" ON "oauth_grant_organizations"("org_id", "user_id");
 
 -- AddForeignKey
-ALTER TABLE "oauth_grant_projects" ADD CONSTRAINT "oauth_grant_projects_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "oauth_grant_projects" ADD CONSTRAINT "oauth_grant_projects_project_id_fkey" FOREIGN KEY ("project_id") REFERENCES "projects"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "oauth_grant_organizations" ADD CONSTRAINT "oauth_grant_organizations_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
