@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-export const INITIAL_SCROLL_PLACEMENT_TIMEOUT_MS = 4_000;
+const INITIAL_SCROLL_PLACEMENT_TIMEOUT_MS = 4_000;
 
 export type InitialScrollPlacement = "show" | "wait" | "hide";
 

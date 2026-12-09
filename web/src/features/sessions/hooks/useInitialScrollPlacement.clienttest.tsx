@@ -1,7 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
-  INITIAL_SCROLL_PLACEMENT_TIMEOUT_MS,
   useInitialScrollPlacement,
   type InitialScrollPlacement,
 } from "./useInitialScrollPlacement";
@@ -52,7 +51,7 @@ describe("useInitialScrollPlacement", () => {
     );
     expect(result.current.isPlaced).toBe(false);
     act(() => {
-      vi.advanceTimersByTime(INITIAL_SCROLL_PLACEMENT_TIMEOUT_MS);
+      vi.advanceTimersByTime(4_000);
     });
     expect(result.current.isPlaced).toBe(true);
     vi.useRealTimers();
