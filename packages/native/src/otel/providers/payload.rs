@@ -488,6 +488,9 @@ fn prepend_system_instructions(
         }
         value => js_string_value(value).unwrap_or_else(|| javascript_string(value).into()),
     };
+    if content.as_bytes().is_empty() {
+        return input;
+    }
     if system_messages_contain_instructions(&messages, &content) {
         return input;
     }
@@ -535,26 +538,36 @@ fn system_message_content(message: &Value) -> JsString {
         .get("parts")
         .filter(|parts| !parts.is_null())
         .or_else(|| message.get("content"));
-    let Some(parts) = parts.and_then(Value::as_array) else {
+    let Some(parts) = parts else {
         return JsString::default();
     };
 
-    let mut content = JsString::default();
-    for (index, part) in parts.iter().enumerate() {
-        if index > 0 {
-            content.push_str("\n");
+    if let Some(parts) = parts.as_array() {
+        let mut content = JsString::default();
+        for (index, part) in parts.iter().enumerate() {
+            if index > 0 {
+                content.push_str("\n");
+            }
+            if let Some(part_content) = system_message_part_content(part) {
+                content.push_slice(&part_content, 0..part_content.len());
+            }
         }
-        let part_content = part
-            .get("content")
-            .filter(|value| !value.is_null())
-            .or_else(|| part.get("text"))
-            .filter(|value| !value.is_null());
-        if let Some(part_content) = part_content {
-            let part_content = javascript_string_preserving_wtf8(part_content);
-            content.push_slice(&part_content, 0..part_content.len());
-        }
+        return content;
     }
-    content
+
+    if let Some(part_content) = system_message_part_content(parts) {
+        return part_content;
+    }
+    JsString::default()
+}
+
+fn system_message_part_content(part: &Value) -> Option<JsString> {
+    let part_content = part
+        .get("content")
+        .filter(|value| !value.is_null())
+        .or_else(|| part.get("text").filter(|value| !value.is_null()))
+        .or_else(|| (!part.is_null() && !part.is_object()).then_some(part));
+    part_content.map(javascript_string_preserving_wtf8)
 }
 
 fn javascript_string_preserving_wtf8(value: &Value) -> JsString {
@@ -960,6 +973,63 @@ mod tests {
                     &mut JsonParseCache::default(),
                 ),
                 Value::Array(expected)
+            );
+        }
+    }
+
+    #[test]
+    fn empty_system_instructions_do_not_match_padding_or_add_blank_messages() {
+        let instructions = json!([]);
+        for input in [
+            json!([{"role": "user", "content": "hello"}]),
+            json!([
+                {"role": "system", "content": "first\n\nsecond"},
+                {"role": "user", "content": "hello"}
+            ]),
+        ] {
+            assert_eq!(
+                prepend_system_instructions(
+                    input.clone(),
+                    Some(&instructions),
+                    &mut JsonParseCache::default(),
+                ),
+                input
+            );
+        }
+    }
+
+    #[test]
+    fn system_message_content_handles_string_parts_and_non_array_content() {
+        let instruction_parts = json!([{"content": "Static instructions."}]);
+        for (system_message, instructions) in [
+            (
+                json!({"role": "system", "parts": ["Static instructions."]}),
+                instruction_parts.clone(),
+            ),
+            (
+                json!({"role": "system", "content": ["Static instructions."]}),
+                instruction_parts,
+            ),
+            (
+                json!({
+                    "role": "system",
+                    "content": {"type": "text", "text": "Static instructions."}
+                }),
+                json!([{"content": "Static instructions."}]),
+            ),
+            (json!({"role": "system", "content": 7}), json!(7)),
+        ] {
+            let input = json!([
+                system_message,
+                {"role": "user", "content": "hello"}
+            ]);
+            assert_eq!(
+                prepend_system_instructions(
+                    input.clone(),
+                    Some(&instructions),
+                    &mut JsonParseCache::default(),
+                ),
+                input
             );
         }
     }
