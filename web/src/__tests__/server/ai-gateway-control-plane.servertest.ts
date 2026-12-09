@@ -834,8 +834,12 @@ describe("AI gateway control plane", () => {
   it("requires an ingestion project unless ingestion mode is NONE on self-hosted", async () => {
     const { caller, org } = await prepare();
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
     try {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
       await expect(
         caller.aiGateway.updateConfig({
           orgId: org.id,
@@ -855,6 +859,7 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, {
         NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
       });
     }
   });
@@ -1523,6 +1528,7 @@ describe("AI gateway control plane", () => {
           NEXT_PUBLIC_PREVIEW_PR_URL: env.NEXT_PUBLIC_PREVIEW_PR_URL,
           NEXT_PUBLIC_LANGFUSE_CLOUD_REGION:
             env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
+          LANGFUSE_AI_GATEWAY_DEPLOYED: env.LANGFUSE_AI_GATEWAY_DEPLOYED,
         },
         sharedCloudRegion: sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
       };
@@ -1557,6 +1563,7 @@ describe("AI gateway control plane", () => {
         Object.assign(env, {
           NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
           NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+          LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
         });
         const proxied = await caller.aiGateway.createConnection({
           orgId: org.id,
@@ -4923,8 +4930,12 @@ describe("AI gateway control plane", () => {
     });
 
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
     try {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
       await caller.aiGateway.updateConfig({
         orgId: org.id,
         defaultIngestionProjectId: null,
@@ -4936,6 +4947,7 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, {
         NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
       });
     }
   });
@@ -6400,8 +6412,12 @@ describe("AI gateway control plane", () => {
   it("allows deleting the linked ingestion project while ingestion is NONE on self-hosted", async () => {
     const { caller, org, project } = await prepare();
     const originalCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const originalDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
     try {
-      Object.assign(env, { NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined });
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
       await caller.aiGateway.updateConfig({
         orgId: org.id,
         defaultIngestionProjectId: project.id,
@@ -6417,6 +6433,7 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, {
         NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: originalCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: originalDeployed,
       });
     }
     await expect(
