@@ -8,6 +8,8 @@
  * The script and stylesheets load from MARKETO_ORIGIN, which the app's
  * Content-Security-Policy allows on Langfuse Cloud.
  */
+import { withTimeout } from "@langfuse/shared";
+
 const MARKETO_ORIGIN = "https://discover.clickhouse.com";
 const MARKETO_MUNCHKIN_ID = "238-FPC-317";
 const MARKETO_FORM_ID = 1839;
@@ -59,24 +61,6 @@ type PendingSubmission = {
 
 let formPromise: Promise<MarketoForm> | null = null;
 let pendingSubmission: PendingSubmission | null = null;
-
-const withTimeout = <T>(promise: Promise<T>, message: string) =>
-  new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new MarketoCreditFormError(message)),
-      MARKETO_TIMEOUT_MS,
-    );
-    promise.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
 
 const loadFormOnce = (): Promise<MarketoForm> => {
   // Marketo renders into `form#mktoForm_<id>` and keeps writing to it, so the
@@ -133,7 +117,11 @@ const loadFormOnce = (): Promise<MarketoForm> => {
   document.head.appendChild(script);
   return withTimeout(
     loading,
-    "The coupon form did not load. Check your connection and try again.",
+    MARKETO_TIMEOUT_MS,
+    () =>
+      new MarketoCreditFormError(
+        "The coupon form did not load. Check your connection and try again.",
+      ),
   ).catch((error: unknown) => {
     // A retry starts from a clean document, without a second form element.
     element.remove();
@@ -191,7 +179,11 @@ export async function submitMarketoCreditRequest(
         pendingSubmission = submission;
         form.submit();
       }),
-      "The coupon was not confirmed in time. Try again, or contact support if this keeps happening.",
+      MARKETO_TIMEOUT_MS,
+      () =>
+        new MarketoCreditFormError(
+          "The coupon was not confirmed in time. Try again, or contact support if this keeps happening.",
+        ),
     );
   } finally {
     if (pendingSubmission === submission) pendingSubmission = null;

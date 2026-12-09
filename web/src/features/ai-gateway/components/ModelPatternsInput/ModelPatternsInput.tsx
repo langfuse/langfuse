@@ -1,5 +1,11 @@
 import { useMemo, useState, type Ref } from "react";
-import { Box, Hash, LayoutGrid, type IconComponent } from "@langfuse/icons";
+import {
+  Box,
+  Hash,
+  LayoutGrid,
+  Split,
+  type IconComponent,
+} from "@langfuse/icons";
 
 import {
   AsyncAutocompleteInput,
@@ -181,6 +187,8 @@ function toSuggestionIcon(
       return providerIcons[suggestion.provider];
     case "connection":
       return Box;
+    case "virtual-model":
+      return Split;
     case "pattern":
     case "typed-pattern":
       return Hash;

@@ -1,6 +1,7 @@
 import { JobConfigState, prisma } from "../../db";
 import { TRACE_TRANSCRIPT_EVAL_TYPES } from "../../features/evals/traceTranscriptEval";
 import { TopicsTargetObject } from "../../features/evals/types";
+import { withTimeout } from "../../utils/withTimeout";
 import { logger } from "../logger";
 import { redis } from "../redis/redis";
 
@@ -30,7 +31,11 @@ export async function getTraceEvalsProcessingSampling(
   if (cached !== null) return cached;
   let sampling: number;
   try {
-    sampling = await withTimeout(lookupProcessingSampling(projectId));
+    sampling = await withTimeout(
+      lookupProcessingSampling(projectId),
+      LOOKUP_TIMEOUT_MS,
+      "Trace evals processing state lookup timed out",
+    );
   } catch (error) {
     await writeCache(projectId, 0, FAILURE_TTL_SECONDS);
     throw error;
@@ -98,21 +103,6 @@ async function lookupProcessingSampling(projectId: string): Promise<number> {
   // Rules sample on the same deterministic trace-ID value, so the largest rate admits every rule's sample.
   const sampling = Math.max(...rules.map((rule) => Number(rule.sampling)));
   return Math.min(1, Math.max(0, sampling));
-}
-
-async function withTimeout<T>(lookup: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("Trace evals processing state lookup timed out")),
-      LOOKUP_TIMEOUT_MS,
-    );
-  });
-  try {
-    return await Promise.race([lookup, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 async function writeCache(
