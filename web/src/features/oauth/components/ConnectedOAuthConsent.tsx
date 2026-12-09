@@ -8,13 +8,14 @@ import { SelectInput } from "@/src/components/design-system/fields/SelectInput/S
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { env } from "@/src/env.mjs";
 import { OAuthConsentCard } from "@/src/features/oauth/components/OAuthConsentCard";
+import { GATEWAY_SCOPE } from "@/src/features/oauth/scopes";
 import { type ConsentRequest } from "@/src/features/oauth/server/interaction";
 import { type InteractionErrorCode } from "@/src/features/oauth/server/interactionRoute";
 
 const ERROR_MESSAGES: Record<InteractionErrorCode, string> = {
   expired:
     "This authorization request has expired or was opened in another browser. Return to the application and connect again.",
-  forbidden: "Pick a project you have access to.",
+  forbidden: "You do not have access to that. Pick another organization.",
   invalid: "The request was invalid. Try again.",
   failed: "Something went wrong. Try again.",
 };
@@ -42,9 +43,7 @@ async function callInteraction<T>(
         },
   );
   const json = (await response.json().catch(() => null)) as
-    | (T & { error?: undefined })
-    | { error?: string }
-    | null;
+    (T & { error?: undefined }) | { error?: string } | null;
   if (!response.ok || !json) throw new Error(errorMessage(json?.error));
   return json as T;
 }
@@ -83,10 +82,11 @@ function ConsentDecision({
 }) {
   const session = useSession();
   const router = useRouter();
-  const [projectId, setProjectId] = useState("");
+  const [organizationId, setOrganizationId] = useState("");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const needsProject = request.apiScopes.length > 0;
+  const { needsOrganization } = request;
+  const forGateway = request.apiScopes.includes(GATEWAY_SCOPE);
 
   const decide = async (approve: boolean) => {
     setPending(approve ? "approve" : "deny");
@@ -95,7 +95,9 @@ function ConsentDecision({
       const { redirectTo } = await callInteraction<{ redirectTo: string }>(
         uid,
         "decision",
-        approve && needsProject ? { approve, projectId } : { approve },
+        approve && needsOrganization
+          ? { approve, organizationId }
+          : { approve },
       );
       await router.push(redirectTo);
     } catch (decisionError) {
@@ -108,17 +110,11 @@ function ConsentDecision({
     }
   };
 
-  const projectOptions = (session.data?.user?.organizations ?? [])
-    .map((organization) => ({
-      type: "group" as const,
-      id: organization.id,
-      label: organization.name,
-      options: organization.projects
-        .filter((project) => !project.deletedAt)
-        .map((project) => ({ value: project.id, label: project.name })),
-    }))
-    .filter((group) => group.options.length > 0);
-
+  const organizations = session.data?.user?.organizations ?? [];
+  const organizationOptions = organizations.map((organization) => ({
+    value: organization.id,
+    label: organization.name,
+  }));
   return (
     <OAuthConsentCard
       clientName={request.clientName}
@@ -128,24 +124,28 @@ function ConsentDecision({
       scopes={[...request.oidcScopes, ...request.apiScopes]}
       onDecide={decide}
       pending={pending}
-      canApprove={!needsProject || projectId !== ""}
+      canApprove={!needsOrganization || organizationId !== ""}
       error={error}
     >
-      {needsProject ? (
+      {needsOrganization ? (
         <Form.Field
-          label="Project"
-          description="API access applies to this project only."
+          label="Organization"
+          description={
+            forGateway
+              ? "Gateway requests use this organization's models and count towards your budget there."
+              : "Access applies to the projects of this organization that your role lets you use."
+          }
         >
           {(field) => (
             <SelectInput
               id={field.id}
               aria-describedby={field.inputDescribedById}
-              value={projectId}
-              onValueChange={setProjectId}
-              options={projectOptions}
-              placeholder="Select a project"
-              search={{ placeholder: "Search projects" }}
-              emptyMessage="You have no projects"
+              value={organizationId}
+              onValueChange={setOrganizationId}
+              options={organizationOptions}
+              placeholder="Select an organization"
+              search={{ placeholder: "Search organizations" }}
+              emptyMessage="You have no organizations"
             />
           )}
         </Form.Field>

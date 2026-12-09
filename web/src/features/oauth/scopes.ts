@@ -16,6 +16,13 @@ type ApiScopeDefinition = {
   actions: readonly ProjectScope[];
 };
 
+/**
+ * GATEWAY_SCOPE lets a client call models through the AI gateway as the user.
+ * Unlike the other API scopes it is bound to an organization, not a project,
+ * and is only granted for the gateway resource.
+ */
+export const GATEWAY_SCOPE = "gateway:invoke";
+
 /** API_SCOPES apply to the one project the user picks at consent. A `:write` scope includes its `:read` actions. */
 const API_SCOPES = {
   "project:read": {
@@ -166,6 +173,12 @@ const API_SCOPES = {
   "alerts:write": {
     description: "Create, update and delete alerts",
     actions: ["alerts:read", "alerts:CUD"],
+  },
+  // No project actions: the gateway checks the user's organization role itself.
+  [GATEWAY_SCOPE]: {
+    description:
+      "Call models through the AI gateway as you, within your budget and model access",
+    actions: [],
   },
 } as const satisfies Record<string, ApiScopeDefinition>;
 

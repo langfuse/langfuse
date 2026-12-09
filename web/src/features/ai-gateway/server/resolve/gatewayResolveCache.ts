@@ -272,8 +272,24 @@ export async function evictUserGatewayResolveCache(
     where: { orgId: p.orgId, userId: { in: p.userIds } },
     select: { fastHashedSecretKey: true },
   });
-  const hashes = keys.flatMap(
-    ({ fastHashedSecretKey }) => fastHashedSecretKey ?? [],
-  );
+  // OAuth access tokens act with their user's roles too.
+  const grants = await prisma.oAuthGrantOrganization.findMany({
+    where: { orgId: p.orgId, userId: { in: p.userIds } },
+    select: { grantId: true },
+  });
+  const tokens =
+    grants.length === 0
+      ? []
+      : await prisma.oidcProviderRecord.findMany({
+          where: {
+            grantId: { in: grants.map(({ grantId }) => grantId) },
+            tokenHash: { not: null },
+          },
+          select: { tokenHash: true },
+        });
+  const hashes = [
+    ...keys.flatMap(({ fastHashedSecretKey }) => fastHashedSecretKey ?? []),
+    ...tokens.flatMap(({ tokenHash }) => tokenHash ?? []),
+  ];
   await Promise.all(hashes.map(invalidateGatewayResolveCacheForApiKey));
 }

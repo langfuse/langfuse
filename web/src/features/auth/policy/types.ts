@@ -41,13 +41,13 @@ export type Principal =
       boundResource: BoundResource;
     }
   | {
-      /** An OAuth access token: a user acting through an application, bound to one project. */
+      /** An OAuth access token: a user acting through an application, bound to one organization. */
       kind: "oauth";
       userId: string;
       clientId: string;
       grantId: string;
       organizations: PrincipalOrganization[];
-      boundResource: Required<BoundResource>;
+      boundResource: OrgResource;
     };
 
 /** OrgResource identifies an org node. */

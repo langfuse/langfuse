@@ -10,7 +10,10 @@ import type {
 import { OrganizationId } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
-import { getPoliciesForApiKey } from "@/src/features/auth/policy/contextResolver";
+import {
+  getPoliciesForApiKey,
+  getPoliciesForUser,
+} from "@/src/features/auth/policy/contextResolver";
 import {
   findOrganizationModelPrices,
   getOrganizationPlanServerSide,
@@ -285,10 +288,24 @@ export class GatewayApiKeyAuthenticator {
     fastHashedSecretKey: string;
     apiFormat: GatewayApiFormat;
   }): Promise<CachedResolveContext> {
-    const row = await this.repository.resolveContext({
+    const lookup = {
       fastHashedSecretKey: params.fastHashedSecretKey,
       providers: supportedProviders(params.apiFormat),
-    });
+    };
+    // An OAuth access token is only looked for once no API key matches, so
+    // API keys pay nothing for it. It acts as its user: no key budget, key
+    // metadata or key model patterns apply, only the user's and organization's.
+    const apiKey = await this.repository.resolveContext(lookup);
+    const oauthToken = apiKey
+      ? null
+      : await this.repository.resolveOAuthContext(lookup);
+    const row =
+      apiKey ??
+      (oauthToken && {
+        ...oauthToken,
+        gatewayAssociation: null,
+        gatewaySpendLimits: [],
+      });
 
     const organizationId = row?.orgId;
     const organization = row?.organization;
@@ -340,7 +357,11 @@ export class GatewayApiKeyAuthenticator {
       }),
       // Any organization key may call the gateway when its roles grant
       // gateway:invoke.
-      assertCanInvokeGateway(this.prisma, row, organizationId),
+      assertCanInvokeGateway(
+        this.prisma,
+        apiKey ?? { userId: oauthToken!.userId },
+        organizationId,
+      ),
       row.userId && hasGroupsEntitlement
         ? this.spendLimits.resolveGroupLimitsForUser({
             organizationId,
@@ -419,20 +440,25 @@ export class GatewayApiKeyAuthenticator {
   }
 }
 
-/** assertCanInvokeGateway denies the key when its stored roles, or for a user key its user's roles, do not grant gateway:invoke on the organization. */
+/** assertCanInvokeGateway denies the caller when its roles do not grant gateway:invoke on the organization: a key's stored roles, or the user's roles for a user key and for an OAuth token. */
 async function assertCanInvokeGateway(
   prisma: PrismaClient,
-  apiKey: { id: string; scope: ApiKeyScope; userId: string | null },
+  caller:
+    | { id: string; scope: ApiKeyScope; userId: string | null }
+    | { userId: string },
   organizationId: string,
 ) {
   const tenant = OrganizationId(organizationId);
   const allowed = authorize(
     {
-      policies: await getPoliciesForApiKey(prisma, {
-        apiKeyId: apiKey.id,
-        userId: apiKey.userId,
-        scope: apiKey.scope,
-      }),
+      policies:
+        "scope" in caller
+          ? await getPoliciesForApiKey(prisma, {
+              apiKeyId: caller.id,
+              userId: caller.userId,
+              scope: caller.scope,
+            })
+          : [await getPoliciesForUser(prisma, caller.userId)],
     },
     tenant,
     "gateway:invoke",
@@ -440,7 +466,9 @@ async function assertCanInvokeGateway(
   ).success;
   if (!allowed) {
     throw new GatewayControlPlaneError(
-      "API key is not allowed to invoke the gateway",
+      "scope" in caller
+        ? "API key is not allowed to invoke the gateway"
+        : "This user is not allowed to invoke the gateway",
       403,
     );
   }

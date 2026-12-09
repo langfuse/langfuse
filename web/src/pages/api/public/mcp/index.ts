@@ -94,8 +94,8 @@ export default async function handler(
     const { scope, ctx } = authResult;
 
     // MCP requires a secret key resolved to a project, or an OAuth access
-    // token, which is always bound to one: public keys and org keys without a
-    // target project are rejected.
+    // token with the project named in the URL or a header: public keys and
+    // org keys without a target project are rejected.
     const isProjectSecretKey =
       ctx.principal.kind === "apiKey" &&
       ctx.principal.presentation === "privateKey";

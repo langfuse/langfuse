@@ -1,5 +1,9 @@
 import { prisma } from "@langfuse/shared/src/db";
-import { CustomRoleId, OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import {
+  CustomRoleId,
+  OrganizationId,
+  type ProjectId,
+} from "@langfuse/shared/rbac";
 
 import { type ApiKeyAuthResults } from "@/src/features/apiKey/authenticator";
 import { invalidCredentials } from "@/src/features/apiKey/verifier";
@@ -21,8 +25,9 @@ const scopeRoleId = CustomRoleId("oauth-scopes");
 /**
  * authenticateOAuthAccessToken resolves a token issued for `resource` into a
  * context whose two policy sets must both allow an action: the user's current
- * roles and the token's scopes on its project. Nothing is cached, so
- * revocation and role changes apply on the next request.
+ * roles and the token's scopes, which apply to every project of the grant's
+ * organization. Nothing is cached, so revocation and role changes apply on the
+ * next request.
  */
 export async function authenticateOAuthAccessToken(
   token: string,
@@ -42,7 +47,7 @@ export async function authenticateOAuthAccessToken(
     const [grant, client, binding] = await Promise.all([
       provider.Grant.find(grantId),
       provider.Client.find(clientId),
-      prisma.oAuthGrantProject.findUnique({ where: { grantId } }),
+      prisma.oAuthGrantOrganization.findUnique({ where: { grantId } }),
     ]);
     if (
       !grant ||
@@ -55,12 +60,14 @@ export async function authenticateOAuthAccessToken(
       return unauthorizedError("Invalid or expired OAuth access token");
     }
 
-    const found = await new OrganizationRepository().getOrganizationByProjectId(
-      binding.projectId,
+    const found = await new OrganizationRepository().getOrganizationByOrgId(
+      binding.orgId,
     );
     if (!found.success) return found;
-    if (!found.organization || found.organization.id !== binding.orgId) {
-      return unauthorizedError("The project of this OAuth grant was deleted");
+    if (!found.organization) {
+      return unauthorizedError(
+        "The organization of this OAuth grant was deleted",
+      );
     }
 
     return {
@@ -72,11 +79,11 @@ export async function authenticateOAuthAccessToken(
           clientId,
           grantId,
           organizations: [toPrincipalOrganization(found.organization)],
-          boundResource: { orgId: binding.orgId, projectId: binding.projectId },
+          boundResource: { orgId: binding.orgId },
         },
         policies: [
           await getPoliciesForUser(prisma, userId),
-          scopePolicies(binding.orgId, binding.projectId, accessToken.scopes),
+          scopePolicies(binding.orgId, accessToken.scopes),
         ],
       },
     };
@@ -85,12 +92,11 @@ export async function authenticateOAuthAccessToken(
   }
 }
 
-/** scopePolicies grants the actions of the token's scopes on its project only. */
-function scopePolicies(
-  orgId: string,
-  projectId: string,
-  scopes: Set<string>,
-): Policy[] {
+/** Every project of the tenant the policy belongs to. */
+const everyProject: ProjectId = "project/*";
+
+/** scopePolicies grants the actions of the token's scopes on the projects of its organization only. */
+function scopePolicies(orgId: string, scopes: Set<string>): Policy[] {
   const actions = apiScopeActions(scopes);
   if (actions.length === 0) return [];
   return [
@@ -100,7 +106,7 @@ function scopePolicies(
       tenantId: OrganizationId(orgId),
       effect: "ALLOW",
       actions,
-      resources: [ProjectId(projectId)],
+      resources: [everyProject],
     },
   ];
 }

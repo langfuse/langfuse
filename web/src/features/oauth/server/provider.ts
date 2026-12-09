@@ -14,6 +14,7 @@ import { env } from "@/src/env.mjs";
 
 import {
   API_SCOPE_NAMES,
+  GATEWAY_SCOPE,
   isApiScope,
   MCP_CLIENT_SCOPES,
   OIDC_SCOPES,
@@ -22,6 +23,7 @@ import { API_SCOPES_METADATA, clientSecretMatches } from "./applications";
 import {
   ACCESS_TOKEN_PREFIX,
   getApiResource,
+  getGatewayResource,
   getIssuer,
   getMcpResource,
   interactionPath,
@@ -67,9 +69,18 @@ function signingAlgorithm(key: JWK): SigningAlgorithm {
   return key.kty === "RSA" ? "RS256" : "ES256";
 }
 
-function requestsApiScope(ctx: KoaContextWithOIDC): boolean {
+function requestedScopes(ctx: KoaContextWithOIDC): string[] {
   const scope = ctx.oidc.params?.scope;
-  return typeof scope === "string" && scope.split(" ").some(isApiScope);
+  return typeof scope === "string" ? scope.split(" ") : [];
+}
+
+/** defaultResourceFor picks the audience when the client names none: the gateway when only its scope is asked, else the public API. */
+function defaultResourceFor(ctx: KoaContextWithOIDC): string | undefined {
+  const apiScopes = requestedScopes(ctx).filter(isApiScope);
+  if (apiScopes.length === 0) return undefined;
+  return apiScopes.every((scope) => scope === GATEWAY_SCOPE)
+    ? getGatewayResource()
+    : getApiResource();
 }
 
 /**
@@ -166,16 +177,21 @@ async function createProvider(): Promise<Provider> {
       resourceIndicators: {
         enabled: true,
         defaultResource: (ctx, _client, oneOf) =>
-          oneOf ?? (requestsApiScope(ctx) ? getApiResource() : undefined),
+          oneOf ?? defaultResourceFor(ctx),
         useGrantedResource: () => true,
         getResourceServerInfo: (_ctx, resourceIndicator, client) => {
+          const forGateway = resourceIndicator === getGatewayResource();
           if (
+            !forGateway &&
             resourceIndicator !== getApiResource() &&
             resourceIndicator !== getMcpResource()
           ) {
             throw new errors.InvalidTarget();
           }
-          const allowed = apiScopesAllowed(client);
+          // The gateway scope is granted for the gateway only, and nothing else is.
+          const allowed = apiScopesAllowed(client).filter(
+            (scope) => (scope === GATEWAY_SCOPE) === forGateway,
+          );
           return {
             scope: allowed.filter(isApiScope).join(" "),
             audience: resourceIndicator,
@@ -198,23 +214,18 @@ async function createProvider(): Promise<Provider> {
     // OAuth clients expect refresh tokens without asking for offline_access.
     issueRefreshToken: async (_ctx, client) =>
       client.grantTypeAllowed("refresh_token"),
-    // Every authorization asks for consent, so the user picks the project each time.
+    // Every authorization asks for consent, so the user picks the organization each time.
     loadExistingGrant: async (ctx) => {
       const grantId = ctx.oidc.result?.consent?.grantId;
       return grantId ? ctx.oidc.provider.Grant.find(grantId) : undefined;
     },
     extraTokenClaims: async (_ctx, token) => {
       if (!("grantId" in token) || !token.grantId) return undefined;
-      const binding = await prisma.oAuthGrantProject.findUnique({
+      const binding = await prisma.oAuthGrantOrganization.findUnique({
         where: { grantId: token.grantId },
-        select: { projectId: true, orgId: true },
+        select: { orgId: true },
       });
-      return binding
-        ? {
-            langfuse_project_id: binding.projectId,
-            langfuse_org_id: binding.orgId,
-          }
-        : undefined;
+      return binding ? { langfuse_org_id: binding.orgId } : undefined;
     },
     findAccount: async (_ctx, sub) => {
       const user = await prisma.user.findUnique({

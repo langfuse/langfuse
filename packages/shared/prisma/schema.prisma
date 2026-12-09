@@ -92,7 +92,7 @@ model User {
   notificationPreferences   NotificationPreference[]
   defaultViews              DefaultView[]               @relation("DefaultViewUser")
   inAppAgentConversations   InAppAgentConversation[]    @relation("InAppAgentConversationCreatedByUser")
-  oauthGrantProjects        OAuthGrantProject[]
+  oauthGrantOrganizations   OAuthGrantOrganization[]
   inAppAgentRuns            InAppAgentRun[]             @relation("InAppAgentRunTriggeredByUser")
   apiKeysCreated            ApiKey[]                    @relation("ApiKeyCreatedByUser")
   apiKeys                   ApiKey[]                    @relation("ApiKeyUser")
@@ -186,7 +186,6 @@ model Project {
   projectMembers                    ProjectMembership[]
   organization                      Organization                        @relation(fields: [orgId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   apiKeys                           ApiKey[]
-  oauthGrantProjects                OAuthGrantProject[]
   roleAssignments                   RoleAssignment[]
   dataset                           Dataset[]
   invitations                       MembershipInvitation[]
@@ -288,33 +287,35 @@ model OidcProviderRecord {
   grantId    String?   @map("grant_id")
   userCode   String?   @map("user_code")
   uid        String?
+  // Access tokens only: the hash the AI gateway sends in place of the token, as for API keys.
+  tokenHash  String?   @map("token_hash")
   expiresAt  DateTime? @map("expires_at")
   consumedAt DateTime? @map("consumed_at")
   createdAt  DateTime  @default(now()) @map("created_at")
 
   @@id([model, id])
   @@index([grantId])
+  @@index([tokenHash])
   @@index([uid])
   @@index([userCode])
   @@index([expiresAt])
   @@map("oidc_provider_records")
 }
 
-// The project a user picked when granting an OAuth application access to the
-// Langfuse API. Tokens issued under the grant carry this project.
-model OAuthGrantProject {
+// The organization a user picked when granting an OAuth application access.
+// Tokens issued under the grant work in this organization only; an API or MCP
+// request names the project it targets.
+model OAuthGrantOrganization {
   grantId   String   @id @map("grant_id")
   createdAt DateTime @default(now()) @map("created_at")
   clientId  String   @map("client_id")
   userId    String   @map("user_id")
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   orgId     String   @map("org_id")
-  projectId String   @map("project_id")
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([userId])
-  @@index([projectId])
-  @@map("oauth_grant_projects")
+  @@index([orgId, userId])
+  @@map("oauth_grant_organizations")
 }
 
 model ApiKey {
