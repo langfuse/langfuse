@@ -1,3 +1,4 @@
+import { agentsRouter } from "@/src/features/agents/server/agentsRouter";
 import { createTRPCRouter } from "@/src/server/api/trpc";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";
@@ -79,6 +80,7 @@ import { skillRouter } from "@/src/features/skills/server/skill-router";
  * All routers added in /api/routers should be manually added here.
  */
 export const appRouter = createTRPCRouter({
+  agents: agentsRouter,
   topics: topicsRouter,
   annotationQueues: queueRouter,
   annotationQueueItems: queueItemRouter,

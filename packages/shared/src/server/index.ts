@@ -898,3 +898,14 @@ export {
 } from "./services/DashboardService/chart-conversion";
 
 export { resolveCuratedDashboard } from "./services/DashboardService/curated-dashboard";
+
+export {
+  getAgentCallCandidates,
+  getAgentTraceStructure,
+  confirmAgentNames,
+  AGENT_TRACE_SPAN_LIMIT,
+  AGENT_CALL_TRACE_LIMIT,
+  AGENT_CALL_SPAN_BUDGET,
+  AGENT_CALL_BUDGET_MS,
+  type AgentEvidenceSelection,
+} from "./repositories/agent-evidence";

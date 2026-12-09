@@ -1,0 +1,177 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden: bounded agent evidence > confirms capped prefixes with bounded full-value lookups for the three exact keys 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "attributes.agent.name",
+      "param3": "%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%",
+      "param4": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "param5": "2026-02-01 00:00:00.000",
+      "param6": "2026-02-02 00:00:00.000",
+      "param7": 0,
+      "param8": 101,
+    },
+    "route": "unknown",
+    "sql": "SELECT e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')] AS name
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND (has(e.metadata_names, {param2:String}) AND like(arrayStringConcat(e.metadata_values), {param3:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param2:String})], {param4:String})))
+    AND (e.start_time >= {param5:DateTime64(6)})
+    AND (e.start_time <= {param6:DateTime64(6)})
+    AND (e.is_deleted = {param7:UInt8})
+GROUP BY name
+ORDER BY name ASC
+LIMIT {param8:Int64}",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "lc_agent_name",
+      "param3": "%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%",
+      "param4": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "param5": "2026-02-01 00:00:00.000",
+      "param6": "2026-02-02 00:00:00.000",
+      "param7": 0,
+      "param8": 101,
+    },
+    "route": "unknown",
+    "sql": "SELECT e.metadata_values[indexOf(e.metadata_names, 'lc_agent_name')] AS name
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND (has(e.metadata_names, {param2:String}) AND like(arrayStringConcat(e.metadata_values), {param3:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param2:String})], {param4:String})))
+    AND (e.start_time >= {param5:DateTime64(6)})
+    AND (e.start_time <= {param6:DateTime64(6)})
+    AND (e.is_deleted = {param7:UInt8})
+GROUP BY name
+ORDER BY name ASC
+LIMIT {param8:Int64}",
+  },
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "attributes.gen_ai.agent.name",
+      "param3": "%xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx%",
+      "param4": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "param5": "2026-02-01 00:00:00.000",
+      "param6": "2026-02-02 00:00:00.000",
+      "param7": 0,
+      "param8": 101,
+    },
+    "route": "unknown",
+    "sql": "SELECT e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.agent.name')] AS name
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND (has(e.metadata_names, {param2:String}) AND like(arrayStringConcat(e.metadata_values), {param3:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param2:String})], {param4:String})))
+    AND (e.start_time >= {param5:DateTime64(6)})
+    AND (e.start_time <= {param6:DateTime64(6)})
+    AND (e.is_deleted = {param7:UInt8})
+GROUP BY name
+ORDER BY name ASC
+LIMIT {param8:Int64}",
+  },
+]
+`;
+
+exports[`golden: bounded agent evidence > projects bounded structure and only fixed identity fields from full values 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "2026-02-01 00:00:00.000",
+      "param10": "2026-02-01 00:00:00.000",
+      "param11": "2026-02-02 00:00:00.000",
+      "param12": 2001,
+      "param2": "2026-02-02 00:00:00.000",
+      "param3": "attributes.agent.name",
+      "param4": "Researcher",
+      "param5": "lc_agent_name",
+      "param6": "attributes.gen_ai.agent.name",
+      "param7": "golden-project",
+      "param8": "trace",
+      "param9": 0,
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS traceId,
+    e.parent_span_id AS parentObservationId,
+    e.type AS type,
+    e.name AS name,
+    e.start_time AS startTime,
+    e.end_time AS endTime,
+    e.metadata_values[indexOf(e.metadata_names, 'attributes.agent.name')] AS oiName,
+    e.metadata_values[indexOf(e.metadata_names, 'lc_agent_name')] AS lcName,
+    e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.agent.name')] AS genAiName,
+    e.metadata_values[indexOf(e.metadata_names, 'attributes.gen_ai.operation.name')] AS operation,
+    e.metadata_values[indexOf(e.metadata_names, 'attributes.openinference.span.kind')] AS oiKind,
+    e.metadata_values[indexOf(e.metadata_names, 'scope.name')] AS scope,
+    (
+        (
+            e.start_time >= {param1:DateTime64(3, 'UTC')}
+        ) AND (e.start_time <= {param2:DateTime64(3, 'UTC')}) AND ((has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param4:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param4:String})))
+    ) AS inScope
+FROM events_full AS e
+WHERE (e.project_id = {param7:String})
+    AND (e.trace_id = {param8:String})
+    AND (e.is_deleted = {param9:UInt8})
+    AND (e.start_time >= {param10:DateTime64(6)})
+    AND (e.start_time <= {param11:DateTime64(6)})
+ORDER BY
+    e.start_time ASC,
+    e.span_id ASC
+LIMIT {param12:Int64}",
+  },
+]
+`;
+
+exports[`golden: bounded agent evidence > selects distinct candidate traces after scope, time, user and search predicates 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param10": "invoke_agent",
+      "param11": "scope.name",
+      "param12": "pydantic-ai",
+      "param13": "gcp.vertex.agent",
+      "param14": "strands.telemetry.tracer",
+      "param15": "eve.agent",
+      "param16": "attributes.openinference.span.kind",
+      "param17": "AGENT",
+      "param18": "",
+      "param19": 0,
+      "param2": "selected-user",
+      "param20": "execution",
+      "param21": "%execution%",
+      "param22": 21,
+      "param3": "2026-02-01 00:00:00.000",
+      "param4": "2026-02-02 00:00:00.000",
+      "param5": "attributes.agent.name",
+      "param6": "Researcher",
+      "param7": "lc_agent_name",
+      "param8": "attributes.gen_ai.agent.name",
+      "param9": "attributes.gen_ai.operation.name",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.trace_id AS traceId,
+    min(e.start_time) AS firstMatchingAt,
+    max(e.start_time) AS lastMatchingAt
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (((lower(e.user_id) = lower({param2:String})) AND (e.user_id = {param2:String})) AND (e.start_time >= {param3:DateTime64(3, 'UTC')}) AND (e.start_time <= {param4:DateTime64(3, 'UTC')}) AND ((has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param6:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param6:String}))) AND ((has(e.metadata_names, {param9:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param9:String})]) = {param10:String}) AND ((has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param12:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param12:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param13:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param13:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param14:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param14:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param15:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param15:String})))) OR (has(e.metadata_names, {param16:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param17:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param16:String})]) = {param17:String}) AND (NOT (has(e.metadata_names, {param5:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param18:String}))) AND has(e.metadata_names, {param5:String}))) AND ((NOT (has(e.metadata_names, {param5:String}))) OR (has(e.metadata_names, {param5:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param18:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String}))) AND ((NOT (has(e.metadata_names, {param7:String}))) OR (has(e.metadata_names, {param7:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param18:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param6:String}))) AND ((NOT (has(e.metadata_names, {param8:String}))) OR (has(e.metadata_names, {param8:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param18:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param6:String}))))
+    AND (e.is_deleted = {param19:UInt8})
+    AND ((e.span_id = {param20:String}) OR (lower(e.name) LIKE lower({param21:String})) OR (lower(e.trace_name) LIKE lower({param21:String})) OR (lower(e.user_id) LIKE lower({param21:String})) OR (lower(e.session_id) LIKE lower({param21:String})) OR (e.trace_id = {param20:String}))
+GROUP BY e.trace_id
+ORDER BY
+    lastMatchingAt DESC,
+    e.trace_id DESC
+LIMIT {param22:Int64}",
+  },
+]
+`;

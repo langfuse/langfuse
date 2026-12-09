@@ -12,6 +12,7 @@ import {
 import { getViewDeclaration } from "../dataModel";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { env } from "../../../env";
+import type { PredicateSearch } from "../../../query-ast/predicate";
 import type { AgentScope } from "../../../query-ast/agentScope";
 import { billableUnitsAstView } from "./billableUnitsQuery";
 import { scoresAstView } from "./scoresQuery";
@@ -55,10 +56,12 @@ export class QueryBuilder {
     projectId: string,
     enableSingleLevelOptimization: boolean,
     agentScope?: AgentScope,
+    search?: PredicateSearch,
   ): BuildContext {
     return {
       projectId,
       agentScope,
+      search,
       version: this.version,
       chartConfig: this.chartConfig,
       enableSingleLevelOptimization,
@@ -86,13 +89,14 @@ export class QueryBuilder {
     projectId: string,
     enableSingleLevelOptimization = false,
     agentScope?: AgentScope,
+    search?: PredicateSearch,
   ): Promise<{ query: string; parameters: Record<string, unknown> }> {
     if (
-      agentScope &&
+      (agentScope || search) &&
       (this.version !== "v2" || query.view !== "observations")
     ) {
       throw new InvalidRequestError(
-        "Agent scope is only supported for v2 observations queries.",
+        "Agent scope and tracing search are only supported for v2 observations queries.",
       );
     }
     const parseResult = queryModel.safeParse(query);
@@ -107,7 +111,12 @@ export class QueryBuilder {
       return astView(
         query,
         view,
-        this.astContext(projectId, enableSingleLevelOptimization, agentScope),
+        this.astContext(
+          projectId,
+          enableSingleLevelOptimization,
+          agentScope,
+          search,
+        ),
       );
     }
     // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer

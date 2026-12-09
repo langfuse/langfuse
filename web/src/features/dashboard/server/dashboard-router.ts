@@ -41,6 +41,9 @@ import {
   LANGFUSE_HOME_DASHBOARD_ID,
   type FilterState,
   agentScopeSchema,
+  TracingSearchType,
+  hasValidTracingSearchTypes,
+  TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
 } from "@langfuse/shared";
 import {
   hasProjectAccess,
@@ -453,15 +456,21 @@ export const dashboardRouter = createTRPCRouter({
     }),
   executeQuery: protectedProjectProcedure
     .input(
-      z.object({
-        projectId: z.string(),
-        query: customQuery,
-        // Required on purpose: a client must decide the read path explicitly.
-        // An implicit v1 default let unresolved-session clients silently fire
-        // legacy-table queries for v4 users.
-        version: viewVersions,
-        agentScope: agentScopeSchema.optional(),
-      }),
+      z
+        .object({
+          projectId: z.string(),
+          query: customQuery,
+          // Required on purpose: a client must decide the read path explicitly.
+          // An implicit v1 default let unresolved-session clients silently fire
+          // legacy-table queries for v4 users.
+          version: viewVersions,
+          agentScope: agentScopeSchema.optional(),
+          searchQuery: z.string().optional(),
+          searchType: z.array(TracingSearchType).optional(),
+        })
+        .refine(hasValidTracingSearchTypes, {
+          message: TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
+        }),
     )
     .query(async ({ input }) => {
       // Deployment-level guard, not a per-user one: v2 reads the events
@@ -489,7 +498,11 @@ export const dashboardRouter = createTRPCRouter({
           input.query,
           input.version,
           input.version === "v2",
-          { agentScope: input.agentScope },
+          {
+            agentScope: input.agentScope,
+            searchQuery: input.searchQuery,
+            searchType: input.searchType,
+          },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {

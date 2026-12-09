@@ -18,7 +18,10 @@
  */
 import { expressionBuilder, type AliasableExpression } from "kysely";
 import { eventsObservationsView } from "../dataModel";
-import type { PredicateCondition } from "../../../query-ast/predicate";
+import type {
+  PredicateCondition,
+  PredicateSearch,
+} from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import {
   arrayJoin,
@@ -28,6 +31,7 @@ import {
 import {
   lowerEventsFieldCondition,
   lowerEventsPredicate,
+  lowerEventsSearch,
 } from "../../../server/repositories/events-predicate";
 import { agentScopePredicate } from "../../../server/repositories/events-agent-scope";
 import type { AgentScope } from "../../../query-ast/agentScope";
@@ -109,6 +113,7 @@ export const eventsObservationsAstView = defineAstView<
       window,
       filters,
       agentScope: ctx.agentScope,
+      search: ctx.search,
       joinsScores: relations.has("scores"),
       skipScoresFinal: ctx.skipScoresFinal,
       pairDimension: plan.pairDimension,
@@ -145,6 +150,7 @@ function astObservationsSource({
   window: { from, to },
   filters,
   agentScope,
+  search,
   joinsScores,
   skipScoresFinal,
   pairDimension,
@@ -152,6 +158,7 @@ function astObservationsSource({
   window: TimeWindow;
   filters: ObservationsFilter[];
   agentScope?: AgentScope;
+  search?: PredicateSearch;
   joinsScores: boolean;
   skipScoresFinal: boolean;
   pairDimension: AppliedDimensionType | undefined;
@@ -164,6 +171,7 @@ function astObservationsSource({
       lowerEventsPredicate(eb, agentScopePredicate(agentScope)),
     );
   }
+  if (search) events = events.where((eb) => lowerEventsSearch(eb, search));
   const eventsEb = expressionBuilder(events);
   for (const { lowering, condition } of filters) {
     for (const conjunct of lowerEventsFieldCondition(

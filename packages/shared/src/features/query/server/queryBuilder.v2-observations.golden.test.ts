@@ -446,6 +446,28 @@ describeWithClickhouse("golden: executeQuery v2 observations", () => {
   beforeEach(resetCaptures);
 
   describe("bucketing", () => {
+    it("scoped runs with tracing search and priced evidence before aggregation", async () => {
+      await executeQuery(
+        PROJECT,
+        {
+          ...BASE,
+          metrics: [
+            { measure: "count", aggregation: "count" },
+            { measure: "pricedObservationCount", aggregation: "sum" },
+          ],
+          timeDimension: { granularity: "hour" },
+        },
+        "v2",
+        false,
+        {
+          agentScope: { name: "Researcher", kind: "runs" },
+          searchQuery: "execution",
+          searchType: ["id"],
+        },
+      );
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    });
+
     it("build bucket=none", async () => {
       expect(await golden({})).toMatchSnapshot();
     });

@@ -23,6 +23,83 @@ import type { Session } from "next-auth";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 describe("dashboard.executeQuery version contract", () => {
+  it("keeps run predicates, tracing search and price evidence inside aggregation", async () => {
+    const start = new Date("2026-02-02T00:00:00Z");
+    const testProject = await createOrgProjectAndApiKey();
+    const row = (
+      name: string,
+      cost_details: Record<string, number>,
+      metadata: Record<string, string>,
+      type = "GENERATION",
+    ) =>
+      createEvent({
+        project_id: testProject.projectId,
+        name,
+        type,
+        start_time: start,
+        cost_details,
+        metadata_names: Object.keys(metadata),
+        metadata_values: Object.values(metadata),
+      });
+    const native = {
+      "attributes.gen_ai.agent.name": "Researcher",
+      "attributes.gen_ai.operation.name": "invoke_agent",
+      "scope.name": "pydantic-ai",
+    };
+    await createEventsCh([
+      row("run-selected", {}, native, "SPAN"),
+      row("run-selected", {}, { ...native, lc_agent_name: "Planner" }, "AGENT"),
+      row("model-selected", { total: 0 }, { lc_agent_name: "Researcher" }),
+      row("model-selected", { total: 2 }, { lc_agent_name: "Researcher" }),
+      row("model-selected", {}, { lc_agent_name: "Researcher" }),
+      row("model-other", { total: 100 }, { lc_agent_name: "Researcher" }),
+    ]);
+    const scopedQuery: QueryType = {
+      view: "observations",
+      dimensions: [],
+      metrics: [
+        { measure: "count", aggregation: "count" },
+        { measure: "totalCost", aggregation: "sum" },
+        { measure: "pricedObservationCount", aggregation: "sum" },
+      ],
+      filters: [],
+      timeDimension: null,
+      fromTimestamp: new Date(start.getTime() - 1).toISOString(),
+      toTimestamp: new Date(start.getTime() + 1).toISOString(),
+      orderBy: null,
+    };
+    for (const singleLevel of [false, true]) {
+      const runs = await executeQuery(
+        testProject.projectId,
+        scopedQuery,
+        "v2",
+        singleLevel,
+        {
+          agentScope: { name: "Researcher", kind: "runs" },
+          searchQuery: "run-selected",
+          searchType: ["id"],
+        },
+      );
+      expect(Number(runs[0]?.count_count)).toBe(1);
+      const models = await executeQuery(
+        testProject.projectId,
+        scopedQuery,
+        "v2",
+        singleLevel,
+        {
+          agentScope: { name: "Researcher" },
+          searchQuery: "model-selected",
+          searchType: ["id"],
+        },
+      );
+      expect({
+        count: Number(models[0]?.count_count),
+        cost: Number(models[0]?.sum_totalCost),
+        priced: Number(models[0]?.sum_pricedObservationCount),
+      }).toEqual({ count: 3, cost: 2, priced: 2 });
+    }
+  });
+
   let projectId: string;
   let orgId: string;
 

@@ -849,6 +849,60 @@ ORDER BY
 ]
 `;
 
+exports[`golden: executeQuery v2 observations > bucketing > scoped runs with tracing search and priced evidence before aggregation 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param10": "gcp.vertex.agent",
+      "param11": "strands.telemetry.tracer",
+      "param12": "eve.agent",
+      "param13": "attributes.openinference.span.kind",
+      "param14": "AGENT",
+      "param15": "",
+      "param16": "execution",
+      "param17": "%execution%",
+      "param18": "2026-01-01 00:00:00.000",
+      "param19": "2026-01-08 00:00:00.000",
+      "param2": "attributes.agent.name",
+      "param3": "Researcher",
+      "param4": "lc_agent_name",
+      "param5": "attributes.gen_ai.agent.name",
+      "param6": "attributes.gen_ai.operation.name",
+      "param7": "invoke_agent",
+      "param8": "scope.name",
+      "param9": "pydantic-ai",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    time_dimension,
+    count(count) AS count_count,
+    sum(pricedObservationCount) AS sum_pricedObservationCount
+FROM
+(
+    SELECT
+        e.project_id,
+        e.span_id,
+        any(toStartOfHour(e.start_time)) AS time_dimension,
+        count(1) AS count,
+        if(length(mapKeys(any(e.cost_details))) > 0, 1, 0) AS pricedObservationCount
+    FROM events_core AS e
+    WHERE (e.project_id = {param1:String})
+        AND (((has(e.metadata_names, {param2:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param3:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param3:String}))) AND ((has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param7:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param7:String}) AND ((has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param9:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param10:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param11:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param11:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param12:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param12:String})))) OR (has(e.metadata_names, {param13:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param14:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param13:String})]) = {param14:String}) AND (NOT (has(e.metadata_names, {param2:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param15:String}))) AND has(e.metadata_names, {param2:String}))) AND ((NOT (has(e.metadata_names, {param2:String}))) OR (has(e.metadata_names, {param2:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param15:String})) OR (has(e.metadata_names, {param2:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String}))) AND ((NOT (has(e.metadata_names, {param4:String}))) OR (has(e.metadata_names, {param4:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param15:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param3:String}))) AND ((NOT (has(e.metadata_names, {param5:String}))) OR (has(e.metadata_names, {param5:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param15:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param3:String}))))
+        AND ((e.span_id = {param16:String}) OR (lower(e.name) LIKE lower({param17:String})) OR (lower(e.trace_name) LIKE lower({param17:String})) OR (lower(e.user_id) LIKE lower({param17:String})) OR (lower(e.session_id) LIKE lower({param17:String})) OR (e.trace_id = {param16:String}))
+        AND (e.start_time >= {param18:DateTime64(3, 'UTC')})
+        AND (e.start_time <= {param19:DateTime64(3, 'UTC')})
+    GROUP BY
+        e.project_id,
+        e.span_id
+) AS per_span
+GROUP BY time_dimension
+ORDER BY time_dimension ASC WITH FILL FROM toStartOfHour({param18:DateTime64(3, 'UTC')}) TO toStartOfHour({param19:DateTime64(3, 'UTC')}) STEP toIntervalHour(1)",
+  },
+]
+`;
+
 exports[`golden: executeQuery v2 observations > crosses > build bucket=time dim=explodeArray 1`] = `
 [
   {

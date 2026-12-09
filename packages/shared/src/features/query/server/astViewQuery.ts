@@ -38,7 +38,10 @@ import type {
   StringReference,
 } from "kysely";
 import { conditionFromFilter } from "../../../query-ast/filterStateCodec";
-import type { PredicateCondition } from "../../../query-ast/predicate";
+import type {
+  PredicateCondition,
+  PredicateSearch,
+} from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import { aliasRef, utcDateTime } from "../../../server/query-ast/extensions";
@@ -74,6 +77,7 @@ import {
 /** What `QueryBuilder` knows about one `build` call besides the query and its view. */
 export type BuildContext = {
   agentScope?: AgentScope;
+  search?: PredicateSearch;
   /** The project the query is compiled for (tenancy). */
   projectId: string;
   version: ViewVersion;

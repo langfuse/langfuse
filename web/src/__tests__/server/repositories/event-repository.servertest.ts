@@ -1,5 +1,7 @@
 import {
   createEvent,
+  getAgentTraceStructure,
+  confirmAgentNames,
   createOrgProjectAndApiKey,
   createEventsCh,
   getEventsDispatchEventStream,
@@ -39,6 +41,7 @@ import {
   getEventFilterValuePage,
 } from "@/src/features/events/server/eventsService";
 import { prisma } from "@langfuse/shared/src/db";
+import { agentsRouter } from "@/src/features/agents/server/agentsRouter";
 import { eventsRouter } from "@/src/features/events/server/eventsRouter";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
@@ -76,6 +79,244 @@ const findFilterOption = (
 ) => rows.find((row) => row.column === column && row.value === value);
 
 describe("Clickhouse Events Repository Test", () => {
+  it("bounds agent evidence reads, confirms full names and retains unlabelled intermediates", async () => {
+    const { projectId: evidenceProject, orgId } =
+      await createOrgProjectAndApiKey();
+    const traceId = randomUUID();
+    const start = new Date("2026-02-03T00:00:00Z");
+    const prefix = "x".repeat(200);
+    const rootId = randomUUID();
+    const middleId = randomUUID();
+    const childId = randomUUID();
+    const event = (
+      id: string,
+      parent: string,
+      metadata: Record<string, string>,
+      type = "SPAN",
+    ) =>
+      createEvent({
+        project_id: evidenceProject,
+        trace_id: traceId,
+        id,
+        span_id: id,
+        parent_span_id: parent,
+        start_time: start,
+        type,
+        input: "private payload",
+        metadata_names: Object.keys(metadata),
+        metadata_values: Object.values(metadata),
+      });
+    await createEventsCh([
+      event(rootId, "", {
+        "attributes.gen_ai.agent.name": prefix + " Planner",
+        "attributes.gen_ai.operation.name": "invoke_agent",
+        "scope.name": "pydantic-ai",
+      }),
+      event(middleId, rootId, {}, "EVENT"),
+      event(childId, middleId, {
+        "attributes.agent.name": prefix + " Researcher",
+        "attributes.openinference.span.kind": "AGENT",
+      }),
+      {
+        ...event(randomUUID(), "", {
+          "attributes.agent.name": prefix + " Other project",
+        }),
+        project_id: randomUUID(),
+      },
+    ]);
+    const window = {
+      projectId: evidenceProject,
+      fromTimestamp: new Date(start.getTime() - 1),
+      toTimestamp: new Date(start.getTime() + 1),
+    };
+    const makeEvidenceCaller = (email: string, v4BetaEnabled = true) =>
+      agentsRouter.createCaller({
+        ...createInnerTRPCContext({
+          session: createSession({
+            user: { email, v4BetaEnabled },
+            organizations: [
+              {
+                id: orgId,
+                role: "OWNER",
+                projects: [
+                  { id: evidenceProject, role: "ADMIN", hasTraces: true },
+                ],
+              },
+            ],
+          }),
+          headers: {},
+        }),
+        prisma,
+      });
+    const structure = await makeEvidenceCaller(
+      "engineer@langfuse.com",
+    ).traceStructure({ ...window, traceId });
+    await expect(
+      makeEvidenceCaller("user@example.com").traceStructure({
+        ...window,
+        traceId,
+      }),
+    ).rejects.toThrow("Agents is not available");
+    await expect(
+      makeEvidenceCaller("engineer@langfuse.com", false).traceStructure({
+        ...window,
+        traceId,
+      }),
+    ).rejects.toThrow("Agents is not available");
+    await expect(
+      makeEvidenceCaller("engineer@langfuse.com").traceStructure({
+        ...window,
+        projectId: randomUUID(),
+        traceId,
+      }),
+    ).rejects.toThrow();
+    const calls = await makeEvidenceCaller("engineer@langfuse.com").recentCalls(
+      { ...window, filter: [] },
+    );
+    expect(calls.inspectedTraceCount).toBe(1);
+    expect(calls.calls).toMatchObject([
+      {
+        from: prefix + " Planner",
+        to: prefix + " Researcher",
+        count: 1,
+        examples: [{ traceId, observationId: childId }],
+      },
+    ]);
+    expect(structure.complete).toBe(true);
+    expect(
+      structure.observations.find((observation) => observation.id === middleId)
+        ?.type,
+    ).toBe("EVENT");
+    expect(
+      structure.observations.find((observation) => observation.id === childId)
+        ?.evidence,
+    ).toMatchObject({ kind: "run", name: prefix + " Researcher" });
+    expect(JSON.stringify(structure)).not.toContain("private payload");
+    expect(
+      (await getAgentTraceStructure({ ...window, traceId, limit: 2 })).complete,
+    ).toBe(false);
+    const confirmed = await confirmAgentNames({
+      ...window,
+      prefixes: [prefix],
+    });
+    expect(confirmed.names.map((name) => name.name).sort()).toEqual([
+      prefix + " Planner",
+      prefix + " Researcher",
+    ]);
+  });
+
+  it("selects verified agent executions before pagination, counts and facets", async () => {
+    const { projectId: runProjectId, orgId } =
+      await createOrgProjectAndApiKey();
+    const traceId = randomUUID();
+    const start = new Date("2026-02-01T00:00:00Z");
+    const row = (
+      minute: number,
+      metadata: Record<string, string>,
+      type = "AGENT",
+    ) =>
+      createEvent({
+        project_id: runProjectId,
+        trace_id: traceId,
+        user_id: "selected-user",
+        start_time: new Date(start.getTime() + minute * 60_000),
+        type,
+        metadata_names: Object.keys(metadata),
+        metadata_values: Object.values(metadata),
+      });
+    const native = {
+      "attributes.gen_ai.agent.name": "Researcher",
+      "attributes.gen_ai.operation.name": "invoke_agent",
+      "scope.name": "pydantic-ai",
+    };
+    const runs = [
+      row(1, native, "SPAN"),
+      row(2, {
+        "attributes.agent.name": "Researcher",
+        "attributes.openinference.span.kind": "AGENT",
+        lc_agent_name: "Researcher",
+      }),
+    ];
+    await createEventsCh([
+      ...runs,
+      row(
+        3,
+        { ...native, "attributes.gen_ai.operation.name": "chat" },
+        "GENERATION",
+      ),
+      row(4, { ...native, lc_agent_name: "Planner" }),
+      row(5, { ...native, "attributes.gen_ai.operation.name": "create_agent" }),
+      row(6, { ...native, "scope.name": "gen_ai" }),
+      row(7, { lc_agent_name: "Researcher" }, "CHAIN"),
+      row(8, { "attributes.agent.name": "Researcher" }),
+      { ...row(9, native), user_id: "other-user" },
+    ]);
+    const caller = eventsRouter.createCaller({
+      ...createInnerTRPCContext({
+        session: createSession({
+          organizations: [
+            {
+              id: orgId,
+              role: "OWNER",
+              projects: [{ id: runProjectId, role: "ADMIN", hasTraces: true }],
+            },
+          ],
+        }),
+        headers: {},
+      }),
+      prisma,
+    });
+    const filter: FilterCondition[] = [
+      { column: "startTime", type: "datetime", operator: ">=", value: start },
+      {
+        column: "startTime",
+        type: "datetime",
+        operator: "<=",
+        value: new Date(start.getTime() + 3_600_000),
+      },
+      {
+        column: "userId",
+        type: "string",
+        operator: "=",
+        value: "selected-user",
+      },
+    ];
+    const input = {
+      projectId: runProjectId,
+      agentScope: { name: "Researcher", kind: "runs" as const },
+      filter,
+      searchQuery: null,
+      searchType: [],
+    };
+    const pages = await Promise.all(
+      [1, 2].map((page) =>
+        caller.all({
+          ...input,
+          orderBy: { column: "startTime", order: "DESC" },
+          page,
+          limit: 1,
+        }),
+      ),
+    );
+    expect(
+      pages.flatMap((page) =>
+        page.observations.map((observation) => observation.id),
+      ),
+    ).toEqual(runs.toReversed().map((run) => run.id));
+    await expect(caller.countAll({ ...input, orderBy: null })).resolves.toEqual(
+      { totalCount: 2, uniqueTraceCount: 1 },
+    );
+    const facets = await caller.filterOptions({
+      ...input,
+      startTimeFilter: filter.filter(
+        (condition) => condition.type === "datetime",
+      ),
+      includeApproxCount: true,
+      columns: ["type"],
+    });
+    expect(facets.approxTotalCount).toBe(2);
+  });
+
   it("applies agent scope before observation pagination and counts", async () => {
     const { projectId: scopedProjectId, orgId } =
       await createOrgProjectAndApiKey();
