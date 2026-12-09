@@ -64,7 +64,7 @@ export default async function handler(
     prisma.oidcProviderRecord.deleteMany({
       where: { payload: { path: ["clientId"], equals: clientId } },
     }),
-    prisma.oAuthGrantProject.deleteMany({ where: { clientId } }),
+    prisma.oAuthGrantOrganization.deleteMany({ where: { clientId } }),
   ]);
   if (deleted.count === 0) {
     res.status(404).json({ error: "OAuth application not found" });

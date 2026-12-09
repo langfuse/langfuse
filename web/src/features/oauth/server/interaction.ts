@@ -1,12 +1,15 @@
 import { ForbiddenError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import { OrganizationId } from "@langfuse/shared/rbac";
 import { type IncomingMessage, type ServerResponse } from "http";
 import { type Interaction, type InteractionResults } from "oidc-provider";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
+import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { authorize } from "@/src/features/rbac/authorize";
+
+import { GATEWAY_SCOPE } from "../scopes";
 
 import { consentPagePath } from "./config";
 import { getOAuthProvider } from "./provider";
@@ -22,6 +25,8 @@ export type ConsentRequest = {
   redirectTarget: string;
   oidcScopes: string[];
   apiScopes: string[];
+  /** True when API scopes are asked, which the user grants in one organization. */
+  needsOrganization: boolean;
 };
 
 /** InteractionMismatchError means the browser's interaction cookie belongs to another request or account than the page. */
@@ -82,6 +87,7 @@ export async function readConsentRequest(
     missingOIDCScope?: string[];
     missingResourceScopes?: Record<string, string[]>;
   };
+  const apiScopes = requestedApiScopes(details.missingResourceScopes);
   return {
     clientName: client?.clientName ?? clientId,
     firstParty: application?.isFirstParty ?? false,
@@ -90,7 +96,8 @@ export async function readConsentRequest(
       : null,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
     oidcScopes: details.missingOIDCScope ?? [],
-    apiScopes: requestedApiScopes(details.missingResourceScopes),
+    apiScopes,
+    needsOrganization: apiScopes.length > 0,
   };
 }
 
@@ -112,26 +119,37 @@ export async function resumeInteraction(
   );
 }
 
-async function canReadProject(
-  userId: string,
-  orgId: string,
-  projectId: string,
-): Promise<boolean> {
+/** isMember reports whether the user holds any role in the organization, directly or through a group. */
+async function isMember(userId: string, orgId: string): Promise<boolean> {
+  const tenant = OrganizationId(orgId);
   const policies = await getPoliciesForUser(prisma, userId);
-  return authorize(
-    { policies: [policies] },
-    OrganizationId(orgId),
-    "project:read",
-    ProjectId(projectId),
-  ).success;
+  return policies.some(
+    (policy) => policy.tenantId === tenant && policy.effect === "ALLOW",
+  );
 }
 
-/** decideInteraction records the user's answer. API scopes are bound to the picked project, which the user must be able to read. */
+async function canInvokeGateway(
+  userId: string,
+  orgId: string,
+): Promise<boolean> {
+  if (!isGatewayEnabledForOrganization(orgId)) return false;
+  const tenant = OrganizationId(orgId);
+  const policies = await getPoliciesForUser(prisma, userId);
+  return authorize({ policies: [policies] }, tenant, "gateway:invoke", tenant)
+    .success;
+}
+
+/**
+ * decideInteraction records the user's answer. API scopes are bound to the
+ * picked organization, where the user must be a member, and allowed to call
+ * the gateway when its scope is asked. What a token can do in each project
+ * follows the user's roles at request time.
+ */
 export async function decideInteraction(
   http: Http,
   uid: string,
   userId: string,
-  decision: { approve: false } | { approve: true; projectId?: string },
+  decision: { approve: false } | { approve: true; organizationId?: string },
 ): Promise<string> {
   const { provider, interaction } = await loadInteraction(http, uid);
   if (
@@ -155,20 +173,26 @@ export async function decideInteraction(
     };
     const apiScopes = requestedApiScopes(details.missingResourceScopes);
 
-    let project: { id: string; orgId: string } | null = null;
+    let bound: { orgId: string } | null = null;
     if (apiScopes.length > 0) {
-      project = decision.projectId
-        ? await prisma.project.findFirst({
-            where: { id: decision.projectId, deletedAt: null },
-            select: { id: true, orgId: true },
+      const organization = decision.organizationId
+        ? await prisma.organization.findUnique({
+            where: { id: decision.organizationId },
+            select: { id: true },
           })
         : null;
-      if (
-        !project ||
-        !(await canReadProject(userId, project.orgId, project.id))
-      ) {
-        throw new ForbiddenError("Pick a project you have access to");
+      if (!organization || !(await isMember(userId, organization.id))) {
+        throw new ForbiddenError("Pick an organization you belong to");
       }
+      if (
+        apiScopes.includes(GATEWAY_SCOPE) &&
+        !(await canInvokeGateway(userId, organization.id))
+      ) {
+        throw new ForbiddenError(
+          "Pick an organization where you can use the gateway",
+        );
+      }
+      bound = { orgId: organization.id };
     }
 
     const clientId = String(interaction.params.client_id);
@@ -184,20 +208,13 @@ export async function decideInteraction(
     }
     const grantId = await grant.save();
 
-    if (project) {
-      await prisma.oAuthGrantProject.create({
-        data: {
-          grantId,
-          clientId,
-          userId,
-          orgId: project.orgId,
-          projectId: project.id,
-        },
+    if (bound) {
+      await prisma.oAuthGrantOrganization.create({
+        data: { grantId, clientId, userId, ...bound },
       });
       await auditLog({
         userId,
-        orgId: project.orgId,
-        projectId: project.id,
+        orgId: bound.orgId,
         resourceType: "oauthGrant",
         resourceId: grantId,
         action: "create",

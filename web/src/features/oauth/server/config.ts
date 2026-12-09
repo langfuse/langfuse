@@ -29,6 +29,11 @@ export function getMcpResource(): string {
   return `${getIssuer()}/api/public/mcp`;
 }
 
+/** getGatewayResource is the audience of tokens the AI gateway accepts. It names the gateway, wherever it is deployed. */
+export function getGatewayResource(): string {
+  return `${getIssuer()}/ai-gateway`;
+}
+
 /** getMcpResourceMetadataUrl follows RFC 9728: the well-known segment goes between host and path. */
 export function getMcpResourceMetadataUrl(): string {
   const resource = new URL(getMcpResource());

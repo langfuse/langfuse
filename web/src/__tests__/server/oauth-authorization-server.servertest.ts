@@ -4,7 +4,12 @@ import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-import { Role, UnauthorizedError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  LangfuseNotFoundError,
+  Role,
+  UnauthorizedError,
+} from "@langfuse/shared";
 import {
   createOrgMembership,
   deleteOrgMembership,
@@ -14,12 +19,15 @@ import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import type { env } from "@/src/env.mjs";
+import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import {
   generateOAuthApplicationCredentials,
   hashClientSecret,
 } from "@/src/features/oauth/server/applications";
+import { accessTokenHash } from "@/src/features/oauth/server/prismaAdapter";
 import {
   getApiResource,
+  getGatewayResource,
   getIssuer,
   getMcpResource,
   getMcpResourceMetadataUrl,
@@ -52,6 +60,10 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
       ...actual.env,
       LANGFUSE_OAUTH_SERVER_ENABLED: "true",
       ADMIN_API_KEY: ADMIN_API_KEY,
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      // So role changes and revocation show without waiting for a cache.
+      LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "false",
     },
   };
 });
@@ -125,7 +137,11 @@ beforeAll(async () => {
       let raw = "";
       for await (const chunk of req) raw += chunk;
       const nextReq = req as unknown as NextApiRequest;
-      nextReq.query = jsonRoute.query;
+      // As Next.js does, the query string and the path parameters are merged.
+      nextReq.query = {
+        ...Object.fromEntries(url.searchParams),
+        ...jsonRoute.query,
+      };
       nextReq.body = raw ? JSON.parse(raw) : undefined;
       await jsonRoute.route(nextReq, nextRes);
       return;
@@ -294,16 +310,16 @@ describe("OAuth authorization server", () => {
     };
   }
 
-  /** connect approves the consent for the user's project and exchanges the code. */
+  /** connect approves the consent for the user's organization and exchanges the code. */
   async function connect(options: ConnectOptions = {}) {
     const consent = await openConsent(options);
-    const { go, uid, projectId, redirectUri, verifier, tokenRequest } = consent;
+    const { go, uid, orgId, redirectUri, verifier, tokenRequest } = consent;
 
     // The consent page navigates to the URL the decision returns.
     const { redirectTo } = await (
       await go(
         `/api/oauth/interaction/${uid}/decision`,
-        postJson({ approve: true, projectId }),
+        postJson({ approve: true, organizationId: orgId }),
       )
     ).json();
     const response = await go(redirectTo);
@@ -324,21 +340,14 @@ describe("OAuth authorization server", () => {
     return { ...consent, tokens };
   }
 
-  it("issues project-bound tokens limited to the application's scopes through the authorization code flow", async () => {
-    const {
-      view,
-      orgId,
-      projectId,
-      user,
-      clientId,
-      basicAuth,
-      tokenRequest,
-      tokens,
-    } = await connect();
+  it("issues organization-bound tokens limited to the application's scopes through the authorization code flow", async () => {
+    const { view, orgId, user, clientId, basicAuth, tokenRequest, tokens } =
+      await connect();
     expect(view).toMatchObject({
       clientName: "Example app",
       oidcScopes: ["openid", "email"],
       apiScopes: ["traces:read"],
+      needsOrganization: true,
     });
     expect(tokens.scope).toBe("traces:read");
     expect(tokens.id_token).toEqual(expect.any(String));
@@ -359,9 +368,9 @@ describe("OAuth authorization server", () => {
       sub: user.id,
       aud: getApiResource(),
       scope: "traces:read",
-      langfuse_project_id: projectId,
       langfuse_org_id: orgId,
     });
+    expect(introspection).not.toHaveProperty("langfuse_project_id");
 
     const refreshed = await (
       await tokenRequest({
@@ -378,16 +387,19 @@ describe("OAuth authorization server", () => {
     expect((await replay.json()).error).toBe("invalid_grant");
   });
 
-  it("accepts its access tokens on the public API within their scopes, project and the user's current role", async () => {
+  it("accepts its access tokens on the public API for the organization's projects, within their scopes and the user's current role", async () => {
     const { orgId, projectId, user, basicAuth, tokens } = await connect();
     expect(tokens.access_token).toMatch(/^lf_oat_/);
     const authorizeAs = (
       action: "traces:read" | "traces:create" | "prompts:read",
-      token = tokens.access_token,
+      target: string | null = projectId,
     ) =>
       enforceAuth({
         req: {
-          headers: { authorization: `Bearer ${token}` },
+          headers: {
+            authorization: `Bearer ${tokens.access_token}`,
+            ...(target ? { "langfuse-project-id": target } : {}),
+          },
           query: {},
           url: "/api/public/traces",
         } as unknown as NextApiRequest,
@@ -397,6 +409,29 @@ describe("OAuth authorization server", () => {
     expect(await authorizeAs("traces:read")).toMatchObject({
       success: true,
       scope: { orgId, projectId },
+    });
+    // The token covers the organization: any of its projects can be named.
+    const second = await prisma.project.create({
+      data: { name: "Second project", orgId },
+    });
+    expect(await authorizeAs("traces:read", second.id)).toMatchObject({
+      success: true,
+      scope: { orgId, projectId: second.id },
+    });
+    // Without a project the answer says how to name one and which exist.
+    const unnamed = await authorizeAs("traces:read", null);
+    expect(unnamed).toMatchObject({
+      success: false,
+      error: expect.any(ForbiddenError),
+    });
+    expect(!unnamed.success && unnamed.error.message).toContain(
+      `Second project (${second.id})`,
+    );
+    // A project of another organization is out of reach.
+    const foreign = await createOrgProjectAndApiKey();
+    expect(await authorizeAs("traces:read", foreign.projectId)).toMatchObject({
+      success: false,
+      error: expect.any(LangfuseNotFoundError),
     });
     // traces:write was not allowed for the application, prompts:read was not requested.
     expect((await authorizeAs("traces:create")).success).toBe(false);
@@ -420,8 +455,8 @@ describe("OAuth authorization server", () => {
   });
 
   it("lets MCP clients discover the server, register themselves and get tokens that only work at the MCP endpoint", async () => {
-    const initializeMcp = (authorization?: string) =>
-      fetch(`${baseUrl}/api/public/mcp`, {
+    const initializeMcp = (authorization?: string, query = "") =>
+      fetch(`${baseUrl}/api/public/mcp${query}`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -470,7 +505,7 @@ describe("OAuth authorization server", () => {
     expect(registered.client_secret).toBeUndefined();
 
     // Loopback callbacks may use any port.
-    const { tokens } = await connect({
+    const { tokens, projectId } = await connect({
       client: {
         clientId: registered.client_id,
         clientSecret: null,
@@ -479,9 +514,18 @@ describe("OAuth authorization server", () => {
       scope: "prompts:read",
       resource: getMcpResource(),
     });
-    expect((await initializeMcp(`Bearer ${tokens.access_token}`)).status).toBe(
-      200,
-    );
+    // The token covers the organization, so the server URL names the project.
+    const bearer = `Bearer ${tokens.access_token}`;
+    expect(
+      (await initializeMcp(bearer, `?projectId=${projectId}`)).status,
+    ).toBe(200);
+    const unnamed = await initializeMcp(bearer);
+    expect(unnamed.status).toBe(403);
+    expect((await unnamed.json()).error).toContain(projectId);
+    const foreign = await createOrgProjectAndApiKey();
+    expect(
+      (await initializeMcp(bearer, `?projectId=${foreign.projectId}`)).status,
+    ).toBe(404);
     expect(
       await enforceAuth({
         req: {
@@ -497,7 +541,136 @@ describe("OAuth authorization server", () => {
     });
   });
 
-  it("sends signed-out users to sign in, refuses projects the user cannot read and reports a denial to the client", async () => {
+  it("issues organization-bound gateway tokens that the AI gateway resolves as the user, and nothing else accepts", async () => {
+    const { clientId, clientSecret } =
+      generateOAuthApplicationCredentials(true);
+    const redirectUri = "https://app.example.com/callback";
+    await prisma.oAuthApplication.create({
+      data: {
+        clientId,
+        clientSecretHash: await hashClientSecret(clientSecret!),
+        name: "Gateway app",
+        redirectUris: [redirectUri],
+        scopes: ["gateway:invoke", "traces:read"],
+      },
+    });
+    const client = { clientId, clientSecret, redirectUri };
+    const { go, uid, view, orgId, user, verifier, tokenRequest } =
+      await openConsent({ client, scope: "openid gateway:invoke" });
+    expect(view).toMatchObject({
+      apiScopes: ["gateway:invoke"],
+      needsOrganization: true,
+    });
+
+    // The gateway needs an organization, and one the user is in.
+    const decide = (body: Record<string, unknown>) =>
+      go(`/api/oauth/interaction/${uid}/decision`, postJson(body));
+    expect((await decide({ approve: true })).status).toBe(403);
+    const other = await createOrgProjectAndApiKey();
+    expect(
+      (await decide({ approve: true, organizationId: other.orgId })).status,
+    ).toBe(403);
+
+    const { redirectTo } = await (
+      await decide({ approve: true, organizationId: orgId })
+    ).json();
+    const callback = new URL((await go(redirectTo)).headers.get("location")!);
+    const tokens = await (
+      await tokenRequest({
+        grant_type: "authorization_code",
+        code: callback.searchParams.get("code")!,
+        redirect_uri: redirectUri,
+        code_verifier: verifier,
+      })
+    ).json();
+    expect(tokens.scope).toBe("gateway:invoke");
+
+    const basicAuth = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
+    const introspection = await (
+      await fetch(`${baseUrl}/api/oauth/introspect`, {
+        method: "POST",
+        headers: {
+          authorization: basicAuth,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ token: tokens.access_token }),
+      })
+    ).json();
+    expect(introspection).toMatchObject({
+      active: true,
+      aud: getGatewayResource(),
+      scope: "gateway:invoke",
+      langfuse_org_id: orgId,
+    });
+    expect(introspection).not.toHaveProperty("langfuse_project_id");
+
+    // The public API refuses a gateway token.
+    expect(
+      await enforceAuth({
+        req: {
+          headers: { authorization: `Bearer ${tokens.access_token}` },
+          query: {},
+          url: "/api/public/traces",
+        } as unknown as NextApiRequest,
+        action: "traces:read",
+      }),
+    ).toMatchObject({ success: false, error: expect.any(UnauthorizedError) });
+
+    // The gateway only ever sends the credential's hash.
+    const resolveAs = (token: string) =>
+      new GatewayApiKeyAuthenticator(prisma).authenticateKey({
+        fastHashedSecretKey: accessTokenHash(token),
+        apiFormat: "anthropic.messages",
+      });
+    expect(await resolveAs(tokens.access_token)).toMatchObject({
+      organizationId: orgId,
+      userId: user.id,
+      apiKeyName: "Gateway app (OAuth)",
+      keyAllowedModels: null,
+    });
+    // Refresh tokens and unknown values are not credentials for the gateway.
+    await expect(resolveAs(tokens.refresh_token)).rejects.toMatchObject({
+      status: 401,
+    });
+
+    // The token acts with the user's current role.
+    await deleteOrgMembership(prisma, { orgId, userId: user.id });
+    await expect(resolveAs(tokens.access_token)).rejects.toMatchObject({
+      status: 403,
+    });
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: user.id,
+      role: Role.MEMBER,
+    });
+    expect(await resolveAs(tokens.access_token)).toMatchObject({
+      userId: user.id,
+    });
+
+    await fetch(`${baseUrl}/api/oauth/revoke`, {
+      method: "POST",
+      headers: {
+        authorization: basicAuth,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams({ token: tokens.refresh_token }),
+    });
+    await expect(resolveAs(tokens.access_token)).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
+  it("does not let the gateway resolve a token issued for the API", async () => {
+    const { tokens } = await connect();
+    await expect(
+      new GatewayApiKeyAuthenticator(prisma).authenticateKey({
+        fastHashedSecretKey: accessTokenHash(tokens.access_token),
+        apiFormat: "anthropic.messages",
+      }),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("sends signed-out users to sign in, refuses organizations the user is not in and reports a denial to the client", async () => {
     const { go, uid, redirectUri } = await openConsent();
 
     mockGetServerAuthSession.mockResolvedValueOnce(null);
@@ -508,10 +681,10 @@ describe("OAuth authorization server", () => {
       `/auth/sign-in?targetPath=${encodeURIComponent(`/api/oauth/interaction/${uid}`)}`,
     );
 
-    const otherProject = await createOrgProjectAndApiKey();
+    const other = await createOrgProjectAndApiKey();
     const forbidden = await go(
       `/api/oauth/interaction/${uid}/decision`,
-      postJson({ approve: true, projectId: otherProject.projectId }),
+      postJson({ approve: true, organizationId: other.orgId }),
     );
     expect(forbidden.status).toBe(403);
 
@@ -573,7 +746,7 @@ describe("OAuth authorization server", () => {
       createdAt: expect.any(String),
     });
 
-    const { tokens } = await connect({
+    const { tokens, projectId } = await connect({
       client: {
         clientId: application.clientId,
         clientSecret: application.clientSecret,
@@ -584,7 +757,10 @@ describe("OAuth authorization server", () => {
     const authorizeTraces = () =>
       enforceAuth({
         req: {
-          headers: { authorization: `Bearer ${tokens.access_token}` },
+          headers: {
+            authorization: `Bearer ${tokens.access_token}`,
+            "langfuse-project-id": projectId,
+          },
           query: {},
           url: "/api/public/traces",
         } as unknown as NextApiRequest,
@@ -719,7 +895,7 @@ describe("OAuth authorization server", () => {
       const clientId = publishDocument({
         langfuse_api_scopes: ["traces:read", "traces:write"],
       });
-      const { view, tokens, basicAuth } = await connect({
+      const { view, tokens, basicAuth, projectId } = await connect({
         client: {
           clientId,
           clientSecret: null,
@@ -739,7 +915,10 @@ describe("OAuth authorization server", () => {
       expect(
         await enforceAuth({
           req: {
-            headers: { authorization: `Bearer ${tokens.access_token}` },
+            headers: {
+              authorization: `Bearer ${tokens.access_token}`,
+              "langfuse-project-id": projectId,
+            },
             query: {},
             url: "/api/public/traces",
           } as unknown as NextApiRequest,
