@@ -31,6 +31,8 @@ FROM
         ) AS matches
     FROM events_full AS e
     WHERE (e.project_id = {param4:String})
+        AND (e.start_time >= {param5:DateTime64(6)})
+        AND (e.start_time <= {param6:DateTime64(6)})
         AND (e.trace_id IN (
             SELECT e.trace_id
             FROM events_core AS e
@@ -38,6 +40,40 @@ FROM
                 AND (e.start_time >= {param5:DateTime64(6)})
                 AND (e.start_time <= {param6:DateTime64(6)})
                 AND (has(e.metadata_names, {param1:String}) AND like(arrayStringConcat(e.metadata_values), {param2:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param1:String})], {param3:String})))
+        ))
+        AND ((e.trace_id, e.span_id, e.start_time, e.event_ts) IN (
+            SELECT
+                traceId,
+                spanId,
+                startTime,
+                eventTs
+            FROM
+            (
+                SELECT
+                    revision.trace_id AS traceId,
+                    revision.span_id AS spanId,
+                    revision.start_time AS startTime,
+                    revision.event_ts AS eventTs,
+                    revision.is_deleted AS isDeleted
+                FROM events_core AS revision
+                WHERE (revision.project_id = {param4:String})
+                    AND (revision.trace_id IN (
+                        SELECT e.trace_id
+                        FROM events_core AS e
+                        WHERE (e.project_id = {param4:String})
+                            AND (e.start_time >= {param5:DateTime64(6)})
+                            AND (e.start_time <= {param6:DateTime64(6)})
+                            AND (has(e.metadata_names, {param1:String}) AND like(arrayStringConcat(e.metadata_values), {param2:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param1:String})], {param3:String})))
+                    ))
+                ORDER BY revision.event_ts DESC
+                LIMIT 1 BY
+                    revision.project_id,
+                    revision.trace_id,
+                    revision.span_id
+            ) AS latest_revisions
+            WHERE (isDeleted = {param7:UInt8})
+                AND (startTime >= {param5:DateTime64(6)})
+                AND (startTime <= {param6:DateTime64(6)})
         ))
     ORDER BY e.event_ts DESC
     LIMIT 1 BY
@@ -82,6 +118,8 @@ FROM
         ) AS matches
     FROM events_full AS e
     WHERE (e.project_id = {param4:String})
+        AND (e.start_time >= {param5:DateTime64(6)})
+        AND (e.start_time <= {param6:DateTime64(6)})
         AND (e.trace_id IN (
             SELECT e.trace_id
             FROM events_core AS e
@@ -89,6 +127,40 @@ FROM
                 AND (e.start_time >= {param5:DateTime64(6)})
                 AND (e.start_time <= {param6:DateTime64(6)})
                 AND (has(e.metadata_names, {param1:String}) AND like(arrayStringConcat(e.metadata_values), {param2:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param1:String})], {param3:String})))
+        ))
+        AND ((e.trace_id, e.span_id, e.start_time, e.event_ts) IN (
+            SELECT
+                traceId,
+                spanId,
+                startTime,
+                eventTs
+            FROM
+            (
+                SELECT
+                    revision.trace_id AS traceId,
+                    revision.span_id AS spanId,
+                    revision.start_time AS startTime,
+                    revision.event_ts AS eventTs,
+                    revision.is_deleted AS isDeleted
+                FROM events_core AS revision
+                WHERE (revision.project_id = {param4:String})
+                    AND (revision.trace_id IN (
+                        SELECT e.trace_id
+                        FROM events_core AS e
+                        WHERE (e.project_id = {param4:String})
+                            AND (e.start_time >= {param5:DateTime64(6)})
+                            AND (e.start_time <= {param6:DateTime64(6)})
+                            AND (has(e.metadata_names, {param1:String}) AND like(arrayStringConcat(e.metadata_values), {param2:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param1:String})], {param3:String})))
+                    ))
+                ORDER BY revision.event_ts DESC
+                LIMIT 1 BY
+                    revision.project_id,
+                    revision.trace_id,
+                    revision.span_id
+            ) AS latest_revisions
+            WHERE (isDeleted = {param7:UInt8})
+                AND (startTime >= {param5:DateTime64(6)})
+                AND (startTime <= {param6:DateTime64(6)})
         ))
     ORDER BY e.event_ts DESC
     LIMIT 1 BY
@@ -133,6 +205,8 @@ FROM
         ) AS matches
     FROM events_full AS e
     WHERE (e.project_id = {param4:String})
+        AND (e.start_time >= {param5:DateTime64(6)})
+        AND (e.start_time <= {param6:DateTime64(6)})
         AND (e.trace_id IN (
             SELECT e.trace_id
             FROM events_core AS e
@@ -140,6 +214,40 @@ FROM
                 AND (e.start_time >= {param5:DateTime64(6)})
                 AND (e.start_time <= {param6:DateTime64(6)})
                 AND (has(e.metadata_names, {param1:String}) AND like(arrayStringConcat(e.metadata_values), {param2:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param1:String})], {param3:String})))
+        ))
+        AND ((e.trace_id, e.span_id, e.start_time, e.event_ts) IN (
+            SELECT
+                traceId,
+                spanId,
+                startTime,
+                eventTs
+            FROM
+            (
+                SELECT
+                    revision.trace_id AS traceId,
+                    revision.span_id AS spanId,
+                    revision.start_time AS startTime,
+                    revision.event_ts AS eventTs,
+                    revision.is_deleted AS isDeleted
+                FROM events_core AS revision
+                WHERE (revision.project_id = {param4:String})
+                    AND (revision.trace_id IN (
+                        SELECT e.trace_id
+                        FROM events_core AS e
+                        WHERE (e.project_id = {param4:String})
+                            AND (e.start_time >= {param5:DateTime64(6)})
+                            AND (e.start_time <= {param6:DateTime64(6)})
+                            AND (has(e.metadata_names, {param1:String}) AND like(arrayStringConcat(e.metadata_values), {param2:String}) AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param1:String})], {param3:String})))
+                    ))
+                ORDER BY revision.event_ts DESC
+                LIMIT 1 BY
+                    revision.project_id,
+                    revision.trace_id,
+                    revision.span_id
+            ) AS latest_revisions
+            WHERE (isDeleted = {param7:UInt8})
+                AND (startTime >= {param5:DateTime64(6)})
+                AND (startTime <= {param6:DateTime64(6)})
         ))
     ORDER BY e.event_ts DESC
     LIMIT 1 BY
@@ -278,6 +386,8 @@ FROM
         ) AS inScope
     FROM events_core AS e
     WHERE (e.project_id = {param20:String})
+        AND (e.start_time >= {param21:DateTime64(6)})
+        AND (e.start_time <= {param22:DateTime64(6)})
         AND (e.trace_id IN (
             SELECT e.trace_id
             FROM events_core AS e
@@ -286,6 +396,41 @@ FROM
                 AND (e.start_time <= {param22:DateTime64(6)})
                 AND (((lower(e.user_id) = lower({param1:String})) AND (e.user_id = {param1:String})) AND (e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time <= {param3:DateTime64(3, 'UTC')}) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))) AND ((has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param9:String}) AND ((has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param11:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param11:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param12:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param12:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param13:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param13:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param14:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param14:String})))) OR (has(e.metadata_names, {param15:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param16:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param15:String})]) = {param16:String}) AND (NOT (has(e.metadata_names, {param4:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param17:String}))) AND has(e.metadata_names, {param4:String}))) AND ((NOT (has(e.metadata_names, {param4:String}))) OR (has(e.metadata_names, {param4:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param17:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String}))) AND ((NOT (has(e.metadata_names, {param6:String}))) OR (has(e.metadata_names, {param6:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param17:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String}))) AND ((NOT (has(e.metadata_names, {param7:String}))) OR (has(e.metadata_names, {param7:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param17:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))))
                 AND ((e.span_id = {param18:String}) OR (lower(e.name) LIKE lower({param19:String})) OR (lower(e.trace_name) LIKE lower({param19:String})) OR (lower(e.user_id) LIKE lower({param19:String})) OR (lower(e.session_id) LIKE lower({param19:String})) OR (e.trace_id = {param18:String}))
+        ))
+        AND ((e.trace_id, e.span_id, e.start_time, e.event_ts) IN (
+            SELECT
+                traceId,
+                spanId,
+                startTime,
+                eventTs
+            FROM
+            (
+                SELECT
+                    revision.trace_id AS traceId,
+                    revision.span_id AS spanId,
+                    revision.start_time AS startTime,
+                    revision.event_ts AS eventTs,
+                    revision.is_deleted AS isDeleted
+                FROM events_core AS revision
+                WHERE (revision.project_id = {param20:String})
+                    AND (revision.trace_id IN (
+                        SELECT e.trace_id
+                        FROM events_core AS e
+                        WHERE (e.project_id = {param20:String})
+                            AND (e.start_time >= {param21:DateTime64(6)})
+                            AND (e.start_time <= {param22:DateTime64(6)})
+                            AND (((lower(e.user_id) = lower({param1:String})) AND (e.user_id = {param1:String})) AND (e.start_time >= {param2:DateTime64(3, 'UTC')}) AND (e.start_time <= {param3:DateTime64(3, 'UTC')}) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))) AND ((has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param9:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param9:String}) AND ((has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param11:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param11:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param12:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param12:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param13:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param13:String})) OR (has(e.metadata_names, {param10:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param14:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param10:String})]) = {param14:String})))) OR (has(e.metadata_names, {param15:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param16:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param15:String})]) = {param16:String}) AND (NOT (has(e.metadata_names, {param4:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param17:String}))) AND has(e.metadata_names, {param4:String}))) AND ((NOT (has(e.metadata_names, {param4:String}))) OR (has(e.metadata_names, {param4:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param17:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String}))) AND ((NOT (has(e.metadata_names, {param6:String}))) OR (has(e.metadata_names, {param6:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param17:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String}))) AND ((NOT (has(e.metadata_names, {param7:String}))) OR (has(e.metadata_names, {param7:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param17:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))))
+                            AND ((e.span_id = {param18:String}) OR (lower(e.name) LIKE lower({param19:String})) OR (lower(e.trace_name) LIKE lower({param19:String})) OR (lower(e.user_id) LIKE lower({param19:String})) OR (lower(e.session_id) LIKE lower({param19:String})) OR (e.trace_id = {param18:String}))
+                    ))
+                ORDER BY revision.event_ts DESC
+                LIMIT 1 BY
+                    revision.project_id,
+                    revision.trace_id,
+                    revision.span_id
+            ) AS latest_revisions
+            WHERE (isDeleted = {param23:UInt8})
+                AND (startTime >= {param21:DateTime64(6)})
+                AND (startTime <= {param22:DateTime64(6)})
         ))
     ORDER BY e.event_ts DESC
     LIMIT 1 BY

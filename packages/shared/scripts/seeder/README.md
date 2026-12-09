@@ -66,21 +66,7 @@ counts, writes nothing), `--json` (machine mode: pure-JSON stdout).
 
 Use `filter-variety --traces 1200 --names 240` for filter/search work on both Traces and Observations. Every requested name appears on a real root observation; repeated workflows produce varied counts. Generations link to existing project prompts when available. A fresh `--id-prefix` adds an independent fixture.
 
-For Agents, run `pnpm run seed -- agents-mvp`. `Policy desk` has six directly
-labeled observations per day split across `attributes.agent.name`,
-`lc_agent_name` and `attributes.gen_ai.agent.name`; one model row carries all
-three and must count once. `Researcher` has two verified executions in the
-`sibling-executions` trace. `Planner` calls `Researcher` through an unlabeled
-tool and wrapper in `nested`; the sibling trace must produce no call edge.
-`Boundary only` has a named execution and unlabeled model/tool descendants.
-`Unknown pricing` has no recorded cost and `Free model` has explicit zero cost.
-`Chain only`, `Model only` and `Unsupported producer` are discoverable names
-without a recognized execution. Conflicting identities and a missing parent
-exercise conservative run/relationship handling. The default window is seven
-completed UTC days, split between `synthetic-alex` and `synthetic-sam` users.
-Use `--days 1 --extra-agents 60` for a gallery longer than one viewport; seed a
-second copy with `--environment staging --id-prefix agents-staging` to test
-environment filters without changing the original fixture.
+For Agents, run `pnpm run seed -- agents-mvp`. `Policy desk` has six directly labeled observations per day split across `attributes.agent.name`, `lc_agent_name` and `attributes.gen_ai.agent.name`; one model row carries all three and must count once. `Researcher` has two verified executions in the `sibling-executions` trace. `Planner` calls `Researcher` through an unlabeled tool and wrapper in `nested`; the sibling trace must produce no call edge. `Boundary only` has a named execution and unlabeled model/tool descendants. `Unknown pricing` has no recorded cost and `Free model` has explicit zero cost. `Chain only`, `Model only` and `Unsupported producer` are discoverable names without a recognized execution. Conflicting identities and a missing parent exercise conservative run/relationship handling. The default window is seven completed UTC days, split between `synthetic-alex` and `synthetic-sam` users. Use `--days 1 --extra-agents 60` for a gallery longer than one viewport; seed a second copy with `--environment staging --id-prefix agents-staging` to test environment filters without changing the original fixture.
 
 To seed a disposable PR preview without cluster credentials, use:
 
@@ -88,20 +74,7 @@ To seed a disposable PR preview without cluster credentials, use:
 pnpm run seed -- agents-mvp-api --base-url https://pr-123.preview.langfuse.com
 ```
 
-This runs the same fixture builder and uses only the default public synthetic
-seed key. Other hosts, embedded URL credentials and redirects are rejected.
-The key must authorize the requested project. The command checks every result
-in the ingestion API's multi-status response, then follows v2 observation
-cursors until absent and verifies the stored IDs, exact metadata, parent
-chains, user/environment and recorded cost. An empty page with a cursor does
-not end verification. Dual-write propagation can take ten minutes; the
-verification budget is twelve minutes. It polls one canary trace while waiting,
-retains fully verified traces and honors API `Retry-After` responses. Add
-`--verify-only` to resume readback of already submitted fixture IDs without
-posting ingestion events again. An `events_only` preview rejects this
-legacy ingestion path explicitly. Use the cluster-backed `agents-mvp` command
-for that deployment mode. Add `--dry-run` to validate the payload without
-sending requests.
+This runs the same fixture builder and uses only the default public synthetic seed key. Other hosts, embedded URL credentials and redirects are rejected. The key must authorize the requested project. The command checks every result in the ingestion API's multi-status response, then follows v2 observation cursors until absent and verifies the stored IDs, exact metadata, parent chains, user/environment and recorded cost. An empty page with a cursor does not end verification. Public API writes support up to six completed UTC days (the default), because legacy propagation only joins trace context from a rolling seven-day window. Use the direct `agents-mvp` scenario for older fixture history. Dual-write propagation can take ten minutes; the verification budget is twelve minutes. It polls one canary trace while waiting, retains fully verified traces and honors API `Retry-After` responses. Add `--verify-only` to resume readback of already submitted fixture IDs without posting ingestion events again. An `events_only` preview rejects this legacy ingestion path explicitly. Use the cluster-backed `agents-mvp` command for that deployment mode. Add `--dry-run` to validate the payload without sending requests.
 
 For queue setup testing, use `annotation-queue --setup-demo --core-items 4`.
 It seeds Answer quality and Safety review queues with different, nonalphabetical

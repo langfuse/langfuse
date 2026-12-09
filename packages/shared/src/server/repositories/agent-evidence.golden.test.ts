@@ -45,7 +45,11 @@ describeWithClickhouse("golden: bounded agent evidence", () => {
       searchQuery: "execution",
       searchType: ["id"],
     });
-    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    const queries = normalizeCapturedQueries(capturedQueries);
+    expect(queries[0].sql).toMatch(
+      /FROM events_(?:core|full) AS e\n {4}WHERE \(e\.project_id = \{[^}]+\}\)\n {8}AND \(e\.start_time >= \{[^}]+\}\)\n {8}AND \(e\.start_time <= \{[^}]+\}\)/,
+    );
+    expect(queries).toMatchSnapshot();
   });
 
   it("projects bounded structure and only fixed identity fields from full values", async () => {
@@ -59,6 +63,11 @@ describeWithClickhouse("golden: bounded agent evidence", () => {
 
   it("confirms capped prefixes with bounded full-value lookups for the three exact keys", async () => {
     await confirmAgentNames({ ...window, prefixes: ["x".repeat(200)] });
-    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    const queries = normalizeCapturedQueries(capturedQueries);
+    for (const { sql } of queries)
+      expect(sql).toMatch(
+        /FROM events_full AS e\n {4}WHERE \(e\.project_id = \{[^}]+\}\)\n {8}AND \(e\.start_time >= \{[^}]+\}\)\n {8}AND \(e\.start_time <= \{[^}]+\}\)/,
+      );
+    expect(queries).toMatchSnapshot();
   });
 });

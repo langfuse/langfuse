@@ -303,6 +303,11 @@ const run = async (
     ...input,
     baseUrl: previewOrigin(String(params["base-url"] || input.baseUrl)),
   };
+  if ((params.days as number) > 6)
+    throw new SeedError(
+      "Public API seeding supports at most six completed UTC days",
+      "legacy propagation limits trace context to a rolling seven days; use the direct agents-mvp scenario for older fixture history",
+    );
   if (params.v4 === false)
     throw new SeedError("agents-mvp-api requires v4 event readback");
   const fixture = buildAgentsMvpFixture(ctx, { ...params, v4: true });
@@ -442,7 +447,16 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
   target: "api",
   supportsV4: true,
   flags: [
-    ...agentsMvpScenario.flags,
+    ...agentsMvpScenario.flags.map((flag) =>
+      flag.flag === "days"
+        ? {
+            ...flag,
+            default: 6,
+            description:
+              "completed UTC days, limited to 1–6 to retain legacy trace context",
+          }
+        : flag,
+    ),
     {
       flag: "base-url",
       type: "string",

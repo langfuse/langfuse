@@ -16,6 +16,16 @@ const params = { days: 1, "extra-agents": 0, v4: true };
 afterEach(() => vi.unstubAllGlobals());
 
 describe("public Agents preview seed", () => {
+  it("rejects writes older than the legacy propagation trace-context window", async () => {
+    await expect(
+      agentsMvpApiScenario.run(context, {
+        ...params,
+        days: 7,
+        "base-url": "https://pr-123.preview.langfuse.com",
+      }),
+    ).rejects.toThrow("at most six completed UTC days");
+  });
+
   it("resumes without writes and stops when Retry-After exceeds its verification budget", async () => {
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (init?.method === "POST")
