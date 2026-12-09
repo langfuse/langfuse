@@ -90,13 +90,23 @@ export function useTopicTraceFilters(
   const [manualFilter, setManualFilter] = useState<{
     storageKey: string;
     filter: string;
-    facetsFingerprint: string;
+    facetsFingerprint: string | null;
   } | null>(null);
-  const isManualForCurrentFacets =
+  const matchesManualEntry =
     manualFilter !== null &&
     manualFilter.storageKey === storageKey &&
-    manualFilter.filter === snapshot.filter &&
-    manualFilter.facetsFingerprint === facetsFingerprint;
+    manualFilter.filter === snapshot.filter;
+  if (
+    loadedFacets.length > 0 &&
+    matchesManualEntry &&
+    manualFilter.facetsFingerprint === null
+  ) {
+    setManualFilter({ ...manualFilter, facetsFingerprint });
+  }
+  const isManualForCurrentFacets =
+    matchesManualEntry &&
+    (manualFilter.facetsFingerprint === null ||
+      manualFilter.facetsFingerprint === facetsFingerprint);
   const filters = useMemo(
     () =>
       loadedFacets.length > 0 && !isManualForCurrentFacets
@@ -104,6 +114,27 @@ export function useTopicTraceFilters(
         : rawFilters,
     [loadedFacets, isManualForCurrentFacets, rawFilters],
   );
+  if (
+    mapId !== undefined &&
+    loadedFacets.length > 0 &&
+    filters !== rawFilters
+  ) {
+    const prunedFilter = encodeFiltersGeneric(filters);
+    if (snapshot.filter !== prunedFilter) {
+      setStored((previous: unknown) => {
+        const parsedPrevious = snapshotsSchema.safeParse(previous);
+        const previousSnapshots = parsedPrevious.success
+          ? parsedPrevious.data
+          : emptySnapshots;
+        const current = previousSnapshots[storageKey] ?? emptySnapshot;
+        if (current.filter === prunedFilter) return previous;
+        return {
+          ...previousSnapshots,
+          [storageKey]: { ...current, filter: prunedFilter },
+        };
+      });
+    }
+  }
 
   function updateSnapshot(patch: Partial<FacetFilterSnapshot>) {
     if (!selectedFacetId || mapId === undefined) return;
@@ -123,11 +154,11 @@ export function useTopicTraceFilters(
   function setFilters(nextFilters: FilterState) {
     if (!selectedFacetId || mapId === undefined) return;
     const encoded = encodeFiltersGeneric(nextFilters);
-    setManualFilter(
-      loadedFacets.length > 0
-        ? { storageKey, filter: encoded, facetsFingerprint }
-        : null,
-    );
+    setManualFilter({
+      storageKey,
+      filter: encoded,
+      facetsFingerprint: loadedFacets.length > 0 ? facetsFingerprint : null,
+    });
     updateSnapshot({ filter: encoded });
   }
 

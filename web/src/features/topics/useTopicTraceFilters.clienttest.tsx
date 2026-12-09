@@ -277,14 +277,19 @@ describe("Topics map-scoped filters", () => {
 
     // Once facet options finish loading, prune retired IDs and clauses while keeping valid ones.
     rerender({ hookFacets: facets, facetsReady: true });
-    expect(result.current.filters).toEqual([
-      { ...mixed, value: ["billing"] },
-      env,
-    ]);
+    const expected: FilterState = [{ ...mixed, value: ["billing"] }, env];
+    expect(result.current.filters).toEqual(expected);
+    expect(sessionStorage.getItem("topics-trace-filters-v3")).not.toContain(
+      "retired-",
+    );
+
+    // Subsequent placeholder/busy states must not resurface the pruned stale IDs.
+    rerender({ hookFacets: facets, facetsReady: false });
+    expect(result.current.filters).toEqual(expected);
     unmount();
   });
 
-  it("keeps manually entered unmatched topic filters as typed until facets change on a refit", () => {
+  it("keeps manually entered unmatched topic filters even if typed while facetsReady is false, until a later refit changes facets", () => {
     const typedTypo: FilterState[number] = {
       column: "topics",
       type: "categoryOptions",
@@ -293,15 +298,20 @@ describe("Topics map-scoped filters", () => {
       value: ["Biling"],
     };
     const { result, rerender, unmount } = setup("", "project", "map-a");
-    rerender({ hookFacets: facets, facetsReady: true });
 
+    // Typed while facetsReady is false (e.g. during placeholder results or busy analysis).
     act(() => result.current.setFilters([typedTypo]));
     expect(result.current.filters).toEqual([typedTypo]);
 
-    // When a refit publishes a new topic set, previously selected topics that disappeared are pruned.
+    // Must not be stripped once facets become ready.
+    rerender({ hookFacets: facets, facetsReady: true });
+    expect(result.current.filters).toEqual([typedTypo]);
+
+    // Also stays as typed when entered after facets are ready.
     act(() => result.current.setFilters([topic]));
     expect(result.current.filters).toEqual([topic]);
 
+    // When a later refit publishes a new topic set, previously selected topics that disappeared are pruned.
     const refitFacets = [
       {
         facetId: "intent",
