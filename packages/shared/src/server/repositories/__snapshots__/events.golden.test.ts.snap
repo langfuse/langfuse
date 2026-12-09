@@ -10659,9 +10659,18 @@ exports[`golden: events row-selection planner family > planner select=count agen
     },
     "route": "unknown",
     "sql": "SELECT count(*) AS count
-FROM events_core AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))))",
+FROM
+(
+    SELECT e.*
+    FROM events_core AS e
+    WHERE e.project_id = {param1:String}
+    ORDER BY e.event_ts DESC
+    LIMIT 1 BY
+        e.project_id,
+        e.trace_id,
+        e.span_id
+) AS e
+WHERE materialize((e.project_id = {param1:String}) AND (e.is_deleted = 0) AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String})))))",
   },
 ]
 `;

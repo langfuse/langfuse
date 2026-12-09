@@ -68,10 +68,21 @@ exports[`golden: events filter options, filtered > getEventsFilterOptionsForColu
                 ]
             ) AS isRootObservationTopOptions,
             any(e._sample_factor) AS sample_factor
-        FROM events_core AS e
-        SAMPLE 6000000
-        WHERE (e.project_id = {param2:String})
-            AND ((e.project_id = {param3:String}) AND (e.type IN ({param4:Array(String)})) AND ((has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param6:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param6:String}))))
+        FROM
+        (
+            SELECT
+                e.*,
+                e._sample_factor AS _sample_factor
+            FROM events_core AS e
+            SAMPLE 6000000
+            WHERE e.project_id = {param2:String}
+            ORDER BY e.event_ts DESC
+            LIMIT 1 BY
+                e.project_id,
+                e.trace_id,
+                e.span_id
+        ) AS e
+        WHERE materialize((e.project_id = {param2:String}) AND (e.is_deleted = 0) AND ((e.project_id = {param3:String}) AND (e.type IN ({param4:Array(String)})) AND ((has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param6:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param6:String})))))
     ),
     option_rows AS
     (
