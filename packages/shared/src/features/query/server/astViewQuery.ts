@@ -31,6 +31,7 @@
  *     ▼
  *   compile ──▶ { query, parameters }
  */
+import type { AgentScope } from "../../../query-ast/agentScope";
 import type {
   AliasableExpression,
   SelectQueryBuilder,
@@ -72,6 +73,7 @@ import {
 
 /** What `QueryBuilder` knows about one `build` call besides the query and its view. */
 export type BuildContext = {
+  agentScope?: AgentScope;
   /** The project the query is compiled for (tenancy). */
   projectId: string;
   version: ViewVersion;

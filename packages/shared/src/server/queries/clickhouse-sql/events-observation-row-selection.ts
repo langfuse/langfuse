@@ -1,4 +1,6 @@
 import { eventsTableCols } from "../../../eventsTable";
+import type { AgentScope } from "../../../query-ast/agentScope";
+import { agentScopePredicate } from "../../repositories/events-agent-scope";
 import type { OrderByState } from "../../../interfaces/orderBy";
 import { type TracingSearchType } from "../../../interfaces/search";
 import {
@@ -73,6 +75,7 @@ export const eventSearchCondition = (opts: {
 
 export type EventsObservationRowSelectionInput = {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -204,11 +207,13 @@ export const rowConditionClause = (
  */
 export const compileEventsRowConditions = ({
   projectId,
+  agentScope,
   filter,
   searchQuery,
   searchType,
 }: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterStateCondition[];
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -218,6 +223,7 @@ export const compileEventsRowConditions = ({
     searchQuery,
     searchType,
   });
+  if (agentScope) predicate.children.push(agentScopePredicate(agentScope));
   const events =
     predicate.children.length > 0
       ? compileEventsPredicate(predicate, projectId)
@@ -305,6 +311,7 @@ const compileScoreRowConditions = ({
  */
 export const buildEventsObservationRowSelection = ({
   projectId,
+  agentScope,
   filter,
   searchQuery,
   searchType,
@@ -320,6 +327,7 @@ export const buildEventsObservationRowSelection = ({
 
   const rowConditions = compileEventsRowConditions({
     projectId,
+    agentScope,
     filter: filterGroups.events,
     searchQuery,
     searchType,

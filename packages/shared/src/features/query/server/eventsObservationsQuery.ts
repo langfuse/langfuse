@@ -25,7 +25,12 @@ import {
   arrayJoinElements,
   useFinal,
 } from "../../../server/query-ast/extensions";
-import { lowerEventsFieldCondition } from "../../../server/repositories/events-predicate";
+import {
+  lowerEventsFieldCondition,
+  lowerEventsPredicate,
+} from "../../../server/repositories/events-predicate";
+import { agentScopePredicate } from "../../../server/repositories/events-agent-scope";
+import type { AgentScope } from "../../../query-ast/agentScope";
 import type { EventsFieldLowering } from "../../../server/repositories/events-predicate-fields";
 import {
   eventsObservationsArrayDimension,
@@ -103,6 +108,7 @@ export const eventsObservationsAstView = defineAstView<
     astObservationsSource({
       window,
       filters,
+      agentScope: ctx.agentScope,
       joinsScores: relations.has("scores"),
       skipScoresFinal: ctx.skipScoresFinal,
       pairDimension: plan.pairDimension,
@@ -138,12 +144,14 @@ function lowerObservationsFilter(
 function astObservationsSource({
   window: { from, to },
   filters,
+  agentScope,
   joinsScores,
   skipScoresFinal,
   pairDimension,
 }: {
   window: TimeWindow;
   filters: ObservationsFilter[];
+  agentScope?: AgentScope;
   joinsScores: boolean;
   skipScoresFinal: boolean;
   pairDimension: AppliedDimensionType | undefined;
@@ -151,6 +159,11 @@ function astObservationsSource({
   const db = getClickhouseKysely();
   // from events_truncated as e where <filters> and e.start_time between <from> and <to>
   let events = db.selectFrom("events_truncated as e");
+  if (agentScope) {
+    events = events.where((eb) =>
+      lowerEventsPredicate(eb, agentScopePredicate(agentScope)),
+    );
+  }
   const eventsEb = expressionBuilder(events);
   for (const { lowering, condition } of filters) {
     for (const conjunct of lowerEventsFieldCondition(

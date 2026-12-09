@@ -40,6 +40,7 @@ import {
   singleFilterList,
   LANGFUSE_HOME_DASHBOARD_ID,
   type FilterState,
+  agentScopeSchema,
 } from "@langfuse/shared";
 import {
   hasProjectAccess,
@@ -459,6 +460,7 @@ export const dashboardRouter = createTRPCRouter({
         // An implicit v1 default let unresolved-session clients silently fire
         // legacy-table queries for v4 users.
         version: viewVersions,
+        agentScope: agentScopeSchema.optional(),
       }),
     )
     .query(async ({ input }) => {
@@ -487,6 +489,7 @@ export const dashboardRouter = createTRPCRouter({
           input.query,
           input.version,
           input.version === "v2",
+          { agentScope: input.agentScope },
         );
       } catch (error) {
         if (error instanceof InvalidRequestError) {
