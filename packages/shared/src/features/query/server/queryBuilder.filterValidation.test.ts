@@ -754,3 +754,21 @@ describe("toolCalls stored aggregation", () => {
     expect(compiledQuery).not.toContain("sum(toolCalls)");
   });
 });
+
+describe("queryBuilder agent scope", () => {
+  // These views compile without reading the scope, so building them would
+  // return unscoped rows.
+  it.each([
+    ["v1", "observations"],
+    ["v2", "traces"],
+  ] as const)("rejects an agent scope on %s %s", async (version, view) => {
+    await expect(
+      new QueryBuilder(undefined, version).build(
+        { ...baseQuery, view } as QueryType,
+        "test-project",
+        false,
+        { name: "Researcher" },
+      ),
+    ).rejects.toThrow(InvalidRequestError);
+  });
+});

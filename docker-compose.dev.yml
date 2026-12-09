@@ -87,6 +87,18 @@ services:
     networks:
       - default
 
+  mailpit:
+    # Catches all outgoing email in local development. Inbox UI at
+    # http://localhost:8025, SMTP at localhost:1025.
+    image: docker.io/axllent/mailpit:v1.34.1
+    container_name: ${MAILPIT_CONTAINER_NAME:-langfuse-mailpit}
+    restart: always
+    ports:
+      - ${HOST_IP:-127.0.0.1}:${MAILPIT_SMTP_PORT:-1025}:1025
+      - ${HOST_IP:-127.0.0.1}:${MAILPIT_UI_PORT:-8025}:8025
+    networks:
+      - default
+
   postgres:
     image: docker.io/postgres:${POSTGRES_VERSION:-17}
     container_name: ${POSTGRES_CONTAINER_NAME:-langfuse-postgres}
