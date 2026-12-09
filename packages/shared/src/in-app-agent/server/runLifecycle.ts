@@ -4,8 +4,7 @@ import {
   InAppAgentRunStatus,
   InAppAgentRunStatusSchema,
 } from "../../features/inAppAgent/types";
-import { Prisma } from "../../db";
-import type { InAppAgentRun, PrismaClient } from "../../db";
+import { Prisma, type InAppAgentRun, type PrismaClient } from "../../db";
 import { logger } from "../../server";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
@@ -33,6 +32,11 @@ import {
 
 /** Postgres-owned CAS transitions shared by web and worker execution. */
 
+// Legacy interactive runs can have neither a request nor a conversation owner.
+export const interactiveRunWhere = {
+  haloAutomationRun: { is: null },
+} satisfies Prisma.InAppAgentRunWhereInput;
+
 export async function claimQueuedRun(params: {
   prisma: PrismaClient;
   projectId: string;
@@ -45,6 +49,7 @@ export async function claimQueuedRun(params: {
       projectId: params.projectId,
       status: InAppAgentRunStatus.QUEUED,
       finishedAt: null,
+      ...interactiveRunWhere,
     },
     data: {
       status: InAppAgentRunStatus.RUNNING,
@@ -650,6 +655,7 @@ async function reconcileConversationRunsInTransaction(params: {
     where: {
       projectId,
       conversationId,
+      ...interactiveRunWhere,
       status: {
         in: [...IN_APP_AGENT_UNSETTLED_RUN_STATUSES],
       },

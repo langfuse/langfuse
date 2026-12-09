@@ -41,7 +41,7 @@ function childCpuMs(pid: number | undefined): number | null {
 }
 
 export const TOPICS_NUMERIC_VERSION =
-  "4-holomap-0.3.1-hdbscan-rs-0.6.1-stacked";
+  "5-holomap-0.3.1-f32-knn-hdbscan-rs-0.6.1-stacked";
 
 export const topicClusterSettings = (
   exploratory: boolean,

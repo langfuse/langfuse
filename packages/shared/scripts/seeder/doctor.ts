@@ -1,5 +1,6 @@
 import { prisma } from "../../src/db";
 import { clickhouseClient, redis } from "../../src/server";
+import { withTimeout } from "../../src/utils/withTimeout";
 import { SeedError } from "./scenarios/types";
 
 type CheckStatus = "pass" | "warn" | "fail";
@@ -20,23 +21,6 @@ const FIX = {
   dbSeed:
     "pnpm --filter=shared run db:seed  (creates the default seed projects)",
   devWeb: "pnpm run dev:web",
-};
-
-const withTimeout = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`timed out after ${ms}ms`)),
-          ms,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
 };
 
 const checkEnvFile = (): CheckResult => {

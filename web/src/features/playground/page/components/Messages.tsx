@@ -1,4 +1,6 @@
 import { Button } from "@/src/components/ui/button";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { usePlaygroundContext } from "@/src/features/playground/page/context/PlaygroundProvider";
 import {
   DropdownMenu,
@@ -24,6 +26,11 @@ import {
 
 const SubmitButton = () => {
   const { handleSubmit, isStreaming } = usePlaygroundContext();
+  const projectId = useProjectIdFromURL();
+  const canExecute = useHasProjectAccess({
+    projectId,
+    scope: "playground:execute",
+  });
   const defaultStreamingEnabled =
     env.NEXT_PUBLIC_LANGFUSE_PLAYGROUND_STREAMING_ENABLED_DEFAULT === "true";
   const [streamingEnabled, setStreamingEnabled] = useLocalStorage(
@@ -35,6 +42,12 @@ const SubmitButton = () => {
     <div className="flex items-center gap-2">
       <Button
         className="flex-1"
+        disabled={!canExecute}
+        title={
+          canExecute
+            ? undefined
+            : "You don't have permission to execute the playground"
+        }
         onClick={() => {
           handleSubmit(streamingEnabled).catch((err) =>
             captureUnknownError("playground.run", err),

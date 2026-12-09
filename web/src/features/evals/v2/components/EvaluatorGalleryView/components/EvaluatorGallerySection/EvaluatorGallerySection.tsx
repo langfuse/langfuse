@@ -16,13 +16,14 @@ import {
   EVALUATOR_GALLERY_SAFETY_CALLOUT,
   EVALUATOR_GALLERY_SAFETY_SECTION_KEY,
 } from "@/src/features/evals/v2/constants/evaluatorGallery";
-import { getGalleryTemplateId } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
+import { getGalleryTemplateId } from "@/src/features/evals/v2/fns/templateGallery/getGalleryTemplateId";
 
 type EvaluatorGallerySectionProps = {
   section: GallerySection;
   expanded: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   onSelectTemplate: (template: GalleryTemplate, sectionKey: string) => void;
+  showTarget?: boolean;
 };
 
 type ManagedGalleryTemplate = Extract<GalleryTemplate, { source: "managed" }>;
@@ -32,6 +33,7 @@ export function EvaluatorGallerySection({
   expanded,
   onExpandedChange,
   onSelectTemplate,
+  showTarget = false,
 }: EvaluatorGallerySectionProps) {
   const isRecommended =
     section.key === EVALUATOR_GALLERY_RECOMMENDED_SECTION_KEY;
@@ -59,6 +61,7 @@ export function EvaluatorGallerySection({
               key={template.key}
               template={template}
               onSelect={selectTemplate}
+              showTarget={showTarget}
             />
           ))}
         </EvaluatorRecommendedCards>
@@ -68,6 +71,7 @@ export function EvaluatorGallerySection({
           templates={shownTemplates}
           managedTemplates={shownManagedTemplates}
           onSelectTemplate={selectTemplate}
+          showTarget={showTarget}
         />
       )}
       {canToggle ? (
@@ -114,6 +118,7 @@ type GalleryCategoryBlockProps = {
   templates: GalleryTemplate[];
   managedTemplates: ManagedGalleryTemplate[];
   onSelectTemplate: (template: GalleryTemplate) => void;
+  showTarget: boolean;
 };
 
 /** A non-recommended section: project templates as rows, catalog ones as cards. */
@@ -122,6 +127,7 @@ function GalleryCategoryBlock({
   templates,
   managedTemplates,
   onSelectTemplate,
+  showTarget,
 }: GalleryCategoryBlockProps) {
   const isSafety = section.key === EVALUATOR_GALLERY_SAFETY_SECTION_KEY;
   const isProject = section.key === EVALUATOR_GALLERY_PROJECT_SECTION_KEY;
@@ -153,6 +159,7 @@ function GalleryCategoryBlock({
               key={template.key}
               template={template}
               onSelect={onSelectTemplate}
+              showTarget={showTarget}
             />
           ))}
         </div>

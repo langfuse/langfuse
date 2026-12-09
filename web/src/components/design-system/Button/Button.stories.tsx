@@ -22,14 +22,7 @@ export const VariantMatrix = meta.story({
   render: () => (
     <div className="grid grid-cols-2 items-center gap-3">
       {(
-        [
-          "primary",
-          "secondary",
-          "outline",
-          "destructive",
-          "ghost",
-          "text",
-        ] as const
+        ["primary", "secondary", "outline", "destructive", "ghost"] as const
       ).map((variant) =>
         (["default", "sm"] as const).map((size) => (
           <Button

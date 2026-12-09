@@ -82,7 +82,7 @@ export type GatewayCatalogEmptyStateProps = {
   actions: readonly GatewayCatalogEmptyStateAction[];
   optionsHeading: string;
   options: readonly GatewayCatalogEmptyStateOption[];
-  /** Adds a trailing "Request new" tile opening a prefilled GitHub issue. */
+  /** Adds a trailing "Request new" tile opening a prefilled GitHub Discussion. */
   requestNew?: GatewayFeatureRequestKind;
   /** Diagram rendered between the header actions and the option grid. */
   children: ReactNode;

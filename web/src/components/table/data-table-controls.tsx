@@ -8,7 +8,7 @@ import {
   useRef,
   useCallback,
 } from "react";
-import { ScrollArea } from "@/src/components/ui/scroll-area";
+import { ScrollArea } from "@/src/components/ui/ScrollArea";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   facetNameRank,
@@ -1196,11 +1196,7 @@ export function DataTableControls({
           </div>
         ) : (
           <ScrollArea
-            // contain:paint — during handle drags the browser (notably
-            // Firefox) can leave stale fragments of the sticky headers
-            // painted outside the shrinking panel; paint containment pins
-            // every layer inside the scroll root.
-            className="min-h-0 flex-1 [contain:paint]"
+            layout="facetPanel"
             ref={scrollRootRef}
             onFocusCapture={(event) => {
               lastFocusedRef.current = event.target as HTMLElement;

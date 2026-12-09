@@ -8,6 +8,7 @@ import { standaloneToolObservationFixture } from "./trace/standalone-tool-observ
 import { inheritedConversationHistoryFixture } from "./trace/inherited-conversation-history";
 import { replayedToolCallsWithLateReasoningFixture } from "./trace/replayed-tool-calls-with-late-reasoning";
 import { chartToolsWithOmittedContentFixture } from "./trace/chart-tools-with-omitted-content";
+import { slidingWindowCompactedMediaFixture } from "./trace/sliding-window-compacted-media";
 
 export type { TranscriptFixture } from "./fixture-types";
 
@@ -21,4 +22,5 @@ export const transcriptFixtures: TranscriptFixture[] = [
   inheritedConversationHistoryFixture,
   replayedToolCallsWithLateReasoningFixture,
   chartToolsWithOmittedContentFixture,
+  slidingWindowCompactedMediaFixture,
 ];
