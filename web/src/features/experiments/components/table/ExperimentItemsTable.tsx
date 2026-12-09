@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
-/* eslint-disable @repo/no-style-props */
 import { useRouter } from "next/router";
 import { useExperimentResultsState } from "@/src/features/experiments/hooks/useExperimentResultsState";
 import { buildExperimentFilterContextId } from "@/src/features/experiments/lib/experiment-filter-context";
@@ -258,7 +257,6 @@ const StackedExperimentCell = ({
   allExperimentIds,
   colorExperimentIds,
   renderValue,
-  className,
   row,
   onExperimentClick,
 }: {
@@ -266,7 +264,6 @@ const StackedExperimentCell = ({
   allExperimentIds: string[];
   colorExperimentIds?: string[];
   renderValue: (exp: ExperimentItemData) => React.ReactNode;
-  className?: string;
   row?: ExperimentItemsTableRow;
   /** Clicking one experiment's line opens that run, not the row's baseline. */
   onExperimentClick?: ExperimentCellClickHandler;
@@ -278,7 +275,7 @@ const StackedExperimentCell = ({
 
   return (
     <div
-      className={cn("grid h-full min-h-0", className)}
+      className="grid h-full min-h-0"
       style={{
         gridTemplateRows: `repeat(${Math.max(allExperimentIds.length, 1)}, minmax(0, 1fr))`,
       }}

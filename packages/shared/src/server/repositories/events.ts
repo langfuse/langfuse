@@ -71,6 +71,7 @@ import {
   toMonday,
   toStartOfMinute,
   toStartOfMonth,
+  toUnixTimestamp64Milli,
   tupleIn,
   typedValue,
   uniq,
@@ -3392,10 +3393,7 @@ export const getObservationsBatchIOFromEventsTable = async <
     fullReadCharLimit ? leftUTF8(expression, fullReadCharLimit) : expression;
   const capEachOnFullRead = (values: Expression<string[]>) =>
     fullReadCharLimit
-      ? arrayMap<string, string>(
-          (value) => leftUTF8(value, fullReadCharLimit),
-          values,
-        )
+      ? arrayMap((value) => leftUTF8(value, fullReadCharLimit), [values])
       : values;
 
   // Keep the individual filters for primary-key pruning and the tuple filter
@@ -4435,7 +4433,7 @@ export const getGatewaySpendSinceFromEvents = async (params: {
 
   const sinceCondition = (eb: GatewaySpendBuilder) =>
     eb(
-      eb.fn<number>("toUnixTimestamp64Milli", [eb.ref("e.start_time")]),
+      toUnixTimestamp64Milli(eb.ref("e.start_time")),
       ">=",
       eb.fn<number>("arrayElement", [
         sinceMs,

@@ -1,6 +1,6 @@
-/* eslint-disable boundaries/dependencies */
 import { type RowData } from "@tanstack/react-table";
 
+// eslint-disable-next-line boundaries/dependencies -- Existing item badge renderer.
 import { ItemBadge, type LangfuseItemType } from "@/src/components/ItemBadge";
 import {
   createTableColumn,

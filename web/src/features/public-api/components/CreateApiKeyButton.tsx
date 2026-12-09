@@ -13,6 +13,12 @@ import {
 
 type ApiKeyScope = "project" | "organization";
 
+type GeneratedKeys = {
+  secretKey: string;
+  publicKey: string;
+  role: ApiKeyCreateValues["role"];
+};
+
 export function CreateApiKeyButton(props: {
   entityId: string;
   scope: ApiKeyScope;
@@ -28,19 +34,14 @@ export function CreateApiKeyButton(props: {
   });
 
   const [open, setOpen] = useState(false);
-  const [generatedKeys, setGeneratedKeys] = useState<{
-    secretKey: string;
-    publicKey: string;
-  } | null>(null);
+  const [generatedKeys, setGeneratedKeys] = useState<GeneratedKeys | null>(
+    null,
+  );
   const baseUrl = useLangfuseBaseUrl();
 
   const handleOpenChange = (newOpen: boolean) => {
     setOpen(newOpen);
     if (!newOpen) setGeneratedKeys(null);
-  };
-
-  const onCreated = (keys: { secretKey: string; publicKey: string }) => {
-    setGeneratedKeys(keys);
   };
 
   const createApiKey = (values: ApiKeyCreateValues) => {
@@ -53,7 +54,7 @@ export function CreateApiKeyButton(props: {
           expiresAt: values.expiresAt,
         })
         .then(({ secretKey, publicKey }) => {
-          onCreated({ secretKey, publicKey });
+          setGeneratedKeys({ secretKey, publicKey, role: values.role });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -69,7 +70,7 @@ export function CreateApiKeyButton(props: {
           expiresAt: values.expiresAt,
         })
         .then(({ secretKey, publicKey }) => {
-          onCreated({ secretKey, publicKey });
+          setGeneratedKeys({ secretKey, publicKey, role: values.role });
           capture(`${props.scope}_settings:api_key_create`, {
             role: values.role,
             expiresAt: values.expiresAt?.toISOString() ?? null,
@@ -98,6 +99,7 @@ export function CreateApiKeyButton(props: {
               type: "detail" as const,
               secretKey: generatedKeys.secretKey,
               publicKey: generatedKeys.publicKey,
+              role: generatedKeys.role,
               baseUrl,
               showMcpSection: true,
             }

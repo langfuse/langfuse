@@ -3,7 +3,7 @@ import { useMemo, useState, type ComponentProps } from "react";
 import { useRouter } from "next/router";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { useSessionMessageTraces } from "@/src/features/traces/hooks/useSessionMessageTraces";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { traceNodeId } from "@/src/features/traces/fns/treeBuilding";
@@ -137,11 +137,7 @@ export function ConnectedSessionMessagesView({
     return (
       <div role="alert" className="p-3 text-sm">
         Could not load session messages.{" "}
-        <Button
-          text="Retry"
-          variant="text"
-          onClick={() => tracesQuery.refetch()}
-        />
+        <InlineButton text="Retry" onClick={() => tracesQuery.refetch()} />
       </div>
     );
   }

@@ -479,6 +479,75 @@ struct ResolutionResponse {
     /// versions predating response guardrails.
     #[serde(default)]
     response_guardrails: Vec<crate::guardrails::Guardrail>,
+    /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
+    #[serde(default)]
+    request_limits: RequestPolicyLimits,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Ordered reasoning effort levels enforced by model access policies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ReasoningLevel {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl ReasoningLevel {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        if value.eq_ignore_ascii_case("none") {
+            Some(Self::None)
+        } else if value.eq_ignore_ascii_case("minimal") {
+            Some(Self::Minimal)
+        } else if value.eq_ignore_ascii_case("low") {
+            Some(Self::Low)
+        } else if value.eq_ignore_ascii_case("medium") {
+            Some(Self::Medium)
+        } else if value.eq_ignore_ascii_case("high") {
+            Some(Self::High)
+        } else if value.eq_ignore_ascii_case("xhigh") {
+            Some(Self::Xhigh)
+        } else if value.eq_ignore_ascii_case("max") {
+            Some(Self::Max)
+        } else {
+            None
+        }
+    }
+}
+
+/// Cap deserialized from `/resolve`. Unknown future strings fail closed on
+/// explicit reasoning requests instead of failing resolution for every request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReasoningLevelCap {
+    Known(ReasoningLevel),
+    Unknown,
+}
+
+/// Request-parameter limits merged across the caller's matching model access policies.
+/// Unknown fields are ignored so newer Web versions can evolve `request_limits`
+/// without breaking older gateways during rolling deploys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub(crate) struct RequestPolicyLimits {
+    #[serde(default = "default_true")]
+    pub allow_fast_mode: bool,
+    #[serde(default, deserialize_with = "option_reasoning_level_cap")]
+    pub max_reasoning_level: Option<ReasoningLevelCap>,
+}
+
+impl Default for RequestPolicyLimits {
+    fn default() -> Self {
+        Self {
+            allow_fast_mode: true,
+            max_reasoning_level: None,
+        }
+    }
 }
 
 fn default_alert_thresholds() -> Vec<u8> {
@@ -527,6 +596,18 @@ pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     T::deserialize(String::deserialize(deserializer)?.into_deserializer())
 }
 
+fn option_reasoning_level_cap<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ReasoningLevelCap>, D::Error> {
+    let Some(value) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(Some(ReasoningLevel::parse(&value).map_or(
+        ReasoningLevelCap::Unknown,
+        ReasoningLevelCap::Known,
+    )))
+}
+
 impl ResolvedRequestContext {
     pub fn connection(&self) -> &ProviderConnection {
         &self.0.connection
@@ -551,6 +632,9 @@ impl ResolvedRequestContext {
     }
     pub(crate) fn response_guardrails(&self) -> &[crate::guardrails::Guardrail] {
         &self.0.response_guardrails
+    }
+    pub(crate) fn request_limits(&self) -> RequestPolicyLimits {
+        self.0.request_limits
     }
     pub(crate) fn has_active_guardrails(&self) -> bool {
         self.0

@@ -71,7 +71,7 @@ const tabsListVariants = cva(
 );
 
 const tabsTriggerVariants = cva(
-  "ring-offset-background focus-visible:ring-ring data-[state=active]:text-foreground inline-flex h-full items-center justify-center gap-1.5 font-bold leading-none whitespace-nowrap transition-all focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
+  "group/tab ring-offset-background focus-visible:ring-ring data-[state=active]:text-foreground inline-flex h-full items-center justify-center gap-1.5 font-bold leading-none whitespace-nowrap transition-all focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
   {
     variants: {
       look: {
@@ -461,11 +461,21 @@ function TabsTriggerLabel({
   count,
   tooltip,
 }: Pick<TabsTriggerProps, "count" | "tooltip"> & { label: string }) {
+  const size = React.use(TabsListContext)?.size;
   const text = (
     <>
       {label}
       {count !== undefined ? (
-        <span className="font-normal tabular-nums"> {count}</span>
+        // The space keeps the name "Templates 13"; inline-block collapses it.
+        <span
+          className={clsx(
+            "group-data-[state=active]/tab:text-muted-foreground ml-1.5 inline-block font-normal tabular-nums",
+            size === "sm" ? "text-2xs" : "text-xs",
+          )}
+        >
+          {" "}
+          {count}
+        </span>
       ) : null}
     </>
   );

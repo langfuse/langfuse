@@ -6,6 +6,7 @@ import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/aut
 import {
   type GatewayApiFormat,
   GatewayResolveResponseSchema,
+  type GatewayResolveVersion,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import {
   enforceGatewayRateLimits,
@@ -19,6 +20,7 @@ export async function gatewayResolveApiHandler({
   apiFormat,
   model,
   requestBytes,
+  resolveVersion = 1,
 }: {
   req: NextApiRequest;
   res: NextApiResponse;
@@ -26,6 +28,7 @@ export async function gatewayResolveApiHandler({
   apiFormat: GatewayApiFormat;
   model: string;
   requestBytes: number;
+  resolveVersion?: GatewayResolveVersion;
 }) {
   try {
     const authenticator = new GatewayApiKeyAuthenticator(prisma);
@@ -42,7 +45,12 @@ export async function gatewayResolveApiHandler({
     const modelPriceCheck = authenticator.verifyModelPrice(context);
     await enforceGatewayRateLimits({ context, requestBytes });
     await modelPriceCheck;
-    const result = await service.resolve({ context, apiFormat, pricing });
+    const result = await service.resolve({
+      context,
+      apiFormat,
+      pricing,
+      resolveVersion,
+    });
     return res.status(200).json(GatewayResolveResponseSchema.parse(result));
   } catch (error) {
     if (error instanceof GatewayRateLimitError) {

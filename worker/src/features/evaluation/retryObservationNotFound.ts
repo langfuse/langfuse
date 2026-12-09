@@ -21,7 +21,7 @@ const MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
 export const observationRetryDelayInMs = (attempt: number): number => {
   // Exponential backoff with 30s base: 30s * 2^(attempt-1)
   const baseDelayMs = 30 * 1000;
-  return baseDelayMs * Math.pow(2, attempt - 1);
+  return baseDelayMs * 2 ** (attempt - 1);
 };
 
 /**

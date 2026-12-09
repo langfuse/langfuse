@@ -16,6 +16,7 @@ import {
   getOrganizationPlanServerSide,
 } from "@langfuse/shared/src/server";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
@@ -47,6 +48,7 @@ import {
 } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
+import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 export type GatewayApiKeyAuthContext = Omit<
   CachedResolveContext,
@@ -54,8 +56,11 @@ export type GatewayApiKeyAuthContext = Omit<
 > & {
   connection: CachedResolveContext["connections"][number] | null;
   providerModel: string | null;
+  requestOptions: GatewayPolicyRequestOptions;
   /** True when the caller's policy requires a price check that was deferred to run alongside rate limiting. */
   requiresModelPriceCheck?: boolean;
+  /** Options to apply after `verifyModelPrice` confirms the model has a price, when mixed priced/unpriced policies differ. */
+  deferredPricedRequestOptions?: GatewayPolicyRequestOptions;
 };
 
 type GatewayApiKeyAuthenticatorConfig = {
@@ -103,6 +108,9 @@ export class GatewayApiKeyAuthenticator {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
     let requiresModelPriceCheck = false;
+    let requestOptions: GatewayPolicyRequestOptions =
+      GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS;
+    let deferredPricedRequestOptions: GatewayPolicyRequestOptions | undefined;
     // Policies govern which models a caller may use, and a key's own patterns
     // narrow them further; a denial reads the same either way.
     if (route.connection) {
@@ -125,10 +133,13 @@ export class GatewayApiKeyAuthenticator {
           "model_not_allowed",
         );
       }
-      if (
-        policyVerdict === "needs_price" &&
-        !providerReportsBilledCost(route.connection.provider)
-      ) {
+      const isBilledCostProvider = providerReportsBilledCost(
+        route.connection.provider,
+      );
+      if (policyVerdict === "needs_price" && !isBilledCostProvider) {
+        requestOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
         if (params.deferModelPriceCheck) {
           requiresModelPriceCheck = true;
         } else {
@@ -137,6 +148,32 @@ export class GatewayApiKeyAuthenticator {
             route.providerModel,
           );
         }
+      } else if (isBilledCostProvider) {
+        requestOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
+      } else {
+        const unpricedOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: false,
+        });
+        const pricedOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
+        if (
+          unpricedOptions.allowFastMode === pricedOptions.allowFastMode &&
+          unpricedOptions.maxReasoningLevel === pricedOptions.maxReasoningLevel
+        ) {
+          requestOptions = unpricedOptions;
+        } else if (params.deferModelPriceCheck) {
+          requestOptions = unpricedOptions;
+          deferredPricedRequestOptions = pricedOptions;
+        } else {
+          const isPriced = await this.isModelPriced(
+            context.organizationId,
+            route.providerModel,
+          );
+          requestOptions = isPriced ? pricedOptions : unpricedOptions;
+        }
       }
     }
 
@@ -144,37 +181,59 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: route.providerModel,
       connection: route.connection,
+      requestOptions,
       requiresModelPriceCheck,
+      deferredPricedRequestOptions,
     };
   }
 
   /**
-   * Verifies `onlyPricedModels` when deferred from `authenticateRequest`.
-   * Starts immediately so /resolve can run it alongside rate limiting.
+   * Verifies `onlyPricedModels` (or resolves deferred mixed-pricing request
+   * options) when deferred from `authenticateRequest`. Starts immediately so
+   * `/resolve` can run it alongside rate limiting.
    */
   verifyModelPrice(context: GatewayApiKeyAuthContext): Promise<void> {
-    if (!context.requiresModelPriceCheck || !context.providerModel) {
-      return Promise.resolve();
+    if (!context.providerModel) return Promise.resolve();
+    if (context.requiresModelPriceCheck) {
+      const check = this.assertModelPriced(
+        context.organizationId,
+        context.providerModel,
+      );
+      // Avoid an unhandled rejection if rate limiting rejects before callers await this.
+      check.catch(() => {});
+      return check;
     }
-    const check = this.assertModelPriced(
-      context.organizationId,
-      context.providerModel,
-    );
-    // Avoid an unhandled rejection if rate limiting rejects before callers await this.
-    check.catch(() => {});
-    return check;
+    if (context.deferredPricedRequestOptions) {
+      const pricedOptions = context.deferredPricedRequestOptions;
+      const check = this.isModelPriced(
+        context.organizationId,
+        context.providerModel,
+      ).then((isPriced) => {
+        if (isPriced) context.requestOptions = pricedOptions;
+      });
+      check.catch(() => {});
+      return check;
+    }
+    return Promise.resolve();
+  }
+
+  private async isModelPriced(
+    organizationId: string,
+    providerModel: string,
+  ): Promise<boolean> {
+    const prices = await findOrganizationModelPrices({
+      organizationId,
+      models: [providerModel],
+      prismaClient: this.prisma,
+    });
+    return Object.hasOwn(prices, providerModel);
   }
 
   private async assertModelPriced(
     organizationId: string,
     providerModel: string,
   ): Promise<void> {
-    const prices = await findOrganizationModelPrices({
-      organizationId,
-      models: [providerModel],
-      prismaClient: this.prisma,
-    });
-    if (!Object.hasOwn(prices, providerModel)) {
+    if (!(await this.isModelPriced(organizationId, providerModel))) {
       throw new GatewayControlPlaneError(
         "Model is not allowed for this provider connection",
         403,
@@ -192,6 +251,7 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: null,
       connection: null,
+      requestOptions: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_REQUEST_OPTIONS,
     };
   }
 

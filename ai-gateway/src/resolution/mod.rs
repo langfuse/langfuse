@@ -10,7 +10,10 @@ pub use contracts::{
     ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
-pub(crate) use contracts::{SpendLimit, string_enum, valid_extra_header};
+pub(crate) use contracts::{
+    ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, SpendLimit, string_enum,
+    valid_extra_header,
+};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -43,6 +46,11 @@ pub(crate) struct ReachedSpendLimit<'a> {
 /// Unauthenticated, and without query params it skips the database checks.
 pub(crate) const HEALTH_PATH: &str = "/api/public/health";
 const REQUEST_ID_HEADER: &str = "langfuse-gateway-request-id";
+const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
+/// Highest `/resolve` response schema version this gateway can decode.
+/// Web uses this header to negotiate newer schemas while continuing to serve
+/// version 1 to older gateway pods during rolling deploys.
+const RESOLVE_PROTOCOL_VERSION: &str = "1";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
 /// Shown when Web's rate-limit body is missing or unreadable.
@@ -375,6 +383,7 @@ impl ControlPlaneClient {
                 request_id,
             )?
             .header(CONTENT_TYPE, "application/json")
+            .header(RESOLVE_VERSION_HEADER, RESOLVE_PROTOCOL_VERSION)
             .body(body);
         let body = self
             .execute_retrying_once(request, self.config.resolve_limits)
@@ -703,6 +712,10 @@ pub enum ResolutionError {
     Forbidden,
     #[error("model is not allowed")]
     ModelNotAllowed,
+    #[error("reasoning level is not allowed")]
+    ReasoningLevelNotAllowed,
+    #[error("fast mode is not allowed")]
+    FastModeNotAllowed,
     #[error("no eligible connection")]
     NoRoute,
     #[error("organization rate limit exceeded")]

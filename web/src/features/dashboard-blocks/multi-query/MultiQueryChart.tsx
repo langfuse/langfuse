@@ -14,6 +14,7 @@ import {
 } from "@langfuse/shared/dashboards";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { cn } from "@/src/utils/tailwind";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
@@ -140,7 +141,13 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
           className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col rounded-lg border"
           aria-label={config.title}
         >
-          <div className="flex shrink-0 flex-col gap-0.5 p-4">
+          <div
+            data-card-drag-handle={actions?.draggable ? "" : undefined}
+            className={cn(
+              "flex shrink-0 flex-col gap-0.5 px-4 pt-3 pb-4",
+              actions?.draggable && "lg:cursor-grab lg:active:cursor-grabbing",
+            )}
+          >
             <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <h3

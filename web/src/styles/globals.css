@@ -979,23 +979,42 @@
     transition: none !important;
   }
 
+  .react-grid-item.react-grid-placeholder {
+    background: hsl(var(--foreground-tertiary)) !important;
+    opacity: 0.15 !important;
+    border-radius: var(--radius-lg);
+  }
+
+  /* A resized card stays in front of its placeholder, like a dragged one. */
+  .react-grid-item.resizing {
+    z-index: 3 !important;
+  }
+
   /* Custom styles for react-grid-layout resize handle */
   .react-resizable-handle {
     position: absolute;
-    bottom: 8px !important;
-    right: 8px !important;
     background-image: none !important;
     display: flex;
     align-items: center;
     justify-content: center;
     color: hsl(var(--foreground-tertiary));
   }
+  /* The grab area reaches the card's corner; the dots sit 8px in. */
+  .react-grid-item > .react-resizable-handle {
+    width: 28px !important;
+    height: 28px !important;
+  }
+  .react-resizable-handle-se {
+    bottom: 0 !important;
+    right: 0 !important;
+    cursor: nwse-resize !important;
+  }
 
   /* Three dots in the corner: one dot, the other two are its shadows. */
   .react-resizable-handle::after {
     content: "";
-    right: 0 !important;
-    bottom: 0 !important;
+    right: 8px !important;
+    bottom: 8px !important;
     width: 3px !important;
     height: 3px !important;
     border: 0 !important;
@@ -1004,6 +1023,13 @@
     box-shadow:
       -6px 0 0 currentColor,
       0 -6px 0 currentColor;
+  }
+  /* The dots show while the card is hovered or resized; always on touch. */
+  @media (hover: hover) {
+    .react-grid-item:not(:hover):not(.resizing)
+      > .react-resizable-handle::after {
+      display: none;
+    }
   }
 }
 

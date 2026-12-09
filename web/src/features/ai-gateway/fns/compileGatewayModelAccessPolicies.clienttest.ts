@@ -61,4 +61,94 @@ describe("compileGatewayModelAccessPolicies", () => {
       true,
     );
   });
+
+  it("merges request options across matching policies by taking the most permissive values", () => {
+    const restricted = {
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "medium" as const,
+    };
+    const uncappedAllowsFast = {
+      allowedModels: ["openai:*"],
+      onlyPricedModels: false,
+      allowFastMode: true,
+      maxReasoningLevel: null,
+    };
+    const higherCap = {
+      allowedModels: ["openai:gpt-5*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "high" as const,
+    };
+
+    // No cap (`null`) is the highest level; fast mode is allowed if any matching policy allows it.
+    const withUncapped = compileGatewayModelAccessPolicies([
+      restricted,
+      uncappedAllowsFast,
+    ]);
+    expect(withUncapped.resolveRequestOptions("openai:gpt-5")).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: null,
+    });
+    expect(
+      withUncapped.resolveRequestOptions("anthropic:claude-opus-5"),
+    ).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "medium",
+    });
+
+    // Highest cap wins among matching capped policies.
+    const withHigherCap = compileGatewayModelAccessPolicies([
+      restricted,
+      higherCap,
+    ]);
+    expect(withHigherCap.resolveRequestOptions("openai:gpt-5")).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "high",
+    });
+    expect(withHigherCap.resolveRequestOptions("openai:gpt-4o")).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "medium",
+    });
+
+    // When no matching policy sets a cap, maxReasoningLevel stays null.
+    const allUnset = compileGatewayModelAccessPolicies([uncappedAllowsFast]);
+    expect(allUnset.resolveRequestOptions("openai:gpt-5")).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: null,
+    });
+
+    // Priced-only policies must not contribute request options for unpriced models.
+    const pricedPermissive = {
+      allowedModels: ["*"],
+      onlyPricedModels: true,
+      allowFastMode: true,
+      maxReasoningLevel: "max" as const,
+    };
+    const unpricedStrict = {
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "low" as const,
+    };
+    const mixedPricing = compileGatewayModelAccessPolicies([
+      pricedPermissive,
+      unpricedStrict,
+    ]);
+    expect(
+      mixedPricing.resolveRequestOptions("openai:unpriced", {
+        isPriced: false,
+      }),
+    ).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "low",
+    });
+    expect(
+      mixedPricing.resolveRequestOptions("openai:priced", { isPriced: true }),
+    ).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: "max",
+    });
+  });
 });

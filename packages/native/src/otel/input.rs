@@ -57,6 +57,7 @@ decode::otlp_object!(Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::otel::value::MAX_DEPTH;
     use serde::Deserialize;
 
     #[test]
@@ -97,7 +98,7 @@ mod tests {
 
     #[test]
     fn deep_attributes_preserve_text_and_siblings_at_each_envelope_boundary() {
-        let nested = "[".repeat(128) + "0" + &"]".repeat(128);
+        let nested = "[".repeat(MAX_DEPTH) + "0" + &"]".repeat(MAX_DEPTH);
         let entries = format!(
             r#"[{{"key":"deep","value":{nested}}},{{"key":"kept","value":{{"stringValue":"yes"}}}}]"#
         );
@@ -173,7 +174,7 @@ mod tests {
     proptest::proptest! {
         #[test]
         fn fields_recover_locally_and_preserve_deep_attribute_wrappers(
-            depth in 128usize..192,
+            depth in MAX_DEPTH..MAX_DEPTH + 64,
             leaf in proptest::sample::select(vec!["null", r#""\ud800""#, "1e309"]),
         ) {
             let nested = "[ ".repeat(depth) + leaf + &" ]".repeat(depth);
@@ -194,7 +195,7 @@ mod tests {
 
     #[test]
     fn deep_dynamic_field_is_dropped_without_rejecting_sibling_span() {
-        let nested = "[".repeat(128) + "0" + &"]".repeat(128);
+        let nested = "[".repeat(MAX_DEPTH) + "0" + &"]".repeat(MAX_DEPTH);
         let input = format!(
             r#"{{"scopeSpans":[{{"spans":[
                 {{"traceId":"trace-1","spanId":"span-1","name":{nested}}},

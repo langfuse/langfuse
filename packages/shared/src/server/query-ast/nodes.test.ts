@@ -1098,11 +1098,11 @@ describe("names that shadow a relation", () => {
     ],
     [
       "a lambda parameter",
-      db
-        .selectFrom("scores as s")
-        .select((eb) =>
-          arrayMap((v) => v, mapKeys(eb.ref("s.metadata")), "s").as("k"),
-        ),
+      db.selectFrom("scores as s").select((eb) =>
+        arrayMap((v) => v, [mapKeys(eb.ref("s.metadata"))], {
+          params: ["s"],
+        }).as("k"),
+      ),
     ],
     [
       "an alias in a subquery named like the outer relation",

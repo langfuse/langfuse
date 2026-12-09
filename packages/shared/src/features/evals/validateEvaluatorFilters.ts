@@ -38,6 +38,17 @@ export type EvaluatorFilterValidationResult = {
 
 const parsedFilterSchema = singleFilterList.nullable();
 
+const TARGET_LABELS: Record<
+  EvalTargetObjectType | typeof TopicsTargetObject,
+  string
+> = {
+  [EvalTargetObject.EVENT]: "observation",
+  [EvalTargetObject.EXPERIMENT]: "experiment",
+  [TopicsTargetObject]: "trace",
+  [EvalTargetObject.TRACE]: "legacy trace",
+  [EvalTargetObject.DATASET]: "legacy dataset",
+};
+
 const getFilterDefinitionForTarget = (
   targetObject: EvalTargetObjectType | typeof TopicsTargetObject,
 ): EvalFilterDefinition => {
@@ -103,7 +114,7 @@ export function validateEvaluatorFiltersForTarget(params: {
         return [
           {
             code: "unsupported_column" as const,
-            message: `Filter column "${filter.column}" is not supported for target "${params.targetObject}".`,
+            message: `Filter column "${filter.column}" is not supported on ${TARGET_LABELS[params.targetObject]} rules.`,
             index,
             column: filter.column,
             filterType: filter.type,
@@ -118,7 +129,7 @@ export function validateEvaluatorFiltersForTarget(params: {
         return [
           {
             code: "invalid_filter_shape",
-            message: `Filter operator "${filter.operator}" is not supported for target "${params.targetObject}".`,
+            message: `Filter operator "${filter.operator}" is not supported on ${TARGET_LABELS[params.targetObject]} rules.`,
             index,
             column: filter.column,
             filterType: filter.type,

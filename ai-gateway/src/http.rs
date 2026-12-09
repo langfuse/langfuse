@@ -664,6 +664,8 @@ impl InferenceHttpError {
                     R::InvalidRequest => "invalid_request",
                     R::Forbidden => "forbidden",
                     R::ModelNotAllowed => "model_not_allowed",
+                    R::ReasoningLevelNotAllowed => "reasoning_level_not_allowed",
+                    R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
                     R::RateLimited(limit) => rate_limited_reason(limit.kind()),
                     R::SpendLimitExceeded(_) => "spend_limit_exceeded",
@@ -691,9 +693,8 @@ impl InferenceHttpError {
     }
 
     fn classify(&self) -> Classification {
-        use ResolutionError as R;
         match self {
-            Self::Credential | Self::Resolution(R::InvalidCredential | R::Authentication) => (
+            Self::Credential => (
                 StatusCode::UNAUTHORIZED,
                 "Invalid gateway credential",
                 "authentication_error",
@@ -704,32 +705,6 @@ impl InferenceHttpError {
                 "Conflicting gateway credentials in the Authorization and x-api-key headers",
                 "authentication_error",
                 "ambiguous_api_key",
-            ),
-            Self::Resolution(R::Forbidden) => (
-                StatusCode::FORBIDDEN,
-                "Gateway access forbidden",
-                "permission_error",
-                "permission_denied",
-            ),
-            Self::Resolution(R::ModelNotAllowed) => (
-                StatusCode::FORBIDDEN,
-                "Model is not allowed for this provider connection",
-                "permission_error",
-                "model_not_allowed",
-            ),
-            // OpenAI's own rate-limit type and code, so SDKs treat it as a 429 to back off.
-            Self::Resolution(R::RateLimited(_)) => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "Langfuse AI Gateway rate limit exceeded",
-                "requests",
-                "rate_limit_exceeded",
-            ),
-            Self::Resolution(R::SpendLimitExceeded(_)) => SPEND_LIMIT_EXCEEDED,
-            Self::Resolution(R::NoRoute) => (
-                StatusCode::NOT_FOUND,
-                "No eligible provider connection",
-                "invalid_request_error",
-                "no_route",
             ),
             Self::TooLarge => (
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -749,48 +724,31 @@ impl InferenceHttpError {
                 "invalid_request_error",
                 "unsupported_content_encoding",
             ),
-            Self::Resolution(R::SpendLimitUnpricedModel) => SPEND_LIMIT_UNPRICED_MODEL,
-            Self::Resolution(R::GuardrailBlocked(rejection)) => (
-                rejection.http_status(),
-                "Request blocked by a guardrail",
-                rejection.error_type(),
-                rejection.error_code(),
-            ),
             Self::InvalidBody => (
                 StatusCode::BAD_REQUEST,
                 "Invalid request body",
                 "invalid_request_error",
                 "invalid_body",
             ),
-            Self::Resolution(R::InvalidRequest) => (
-                StatusCode::BAD_REQUEST,
-                "Invalid gateway model",
-                "invalid_request_error",
-                "invalid_model",
-            ),
-            Self::Unavailable
-            | Self::Resolution(
-                R::Unavailable | R::Configuration | R::Busy | R::SpendLimitUnavailable,
-            )
-            | Self::Provider(ProviderError::Configuration) => (
+            Self::Unavailable | Self::Provider(ProviderError::Configuration) => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Gateway temporarily unavailable",
                 "server_error",
                 "gateway_unavailable",
             ),
-            Self::Resolution(R::Timeout) | Self::Provider(ProviderError::Timeout) => (
+            Self::Provider(ProviderError::Timeout) => (
                 StatusCode::GATEWAY_TIMEOUT,
                 "Upstream deadline exceeded",
                 "server_error",
                 "upstream_timeout",
             ),
-            Self::Resolution(R::Transport | R::InvalidResponse | R::ResponseTooLarge)
-            | Self::Provider(ProviderError::Transport) => (
+            Self::Provider(ProviderError::Transport) => (
                 StatusCode::BAD_GATEWAY,
                 "Upstream request failed",
                 "server_error",
                 "upstream_error",
             ),
+            Self::Resolution(error) => classify_resolution(error),
         }
     }
 
@@ -943,6 +901,87 @@ pub(crate) fn resolution_rejection(error: &ResolutionError) -> GatewayRejection 
 
 /// Status, message, error type and error code of a rejection.
 type Classification = (StatusCode, &'static str, &'static str, &'static str);
+
+fn classify_resolution(error: &ResolutionError) -> Classification {
+    use ResolutionError as R;
+    match error {
+        R::InvalidCredential | R::Authentication => (
+            StatusCode::UNAUTHORIZED,
+            "Invalid gateway credential",
+            "authentication_error",
+            "invalid_api_key",
+        ),
+        R::Forbidden => (
+            StatusCode::FORBIDDEN,
+            "Gateway access forbidden",
+            "permission_error",
+            "permission_denied",
+        ),
+        R::ModelNotAllowed => (
+            StatusCode::FORBIDDEN,
+            "Model is not allowed for this provider connection",
+            "permission_error",
+            "model_not_allowed",
+        ),
+        R::ReasoningLevelNotAllowed => (
+            StatusCode::BAD_REQUEST,
+            "Reasoning level is not allowed by model access policy",
+            "invalid_request_error",
+            "reasoning_level_not_allowed",
+        ),
+        R::FastModeNotAllowed => (
+            StatusCode::BAD_REQUEST,
+            "Fast mode is not allowed by model access policy",
+            "invalid_request_error",
+            "fast_mode_not_allowed",
+        ),
+        // OpenAI's own rate-limit type and code, so SDKs treat it as a 429 to back off.
+        R::RateLimited(_) => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Langfuse AI Gateway rate limit exceeded",
+            "requests",
+            "rate_limit_exceeded",
+        ),
+        R::SpendLimitExceeded(_) => SPEND_LIMIT_EXCEEDED,
+        R::NoRoute => (
+            StatusCode::NOT_FOUND,
+            "No eligible provider connection",
+            "invalid_request_error",
+            "no_route",
+        ),
+        R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
+        R::GuardrailBlocked(rejection) => (
+            rejection.http_status(),
+            "Request blocked by a guardrail",
+            rejection.error_type(),
+            rejection.error_code(),
+        ),
+        R::InvalidRequest => (
+            StatusCode::BAD_REQUEST,
+            "Invalid gateway model",
+            "invalid_request_error",
+            "invalid_model",
+        ),
+        R::Unavailable | R::Configuration | R::Busy | R::SpendLimitUnavailable => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Gateway temporarily unavailable",
+            "server_error",
+            "gateway_unavailable",
+        ),
+        R::Timeout => (
+            StatusCode::GATEWAY_TIMEOUT,
+            "Upstream deadline exceeded",
+            "server_error",
+            "upstream_timeout",
+        ),
+        R::Transport | R::InvalidResponse | R::ResponseTooLarge => (
+            StatusCode::BAD_GATEWAY,
+            "Upstream request failed",
+            "server_error",
+            "upstream_error",
+        ),
+    }
+}
 
 /// `OpenAI`'s type for an exhausted budget; the message names the limit.
 const SPEND_LIMIT_EXCEEDED: Classification = (

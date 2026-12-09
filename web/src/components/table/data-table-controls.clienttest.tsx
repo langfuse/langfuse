@@ -72,8 +72,8 @@ function MobileDraftSearchInput() {
   );
 }
 
-function TestFilterSidebar({ layout }: { layout?: "panel" | "inline" }) {
-  return <div data-layout={layout}>Facet controls</div>;
+function TestFilterSidebar() {
+  return <div>Facet controls</div>;
 }
 
 describe("delayed sidebar edits and search-bar commits", () => {
@@ -1447,9 +1447,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByText("User ID")).toBeVisible();
     expect(screen.getByText("Trace Name")).not.toBeVisible();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Environment")).toBeVisible();
     // The selection was never touched — its header summary still reads it.
     expect(screen.getByText("x")).toBeInTheDocument();
@@ -1484,9 +1482,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByText('No filters match "zzz"')).toBeInTheDocument();
     expect(mutations).toEqual([]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     // Back in full, selection intact — its header summary still reads it.
     expect(screen.getByText("User ID")).toBeVisible();
     expect(screen.getByText("x")).toBeInTheDocument();
@@ -1517,9 +1513,7 @@ describe("DataTableControls facet-name search", () => {
     expect(screen.getByPlaceholderText("Enter value...")).toBe(draft);
     expect(draft).toHaveValue("half-typed");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Clear filter search" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByText("Environment")).toBeVisible();
     expect(draft).toHaveValue("half-typed");
   });

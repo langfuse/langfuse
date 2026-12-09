@@ -1,7 +1,7 @@
 import { toApiReadMappings } from "@/src/features/public-api/server/evaluation/evaluationAdapters";
 
 describe("toApiReadMappings", () => {
-  it("reads snake-case tool call mappings", () => {
+  it("reads snake-case tool call and threads mappings", () => {
     expect(
       toApiReadMappings([
         {
@@ -19,11 +19,17 @@ describe("toApiReadMappings", () => {
           selectedColumnId: "tool_calls",
           jsonSelector: null,
         },
+        {
+          templateVariable: "thread",
+          selectedColumnId: "threads",
+          jsonSelector: "$[-1:].messages",
+        },
       ]),
     ).toEqual([
       { variable: "input", source: "input" },
       { variable: "output", source: "output" },
       { variable: "tool_calls", source: "tool_calls" },
+      { variable: "thread", source: "threads", jsonPath: "$[-1:].messages" },
     ]);
   });
 
@@ -36,11 +42,6 @@ describe("toApiReadMappings", () => {
           jsonSelector: null,
         },
         {
-          templateVariable: "thread",
-          selectedColumnId: "threads",
-          jsonSelector: null,
-        },
-        {
           templateVariable: "inherited",
           selectedColumnId: "constructor",
           jsonSelector: null,
@@ -48,7 +49,6 @@ describe("toApiReadMappings", () => {
       ]),
     ).toEqual([
       { variable: "input", source: "input" },
-      { variable: "thread", source: null },
       { variable: "inherited", source: null },
     ]);
   });
