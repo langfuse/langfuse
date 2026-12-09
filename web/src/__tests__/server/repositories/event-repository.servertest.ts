@@ -1,6 +1,7 @@
 import {
   createEvent,
   getAgentTraceStructure,
+  getAgentCallCandidates,
   confirmAgentNames,
   createOrgProjectAndApiKey,
   createEventsCh,
@@ -273,15 +274,18 @@ describe("Clickhouse Events Repository Test", () => {
       ...window,
       prefixes: [prefix],
     });
-    expect(
-      (
-        await makeEvidenceCaller("engineer@langfuse.com").recentCalls({
-          ...window,
-          filter: [],
-          agentScope: { name: prefix + " Moved" },
-        })
-      ).inspectedTraceCount,
-    ).toBe(0);
+    const noCurrentMatch = await makeEvidenceCaller(
+      "engineer@langfuse.com",
+    ).recentCalls({
+      ...window,
+      filter: [],
+      agentScope: { name: prefix + " Moved" },
+    });
+    expect(noCurrentMatch.inspectedTraceCount).toBe(0);
+    expect(noCurrentMatch.skippedTraceCount).toBe(1);
+    expect(noCurrentMatch.traces).toEqual([
+      { traceId, status: "no_match", spans: 4 },
+    ]);
     expect(confirmed.names.map((name) => name.name)).toEqual([
       prefix + " Researcher",
     ]);
@@ -298,6 +302,54 @@ describe("Clickhouse Events Repository Test", () => {
         })
       ).inspectedTraceCount,
     ).toBe(0);
+  });
+
+  it("bounds evidence keys for a trace with more than 100,000 matching spans", async () => {
+    const { projectId: oversizedProject } = await createOrgProjectAndApiKey();
+    const traceId = randomUUID();
+    const name = "z".repeat(200) + " Oversized";
+    const base = createEvent({
+      project_id: oversizedProject,
+      trace_id: traceId,
+      parent_span_id: "",
+      start_time: new Date("2026-02-04T00:00:00Z"),
+      type: "SPAN",
+      input: "",
+      output: "",
+      metadata_names: [
+        "attributes.agent.name",
+        "attributes.openinference.span.kind",
+      ],
+      metadata_values: [name, "AGENT"],
+    });
+    // Exceeds the query engine's 100k set guard with a single trace.
+    await createEventsCh(
+      Array.from({ length: 100_001 }, (_, index) => ({
+        ...base,
+        id: `oversized-${index}`,
+        span_id: `oversized-${index}`,
+      })),
+    );
+    const window = {
+      projectId: oversizedProject,
+      fromTimestamp: new Date("2026-02-03T23:59:59Z"),
+      toTimestamp: new Date("2026-02-04T00:00:01Z"),
+    };
+    const candidates = await getAgentCallCandidates({
+      ...window,
+      agentScope: { name, kind: "runs" },
+      filter: [],
+    });
+    expect(candidates.traces.map((trace) => trace.traceId)).toEqual([traceId]);
+    const confirmed = await confirmAgentNames({
+      ...window,
+      prefixes: ["z".repeat(200)],
+    });
+    expect(confirmed.names).toEqual([
+      { name, keys: ["attributes.agent.name"] },
+    ]);
+    expect(confirmed.capped).toBe(true);
+    expect(confirmed.partial).toBe(false);
   });
 
   it("selects verified agent executions before pagination, counts and facets", async () => {

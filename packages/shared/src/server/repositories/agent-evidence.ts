@@ -16,6 +16,7 @@ import {
   limitBy,
   toStringValue,
   ifNull,
+  tupleIn,
 } from "../query-ast/extensions";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import {
@@ -24,7 +25,8 @@ import {
 } from "../../query-ast/sources";
 import { EVENTS_FIELD_LOWERINGS } from "./events-predicate-fields";
 import { lowerEventsPredicate, lowerEventsSearch } from "./events-predicate";
-import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
+import { parseClickhouseUTCDateTimeFormat, TupleParam } from "./clickhouse";
+import { logger } from "../logger";
 import { agentScopePredicate } from "./events-agent-scope";
 
 export const AGENT_TRACE_SPAN_LIMIT = 2000;
@@ -82,16 +84,13 @@ const selectionPredicate = (selection: AgentEvidenceSelection) => {
   return { predicate, search };
 };
 
-const agentTraceIdsInPeriod = (fromTimestamp: Date, toTimestamp: Date) =>
-  getClickhouseKysely()
-    .selectFrom("events as e")
-    .select("e.trace_id")
-    .where("e.start_time", ">=", fromTimestamp)
-    .where("e.start_time", "<=", toTimestamp);
+const AGENT_NAME_PAIR_LIMIT = 2000;
 
-/** Resolve revision keys without reading historical metadata or payload columns. */
+type AgentSpanKey = { traceId: string; spanId: string };
+
+/** Revisions can move across periods; settle only the bounded candidate keys. */
 const latestAgentSpanKeysInPeriod = (
-  matchingTraces: ReturnType<typeof agentTraceIdsInPeriod>,
+  pairs: AgentSpanKey[],
   fromTimestamp: Date,
   toTimestamp: Date,
 ) => {
@@ -105,7 +104,15 @@ const latestAgentSpanKeysInPeriod = (
       "revision.event_ts as eventTs",
       "revision.is_deleted as isDeleted",
     ])
-    .where("revision.trace_id", "in", matchingTraces)
+    .where("revision.trace_id", "in", [
+      ...new Set(pairs.map((pair) => pair.traceId)),
+    ])
+    .where((eb) =>
+      tupleIn(
+        eb.refTuple("revision.trace_id", "revision.span_id"),
+        pairs.map((pair) => new TupleParam([pair.traceId, pair.spanId])),
+      ),
+    )
     .orderBy("revision.event_ts", "desc")
     .$call(
       limitBy({
@@ -127,12 +134,12 @@ const latestAgentSpanKeysInPeriod = (
     .$asTuple("traceId", "spanId", "startTime", "eventTs");
 };
 
-/** Recent distinct traces with matching observations; payload columns are never selected. */
+/** Bounded potential traces; structural inspection settles current membership. */
 export async function getAgentCallCandidates(
   selection: AgentEvidenceSelection,
 ) {
   const { predicate, search } = selectionPredicate(selection);
-  if (!selection.agentScope) {
+  if (!selection.agentScope)
     predicate.children.push({
       kind: "or",
       children: AGENT_NAME_KEYS.map((key): Predicate => ({
@@ -143,79 +150,36 @@ export async function getAgentCallCandidates(
         value: "",
       })),
     });
-  }
   const db = getClickhouseKysely();
-  let matchingTraces = agentTraceIdsInPeriod(
-    selection.fromTimestamp,
-    selection.toTimestamp,
-  ).where((eb) => lowerEventsPredicate(eb, predicate));
-  if (search)
-    matchingTraces = matchingTraces.where((eb) =>
-      lowerEventsSearch(eb, search),
-    );
-  const latest = db
+  let query = db
     .selectFrom("events as e")
     .select((eb) => [
       "e.trace_id as traceId",
-      "e.start_time as startTime",
-      "e.is_deleted as isDeleted",
-      eb
-        .and([
-          lowerEventsPredicate(eb, predicate),
-          ...(search ? [lowerEventsSearch(eb, search)] : []),
-        ])
-        .as("inScope"),
+      eb.fn.max<Date>("e.start_time").as("lastMatchingAt"),
     ])
     .where("e.start_time", ">=", selection.fromTimestamp)
     .where("e.start_time", "<=", selection.toTimestamp)
-    .where("e.trace_id", "in", matchingTraces)
-    .where(({ eb, refTuple }) =>
-      eb(
-        refTuple("e.trace_id", "e.span_id", "e.start_time", "e.event_ts"),
-        "in",
-        latestAgentSpanKeysInPeriod(
-          matchingTraces,
-          selection.fromTimestamp,
-          selection.toTimestamp,
-        ),
-      ),
-    )
-    .orderBy("e.event_ts", "desc")
-    .$call(
-      limitBy({
-        count: 1,
-        columns: (eb) => [
-          eb.ref("e.project_id"),
-          eb.ref("e.trace_id"),
-          eb.ref("e.span_id"),
-        ],
-      }),
-    )
-    .as("latest");
-  const query = db
-    .selectFrom(latest)
-    .select((eb) => [
-      "traceId",
-      eb.fn.max<Date>("startTime").as("lastMatchingAt"),
-    ])
-    .where("isDeleted", "=", 0)
-    .where("inScope", "=", true)
-    .groupBy("traceId")
-    .orderBy(aliasRef("lastMatchingAt"), "desc")
-    .orderBy("traceId", "desc")
-    .limit(AGENT_CALL_TRACE_LIMIT + 1);
-  const rows = await queryClickhouseAst(query, {
-    projectId: selection.projectId,
-    preferredClickhouseService: "EventsReadOnly",
-    clickhouseConfigs: { request_timeout: 2500 },
-    clickhouseSettings: {
-      date_time_output_format: "iso",
-      max_execution_time: 2,
-      max_result_bytes: "1048576",
-      max_rows_in_set: "100000",
-      set_overflow_mode: "throw",
+    .where("e.is_deleted", "=", 0)
+    .where((eb) => lowerEventsPredicate(eb, predicate));
+  if (search) query = query.where((eb) => lowerEventsSearch(eb, search));
+  const rows = await queryClickhouseAst(
+    query
+      .groupBy("e.trace_id")
+      .orderBy(aliasRef("lastMatchingAt"), "desc")
+      .orderBy("e.trace_id", "desc")
+      .limit(AGENT_CALL_TRACE_LIMIT + 1),
+    {
+      projectId: selection.projectId,
+      preferredClickhouseService: "EventsReadOnly",
+      clickhouseConfigs: { request_timeout: 2500 },
+      clickhouseSettings: {
+        date_time_output_format: "iso",
+        max_execution_time: 2,
+        max_result_bytes: "1048576",
+        result_overflow_mode: "throw",
+      },
     },
-  });
+  );
   return {
     traces: rows.slice(0, AGENT_CALL_TRACE_LIMIT),
     capped: rows.length > AGENT_CALL_TRACE_LIMIT,
@@ -367,7 +331,7 @@ export async function getAgentTraceStructure(params: {
   return { observations, complete, limit, readCount: rows.length };
 }
 
-/** Resolves capped discovery prefixes against full stored values before creating routes. */
+/** Resolves capped prefixes from a bounded sample of distinct observation keys. */
 export async function confirmAgentNames(params: {
   projectId: string;
   prefixes: string[];
@@ -376,82 +340,129 @@ export async function confirmAgentNames(params: {
 }) {
   const results = await Promise.all(
     AGENT_NAME_KEYS.map(async (key) => {
-      const predicate: Predicate = {
-        kind: "or",
-        children: params.prefixes.map((prefix) => ({
-          kind: "condition",
-          type: "stringObject",
-          field: { id: "metadata", key },
-          op: "starts with",
-          value: prefix,
-        })),
-      };
-      const db = getClickhouseKysely();
-      const matchingTraces = agentTraceIdsInPeriod(
-        params.fromTimestamp,
-        params.toTimestamp,
-      ).where((eb) => lowerEventsPredicate(eb, predicate));
-      const latest = db
-        .selectFrom("events as e")
-        .select((eb) => [
-          firstMetadataValue(
-            eb.ref("e.metadata_names"),
-            eb.ref("e.metadata_values"),
-            literal(key),
-          ).as("name"),
-          "e.is_deleted as isDeleted",
-          "e.start_time as startTime",
-          eb.and([lowerEventsPredicate(eb, predicate)]).as("matches"),
-        ])
-        .where("e.start_time", ">=", params.fromTimestamp)
-        .where("e.start_time", "<=", params.toTimestamp)
-        .where("e.trace_id", "in", matchingTraces)
-        .where(({ eb, refTuple }) =>
-          eb(
-            refTuple("e.trace_id", "e.span_id", "e.start_time", "e.event_ts"),
-            "in",
-            latestAgentSpanKeysInPeriod(
-              matchingTraces,
-              params.fromTimestamp,
-              params.toTimestamp,
-            ),
-          ),
-        )
-        .orderBy("e.event_ts", "desc")
-        .$call(
-          limitBy({
-            count: 1,
-            columns: (eb) => [
-              eb.ref("e.project_id"),
-              eb.ref("e.trace_id"),
-              eb.ref("e.span_id"),
-            ],
-          }),
-        )
-        .as("latest");
-      const query = db
-        .selectFrom(latest)
-        .select("name")
-        .where("isDeleted", "=", 0)
-        .where("matches", "=", true)
-        .where("startTime", ">=", params.fromTimestamp)
-        .where("startTime", "<=", params.toTimestamp)
-        .groupBy("name")
-        .orderBy("name", "asc")
-        .limit(101);
-      const rows = await queryClickhouseAst(query, {
+      const deadline = Date.now() + 2500;
+      const options = () => ({
         projectId: params.projectId,
-        preferredClickhouseService: "EventsReadOnly",
-        clickhouseConfigs: { request_timeout: 2500 },
+        preferredClickhouseService: "EventsReadOnly" as const,
+        clickhouseConfigs: {
+          request_timeout: Math.max(1, deadline - Date.now()),
+        },
         clickhouseSettings: {
-          max_execution_time: 2,
+          max_execution_time: Math.max(0.001, (deadline - Date.now()) / 1000),
           max_result_bytes: "1048576",
           max_rows_in_set: "100000",
-          set_overflow_mode: "throw",
-          result_overflow_mode: "throw",
+          set_overflow_mode: "throw" as const,
+          result_overflow_mode: "throw" as const,
         },
       });
-      return { key, rows };
+      try {
+        const predicate: Predicate = {
+          kind: "or",
+          children: params.prefixes.map((prefix) => ({
+            kind: "condition",
+            type: "stringObject",
+            field: { id: "metadata", key },
+            op: "starts with",
+            value: prefix,
+          })),
+        };
+        const db = getClickhouseKysely();
+        const candidates = await queryClickhouseAst(
+          db
+            .selectFrom("events as e")
+            .select((eb) => [
+              "e.trace_id as traceId",
+              "e.span_id as spanId",
+              eb.fn.max<Date>("e.start_time").as("lastMatchingAt"),
+            ])
+            .where("e.start_time", ">=", params.fromTimestamp)
+            .where("e.start_time", "<=", params.toTimestamp)
+            .where("e.is_deleted", "=", 0)
+            .where((eb) => lowerEventsPredicate(eb, predicate))
+            .groupBy(["e.trace_id", "e.span_id"])
+            .orderBy(aliasRef("lastMatchingAt"), "desc")
+            .orderBy("e.trace_id", "desc")
+            .orderBy("e.span_id", "desc")
+            .limit(AGENT_NAME_PAIR_LIMIT + 1),
+          options(),
+        );
+        const pairs = candidates.slice(0, AGENT_NAME_PAIR_LIMIT);
+        if (pairs.length === 0)
+          return {
+            key,
+            rows: [] as { name: string }[],
+            capped: false,
+            partial: false,
+          };
+        const latest = db
+          .selectFrom("events as e")
+          .select((eb) => [
+            firstMetadataValue(
+              eb.ref("e.metadata_names"),
+              eb.ref("e.metadata_values"),
+              literal(key),
+            ).as("name"),
+            "e.is_deleted as isDeleted",
+            eb.and([lowerEventsPredicate(eb, predicate)]).as("matches"),
+          ])
+          .where("e.start_time", ">=", params.fromTimestamp)
+          .where("e.start_time", "<=", params.toTimestamp)
+          .where("e.trace_id", "in", [
+            ...new Set(pairs.map((pair) => pair.traceId)),
+          ])
+          .where(({ eb, refTuple }) =>
+            eb(
+              refTuple("e.trace_id", "e.span_id", "e.start_time", "e.event_ts"),
+              "in",
+              latestAgentSpanKeysInPeriod(
+                pairs,
+                params.fromTimestamp,
+                params.toTimestamp,
+              ),
+            ),
+          )
+          .orderBy("e.event_ts", "desc")
+          .$call(
+            limitBy({
+              count: 1,
+              columns: (eb) => [
+                eb.ref("e.project_id"),
+                eb.ref("e.trace_id"),
+                eb.ref("e.span_id"),
+              ],
+            }),
+          )
+          .as("latest");
+        const rows = await queryClickhouseAst(
+          db
+            .selectFrom(latest)
+            .select("name")
+            .where("isDeleted", "=", 0)
+            .where("matches", "=", true)
+            .groupBy("name")
+            .orderBy("name", "asc")
+            .limit(101),
+          options(),
+        );
+        return {
+          key,
+          rows,
+          capped:
+            candidates.length > AGENT_NAME_PAIR_LIMIT || rows.length > 100,
+          partial: false,
+        };
+      } catch (error) {
+        logger.warn("Agent full-name lookup unavailable", {
+          projectId: params.projectId,
+          error,
+        });
+        return {
+          key,
+          rows: [] as { name: string }[],
+          capped: false,
+          partial: true,
+        };
+      }
     }),
   );
   const names = new Map<string, { name: string; keys: string[] }>();
@@ -464,7 +475,7 @@ export async function confirmAgentNames(params: {
     }
   return {
     names: [...names.values()].slice(0, 100),
-    capped:
-      names.size > 100 || results.some((result) => result.rows.length > 100),
+    capped: names.size > 100 || results.some((result) => result.capped),
+    partial: results.some((result) => result.partial),
   };
 }

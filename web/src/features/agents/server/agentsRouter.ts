@@ -96,7 +96,12 @@ export const agentsRouter = createTRPCRouter({
       const calls = new Map<string, AgentCall>();
       const traces: Array<{
         traceId: string;
-        status: "complete" | "incomplete" | "unavailable" | "budget";
+        status:
+          | "complete"
+          | "incomplete"
+          | "unavailable"
+          | "budget"
+          | "no_match";
         spans: number;
       }> = [];
       let spans = 0;
@@ -124,9 +129,16 @@ export const agentsRouter = createTRPCRouter({
             timeoutMs: Math.min(2000, remainingMs),
           });
           spans += structure.readCount;
+          let status: "complete" | "incomplete" | "no_match" = "incomplete";
+          if (structure.complete)
+            status = structure.observations.some(
+              (observation) => observation.inScope,
+            )
+              ? "complete"
+              : "no_match";
           traces.push({
             traceId: candidate.traceId,
-            status: structure.complete ? "complete" : "incomplete",
+            status,
             spans: structure.observations.length,
           });
           audit.refs(observationRefs(structure.observations));
