@@ -88,7 +88,7 @@ Examples:
       },
       {
         version: 2,
-        released: false,
+        released: true,
         changes: [
           "Filter results by sentiment category: Negative, Positive, Mixed or Neutral.",
           "Topics are found within each category, so smaller groups such as negative feedback stay visible.",
@@ -193,7 +193,7 @@ Examples:
       },
       {
         version: 2,
-        released: false,
+        released: true,
         changes: [
           "Filter results by outcome category, such as Completed, Partial or Not supported.",
           "Topics are found within each category, so smaller groups such as unsupported requests stay visible.",
