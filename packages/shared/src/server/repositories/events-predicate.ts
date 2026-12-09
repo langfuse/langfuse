@@ -77,6 +77,7 @@ import {
 import { scopedToEvents, type EventsExpressionBuilder } from "./events-selects";
 import {
   agentRunCondition,
+  agentRunMarkerPredicate,
   agentScopePredicate,
   isAgentFilterColumn,
 } from "./events-agent-scope";
@@ -281,7 +282,12 @@ function lowerCondition(
       return lowerNode(eb, agentScopePredicate({ name: condition.value }));
     }
     if (condition.field.id === "isAgentRun" && condition.type === "boolean") {
-      return [eb(agentRunCondition(eb), condition.op, eb.val(condition.value))];
+      const run = agentRunCondition(eb);
+      const positive =
+        condition.op === "=" ? condition.value : !condition.value;
+      return positive
+        ? [...lowerNode(eb, agentRunMarkerPredicate()), run]
+        : [eb.not(eb.parens(run))];
     }
     throw new InvalidRequestError(
       "Agent filters require a nonempty agentName string with '=' or an isAgentRun boolean.",

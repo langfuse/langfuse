@@ -39,6 +39,21 @@ export const isAgentFilterColumn = (
 ): column is "agentName" | "isAgentRun" =>
   column === "agentName" || column === "isAgentRun";
 
+/** Necessary marker equality, lowered canonically to retain metadata index prefilters. */
+export const agentRunMarkerPredicate = (): PredicateOr => ({
+  kind: "or",
+  children: [
+    ["attributes.gen_ai.operation.name", "invoke_agent"],
+    ["attributes.openinference.span.kind", "AGENT"],
+  ].map(([key, value]) => ({
+    kind: "condition",
+    type: "stringObject",
+    field: { id: "metadata", key },
+    op: "=",
+    value,
+  })),
+});
+
 /** A uniquely named execution with a producer-specific boundary marker. */
 export function agentRunCondition(eb: EventsExpressionBuilder) {
   const value = (key: string) =>
