@@ -6,9 +6,55 @@ import {
   decodeFiltersGeneric,
   encodeFiltersGeneric,
 } from "@langfuse/shared";
-import { buildEventsTablePathForMetadataFilter } from "./eventsTablePaths";
+import {
+  buildEventsTablePathForMetadataFilter,
+  buildEventsTablePathForSpanName,
+  buildEventsTablePathForObservationType,
+  buildEventsTablePathForColumnFilter,
+} from "./eventsTablePaths";
 
 const PROJECT = "p1";
+
+it("keeps exact agent scope through native table drilldowns", () => {
+  const agent = "Researcher + Planner/研";
+  const currentPath = `/project/p1/traces?${new URLSearchParams({ agent, dateRange: "7d" })}`;
+  const paths = [
+    buildEventsTablePathForSpanName({
+      currentPath,
+      projectId: PROJECT,
+      spanName: "model",
+    }),
+    buildEventsTablePathForObservationType({
+      currentPath,
+      projectId: PROJECT,
+      observationType: "GENERATION",
+    }),
+    buildEventsTablePathForColumnFilter({
+      currentPath,
+      projectId: PROJECT,
+      target: "traces",
+      filter: {
+        column: "userId",
+        type: "string",
+        operator: "=",
+        value: "user",
+      },
+    }),
+    buildEventsTablePathForMetadataFilter({
+      currentPath,
+      projectId: PROJECT,
+      target: "observations",
+      metadataKey: "scope",
+      operator: "contains",
+      value: "alpha",
+    }),
+  ];
+  for (const path of paths) {
+    const url = new URL(path, "https://x.local");
+    expect(url.searchParams.get("agent")).toBe(agent);
+    expect(url.searchParams.get("dateRange")).toBe("7d");
+  }
+});
 
 const meta = (
   key: string,

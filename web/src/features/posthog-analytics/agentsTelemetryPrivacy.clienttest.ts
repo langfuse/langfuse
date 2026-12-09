@@ -63,6 +63,21 @@ describe("agent identity telemetry boundary", () => {
       status: 500,
     };
     expect(sanitizeAgentsTelemetryPayload(ordinary)).toEqual(ordinary);
+    for (const nativeRoute of [
+      `https://cloud.langfuse.com/project/p?agent=${secret}`,
+      `https://cloud.langfuse.com/project/p/traces?agent=${secret}`,
+      `https://cloud.langfuse.com/project/p/dashboards/d?agent=${secret}`,
+    ]) {
+      expect(hasAgentIdentityInUrl(nativeRoute)).toBe(true);
+      expect(
+        JSON.stringify(
+          sanitizeAgentsTelemetryPayload({
+            properties: { $current_url: nativeRoute, title: secret },
+            breadcrumbs: [{ data: { to: nativeRoute } }],
+          }),
+        ),
+      ).not.toContain(secret);
+    }
     expect(hasAgentIdentityInUrl(route)).toBe(true);
     expect(
       hasAgentIdentityInUrl("https://cloud.langfuse.com/project/p/agents"),

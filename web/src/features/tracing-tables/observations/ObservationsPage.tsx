@@ -12,12 +12,14 @@ import ObservationsEventsTable from "@/src/features/events/components/EventsTabl
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { tracingPageView } from "@/src/features/traces/fns/tracingPageView";
 import { V4MigrationDelayBadge } from "@/src/features/v4-migration/V4MigrationDelayBadge";
+import { useAgentFilterSelection } from "@/src/features/agents/hooks/useAgentFilterSelection";
 
 export default function ObservationsPage() {
   const router = useRouter();
   const projectId = router.query.projectId as string;
   const { isV4, isResolved } = useReadPath();
   const { project } = useQueryProject();
+  const { agentScope, setAgentName } = useAgentFilterSelection(projectId);
 
   // Check if the user has tracing configured
   // Skip polling entirely if the project flag is already set in the session
@@ -75,6 +77,8 @@ export default function ObservationsPage() {
         (isV4 ? (
           <ObservationsEventsTable
             projectId={projectId}
+            agentScope={agentScope}
+            onAgentChange={setAgentName}
             showControlsInPageHeader
             enableAppRootDefault
             showAllEnvironments={router.query.showAllEnvironments === "true"}

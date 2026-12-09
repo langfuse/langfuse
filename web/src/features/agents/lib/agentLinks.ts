@@ -16,3 +16,12 @@ export function agentHref(
   });
   return "/project/" + projectId + "/agents?" + params.toString();
 }
+
+/** Preserve the visible native Agent filter when opening its source records. */
+export function withAgentFilter(href: string, name: string | undefined) {
+  if (!name) return href;
+  const url = new URL(href, "https://local.invalid");
+  if (url.origin !== "https://local.invalid") return href;
+  url.searchParams.set("agent", name);
+  return url.pathname + url.search + url.hash;
+}

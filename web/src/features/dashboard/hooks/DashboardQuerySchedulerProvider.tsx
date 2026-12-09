@@ -1,3 +1,4 @@
+import { type AgentScope } from "@langfuse/shared";
 import {
   type TimeRange,
   toAbsoluteTimeRange,
@@ -126,6 +127,7 @@ export const useDashboardQueryScheduler = ({
 type DashboardQuerySchedulerContextValue = {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange: boolean;
+  agentScope?: AgentScope;
 };
 
 const DashboardQuerySchedulerContext =
@@ -134,15 +136,17 @@ const DashboardQuerySchedulerContext =
 export const DashboardQuerySchedulerProvider = ({
   store,
   shouldBucketQueriesByTimeRange = false,
+  agentScope,
   children,
 }: {
   store: DashboardQuerySchedulerStore;
   shouldBucketQueriesByTimeRange?: boolean;
+  agentScope?: AgentScope;
   children: ReactNode;
 }) => {
   const contextValue = useMemo(
-    () => ({ store, shouldBucketQueriesByTimeRange }),
-    [store, shouldBucketQueriesByTimeRange],
+    () => ({ store, shouldBucketQueriesByTimeRange, agentScope }),
+    [store, shouldBucketQueriesByTimeRange, agentScope],
   );
 
   return (
@@ -151,6 +155,9 @@ export const DashboardQuerySchedulerProvider = ({
     </DashboardQuerySchedulerContext.Provider>
   );
 };
+
+export const useDashboardAgentScope = () =>
+  useContext(DashboardQuerySchedulerContext)?.agentScope;
 
 // Surfaces without a provider (e.g. a single widget embedded outside a
 // dashboard) share one unmanaged store with an unlimited budget: every
@@ -295,9 +302,9 @@ const normalizeDashboardExecuteQueryInputForCache = (
 };
 
 export const useScheduledDashboardExecuteQuery = (
-  input: DashboardExecuteQueryInput,
+  baseInput: DashboardExecuteQueryInput,
   {
-    enabled = true,
+    enabled: requestedEnabled = true,
     meta,
     priority = 1000,
     queryId,
@@ -316,15 +323,31 @@ export const useScheduledDashboardExecuteQuery = (
   progress: QueryProgress | null;
   error: string | null;
 } => {
-  // The stream endpoint accepts only project, query and version. Keep richer
-  // membership and tracing-search inputs on the HTTP contract.
+  const context = useContext(DashboardQuerySchedulerContext);
+  const input = useMemo(
+    () =>
+      !baseInput.agentScope && context?.agentScope
+        ? { ...baseInput, agentScope: context.agentScope }
+        : baseInput,
+    [baseInput, context?.agentScope],
+  );
+  const unsupportedAgentFilter =
+    requestedEnabled &&
+    Boolean(
+      input.agentScope &&
+      (input.version !== "v2" ||
+        input.query.view !== "observations" ||
+        fetchQuery),
+    );
+  const enabled = requestedEnabled && !unsupportedAgentFilter;
+  // Scoped and tracing-search widgets keep a single HTTP request owner for
+  // bounded scheduling and retries, even when streaming is requested.
   const useSSE =
     requestedSSE &&
     !fetchQuery &&
     !input.agentScope &&
     input.searchQuery === undefined &&
     input.searchType === undefined;
-  const context = useContext(DashboardQuerySchedulerContext);
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;
@@ -455,13 +478,18 @@ export const useScheduledDashboardExecuteQuery = (
   ]);
 
   return {
-    data: activeResult.data,
-    isLoading: activeResult.isLoading,
-    isError: activeResult.isError,
-    isSuccess: activeResult.isSuccess,
+    data: unsupportedAgentFilter ? undefined : activeResult.data,
+    isLoading: !unsupportedAgentFilter && activeResult.isLoading,
+    isError: unsupportedAgentFilter || activeResult.isError,
+    isSuccess: !unsupportedAgentFilter && activeResult.isSuccess,
     fetchStatus: activeResult.fetchStatus,
-    isPending: activeResult.isPending,
+    isPending: !unsupportedAgentFilter && activeResult.isPending,
     progress: useSSE ? sseResult.progress : null,
-    error: useSSE ? sseResult.error : (trpcResult.error?.message ?? null),
+    error: (() => {
+      if (unsupportedAgentFilter)
+        return "Clear the Agent filter to view this widget.";
+      if (useSSE) return sseResult.error;
+      return trpcResult.error?.message ?? null;
+    })(),
   };
 };

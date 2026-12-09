@@ -76,8 +76,7 @@ export function AgentGallery({
   const names = discovery.names
     .flatMap((agent): Array<AgentName & { confirmed?: true }> => {
       const confirmation = confirmations.get(agent.name);
-      return confirmation?.status === "success" &&
-        (confirmation.names.length > 0 || confirmation.partial)
+      return confirmation?.status === "success" && confirmation.names.length > 0
         ? confirmation.names.map((name) => ({ ...name, confirmed: true }))
         : [agent];
     })
@@ -198,7 +197,10 @@ export function AgentGallery({
           {names.slice(0, shown).map((agent) => {
             if (isCappedFacetValue(agent.name) && !agent.confirmed) {
               const confirmation = confirmations.get(agent.name);
-              if (confirmation?.status === "error")
+              if (
+                confirmation?.status === "error" ||
+                (confirmation?.status === "success" && confirmation.partial)
+              )
                 return (
                   <AgentNameConfirmationCard
                     key={agent.name}

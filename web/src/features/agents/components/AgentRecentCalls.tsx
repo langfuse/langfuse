@@ -3,6 +3,7 @@ import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { ArrowRight } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
+import { AgentCardAction } from "./AgentCardAction";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
 import { agentHref } from "../lib/agentLinks";
@@ -82,7 +83,7 @@ export function AgentRecentCalls({
                 key={JSON.stringify([edge.from, edge.to])}
               >
                 <Card>
-                  <Card.Action
+                  <AgentCardAction
                     label={
                       edge.from +
                       " calls " +
@@ -105,7 +106,7 @@ export function AgentRecentCalls({
                     <span className="text-muted-foreground tabular-nums">
                       {edge.count}
                     </span>
-                  </Card.Action>
+                  </AgentCardAction>
                 </Card>
               </div>
             ))}

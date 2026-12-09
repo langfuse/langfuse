@@ -490,6 +490,10 @@ abstract class BaseEventsQueryBuilder extends AbstractCTEQueryBuilder {
     return `FROM ${this.getTableName()} e${this.buildSampleSection()}`;
   }
 
+  protected renderWhereClause(clauses: string[]): string {
+    return `WHERE ${clauses.join("\n  AND ")}`;
+  }
+
   /**
    * Build the final query string
    */
@@ -522,7 +526,7 @@ abstract class BaseEventsQueryBuilder extends AbstractCTEQueryBuilder {
     }
 
     if (allWhereClauses.length > 0) {
-      parts.push(`WHERE ${allWhereClauses.join("\n  AND ")}`);
+      parts.push(this.renderWhereClause(allWhereClauses));
     }
 
     // GROUP BY (only for aggregation queries)
@@ -637,6 +641,13 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder {
     ]
       .filter(Boolean)
       .join("\n");
+  }
+
+  protected override renderWhereClause(clauses: string[]): string {
+    if (!this.latestSpanBounds) return super.renderWhereClause(clauses);
+    // Keep the complete filter as a column across the logical-span boundary;
+    // ClickHouse 26.10 otherwise loses its header when folding tenant constants.
+    return `WHERE materialize(${clauses.join("\n  AND ")})`;
   }
 
   /**

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentsMvpApiScenario } from "../../scripts/seeder/scenarios/agents-mvp-api";
+import { buildAgentsMvpFixture } from "../../scripts/seeder/scenarios/agents-mvp";
+import { parseClickhouseUTCDateTimeFormat } from "../server";
 import { type ScenarioContext } from "../../scripts/seeder/scenarios/types";
 
 const context: ScenarioContext = {
@@ -19,6 +21,91 @@ afterEach(() => {
 });
 
 describe("public Agents preview seed", () => {
+  it("adds stable, varied activity within completed UTC days without changing baseline controls", () => {
+    const anchor = Date.parse("2026-12-09T00:00:00Z");
+    const baseParams = { ...params, days: 28 };
+    const baseline = buildAgentsMvpFixture(context, baseParams, anchor);
+    const fixture = buildAgentsMvpFixture(
+      context,
+      { ...baseParams, "activity-per-day": 24 },
+      anchor,
+    );
+    const larger = buildAgentsMvpFixture(
+      context,
+      { ...baseParams, "activity-per-day": 48 },
+      anchor,
+    );
+    const activity = fixture.observations.filter(
+      (row) => row.metadata?.fixture === "activity",
+    );
+    expect(activity.length).toBeGreaterThan(1000);
+    const signature = (row: (typeof activity)[number]) => [
+      row.id,
+      row.start_time,
+      row.end_time,
+      row.metadata,
+      row.usage_details,
+      row.cost_details,
+    ];
+    const largerById = new Map(larger.observations.map((row) => [row.id, row]));
+    expect(activity.map(signature)).toEqual(
+      activity.map((row) => signature(largerById.get(row.id)!)),
+    );
+    expect(
+      fixture.observations
+        .filter((row) => row.metadata?.fixture !== "activity")
+        .map(signature),
+    ).toEqual(baseline.observations.map(signature));
+    const names = new Set<string>();
+    for (const row of activity) {
+      const day = Number(row.trace_id!.match(/-d(\d+)-activity-/)![1]);
+      const from = anchor - (day + 1) * 86_400_000;
+      expect(
+        parseClickhouseUTCDateTimeFormat(row.start_time).getTime(),
+      ).toBeGreaterThanOrEqual(from);
+      expect(
+        parseClickhouseUTCDateTimeFormat(row.end_time!).getTime(),
+      ).toBeLessThan(from + 86_400_000);
+      for (const key of [
+        "attributes.agent.name",
+        "lc_agent_name",
+        "attributes.gen_ai.agent.name",
+      ])
+        if (row.metadata?.[key]) names.add(String(row.metadata[key]));
+    }
+    expect(names.size).toBeGreaterThanOrEqual(8);
+    expect(
+      new Set(activity.map((row) => row.usage_details.total)).size,
+    ).toBeGreaterThan(10);
+    expect(
+      activity.some(
+        (row) =>
+          row.type === "GENERATION" &&
+          Object.keys(row.cost_details).length === 0,
+      ),
+    ).toBe(true);
+    expect(activity.some((row) => row.cost_details.total === 0)).toBe(true);
+    expect(activity.some((row) => row.level === "ERROR")).toBe(true);
+    const runs = activity.filter((row) => row.type === "AGENT");
+    const businessHours = runs.filter((row) => {
+      const hour = parseClickhouseUTCDateTimeFormat(
+        row.start_time,
+      ).getUTCHours();
+      return hour >= 8 && hour <= 17;
+    });
+    expect(businessHours.length / runs.length).toBeGreaterThan(0.65);
+    const recordedCost = activity.reduce(
+      (sum, row) => sum + (row.total_cost ?? 0),
+      0,
+    );
+    expect(recordedCost / runs.length).toBeGreaterThan(0.005);
+    expect(recordedCost / runs.length).toBeLessThan(0.05);
+    expect(
+      agentsMvpApiScenario.flags.some(
+        (flag) => flag.flag === "activity-per-day",
+      ),
+    ).toBe(false);
+  });
   it("rejects writes older than the legacy propagation trace-context window", async () => {
     await expect(
       agentsMvpApiScenario.run(context, {

@@ -37,6 +37,17 @@ type Node = {
   end: number;
   price?: "paid" | "unknown" | "free";
   error?: boolean;
+  usageInput?: number;
+  usageOutput?: number;
+  prices?: { input: number; output: number };
+};
+
+type Shape = {
+  key: string;
+  nodes: Node[];
+  at?: number;
+  fixture?: string;
+  title?: string;
 };
 
 const identity = (name: string, key: number): Record<string, string> => ({
@@ -82,7 +93,7 @@ const generation = (
   price,
 });
 
-const shapes = (): { key: string; nodes: Node[] }[] => [
+const shapes = (): Shape[] => [
   {
     key: "nested",
     nodes: [
@@ -323,6 +334,122 @@ const shapes = (): { key: string; nodes: Node[] }[] => [
   },
 ];
 
+function activityPrice(variant: number): "paid" | "unknown" | "free" {
+  if (variant < 5) return "unknown";
+  if (variant < 9) return "free";
+  return "paid";
+}
+
+function activityShapes(
+  seed: number,
+  day: number,
+  dayStart: number,
+  days: number,
+  nominal: number,
+): Shape[] {
+  if (nominal === 0) return [];
+  const weekend = [0, 6].includes(new Date(dayStart).getUTCDay());
+  const trend = 0.7 + (0.3 * (days - 1 - day)) / Math.max(1, days - 1);
+  const count = Math.max(
+    1,
+    Math.round(
+      nominal *
+        (weekend ? 0.42 : 1) *
+        trend *
+        (0.85 + jitter(seed, 90_000 + day, 30) / 100),
+    ),
+  );
+  const agents = [
+    "Policy desk",
+    "Researcher",
+    "Planner",
+    "Archive",
+    "Support triage",
+    "Knowledge search",
+    "Quality reviewer",
+    "Inbox assistant",
+  ];
+  const hours = [
+    1, 1, 1, 1, 1, 2, 4, 8, 13, 16, 19, 21, 15, 20, 22, 18, 16, 11, 7, 5, 4, 3,
+    2, 1,
+  ];
+  const totalWeight = hours.reduce((sum, weight) => sum + weight, 0);
+  return Array.from({ length: count }, (_, index) => {
+    const sample = day * 10_000 + index * 19;
+    let remaining = jitter(seed, sample + 1, totalWeight - 1);
+    let hour = 0;
+    while (remaining >= hours[hour]) remaining -= hours[hour++];
+    const at =
+      hour * 3_600_000 +
+      jitter(seed, sample + 2, 54) * 60_000 +
+      jitter(seed, sample + 3, 59_999);
+    const duration = Math.round(
+      (3500 + jitter(seed, sample + 4, 40_000)) *
+        (hour >= 9 && hour <= 16 ? 1.3 : 0.85),
+    );
+    const name = agents[index % agents.length];
+    const failed = jitter(seed, sample + 5, 99) < 4;
+    const model = (
+      key: string,
+      start: number,
+      end: number,
+      alias: number,
+      variant: number,
+    ): Node => ({
+      ...generation(
+        key,
+        "run",
+        identity(name, alias),
+        start,
+        end,
+        activityPrice(variant),
+      ),
+      usageInput: 1500 + jitter(seed, sample + start, 4000),
+      usageOutput: 200 + jitter(seed, sample + end, 1200),
+      prices: { input: 0.000001, output: 0.000004 },
+    });
+    const first = model(
+      "draft",
+      100,
+      Math.round(duration * 0.35),
+      (index + 1) % 3,
+      jitter(seed, sample + 6, 99),
+    );
+    const last = model(
+      "answer",
+      Math.round(duration * 0.65),
+      duration - 100,
+      (index + 2) % 3,
+      jitter(seed, sample + 7, 99),
+    );
+    last.metadata = Object.fromEntries(NAME_KEYS.map((key) => [key, name]));
+    return {
+      key: `activity-${index}`,
+      fixture: "activity",
+      title: `${name}: ${failed ? "retry a delayed lookup" : "resolve a synthetic request"}`,
+      at,
+      nodes: [
+        {
+          ...runNode("run", null, name, index % 3, 0, duration),
+          error: failed,
+        },
+        first,
+        {
+          key: "lookup",
+          parent: "run",
+          name: "search_reference",
+          type: "TOOL",
+          metadata: identity(name, (index + 2) % 3),
+          start: Math.round(duration * 0.38),
+          end: Math.round(duration * 0.6),
+          error: failed,
+        },
+        last,
+      ],
+    };
+  });
+}
+
 export const buildAgentsMvpFixture = (
   ctx: ScenarioContext,
   params: Record<string, string | number | boolean>,
@@ -332,6 +459,15 @@ export const buildAgentsMvpFixture = (
   const days = params.days as number;
   const extraAgents = params["extra-agents"] as number;
   const withV4 = params.v4 as boolean;
+  const activityPerDay = Number(params["activity-per-day"] ?? 0);
+  if (
+    !Number.isInteger(activityPerDay) ||
+    activityPerDay < 0 ||
+    activityPerDay > 1000
+  )
+    throw new SeedError(
+      "--activity-per-day must be an integer between 0 and 1000",
+    );
   if (!Number.isInteger(days) || days < 1 || days > 30) {
     throw new SeedError("--days must be an integer between 1 and 30");
   }
@@ -356,19 +492,30 @@ export const buildAgentsMvpFixture = (
   const traceTimestamps: number[] = [];
   const observations: ObservationRecordInsertType[] = [];
   for (let day = 0; day < days; day++) {
-    for (const [shapeIndex, shape] of traceShapes.entries()) {
+    const dayShapes = [
+      ...traceShapes,
+      ...activityShapes(
+        ctx.seed,
+        day,
+        dayStart - (day + 1) * DAY_MS,
+        days,
+        activityPerDay,
+      ),
+    ];
+    for (const [shapeIndex, shape] of dayShapes.entries()) {
       const traceId = `${ctx.idPrefix}-d${day}-${shape.key}`;
       const timestamp =
         dayStart -
         (day + 1) * DAY_MS +
-        10 * 3_600_000 +
-        shapeIndex * 60_000 +
-        jitter(ctx.seed, day * 300 + shapeIndex, 5000);
+        (shape.at ??
+          10 * 3_600_000 +
+            shapeIndex * 60_000 +
+            jitter(ctx.seed, day * 300 + shapeIndex, 5000));
       const trace = createTrace({
         id: traceId,
         project_id: ctx.projectId,
         environment: ctx.environment,
-        name: `agents: ${shape.key}`,
+        name: shape.title ?? `agents: ${shape.key}`,
         timestamp,
         user_id: day % 2 === 0 ? "synthetic-alex" : "synthetic-sam",
         session_id: null,
@@ -377,7 +524,10 @@ export const buildAgentsMvpFixture = (
         tags: ["seed", "agents-mvp", shape.key],
         public: false,
         bookmarked: false,
-        metadata: { scenario: "agents-mvp", fixture: shape.key },
+        metadata: {
+          scenario: "agents-mvp",
+          fixture: shape.fixture ?? shape.key,
+        },
         input: JSON.stringify({
           task: "Summarize the synthetic policy guide.",
         }),
@@ -390,10 +540,12 @@ export const buildAgentsMvpFixture = (
       traceTimestamps.push(timestamp);
       for (const [nodeIndex, node] of shape.nodes.entries()) {
         const usageInput =
+          node.usageInput ??
           200 + jitter(ctx.seed, nodeIndex + shapeIndex * 50, 900);
         const usageOutput =
+          node.usageOutput ??
           50 + jitter(ctx.seed, nodeIndex + shapeIndex * 70, 400);
-        const usage = generationUsageCost(usageInput, usageOutput);
+        const usage = generationUsageCost(usageInput, usageOutput, node.prices);
         let providedCostDetails: Record<string, number> =
           usage.provided_cost_details;
         let costDetails: Record<string, number> = usage.cost_details;
@@ -430,7 +582,7 @@ export const buildAgentsMvpFixture = (
             output: JSON.stringify({ result: "Synthetic result." }),
             metadata: {
               scenario: "agents-mvp",
-              fixture: shape.key,
+              fixture: shape.fixture ?? shape.key,
               ...node.metadata,
             },
             provided_model_name:
@@ -483,10 +635,22 @@ export const buildAgentsMvpFixture = (
       observations: observations.length,
       events: events.length,
       splitAliasRows: days * 6,
-      overlappingRows: days * 2,
+      overlappingRows: observations.filter(
+        (row) =>
+          NAME_KEYS.filter((key) => row.metadata?.[key]).length >= 2 &&
+          new Set(NAME_KEYS.map((key) => row.metadata?.[key]).filter(Boolean))
+            .size === 1,
+      ).length,
       conflictingRows: days,
-      unknownPriceRows: days * 2,
-      zeroPriceRows: days * 2,
+      unknownPriceRows: observations.filter(
+        (row) => row.provided_model_name === "seed-unknown-model",
+      ).length,
+      zeroPriceRows: observations.filter(
+        (row) => row.provided_model_name === "seed-free-model",
+      ).length,
+      activityTraces: traces.filter(
+        (trace) => trace.metadata?.fixture === "activity",
+      ).length,
       missingParentTraces: days,
       siblingExecutions: days * 3,
     },
@@ -594,10 +758,10 @@ const run = async (
       ? {
           events: events.length,
           splitAliasRows: days * 6,
-          overlappingRows: days * 2,
+          overlappingRows: summary.counts.overlappingRows,
           conflictingRows: days,
-          unknownPriceRows: days * 2,
-          zeroPriceRows: days * 2,
+          unknownPriceRows: summary.counts.unknownPriceRows,
+          zeroPriceRows: summary.counts.zeroPriceRows,
         }
       : {}),
   };
@@ -629,6 +793,13 @@ export const agentsMvpScenario: ScenarioDefinition = {
       type: "number",
       default: 0,
       description: "additional named agents for viewport scheduling (0–200)",
+    },
+    {
+      flag: "activity-per-day",
+      type: "number",
+      default: 0,
+      description:
+        "nominal positive executions per completed day, with hourly/weekday variation (0–1000; direct seed only)",
     },
     {
       flag: "v4",

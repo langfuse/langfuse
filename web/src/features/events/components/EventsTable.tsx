@@ -100,8 +100,11 @@ import {
 import {
   type TableDateRange,
   TABLE_AGGREGATION_OPTIONS,
+  rangeToString,
 } from "@/src/utils/date-range-utils";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
+import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
+import { AgentFilter } from "@/src/features/agents/components/AgentFilter";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { DataTableRefreshButton } from "@/src/components/table/DataTableRefreshButton";
 import { MobileFiltersSheet } from "@/src/features/events/components/MobileFiltersSheet";
@@ -284,6 +287,8 @@ export type EventsTableProps = {
   projectId: string;
   /** Immutable server-owned membership, applied before paging and aggregation. */
   agentScope?: AgentScope;
+  /** URL-owned selection on the native Tracing page. */
+  onAgentChange?: (name: string | null) => void;
   userId?: string;
   promptName?: string;
   promptVersion?: number;
@@ -345,6 +350,7 @@ const toStartTimeFilterState = (range?: TableDateRange): TimeFilter[] =>
 export default function ObservationsEventsTable({
   projectId,
   agentScope,
+  onAgentChange,
   userId,
   promptName,
   promptVersion,
@@ -599,7 +605,7 @@ export default function ObservationsEventsTable({
   const dateRangeFilter: FilterState = toStartTimeFilterState(rowsDateRange);
 
   const appRootDefault = useAppRootDefault({
-    enabled: enableAppRootDefault,
+    enabled: enableAppRootDefault && !agentScope,
     projectId,
   });
 
@@ -2130,6 +2136,20 @@ export default function ObservationsEventsTable({
   return (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
+        {showControlsInPageHeader &&
+          showToolbar &&
+          !isMobile &&
+          onAgentChange && (
+            <PageHeaderControlsPortal>
+              <AgentFilter
+                projectId={projectId}
+                dateRange={chartTimeWindow}
+                rangeToken={rangeToString(timeRange)}
+                value={agentScope?.name ?? null}
+                onValueChange={onAgentChange}
+              />
+            </PageHeaderControlsPortal>
+          )}
         {showControlsInPageHeader && showToolbar && !isMobile && (
           <TableHeaderControls
             timeRange={timeRange}
@@ -2212,7 +2232,16 @@ export default function ObservationsEventsTable({
               }
               headerControls={
                 showToolbar && (
-                  <div className="flex min-w-0 items-center gap-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1">
+                    {onAgentChange && (
+                      <AgentFilter
+                        projectId={projectId}
+                        dateRange={chartTimeWindow}
+                        rangeToken={rangeToString(timeRange)}
+                        value={agentScope?.name ?? null}
+                        onValueChange={onAgentChange}
+                      />
+                    )}
                     <TimeRangePicker
                       compact
                       timeRange={timeRange}
@@ -2695,9 +2724,22 @@ export default function ObservationsEventsTable({
                         observationId,
                         timestamp,
                       });
+                      const destination = new URL(
+                        observationUrl,
+                        window.location.origin,
+                      );
+                      if (agentScope) {
+                        destination.searchParams.set("agent", agentScope.name);
+                        destination.searchParams.set(
+                          "dateRange",
+                          rangeToString(chartTimeWindow),
+                        );
+                      }
 
                       window.open(
-                        getSafeRedirectPath(observationUrl),
+                        getSafeRedirectPath(
+                          destination.pathname + destination.search,
+                        ),
                         "_blank",
                         "noopener,noreferrer",
                       );

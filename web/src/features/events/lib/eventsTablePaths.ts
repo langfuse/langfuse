@@ -19,6 +19,13 @@ type BuildEventsTablePathForObservationTypeParams = {
   observationType: string;
 };
 
+function agentNavigationParams(url: URL) {
+  const params = new URLSearchParams();
+  const agent = url.searchParams.get("agent");
+  if (agent) params.set("agent", agent);
+  return params;
+}
+
 function buildEventsTablePathForStringFilter({
   currentPath,
   projectId,
@@ -31,7 +38,7 @@ function buildEventsTablePathForStringFilter({
   value: string;
 }) {
   const url = new URL(currentPath, "https://langfuse.local");
-  const params = new URLSearchParams();
+  const params = agentNavigationParams(url);
   const dateRange = url.searchParams.get("dateRange");
 
   if (dateRange) {
@@ -129,7 +136,7 @@ export function buildEventsTablePathForColumnFilter({
   coverTime?: Date;
 }) {
   const url = new URL(currentPath, "https://langfuse.local");
-  const params = new URLSearchParams();
+  const params = agentNavigationParams(url);
 
   const dateRange = url.searchParams.get("dateRange");
   if (coverTime && !(dateRange && rangeCovers(dateRange, coverTime))) {
@@ -179,7 +186,7 @@ export function buildEventsTablePathForMetadataFilter({
   target,
 }: BuildEventsTablePathForMetadataFilterParams) {
   const url = new URL(currentPath, "https://langfuse.local");
-  const params = new URLSearchParams();
+  const params = agentNavigationParams(url);
 
   const dateRange = url.searchParams.get("dateRange");
   if (dateRange) {

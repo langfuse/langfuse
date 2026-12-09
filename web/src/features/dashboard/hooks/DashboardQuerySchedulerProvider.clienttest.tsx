@@ -660,3 +660,79 @@ it.each([
     }
   },
 );
+
+it("inherits the dashboard agent filter before cache identity and blocks unsupported widgets", async () => {
+  let name: string | null = "Researcher";
+  let legacy = false;
+  const inputs: Array<{ agentScope?: { name: string } }> = [];
+  const fetchMock = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (request) => {
+      const parsed = JSON.parse(
+        new URL(String(request)).searchParams.get("input") ?? "{}",
+      ).json;
+      inputs.push(parsed);
+      const counts: Record<string, number> = { Researcher: 7, Archive: 13 };
+      const count = counts[parsed.agentScope?.name ?? ""] ?? 41;
+      return new Response(
+        JSON.stringify({
+          result: { data: { json: [{ count_count: count }] } },
+        }),
+        { headers: { "Content-Type": "application/json" } },
+      );
+    });
+  function Widget() {
+    const result = useScheduledDashboardExecuteQuery(
+      {
+        projectId: "project-inherited-filter",
+        version: legacy ? "v1" : "v2",
+        query: {
+          view: legacy ? "traces" : "observations",
+          dimensions: [],
+          metrics: [{ measure: "count", aggregation: "count" }],
+          filters: [],
+          timeDimension: null,
+          fromTimestamp: "2026-01-01T00:00:00.000Z",
+          toTimestamp: "2026-01-02T00:00:00.000Z",
+          orderBy: null,
+        },
+      },
+      { queryId: "inherited-agent-filter", meta: { silentAllErrors: true } },
+    );
+    return createElement(
+      "div",
+      null,
+      result.isSuccess ? String(result.data?.[0]?.count_count) : result.error,
+    );
+  }
+  const Page = api.withTRPC(() => {
+    const store = useDashboardQueryScheduler({ maxConcurrent: 3 });
+    return (
+      <DashboardQuerySchedulerProvider
+        store={store}
+        agentScope={name ? { name } : undefined}
+      >
+        <Widget />
+      </DashboardQuerySchedulerProvider>
+    );
+  });
+  try {
+    const { rerender } = render(createElement(Page));
+    await screen.findByText("7");
+    expect(inputs[0]?.agentScope).toEqual({ name: "Researcher" });
+    name = "Archive";
+    rerender(createElement(Page));
+    expect(screen.queryByText("7")).not.toBeInTheDocument();
+    await screen.findByText("13");
+    legacy = true;
+    rerender(createElement(Page));
+    await screen.findByText("Clear the Agent filter to view this widget.");
+    expect(inputs).toHaveLength(2);
+    name = null;
+    rerender(createElement(Page));
+    await screen.findByText("41");
+    expect(inputs[2]?.agentScope).toBeUndefined();
+  } finally {
+    fetchMock.mockRestore();
+  }
+});

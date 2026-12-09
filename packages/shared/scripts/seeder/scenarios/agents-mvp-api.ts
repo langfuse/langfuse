@@ -334,7 +334,7 @@ const run = async (
     );
   const fixture = buildAgentsMvpFixture(
     ctx,
-    { ...params, v4: true },
+    { ...params, "activity-per-day": 0, v4: true },
     referenceDay,
   );
   const batch = ingestionBatch(fixture);
@@ -489,16 +489,18 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
   target: "api",
   supportsV4: true,
   flags: [
-    ...agentsMvpScenario.flags.map((flag) =>
-      flag.flag === "days"
-        ? {
-            ...flag,
-            default: 6,
-            description:
-              "completed UTC days, limited to 1–6 to retain legacy trace context",
-          }
-        : flag,
-    ),
+    ...agentsMvpScenario.flags
+      .filter((flag) => flag.flag !== "activity-per-day")
+      .map((flag) =>
+        flag.flag === "days"
+          ? {
+              ...flag,
+              default: 6,
+              description:
+                "completed UTC days, limited to 1–6 to retain legacy trace context",
+            }
+          : flag,
+      ),
     {
       flag: "base-url",
       type: "string",

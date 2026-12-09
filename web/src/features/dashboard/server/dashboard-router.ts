@@ -25,7 +25,6 @@ import {
 } from "@langfuse/shared/src/server";
 import { executeQuery } from "@langfuse/shared/query/server";
 import {
-  query as customQuery,
   validateQuery,
   viewVersions,
   type SharedQueryParts,
@@ -40,11 +39,8 @@ import {
   singleFilterList,
   LANGFUSE_HOME_DASHBOARD_ID,
   type FilterState,
-  agentScopeSchema,
-  TracingSearchType,
-  hasValidTracingSearchTypes,
-  TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
 } from "@langfuse/shared";
+import { executeQueryInput } from "./executeQueryInput";
 import {
   hasProjectAccess,
   throwIfNoProjectAccess,
@@ -455,23 +451,7 @@ export const dashboardRouter = createTRPCRouter({
       return createHistogramData(data);
     }),
   executeQuery: protectedProjectProcedure
-    .input(
-      z
-        .object({
-          projectId: z.string(),
-          query: customQuery,
-          // Required on purpose: a client must decide the read path explicitly.
-          // An implicit v1 default let unresolved-session clients silently fire
-          // legacy-table queries for v4 users.
-          version: viewVersions,
-          agentScope: agentScopeSchema.optional(),
-          searchQuery: z.string().optional(),
-          searchType: z.array(TracingSearchType).optional(),
-        })
-        .refine(hasValidTracingSearchTypes, {
-          message: TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
-        }),
-    )
+    .input(executeQueryInput)
     .query(async ({ input }) => {
       // Deployment-level guard, not a per-user one: v2 reads the events
       // views, which exist whenever the deployment writes them. Monitors

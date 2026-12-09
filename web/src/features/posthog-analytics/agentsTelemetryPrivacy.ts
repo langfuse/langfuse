@@ -22,7 +22,7 @@ function sanitizeUrl(value: string, depth: number): string {
     procedures &&
     (procedures.split(",").some((name) => name.startsWith("agents.")) ||
       url.searchParams.get("input")?.includes("agentScope"));
-  if (agentPath || scopedRequest) {
+  if (agentPath || hasProjectAgentSelection(url) || scopedRequest) {
     if (agentPath) {
       const detail =
         url.searchParams.has("agent") || agentPath[0].split("/").length > 4;
@@ -63,6 +63,13 @@ function sanitizeString(value: string, depth: number): string {
   return value.replace(URL_IN_TEXT, (url) => sanitizeUrl(url, depth + 1));
 }
 
+function hasProjectAgentSelection(url: URL): boolean {
+  return (
+    /^\/project\/[^/]+(?:\/|$)/.test(url.pathname) &&
+    url.searchParams.has("agent")
+  );
+}
+
 /** Raw identity in the browser URL cannot be masked by Sentry's DOM recorder. */
 export function hasAgentIdentityInUrl(value: string): boolean {
   let url: URL;
@@ -72,8 +79,8 @@ export function hasAgentIdentityInUrl(value: string): boolean {
     return false;
   }
   return (
-    AGENTS_ROUTE.test(url.pathname) &&
-    (url.searchParams.has("agent") ||
+    hasProjectAgentSelection(url) ||
+    (AGENTS_ROUTE.test(url.pathname) &&
       url.pathname.split("/agents/")[1] !== undefined)
   );
 }

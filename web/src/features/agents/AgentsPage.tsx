@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/router";
 import { useSession } from "next-auth/react";
 import { useQueryParams } from "use-query-params";
@@ -19,11 +19,8 @@ import {
   DashboardQuerySchedulerProvider,
   useDashboardQueryScheduler,
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { useCanViewAgents } from "./hooks/useCanViewAgents";
-import {
-  agentNameSnapshotScope,
-  clearAgentNameSnapshots,
-} from "./lib/nameSnapshot";
+import { useAgentAccess } from "./hooks/useAgentAccess";
+import { agentNameSnapshotScope } from "./lib/nameSnapshot";
 import { AgentGallery } from "./components/AgentGallery";
 import { AgentDetail } from "./components/AgentDetail";
 import {
@@ -40,20 +37,9 @@ export default function AgentsPage() {
     typeof router.query.agent === "string" && router.query.agent.length > 0
       ? router.query.agent
       : undefined;
-  const canView = useCanViewAgents(projectId);
+  const canView = useAgentAccess(projectId);
   const accessPending =
     !router.isReady || !projectId || session.status === "loading";
-  // Browser persistence is cleared as soon as resolved access is lost.
-  useEffect(() => {
-    if (
-      session.status === "unauthenticated" ||
-      (router.isReady &&
-        !!projectId &&
-        session.status === "authenticated" &&
-        !canView)
-    )
-      clearAgentNameSnapshots();
-  }, [router.isReady, projectId, session.status, canView]);
   if (accessPending || !canView)
     return (
       <Page withPadding headerProps={{ title: "Agents", divider: false }}>

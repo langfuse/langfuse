@@ -1,4 +1,5 @@
 import { agentGraphScenario } from "./agent-graph";
+import { agentScopeScenario } from "./agent-scope";
 import { agentTimelineScenario } from "./agent-timeline";
 import { agentsMvpScenario } from "./agents-mvp";
 import { agentsMvpApiScenario } from "./agents-mvp-api";
@@ -37,6 +38,7 @@ export const scenarios: Record<string, ScenarioDefinition> = {
   "trace-tree": traceTreeScenario,
   "agent-timeline": agentTimelineScenario,
   "agent-graph": agentGraphScenario,
+  "agent-scope": agentScopeScenario,
   "agents-mvp": agentsMvpScenario,
   "agents-mvp-api": agentsMvpApiScenario,
   "assistant-skills": assistantSkillsScenario,
