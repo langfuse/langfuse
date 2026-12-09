@@ -237,7 +237,7 @@ describe("Topics map-scoped filters", () => {
     );
   });
 
-  it("prunes stale topic IDs only after facet options load, keeping valid siblings and non-topic filters", async () => {
+  it("prunes stale topic IDs only after facet options load, keeping valid siblings and non-topic filters", () => {
     const staleOnly: FilterState[number] = {
       column: "topics",
       type: "categoryOptions",
@@ -277,17 +277,41 @@ describe("Topics map-scoped filters", () => {
 
     // Once facet options finish loading, prune retired IDs and clauses while keeping valid ones.
     rerender({ hookFacets: facets, facetsReady: true });
-    const expected: FilterState = [{ ...mixed, value: ["billing"] }, env];
-    expect(result.current.filters).toEqual(expected);
+    expect(result.current.filters).toEqual([
+      { ...mixed, value: ["billing"] },
+      env,
+    ]);
+    unmount();
+  });
 
-    await waitFor(() => {
-      const persisted = JSON.parse(
-        sessionStorage.getItem("topics-trace-filters-v3") ?? "{}",
-      ) as Record<string, { filter: string }>;
-      expect(persisted[JSON.stringify(["project", "map-a"])]?.filter).toBe(
-        encodeFiltersGeneric(expected),
-      );
-    });
+  it("keeps manually entered unmatched topic filters as typed until facets change on a refit", () => {
+    const typedTypo: FilterState[number] = {
+      column: "topics",
+      type: "categoryOptions",
+      key: "Intent",
+      operator: "any of",
+      value: ["Biling"],
+    };
+    const { result, rerender, unmount } = setup("", "project", "map-a");
+    rerender({ hookFacets: facets, facetsReady: true });
+
+    act(() => result.current.setFilters([typedTypo]));
+    expect(result.current.filters).toEqual([typedTypo]);
+
+    // When a refit publishes a new topic set, previously selected topics that disappeared are pruned.
+    act(() => result.current.setFilters([topic]));
+    expect(result.current.filters).toEqual([topic]);
+
+    const refitFacets = [
+      {
+        facetId: "intent",
+        name: "Intent",
+        topics: [{ id: "support", name: "Support" }],
+      },
+      facets[1]!,
+    ];
+    rerender({ hookFacets: refitFacets, facetsReady: true });
+    expect(result.current.filters).toEqual([]);
     unmount();
   });
 });

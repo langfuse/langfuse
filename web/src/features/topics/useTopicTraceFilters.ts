@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useMemo, useState } from "react";
 import { StringParam, useQueryParam } from "use-query-params";
 import { encodeFiltersGeneric, type FilterState } from "@langfuse/shared";
 import { z } from "zod";
@@ -72,33 +72,38 @@ export function useTopicTraceFilters(
         : [],
     [facetsReady, facets],
   );
+  const facetsFingerprint = useMemo(
+    () =>
+      loadedFacets
+        .map((facet) => {
+          const ids = new Set([
+            ...facet.topics.map((topic) => topic.id),
+            ...(facet.map?.topics.map((topic) => topic.id) ?? []),
+          ]);
+          return `${facet.facetId ?? facet.name}:${[...ids].sort().join(",")}`;
+        })
+        .join("|"),
+    [loadedFacets],
+  );
+  // Filters explicitly entered against the current facet set stay as typed (e.g. typos);
+  // restored snapshots and filters whose topics disappeared after a refit are pruned.
+  const [manualFilter, setManualFilter] = useState<{
+    storageKey: string;
+    filter: string;
+    facetsFingerprint: string;
+  } | null>(null);
+  const isManualForCurrentFacets =
+    manualFilter !== null &&
+    manualFilter.storageKey === storageKey &&
+    manualFilter.filter === snapshot.filter &&
+    manualFilter.facetsFingerprint === facetsFingerprint;
   const filters = useMemo(
     () =>
-      loadedFacets.length > 0
+      loadedFacets.length > 0 && !isManualForCurrentFacets
         ? pruneStaleTopicFilters(rawFilters, loadedFacets)
         : rawFilters,
-    [loadedFacets, rawFilters],
+    [loadedFacets, isManualForCurrentFacets, rawFilters],
   );
-  const prunedFilter =
-    mapId !== undefined && loadedFacets.length > 0 && filters !== rawFilters
-      ? encodeFiltersGeneric(filters)
-      : null;
-
-  useEffect(() => {
-    if (prunedFilter === null) return;
-    setStored((previous: unknown) => {
-      const parsedPrevious = snapshotsSchema.safeParse(previous);
-      const previousSnapshots = parsedPrevious.success
-        ? parsedPrevious.data
-        : emptySnapshots;
-      const current = previousSnapshots[storageKey] ?? emptySnapshot;
-      if (current.filter === prunedFilter) return previous;
-      return {
-        ...previousSnapshots,
-        [storageKey]: { ...current, filter: prunedFilter },
-      };
-    });
-  }, [prunedFilter, setStored, storageKey]);
 
   function updateSnapshot(patch: Partial<FacetFilterSnapshot>) {
     if (!selectedFacetId || mapId === undefined) return;
@@ -115,6 +120,17 @@ export function useTopicTraceFilters(
     });
   }
 
+  function setFilters(nextFilters: FilterState) {
+    if (!selectedFacetId || mapId === undefined) return;
+    const encoded = encodeFiltersGeneric(nextFilters);
+    setManualFilter(
+      loadedFacets.length > 0
+        ? { storageKey, filter: encoded, facetsFingerprint }
+        : null,
+    );
+    updateSnapshot({ filter: encoded });
+  }
+
   function selectFacet(nextFacetId: string) {
     if (nextFacetId !== selectedFacetId) setFacetId(nextFacetId);
   }
@@ -123,8 +139,7 @@ export function useTopicTraceFilters(
     selectedFacetId,
     selectFacet,
     filters,
-    setFilters: (filters: FilterState) =>
-      updateSnapshot({ filter: encodeFiltersGeneric(filters) }),
+    setFilters,
     searchQuery: snapshot.search,
     setSearchQuery: (search: string | null) => updateSnapshot({ search }),
   };
