@@ -52,13 +52,26 @@ export function findThread(
   return threads.findLast((thread) => {
     const defining = thread.messages.filter(contributesToContinuity);
     if (defining.length === 0) return false;
-    const missing = defining.filter(
+    let missing = defining.filter(
       (message) => !incoming.has(message.identityKey),
     );
     if (missing.length === 0) return true;
-    if (!missing.every(hasMedia)) return false;
 
     const strippedInput = toolCalls.stripClaimedResults(thread, input);
+    if (strippedInput !== input) {
+      const strippedIncoming = new Set(
+        strippedInput
+          .filter(contributesToContinuity)
+          .map((message) => message.identityKey),
+      );
+      missing = defining.filter(
+        (message) => !strippedIncoming.has(message.identityKey),
+      );
+      if (missing.length === 0) return true;
+    }
+
+    if (!missing.every(hasMedia)) return false;
+
     const replacedMedia = findReplacedMedia(thread.messages, strippedInput);
     return missing.every((message) => replacedMedia.shown.has(message));
   });

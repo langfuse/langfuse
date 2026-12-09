@@ -93,6 +93,8 @@ export function createToolCallRegistry() {
     input: NormalizedMessage[],
   ): Map<Part, Call | undefined> {
     const claimed = new Map<Part, Call | undefined>();
+    const threadCalls = callsByThread.get(thread);
+    if (!threadCalls) return claimed;
 
     // Reused IDs need complete, ordered call history to disambiguate results.
     const totals = new Map<string, number>();
@@ -103,7 +105,6 @@ export function createToolCallRegistry() {
       }
     }
     const occurrences = new Map<string, number>();
-    const threadCalls = callsByThread.get(thread);
     for (const message of input) {
       for (const part of message.parts) {
         if (part.type === "tool-call" && part.toolCallId)
@@ -113,7 +114,7 @@ export function createToolCallRegistry() {
           );
         if (part.type !== "tool-result" || !part.toolCallId) continue;
 
-        const matches = threadCalls?.get(part.toolCallId);
+        const matches = threadCalls.get(part.toolCallId);
         const total = totals.get(part.toolCallId) ?? 0;
         const occurrence = occurrences.get(part.toolCallId) ?? 0;
 
