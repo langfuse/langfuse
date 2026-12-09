@@ -18,7 +18,7 @@ const SESSION_TIMELINE_SCROLL_PADDING_PX = 16;
 const SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS = 80;
 const SESSION_TIMELINE_HIGHLIGHT_MS = 1_500;
 /** Reveals the feed if the opened turn never finishes measuring. */
-export const SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS = 4_000;
+const SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS = 4_000;
 
 function getInstantOpenScrollTop(
   feed: HTMLElement,

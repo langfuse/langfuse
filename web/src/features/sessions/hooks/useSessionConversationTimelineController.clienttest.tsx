@@ -1,9 +1,6 @@
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS,
-  useSessionConversationTimelineController,
-} from "./useSessionConversationTimelineController";
+import { useSessionConversationTimelineController } from "./useSessionConversationTimelineController";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
 import { getScrollSpyAnchor } from "@/src/hooks/useVirtualizedScrollSpy";
 
@@ -716,7 +713,7 @@ describe("useSessionConversationTimelineController", () => {
     );
     expect(result.current.entrySettled).toBe(false);
     act(() => {
-      vi.advanceTimersByTime(SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS);
+      vi.advanceTimersByTime(4_000);
     });
     expect(result.current.entrySettled).toBe(true);
   });
