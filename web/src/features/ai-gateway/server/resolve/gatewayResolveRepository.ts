@@ -149,7 +149,8 @@ export class GatewayResolveRepository {
       select: { payload: true, grantId: true, expiresAt: true },
     });
     const payload = token?.payload as
-      { aud?: unknown; scope?: unknown; accountId?: unknown } | undefined;
+      | { aud?: unknown; scope?: unknown; accountId?: unknown }
+      | undefined;
     if (
       !token?.grantId ||
       payload?.aud !== getGatewayResource() ||
