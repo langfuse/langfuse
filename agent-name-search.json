@@ -1,0 +1,12 @@
+{
+  "sourceHead": "27bc959663ea26d29cf9254554f4f57d893dcd7a",
+  "environment": "localhost:3018",
+  "data": "deterministic synthetic agents-mvp, 28 days, activity-per-day 160",
+  "browser": "Chrome, laptop light/dark and 390px mobile",
+  "files": {
+    "agent-name-search.png": "/private/tmp/agents-tracing-agent-name-search.png",
+    "agent-name-search-dark.png": "/private/tmp/agents-tracing-agent-name-search-dark.png",
+    "agent-name-search-mobile.png": "/private/tmp/agents-tracing-agent-name-search-mobile.png"
+  },
+  "result": "autocomplete, alias, companion filters, rejected negation, clear, Back, dropdown and reload passed; 28 loaded matching rows; zero page/API errors"
+}
