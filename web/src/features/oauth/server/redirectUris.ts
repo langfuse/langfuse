@@ -1,14 +1,13 @@
 /**
  * The fixed callbacks of hosted MCP clients that self-registered clients may
- * use, matched exactly: another page on these hosts that reflects or forwards
- * the query string would hand the code to whoever started the flow.
+ * use, matched exactly: a page that reflects or forwards the query string
+ * would hand the code to whoever started the flow. vscode.dev/redirect is such
+ * a forwarder (it follows `state`), so VS Code uses its loopback callback.
  */
 const HOSTED_CALLBACKS = new Set([
   "https://claude.ai/api/mcp/auth_callback",
   "https://claude.com/api/mcp/auth_callback",
   "https://chatgpt.com/connector_platform_oauth_redirect",
-  "https://vscode.dev/redirect",
-  "https://insiders.vscode.dev/redirect",
 ]);
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -31,17 +30,13 @@ const REVERSE_DNS_SCHEME = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:$/;
 /**
  * isAdminRedirectUri reports whether an operator may register a redirect URI:
  * any https callback, an http one on loopback only (RFC 9700 §2.1), or an app
- * scheme. Plain http elsewhere would send codes over the network unencrypted.
+ * scheme, which only public (native) applications accept. Plain http elsewhere
+ * would send codes over the network unencrypted.
  */
 export function isAdminRedirectUri(uri: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(uri);
-  } catch {
-    return false;
-  }
-  if (url.protocol === "http:") return LOOPBACK_HOSTS.has(url.hostname);
-  return true;
+  const url = URL.parse(uri);
+  if (!url) return false;
+  return url.protocol !== "http:" || LOOPBACK_HOSTS.has(url.hostname);
 }
 
 /**
@@ -51,13 +46,8 @@ export function isAdminRedirectUri(uri: string): boolean {
  * known hosted MCP client.
  */
 export function isRegistrableRedirectUri(uri: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(uri);
-  } catch {
-    return false;
-  }
-  if (url.hash || url.username || url.password) return false;
+  const url = URL.parse(uri);
+  if (!url || url.hash || url.username || url.password) return false;
   if (url.protocol === "http:") return LOOPBACK_HOSTS.has(url.hostname);
   if (url.protocol === "https:") {
     return !url.search && HOSTED_CALLBACKS.has(`${url.origin}${url.pathname}`);

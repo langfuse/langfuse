@@ -1,7 +1,7 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { z } from "zod";
 
-import { prisma } from "@langfuse/shared/src/db";
+import { prisma, type OAuthApplication } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
@@ -11,7 +11,7 @@ import {
   toClientMetadata,
 } from "@/src/features/oauth/server/applications";
 import { isOAuthServerEnabled } from "@/src/features/oauth/server/config";
-import { getOAuthProvider } from "@/src/features/oauth/server/provider";
+import { clientMetadataError } from "@/src/features/oauth/server/provider";
 import { isAdminRedirectUri } from "@/src/features/oauth/server/redirectUris";
 import { isApiScope } from "@/src/features/oauth/scopes";
 
@@ -24,7 +24,7 @@ const CreateApplicationSchema = z.object({
         .max(2000)
         .refine(
           isAdminRedirectUri,
-          "Use https, an app scheme or loopback http",
+          "Use https or loopback http, or an app scheme for a public application",
         ),
     )
     .min(1)
@@ -46,15 +46,9 @@ const APPLICATION_SELECT = {
   createdAt: true,
 } as const;
 
-function toResponse(application: {
-  clientId: string;
-  name: string;
-  redirectUris: string[];
-  scopes: string[];
-  clientSecretHash: string | null;
-  isFirstParty: boolean;
-  createdAt: Date;
-}) {
+function toResponse(
+  application: Pick<OAuthApplication, keyof typeof APPLICATION_SELECT>,
+) {
   return {
     clientId: application.clientId,
     name: application.name,
@@ -121,16 +115,9 @@ export default async function handler(
     isFirstParty: parsed.data.firstParty,
   };
 
-  const provider = await getOAuthProvider();
-  try {
-    await provider.Client.validate(toClientMetadata(data));
-  } catch (error) {
-    const description =
-      (error as { error_description?: string }).error_description ??
-      "Invalid client metadata";
-    res
-      .status(400)
-      .json({ error: "Invalid application", details: description });
+  const invalid = await clientMetadataError(toClientMetadata(data));
+  if (invalid !== undefined) {
+    res.status(400).json({ error: "Invalid application", details: invalid });
     return;
   }
 

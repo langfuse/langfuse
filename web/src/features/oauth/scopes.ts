@@ -18,12 +18,11 @@ type ApiScopeDefinition = {
 
 /**
  * GATEWAY_SCOPE lets a client call models through the AI gateway as the user.
- * Unlike the other API scopes it is bound to an organization, not a project,
- * and is only granted for the gateway resource.
+ * It is only granted for the gateway resource.
  */
 export const GATEWAY_SCOPE = "gateway:invoke";
 
-/** API_SCOPES apply to the one project the user picks at consent. A `:write` scope includes its `:read` actions. */
+/** API_SCOPES apply to the projects of the organization the user picks at consent. A `:write` scope includes its `:read` actions. */
 const API_SCOPES = {
   "project:read": {
     description: "Read the project's name and settings",

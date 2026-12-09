@@ -9,7 +9,7 @@ import {
   toClientMetadata,
 } from "@/src/features/oauth/server/applications";
 import { isOAuthServerEnabled } from "@/src/features/oauth/server/config";
-import { getOAuthProvider } from "@/src/features/oauth/server/provider";
+import { clientMetadataError } from "@/src/features/oauth/server/provider";
 import { isRegistrableRedirectUri } from "@/src/features/oauth/server/redirectUris";
 import { MCP_CLIENT_SCOPES } from "@/src/features/oauth/scopes";
 
@@ -96,16 +96,9 @@ export default async function handler(
     redirectUris: parsed.data.redirect_uris,
     scopes: MCP_CLIENT_SCOPES,
   };
-  const provider = await getOAuthProvider();
-  try {
-    await provider.Client.validate(toClientMetadata(data));
-  } catch (error) {
-    registrationError(
-      res,
-      "invalid_client_metadata",
-      (error as { error_description?: string }).error_description ??
-        "Invalid client metadata",
-    );
+  const invalid = await clientMetadataError(toClientMetadata(data));
+  if (invalid !== undefined) {
+    registrationError(res, "invalid_client_metadata", invalid);
     return;
   }
 

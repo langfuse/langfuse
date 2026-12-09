@@ -1,7 +1,13 @@
 import { createHmac } from "crypto";
 
 import { prisma } from "@langfuse/shared/src/db";
-import { logger } from "@langfuse/shared/src/server";
+import {
+  addSecureOutboundConnectionValidation,
+  isIPAddress,
+  logger,
+  type RequestInitWithDispatcher,
+  validateOutboundResolvedIp,
+} from "@langfuse/shared/src/server";
 import { exportJWK, generateKeyPair, type JWK } from "jose";
 import Provider, {
   type ClientMetadata,
@@ -95,6 +101,37 @@ function apiScopesAllowed(client: {
 }): string[] {
   if (client.clientIdMetadataDocument) return MCP_CLIENT_SCOPES;
   return (client[API_SCOPES_METADATA] as string[] | undefined) ?? [];
+}
+
+const CLIENT_DOCUMENT_LOG_CONTEXT = "OAuth client metadata document";
+
+/**
+ * fetchClientMetadataDocument refuses internal addresses before connecting;
+ * the provider's own guard only closes the socket once it is connected.
+ * Hostnames are checked as they resolve, so DNS rebinding is covered, but a
+ * literal address is never looked up and is checked here. The provider's
+ * dispatcher is dropped, as addSecureOutboundConnectionValidation keeps one it
+ * is given.
+ */
+async function fetchClientMetadataDocument(
+  url: string | URL | Request,
+  { dispatcher: _dispatcher, ...options }: RequestInitWithDispatcher = {},
+): Promise<Response> {
+  const { hostname } = new URL(url instanceof Request ? url.url : url);
+  if (isIPAddress(hostname)) {
+    validateOutboundResolvedIp({
+      hostname,
+      ip: hostname,
+      whitelist: { hosts: [], ips: [], ip_ranges: [] },
+      logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
+    });
+  }
+  return fetch(
+    url,
+    addSecureOutboundConnectionValidation(options, {
+      logContext: CLIENT_DOCUMENT_LOG_CONTEXT,
+    }),
+  );
 }
 
 function escapeHtml(value: string): string {
@@ -219,9 +256,12 @@ async function createProvider(): Promise<Provider> {
       RefreshToken: 30 * DAY,
     },
     rotateRefreshToken: true,
-    // OAuth clients expect refresh tokens without asking for offline_access.
+    // OAuth clients expect refresh tokens without asking for offline_access,
+    // and tokens that last as long as their grant, not the browser session.
     issueRefreshToken: async (_ctx, client) =>
       client.grantTypeAllowed("refresh_token"),
+    expiresWithSession: async () => false,
+    fetch: fetchClientMetadataDocument,
     // Every authorization asks for consent, so the user picks the organization each time.
     loadExistingGrant: async (ctx) => {
       const grantId = ctx.oidc.result?.consent?.grantId;
@@ -295,13 +335,22 @@ async function createProvider(): Promise<Provider> {
   provider.use(async (ctx, next) => {
     await next();
     if (ctx.oidc?.route === "discovery") {
-      const body = ctx.body as {
+      const body = ctx.body as Record<string, unknown> & {
         scopes_supported: string[];
-        registration_endpoint?: string;
       };
       body.scopes_supported = [...body.scopes_supported, ...API_SCOPE_NAMES];
-      // From the configured issuer, not the request's forwarded host.
       body.registration_endpoint = `${getIssuer()}${OAUTH_MOUNT_PATH}/register`;
+      // Discovery may be cached, so its URLs take the configured issuer's
+      // origin, never the request's (possibly forwarded) host.
+      const { origin } = new URL(getIssuer());
+      for (const [key, value] of Object.entries(body)) {
+        if (
+          typeof value === "string" &&
+          (key.endsWith("_endpoint") || key === "jwks_uri")
+        ) {
+          body[key] = `${origin}${new URL(value).pathname}`;
+        }
+      }
     }
   });
   provider.on("server_error", (_ctx, error) => {
@@ -320,4 +369,20 @@ export function getOAuthProvider(): Promise<Provider> {
     });
   }
   return providerPromise;
+}
+
+/** clientMetadataError validates client metadata as the provider will load it, returning why it is refused. */
+export async function clientMetadataError(
+  metadata: ClientMetadata,
+): Promise<string | undefined> {
+  const provider = await getOAuthProvider();
+  try {
+    await provider.Client.validate(metadata);
+    return undefined;
+  } catch (error) {
+    return (
+      (error as { error_description?: string }).error_description ??
+      "Invalid client metadata"
+    );
+  }
 }
