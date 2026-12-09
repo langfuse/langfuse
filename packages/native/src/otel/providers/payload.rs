@@ -460,12 +460,6 @@ fn prepend_system_instructions(
     let Some(mut messages) = owned_messages(&input) else {
         return input;
     };
-    if messages
-        .iter()
-        .any(|message| message.get("role") == Some(&Value::String("system".into())))
-    {
-        return input;
-    }
     let content = match parse_cache
         .parse_or_self(Some(instructions))
         .expect("instructions present")
@@ -494,6 +488,9 @@ fn prepend_system_instructions(
         }
         value => js_string_value(value).unwrap_or_else(|| javascript_string(value).into()),
     };
+    if system_messages_contain_instructions(&messages, &content) {
+        return input;
+    }
     messages.insert(0, json_message("system", Value::String(content)));
     if input.is_string() {
         Value::String(
@@ -501,6 +498,82 @@ fn prepend_system_instructions(
         )
     } else {
         Value::Array(messages)
+    }
+}
+
+fn system_messages_contain_instructions(messages: &[Value], instructions: &JsString) -> bool {
+    let mut system_content = JsString::default();
+    let mut has_system_message = false;
+    for message in messages
+        .iter()
+        .filter(|message| message.get("role").and_then(Value::as_str) == Some("system"))
+    {
+        if has_system_message {
+            system_content.push_str("\n");
+        }
+        let content = system_message_content(message);
+        system_content.push_slice(&content, 0..content.len());
+        has_system_message = true;
+    }
+
+    let mut haystack = Vec::with_capacity(system_content.as_bytes().len() + 2);
+    haystack.push(b'\n');
+    haystack.extend_from_slice(system_content.as_bytes());
+    haystack.push(b'\n');
+    let mut needle = Vec::with_capacity(instructions.as_bytes().len() + 2);
+    needle.push(b'\n');
+    needle.extend_from_slice(instructions.as_bytes());
+    needle.push(b'\n');
+    memchr::memmem::find(&haystack, &needle).is_some()
+}
+
+fn system_message_content(message: &Value) -> JsString {
+    if let Some(Value::String(content)) = message.get("content") {
+        return content.clone();
+    }
+    let parts = message
+        .get("parts")
+        .filter(|parts| !parts.is_null())
+        .or_else(|| message.get("content"));
+    let Some(parts) = parts.and_then(Value::as_array) else {
+        return JsString::default();
+    };
+
+    let mut content = JsString::default();
+    for (index, part) in parts.iter().enumerate() {
+        if index > 0 {
+            content.push_str("\n");
+        }
+        let part_content = part
+            .get("content")
+            .filter(|value| !value.is_null())
+            .or_else(|| part.get("text"))
+            .filter(|value| !value.is_null());
+        if let Some(part_content) = part_content {
+            let part_content = javascript_string_preserving_wtf8(part_content);
+            content.push_slice(&part_content, 0..part_content.len());
+        }
+    }
+    content
+}
+
+fn javascript_string_preserving_wtf8(value: &Value) -> JsString {
+    match value {
+        Value::String(value) => value.clone(),
+        Value::Array(values) => {
+            let mut string = JsString::default();
+            for (index, value) in values.iter().enumerate() {
+                if index > 0 {
+                    string.push_str(",");
+                }
+                if !value.is_null() {
+                    let value = javascript_string_preserving_wtf8(value);
+                    string.push_slice(&value, 0..value.len());
+                }
+            }
+            string
+        }
+        value => javascript_string(value).into(),
     }
 }
 
@@ -889,6 +962,94 @@ mod tests {
                 Value::Array(expected)
             );
         }
+    }
+
+    #[test]
+    fn appended_system_updates_keep_full_instructions_on_both_input_paths() {
+        let instructions = json!([{"type": "text", "content": "Answer briefly."}]);
+        let messages = json!([
+            {"role": "user", "parts": [{"type": "text", "content": "Hello"}]},
+            {"role": "system", "parts": [{"type": "text", "content": "The date is 2030-01-02."}]}
+        ]);
+        let expected = json!([
+            {"role": "system", "content": "Answer briefly."},
+            {"role": "user", "parts": [{"type": "text", "content": "Hello"}]},
+            {"role": "system", "parts": [{"type": "text", "content": "The date is 2030-01-02."}]}
+        ]);
+
+        let mut actual = Vec::new();
+        for (scope, input_key) in [
+            ("pydantic-ai", "pydantic_ai.all_messages"),
+            ("other", "gen_ai.input.messages"),
+        ] {
+            let mut attributes = JsonObject::new();
+            attributes.insert(input_key.into(), json!(messages.to_json_string()));
+            attributes.insert(
+                "gen_ai.system_instructions".into(),
+                json!(instructions.to_json_string()),
+            );
+            let io = extract_input_output(
+                scope,
+                &attributes,
+                Vec::new(),
+                None,
+                &mut JsonParseCache::default(),
+            );
+            actual.push((scope, io.input));
+        }
+        let expected = vec![
+            ("pydantic-ai", Some(json!(expected.to_json_string()))),
+            ("other", Some(json!(expected.to_json_string()))),
+        ];
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn existing_system_content_only_suppresses_duplicate_instructions() {
+        let instructions = json!([
+            {"type": "text", "content": "You are helpful."},
+            {"type": "text", "content": "Answer briefly."}
+        ]);
+        let expected_content = "You are helpful.\nAnswer briefly.";
+        for system_messages in [
+            json!([{"role": "system", "content": "You are helpful.\nAnswer briefly."}]),
+            json!([{"role": "system", "parts": [{"type": "text", "content": expected_content}]}]),
+            json!([{"role": "system", "content": [{"type": "text", "text": expected_content}]}]),
+            json!([
+                {"role": "system", "content": "You are helpful."},
+                {"role": "system", "parts": [{"type": "text", "content": "Answer briefly."}]}
+            ]),
+        ] {
+            let input = json!([{"role": "user", "content": "hello"}]);
+            let mut messages = system_messages.as_array().unwrap().clone();
+            messages.extend(input.as_array().unwrap().clone());
+            let input = Value::Array(messages);
+            assert_eq!(
+                prepend_system_instructions(
+                    input.clone(),
+                    Some(&instructions),
+                    &mut JsonParseCache::default(),
+                ),
+                input,
+                "system messages={system_messages:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nested_system_content_preserves_wtf8_when_suppressing_duplicate_instructions() {
+        let instructions = Value::parse(r#"[{"type":"text","content":"\ud800"}]"#).unwrap();
+        let input =
+            Value::parse(r#"[{"role":"system","parts":[{"content":["\ud800"]}]}]"#).unwrap();
+
+        assert_eq!(
+            prepend_system_instructions(
+                input.clone(),
+                Some(&instructions),
+                &mut JsonParseCache::default(),
+            ),
+            input
+        );
     }
 
     #[test]
