@@ -192,6 +192,8 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
+  // PoC: parent topics above the leaves of global maps (Ward on the first map, model placement after).
+  LANGFUSE_TOPICS_HIERARCHY: z.enum(["true", "false"]).default("false"),
   // Continued maps keep every previous topic and add only novel fit topics, so maps stay stable between refits.
   LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
     .enum(["true", "false"])

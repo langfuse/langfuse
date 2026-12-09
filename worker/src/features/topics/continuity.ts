@@ -502,6 +502,7 @@ function continuePreviousTopic(
     radius,
     labels,
     metadata,
+    parentTopicId,
   }: TopicDefinition,
   successor: ClaimPrototype | undefined,
   newVersionId: (topicVersionId: string) => string,
@@ -513,6 +514,7 @@ function continuePreviousTopic(
       centroid: successor.centroid,
       radius: successor.radius,
       labels: successor.labels ?? labels,
+      ...(parentTopicId && { parentTopicId }),
       metadata: { continuity: { status: "continued", rule: "claim" } },
     };
   // A topic whose naming failed is named again, which needs a new version of the same topic.
@@ -525,6 +527,7 @@ function continuePreviousTopic(
     centroid,
     radius,
     labels,
+    ...(parentTopicId && { parentTopicId }),
     metadata: rest,
   };
 }

@@ -89,6 +89,7 @@ import {
 } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
+import { buildTopicHierarchy } from "./hierarchy";
 
 /** Where a fit's run and assignments belong. */
 type FitScope = Pick<
@@ -273,8 +274,15 @@ async function clusterFacet(
   progress: TopicFacetProgress,
   labeledSummaries: TopicSummary[],
   attempt: TopicRun | null,
-  previous: TopicRun | null,
+  previousRun: TopicRun | null,
 ) {
+  // PoC hierarchy: parents group leaves and are never fitted, carried or assigned; only the hierarchy reads them.
+  const previousParents =
+    previousRun?.topics.filter((topic) => topic.kind === "parent") ?? [];
+  const previous = previousRun && {
+    ...previousRun,
+    topics: previousRun.topics.filter((topic) => topic.kind !== "parent"),
+  };
   // Excluded labels are summarized but stay off the map.
   const facetName = definition?.name;
   const excludedLabels = definition?.settings.clustering.excludedLabels ?? [];
@@ -685,7 +693,7 @@ async function clusterFacet(
       );
     }
     await scope.save("naming");
-    const topics: TopicDefinition[] = [];
+    let topics: TopicDefinition[] = [];
     const named: NamedTopics = new Map();
     for (const group of evidence) {
       const retained = reused.get(group.id);
@@ -857,6 +865,22 @@ async function clusterFacet(
       if (label) metrics.result("naming", "generated");
       if (label && label.name === renamedFrom.get(group.id)?.name)
         metrics.result("naming", "name_kept");
+    }
+    if (env.LANGFUSE_TOPICS_HIERARCHY === "true" && !perLabel) {
+      const hierarchy = await buildTopicHierarchy({
+        models,
+        runId: run.id,
+        createdAt: run.createdAt,
+        leaves: topics,
+        previousParents,
+        sizes: new Map(evidence.map((group) => [group.id, group.count])),
+      });
+      topics = hierarchy.topics;
+      if (hierarchy.method)
+        run = {
+          ...run,
+          config: { ...run.config, hierarchy: hierarchy.method },
+        };
     }
     run = await saveTopicRun({ ...run, topics });
     // Readback returns the persisted classifier precision before creating any memberships.

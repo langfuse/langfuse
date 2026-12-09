@@ -21,7 +21,12 @@ export function topicAssignmentRows(input: {
   createdAt: string;
   coordinates?: Map<string, [number, number]>;
 }): TopicAssignment[] {
-  const { projectId, facet, embeddingConfig, run } = input;
+  const { projectId, facet, embeddingConfig } = input;
+  // Parents group leaves and are never assigned (PoC hierarchy).
+  const run = {
+    ...input.run,
+    topics: input.run.topics.filter((topic) => topic.kind !== "parent"),
+  };
   if (
     run.projectId !== projectId ||
     run.facetId !== facet.facetId ||
