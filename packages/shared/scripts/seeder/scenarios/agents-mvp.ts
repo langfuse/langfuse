@@ -326,6 +326,7 @@ const shapes = (): { key: string; nodes: Node[] }[] => [
 export const buildAgentsMvpFixture = (
   ctx: ScenarioContext,
   params: Record<string, string | number | boolean>,
+  dayStart = utcDayStartMs(),
 ) => {
   const startedAt = Date.now();
   const days = params.days as number;
@@ -339,7 +340,6 @@ export const buildAgentsMvpFixture = (
   }
 
   const writtenAt = Date.now();
-  const dayStart = utcDayStartMs();
   const traceShapes = shapes();
   for (let index = 0; index < extraAgents; index++) {
     const name = `Assistant ${String(index + 1).padStart(3, "0")}`;

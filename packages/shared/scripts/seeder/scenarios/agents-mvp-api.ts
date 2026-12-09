@@ -310,14 +310,40 @@ const run = async (
     );
   if (params.v4 === false)
     throw new SeedError("agents-mvp-api requires v4 event readback");
-  const fixture = buildAgentsMvpFixture(ctx, { ...params, v4: true });
+  const today = new Date(startedAt).toISOString().slice(0, 10);
+  if (params["verify-only"] === true && !params["reference-date"])
+    throw new SeedError(
+      "--verify-only requires --reference-date YYYY-MM-DD",
+      "use the UTC submission date printed by the original write command",
+    );
+  const referenceDate = String(params["reference-date"] || today);
+  const referenceDay = Date.parse(`${referenceDate}T00:00:00Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(referenceDate) ||
+    !Number.isFinite(referenceDay) ||
+    new Date(referenceDay).toISOString().slice(0, 10) !== referenceDate ||
+    referenceDate > today
+  )
+    throw new SeedError(
+      "--reference-date must be a valid UTC date no later than today",
+    );
+  if (params["verify-only"] !== true && referenceDate !== today)
+    throw new SeedError(
+      "New writes require today's UTC --reference-date",
+      "past dates are supported only with --verify-only to resume an existing fixture",
+    );
+  const fixture = buildAgentsMvpFixture(
+    ctx,
+    { ...params, v4: true },
+    referenceDay,
+  );
   const batch = ingestionBatch(fixture);
   const submittedEvents = params["verify-only"] === true ? 0 : batch.length;
   const summary: SeedSummary = {
     ...fixture.summary,
     scenario: "agents-mvp-api",
     target: "api",
-    params,
+    params: { ...params, "reference-date": referenceDate },
     counts: {
       ...fixture.summary.counts,
       ingestionEvents: batch.length,
@@ -358,6 +384,22 @@ const run = async (
       );
   }
 
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  ctx.log(`fixture UTC reference date: ${referenceDate}`);
+  ctx.log(
+    [
+      "resume without writes: pnpm run seed -- agents-mvp-api",
+      `--base-url ${quote(ctx.baseUrl)}`,
+      `--project ${quote(ctx.projectId)}`,
+      `--environment ${quote(ctx.environment)}`,
+      `--seed ${ctx.seed}`,
+      `--id-prefix ${quote(ctx.idPrefix)}`,
+      `--days ${params.days}`,
+      `--extra-agents ${params["extra-agents"]}`,
+      `--reference-date ${referenceDate}`,
+      "--v4 --verify-only",
+    ].join(" "),
+  );
   ctx.log(
     submittedEvents > 0
       ? "synthetic events accepted; verifying v4 propagation (up to 12 minutes)"
@@ -468,7 +510,14 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
       type: "boolean",
       default: false,
       description:
-        "verify previously submitted fixture IDs without posting ingestion events",
+        "verify previously submitted fixture IDs without writes; requires --reference-date",
+    },
+    {
+      flag: "reference-date",
+      type: "string",
+      default: "",
+      description:
+        "UTC submission date YYYY-MM-DD; writes default to today, verify-only requires the original date",
     },
   ],
   run,

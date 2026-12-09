@@ -11,7 +11,7 @@ export function AgentsEmptyState({
   changePeriod,
 }: {
   emptyPeriod: boolean;
-  changePeriod: () => void;
+  changePeriod?: () => void;
 }) {
   const { copy, isCopied } = useCopyToClipboard();
   const [copyFailed, setCopyFailed] = useState(false);
@@ -30,11 +30,11 @@ export function AgentsEmptyState({
       </EmptyState.Title>
       <EmptyState.Description>
         {emptyPeriod
-          ? "Try a wider period to find named agent observations."
+          ? "Try another period or trace a named agent run."
           : "Trace a named agent run to see its activity and open it in Tracing."}
       </EmptyState.Description>
       <EmptyState.Actions>
-        {emptyPeriod ? (
+        {emptyPeriod && changePeriod ? (
           <Button text="Show last 30 days" onClick={changePeriod} />
         ) : (
           <Button

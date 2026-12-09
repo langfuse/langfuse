@@ -16,6 +16,14 @@ import { AgentRecentCalls } from "./AgentRecentCalls";
 
 const PAGE_SIZE = 24;
 
+function nameLookupMessage(partial: boolean, limited: boolean) {
+  if (partial && limited)
+    return "Some full-name lookups failed or reached their limit; retry or narrow the period to resolve more names.";
+  if (partial)
+    return "Some full-name lookups failed; retry to confirm the remaining names.";
+  return "Name discovery is sampled and limited; narrow the period to resolve more names.";
+}
+
 export function AgentGallery({
   projectId,
   scope,
@@ -25,7 +33,7 @@ export function AgentGallery({
   projectId: string;
   scope: string;
   range: AbsoluteTimeRange;
-  changePeriod: () => void;
+  changePeriod?: () => void;
 }) {
   const discovery = useAgentDiscovery(projectId, scope, range);
   const [search, setSearch] = useState("");
@@ -68,13 +76,24 @@ export function AgentGallery({
   const names = discovery.names
     .flatMap((agent): Array<AgentName & { confirmed?: true }> => {
       const confirmation = confirmations.get(agent.name);
-      return confirmation?.status === "success" && confirmation.names.length > 0
+      return confirmation?.status === "success" &&
+        (confirmation.names.length > 0 || confirmation.partial)
         ? confirmation.names.map((name) => ({ ...name, confirmed: true }))
         : [agent];
     })
     .filter((agent) => agent.name.toLocaleLowerCase().includes(searchTerm));
   const confirmationLimited = Array.from(confirmations.values()).some(
     (result) => result.status === "success" && result.capped,
+  );
+  const partialConfirmations = Array.from(confirmations.values()).filter(
+    (result) => result.status === "success" && result.partial,
+  );
+  const confirmationIncomplete = Array.from(confirmations.values()).some(
+    (result) => result.status !== "success" || result.partial,
+  );
+  const lookupMessage = nameLookupMessage(
+    partialConfirmations.length > 0,
+    confirmationLimited || discovery.capped,
   );
   if (discovery.accessDenied)
     return (
@@ -131,11 +150,35 @@ export function AgentGallery({
           />
         </div>
       )}
+      {(partialConfirmations.length > 0 ||
+        confirmationLimited ||
+        discovery.capped) && (
+        <div
+          role="status"
+          className="text-muted-foreground flex flex-wrap items-center justify-between gap-2 pt-4 text-xs"
+        >
+          <p>{lookupMessage}</p>
+          {partialConfirmations.length > 0 && (
+            <Button
+              text="Retry full-name lookups"
+              size="sm"
+              variant="outline"
+              disabled={partialConfirmations.some(
+                (result) => result.status === "success" && result.isRefreshing,
+              )}
+              onClick={() => {
+                for (const result of partialConfirmations)
+                  if (result.status === "success") result.retry();
+              }}
+            />
+          )}
+        </div>
+      )}
       {discovery.isPending && discovery.names.length === 0 && (
         <SkeletonGroup className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {Array.from({ length: 6 }, (_, index) => (
             <Card key={index}>
-              <div className="flex h-52 flex-col gap-5 p-4">
+              <div className="flex h-50 flex-col gap-5 p-4">
                 <div className="bg-skeleton h-5 w-2/3 rounded" />
                 <div className="bg-skeleton h-10 w-1/3 rounded" />
                 <div className="bg-skeleton h-9 rounded" />
@@ -199,14 +242,17 @@ export function AgentGallery({
           })}
         </div>
       )}
-      {search && names.length === 0 && discovery.names.length > 0 && (
-        <p
-          role="status"
-          className="text-muted-foreground p-8 text-center text-sm"
-        >
-          No discovered names match this search.
-        </p>
-      )}
+      {search &&
+        names.length === 0 &&
+        discovery.names.length > 0 &&
+        !confirmationIncomplete && (
+          <p
+            role="status"
+            className="text-muted-foreground p-8 text-center text-sm"
+          >
+            No discovered names match this search.
+          </p>
+        )}
       {names.length > shown && (
         <div className="flex justify-center py-4">
           <Button
@@ -215,18 +261,6 @@ export function AgentGallery({
             onClick={() => setShown(shown + PAGE_SIZE)}
           />
         </div>
-      )}
-      {confirmationLimited && (
-        <p role="status" className="text-muted-foreground pt-4 text-xs">
-          Some full-name lookups reached their limit. Narrow the period to
-          resolve more names.
-        </p>
-      )}
-      {discovery.capped && (
-        <p className="text-muted-foreground pt-4 text-xs">
-          Name discovery is sampled and limited to 1,000 values per source
-          field. Narrow the period to discover less frequent names.
-        </p>
       )}
       <div className="mt-6 border-t pt-4">
         <Button

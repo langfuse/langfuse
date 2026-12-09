@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
-import { api } from "@/src/utils/api";
+import { api, type RouterOutputs } from "@/src/utils/api";
 import {
   AGENT_NAME_KEYS,
   isCappedFacetValue,
@@ -12,7 +12,32 @@ import {
 type Confirmation =
   | { status: "loading"; prefix: string }
   | { status: "error"; prefix: string; retry: () => void }
-  | { status: "success"; prefix: string; names: AgentName[]; capped: boolean };
+  | {
+      status: "success";
+      prefix: string;
+      names: AgentName[];
+      capped: boolean;
+      partial: boolean;
+      isRefreshing: boolean;
+      retry: () => void;
+    };
+
+type ConfirmationData = RouterOutputs["agents"]["confirmNames"];
+
+function retainPartialNames(previous: unknown, current: unknown) {
+  const before = previous as ConfirmationData | undefined;
+  const next = current as ConfirmationData;
+  if (!before || !next.partial) return next;
+  const names = new Map(before.names.map((agent) => [agent.name, agent]));
+  for (const agent of next.names)
+    names.set(agent.name, {
+      ...agent,
+      keys: [
+        ...new Set([...(names.get(agent.name)?.keys ?? []), ...agent.keys]),
+      ],
+    });
+  return { ...next, names: [...names.values()] };
+}
 
 /** Limits actual requests as well as query observers; aborted queued work never starts. */
 function nameConfirmationPool() {
@@ -67,20 +92,21 @@ export function useAgentNameConfirmation(
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         run(
           () =>
-            utils.agents.confirmNames.fetch(
+            utils.client.agents.confirmNames.query(
               {
                 projectId,
                 prefixes: [prefix],
                 fromTimestamp: range.from,
                 toTimestamp: range.to,
               },
-              { retry: false, trpc: { context: { skipBatch: true } } },
+              { signal, context: { skipBatch: true } },
             ),
           signal,
         ),
       retry: 1,
       staleTime: 60_000,
       gcTime: 5 * 60_000,
+      structuralSharing: retainPartialNames,
       refetchOnWindowFocus: false,
       meta: { toastOperation: "query.execute" as const },
     })),
@@ -95,7 +121,7 @@ export function useAgentNameConfirmation(
             status: "error",
             prefix,
             retry: () => {
-              query.refetch();
+              query.refetch({ cancelRefetch: false });
             },
           },
         ];
@@ -106,6 +132,11 @@ export function useAgentNameConfirmation(
           status: "success",
           prefix,
           capped: query.data.capped,
+          partial: query.data.partial,
+          isRefreshing: query.isFetching,
+          retry: () => {
+            query.refetch({ cancelRefetch: false });
+          },
           names: query.data.names.map((agent) => ({
             name: agent.name,
             keys: agent.keys.filter((key): key is AgentNameKey =>

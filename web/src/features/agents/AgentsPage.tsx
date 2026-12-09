@@ -9,6 +9,7 @@ import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureRele
 import { useDashboardDateRange } from "@/src/hooks/useDashboardDateRange";
 import {
   DASHBOARD_AGGREGATION_OPTIONS,
+  TIME_RANGES,
   rangeToString,
   toAbsoluteTimeRange,
   type AbsoluteTimeRange,
@@ -98,6 +99,13 @@ function AgentsWorkspace({
     setNavigation(CLEAR_AGENT_SELECTION);
   };
   const rangeToken = rangeToString(timeRange);
+  const presetMinutes =
+    "range" in timeRange ? TIME_RANGES[timeRange.range].minutes : null;
+  const widerMinutes = TIME_RANGES.last30Days.minutes;
+  const canExpandPeriod =
+    presetMinutes !== null &&
+    widerMinutes !== null &&
+    presetMinutes < widerMinutes;
   return (
     <Page
       headerProps={{
@@ -132,7 +140,11 @@ function AgentsWorkspace({
         name={name}
         scope={agentNameSnapshotScope(userId, projectId, rangeToken)}
         timeRange={timeRange}
-        changePeriod={() => changeTimeRange({ range: "last30Days" })}
+        changePeriod={
+          canExpandPeriod
+            ? () => changeTimeRange({ range: "last30Days" })
+            : undefined
+        }
         onDateRangeChange={zoomTimeRange}
       />
     </Page>
@@ -151,7 +163,7 @@ function AgentPeriod({
   name: string | undefined;
   scope: string;
   timeRange: TimeRange;
-  changePeriod: () => void;
+  changePeriod?: () => void;
   onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
   // A relative selection resolves once per mounted period, shared by every request.

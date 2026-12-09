@@ -13,7 +13,10 @@ const context: ScenarioContext = {
 };
 const params = { days: 1, "extra-agents": 0, v4: true };
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("public Agents preview seed", () => {
   it("rejects writes older than the legacy propagation trace-context window", async () => {
@@ -44,6 +47,7 @@ describe("public Agents preview seed", () => {
           ...params,
           "base-url": "https://pr-123.preview.langfuse.com",
           "verify-only": true,
+          "reference-date": new Date().toISOString().slice(0, 10),
         },
       ),
     ).rejects.toThrow("rate limit exceeds the remaining verification budget");
@@ -68,9 +72,12 @@ describe("public Agents preview seed", () => {
   });
 
   it("builds ingestion-schema-valid fixtures without writing and preserves deterministic focused links", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-09T23:59:00Z"));
     const result = await agentsMvpApiScenario.run(context, {
       ...params,
       "base-url": "https://pr-123.preview.langfuse.com",
+      "reference-date": "2026-12-09",
     });
     expect(result).toMatchObject({
       target: "api",
@@ -96,5 +103,27 @@ describe("public Agents preview seed", () => {
         link.includes("&observation=agents-api-check-d0-nested-researcher"),
       ),
     ).toBe(true);
+    vi.setSystemTime(new Date("2026-12-10T00:01:00Z"));
+    const resumed = await agentsMvpApiScenario.run(context, {
+      ...params,
+      "base-url": "https://pr-123.preview.langfuse.com",
+      "reference-date": "2026-12-09",
+      "verify-only": true,
+    });
+    expect(resumed.links).toEqual(result.links);
+    await expect(
+      agentsMvpApiScenario.run(context, {
+        ...params,
+        "base-url": "https://pr-123.preview.langfuse.com",
+        "verify-only": true,
+      }),
+    ).rejects.toThrow("--verify-only requires --reference-date");
+    await expect(
+      agentsMvpApiScenario.run(context, {
+        ...params,
+        "base-url": "https://pr-123.preview.langfuse.com",
+        "reference-date": "2026-12-09",
+      }),
+    ).rejects.toThrow("New writes require today's UTC --reference-date");
   });
 });
