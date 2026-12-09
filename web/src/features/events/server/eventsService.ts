@@ -6,6 +6,7 @@ import {
   filterAndValidateDbScoreList,
   type timeFilter,
   type FilterState,
+  type AgentScope,
 } from "@langfuse/shared";
 import {
   getObservationsCountsFromEventsTable,
@@ -81,6 +82,7 @@ const TRACE_SCOPED_SCORE_FILTER: FilterCondition[] = [
 
 interface GetObservationsListBaseParams {
   projectId: string;
+  agentScope?: AgentScope;
   filter: any[];
   searchQuery?: string;
   searchType: any[];
@@ -104,6 +106,7 @@ interface GetObservationsCursorListParams extends GetObservationsListBaseParams 
 
 interface GetObservationsCountParams {
   projectId: string;
+  agentScope?: AgentScope;
   filter: any[];
   searchQuery?: string;
   searchType: any[];
@@ -120,6 +123,7 @@ interface GetObservationsFilterOptionsParams {
 }
 
 interface GetEventFilterOptionsParams extends GetObservationsFilterOptionsParams {
+  agentScope?: AgentScope;
   /**
    * Full-text search is intentionally not part of facet refinement: repeating
    * that scan for filter options is prohibitively expensive.
@@ -267,6 +271,7 @@ const toScoreTimestampFilters = (
 export async function getEventList(params: GetObservationsListParams) {
   const queryOpts = {
     projectId: params.projectId,
+    agentScope: params.agentScope,
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -286,6 +291,7 @@ export async function getEventListCursor(
 ) {
   const page = await getEventListPage(params, {
     projectId: params.projectId,
+    agentScope: params.agentScope,
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -447,6 +453,7 @@ async function getEventListPage(
 export async function getEventCount(params: GetObservationsCountParams) {
   const queryOpts = {
     projectId: params.projectId,
+    agentScope: params.agentScope,
     filter: params.filter,
     searchQuery: params.searchQuery,
     searchType: params.searchType,
@@ -803,6 +810,7 @@ export async function getEventFilterOptions(
     eventColumns.length > 0
       ? getEventsFilterOptionsForColumns({
           projectId,
+          agentScope: scopedParams.agentScope,
           filter: refinedEventsFilter,
           columns: eventColumns,
           // Only the eager bulk request sets includeApproxCount, so the

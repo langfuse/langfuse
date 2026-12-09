@@ -1716,6 +1716,19 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // A short name fits the truncated metadata values, so the read stays on
+  // events_core.
+  it("planner select=count agentScope=set", async () => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        agentScope: { name: "Researcher" },
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
   it("planner select=count-with-unique-traces", async () => {
     await expect(
       getObservationsCountsFromEventsTable({

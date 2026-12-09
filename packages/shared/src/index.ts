@@ -4,6 +4,7 @@ export { stringify, stringifyForCsv } from "./utils/stringify";
 export { withTimeout } from "./utils/withTimeout";
 export * from "./interfaces/filters";
 export * from "./query-ast/predicate";
+export * from "./query-ast/agentScope";
 export * from "./query-ast/filterStateCodec";
 export * from "./query-ast/analyze";
 export * from "./query-ast/sources";

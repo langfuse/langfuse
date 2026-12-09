@@ -7,6 +7,7 @@ import { type PreferredClickhouseService } from "../../../server/clickhouse/clie
 import { QueryBuilder } from "./queryBuilder";
 import { type QueryType, type ViewVersion } from "../types";
 import { env } from "../../../env";
+import type { AgentScope } from "../../../query-ast/agentScope";
 import {
   queryWindowFromRange,
   type QueryWindow,
@@ -26,6 +27,7 @@ export type PreparedQuery = {
 
 export async function prepareExecuteQuery(opts: {
   projectId: string;
+  agentScope?: AgentScope;
   query: QueryType;
   version?: ViewVersion;
   enableSingleLevelOptimization?: boolean;
@@ -47,6 +49,7 @@ export async function prepareExecuteQuery(opts: {
     projectId,
     enableSingleLevelOptimization ||
       env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION === "true",
+    opts.agentScope,
   );
 
   // v2 score views are score-based, but can add events_core joins for
@@ -106,13 +109,16 @@ export async function executeQuery(
   query: QueryType,
   version: ViewVersion = "v1",
   enableSingleLevelOptimization = false,
-  options?: Pick<ClickhouseQueryOpts, "clickhouseSettings">,
+  options?: Pick<ClickhouseQueryOpts, "clickhouseSettings"> & {
+    agentScope?: AgentScope;
+  },
 ): Promise<Array<Record<string, unknown>>> {
   const prepared = await prepareExecuteQuery({
     projectId,
     query,
     version,
     enableSingleLevelOptimization,
+    agentScope: options?.agentScope,
   });
 
   const chOpts = toClickhouseQueryOpts(prepared);
