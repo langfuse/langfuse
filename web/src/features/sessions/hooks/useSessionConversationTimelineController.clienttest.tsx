@@ -1,6 +1,9 @@
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useSessionConversationTimelineController } from "./useSessionConversationTimelineController";
+import {
+  SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS,
+  useSessionConversationTimelineController,
+} from "./useSessionConversationTimelineController";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
 import { getScrollSpyAnchor } from "@/src/hooks/useVirtualizedScrollSpy";
 
@@ -654,6 +657,68 @@ describe("useSessionConversationTimelineController", () => {
     measurements = [{ start: 16 }, { start: 1_800 }];
     view.rerender({ items: traces.map((item) => ({ ...item })) });
     expect(feed.scrollTop).toBe(1_380);
+  });
+
+  it("stays unrevealed until the opened turn can be positioned", async () => {
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-1", "trace-2", "trace-3", "trace-b"].map(
+      (id) => ({
+        trace: { ...trace, id },
+        itemId: id,
+      }),
+    );
+    for (const item of traces) {
+      const entry = document.createElement("div");
+      entry.dataset.sessionTraceId = item.trace.id;
+      entry.dataset.sessionItemId = item.itemId;
+      entry.getBoundingClientRect = () =>
+        new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
+      feed.append(entry);
+    }
+    const view = renderHook(
+      ({ ready }: { ready: boolean }) =>
+        useSessionConversationTimelineController(
+          traces,
+          undefined,
+          "trace-b",
+          ready,
+        ),
+      { initialProps: { ready: false } },
+    );
+    expect(view.result.current.entrySettled).toBe(false);
+    expect(feed.scrollTop).toBe(0);
+    view.rerender({ ready: true });
+    expect(feed.scrollTop).toBe(300);
+    expect(view.result.current.entrySettled).toBe(false);
+    await waitFor(() => expect(view.result.current.entrySettled).toBe(true));
+    expect(feed.scrollTop).toBe(300);
+  });
+
+  it("reveals at the top when there is no opened turn", () => {
+    const feed = createMeasuredFeed();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController(
+        [{ trace }],
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    expect(result.current.entrySettled).toBe(true);
+    expect(feed.scrollTop).toBe(0);
+  });
+
+  it("reveals after the fallback timeout when positioning never finishes", () => {
+    vi.useFakeTimers();
+    createMeasuredFeed();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController([], undefined, "missing", false),
+    );
+    expect(result.current.entrySettled).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS);
+    });
+    expect(result.current.entrySettled).toBe(true);
   });
 
   it("scrolls to the exact row when multiple rows share an observation", () => {

@@ -17,6 +17,8 @@ const SESSION_TIMELINE_ANCHOR_RATIO = 0.2;
 const SESSION_TIMELINE_SCROLL_PADDING_PX = 16;
 const SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS = 80;
 const SESSION_TIMELINE_HIGHLIGHT_MS = 1_500;
+/** Reveals the feed if the opened turn never finishes measuring. */
+export const SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS = 4_000;
 
 function getInstantOpenScrollTop(
   feed: HTMLElement,
@@ -79,6 +81,9 @@ export function useSessionConversationTimelineController(
   traces: readonly { trace: Pick<EventSessionTrace, "id">; itemId?: string }[],
   onVisibleTraceIdsChange?: (traceIds: string[]) => void,
   initialTraceId?: string,
+  // False while the opened turn and the rows above it are still loading.
+  // The feed stays unrevealed so those height changes are not scrolled into view.
+  contentReady = true,
 ) {
   const items = traces.map(({ trace, itemId }) => ({
     ...trace,
@@ -125,6 +130,9 @@ export function useSessionConversationTimelineController(
   const openedTraceIdRef = useRef<string | null>(null);
   const alignedScrollTopRef = useRef<number | null>(null);
   const releasedInitialScrollRef = useRef(false);
+  const contentReadyRef = useRef(contentReady);
+  contentReadyRef.current = contentReady;
+  const [entrySettled, setEntrySettled] = useState(false);
   useEffect(
     () => () => {
       navigationCleanupRef.current?.();
@@ -196,6 +204,7 @@ export function useSessionConversationTimelineController(
     const cancel = () => {
       cleanup();
       releasedInitialScrollRef.current = true;
+      if (behavior === "instant") setEntrySettled(true);
       highlightCleanupRef.current?.();
       navigationCleanupRef.current = null;
       feed.scrollTo({ top: feed.scrollTop, behavior: "instant" });
@@ -409,6 +418,9 @@ export function useSessionConversationTimelineController(
         }
         cleanup();
         navigationCleanupRef.current = null;
+        if (behavior === "instant" && contentReadyRef.current) {
+          setEntrySettled(true);
+        }
         if (
           !canRepresentSelection &&
           (actualAnchor < itemOffset || actualAnchor >= nextOffset)
@@ -462,13 +474,21 @@ export function useSessionConversationTimelineController(
   // Declared after useVirtualizer so this runs after that hook's layout
   // effect, which attaches the feed and restores scroll offset 0.
   useLayoutEffect(() => {
+    if (!contentReady) return;
     const feed = feedRef.current;
-    if (!initialTraceId || !feed) return;
+    if (!initialTraceId) {
+      setEntrySettled(true);
+      return;
+    }
+    if (!feed) return;
     const currentTraces = latestTracesRef.current;
     const index = currentTraces.findIndex(
       (item) => item.trace.id === initialTraceId,
     );
-    if (index < 0) return;
+    if (index < 0) {
+      setEntrySettled(true);
+      return;
+    }
     if (
       openedTraceIdRef.current !== null &&
       openedTraceIdRef.current !== initialTraceId
@@ -513,7 +533,16 @@ export function useSessionConversationTimelineController(
     openedTraceTotalSize,
     virtualizer,
     virtualizer.measurementsCache,
+    contentReady,
   ]);
+  useEffect(() => {
+    if (entrySettled) return;
+    const timeout = window.setTimeout(
+      () => setEntrySettled(true),
+      SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [entrySettled]);
   return {
     activeItemId:
       selection &&
@@ -523,6 +552,7 @@ export function useSessionConversationTimelineController(
         : (activeItemId ?? null),
     feedRef,
     onSelect,
+    entrySettled,
     virtualItems,
     virtualizer,
   };

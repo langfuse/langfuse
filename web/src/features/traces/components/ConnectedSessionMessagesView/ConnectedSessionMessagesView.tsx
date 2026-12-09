@@ -38,11 +38,23 @@ export function ConnectedSessionMessagesView({
   const [loadedTraceCount, setLoadedTraceCount] = useState(
     TRANSCRIPT_CHUNK_SIZE,
   );
+  const targetIndex = initialTraceId
+    ? traces.findIndex((trace) => trace.id === initialTraceId)
+    : -1;
+  const transcriptWindow =
+    targetIndex >= 0
+      ? Math.ceil((targetIndex + 1) / TRANSCRIPT_CHUNK_SIZE) *
+        TRANSCRIPT_CHUNK_SIZE
+      : loadedTraceCount;
   const results = useSessionTraceTranscripts({
     projectId,
     traces: traces.map((trace, index) => ({ trace, turnNumber: index + 1 })),
     activeTraceIds: new Set(
-      enabled ? traces.slice(0, loadedTraceCount).map((trace) => trace.id) : [],
+      enabled
+        ? traces
+            .slice(0, Math.max(loadedTraceCount, transcriptWindow))
+            .map((trace) => trace.id)
+        : [],
     ),
   });
   const entries = getSessionConversationEntries(
@@ -61,6 +73,12 @@ export function ConnectedSessionMessagesView({
     trace: traces[entry.traceIndex]!,
     itemId: entry.itemId,
   }));
+  const prefixLoaded =
+    targetIndex < 0 ||
+    traces.slice(0, targetIndex + 1).every((trace) => {
+      const result = results.get(trace.id);
+      return result !== undefined && result.state !== "loading";
+    });
   const controller = useSessionConversationTimelineController(
     timelineItems,
     (visibleTraceIds) => {
@@ -77,6 +95,7 @@ export function ConnectedSessionMessagesView({
       );
     },
     initialTraceId,
+    Boolean(tracesQuery.data) && prefixLoaded,
   );
   const openTrace = (
     row: (typeof traces)[number],
@@ -150,12 +169,7 @@ export function ConnectedSessionMessagesView({
     );
   }
 
-  if (!tracesQuery.data)
-    return (
-      <div role="status" className="text-muted-foreground p-3 text-sm">
-        Loading session messages…
-      </div>
-    );
+  if (!tracesQuery.data) return <SessionConversationTimeline.TraceLoading />;
   if (traces.length === 0)
     return (
       <div className="text-muted-foreground p-3 text-sm">
@@ -163,18 +177,33 @@ export function ConnectedSessionMessagesView({
       </div>
     );
   return (
-    <ErrorBoundary
-      key={sessionId}
-      fallback={
-        <div className="text-muted-foreground p-3 text-sm">
-          Unprocessable content.
+    <div className="relative h-full min-h-0">
+      <div
+        className={
+          controller.entrySettled
+            ? "h-full min-h-0"
+            : "invisible h-full min-h-0"
+        }
+      >
+        <ErrorBoundary
+          key={sessionId}
+          fallback={
+            <div className="text-muted-foreground p-3 text-sm">
+              Unprocessable content.
+            </div>
+          }
+        >
+          <SessionConversationTimeline
+            traces={timelineTraces}
+            controller={controller}
+          />
+        </ErrorBoundary>
+      </div>
+      {controller.entrySettled ? null : (
+        <div className="absolute inset-0 overflow-auto">
+          <SessionConversationTimeline.TraceLoading />
         </div>
-      }
-    >
-      <SessionConversationTimeline
-        traces={timelineTraces}
-        controller={controller}
-      />
-    </ErrorBoundary>
+      )}
+    </div>
   );
 }
