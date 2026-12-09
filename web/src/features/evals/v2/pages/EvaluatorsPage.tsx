@@ -479,7 +479,7 @@ function EvaluatorsPageContent({
       createBadgeListTableColumn<EvaluatorRow>({
         accessorFn: getRuleScopes,
         id: "ruleScopes",
-        header: "Scope",
+        header: "Runs on",
         headerTooltip: {
           description: "What the rules attached to this evaluator evaluate.",
         },
