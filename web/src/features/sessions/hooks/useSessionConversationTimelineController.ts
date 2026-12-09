@@ -564,7 +564,10 @@ export function useSessionConversationTimelineController(
   ]);
   useEffect(() => {
     const feed = feedRef.current;
-    if (!feed || entrySettled) return;
+    // The fallback reveal sets entrySettled while the opened turn is still
+    // unplaced. Keep listening until that placement, including a gesture
+    // that does not move scrollTop.
+    if (!feed || openedTraceIdRef.current !== null) return;
     const takeOver = () => {
       releasedInitialScrollRef.current = true;
     };

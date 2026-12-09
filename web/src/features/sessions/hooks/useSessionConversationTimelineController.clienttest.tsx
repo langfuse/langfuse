@@ -785,6 +785,14 @@ describe("useSessionConversationTimelineController", () => {
       trace: { ...trace, id },
       itemId: id,
     }));
+    for (const item of traces) {
+      const entry = document.createElement("div");
+      entry.dataset.sessionTraceId = item.trace.id;
+      entry.dataset.sessionItemId = item.itemId;
+      entry.getBoundingClientRect = () =>
+        new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
+      feed.append(entry);
+    }
     const view = renderHook(
       ({ ready }: { ready: boolean }) =>
         useSessionConversationTimelineController(
