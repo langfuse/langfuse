@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { BillingDiscountCodeDialog } from "@/src/ee/features/billing/components/BillingDiscountCodeDialog";
 import { api } from "@/src/utils/api";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showToast } from "@/src/features/notifications/showToast";
@@ -53,58 +52,38 @@ export function BillingDiscountCodeDialogController({
       onBeforeClose={() => !processing}
       onDismiss={resetForm}
       renderDialog={({ closeDialog }) => (
-        <Dialog
-          title="Add promotion code"
-          noCapture
-          closeLabel="Cancel"
-          actions={[
-            {
-              label: processing ? "Applying…" : "Apply",
-              disabled: processing || !code.trim(),
-              loading: processing,
-              onClick: async () => {
-                let id = opId;
-                if (!id) {
-                  id = nanoid();
-                  setOpId(id);
-                }
-                try {
-                  await mutation.mutateAsync({
-                    orgId,
-                    code: code.trim(),
-                    opId: id,
-                  });
-                  showSuccessToast({
-                    operation: "billing_discount.apply",
-                    title: "Promotion code applied",
-                    description: "",
-                  });
-                  closeDialog();
-                  await Promise.all([
-                    utils.cloudBilling.getSubscriptionInfo.invalidate(),
-                    utils.cloudBilling.getInvoices.invalidate(),
-                  ]);
-                } catch {
-                  // Error toast handled in mutation.onError.
-                }
-              },
-            },
-          ]}
-        >
-          <Dialog.Body>
-            <p>
-              Enter a valid promotion code to apply it to your subscription.
-            </p>
-            <Input
-              noCapture
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="LANGFUSE-COUPON"
-              aria-label="Promotion code"
-              disabled={processing}
-            />
-          </Dialog.Body>
-        </Dialog>
+        <BillingDiscountCodeDialog
+          code={code}
+          onCodeChange={setCode}
+          processing={processing}
+          onApply={async () => {
+            let id = opId;
+            if (!id) {
+              id = nanoid();
+              setOpId(id);
+            }
+            try {
+              await mutation.mutateAsync({
+                orgId,
+                code: code.trim(),
+                opId: id,
+              });
+              showSuccessToast({
+                operation: "billing_discount.apply",
+                title: "Promotion code applied",
+                description: "",
+              });
+              resetForm();
+              closeDialog();
+              await Promise.all([
+                utils.cloudBilling.getSubscriptionInfo.invalidate(),
+                utils.cloudBilling.getInvoices.invalidate(),
+              ]);
+            } catch {
+              // Error toast handled in mutation.onError.
+            }
+          }}
+        />
       )}
     >
       {({ openDialog }) =>
