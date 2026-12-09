@@ -23,15 +23,19 @@ export type TraceTranscriptReference = {
   revision: string;
 };
 
+export type TraceTranscriptRoot = NonNullable<TraceTranscriptV1["root"]>;
+
 export type TraceTranscriptData = {
   transcript: Transcript | null;
   /** Empty when there is no transcript. */
   executionIssues: ExecutionIssue[];
   traceContext: TraceTranscriptV1["traceContext"];
+  /** The trace's root observation input and output; dropped, not shortened, when the envelope would be too large. */
+  root?: TraceTranscriptRoot;
 };
 
 type TraceTranscriptPutResult =
-  | { outcome: "stored"; jsonLength: number; key: string }
+  | { outcome: "stored"; jsonLength: number; key: string; rootDropped?: true }
   | { outcome: "too_large"; jsonLength: number };
 
 export interface TraceTranscriptStorage {
@@ -93,31 +97,39 @@ export function serializeTraceTranscriptInputs({
   transcript,
   executionIssues,
   traceContext,
+  root,
 }: TraceTranscriptData): {
   json: string;
   jsonLength: number;
   tooLarge: boolean;
+  rootDropped?: true;
 } {
-  const inputs: TraceTranscriptV1 = {
-    schemaVersion: 1,
-    transcript: transcript === null ? null : toStoredTranscriptV1(transcript),
-    executionIssues: toStoredExecutionIssuesV1(executionIssues),
-    traceContext,
+  const serialize = (withRoot: TraceTranscriptRoot | undefined) => {
+    const inputs: TraceTranscriptV1 = {
+      schemaVersion: 1,
+      transcript: transcript === null ? null : toStoredTranscriptV1(transcript),
+      executionIssues: toStoredExecutionIssuesV1(executionIssues),
+      traceContext,
+      ...(withRoot ? { root: withRoot } : {}),
+    };
+    const json = JSON.stringify(inputs);
+    return {
+      json,
+      jsonLength: json.length,
+      tooLarge: json.length > getTraceTranscriptMaxCharacters(),
+    };
   };
-  const json = JSON.stringify(inputs);
-  const jsonLength = json.length;
-  return {
-    json,
-    jsonLength,
-    tooLarge: jsonLength > getTraceTranscriptMaxCharacters(),
-  };
+  const result = serialize(root);
+  // Root I/O is stored whole, never cut, so it stays valid JSON; it gives way before the transcript does.
+  if (!result.tooLarge || !root) return result;
+  return { ...serialize(undefined), rootDropped: true };
 }
 
 /** Storage dependencies share one lazily initialized provider client. */
 export function createTraceTranscriptStorage(): TraceTranscriptStorage {
   return {
     async put(reference, inputs) {
-      const { json, jsonLength, tooLarge } =
+      const { json, jsonLength, tooLarge, rootDropped } =
         serializeTraceTranscriptInputs(inputs);
       if (tooLarge) return { outcome: "too_large", jsonLength };
 
@@ -128,7 +140,12 @@ export function createTraceTranscriptStorage(): TraceTranscriptStorage {
         // Stream the serialized text so providers handle its UTF-8 byte length.
         data: Readable.from([json]),
       });
-      return { outcome: "stored", jsonLength, key };
+      return {
+        outcome: "stored",
+        jsonLength,
+        key,
+        ...(rootDropped ? { rootDropped } : {}),
+      };
     },
     get: readStored,
   };
@@ -150,6 +167,7 @@ async function readStored(key: string): Promise<TraceTranscriptData> {
         : fromStoredTranscriptV1(inputs.transcript),
     executionIssues: fromStoredExecutionIssuesV1(inputs.executionIssues),
     traceContext: inputs.traceContext,
+    ...(inputs.root ? { root: inputs.root } : {}),
   };
 }
 
