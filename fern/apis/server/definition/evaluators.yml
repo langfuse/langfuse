@@ -12,7 +12,7 @@ service:
       docs: |
         Create an evaluator in the authenticated project.
 
-        An evaluator defines **how** Langfuse should score data. LLM-as-a-judge evaluators define a prompt, expected structured output, and optional model configuration. Code evaluators define source code and a runtime language. Decision-model evaluators define typed questions, a decision-model configuration, and a mapping from observation data to state keys.
+        An evaluator defines **how** Langfuse should score data. LLM-as-a-judge evaluators define a prompt, expected structured output, and optional model configuration. Code evaluators define source code and a runtime language. Decision-model evaluators define typed questions, a decision-model configuration, and a mapping from observation or trace data to state keys.
 
         This always creates a new evaluator with version `1`. Names are not identifiers and do not need to be unique.
       method: POST
@@ -390,7 +390,7 @@ types:
         docs: State keys available to the questions and evaluation-rule mappings.
       variableMapping:
         type: list<evals.PromptVariableMappingRead>
-        docs: Default mapping from observation data to state keys.
+        docs: Default mapping from observation or trace data to state keys.
       modelConfig:
         type: EvaluatorModelConfig
         docs: Decision-model connection and model used for evaluation.
@@ -443,7 +443,7 @@ types:
         docs: Human-readable explanation when `status=paused`, otherwise `null`.
       evaluationRuleAssignments:
         type: list<EvaluationRuleAssignment>
-        docs: All modern and legacy evaluation-rule assignments in newest-assignment-first order. Rule-specific mappings are exposed as `variableMappingOverride`; inherited defaults are omitted.
+        docs: All evaluation-rule assignments, including legacy ones, in newest-assignment-first order. Rule-specific mappings are exposed as `variableMappingOverride`; inherited defaults are omitted.
       createdAt:
         type: datetime
         docs: Timestamp when the evaluator was created.
@@ -512,7 +512,7 @@ types:
         docs: State keys available to the questions and evaluation-rule mappings.
       variableMapping:
         type: list<evals.PromptVariableMappingRead>
-        docs: Default mapping from observation data to state keys for the latest version.
+        docs: Default mapping from observation or trace data to state keys for the latest version.
       modelConfig:
         type: EvaluatorModelConfig
         docs: Decision-model connection and model used by the latest version.
@@ -605,7 +605,7 @@ types:
           The provider must be a decision-model connection of the project. Call `GET /api/public/llm-connections` to discover available providers.
       variableMapping:
         type: list<evals.PromptVariableMappingInput>
-        docs: At least one mapping from observation data to a state key. Each `variable` is a state key that starts with a letter or underscore and contains only letters, digits, and underscores.
+        docs: At least one mapping from observation or trace data to a state key. Each `variable` is a state key that starts with a letter or underscore and contains only letters, digits, and underscores.
 
   CreateEvaluatorRequest:
     docs: Initial evaluator definition with metadata and definition fields at the same level. The returned evaluator starts at version `1`.
@@ -689,7 +689,7 @@ types:
         docs: Decision-model connection and model. Required.
       variableMapping:
         type: list<evals.PromptVariableMappingInput>
-        docs: Complete replacement mapping from observation data to state keys.
+        docs: Complete replacement mapping from observation or trace data to state keys.
 
   UpdateEvaluatorRequest:
     docs: Metadata-only update or complete flattened definition replacement. At least one field must be provided.

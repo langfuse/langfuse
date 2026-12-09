@@ -15,27 +15,21 @@ const wordmarkVariants = cva("w-auto max-w-none", {
   },
 });
 
-type LangfuseWordmarkProps = VariantProps<typeof wordmarkVariants> & {
-  /** Pass `""` when a visible heading next to the wordmark already names it. */
-  alt?: string;
-};
-
 /** Full "Langfuse by ClickHouse" wordmark that follows the light/dark theme. */
 export const LangfuseWordmark = ({
   size,
-  alt = "Langfuse by ClickHouse",
-}: LangfuseWordmarkProps) => {
+}: VariantProps<typeof wordmarkVariants>) => {
   const basePath = env.NEXT_PUBLIC_BASE_PATH ?? "";
   return (
     <>
       <img
         src={`${basePath}/langfuse-by-clickhouse.svg`}
-        alt={alt}
+        alt="Langfuse by ClickHouse"
         className={clsx(wordmarkVariants({ size }), "block dark:hidden")}
       />
       <img
         src={`${basePath}/langfuse-by-clickhouse-white.svg`}
-        alt={alt}
+        alt="Langfuse by ClickHouse"
         className={clsx(wordmarkVariants({ size }), "hidden dark:block")}
       />
     </>

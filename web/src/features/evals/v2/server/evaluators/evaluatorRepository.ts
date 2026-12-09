@@ -11,10 +11,9 @@ import type {
   EvaluatorListOrderBy,
 } from "./evaluatorTypes";
 import { EvaluatorVersionConflictError } from "./evaluatorErrors";
-import { setRuleStatus } from "../rules/ruleRepository";
+import { setRuleStatus, visibleRuleWhere } from "../rules/ruleRepository";
 import {
   EvalTargetObject,
-  TopicsTargetObject,
   eventsEvalFilterColumns,
   validateEvaluatorFiltersForTarget,
   type FilterState,
@@ -52,13 +51,27 @@ const visibleEvaluatorWhere = {
   type: { not: EvalTemplateType.FACET },
 } as const satisfies Prisma.EvaluatorWhereInput;
 
-/** Trace transcript rules map `threads`, which the public mapping contract cannot express. */
-const publicEvaluationRuleAssignments = (projectId: string) =>
+/**
+ * FACET (Topics) rule assignments are always left out; trace transcript ones
+ * too, unless the caller opts in.
+ */
+const visibleAssignmentWhere = (
+  projectId: string,
+  includeTraceTranscriptAssignments = false,
+) =>
   ({
-    where: {
-      projectId,
-      evaluationRule: { targetObject: { not: TopicsTargetObject } },
-    },
+    projectId,
+    evaluationRule: visibleRuleWhere({
+      includeTraceTranscriptRules: includeTraceTranscriptAssignments,
+    }),
+  }) satisfies Prisma.EvaluationRuleEvaluatorAssignmentWhereInput;
+
+const evaluationRuleAssignments = (
+  projectId: string,
+  includeTraceTranscriptAssignments = false,
+) =>
+  ({
+    where: visibleAssignmentWhere(projectId, includeTraceTranscriptAssignments),
     orderBy: { createdAt: "desc" },
     select: {
       variableMapping: true,
@@ -212,6 +225,7 @@ async function evaluatorWhere(params: {
   projectId: string;
   search?: string;
   filter?: FilterState;
+  includeTraceTranscriptAssignments?: boolean;
 }): Promise<Prisma.EvaluatorWhereInput> {
   const modelFilters = params.filter?.filter(isModelFilter) ?? [];
   const otherFilters = params.filter?.filter(
@@ -246,6 +260,15 @@ async function evaluatorWhere(params: {
     },
     status: {
       stringOptions: (filter) => {
+        const activeAssignment = {
+          AND: [
+            visibleAssignmentWhere(
+              params.projectId,
+              params.includeTraceTranscriptAssignments,
+            ),
+            { evaluationRule: { status: "ACTIVE" } },
+          ],
+        } satisfies Prisma.EvaluationRuleEvaluatorAssignmentWhereInput;
         const statuses: Prisma.EvaluatorWhereInput[] = filter.value.map(
           (status) => {
             if (status === "BLOCKED") {
@@ -254,22 +277,12 @@ async function evaluatorWhere(params: {
             if (status === "ACTIVE") {
               return {
                 blockedAt: null,
-                assignments: {
-                  some: {
-                    projectId: params.projectId,
-                    evaluationRule: { status: "ACTIVE" },
-                  },
-                },
+                assignments: { some: activeAssignment },
               };
             }
             return {
               blockedAt: null,
-              assignments: {
-                none: {
-                  projectId: params.projectId,
-                  evaluationRule: { status: "ACTIVE" },
-                },
-              },
+              assignments: { none: activeAssignment },
             };
           },
         );
@@ -316,12 +329,10 @@ export async function listEvaluators(params: {
   const where = await evaluatorWhere(params);
   const orderColumn = params.orderBy?.column ?? "updatedAt";
   const orderDirection = params.orderBy?.order.toLowerCase() ?? "desc";
-  const assignmentWhere = {
-    projectId: params.projectId,
-    ...(params.includeTraceTranscriptAssignments
-      ? {}
-      : { evaluationRule: { targetObject: { not: TopicsTargetObject } } }),
-  } satisfies Prisma.EvaluationRuleEvaluatorAssignmentWhereInput;
+  const assignmentWhere = visibleAssignmentWhere(
+    params.projectId,
+    params.includeTraceTranscriptAssignments,
+  );
   const [evaluators, totalItems, defaultModel] = await Promise.all([
     params.prisma.evaluator.findMany({
       where,
@@ -391,6 +402,7 @@ export async function listEvaluatorsCursor(params: {
   cursor?: { createdAt: Date; id: string };
   search?: string;
   types?: EvalTemplateType[];
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   const baseWhere: Prisma.EvaluatorWhereInput = {
     AND: [
@@ -421,7 +433,10 @@ export async function listEvaluatorsCursor(params: {
     include: {
       versions: latestVersionWithCreator,
       createdByUser,
-      assignments: publicEvaluationRuleAssignments(params.projectId),
+      assignments: evaluationRuleAssignments(
+        params.projectId,
+        params.includeTraceTranscriptAssignments,
+      ),
     },
   });
   const hasMore = records.length > params.limit;
@@ -492,6 +507,7 @@ export async function listEvaluatorIds(params: {
   projectId: string;
   search?: string;
   filter?: FilterState;
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   const where = await evaluatorWhere(params);
   const evaluators = await params.prisma.evaluator.findMany({
@@ -568,6 +584,7 @@ export function findEvaluator(params: {
   prisma: PrismaClient | PrismaTransaction;
   projectId: string;
   evaluatorId: string;
+  includeTraceTranscriptAssignments?: boolean;
 }) {
   return params.prisma.evaluator.findFirst({
     where: {
@@ -578,7 +595,10 @@ export function findEvaluator(params: {
     include: {
       versions: latestVersionWithCreator,
       createdByUser,
-      assignments: publicEvaluationRuleAssignments(params.projectId),
+      assignments: evaluationRuleAssignments(
+        params.projectId,
+        params.includeTraceTranscriptAssignments,
+      ),
     },
   });
 }
@@ -711,7 +731,7 @@ export function createEvaluator(params: {
     include: {
       versions: latestVersionWithCreator,
       createdByUser,
-      assignments: publicEvaluationRuleAssignments(params.input.projectId),
+      assignments: evaluationRuleAssignments(params.input.projectId),
     },
   });
 }

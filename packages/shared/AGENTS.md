@@ -16,7 +16,7 @@
 ## High-Signal Entry Points
 
 - Main exports: `src/index.ts`
-- Dashboard widget formats live in `src/features/dashboards/`. Saved `DashboardWidget.definition` owns versioned charts and Markdown; dashboards use ordinary widget placements. A null definition uses the classic query fields. All saved kinds share the whole-widget `schemaVersion: 1` contract. The `multiQuery` kind contains one visualization with queries and browser formulas; `markdown` contains Markdown. Breaking changes advance the global schema version, not a kind-specific version. Unshipped version-tagged/tabbed rich definitions are unsupported; classic Home preset cards retain explicit conversion into separate widgets. Structural reads preserve invalid queries for repair; saves validate their semantics. `src/server/services/DashboardService/widget-definition-storage.ts` owns revision-checked widget saves, atomic Home-card replacement and classic-field projections. Its `projectedWidget` export computes fallback fields without deployment checks; author saves and conversion use `validatedWidgetProjection` to enforce the deployed query engine. New authoring must create saved widgets, not inline dashboard content. `chart-conversion.ts` replaces one placement atomically; `curated-dashboard.ts` resolves feature-gated managed layouts and chart/Markdown widgets directly from the code catalog. Cloning snapshots those widgets into project-owned rows; existing classic catalog registration remains for dashboard metadata and Home foreign keys.
+- Dashboard widget formats live in `src/features/dashboards/`. Saved `DashboardWidget.definition` owns versioned charts and Markdown; dashboards use ordinary widget placements. A null definition uses the classic query fields. All saved kinds share the whole-widget `schemaVersion: 1` contract. The `multiQuery` kind contains one visualization with queries and browser formulas; `markdown` contains Markdown. Breaking changes advance the global schema version, not a kind-specific version. Unshipped version-tagged/tabbed rich definitions are unsupported; classic Home preset cards retain explicit conversion into separate widgets. Structural reads preserve invalid queries for repair; saves validate their semantics. `src/server/services/DashboardService/widget-definition-storage.ts` owns revision-checked widget saves, atomic Home-card replacement and classic-field projections. Its `projectedWidget` export computes fallback fields without deployment checks; author saves and conversion use `validatedWidgetProjection` to enforce the deployed query engine. New authoring must create saved widgets, not inline dashboard content. `chart-conversion.ts` replaces one placement atomically; `curated-dashboard.ts` resolves managed layouts and chart/Markdown widgets directly from the code catalog. Cloning snapshots those widgets into project-owned rows; existing classic catalog registration remains for dashboard metadata and Home foreign keys.
 - DB clients and types: `src/db.ts`
 - Server exports: `src/server/index.ts`
 - CloudWatch metrics: `recordGauge` batches values; windowed measurements can
@@ -33,7 +33,7 @@
 - Eval-rule caches: `src/server/evalJobConfigCache.ts` keeps observation/experiment
   absence (`eventBased`) separate from transcript absence (`traceTranscriptBased`).
   Invalidate through `invalidateProjectEvalConfigCaches` after rule or assignment changes.
-- Trace evals gates: `src/server/evals/traceEvalsConfig.ts` holds the Langfuse Cloud deployment check and `src/server/evals/traceEvalsProcessingGate.ts` the cached "has an active judge rule" lookup, which fails closed like the Topics gate. Both are parallel copies of the Topics gates and share no state with them; `invalidateProjectEvalConfigCaches` clears the lookup.
+- Trace evals gate: `src/server/evals/traceEvalsProcessingGate.ts` holds the cached "has an active judge rule" lookup, which fails closed like the Topics gate. It is a parallel copy of the Topics processing gate and shares no state with it; `invalidateProjectEvalConfigCaches` clears the lookup. Trace evals have no deployment gate: Langfuse Cloud and self-hosted run them alike.
 - Transcript assembly: pass the enriched result of `orderObservations` into
   `assembleTranscript`. `currentTurn.nestingLevel` uses the first contributing
   generation after history is split off; it is not the depth of the first
@@ -71,10 +71,10 @@
   - Events row-selection planner (`src/server/queries/clickhouse-sql/events-observation-row-selection.ts`): compiles its non-score filters and search through these functions; its score filters stay `FilterList` text.
   - Batch export read (`buildEventsBlobExportStreamQuery` in `src/server/queries/clickhouse-sql/events-stream-query.ts`): a query-AST query instead.
     - Events filters: `lowerEventsPredicate` / `lowerEventsSearch`.
-    - Score filters (level-agnostic): `lowerEventsScoreCondition` in `src/server/repositories/events-score-predicate.ts`, over the joined score aggregates `s` (observation scores) and `ts` (trace scores).
+    - Score filters (level-agnostic): `lowerEventsScoreCondition` in `src/server/repositories/events-score-predicate.ts`, over the joined score aggregates `__lf_s` (observation scores) and `__lf_ts` (trace scores). Every relation of the export query carries the `__lf_` prefix and is listed in `EVENTS_BATCH_EXPORT_RELATION_NAMES` (`events-batch-export-format.ts`), whose names no score column takes; the events relation `e` is renamed to `__lf_e` at compile time.
     - ClickHouse-formatted file: `buildEventsBatchExportFormattedQuery` (`src/server/queries/clickhouse-sql/events-batch-export-format.ts`) wraps that read so ClickHouse writes the CSV/JSON/JSONL file itself, column for column like the worker's JS transforms minus `comments`. The worker uses it for all projects except those in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_DISABLED_PROJECT_IDS` (`*` turns it off).
   - Filter grouping, the lowerability check, `startTime` bounds, the `positionInTrace` strip and the legacy `scores` column resolution live in `events-row-selection.ts` (repositories), shared by the export and the legacy planner, which re-exports what other modules import from it.
-  - Score aggregates: the `s` / `ts` CTEs, their row types and the `score_booleans` / `score_categories` entry encodings live in `src/server/repositories/events-score-aggregates.ts`. A query that joins only one aggregate passes that alias to `lowerEventsScoreCondition`, which rejects a condition reading the other.
+  - Score aggregates: the `__lf_scores_agg` / `__lf_trace_scores_agg` CTE bodies (joined as `__lf_s` / `__lf_ts`), their row types and the `score_booleans` / `score_categories` entry encodings live in `src/server/repositories/events-score-aggregates.ts`. A query that joins only one aggregate passes that alias to `lowerEventsScoreCondition`, which rejects a condition reading the other.
   - Observations public API row filter (`compilePublicApiObservationsFilter` in `src/server/queries/clickhouse-sql/events-public-api-observation-filter.ts`):
     - used by v1/v2 list, v2 scan, v1 count and the MCP observation tools;
     - folds the simple query params and the advanced `filter` JSON into one predicate over native event columns;
@@ -106,6 +106,7 @@
   - Model saves preserve automatic-processing state. Use `setTopicsAutomaticProcessing` to toggle it or change rule sampling.
   - Keep the embedding model and dimensions fixed once embeddings exist.
   - Invalidate `processing-gate.ts` after committed config, rule or facet changes; `invalidateProjectEvalConfigCaches` includes this invalidation.
+  - New Topics ClickHouse reads are built on the query AST; read the [Topics agent guide](src/server/topics/AGENTS.md) first.
 
 - `src/server/transcript`: order minimal `TranscriptObservation` inputs with
   `orderObservations`, then pass the enriched result and optional
@@ -130,7 +131,7 @@
   receive the storage object. The writer takes `TraceTranscriptData` with transcript,
   `executionIssues` (empty without a transcript) and required `traceContext`; session ID and trace name are nullable. The reader
   requires and returns both. Context timestamps
-  stay ISO strings. The writer skips envelopes over 1,000,000 UTF-16
+  stay ISO strings. The writer skips envelopes over `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000) UTF-16
   units; the reader validates the stored version and restores message dates, and
   throws `UnsupportedTraceTranscriptVersionError` for a newer version, which
   callers treat as retryable. Same-revision PUTs may overwrite.

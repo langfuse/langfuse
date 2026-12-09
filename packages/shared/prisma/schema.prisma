@@ -86,6 +86,7 @@ model User {
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
   gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   annotationQueueAssignment AnnotationQueueAssignment[]
   surveys                   Survey[]
   commentReactions          CommentReaction[]
@@ -158,6 +159,7 @@ model Organization {
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
   gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayVirtualModels             GatewayVirtualModel[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
@@ -676,6 +678,24 @@ model GatewayModelAccessPolicyAssignment {
 
   @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
   @@map("gateway_model_access_policy_assignments")
+}
+
+// A virtual model (`route:<slug>`) that routes requests across ordered fallback
+// steps, with optional weighted load balancing within each step.
+model GatewayVirtualModel {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  slug           String
+  steps          Json         @default("[]") @db.JsonB
+  createdBy      String?      @map("created_by")
+  createdByUser  User?        @relation("GatewayVirtualModelCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@map("gateway_virtual_models")
 }
 
 enum InAppAgentConversationVisibilityScope {

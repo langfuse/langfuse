@@ -47,7 +47,6 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
     onValueChange: (value: string) => void;
   };
   emptyMessage: string;
-  disabled?: boolean;
   error?: boolean;
   id?: string;
   name?: string;
@@ -78,7 +77,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   placeholder,
   search,
   emptyMessage,
-  disabled = false,
   error = false,
   id,
   name,
@@ -105,7 +103,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleSelectOption = (option: AsyncAutocompleteOption<V>) => {
-    if (disabled || option.disabled) return;
+    if (option.disabled) return;
     if (onOptionSelect) {
       onOptionSelect(option);
       return;
@@ -119,14 +117,13 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleQueryChange = (nextValue: string) => {
-    if (disabled) return;
     setOpen(true);
     setActiveIndex(null);
     search.onValueChange(nextValue);
   };
 
   const handleEdit = (item: AsyncAutocompleteOption<V>) => {
-    if (disabled || item.disabled || !onEditItem) return;
+    if (item.disabled || !onEditItem) return;
     onEditItem(item);
     setActiveIndex(null);
     setOpen(true);
@@ -134,7 +131,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleRemove = (removedValue: V) => {
-    if (disabled) return;
     onValueChange(
       selected.filter(
         (item) => item.value !== removedValue || Boolean(item.disabled),
@@ -188,7 +184,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (disabled) return;
     if (activeIndex !== null) {
       handleActiveChipKeyDown(event, activeIndex);
       return;
@@ -223,7 +218,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleFocus = () => {
-    if (!disabled) setOpen(true);
+    setOpen(true);
   };
 
   const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
@@ -235,7 +230,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleToggleOpen = () => {
-    if (disabled) return;
     if (open) {
       setOpen(false);
       return;
@@ -245,7 +239,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleContainerMouseDown = (event: MouseEvent<HTMLDivElement>) => {
-    if (disabled) return;
     if (event.target instanceof Element && event.target.closest("button")) {
       return;
     }
@@ -270,7 +263,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
-    if (disabled) return;
     setOpen(nextOpen);
   };
 
@@ -283,7 +275,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
       loop
       className="h-auto overflow-visible rounded-none bg-transparent"
     >
-      <Popover open={!disabled && open} onOpenChange={handleOpenChange}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverAnchor asChild>
           <div
             ref={anchorRef}
@@ -293,7 +285,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
               "ph-no-capture bg-background border-input flex min-h-8 w-full cursor-pointer items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
               error &&
                 "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
-              disabled && "cursor-not-allowed opacity-50",
             )}
           >
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
@@ -303,7 +294,7 @@ export function AsyncAutocompleteInput<V extends string = string>({
                   icon={emptyTag.icon}
                   remove={
                     emptyTag.onRemove
-                      ? { onRemove: emptyTag.onRemove, disabled }
+                      ? { onRemove: emptyTag.onRemove }
                       : undefined
                   }
                 />
@@ -313,7 +304,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
                     key={item.value}
                     item={item}
                     isActive={index === activeIndex}
-                    disabled={disabled}
                     onEdit={onEditItem ? handleEdit : undefined}
                     onRemove={handleRemove}
                   />
@@ -323,10 +313,9 @@ export function AsyncAutocompleteInput<V extends string = string>({
                 ref={inputRef}
                 id={id}
                 name={name}
-                disabled={disabled}
                 aria-label={ariaLabel}
                 aria-controls={listId}
-                aria-expanded={!disabled && open}
+                aria-expanded={open}
                 aria-describedby={ariaDescribedBy}
                 aria-invalid={error || undefined}
                 className="placeholder:text-muted-foreground h-6 min-w-28 flex-1 cursor-pointer border-0 bg-transparent p-0 px-1 text-sm shadow-none outline-hidden focus:cursor-text focus:ring-0 disabled:cursor-not-allowed"
@@ -340,7 +329,6 @@ export function AsyncAutocompleteInput<V extends string = string>({
             </div>
             <button
               type="button"
-              disabled={disabled}
               aria-label={open ? "Close options" : "Open options"}
               tabIndex={-1}
               className="enabled:hover:bg-accent flex size-6 shrink-0 cursor-pointer items-center justify-center self-start rounded-sm disabled:cursor-not-allowed"

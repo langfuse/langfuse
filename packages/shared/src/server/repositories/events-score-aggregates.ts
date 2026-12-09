@@ -9,6 +9,11 @@
  * (`events-score-predicate.ts`) bind through. Callers write the `.with(…)`
  * and the joins, whose keys differ per query. Not for the v3 and experiment
  * score aggregates: other tuple shapes, raw SQL (`query-fragments.ts`).
+ *
+ * Its relations (`__lf_scores`, `__lf_tmp`) are in the events batch export's
+ * relation list, whose names it keeps out of its score columns: a score name
+ * there becomes an output alias, and an alias named like a relation fails
+ * the compile (`shadowing.ts`).
  */
 import {
   type Expression,
@@ -83,7 +88,7 @@ export type ScoreArrays = {
 };
 
 /**
- * A `scores_agg` row ({@link observationScoresAggregate}): the arrays of one
+ * A `__lf_scores_agg` row ({@link observationScoresAggregate}): the arrays of one
  * observation's scores, keyed by `trace_id` and `observation_id`.
  */
 type ObservationScoreAggregateRow = ScoreArrays & {
@@ -92,7 +97,7 @@ type ObservationScoreAggregateRow = ScoreArrays & {
 };
 
 /**
- * A `trace_scores_agg` row ({@link traceScoresAggregate}): the arrays of one
+ * A `__lf_trace_scores_agg` row ({@link traceScoresAggregate}): the arrays of one
  * trace's scores without an observation, keyed by `project_id` and
  * `trace_id`, with the ids of those scores.
  */
@@ -114,17 +119,17 @@ type ScoreAggregateOptions = {
   skipDedup: boolean;
 };
 
-/** The per-score rows a score aggregate groups, as its subquery `tmp`. */
+/** The per-score rows a score aggregate groups, as its subquery `__lf_tmp`. */
 type ScoreRowsBuilder = ExpressionBuilder<
   {
-    tmp: {
+    __lf_tmp: {
       name: string;
       data_type: string;
       string_value: string | null;
       avg_value: number;
     };
   },
-  "tmp"
+  "__lf_tmp"
 >;
 
 /**
@@ -207,8 +212,11 @@ const scoreArraySelects = (eb: ScoreRowsBuilder) => {
   ];
 };
 
-/** The builder of a select over the `scores` table alone, unaliased. */
-type ScoresTableBuilder = ExpressionBuilder<ClickHouseDatabase, "scores">;
+/** The builder of a select over the `scores` table alone, as `__lf_scores`. */
+type ScoresTableBuilder = ExpressionBuilder<
+  ClickHouseDatabase & { __lf_scores: ClickHouseDatabase["scores"] },
+  "__lf_scores"
+>;
 
 /**
  * `timestamp >= <startTimeFrom> - <lookback…>` over `scores`, from
@@ -230,7 +238,7 @@ const scoreTimestampLowerBoundCondition = (
   );
 
 /**
- * The observation score aggregate `scores_agg`: one row per
+ * The observation score aggregate `__lf_scores_agg`: one row per
  * (`observation_id`, `trace_id`) with {@link scoreArraySelects}, over scores
  * from an hour before `startTimeFrom` on, FINAL unless `skipDedup`. The
  * return type checks the selects against {@link ObservationScoreAggregateRow}.
@@ -242,7 +250,7 @@ export function observationScoresAggregate(
   return qb
     .selectFrom((eb) =>
       eb
-        .selectFrom("scores")
+        .selectFrom("scores as __lf_scores")
         .$if(!skipDedup, useFinal(["scores"]))
         .select([
           "observation_id",
@@ -269,7 +277,7 @@ export function observationScoresAggregate(
           "string_value",
         ])
         .orderBy("trace_id")
-        .as("tmp"),
+        .as("__lf_tmp"),
     )
     .select(["trace_id", "observation_id"])
     .select(scoreArraySelects)
@@ -277,7 +285,7 @@ export function observationScoresAggregate(
 }
 
 /**
- * The trace score aggregate `trace_scores_agg`: one row per (`project_id`,
+ * The trace score aggregate `__lf_trace_scores_agg`: one row per (`project_id`,
  * `trace_id`) of the scores without an observation, with their ids and
  * {@link scoreArraySelects}, over scores from two days and an hour before
  * `startTimeFrom` on (trace-to-observation skew, then the score lookback),
@@ -291,7 +299,7 @@ export function traceScoresAggregate(
   return qb
     .selectFrom((eb) =>
       eb
-        .selectFrom("scores")
+        .selectFrom("scores as __lf_scores")
         .$if(!skipDedup, useFinal(["scores"]))
         .select([
           "project_id",
@@ -319,7 +327,7 @@ export function traceScoresAggregate(
           "data_type",
           "string_value",
         ])
-        .as("tmp"),
+        .as("__lf_tmp"),
     )
     .select((eb) => [
       "trace_id",

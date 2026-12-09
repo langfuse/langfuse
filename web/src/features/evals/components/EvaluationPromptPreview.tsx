@@ -79,7 +79,6 @@ const ColoredVariable = ({
 // Custom wrapper for prompt that renders fragments with colored variables
 const ColoredPromptView = ({
   fragments,
-  className,
 }: {
   fragments: Array<{
     type: "text" | "variable";
@@ -88,10 +87,9 @@ const ColoredPromptView = ({
     value?: unknown;
     colorIndex?: number;
   }>;
-  className?: string;
 }) => {
   return (
-    <div className={cn("flex flex-col", className)}>
+    <div className="flex flex-col">
       <div className="relative flex flex-col gap-2">
         <pre className="flex-1 p-3 font-mono text-xs wrap-break-word whitespace-pre-wrap">
           {fragments.map((fragment, idx) => (
@@ -118,7 +116,6 @@ export const EvaluationPromptPreview = ({
   evalTemplate,
   variableMapping,
   isLoading,
-  showControls = true,
   showTargetBadge = true,
   className,
   controlButtons,
@@ -128,7 +125,6 @@ export const EvaluationPromptPreview = ({
   evalTemplate: EvalTemplate;
   variableMapping: VariableMapping[];
   isLoading: boolean;
-  showControls?: boolean;
   showTargetBadge?: boolean;
   className?: string;
   controlButtons?: React.ReactNode;
@@ -210,10 +206,6 @@ export const EvaluationPromptPreview = ({
       )}
     </div>
   );
-
-  if (!showControls) {
-    return content;
-  }
 
   // Get target URL and badge type based on target type
   const getTargetLink = () => {

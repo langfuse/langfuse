@@ -76,8 +76,6 @@ export function tupleArrayField<R, K extends keyof R & string>(
  *   has no type for it, though ClickHouse types it `UInt64`. Pass
  *   `typedValue(n, "UInt32")` to bind as the Topics reads bind embedding
  *   dimensions.
- *
- * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function arraySize(column: Expression<unknown[]>): ChExpression<number> {
   const node = column.toOperationNode();

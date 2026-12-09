@@ -34,7 +34,6 @@ import {
   dropUnpairedAssistantToolCalls,
   type AgUiEvent,
   type InAppAgentRunRequest,
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
 } from "@langfuse/shared/in-app-agent";
 import {
   createInAppAgentConversationId,
@@ -1734,7 +1733,7 @@ describe("in-app agent persistence", () => {
     ]);
   });
 
-  it("flushes sibling tools while retaining only successful redirect actions for display", async () => {
+  it("drops orphaned persisted tool results before replay and settled rendering", async () => {
     const { caller, projectId, userId } = await createCaller();
     const conversation = await createConversation({ projectId, userId });
     const run = await createClaimedRunFixture({
@@ -1765,21 +1764,6 @@ describe("in-app agent persistence", () => {
     });
     await process({
       type: EventType.TOOL_CALL_START,
-      toolCallId: "redirect-tool-call",
-      toolCallName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
-      parentMessageId: "assistant-1",
-    });
-    await process({
-      type: EventType.TOOL_CALL_ARGS,
-      toolCallId: "redirect-tool-call",
-      delta: '{"destination":"trace"}',
-    });
-    await process({
-      type: EventType.TOOL_CALL_END,
-      toolCallId: "redirect-tool-call",
-    });
-    await process({
-      type: EventType.TOOL_CALL_START,
       toolCallId: "sibling-tool-call",
       toolCallName: "list_traces",
       parentMessageId: "assistant-1",
@@ -1798,6 +1782,19 @@ describe("in-app agent persistence", () => {
       messageId: "sibling-tool-result",
       toolCallId: "sibling-tool-call",
       content: "[]",
+      role: "tool",
+    });
+    // Simulate a legacy persisted orphan TOOL_CALL_RESULT without a matching
+    // assistant toolCall.
+    await process({
+      type: EventType.TOOL_CALL_RESULT,
+      messageId: "legacy-orphan-result",
+      toolCallId: "legacy-missing-tool-call",
+      content: JSON.stringify({
+        type: "redirectAction",
+        label: "Open trace",
+        href: `/project/${projectId}/traces/trace-1`,
+      }),
       role: "tool",
     });
 
@@ -1822,8 +1819,6 @@ describe("in-app agent persistence", () => {
       },
     ];
 
-    // A completed sibling tool unit must reach the Postgres-backed replay
-    // surface without waiting for an unrelated redirect result.
     await expect(
       getConversationMessagesForReplay({
         prisma,
@@ -1832,87 +1827,35 @@ describe("in-app agent persistence", () => {
       }),
     ).resolves.toEqual(expectedReplayMessages);
 
-    await process({
-      type: EventType.TOOL_CALL_RESULT,
-      messageId: "tool-result-1",
-      toolCallId: "redirect-tool-call",
-      content: "Tool validation failed: trace params are required",
-      role: "tool",
+    const detail = await caller.getConversation({
+      projectId,
+      conversationId: conversation.id,
     });
-
-    await process({
-      type: EventType.TOOL_CALL_START,
-      toolCallId: "successful-redirect-tool-call",
-      toolCallName: IN_APP_AGENT_REDIRECT_TOOL_NAME,
-      parentMessageId: "assistant-1",
-    });
-    await process({
-      type: EventType.TOOL_CALL_ARGS,
-      toolCallId: "successful-redirect-tool-call",
-      delta: '{"destination":"trace"}',
-    });
-    await process({
-      type: EventType.TOOL_CALL_END,
-      toolCallId: "successful-redirect-tool-call",
-    });
-    const redirectActionContent = JSON.stringify({
-      type: "redirectAction",
-      label: "Open trace",
-      href: `/project/${projectId}/traces/trace-1`,
-    });
-    await process({
-      type: EventType.TOOL_CALL_RESULT,
-      messageId: "successful-redirect-result",
-      toolCallId: "successful-redirect-tool-call",
-      content: redirectActionContent,
-      role: "tool",
-    });
-
-    // Successful redirect actions must survive refresh as render-only results,
-    // while failed redirects and their evolving call arguments stay absent.
-    await expect(
-      caller.getConversation({
-        projectId,
-        conversationId: conversation.id,
-      }),
-    ).resolves.toMatchObject({
-      messages: [
-        { id: "user-1", role: "user", content: "open a trace" },
-        {
-          id: "assistant-1",
-          role: "assistant",
-          runId: run.id,
-          toolCalls: [
-            {
-              id: "sibling-tool-call",
-              type: "function",
-              function: { name: "list_traces", arguments: "{}" },
-            },
-          ],
-        },
-        {
-          id: "sibling-tool-result",
-          role: "tool",
-          content: "[]",
-          toolCallId: "sibling-tool-call",
-        },
-        {
-          id: "successful-redirect-result",
-          role: "tool",
-          content: redirectActionContent,
-          toolCallId: "successful-redirect-tool-call",
-        },
-      ],
-    });
-
-    // Render-only redirect actions must never enter the next model request.
-    await expect(
-      getConversationMessagesForReplay({
-        prisma,
-        projectId,
-        conversationId: conversation.id,
-      }),
-    ).resolves.toEqual(expectedReplayMessages);
+    expect(
+      dropEmptyAssistantMessages(
+        dropUnpairedAssistantToolCalls(detail.messages),
+      ),
+    ).toEqual([
+      { id: "user-1", role: "user", content: "open a trace" },
+      {
+        id: "assistant-1",
+        role: "assistant",
+        runId: run.id,
+        toolCalls: [
+          {
+            id: "sibling-tool-call",
+            type: "function",
+            function: { name: "list_traces", arguments: "{}" },
+          },
+        ],
+      },
+      {
+        id: "sibling-tool-result",
+        role: "tool",
+        content: "[]",
+        toolCallId: "sibling-tool-call",
+      },
+    ]);
   });
 
   it("drops empty assistant messages after removing orphan tool calls before replay", async () => {
