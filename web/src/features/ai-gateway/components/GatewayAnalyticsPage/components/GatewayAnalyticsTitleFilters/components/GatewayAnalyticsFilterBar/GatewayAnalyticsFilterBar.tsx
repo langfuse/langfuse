@@ -15,7 +15,7 @@ export type GatewayAnalyticsFilterBarProps = {
   apiKey: FilterControl;
 };
 
-/** Group, user, and gateway key filters in the Overview page header. */
+/** User, group, and gateway key filters in the Overview page header. */
 export function GatewayAnalyticsFilterBar({
   showGroupFilter,
   showUserFilter,
@@ -24,20 +24,20 @@ export function GatewayAnalyticsFilterBar({
   apiKey,
 }: GatewayAnalyticsFilterBarProps) {
   return (
-    /* Option labels are group, member, and API key names. */
+    /* Option labels are member, group, and API key names. */
     <div className="ph-no-capture flex flex-wrap items-center gap-1">
-      {showGroupFilter ? (
-        <GatewayAnalyticsFilter
-          label="Group"
-          searchPlaceholder="Search groups"
-          {...group}
-        />
-      ) : null}
       {showUserFilter ? (
         <GatewayAnalyticsFilter
           label="User"
           searchPlaceholder="Search users"
           {...user}
+        />
+      ) : null}
+      {showGroupFilter ? (
+        <GatewayAnalyticsFilter
+          label="Group"
+          searchPlaceholder="Search groups"
+          {...group}
         />
       ) : null}
       <GatewayAnalyticsFilter
