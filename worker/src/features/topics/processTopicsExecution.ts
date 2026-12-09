@@ -75,7 +75,11 @@ import {
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
 import { env } from "../../env";
-import { carryClaimedTopics, matchTopicContinuity } from "./continuity";
+import {
+  carryClaimedTopics,
+  type ClaimTopicState,
+  matchTopicContinuity,
+} from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
 
@@ -411,14 +415,20 @@ async function clusterFacet(
       // A small-sample map is replaced by the next standard fit, not carried.
       !previous.config.provisional &&
       !previous.config.exploratory
-    )
-      candidates = await carryClaimedTopics(
+    ) {
+      const carried = await carryClaimedTopics(
         summaries.map((summary) => summary.embedding),
         prototypes,
         previous.topics,
+        (previous.config.claimState as
+          | Record<string, ClaimTopicState>
+          | undefined) ?? {},
         (topicVersionId) => topicHash([run.id, topicVersionId]).slice(0, 48),
       );
-    else if (previous) {
+      candidates = carried.candidates;
+      // The next refit continues each carried topic's misses and peak share.
+      run = { ...run, config: { ...run.config, claimState: carried.state } };
+    } else if (previous) {
       const facetRef = { facetId: facet.facetId, version: facet.version };
       const previousTimeRange = topicTimeRangeSchema.parse(
         previous.config.timeRange,

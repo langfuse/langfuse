@@ -1171,6 +1171,45 @@ describe("Topics execution", () => {
     }
   });
 
+  it("with the claim rule, retires a topic after three refits whose fit no longer finds its pattern and whose share halved", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      seedSummaries(100);
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      expect(first.topics).toHaveLength(2);
+      // Carried topics track their peak share from the first refit under the rule.
+      await refitContinuing("peak");
+
+      // The second pattern stops: its traces move to the first, except three stray rows too few for the fit.
+      const second = [...state.summaries.values()].filter(
+        (summary) => summary.embedding[1] > 0.5,
+      );
+      for (const summary of second.slice(3)) {
+        summary.embedding[1] = 0;
+        summary.embedding[0] = 1;
+      }
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : -1)),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      // One fit can miss a pattern, so the topic survives two misses and is retired on the third.
+      for (const id of ["second", "third"]) {
+        await refitContinuing(id);
+        expect([...state.runs.values()].at(-1)!.topics).toEqual(first.topics);
+      }
+      await refitContinuing("fourth");
+
+      const refit = [...state.runs.values()].at(-1)!;
+      expect(refit.topics).toEqual([
+        first.topics.find((topic) => topic.centroid[0] > 0.5),
+      ]);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
   it("with the claim rule, names a carried topic whose naming failed again under a new version", async () => {
     env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
     try {

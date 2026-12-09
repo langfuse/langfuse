@@ -278,6 +278,9 @@ function isDominantSuccessor(
 }
 
 type ClaimPrototype = { id: string; centroid: number[]; radius: number };
+const MAX_CLAIM_MISSES = 3;
+/** A carried topic's consecutive fit misses and the largest share of rows it held. */
+export type ClaimTopicState = { misses: number; peakShare: number };
 type Classification = ReturnType<typeof classifyTopic>;
 
 /**
@@ -288,11 +291,17 @@ type Classification = ReturnType<typeof classifyTopic>;
  * - a new version of its nearest previous topic when it is not novel but at least half of its members fall
  *   outside every previous radius, so a topic that drifts or widens keeps its traces;
  * - dropped otherwise, as a re-cut of topics that already cover its members.
+ * A previous topic is retired when its pattern ended: 3 consecutive fits missed it (fewer than 0.1% of the rows are
+ * its members that the fit places in a topic at least 0.9 similar to it) and its share of the rows fell to half its
+ * peak or less. A single fit can miss a stable pattern, and stray rows of neighbours can keep a topic's share up;
+ * together the two signals separate an ended pattern from both.
+ * Returns the candidates and each carried topic's state for the next refit, keyed by stable topic ID.
  */
 export async function carryClaimedTopics(
   embeddings: number[][],
   fitTopics: readonly ClaimPrototype[],
   previousTopics: readonly TopicDefinition[],
+  previousState: Record<string, ClaimTopicState>,
   newVersionId: (topicVersionId: string) => string,
 ) {
   const previous = previousTopics.map((topic) => ({
@@ -311,14 +320,33 @@ export async function carryClaimedTopics(
     claims,
     claimed,
   );
-  return [
-    ...previousTopics.map((topic) =>
-      continuePreviousTopic(
-        topic,
-        successors.get(topic.topicVersionId),
-        newVersionId,
+  const supported = supportedTopics(fitTopics, previous, fitIds, claims);
+  const members = new Map<string, number>();
+  for (const { topicId } of claims)
+    if (topicId !== null) members.set(topicId, (members.get(topicId) ?? 0) + 1);
+  const state: Record<string, ClaimTopicState> = {};
+  for (const { topicVersionId, topicId } of previousTopics) {
+    const share = (members.get(topicVersionId) ?? 0) / claims.length;
+    const before = previousState[topicId];
+    const found =
+      successors.has(topicVersionId) || supported.has(topicVersionId);
+    const next = {
+      misses: found ? 0 : (before?.misses ?? 0) + 1,
+      peakShare: Math.max(before?.peakShare ?? share, share),
+    };
+    if (next.misses < MAX_CLAIM_MISSES || share > next.peakShare / 2)
+      state[topicId] = next;
+  }
+  const candidates = [
+    ...previousTopics
+      .filter(({ topicId }) => topicId in state)
+      .map((topic) =>
+        continuePreviousTopic(
+          topic,
+          successors.get(topic.topicVersionId),
+          newVersionId,
+        ),
       ),
-    ),
     ...added.map((topic) => ({
       topicVersionId: topic.id,
       topicId: topic.id,
@@ -327,6 +355,7 @@ export async function carryClaimedTopics(
       metadata: { continuity: { status: "new", rule: "claim" } },
     })),
   ];
+  return { candidates, state };
 }
 
 /** Every row's previous topic (within its radius) and fit topic. */
@@ -409,6 +438,36 @@ function reconcileFitTopics(
     added,
     successors: new Map([...successors].map(([id, { topic }]) => [id, topic])),
   };
+}
+
+/** Previous topics whose pattern the fit still finds in at least 0.1% of the rows. */
+function supportedTopics(
+  fitTopics: readonly ClaimPrototype[],
+  previous: ClaimPrototype[],
+  fitIds: (string | null)[],
+  claims: Classification[],
+) {
+  const fit = new Map(fitTopics.map((topic) => [topic.id, topic]));
+  const centroids = new Map(
+    previous.map((topic) => [topic.id, topic.centroid]),
+  );
+  const counts = new Map<string, number>();
+  claims.forEach(({ topicId }, index) => {
+    const fitTopic =
+      fitIds[index] === null ? undefined : fit.get(fitIds[index]!);
+    if (
+      topicId === null ||
+      !fitTopic ||
+      1 - cosineDistance(fitTopic.centroid, centroids.get(topicId)!) < 0.9
+    )
+      return;
+    counts.set(topicId, (counts.get(topicId) ?? 0) + 1);
+  });
+  return new Set(
+    [...counts].flatMap(([id, count]) =>
+      count >= 0.001 * claims.length ? [id] : [],
+    ),
+  );
 }
 
 /** A previous topic as it continues: unchanged, a new version after a naming failure, or its drifted successor. */
