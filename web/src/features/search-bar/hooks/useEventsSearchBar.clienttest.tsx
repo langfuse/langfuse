@@ -658,9 +658,15 @@ describe("useEventsSearchBar label-only registry updates", () => {
     expect(result.current.store.getState().warningsRevealed).toBe(true);
   });
 
-  it("preserves warningsRevealed across draft-cache remounts of untouched queries and resetDraft", () => {
+  it("preserves warningsRevealed across draft-cache remounts of untouched, alias-settled, and resetDraft queries", () => {
     const staleId = "325c74a759b9302d5f2871c95040e983a1aecbe2a38cdd68";
     const staleFilters: FilterState = [
+      {
+        type: "stringOptions",
+        column: "environment",
+        operator: "any of",
+        value: ["prod"],
+      },
       {
         type: "categoryOptions",
         column: "topics",
@@ -670,7 +676,11 @@ describe("useEventsSearchBar label-only registry updates", () => {
       },
     ];
     const draftCache = {
-      current: null as { committedText: string; draft: string } | null,
+      current: null as {
+        committedText: string;
+        draft: string;
+        warningsRevealed: boolean;
+      } | null,
       searchIdentity: "observations",
     };
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -709,25 +719,46 @@ describe("useEventsSearchBar label-only registry updates", () => {
       true,
     );
 
+    // Committing a settled alias (`env:prod` vs canonical `environment:prod`)
+    // and remounting must preserve both the typed alias and warningsRevealed.
+    act(() => {
+      remounted.result.current.store
+        .getState()
+        .actions.setDraft(`env:prod topics.Intent:${staleId}`);
+      remounted.result.current.commit("enter");
+    });
+    expect(remounted.result.current.store.getState().warningsRevealed).toBe(
+      true,
+    );
+    remounted.unmount();
+
+    const remountedAlias = mount();
+    expect(remountedAlias.result.current.store.getState().draft).toBe(
+      `env:prod topics.Intent:${staleId}`,
+    );
+    expect(
+      remountedAlias.result.current.store.getState().warningsRevealed,
+    ).toBe(true);
+
     // Applying a saved view via resetDraft also keeps warnings revealed.
     act(() => {
-      remounted.result.current.resetDraft({
+      remountedAlias.result.current.resetDraft({
         filters: staleFilters,
         searchQuery: null,
         searchType: DEFAULT_SEARCH_TYPE,
       });
     });
-    expect(remounted.result.current.store.getState().warningsRevealed).toBe(
-      true,
-    );
+    expect(
+      remountedAlias.result.current.store.getState().warningsRevealed,
+    ).toBe(true);
 
     // Remounting an actively edited draft still suppresses warnings until commit.
     act(() => {
-      remounted.result.current.store
+      remountedAlias.result.current.store
         .getState()
         .actions.setDraft("topics.Intent:Bi");
     });
-    remounted.unmount();
+    remountedAlias.unmount();
     const remountedDirty = mount();
     expect(
       remountedDirty.result.current.store.getState().warningsRevealed,

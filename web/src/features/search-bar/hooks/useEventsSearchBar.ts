@@ -75,6 +75,7 @@ type PendingCommit = {
 type SearchBarDraftCacheSnapshot = {
   committedText: string;
   draft: string;
+  warningsRevealed: boolean;
 };
 
 type SearchBarDraftCache = {
@@ -299,22 +300,24 @@ export function useEventsSearchBar({
 
     const cachedDraft = draftCache?.current;
     store.getState().actions.resetTo(committedText);
-    // Only restore an edited draft that belongs to the same applied search state.
+    // Only restore a draft that belongs to the same applied search state.
     // External query/filter changes must continue to reset the input.
-    if (
-      cachedDraft?.committedText === committedText &&
-      cachedDraft.draft !== committedText
-    ) {
+    if (cachedDraft?.committedText === committedText) {
       store.getState().actions.setDraft(cachedDraft.draft);
+      if (cachedDraft.warningsRevealed) {
+        store.getState().actions.revealWarnings();
+      }
     }
   }, [draftCache, enabled, committedText, store]);
 
   useEffect(() => {
     if (!enabled || !draftCache) return;
     const persistDraft = () => {
+      const { draft, warningsRevealed } = store.getState();
       draftCache.current = {
         committedText,
-        draft: store.getState().draft,
+        draft,
+        warningsRevealed,
       };
     };
     persistDraft();
