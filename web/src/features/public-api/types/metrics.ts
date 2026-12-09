@@ -26,16 +26,24 @@ export const publicGranularities = granularities.extract([
   "month",
 ]);
 
-const metricsFilters = singleFilterList.refine(
+const PUBLIC_QUERY_FILTER_ERROR =
+  "Agent filters are only supported on internal observation queries.";
+
+export const publicQueryFilters = singleFilterList.refine(
   (filters) =>
     filters.every(
       ({ column }) => column !== "agentName" && column !== "isAgentRun",
     ),
-  {
-    message:
-      "Agent filters are only supported on internal observation queries.",
-  },
+  { message: PUBLIC_QUERY_FILTER_ERROR },
 );
+
+/** Enforces the public filter boundary when queries come from saved widgets. */
+export function assertPublicQueryFilters(
+  filters: z.input<typeof singleFilterList>,
+): void {
+  if (!publicQueryFilters.safeParse(filters).success)
+    throw new InvalidRequestError(PUBLIC_QUERY_FILTER_ERROR);
+}
 
 /**
  * Query Object Structure
@@ -50,7 +58,7 @@ const MetricsQueryObject = z
     view: views.exclude(["billable-units"]),
     dimensions: z.array(dimension).optional().default([]),
     metrics: z.array(metric),
-    filters: metricsFilters.optional().default([]),
+    filters: publicQueryFilters.optional().default([]),
     timeDimension: z
       .object({
         granularity: publicGranularities,
@@ -118,7 +126,7 @@ export const MetricsQueryObjectV2 = z
     view: viewsV2,
     dimensions: z.array(dimension).optional().default([]),
     metrics: z.array(metric),
-    filters: metricsFilters.optional().default([]),
+    filters: publicQueryFilters.optional().default([]),
     timeDimension: z
       .object({
         granularity: publicGranularities,
