@@ -18,7 +18,7 @@ type OAuthConsentCardProps = {
   pending: "approve" | "deny" | null;
   /** False while the user still has to pick something, like a project. */
   canApprove: boolean;
-  /** Where the user picks the project that API scopes apply to. */
+  /** Where the user picks the organization that API scopes apply to. */
   children?: ReactNode;
   error: string | null;
 };
