@@ -71,6 +71,7 @@ import type { InAppAgentSubmitOptions } from "@/src/features/in-app-agent/quickA
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { evaluateSetStateAction } from "@/src/utils/evaluate-set-state-action";
 import { InAppAgentDisabledDialog } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialog";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import {
   getCompletedToolCalls,
@@ -312,7 +313,7 @@ function InAppAiAgentProviderInner({
   const session = useSession();
   const canUseAssistant = useCanUseInAppAgent();
   const { organization } = useQueryProjectOrOrganization();
-  const [enableDialogOpen, setEnableDialogOpen] = useState(false);
+  const openEnableDialogRef = useRef<(() => void) | null>(null);
   const [_selectedConversationId, setSelectedConversationId] =
     useSessionStorage<string | null>(
       `${SELECTED_CONVERSATION_STORAGE_KEY_PREFIX}:${projectId}`,
@@ -1280,7 +1281,7 @@ function InAppAiAgentProviderInner({
       capture("in_app_agent:entry_point_click", { source });
 
       if (organization && !organization.aiFeaturesEnabled) {
-        setEnableDialogOpen(true);
+        openEnableDialogRef.current?.();
         return false;
       }
 
@@ -1558,11 +1559,19 @@ function InAppAiAgentProviderInner({
           onDelivered={markDelivered}
           onOpenConversation={openConversationFromActivity}
         />
-        <InAppAgentDisabledDialog
-          open={enableDialogOpen}
-          onOpenChange={setEnableDialogOpen}
-          organizationId={organization?.id}
-        />
+        <DialogController
+          renderDialog={({ closeDialog }) => (
+            <InAppAgentDisabledDialog
+              closeDialog={closeDialog}
+              organizationId={organization?.id}
+            />
+          )}
+        >
+          {({ openDialog }) => {
+            openEnableDialogRef.current = openDialog;
+            return null;
+          }}
+        </DialogController>
       </InAppAiAgentContext.Provider>
     </InAppAiAgentAvailabilityContext.Provider>
   );
