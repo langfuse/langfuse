@@ -3130,14 +3130,6 @@ describe("MCP Read Tools", () => {
       expect(views.observations.orderByFields).not.toContain(
         "histogram_totalCost",
       );
-      expect(
-        views.observations.measures.pricedObservationCount,
-      ).toBeUndefined();
-      expect(
-        views.observations.orderByFields.some((field: string) =>
-          field.endsWith("_pricedObservationCount"),
-        ),
-      ).toBe(false);
       expect(views["scores-boolean"].dimensions.value).toBeUndefined();
       expect(Reflect.get(Object(views), "traces")).toBeUndefined();
 

@@ -432,119 +432,26 @@ exports[`golden: executeQuery v2 observations > bucketing > build bucket=time ag
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
-      "param2": "2026-01-01 00:00:00.000",
-      "param3": "2026-01-08 00:00:00.000",
-      "param4": 0,
-      "param5": "attributes.agent.name",
-      "param6": "研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研",
-      "param7": "lc_agent_name",
-      "param8": "attributes.gen_ai.agent.name",
-      "param9": "selected-user",
+      "param2": "attributes.agent.name",
+      "param3": "研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研研",
+      "param4": "lc_agent_name",
+      "param5": "attributes.gen_ai.agent.name",
+      "param6": "selected-user",
+      "param7": "2026-01-01 00:00:00.000",
+      "param8": "2026-01-08 00:00:00.000",
     },
     "route": "unknown",
     "sql": "SELECT
     toDate(e.start_time) AS time_dimension,
     count(1) AS count_count
-FROM
-(
-    SELECT
-        agent_revisions.environment,
-        agent_revisions.project_id,
-        agent_revisions.start_time,
-        agent_revisions.span_id,
-        agent_revisions.trace_id,
-        agent_revisions.event_ts,
-        agent_revisions.type,
-        agent_revisions.total_cost,
-        agent_revisions.experiment_id,
-        agent_revisions.prompt_id,
-        agent_revisions.prompt_name,
-        agent_revisions.prompt_version,
-        agent_revisions.usage_details,
-        agent_revisions.cost_details,
-        agent_revisions.ingestion_sdk_name,
-        agent_revisions.ingestion_sdk_version,
-        agent_revisions.telemetry_sdk_language,
-        agent_revisions.source,
-        agent_revisions.is_deleted,
-        agent_revisions.metadata_names,
-        agent_revisions.metadata_values,
-        agent_revisions.user_id,
-        agent_revisions.session_id,
-        agent_revisions.name,
-        agent_revisions.parent_span_id,
-        agent_revisions.end_time,
-        agent_revisions.tags,
-        agent_revisions.input,
-        agent_revisions.output,
-        agent_revisions.tool_calls,
-        agent_revisions.tool_call_names,
-        agent_revisions.experiment_item_expected_output,
-        agent_revisions.experiment_item_metadata_names,
-        agent_revisions.experiment_item_metadata_values,
-        agent_revisions.version,
-        agent_revisions.release,
-        agent_revisions.trace_name,
-        agent_revisions.level,
-        agent_revisions.status_message,
-        agent_revisions.completion_start_time,
-        agent_revisions.is_app_root,
-        agent_revisions.bookmarked,
-        agent_revisions.public,
-        agent_revisions.model_id,
-        agent_revisions.provided_model_name,
-        agent_revisions.model_parameters,
-        agent_revisions.provided_usage_details,
-        agent_revisions.provided_cost_details,
-        agent_revisions.calculated_input_cost,
-        agent_revisions.calculated_output_cost,
-        agent_revisions.calculated_total_cost,
-        agent_revisions.usage_pricing_tier_id,
-        agent_revisions.usage_pricing_tier_name,
-        agent_revisions.tool_definitions,
-        agent_revisions.input_length,
-        agent_revisions.output_length,
-        agent_revisions.evaluator_id,
-        agent_revisions.evaluation_rule_id,
-        agent_revisions.evaluator_execution_is_test,
-        agent_revisions.experiment_name,
-        agent_revisions.experiment_metadata_names,
-        agent_revisions.experiment_metadata_values,
-        agent_revisions.experiment_description,
-        agent_revisions.experiment_dataset_id,
-        agent_revisions.experiment_item_id,
-        agent_revisions.experiment_item_version,
-        agent_revisions.experiment_item_root_span_id,
-        agent_revisions.service_name,
-        agent_revisions.service_version,
-        agent_revisions.scope_name,
-        agent_revisions.scope_version,
-        agent_revisions.telemetry_sdk_name,
-        agent_revisions.telemetry_sdk_version,
-        agent_revisions.blob_storage_file_path,
-        agent_revisions.event_bytes,
-        agent_revisions.created_at,
-        agent_revisions.updated_at,
-        agent_revisions.ingestion_api_key,
-        agent_revisions.skills_available,
-        agent_revisions.skills_resource_loaded
-    FROM events_full AS agent_revisions
-    WHERE (agent_revisions.project_id = {param1:String})
-        AND (agent_revisions.start_time >= {param2:DateTime64(3, 'UTC')})
-        AND (agent_revisions.start_time <= {param3:DateTime64(3, 'UTC')})
-    ORDER BY agent_revisions.event_ts DESC
-    LIMIT 1 BY
-        agent_revisions.project_id,
-        agent_revisions.trace_id,
-        agent_revisions.span_id
-) AS e
-WHERE (e.is_deleted = {param4:UInt8})
-    AND ((has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param6:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param6:String})))
-    AND ((lower(e.user_id) = lower({param9:String})) AND (e.user_id = {param9:String}))
-    AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
-    AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND ((has(e.metadata_names, {param2:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})) OR (has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param3:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param3:String})))
+    AND ((lower(e.user_id) = lower({param6:String})) AND (e.user_id = {param6:String}))
+    AND (e.start_time >= {param7:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param8:DateTime64(3, 'UTC')})
 GROUP BY time_dimension
-ORDER BY time_dimension ASC WITH FILL FROM toDate({param2:DateTime64(3, 'UTC')}) TO toDate({param3:DateTime64(3, 'UTC')}) STEP toIntervalDay(1)",
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param7:DateTime64(3, 'UTC')}) TO toDate({param8:DateTime64(3, 'UTC')}) STEP toIntervalDay(1)",
   },
 ]
 `;
@@ -938,153 +845,6 @@ GROUP BY time_dimension
 ORDER BY
     time_dimension DESC,
     count_count DESC",
-  },
-]
-`;
-
-exports[`golden: executeQuery v2 observations > bucketing > scoped runs with tracing search and priced evidence before aggregation 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param10": "invoke_agent",
-      "param11": "scope.name",
-      "param12": "pydantic-ai",
-      "param13": "gcp.vertex.agent",
-      "param14": "strands.telemetry.tracer",
-      "param15": "eve.agent",
-      "param16": "attributes.openinference.span.kind",
-      "param17": "AGENT",
-      "param18": "",
-      "param19": "execution",
-      "param2": "2026-01-01 00:00:00.000",
-      "param20": "%execution%",
-      "param3": "2026-01-08 00:00:00.000",
-      "param4": 0,
-      "param5": "attributes.agent.name",
-      "param6": "Researcher",
-      "param7": "lc_agent_name",
-      "param8": "attributes.gen_ai.agent.name",
-      "param9": "attributes.gen_ai.operation.name",
-    },
-    "route": "unknown",
-    "sql": "SELECT
-    time_dimension,
-    count(count) AS count_count,
-    sum(pricedObservationCount) AS sum_pricedObservationCount
-FROM
-(
-    SELECT
-        e.project_id,
-        e.span_id,
-        any(toStartOfHour(e.start_time)) AS time_dimension,
-        count(1) AS count,
-        if(length(mapKeys(any(e.cost_details))) > 0, 1, 0) AS pricedObservationCount
-    FROM
-    (
-        SELECT
-            agent_revisions.environment,
-            agent_revisions.project_id,
-            agent_revisions.start_time,
-            agent_revisions.span_id,
-            agent_revisions.trace_id,
-            agent_revisions.event_ts,
-            agent_revisions.type,
-            agent_revisions.total_cost,
-            agent_revisions.experiment_id,
-            agent_revisions.prompt_id,
-            agent_revisions.prompt_name,
-            agent_revisions.prompt_version,
-            agent_revisions.usage_details,
-            agent_revisions.cost_details,
-            agent_revisions.ingestion_sdk_name,
-            agent_revisions.ingestion_sdk_version,
-            agent_revisions.telemetry_sdk_language,
-            agent_revisions.source,
-            agent_revisions.is_deleted,
-            agent_revisions.metadata_names,
-            agent_revisions.metadata_values,
-            agent_revisions.user_id,
-            agent_revisions.session_id,
-            agent_revisions.name,
-            agent_revisions.parent_span_id,
-            agent_revisions.end_time,
-            agent_revisions.tags,
-            agent_revisions.input,
-            agent_revisions.output,
-            agent_revisions.tool_calls,
-            agent_revisions.tool_call_names,
-            agent_revisions.experiment_item_expected_output,
-            agent_revisions.experiment_item_metadata_names,
-            agent_revisions.experiment_item_metadata_values,
-            agent_revisions.version,
-            agent_revisions.release,
-            agent_revisions.trace_name,
-            agent_revisions.level,
-            agent_revisions.status_message,
-            agent_revisions.completion_start_time,
-            agent_revisions.is_app_root,
-            agent_revisions.bookmarked,
-            agent_revisions.public,
-            agent_revisions.model_id,
-            agent_revisions.provided_model_name,
-            agent_revisions.model_parameters,
-            agent_revisions.provided_usage_details,
-            agent_revisions.provided_cost_details,
-            agent_revisions.calculated_input_cost,
-            agent_revisions.calculated_output_cost,
-            agent_revisions.calculated_total_cost,
-            agent_revisions.usage_pricing_tier_id,
-            agent_revisions.usage_pricing_tier_name,
-            agent_revisions.tool_definitions,
-            agent_revisions.input_length,
-            agent_revisions.output_length,
-            agent_revisions.evaluator_id,
-            agent_revisions.evaluation_rule_id,
-            agent_revisions.evaluator_execution_is_test,
-            agent_revisions.experiment_name,
-            agent_revisions.experiment_metadata_names,
-            agent_revisions.experiment_metadata_values,
-            agent_revisions.experiment_description,
-            agent_revisions.experiment_dataset_id,
-            agent_revisions.experiment_item_id,
-            agent_revisions.experiment_item_version,
-            agent_revisions.experiment_item_root_span_id,
-            agent_revisions.service_name,
-            agent_revisions.service_version,
-            agent_revisions.scope_name,
-            agent_revisions.scope_version,
-            agent_revisions.telemetry_sdk_name,
-            agent_revisions.telemetry_sdk_version,
-            agent_revisions.blob_storage_file_path,
-            agent_revisions.event_bytes,
-            agent_revisions.created_at,
-            agent_revisions.updated_at,
-            agent_revisions.ingestion_api_key,
-            agent_revisions.skills_available,
-            agent_revisions.skills_resource_loaded
-        FROM events_full AS agent_revisions
-        WHERE (agent_revisions.project_id = {param1:String})
-            AND (agent_revisions.start_time >= {param2:DateTime64(3, 'UTC')})
-            AND (agent_revisions.start_time <= {param3:DateTime64(3, 'UTC')})
-        ORDER BY agent_revisions.event_ts DESC
-        LIMIT 1 BY
-            agent_revisions.project_id,
-            agent_revisions.trace_id,
-            agent_revisions.span_id
-    ) AS e
-    WHERE (e.is_deleted = {param4:UInt8})
-        AND (((has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param6:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param6:String}))) AND ((has(e.metadata_names, {param9:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param10:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param9:String})]) = {param10:String}) AND ((has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param12:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param12:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param13:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param13:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param14:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param14:String})) OR (has(e.metadata_names, {param11:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param15:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param11:String})]) = {param15:String})))) OR (has(e.metadata_names, {param16:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param17:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param16:String})]) = {param17:String}) AND (NOT (has(e.metadata_names, {param5:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param18:String}))) AND has(e.metadata_names, {param5:String}))) AND ((NOT (has(e.metadata_names, {param5:String}))) OR (has(e.metadata_names, {param5:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param18:String})) OR (has(e.metadata_names, {param5:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param5:String})]) = {param6:String}))) AND ((NOT (has(e.metadata_names, {param7:String}))) OR (has(e.metadata_names, {param7:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param18:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param6:String}))) AND ((NOT (has(e.metadata_names, {param8:String}))) OR (has(e.metadata_names, {param8:String}) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param18:String})) OR (has(e.metadata_names, {param8:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param6:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param8:String})]) = {param6:String}))))
-        AND ((e.span_id = {param19:String}) OR (lower(e.name) LIKE lower({param20:String})) OR (lower(e.trace_name) LIKE lower({param20:String})) OR (lower(e.user_id) LIKE lower({param20:String})) OR (lower(e.session_id) LIKE lower({param20:String})) OR (e.trace_id = {param19:String}))
-        AND (e.start_time >= {param2:DateTime64(3, 'UTC')})
-        AND (e.start_time <= {param3:DateTime64(3, 'UTC')})
-    GROUP BY
-        e.project_id,
-        e.span_id
-) AS per_span
-GROUP BY time_dimension
-ORDER BY time_dimension ASC WITH FILL FROM toStartOfHour({param2:DateTime64(3, 'UTC')}) TO toStartOfHour({param3:DateTime64(3, 'UTC')}) STEP toIntervalHour(1)",
   },
 ]
 `;

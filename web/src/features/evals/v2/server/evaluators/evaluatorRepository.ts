@@ -350,7 +350,14 @@ export async function listEvaluators(params: {
         assignments: {
           where: assignmentWhere,
           select: {
-            evaluationRule: { select: { id: true, name: true, status: true } },
+            evaluationRule: {
+              select: {
+                id: true,
+                name: true,
+                status: true,
+                targetObject: true,
+              },
+            },
           },
         },
       },

@@ -38,10 +38,7 @@ import type {
   StringReference,
 } from "kysely";
 import { conditionFromFilter } from "../../../query-ast/filterStateCodec";
-import type {
-  PredicateCondition,
-  PredicateSearch,
-} from "../../../query-ast/predicate";
+import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import { aliasRef, utcDateTime } from "../../../server/query-ast/extensions";
@@ -78,7 +75,6 @@ import {
 export type BuildContext = {
   /** Exact agent name the rows must carry; only the v2 observations view reads it. */
   agentScope?: AgentScope;
-  search?: PredicateSearch;
   /** The project the query is compiled for (tenancy). */
   projectId: string;
   version: ViewVersion;

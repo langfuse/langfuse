@@ -1721,16 +1721,6 @@ export const eventsObservationsView = {
       unit: "USD",
       defaultAggregation: "sum",
     },
-    pricedObservationCount: {
-      sql: "if(length(mapKeys(@@AGG1@@(cost_details))) > 0, 1, 0)",
-      aggs: { agg1: "any" },
-      alias: "pricedObservationCount",
-      type: "integer",
-      description:
-        "Observations with recorded cost evidence, including zero cost.",
-      unit: "observations",
-      defaultAggregation: "sum",
-    },
     totalCost: {
       sql: "@@AGG1@@(toNullable(total_cost))",
       aggs: { agg1: "sum" },

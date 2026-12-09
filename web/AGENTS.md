@@ -22,7 +22,6 @@
 - Public REST API routes: `src/pages/api/public/*`
 - Public eval APIs: `src/pages/api/public/v2/{evaluators,evaluation-rules}/*`
 - Feature modules: `src/features/*`
-- Employee Agents evidence: `src/features/agents/server/agentsRouter.ts` checks Internal view, v4 and tracing-read access for capped trace structure, recent-call evidence and full-name confirmation. Execution classification and row scope live in shared.
 - Topics: read [`src/features/topics/README.md`](src/features/topics/README.md) before changing access, result queries, run controls, or map interactions.
 - Reusable UI components: `src/components/*`
 - Tests:

@@ -632,19 +632,6 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
         literal("output"),
       ),
   }),
-  pricedObservationCount: templateMeasure({
-    aggs: { agg1: "any" },
-    expression: (eb, agg) =>
-      ifElse(
-        eb(
-          arrayLength(mapKeys(agg("agg1", eb.ref("e.cost_details")))),
-          ">",
-          literal(0),
-        ),
-        literal(1),
-        literal(0),
-      ),
-  }),
   totalCost: templateMeasure({
     aggs: { agg1: "sum" },
     expression: (eb, agg) => agg("agg1", toNullable(eb.ref("e.total_cost"))),
