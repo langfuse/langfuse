@@ -1,7 +1,10 @@
 import type { AgentScope } from "../../query-ast/agentScope";
 import type { PredicateOr } from "../../query-ast/predicate";
 
-/** Metadata keys that carry an observation's agent name. */
+/**
+ * Metadata keys that carry an observation's agent name.
+ * @internal Exported for the agent-scope seeder.
+ */
 export const AGENT_SCOPE_METADATA_KEYS = [
   "attributes.agent.name",
   "lc_agent_name",
