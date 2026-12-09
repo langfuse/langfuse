@@ -24,6 +24,23 @@ describe("useInitialScrollPlacement", () => {
     expect(view.result.current.isPlaced).toBe(true);
   });
 
+  it("tells the next attempt that the opened row is already shown", () => {
+    const attempt = vi.fn(() => "show" as const);
+    const view = renderHook(
+      ({ revision }: { revision: number }) =>
+        useInitialScrollPlacement({
+          targetId: "trace-b",
+          revision,
+          attempt,
+        }),
+      { initialProps: { revision: 0 } },
+    );
+    expect(view.result.current.isPlaced).toBe(true);
+    view.rerender({ revision: 1 });
+    expect(attempt).toHaveBeenLastCalledWith(false, true);
+    expect(view.result.current.isPlaced).toBe(true);
+  });
+
   it("reveals when placement does not finish before the fallback", () => {
     vi.useFakeTimers();
     const { result } = renderHook(() =>

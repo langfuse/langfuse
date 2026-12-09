@@ -516,7 +516,7 @@ export function useSessionConversationTimelineController(
       openedTraceIdRef.current !== null &&
       openedTraceIdRef.current !== initialTraceId
     ) {
-      return isPlacedRef.current ? "show" : "wait";
+      return "show";
     }
     if (openedTraceIdRef.current === null) {
       openedTraceIdRef.current = initialTraceId;

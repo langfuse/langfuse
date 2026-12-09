@@ -17,7 +17,7 @@ export function useInitialScrollPlacement({
 }: {
   targetId: string | undefined;
   revision: unknown;
-  attempt: (timedOut: boolean) => InitialScrollPlacement;
+  attempt: (timedOut: boolean, placed: boolean) => InitialScrollPlacement;
   timeoutMs?: number;
 }): { isPlaced: boolean; reveal: () => void } {
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -35,13 +35,13 @@ export function useInitialScrollPlacement({
 
   useLayoutEffect(() => {
     if (!targetId) return;
-    const result = attemptRef.current(timedOut);
+    const result = attemptRef.current(timedOut, shownFor === targetId);
     if (result === "show" || (result === "wait" && timedOut)) {
       setShownFor(targetId);
       return;
     }
     if (result === "hide") setShownFor(null);
-  }, [revision, targetId, timedOut]);
+  }, [revision, shownFor, targetId, timedOut]);
 
   const reveal = () => {
     if (targetId) setShownFor(targetId);
