@@ -1,0 +1,51 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
+export const INITIAL_SCROLL_PLACEMENT_TIMEOUT_MS = 4_000;
+
+export type InitialScrollPlacement = "show" | "wait" | "hide";
+
+/**
+ * Keeps a virtualized list hidden until an imperative scroll has put the
+ * opened row in view. `attempt` reads the scroll element and the virtualizer;
+ * those stay outside React, so the retry runs from layout.
+ */
+export function useInitialScrollPlacement({
+  targetId,
+  revision,
+  attempt,
+  timeoutMs = INITIAL_SCROLL_PLACEMENT_TIMEOUT_MS,
+}: {
+  targetId: string | undefined;
+  revision: unknown;
+  attempt: (timedOut: boolean) => InitialScrollPlacement;
+  timeoutMs?: number;
+}): { isPlaced: boolean; reveal: () => void } {
+  const [shownFor, setShownFor] = useState<string | null>(null);
+  const [timedOut, setTimedOut] = useState(false);
+  const attemptRef = useRef(attempt);
+  attemptRef.current = attempt;
+  const isPlaced = !targetId || shownFor === targetId;
+
+  useEffect(() => {
+    setTimedOut(false);
+    if (!targetId) return;
+    const timeout = window.setTimeout(() => setTimedOut(true), timeoutMs);
+    return () => window.clearTimeout(timeout);
+  }, [targetId, timeoutMs]);
+
+  useLayoutEffect(() => {
+    if (!targetId) return;
+    const result = attemptRef.current(timedOut);
+    if (result === "show" || (result === "wait" && timedOut)) {
+      setShownFor(targetId);
+      return;
+    }
+    if (result === "hide") setShownFor(null);
+  }, [revision, targetId, timedOut]);
+
+  const reveal = () => {
+    if (targetId) setShownFor(targetId);
+  };
+
+  return { isPlaced, reveal };
+}

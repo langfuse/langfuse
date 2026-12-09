@@ -2,7 +2,6 @@
 import {
   cloneElement,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -23,6 +22,7 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { HighlightedText } from "@/src/components/HighlightedText/HighlightedText";
 import { groupConsecutiveTools } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/groupConsecutiveTools";
+import { useInitialScrollPlacement } from "@/src/features/sessions/hooks/useInitialScrollPlacement";
 
 export type SessionConversationSidebarTrace = {
   itemId?: string;
@@ -227,8 +227,6 @@ export function SessionConversationSidebar(
   });
   const initialTraceId =
     props.state === "loaded" ? props.initialTraceId : undefined;
-  const [placedTraceId, setPlacedTraceId] = useState<string | null>(null);
-  const initialListPlaced = !initialTraceId || placedTraceId === initialTraceId;
   const activeTraceIndex = activeTraceId
     ? (() => {
         const exact = traces.findIndex(
@@ -287,51 +285,38 @@ export function SessionConversationSidebar(
     sidebarHeight,
     virtualizer,
   ]);
-  useLayoutEffect(() => {
-    if (!initialTraceId || initialListPlaced) return;
-    const index = anchorIndex;
-    const element = listRef.current;
-    const turn = index >= 0 ? traces[index] : undefined;
-    const height = sidebarHeight ?? element?.clientHeight ?? 0;
-    if (!element || !turn || height === 0) return;
-    if (turn.transcriptRows === undefined) return;
-    const start = anchorMeasurement?.start;
-    const size = anchorMeasurement?.size;
-    if (start === undefined || size === undefined) return;
-    const availableHeight = height - SIDEBAR_SCROLL_PADDING * 2;
-    virtualizer.scrollToIndex(index, {
-      align: size > availableHeight ? "start" : "auto",
-      behavior: "auto",
-    });
-    const top = element.scrollTop;
-    const bottom = top + element.clientHeight;
-    const targetInView = start < bottom - 8 && start + Math.min(size, 48) > top;
-    const visibleItems = virtualizer.getVirtualItems();
-    const visibleReady =
-      visibleItems.length > 0 &&
-      visibleItems.every((item) => {
-        const row = traces[item.index];
-        return !row || row.transcriptRows !== undefined;
+  const { isPlaced: initialListPlaced } = useInitialScrollPlacement({
+    targetId: initialTraceId,
+    revision: `${anchorIndex}:${anchorMeasurement?.start}:${anchorMeasurement?.size}:${sidebarHeight}`,
+    attempt: () => {
+      const index = anchorIndex;
+      const element = listRef.current;
+      const turn = index >= 0 ? traces[index] : undefined;
+      const height = sidebarHeight ?? element?.clientHeight ?? 0;
+      if (!element || !turn || height === 0) return "wait";
+      if (turn.transcriptRows === undefined) return "wait";
+      const start = anchorMeasurement?.start;
+      const size = anchorMeasurement?.size;
+      if (start === undefined || size === undefined) return "wait";
+      const availableHeight = height - SIDEBAR_SCROLL_PADDING * 2;
+      virtualizer.scrollToIndex(index, {
+        align: size > availableHeight ? "start" : "auto",
+        behavior: "auto",
       });
-    if (targetInView && visibleReady) setPlacedTraceId(initialTraceId);
-  }, [
-    anchorIndex,
-    anchorMeasurement?.size,
-    anchorMeasurement?.start,
-    initialListPlaced,
-    initialTraceId,
-    sidebarHeight,
-    traces,
-    virtualizer,
-  ]);
-  useEffect(() => {
-    if (!initialTraceId || initialListPlaced) return;
-    const timeout = window.setTimeout(
-      () => setPlacedTraceId(initialTraceId),
-      4_000,
-    );
-    return () => window.clearTimeout(timeout);
-  }, [initialListPlaced, initialTraceId]);
+      const top = element.scrollTop;
+      const bottom = top + element.clientHeight;
+      const targetInView =
+        start < bottom - 8 && start + Math.min(size, 48) > top;
+      const visibleItems = virtualizer.getVirtualItems();
+      const visibleReady =
+        visibleItems.length > 0 &&
+        visibleItems.every((item) => {
+          const row = traces[item.index];
+          return !row || row.transcriptRows !== undefined;
+        });
+      return targetInView && visibleReady ? "show" : "wait";
+    },
+  });
   const cancelPendingFollow = () => {
     if (followedSelectionRef.current) {
       followedSelectionRef.current.awaitingMeasurement = false;

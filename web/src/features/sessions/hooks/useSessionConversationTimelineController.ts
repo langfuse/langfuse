@@ -1,8 +1,12 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
+import {
+  useInitialScrollPlacement,
+  type InitialScrollPlacement,
+} from "@/src/features/sessions/hooks/useInitialScrollPlacement";
 import { useElementSize } from "@/src/hooks/useElementSize";
 import { STABLE_VIRTUAL_ROW_MEASUREMENT_CONFIG } from "@/src/features/sessions/stableVirtualRowMeasurementState";
 import {
@@ -17,9 +21,6 @@ const SESSION_TIMELINE_ANCHOR_RATIO = 0.2;
 const SESSION_TIMELINE_SCROLL_PADDING_PX = 16;
 const SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS = 80;
 const SESSION_TIMELINE_HIGHLIGHT_MS = 1_500;
-/** Reveals the feed if the opened turn never finishes measuring. */
-const SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS = 4_000;
-
 function getInstantOpenScrollTop(
   feed: HTMLElement,
   index: number,
@@ -130,10 +131,10 @@ export function useSessionConversationTimelineController(
   const openedTraceIdRef = useRef<string | null>(null);
   const alignedScrollTopRef = useRef<number | null>(null);
   const releasedInitialScrollRef = useRef(false);
-  const forcedRevealRef = useRef(false);
   const contentReadyRef = useRef(contentReady);
   contentReadyRef.current = contentReady;
-  const [entrySettled, setEntrySettled] = useState(false);
+  const revealRef = useRef<() => void>(() => {});
+  const isPlacedRef = useRef(false);
   useEffect(
     () => () => {
       navigationCleanupRef.current?.();
@@ -182,7 +183,7 @@ export function useSessionConversationTimelineController(
     if (behavior !== "instant") {
       if (initialTraceId) openedTraceIdRef.current = initialTraceId;
       releasedInitialScrollRef.current = true;
-      setEntrySettled(true);
+      revealRef.current();
     }
     setSelection({ itemId });
 
@@ -209,7 +210,7 @@ export function useSessionConversationTimelineController(
     const cancel = () => {
       cleanup();
       releasedInitialScrollRef.current = true;
-      if (behavior === "instant") setEntrySettled(true);
+      if (behavior === "instant") revealRef.current();
       highlightCleanupRef.current?.();
       navigationCleanupRef.current = null;
       feed.scrollTo({ top: feed.scrollTop, behavior: "instant" });
@@ -424,7 +425,7 @@ export function useSessionConversationTimelineController(
         cleanup();
         navigationCleanupRef.current = null;
         if (behavior === "instant" && contentReadyRef.current) {
-          setEntrySettled(true);
+          revealRef.current();
         }
         if (
           !canRepresentSelection &&
@@ -476,16 +477,21 @@ export function useSessionConversationTimelineController(
   onSelectRef.current = onSelect;
   const openedTraceListKey = traces.map((item) => item.trace.id).join("\0");
   const openedTraceTotalSize = virtualizer.getTotalSize();
-  // Declared after useVirtualizer so this runs after that hook's layout
-  // effect, which attaches the feed and restores scroll offset 0.
-  useLayoutEffect(() => {
-    if (!contentReady) return;
+  const openedTraceIndex = initialTraceId
+    ? latestTracesRef.current.findIndex(
+        (item) => item.trace.id === initialTraceId,
+      )
+    : -1;
+  const openedTraceStart =
+    virtualizer.measurementsCache[openedTraceIndex]?.start;
+  const placeOpenedTurn = (timedOut: boolean): InitialScrollPlacement => {
+    if (!contentReady) return "wait";
     const feed = feedRef.current;
     // A scroll away from the top before the opened turn is placed is the
     // user. The controller's own jump also leaves scrollTop past 1px, and
     // that must still be allowed to follow row growth until the feed is shown.
     if (
-      forcedRevealRef.current &&
+      timedOut &&
       initialTraceId &&
       openedTraceIdRef.current === null &&
       (releasedInitialScrollRef.current ||
@@ -493,56 +499,45 @@ export function useSessionConversationTimelineController(
     ) {
       releasedInitialScrollRef.current = true;
       openedTraceIdRef.current = initialTraceId;
-      setEntrySettled(true);
-      return;
+      return "show";
     }
-    if (
-      forcedRevealRef.current &&
-      initialTraceId &&
-      openedTraceIdRef.current === null
-    ) {
-      setEntrySettled(false);
-    }
-    if (!initialTraceId) {
-      setEntrySettled(true);
-      return;
-    }
-    if (!feed) return;
+    const hideAgain =
+      timedOut &&
+      initialTraceId !== undefined &&
+      openedTraceIdRef.current === null;
+    if (!initialTraceId) return "show";
+    if (!feed) return hideAgain ? "hide" : "wait";
     const currentTraces = latestTracesRef.current;
     const index = currentTraces.findIndex(
       (item) => item.trace.id === initialTraceId,
     );
-    if (index < 0) {
-      setEntrySettled(true);
-      return;
-    }
+    if (index < 0) return "show";
     if (
       openedTraceIdRef.current !== null &&
       openedTraceIdRef.current !== initialTraceId
     ) {
-      return;
+      return isPlacedRef.current ? "show" : "wait";
     }
     if (openedTraceIdRef.current === null) {
       openedTraceIdRef.current = initialTraceId;
       onSelectRef.current(index, undefined, undefined, undefined, "instant");
       alignedScrollTopRef.current = feed.scrollTop;
-      return;
+      return hideAgain ? "hide" : "wait";
     }
-    // Once the feed is visible, a later row resize (an expanded tool call)
-    // must not pull the scroll position again.
-    if (entrySettled) return;
+    // Once the feed is visible, a later row resize must not pull the scroll.
+    if (isPlacedRef.current) return "show";
     if (
       releasedInitialScrollRef.current ||
       alignedScrollTopRef.current === null
     ) {
-      return;
+      return "wait";
     }
     if (Math.abs(feed.scrollTop - alignedScrollTopRef.current) > 1) {
       releasedInitialScrollRef.current = true;
-      return;
+      return "wait";
     }
     const item = currentTraces[index];
-    if (!item) return;
+    if (!item) return "wait";
     const nextTop = getInstantOpenScrollTop(
       feed,
       index,
@@ -551,24 +546,22 @@ export function useSessionConversationTimelineController(
       item.trace.id,
       item.itemId ?? item.trace.id,
     );
-    if (nextTop === undefined || Math.abs(nextTop - feed.scrollTop) <= 1) {
-      return;
+    if (nextTop !== undefined && Math.abs(nextTop - feed.scrollTop) > 1) {
+      feed.scrollTo({ top: nextTop, behavior: "instant" });
+      alignedScrollTopRef.current = feed.scrollTop;
     }
-    feed.scrollTo({ top: nextTop, behavior: "instant" });
-    alignedScrollTopRef.current = feed.scrollTop;
-  }, [
-    feedRef,
-    initialTraceId,
-    openedTraceListKey,
-    openedTraceTotalSize,
-    virtualizer,
-    virtualizer.measurementsCache,
-    contentReady,
-    entrySettled,
-  ]);
+    return hideAgain ? "hide" : "wait";
+  };
+  const { isPlaced: entrySettled, reveal } = useInitialScrollPlacement({
+    targetId: initialTraceId,
+    revision: `${contentReady}:${openedTraceListKey}:${openedTraceTotalSize}:${openedTraceStart}`,
+    attempt: placeOpenedTurn,
+  });
+  isPlacedRef.current = entrySettled;
+  revealRef.current = reveal;
   useEffect(() => {
     const feed = feedRef.current;
-    // The fallback reveal sets entrySettled while the opened turn is still
+    // The fallback reveal shows the feed while the opened turn is still
     // unplaced. Keep listening until that placement, including a gesture
     // that does not move scrollTop.
     if (!feed || openedTraceIdRef.current !== null) return;
@@ -586,14 +579,6 @@ export function useSessionConversationTimelineController(
       feed.removeEventListener("keydown", takeOver);
     };
   }, [entrySettled, feedRef, openedTraceListKey]);
-  useEffect(() => {
-    if (entrySettled) return;
-    const timeout = window.setTimeout(() => {
-      forcedRevealRef.current = true;
-      setEntrySettled(true);
-    }, SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS);
-    return () => window.clearTimeout(timeout);
-  }, [entrySettled]);
   return {
     activeItemId:
       selection &&
