@@ -752,6 +752,33 @@ describe("useSessionConversationTimelineController", () => {
     expect(feed.scrollTop).toBe(20);
   });
 
+  it("reveals the feed when a turn is chosen during the entry skeleton", () => {
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    const view = renderHook(
+      ({ ready }: { ready: boolean }) =>
+        useSessionConversationTimelineController(
+          traces,
+          undefined,
+          "trace-b",
+          ready,
+        ),
+      { initialProps: { ready: false } },
+    );
+    expect(view.result.current.entrySettled).toBe(false);
+    act(() => {
+      view.result.current.onSelect(0);
+    });
+    expect(view.result.current.entrySettled).toBe(true);
+    const chosenTop = feed.scrollTop;
+    view.rerender({ ready: true });
+    expect(feed.scrollTop).toBe(chosenTop);
+    expect(view.result.current.entrySettled).toBe(true);
+  });
+
   it("keeps a scroll the user made during the fallback reveal", () => {
     vi.useFakeTimers();
     const feed = createMeasuredFeed();

@@ -171,15 +171,19 @@ export function useSessionConversationTimelineController(
     highlightCleanupRef.current = null;
     navigationCleanupRef.current?.();
     navigationCleanupRef.current = null;
-    if (initialTraceId && openedTraceIdRef.current === null) {
-      openedTraceIdRef.current = initialTraceId;
-    }
     setSelection(null);
     const feed = feedRef.current;
     const traceId = traces[index]?.trace.id;
     const itemId = traces[index]?.itemId ?? traceId;
     if (!feed || !traceId) return;
     if (!itemId) return;
+    // A sidebar click while the entry skeleton is up is the user taking over.
+    // Reveal the feed for that ease, and do not place the opened turn later.
+    if (behavior !== "instant") {
+      if (initialTraceId) openedTraceIdRef.current = initialTraceId;
+      releasedInitialScrollRef.current = true;
+      setEntrySettled(true);
+    }
     setSelection({ itemId });
 
     let frame = 0;
