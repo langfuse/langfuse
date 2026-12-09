@@ -13172,10 +13172,70 @@
         }
       },
       {
+        "id": "351a1811-7fc3-48fc-a1f4-cd00549fa47d",
+        "name": "Priority · Large Context (>=200K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          },
+          {
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
+            "operator": "gte",
+            "value": 200000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 8e-6,
+          "input_tokens": 8e-6,
+          "input_image_tokens": 8e-6,
+          "input_cached_tokens": 2e-6,
+          "input_cache_read": 2e-6,
+          "cache_read_input_tokens": 2e-6,
+          "output": 24e-6,
+          "output_tokens": 24e-6,
+          "output_reasoning_tokens": 24e-6,
+          "output_reasoning": 24e-6,
+          "reasoning_tokens": 24e-6
+        }
+      },
+      {
+        "id": "968367da-b196-49f3-9cc2-51c7cccb85f2",
+        "name": "Priority",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          }
+        ],
+        "prices": {
+          "input": 4e-6,
+          "input_tokens": 4e-6,
+          "input_image_tokens": 4e-6,
+          "input_cached_tokens": 1e-6,
+          "input_cache_read": 1e-6,
+          "cache_read_input_tokens": 1e-6,
+          "output": 12e-6,
+          "output_tokens": 12e-6,
+          "output_reasoning_tokens": 12e-6,
+          "output_reasoning": 12e-6,
+          "reasoning_tokens": 12e-6
+        }
+      },
+      {
         "id": "20ad72c6-d5ec-4b12-88d9-228775c92d31",
         "name": "Large Context (>=200K)",
         "isDefault": false,
-        "priority": 1,
+        "priority": 3,
         "conditions": [
           {
             "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
@@ -13230,10 +13290,70 @@
         }
       },
       {
+        "id": "ae39219a-0f70-44e6-af23-e5527d226413",
+        "name": "Priority · Large Context (>=200K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          },
+          {
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
+            "operator": "gte",
+            "value": 200000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 8e-6,
+          "input_tokens": 8e-6,
+          "input_image_tokens": 8e-6,
+          "input_cached_tokens": 2e-6,
+          "input_cache_read": 2e-6,
+          "cache_read_input_tokens": 2e-6,
+          "output": 24e-6,
+          "output_tokens": 24e-6,
+          "output_reasoning_tokens": 24e-6,
+          "output_reasoning": 24e-6,
+          "reasoning_tokens": 24e-6
+        }
+      },
+      {
+        "id": "08fdf29c-32e5-4421-9946-a107a8c3f898",
+        "name": "Priority",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          }
+        ],
+        "prices": {
+          "input": 4e-6,
+          "input_tokens": 4e-6,
+          "input_image_tokens": 4e-6,
+          "input_cached_tokens": 1e-6,
+          "input_cache_read": 1e-6,
+          "cache_read_input_tokens": 1e-6,
+          "output": 12e-6,
+          "output_tokens": 12e-6,
+          "output_reasoning_tokens": 12e-6,
+          "output_reasoning": 12e-6,
+          "reasoning_tokens": 12e-6
+        }
+      },
+      {
         "id": "a2e02722-902f-47ee-99e7-5178254ce9f8",
         "name": "Large Context (>=200K)",
         "isDefault": false,
-        "priority": 1,
+        "priority": 3,
         "conditions": [
           {
             "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
@@ -13288,10 +13408,70 @@
         }
       },
       {
+        "id": "3ba1381d-c439-4bb9-84e3-e869bcab0166",
+        "name": "Priority · Large Context (>=200K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          },
+          {
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
+            "operator": "gte",
+            "value": 200000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 8e-6,
+          "input_tokens": 8e-6,
+          "input_image_tokens": 8e-6,
+          "input_cached_tokens": 1.2e-6,
+          "input_cache_read": 1.2e-6,
+          "cache_read_input_tokens": 1.2e-6,
+          "output": 24e-6,
+          "output_tokens": 24e-6,
+          "output_reasoning_tokens": 24e-6,
+          "output_reasoning": 24e-6,
+          "reasoning_tokens": 24e-6
+        }
+      },
+      {
+        "id": "83bf4637-8bfc-4f69-b455-a619b61cd53c",
+        "name": "Priority",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          }
+        ],
+        "prices": {
+          "input": 4e-6,
+          "input_tokens": 4e-6,
+          "input_image_tokens": 4e-6,
+          "input_cached_tokens": 0.6e-6,
+          "input_cache_read": 0.6e-6,
+          "cache_read_input_tokens": 0.6e-6,
+          "output": 12e-6,
+          "output_tokens": 12e-6,
+          "output_reasoning_tokens": 12e-6,
+          "output_reasoning": 12e-6,
+          "reasoning_tokens": 12e-6
+        }
+      },
+      {
         "id": "67b98318-a160-4553-bef6-6f9085720102",
         "name": "Large Context (>=200K)",
         "isDefault": false,
-        "priority": 1,
+        "priority": 3,
         "conditions": [
           {
             "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
@@ -13346,10 +13526,70 @@
         }
       },
       {
+        "id": "b46b5449-507c-40ae-bd6f-9f8746ca3e5a",
+        "name": "Priority · Large Context (>=200K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          },
+          {
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
+            "operator": "gte",
+            "value": 200000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 5e-6,
+          "input_tokens": 5e-6,
+          "input_image_tokens": 5e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "output": 10e-6,
+          "output_tokens": 10e-6,
+          "output_reasoning_tokens": 10e-6,
+          "output_reasoning": 10e-6,
+          "reasoning_tokens": 10e-6
+        }
+      },
+      {
+        "id": "8830d824-9ef7-46f0-a013-6b4e798b8dfc",
+        "name": "Priority",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          }
+        ],
+        "prices": {
+          "input": 2.5e-6,
+          "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "output": 5e-6,
+          "output_tokens": 5e-6,
+          "output_reasoning_tokens": 5e-6,
+          "output_reasoning": 5e-6,
+          "reasoning_tokens": 5e-6
+        }
+      },
+      {
         "id": "4b0af165-9951-4102-bbf6-17df7395371b",
         "name": "Large Context (>=200K)",
         "isDefault": false,
-        "priority": 1,
+        "priority": 3,
         "conditions": [
           {
             "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
@@ -13404,10 +13644,70 @@
         }
       },
       {
+        "id": "81855f2b-83ad-48f9-9f1a-06c80b03a14a",
+        "name": "Priority · Large Context (>=200K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          },
+          {
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
+            "operator": "gte",
+            "value": 200000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 5e-6,
+          "input_tokens": 5e-6,
+          "input_image_tokens": 5e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "output": 10e-6,
+          "output_tokens": 10e-6,
+          "output_reasoning_tokens": 10e-6,
+          "output_reasoning": 10e-6,
+          "reasoning_tokens": 10e-6
+        }
+      },
+      {
+        "id": "3db04cbd-1922-42ac-85c8-ed4135a969c2",
+        "name": "Priority",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          }
+        ],
+        "prices": {
+          "input": 2.5e-6,
+          "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "output": 5e-6,
+          "output_tokens": 5e-6,
+          "output_reasoning_tokens": 5e-6,
+          "output_reasoning": 5e-6,
+          "reasoning_tokens": 5e-6
+        }
+      },
+      {
         "id": "67bf77c2-6480-4b2e-b344-68afd87ff120",
         "name": "Large Context (>=200K)",
         "isDefault": false,
-        "priority": 1,
+        "priority": 3,
         "conditions": [
           {
             "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
@@ -13459,10 +13759,64 @@
         }
       },
       {
+        "id": "58f2c130-ea15-4d94-bd01-02c7917cdc1b",
+        "name": "Priority · Large Context (>=200K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          },
+          {
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
+            "operator": "gte",
+            "value": 200000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 5e-6,
+          "input_tokens": 5e-6,
+          "input_image_tokens": 5e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "output": 10e-6,
+          "output_tokens": 10e-6
+        }
+      },
+      {
+        "id": "6fe64341-5a69-4451-a6f2-8e379605a98b",
+        "name": "Priority",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          }
+        ],
+        "prices": {
+          "input": 2.5e-6,
+          "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "output": 5e-6,
+          "output_tokens": 5e-6
+        }
+      },
+      {
         "id": "aec96fb8-2692-4b45-89f2-2b3b53f5619d",
         "name": "Large Context (>=200K)",
         "isDefault": false,
-        "priority": 1,
+        "priority": 3,
         "conditions": [
           {
             "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
@@ -13514,10 +13868,70 @@
         }
       },
       {
+        "id": "bc28292b-da6c-419b-b368-532ee68c0417",
+        "name": "Priority · Large Context (>=200K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          },
+          {
+            "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
+            "operator": "gte",
+            "value": 200000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 5e-6,
+          "input_tokens": 5e-6,
+          "input_image_tokens": 5e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "output": 10e-6,
+          "output_tokens": 10e-6,
+          "output_reasoning_tokens": 10e-6,
+          "output_reasoning": 10e-6,
+          "reasoning_tokens": 10e-6
+        }
+      },
+      {
+        "id": "a93cc09d-ec68-47b2-8f04-d1f29f96b162",
+        "name": "Priority",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": ["priority"]
+          }
+        ],
+        "prices": {
+          "input": 2.5e-6,
+          "input_tokens": 2.5e-6,
+          "input_image_tokens": 2.5e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "output": 5e-6,
+          "output_tokens": 5e-6,
+          "output_reasoning_tokens": 5e-6,
+          "output_reasoning": 5e-6,
+          "reasoning_tokens": 5e-6
+        }
+      },
+      {
         "id": "e02bd1f2-19b4-416f-b28b-cf95af5a3327",
         "name": "Large Context (>=200K)",
         "isDefault": false,
-        "priority": 1,
+        "priority": 3,
         "conditions": [
           {
             "usageDetailPattern": "^(input|input_tokens|input_cached_tokens|input_cache_read|cache_read_input_tokens|input_image_tokens)$",
@@ -13538,36 +13952,6 @@
           "output_reasoning_tokens": 5e-6,
           "output_reasoning": 5e-6,
           "reasoning_tokens": 5e-6
-        }
-      }
-    ]
-  },
-  {
-    "id": "9a7000ad-2ce1-425b-8ec5-62519c5c1338",
-    "modelName": "glm-5.4",
-    "matchPattern": "(?i)^(zai\\/|z-ai\\/)?glm-5\\.4$",
-    "createdAt": "2026-12-08T00:00:00.000Z",
-    "updatedAt": "2026-12-08T00:00:00.000Z",
-    "tokenizerConfig": null,
-    "tokenizerId": null,
-    "pricingTiers": [
-      {
-        "id": "9a7000ad-2ce1-425b-8ec5-62519c5c1338_tier_default",
-        "name": "Standard",
-        "isDefault": true,
-        "priority": 0,
-        "conditions": [],
-        "prices": {
-          "input": 1.4e-6,
-          "input_tokens": 1.4e-6,
-          "input_cached_tokens": 0.26e-6,
-          "input_cache_read": 0.26e-6,
-          "cache_read_input_tokens": 0.26e-6,
-          "output": 4.4e-6,
-          "output_tokens": 4.4e-6,
-          "output_reasoning_tokens": 4.4e-6,
-          "output_reasoning": 4.4e-6,
-          "reasoning_tokens": 4.4e-6
         }
       }
     ]
@@ -13598,42 +13982,6 @@
           "output_reasoning_tokens": 3.1e-6,
           "output_reasoning": 3.1e-6,
           "reasoning_tokens": 3.1e-6
-        }
-      }
-    ]
-  },
-  {
-    "id": "1d6d6b12-679d-40ed-b332-b9f6e710b3c2",
-    "modelName": "qwen4-35b-a3b",
-    "matchPattern": "(?i)^qwen4-35b-a3b$",
-    "createdAt": "2026-12-08T00:00:00.000Z",
-    "updatedAt": "2026-12-08T00:00:00.000Z",
-    "tokenizerConfig": null,
-    "tokenizerId": null,
-    "pricingTiers": [
-      {
-        "id": "1d6d6b12-679d-40ed-b332-b9f6e710b3c2_tier_default",
-        "name": "Standard",
-        "isDefault": true,
-        "priority": 0,
-        "conditions": [],
-        "prices": {
-          "input": 0.06e-6,
-          "input_tokens": 0.06e-6,
-          "input_cached_tokens": 0.003e-6,
-          "input_cache_read": 0.003e-6,
-          "cache_read_input_tokens": 0.003e-6,
-          "input_cache_creation": 0.075e-6,
-          "cache_creation_input_tokens": 0.075e-6,
-          "cache_write_tokens": 0.075e-6,
-          "input_cache_write_tokens": 0.075e-6,
-          "input_cache_creation_5m": 0.075e-6,
-          "input_cache_creation_1h": 0.12e-6,
-          "output": 0.36e-6,
-          "output_tokens": 0.36e-6,
-          "output_reasoning_tokens": 0.36e-6,
-          "output_reasoning": 0.36e-6,
-          "reasoning_tokens": 0.36e-6
         }
       }
     ]
@@ -13762,6 +14110,78 @@
         "prices": {
           "input": 0.04e-6,
           "output": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "9fe05a08-ca3d-4319-b91e-6a1d7e884abf",
+    "modelName": "gemini-nano-banana-3",
+    "matchPattern": "(?i)^(google(ai)?\\/)?(gemini-nano-banana-3)$",
+    "createdAt": "2026-12-09T00:00:00.000Z",
+    "updatedAt": "2026-12-09T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "9fe05a08-ca3d-4319-b91e-6a1d7e884abf_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 1.5e-6,
+          "input_text": 1.5e-6,
+          "input_modality_1": 1.5e-6,
+          "prompt_token_count": 1.5e-6,
+          "promptTokenCount": 1.5e-6,
+          "input_image": 1.5e-6,
+          "input_image_tokens": 1.5e-6,
+          "output": 7.5e-6,
+          "output_text": 7.5e-6,
+          "output_modality_1": 7.5e-6,
+          "candidates_token_count": 7.5e-6,
+          "candidatesTokenCount": 7.5e-6,
+          "thoughts_token_count": 7.5e-6,
+          "thoughtsTokenCount": 7.5e-6,
+          "output_reasoning_tokens": 7.5e-6,
+          "output_reasoning": 7.5e-6,
+          "output_image": 30e-6,
+          "output_image_tokens": 30e-6,
+          "grounding_queries": 14e-3,
+          "groundingQueries": 14e-3,
+          "web_search_queries": 14e-3,
+          "webSearchQueries": 14e-3
+        }
+      }
+    ]
+  },
+  {
+    "id": "52c3c1da-5a25-41b0-b9d5-338810e147e6",
+    "modelName": "muse-ember-1.1",
+    "matchPattern": "(?i)^(meta\\/)?muse-ember-1\\.1$",
+    "createdAt": "2026-12-09T00:00:00.000Z",
+    "updatedAt": "2026-12-09T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "52c3c1da-5a25-41b0-b9d5-338810e147e6_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.07e-6,
+          "input_tokens": 0.07e-6,
+          "input_cached_tokens": 0.002e-6,
+          "input_cache_read": 0.002e-6,
+          "cache_read_input_tokens": 0.002e-6,
+          "output": 0.35e-6,
+          "output_tokens": 0.35e-6,
+          "output_reasoning_tokens": 0.35e-6,
+          "output_reasoning": 0.35e-6,
+          "reasoning_tokens": 0.35e-6
         }
       }
     ]
