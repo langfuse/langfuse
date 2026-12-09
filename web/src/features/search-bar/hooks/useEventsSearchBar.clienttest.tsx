@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ import {
   EVENTS_FIELD_REGISTRY,
   withKeyedFieldOptions,
 } from "@/src/features/search-bar/lib/fields";
+import { TableSearchBar } from "@/src/features/search-bar/components/TableSearchBar";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { SCORES_FIELD_REGISTRY } from "@/src/features/scores/constants/scoresSearchRegistry";
 import * as recentSearches from "@/src/features/search-bar/lib/recent-searches";
@@ -589,5 +590,76 @@ describe("useEventsSearchBar label-only registry updates", () => {
     // A genuine external filter change still resets the draft.
     rerender({ registry: renamedTopicsRegistry, filterState: NEW_FILTERS });
     expect(result.current.store.getState().draft).toBe("name:checkout ");
+  });
+
+  it("surfaces a stale keyedOptions warning pill and removes stale values in one click", () => {
+    const staleId = "325c74a759b9302d5f2871c95040e983a1aecbe2a38cdd68";
+    const initialFilters: FilterState = [
+      {
+        type: "stringOptions",
+        column: "environment",
+        operator: "any of",
+        value: ["prod"],
+      },
+      {
+        type: "categoryOptions",
+        column: "topics",
+        key: "Intent",
+        operator: "any of",
+        value: [staleId],
+      },
+    ];
+    const setFilterState = vi.fn();
+
+    const { queryByTestId, getByTestId, getAllByTestId, rerender } = render(
+      <TableSearchBar
+        tableName="observations"
+        registry={baseTopicsRegistry}
+        filterState={initialFilters}
+        setFilterState={setFilterState}
+        observed={undefined}
+        isV4
+      />,
+    );
+
+    // While keyed options are still loading, no stale-filter warning appears.
+    expect(queryByTestId("search-bar-remove-stale-filters")).toBeNull();
+    expect(
+      getAllByTestId("search-bar-token").some(
+        (el) => el.getAttribute("data-warning") === "true",
+      ),
+    ).toBe(false);
+
+    // Once options load without the retired ID, the warning pill and one-click action appear.
+    rerender(
+      <TableSearchBar
+        tableName="observations"
+        registry={hydratedTopicsRegistry}
+        filterState={initialFilters}
+        setFilterState={setFilterState}
+        observed={undefined}
+        isV4
+      />,
+    );
+
+    const warningTokens = getAllByTestId("search-bar-token").filter(
+      (el) => el.getAttribute("data-warning") === "true",
+    );
+    expect(warningTokens).toHaveLength(1);
+    expect(warningTokens[0]?.textContent).toContain(staleId);
+
+    const removeButton = getByTestId("search-bar-remove-stale-filters");
+    expect(removeButton.textContent).toContain("Remove stale filter");
+
+    fireEvent.click(removeButton);
+
+    expect(setFilterState).toHaveBeenCalledWith([
+      {
+        type: "stringOptions",
+        column: "environment",
+        operator: "any of",
+        value: ["prod"],
+      },
+    ]);
   });
 });

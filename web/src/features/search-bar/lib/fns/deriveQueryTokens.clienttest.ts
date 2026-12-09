@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { deriveQueryTokens } from "./deriveQueryTokens";
-import { EVENTS_FIELD_REGISTRY } from "../fields";
+import {
+  createFieldRegistry,
+  EVENTS_FIELD_REGISTRY,
+  withKeyedFieldOptions,
+} from "../fields";
 import * as validation from "../validate";
 import { createTokenFacetState } from "./tokenFacet";
 
@@ -340,5 +344,34 @@ describe("deriveQueryTokens", () => {
     expect(tokens[0]?.inactiveReason).toBe("Not supported");
     expect(tokens[1]?.kind).toBe("freeText");
     expect(tokens[1]?.error).toBeTruthy();
+  });
+
+  it("attaches non-blocking warnings to stale keyedOptions filter tokens even when showDiagnostics is false", () => {
+    const base = createFieldRegistry({
+      ...EVENTS_FIELD_REGISTRY,
+      keyedOptionNamespaces: { topics: "topics" },
+    });
+    const registry = withKeyedFieldOptions(base, "topics", {
+      Issues: [{ value: "topic-1", displayValue: "Login timeout" }],
+    });
+
+    const tokens = deriveQueryTokens({
+      draft: 'topics.Issues:retired-id topics.Issues:"Login timeout"',
+      scoreTypes: undefined,
+      registry,
+      showDiagnostics: false,
+      fieldReason: undefined,
+      freeTextReason: undefined,
+    });
+    expect(tokens[0]).toMatchObject({
+      kind: "filter",
+      error: null,
+      warning: '"retired-id" no longer exists in topics.Issues',
+    });
+    expect(tokens[1]).toMatchObject({
+      kind: "filter",
+      error: null,
+      warning: null,
+    });
   });
 });

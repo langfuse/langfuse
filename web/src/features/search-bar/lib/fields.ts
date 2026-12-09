@@ -474,6 +474,31 @@ export type KeyedFieldOptionMaps = {
   displayValueByFilterValue: ReadonlyMap<string, string>;
 };
 
+/**
+ * Loaded option maps for a keyed option field when options exist for its key,
+ * or null while options are still loading or empty for that key.
+ */
+export function loadedKeyedOptionMaps(
+  registry: FieldRegistry,
+  ref: Extract<FieldRef, { type: "keyedOptions" }>,
+): KeyedFieldOptionMaps | null {
+  const maps = registry.keyedOptionMaps?.[ref.column]?.[ref.key];
+  if (maps === undefined || maps.filterValueByDisplayValue.size === 0) {
+    return null;
+  }
+  return maps;
+}
+
+export function isKnownKeyedOptionValue(
+  maps: KeyedFieldOptionMaps,
+  value: string,
+): boolean {
+  return (
+    maps.filterValueByDisplayValue.has(value) ||
+    maps.displayValueByFilterValue.has(value)
+  );
+}
+
 /** `registry` with per-key labeled options on a keyed categoryOptions column (e.g. `topics`). */
 export function withKeyedFieldOptions(
   registry: FieldRegistry,

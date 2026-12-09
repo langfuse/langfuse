@@ -41,6 +41,8 @@ export type FilterSegment = {
   inheritedNegation?: boolean;
   /** A compound NOT cannot be edited as an isolated collection condition. */
   collectionEditable?: false;
+  /** Non-blocking warning diagnostic overlapping this filter token. */
+  warning?: string;
   editable: true;
 };
 
@@ -175,10 +177,14 @@ function isKeywordTerm(raw: string): boolean {
   return raw === "AND" || raw === "OR" || raw === "NOT";
 }
 
-function overlappingErrors(diagnostics: Diagnostic[], span: Span): string[] {
+function overlappingMessages(
+  diagnostics: Diagnostic[],
+  span: Span,
+  severity: Diagnostic["severity"],
+): string[] {
   const messages: string[] = [];
   for (const d of diagnostics) {
-    if (d.severity !== "error") continue;
+    if (d.severity !== severity) continue;
     if (d.from < span.to && d.to > span.from && !messages.includes(d.message)) {
       messages.push(d.message);
     }
@@ -304,7 +310,7 @@ export function deriveComposerSegments(
     consumedUntil = span.to;
     const raw = draftText.slice(span.from, span.to);
 
-    const messages = overlappingErrors(diagnostics, span);
+    const messages = overlappingMessages(diagnostics, span, "error");
     if (messages.length > 0) {
       segments.push({
         id: segmentId("invalid", span, raw),
@@ -353,6 +359,7 @@ export function deriveComposerSegments(
       leaf.kind === "filter" &&
       leaf.span.to === span.to
     ) {
+      const warnings = overlappingMessages(diagnostics, span, "warning");
       segments.push({
         id: segmentId("filter", span, raw),
         kind: "filter",
@@ -360,6 +367,7 @@ export function deriveComposerSegments(
         to: span.to,
         raw,
         ...filterPresentation(leaf, registry),
+        ...(warnings.length > 0 ? { warning: warnings.join("; ") } : {}),
         editable: true,
       });
       continue;

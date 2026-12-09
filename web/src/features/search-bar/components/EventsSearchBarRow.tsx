@@ -14,8 +14,12 @@
 // filters while AI mode is open.
 
 import * as React from "react";
+import { useStore } from "zustand";
+import { TriangleAlert, X } from "@langfuse/icons";
 
 import { type FilterState } from "@langfuse/shared";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { cn } from "@/src/utils/tailwind";
 import type {
@@ -23,6 +27,7 @@ import type {
   ObservedScoreNames,
 } from "@/src/features/search-bar/lib/observed-options";
 import { aiContextObservedOptionsKeys } from "@/src/features/search-bar/lib/ai-context";
+import { removeUnknownKeyedOptions } from "@/src/features/search-bar/lib/edits";
 import {
   EVENTS_FIELD_REGISTRY,
   type FieldRegistry,
@@ -31,8 +36,16 @@ import { ComposerWithPreview } from "@/src/features/search-bar/components/Compos
 import { type QueryInput } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { SearchBarAiPrompt } from "@/src/features/search-bar/components/SearchBarAiPrompt";
 import { HiddenFiltersHint } from "@/src/features/search-bar/components/HiddenFiltersHint";
-import { SearchBarStoreProvider } from "@/src/features/search-bar/store/SearchBarStoreProvider";
-import type { SearchBarStore } from "@/src/features/search-bar/store/searchBarStore";
+import {
+  SearchBarStoreProvider,
+  useSearchBarCommit,
+  useSearchBarStore,
+  useSearchBarStoreApi,
+} from "@/src/features/search-bar/store/SearchBarStoreProvider";
+import type {
+  SearchBarStore,
+  SearchBarStoreState,
+} from "@/src/features/search-bar/store/searchBarStore";
 import type { SearchCommit } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import type { QueryPresetSection } from "@/src/features/search-bar/lib/completions";
 import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
@@ -166,6 +179,8 @@ function EventsSearchBarRowContent({
     setAiOpen(true);
   }, [onRequestColumns, registry]);
 
+  const hasStaleKeyedOptions = useStore(store, hasStaleKeyedOptionDiagnostics);
+
   return (
     <div
       className={cn(
@@ -210,6 +225,9 @@ function EventsSearchBarRowContent({
                 size={size}
               />
             </div>
+            {hasStaleKeyedOptions && (
+              <StaleKeyedOptionsAction registry={registry} size={size} />
+            )}
             {hiddenFilters.length > 0 && (
               // Centred on the bar's first line, whose height follows `size`.
               <div
@@ -224,6 +242,84 @@ function EventsSearchBarRowContent({
           </div>
         </SearchBarStoreProvider>
       )}
+    </div>
+  );
+}
+
+function isStaleKeyedOptionDiagnostic(
+  diagnostic: SearchBarStoreState["draftDiagnostics"][number],
+): boolean {
+  return (
+    diagnostic.severity === "warning" &&
+    diagnostic.code === "unknown-keyed-option"
+  );
+}
+
+function hasStaleKeyedOptionDiagnostics(state: SearchBarStoreState): boolean {
+  return state.draftDiagnostics.some(isStaleKeyedOptionDiagnostic);
+}
+
+function StaleKeyedOptionsAction({
+  registry,
+  size,
+}: {
+  registry: FieldRegistry;
+  size: React.ComponentProps<typeof QueryInput>["size"];
+}) {
+  const store = useSearchBarStoreApi();
+  const commit = useSearchBarCommit();
+  const diagnostics = useSearchBarStore((state) => state.draftDiagnostics);
+  const staleDiagnostics = diagnostics.filter(isStaleKeyedOptionDiagnostic);
+
+  const label =
+    staleDiagnostics.length <= 1
+      ? "Remove stale filter"
+      : `Remove ${staleDiagnostics.length} stale filters`;
+
+  const handleRemove = () => {
+    const draft = store.getState().draft;
+    const next = removeUnknownKeyedOptions(draft, registry);
+    if (next === draft) return;
+    store.getState().actions.setDraft(next);
+    if (store.getState().draftValid) commit("pick");
+  };
+
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center",
+        size === "large" ? "h-9" : "h-8",
+      )}
+    >
+      <CustomTooltip
+        content={
+          <div className="flex flex-col gap-1 text-xs">
+            {staleDiagnostics.map((diagnostic) => (
+              <p
+                key={`${diagnostic.from}:${diagnostic.to}:${diagnostic.message}`}
+              >
+                {diagnostic.message}
+              </p>
+            ))}
+            <p className="text-muted-foreground">
+              Click to remove stale filter values.
+            </p>
+          </div>
+        }
+      >
+        {({ getTriggerProps }) => (
+          <Badge
+            {...getTriggerProps()}
+            data-testid="search-bar-remove-stale-filters"
+            color="warning"
+            size="md"
+            leadingIcon={TriangleAlert}
+            trailingIcon={X}
+            text={label}
+            onDismiss={handleRemove}
+          />
+        )}
+      </CustomTooltip>
     </div>
   );
 }

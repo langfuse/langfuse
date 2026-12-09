@@ -2,6 +2,11 @@
 
 import { describe, expect, it } from "vitest";
 
+import {
+  createFieldRegistry,
+  EVENTS_FIELD_REGISTRY,
+  withKeyedFieldOptions,
+} from "./fields";
 import { parse, serialize } from "./langQ";
 import {
   MAX_QUERY_DIAGNOSTICS,
@@ -321,5 +326,108 @@ describe("validateQuery — incomplete bare field token (LFE-11017)", () => {
     });
     expect(text).toContain('"type"');
     expect(isValid(text)).toBe(true);
+  });
+});
+
+describe("validateQuery — keyedOptions value diagnostics", () => {
+  const baseTopicsRegistry = createFieldRegistry({
+    ...EVENTS_FIELD_REGISTRY,
+    keyedOptionNamespaces: { topics: "topics" },
+  });
+  const loadedTopicsRegistry = withKeyedFieldOptions(
+    baseTopicsRegistry,
+    "topics",
+    {
+      Issues: [
+        { value: "topic-active-1", displayValue: "Login timeout" },
+        { value: "topic-active-2", displayValue: "Billing error" },
+      ],
+      EmptyFacet: [],
+    },
+  );
+
+  it("accepts valid display names and canonical IDs without diagnostics", () => {
+    expect(
+      validateQuery(
+        'topics.Issues:"Login timeout"',
+        undefined,
+        loadedTopicsRegistry,
+      ),
+    ).toMatchObject({ valid: true, diagnostics: [] });
+
+    expect(
+      validateQuery(
+        "topics.Issues:topic-active-1",
+        undefined,
+        loadedTopicsRegistry,
+      ),
+    ).toMatchObject({ valid: true, diagnostics: [] });
+  });
+
+  it("warns without blocking on retired or unknown keyedOptions values", () => {
+    const staleId = "325c74a759b9302d5f2871c95040e983a1aecbe2a38cdd68";
+    const single = validateQuery(
+      `env:prod topics.Issues:${staleId}`,
+      undefined,
+      loadedTopicsRegistry,
+    );
+    expect(single.valid).toBe(true);
+    expect(single.diagnostics).toEqual([
+      {
+        from: "env:prod ".length,
+        to: `env:prod topics.Issues:${staleId}`.length,
+        severity: "warning",
+        code: "unknown-keyed-option",
+        message: `"${staleId}" no longer exists in topics.Issues`,
+      },
+    ]);
+
+    const negated = validateQuery(
+      `-topics.Issues:${staleId}`,
+      undefined,
+      loadedTopicsRegistry,
+    );
+    expect(negated.valid).toBe(true);
+    expect(negated.diagnostics).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        code: "unknown-keyed-option",
+      }),
+    ]);
+
+    const mixed = validateQuery(
+      `topics.Issues:("Login timeout" OR ${staleId})`,
+      undefined,
+      loadedTopicsRegistry,
+    );
+    expect(mixed.valid).toBe(true);
+    expect(mixed.diagnostics).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        code: "unknown-keyed-option",
+        message: `"${staleId}" no longer exists in topics.Issues`,
+      }),
+    ]);
+  });
+
+  it("does not emit false positives while options are loading or empty for a key", () => {
+    // Options not yet loaded (no keyedOptionMaps)
+    expect(
+      validateQuery("topics.Issues:stale-id", undefined, baseTopicsRegistry),
+    ).toMatchObject({ valid: true, diagnostics: [] });
+
+    // Key absent from loaded keyedOptionMaps
+    expect(
+      validateQuery("topics.Intent:stale-id", undefined, loadedTopicsRegistry),
+    ).toMatchObject({ valid: true, diagnostics: [] });
+
+    // Key present with empty options list
+    expect(
+      validateQuery(
+        "topics.EmptyFacet:stale-id",
+        undefined,
+        loadedTopicsRegistry,
+      ),
+    ).toMatchObject({ valid: true, diagnostics: [] });
   });
 });

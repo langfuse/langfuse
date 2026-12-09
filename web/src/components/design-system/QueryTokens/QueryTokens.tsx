@@ -6,6 +6,8 @@ import { WORD_JOINER, QUERY_LABEL_COLORS } from "./QueryTokens.constants";
 const tokenStyles = {
   filter:
     "inline rounded-sm border bg-secondary px-1.5 py-0.5 text-secondary-foreground transition-colors hover:border-border-contrast",
+  warning:
+    "inline rounded-sm border border-dashed bg-yellow-50 px-1.5 py-0.5 text-yellow-900 transition-colors hover:border-yellow-500 dark:bg-light-yellow/80 dark:text-dark-yellow",
   freeText:
     "mr-1 inline rounded-sm border bg-muted/70 px-1.5 py-0.5 text-foreground/90 transition-colors hover:border-border-contrast",
   operator: "font-bold uppercase text-qlang-keyword",
@@ -15,6 +17,7 @@ const tokenStyles = {
 };
 const tokenBorderColors = {
   filter: "border-transparent",
+  warning: "border-yellow-400/80 dark:border-dark-yellow/60",
   freeText: "border-transparent",
   operator: "",
   paren: "",
@@ -37,7 +40,21 @@ type TokenGroup = {
   }[];
 };
 
-function renderGroups(groups: readonly TokenGroup[], compact: boolean) {
+function partToneClass(
+  part: TokenGroup["parts"][number],
+  warning: boolean,
+): string {
+  if (warning && (part.tone === "value" || part.tone === "number")) {
+    return "text-yellow-800 dark:text-dark-yellow";
+  }
+  return part.color ? QUERY_LABEL_COLORS[part.color] : partStyles[part.tone];
+}
+
+function renderGroups(
+  groups: readonly TokenGroup[],
+  compact: boolean,
+  warning = false,
+) {
   // Compact parts share the query preview; empty titles suppress native tooltips.
   return groups.map((group, index) => (
     <span
@@ -53,7 +70,7 @@ function renderGroups(groups: readonly TokenGroup[], compact: boolean) {
           data-part={part.tone}
           title={compact ? "" : undefined}
           className={clsx(
-            part.color ? QUERY_LABEL_COLORS[part.color] : partStyles[part.tone],
+            partToneClass(part, warning),
             compact &&
               (part.tone === "value" || part.tone === "number") &&
               "max-w-32 min-w-0 truncate",
@@ -85,6 +102,7 @@ export function QueryTokens({
     raw: string;
     editable: boolean;
     error: string | null;
+    warning?: string | null;
     explanation: { subject: string; predicate: string } | null;
     inactiveReason: string | null;
     kind: "filter" | "freeText" | "operator" | "paren" | "invalid";
@@ -128,6 +146,7 @@ export function QueryTokens({
   for (const token of tokens) {
     const collection =
       onActivateToken === undefined ? undefined : token.collection;
+    const isWarning = token.kind !== "invalid" && Boolean(token.warning);
     if (token.from > cursor)
       content.push(
         ...plainText(value.slice(cursor, token.from), `gap:${cursor}`),
@@ -136,7 +155,7 @@ export function QueryTokens({
     if (collection !== undefined) {
       tokenContent = (
         <>
-          {renderGroups(collection.groups.slice(0, 1), false)}
+          {renderGroups(collection.groups.slice(0, 1), false, isWarning)}
           <span
             data-query-source={collection.atom.raw}
             contentEditable={false}
@@ -166,12 +185,17 @@ export function QueryTokens({
                 "focus-visible:ring-ring max-w-full cursor-pointer text-left transition-colors focus-visible:ring-2 focus-visible:outline-none",
                 collection.compact
                   ? "bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-md border border-transparent px-1.5"
-                  : "text-qlang-value hover:bg-accent aria-expanded:bg-accent inline rounded-sm align-baseline wrap-anywhere whitespace-pre-wrap",
+                  : clsx(
+                      isWarning
+                        ? "text-yellow-800 dark:text-dark-yellow"
+                        : "text-qlang-value",
+                      "hover:bg-accent aria-expanded:bg-accent inline rounded-sm align-baseline wrap-anywhere whitespace-pre-wrap",
+                    ),
               )}
             >
               {collection.compact ? (
                 <>
-                  {renderGroups(collection.groups.slice(1, 2), true)}
+                  {renderGroups(collection.groups.slice(1, 2), true, isWarning)}
                   <span className="text-foreground-secondary shrink-0">
                     +{collection.values.length - 1}
                   </span>
@@ -186,12 +210,15 @@ export function QueryTokens({
               )}
             </button>
           </span>
-          {renderGroups(collection.groups.slice(2), false)}
+          {renderGroups(collection.groups.slice(2), false, isWarning)}
         </>
       );
     } else if (token.groups !== undefined) {
-      tokenContent = renderGroups(token.groups, false);
+      tokenContent = renderGroups(token.groups, false, isWarning);
     }
+    const styleKey = isWarning ? "warning" : token.kind;
+    const isHighlightedSingle =
+      collection === undefined && token.id === highlightedTokenId;
     // Non-positioned, short inline boxes keep Chromium's caret visible and
     // prevent Safari from sizing the caret taller than the token text.
     content.push(
@@ -199,25 +226,31 @@ export function QueryTokens({
         key={token.id}
         data-testid="search-bar-token"
         data-kind={token.kind}
+        data-warning={isWarning || undefined}
         data-segment-id={token.id}
         data-deactivated={token.inactiveReason !== null || undefined}
         className={clsx(
           "ph-no-capture max-w-full",
-          collection === undefined
-            ? tokenStyles[token.kind]
-            : "inline rounded-sm border px-1.5 py-0.5",
+          collection !== undefined
+            ? "inline rounded-sm border px-1.5 py-0.5"
+            : tokenStyles[styleKey],
           collection !== undefined &&
             token.kind === "invalid" &&
             "bg-destructive/10 text-destructive border-dashed",
-          collection === undefined &&
-            token.id === highlightedTokenId &&
-            "border-ring",
           collection !== undefined &&
+            isWarning &&
+            "bg-yellow-50 text-yellow-900 dark:bg-light-yellow/80 dark:text-dark-yellow border-dashed",
+          isHighlightedSingle && "border-ring",
+          !isHighlightedSingle &&
+            collection !== undefined &&
             token.kind !== "invalid" &&
+            !isWarning &&
             "border-transparent",
-          (collection === undefined
-            ? token.id !== highlightedTokenId
-            : token.kind === "invalid") && tokenBorderColors[token.kind],
+          !isHighlightedSingle &&
+            (collection === undefined ||
+              token.kind === "invalid" ||
+              isWarning) &&
+            tokenBorderColors[styleKey],
           token.inactiveReason !== null &&
             "line-through decoration-1 opacity-50",
         )}

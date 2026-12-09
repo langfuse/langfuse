@@ -69,6 +69,7 @@ function baseTokenOf(
         ? "freeText"
         : source.kind,
     error: source.kind === "invalid" ? source.message : null,
+    warning: source.kind === "filter" ? (source.warning ?? null) : null,
     explanation: explainSegment(source, options.registry, options.draft),
     inactiveReason: deactivationReason(
       source,
