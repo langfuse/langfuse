@@ -3,14 +3,15 @@ import type { AgentTool } from "../types";
 type AgentToolInfo = {
   name: string;
   /** The longest prompt the tool keeps whole, in the unit it cuts at. */
-  promptCap: { max: number; unit: "characters" | "bytes" };
+  promptCap: { max: number; unit: "characters" | "bytes" | "linkCharacters" };
   link: (encodedPrompt: string) => string;
 };
 
 export const AGENT_TOOLS: Record<AgentTool, AgentToolInfo> = {
   cursor: {
     name: "Cursor",
-    promptCap: { max: 10_000, unit: "characters" },
+    // Cursor's limit is on the whole link, after both encodings.
+    promptCap: { max: 10_000, unit: "linkCharacters" },
     // Cursor decodes the whole link before it reads the prompt, so the prompt takes a second encoding.
     link: (prompt) =>
       `cursor://anysphere.cursor-deeplink/prompt?text=${encodeURIComponent(prompt)}`,

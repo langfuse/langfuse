@@ -26,7 +26,14 @@ describe("agentToolLink", () => {
     });
   });
 
-  it("counts the other tools' prompts in characters", () => {
+  it("counts Cursor's whole link, after its two encodings", () => {
+    expect(agentToolLink("cursor", "x".repeat(9_000))).toHaveProperty("href");
+    expect(agentToolLink("cursor", "é".repeat(1_000))).toMatchObject({
+      isTooLong: true,
+    });
+  });
+
+  it("counts Claude Desktop's and Codex's prompts in characters", () => {
     expect(agentToolLink("claudeDesktop", "é".repeat(14_000))).toHaveProperty(
       "href",
     );
