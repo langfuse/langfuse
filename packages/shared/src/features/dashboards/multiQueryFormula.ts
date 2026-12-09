@@ -70,8 +70,13 @@ export function compileMultiQueryFormula(expression: string) {
         } else if (op === "/") {
           unit = a.unit;
           if (a.unit === b.unit) unit = undefined;
-          else if (b.unit) unit = `${a.unit ?? "1"}/${b.unit}`;
-        } else if (a.unit && b.unit) unit = `${a.unit}*${b.unit}`;
+          // Counts scale a quantity without changing its physical unit.
+          else if (b.unit && b.unit !== "integer")
+            unit = `${a.unit && a.unit !== "integer" ? a.unit : "1"}/${b.unit}`;
+        } else if (a.unit && b.unit) {
+          if (a.unit === "integer") unit = b.unit;
+          else if (b.unit !== "integer") unit = `${a.unit}*${b.unit}`;
+        }
         if (
           a.value === null ||
           b.value === null ||
