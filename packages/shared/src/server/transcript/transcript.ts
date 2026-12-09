@@ -70,7 +70,7 @@ export function assembleTranscript(
     }
     if (input.length === 0 && output.length === 0) continue;
 
-    let thread = findThread(threads, input, toolCalls);
+    let thread = findThread(threads, input);
     if (!thread) {
       thread = createThread();
       threads.push(thread);

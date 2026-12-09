@@ -10,7 +10,6 @@ import {
   type ThreadState,
   type TranscriptObservation,
 } from "./threads";
-import { prepareMessage, type PreparedMessage } from "./messages";
 
 type Call = {
   part: ToolCallPart;
@@ -87,14 +86,18 @@ export function createToolCallRegistry() {
     addContributor(call.thread, observation);
   }
 
-  /** Resolve which input tool results belong to calls registered on `thread`. */
-  function claimInputResults(
+  /**
+   * Resolve which tool results of one generation belong to registered calls
+   * before any of its messages is emitted.
+   */
+  function forGeneration(
     thread: ThreadState,
+    observation: TranscriptObservation,
     input: NormalizedMessage[],
-  ): Map<Part, Call | undefined> {
+    output: NormalizedMessage[],
+  ) {
+    // Input results of a resolved call; output results resolve on attach.
     const claimed = new Map<Part, Call | undefined>();
-    const threadCalls = callsByThread.get(thread);
-    if (!threadCalls) return claimed;
 
     // Reused IDs need complete, ordered call history to disambiguate results.
     const totals = new Map<string, number>();
@@ -105,6 +108,7 @@ export function createToolCallRegistry() {
       }
     }
     const occurrences = new Map<string, number>();
+    const threadCalls = callsByThread.get(thread);
     for (const message of input) {
       for (const part of message.parts) {
         if (part.type === "tool-call" && part.toolCallId)
@@ -114,7 +118,7 @@ export function createToolCallRegistry() {
           );
         if (part.type !== "tool-result" || !part.toolCallId) continue;
 
-        const matches = threadCalls.get(part.toolCallId);
+        const matches = threadCalls?.get(part.toolCallId);
         const total = totals.get(part.toolCallId) ?? 0;
         const occurrence = occurrences.get(part.toolCallId) ?? 0;
 
@@ -130,38 +134,6 @@ export function createToolCallRegistry() {
         if (call) claimed.set(part, call);
       }
     }
-
-    return claimed;
-  }
-
-  /** Strip claimed tool results from input without mutating tracker or thread state. */
-  function stripClaimedResults(
-    thread: ThreadState,
-    input: PreparedMessage[],
-  ): PreparedMessage[] {
-    const claimed = claimInputResults(thread, input);
-    if (claimed.size === 0) return input;
-
-    return input.flatMap((message) => {
-      const parts = message.parts.filter((part) => !claimed.has(part));
-      if (parts.length === 0) return [];
-      if (parts.length === message.parts.length) return [message];
-      return [prepareMessage({ ...message, parts })];
-    });
-  }
-
-  /**
-   * Resolve which tool results of one generation belong to registered calls
-   * before any of its messages is emitted.
-   */
-  function forGeneration(
-    thread: ThreadState,
-    observation: TranscriptObservation,
-    input: NormalizedMessage[],
-    output: NormalizedMessage[],
-  ) {
-    // Input results of a resolved call; output results resolve on attach.
-    const claimed = claimInputResults(thread, input);
 
     // Output results attach to calls registered earlier, including by a
     // preceding part of the same generation's output.
@@ -257,5 +229,5 @@ export function createToolCallRegistry() {
     }
   }
 
-  return { forGeneration, attachToolOutput, stripClaimedResults };
+  return { forGeneration, attachToolOutput };
 }
