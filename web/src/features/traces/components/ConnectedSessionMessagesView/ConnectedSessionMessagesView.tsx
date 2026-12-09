@@ -55,6 +55,9 @@ export function ConnectedSessionMessagesView({
   const traceIndexById = new Map(
     traces.map((trace, index) => [trace.id, index]),
   );
+  const isLoadingTranscripts = Array.from(results.values()).some(
+    (result) => result.state === "loading",
+  );
   const controller = useSessionConversationTimelineController(
     entries.map((entry) => ({
       trace: traces[entry.traceIndex]!,
@@ -73,6 +76,7 @@ export function ConnectedSessionMessagesView({
         ),
       );
     },
+    { isLoading: isLoadingTranscripts },
   );
   const openTrace = (
     row: (typeof traces)[number],

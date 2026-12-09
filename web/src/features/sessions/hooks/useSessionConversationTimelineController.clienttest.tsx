@@ -541,4 +541,186 @@ describe("useSessionConversationTimelineController", () => {
       behavior: "instant",
     });
   });
+
+  it("scrolls to the bottom immediately with reduced motion and retargets if content grows", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    const totalSize = vi
+      .spyOn(virtualizer, "getTotalSize")
+      .mockReturnValue(2_000);
+    const feed = createMeasuredFeed();
+    const onSettled = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController([
+        { trace, itemId: "trace:0" },
+        { trace, itemId: "trace:1" },
+      ]),
+    );
+
+    act(() => result.current.scrollToBottom({ onSettled }));
+    expect(feed.scrollTop).toBe(1_500);
+    expect(onSettled).not.toHaveBeenCalled();
+
+    // Simulate late transcript load/measurement expanding the bottom of the timeline.
+    totalSize.mockReturnValue(2_600);
+    await act(async () => await vi.advanceTimersByTimeAsync(32));
+    expect(feed.scrollTop).toBe(2_100);
+
+    await act(async () => await vi.advanceTimersByTimeAsync(250));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("smoothly approaches the bottom and cancels on wheel intent", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    vi.mocked(window.matchMedia).mockReturnValue({
+      ...window.matchMedia("(prefers-reduced-motion: reduce)"),
+      matches: false,
+    });
+    const feed = createMeasuredFeed();
+    const onSettled = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController([
+        { trace, itemId: "trace:0" },
+        { trace, itemId: "trace:1" },
+      ]),
+    );
+
+    act(() => result.current.scrollToBottom({ onSettled }));
+    await act(async () => await vi.advanceTimersByTimeAsync(64));
+    expect(feed.scrollTop).toBeGreaterThan(0);
+    expect(feed.scrollTop).toBeLessThan(9_500);
+
+    fireEvent.wheel(feed);
+    const stoppedTop = feed.scrollTop;
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    vi.mocked(feed.scrollTo).mockClear();
+    await act(async () => await vi.advanceTimersByTimeAsync(300));
+    expect(feed.scrollTop).toBe(stoppedTop);
+    expect(feed.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("uses scrollHeight rather than virtualizer size when non-virtualized", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    const feed = createMeasuredFeed();
+    Object.defineProperty(feed, "scrollHeight", {
+      value: 1_200,
+      configurable: true,
+    });
+    const onSettled = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController([{ trace, itemId: "trace:0" }]),
+    );
+
+    act(() => result.current.scrollToBottom({ virtualized: false, onSettled }));
+    expect(feed.scrollTop).toBe(700);
+    await act(async () => await vi.advanceTimersByTimeAsync(250));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not aborted by a leftover fallback scroll listener from an earlier selection", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    const feed = createMeasuredFeed();
+    Object.defineProperty(feed, "clientHeight", {
+      value: 800,
+      configurable: true,
+    });
+    appendMeasuredRow(feed, "trace:0", "0:0", 0);
+    const onSettled = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController([
+        { trace, itemId: "trace:0" },
+        { trace, itemId: "trace:2" },
+      ]),
+    );
+
+    // Establish a fallbackOffset listener on feed before jumping to bottom.
+    act(() => result.current.onSelect(0));
+    await act(async () => await vi.advanceTimersByTimeAsync(300));
+
+    act(() => result.current.scrollToBottom({ onSettled }));
+    fireEvent.scroll(feed);
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(feed.scrollTop).toBe(9_200);
+
+    await act(async () => await vi.advanceTimersByTimeAsync(250));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(feed.scrollTop).toBe(9_200);
+  });
+
+  it("keeps tracking past the idle window while transcripts are loading and settles after loading finishes", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    const totalSize = vi
+      .spyOn(virtualizer, "getTotalSize")
+      .mockReturnValue(2_000);
+    const feed = createMeasuredFeed();
+    const onSettled = vi.fn();
+    const traces = [
+      { trace, itemId: "trace:0" },
+      { trace, itemId: "trace:1" },
+    ];
+    const { result, rerender } = renderHook(
+      ({ isLoading }) =>
+        useSessionConversationTimelineController(traces, undefined, {
+          isLoading,
+        }),
+      { initialProps: { isLoading: true } },
+    );
+
+    act(() => result.current.scrollToBottom({ onSettled }));
+    expect(feed.scrollTop).toBe(1_500);
+
+    // Stay past the 200ms idle window while transcripts are still loading.
+    await act(async () => await vi.advanceTimersByTimeAsync(400));
+    expect(onSettled).not.toHaveBeenCalled();
+
+    // Late transcript response expands the bottom of the timeline.
+    totalSize.mockReturnValue(3_000);
+    await act(async () => await vi.advanceTimersByTimeAsync(32));
+    expect(feed.scrollTop).toBe(2_500);
+    expect(onSettled).not.toHaveBeenCalled();
+
+    rerender({ isLoading: false });
+    await act(async () => await vi.advanceTimersByTimeAsync(250));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(feed.scrollTop).toBe(2_500);
+  });
 });
