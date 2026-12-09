@@ -76,6 +76,7 @@ type InAppAgentContext =
   | {
       permissions: "automation";
       automationId: string;
+      owner: { id: string; v4BetaEnabled: boolean } | null;
       assertToolAccess: (name: string) => Promise<void>;
       allowedToolNames: ReadonlySet<McpToolName>;
     }
