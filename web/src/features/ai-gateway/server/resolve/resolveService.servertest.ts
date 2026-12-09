@@ -25,6 +25,7 @@ const mockEnv = vi.hoisted(() => ({
   LANGFUSE_AI_GATEWAY_JWT_ISSUER: "test-issuer",
   LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: "test-audience",
   LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: "false" as
+    "true" | "false",
     | "true"
     | "false",
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined as string | undefined,
@@ -100,6 +101,8 @@ vi.mock("@langfuse/shared/encryption", () => ({
   }),
 }));
 
+    // No OAuth access token matches either.
+    oidcProviderRecord: { findFirst: () => Promise.resolve(null) },
 type ResolvePrismaOverrides = {
   apiKey?: unknown;
   roleAssignments?: unknown[];

@@ -165,25 +165,8 @@ function enforceApiKeyAuthz(
   return enforceProjectAuthz(context, req, span, action);
 }
 
-/** enforceOAuthAuthz authorizes an OAuth access token's request against the one project its grant is bound to; organization actions are out of its reach. */
-function enforceOAuthAuthz(
-  context: AuthorizationContext,
-  req: NextApiRequest,
-  action: ApiAction,
-  span: Span,
-): EnforceAuthResult {
-  if (context.principal.kind !== "oauth") {
-    return infrastructureError(`Unexpected principal on the public api`);
-  }
-  addUserToSpan({ userId: context.principal.userId }, span);
-  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
-    return forbiddenError(
-      "OAuth access tokens are bound to one project and cannot perform organization actions",
-    );
-  }
-  return enforceProjectAuthz(context, req, action, span);
-}
-
+/** enforceOAuthAuthz authorizes an OAuth access token's request against the project it names, within the one organization its grant is bound to; organization actions are out of its reach. */
+async function enforceOAuthAuthz(
 /** enforceOrgAuthz authorizes an org action against the api key's bound org. */
 function enforceOrgAuthz(
   context: AuthorizationContext,
@@ -198,17 +181,39 @@ function enforceOrgAuthz(
   return access(context, org.orgId);
 }
 
-/** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key or OAuth request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
 /** enforceProjectAuthz authorizes a project action, or skips authz, on the project the request names within the api key's bound org. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
   req: NextApiRequest,
+  action: ApiAction,
   span: Span,
+): Promise<EnforceAuthResult> {
+  if (context.principal.kind !== "oauth") {
+    return infrastructureError(`Unexpected principal on the public api`);
+  }
+  addUserToSpan({ userId: context.principal.userId }, span);
+  if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
+    return forbiddenError(
+      "OAuth access tokens cannot perform organization actions",
+    );
+  }
+  if (!getProjectId(context, req).success) {
+    return missingOAuthProjectError(context);
+  }
+  const result = enforceProjectAuthz(context, req, action, span);
+  if (!result.success || action !== __dangerouslySkipAuthz) return result;
   action: ProjectAction | typeof __dangerouslySkipAuthz,
 ): EnforceAuthResult {
   const project = getProjectId(context, req, span);
   if (!project.success) return project;
 
+  // A route that authorizes each call itself must still not open a project
+  // where the user has no role.
+  const { orgId, projectId } = result.scope;
+  if (!projectId || !userCanReadProject(context, orgId, projectId)) {
+    return notFoundError("Project not found or you don't have access to it");
+  }
+  return result;
   const org = getOrgId(context, span, project.projectId);
   if (!org.success) return org;
 
@@ -217,6 +222,8 @@ function enforceProjectAuthz(
   return access(context, org.orgId, project.projectId);
 }
 
+/** userCanReadProject checks the user's own roles, the first policy set of an OAuth context, leaving the token's scopes aside. */
+function userCanReadProject(
 /** checkAccess decides the action on the target's org or project, allowing a skipped-authz route and 403ing a project action on a target without a project. */
 function checkAccess(
   context: AuthorizationContext,
@@ -243,7 +250,6 @@ function getOrgId(
     return notFoundError("Project not found or you don't have access to it");
   }
 
-  if (!orgId) return infrastructureError(`Missing bound org on credential`);
   addUserToSpan({ orgId }, span);
   return { success: true, orgId };
 }
@@ -254,12 +260,56 @@ function orgHasProject(
   orgId: string,
   projectId: string,
 ): boolean {
+  return authorize(
+    { policies: context.policies.slice(0, 1) },
+    OrganizationId(orgId),
+    "project:read",
+    ProjectId(projectId),
+  ).success;
+}
+
+/** missingOAuthProjectError tells an OAuth client how to name its project and lists the ones the user can use, as its token covers a whole organization. */
+async function missingOAuthProjectError(
+  context: AuthorizationContext,
+): Promise<EnforceAuthResult> {
+  const orgId = getBoundOrgId(context);
+  const organization =
+    "organizations" in context.principal
+      ? context.principal.organizations.find((o) => o.orgId === orgId)
+      : undefined;
+  if (!orgId || !organization) {
+    return infrastructureError(`Missing bound org on credential`);
+  }
+  const projectIds = organization.projectIds.filter((projectId) =>
+    userCanReadProject(context, orgId, projectId),
   if (!("organizations" in context.principal)) return false;
   return context.principal.organizations.some(
     (o) => o.orgId === orgId && o.projectIds.includes(projectId),
   );
+  try {
+    const projects = await prisma.project.findMany({
+      where: { id: { in: projectIds }, deletedAt: null },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
+      take: 50,
+    });
+    const list =
+      projects.length > 0
+        ? projects.map(({ id, name }) => `${name} (${id})`).join(", ")
+        : "none";
+    return forbiddenError(
+      `This OAuth access token covers an organization. Name the project with the '${projectIdHeader}' header or the 'projectId' query parameter. Projects you can use: ${list}.`,
+    );
+  } catch (error) {
+    return infrastructureError(
+      `failed to list projects of org ${orgId}`,
+      error,
+    );
+  }
 }
 
+/** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key or OAuth request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
+  if (!orgId) return infrastructureError(`Missing bound org on credential`);
 /** getProjectId resolves the target project from the bound key, path, headers or query string, if the request names one, and records it on the span. */
 function getProjectId(
   context: AuthorizationContext,
@@ -420,10 +470,8 @@ function getBoundOrgId(context: AuthorizationContext): string | undefined {
   return context.principal.boundResource.orgId;
 }
 
-/** getBoundProjectId returns the project an api key or OAuth token is bound to, when it is project-scoped. */
 /** getBoundProjectId returns the project an api key is bound to, when it is project-scoped. */
 function getBoundProjectId(context: AuthorizationContext): string | undefined {
-  if (!("boundResource" in context.principal)) return undefined;
   if (context.principal.kind !== "apiKey") return undefined;
   return context.principal.boundResource.projectId;
 }
