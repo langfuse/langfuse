@@ -30,9 +30,7 @@ const { envMock, prismaMock, loggerMock, fetchMock } = vi.hoisted(() => {
         update: vi.fn(async () => ({})),
       },
       organization: {
-        findUnique: vi.fn(
-          async (): Promise<{ sfdcOrgId: string | null } | null> => null,
-        ),
+        findUnique: vi.fn(async (): Promise<unknown> => null),
         update: vi.fn(async () => ({})),
         create: vi.fn(async (): Promise<unknown> => ({
           id: "org-new",
@@ -519,6 +517,60 @@ describe("SfdcService.setUserRole — Langfuse roles map onto the SFDC picklist"
     });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(loggerMock.warn).toHaveBeenCalled();
+  });
+
+  it("pushes the org and the contact Mulesoft reports missing, then links the member", async () => {
+    fetchMock
+      .mockResolvedValueOnce(nonOkResponse(400, '{"error":"ORG:NOT_FOUND"}'))
+      .mockResolvedValueOnce(emptyOkResponse())
+      .mockResolvedValueOnce(
+        nonOkResponse(400, '{"error":"CONTACT_LEAD:NOT_FOUND"}'),
+      )
+      .mockResolvedValueOnce(emptyOkResponse())
+      .mockResolvedValueOnce(emptyOkResponse());
+    prismaMock.organization.findUnique.mockResolvedValueOnce({
+      id: "org-1",
+      name: "Org One",
+      createdAt: ORG_CREATED_AT,
+      cloudConfig: null,
+      cloudBillingCycleAnchor: ORG_CREATED_AT,
+    });
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      email: "u@example.com",
+      name: "Test User",
+      createdAt: SIGNUP_AT,
+    });
+
+    await expect(
+      SfdcService.tryCreate()!.setUserRole({
+        orgId: "org-1",
+        userId: "user-1",
+        email: "u@example.com",
+        role: "MEMBER",
+      }),
+    ).resolves.toBe(true);
+
+    const bodies = fetchMock.mock.calls.map(
+      ([, init]) => JSON.parse(init.body as string) as Record<string, unknown>,
+    );
+    expect(bodies).toEqual([
+      expect.objectContaining({ type: "setUserRole", orgId: "org-1" }),
+      expect.objectContaining({
+        type: "updateOrg",
+        orgId: "org-1",
+        orgName: "Org One",
+        createdAt: ORG_CREATED_AT_ISO_DATE,
+        plan: "Hobby",
+      }),
+      expect.objectContaining({ type: "setUserRole", orgId: "org-1" }),
+      expect.objectContaining({
+        userId: "user-1",
+        email: "u@example.com",
+        createdAt: SIGNUP_AT_ISO_SECONDS,
+        leadSource: "Langfuse Cloud Signup",
+      }),
+      expect.objectContaining({ type: "setUserRole", orgId: "org-1" }),
+    ]);
   });
 
   it("ignores the response body — only upsertOrg persists sfdcOrgId", async () => {
