@@ -90,7 +90,7 @@ export default function PlaygroundPage() {
   }, [executeAllWindows, isRunAllDisabled]);
 
   // Handle command+enter for "Run All" button
-  useCommandEnter(!isRunAllDisabled, handleExecuteAll);
+  useCommandEnter(!globalIsExecutingAll, handleExecuteAll);
 
   const getMessageSearchPageLabel = useCallback(
     (_pageId: string, pageIndex: number) =>
