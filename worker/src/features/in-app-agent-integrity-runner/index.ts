@@ -92,9 +92,21 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
     const candidates = await prisma.haloAutomationRun.findMany({
       where: {
         OR: [
-          { status: "RESERVED", createdAt: { lte: cutoff } },
-          { status: "QUEUED", scheduledAt: { lte: cutoff } },
-          { status: "QUEUED", scheduledAt: null, createdAt: { lte: cutoff } },
+          {
+            status: { in: ["RESERVED", "QUEUED"] },
+            scheduledAt: { lte: cutoff },
+          },
+          {
+            status: { in: ["RESERVED", "QUEUED"] },
+            scheduledAt: null,
+            createdAt: { lte: cutoff },
+          },
+          {
+            status: { in: ["SKIPPED", "CANCELED"] },
+            agentRun: {
+              is: { status: InAppAgentRunStatus.QUEUED, finishedAt: null },
+            },
+          },
           { status: "RUNNING" },
         ],
       },

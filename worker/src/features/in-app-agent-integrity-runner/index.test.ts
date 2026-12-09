@@ -214,8 +214,8 @@ describe("InAppAgentIntegrityRunner", () => {
 
     mocks.automationFindMany.mockImplementationOnce(({ where }) => {
       const manual = where.OR.find(
-        (filter: { status: string; scheduledAt?: unknown }) =>
-          filter.status === "QUEUED" && filter.scheduledAt === null,
+        (filter: { status: { in?: string[] }; scheduledAt?: unknown }) =>
+          filter.status.in?.includes("QUEUED") && filter.scheduledAt === null,
       );
       return manual
         ? manualRuns.filter((run) => run.createdAt <= manual.createdAt.lte)
@@ -234,6 +234,22 @@ describe("InAppAgentIntegrityRunner", () => {
       expect.anything(),
       "expired-project",
       now,
+    );
+    expect(mocks.automationFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: expect.arrayContaining([
+            {
+              status: { in: ["RESERVED", "QUEUED"] },
+              scheduledAt: { lte: cutoff },
+            },
+            {
+              status: { in: ["SKIPPED", "CANCELED"] },
+              agentRun: { is: { status: "QUEUED", finishedAt: null } },
+            },
+          ]),
+        },
+      }),
     );
   });
 });
