@@ -1,4 +1,4 @@
-import { type PrismaClient, Role } from "@langfuse/shared";
+import { type PrismaClient, Role, SystemRole } from "@langfuse/shared";
 import {
   logger,
   redis,
@@ -72,11 +72,33 @@ async function notifyAdmins({
 }): Promise<FeatureEnablementRequestStatus> {
   const feature = requestableFeatures[featureKey];
 
+  // Owners and admins, whether the role is direct or granted through a group.
   const admins = await prisma.organizationMembership.findMany({
     where: {
       orgId,
-      role: { in: [Role.OWNER, Role.ADMIN] },
       userId: { not: requester.id },
+      OR: [
+        { role: { in: [Role.OWNER, Role.ADMIN] } },
+        {
+          groupMemberships: {
+            some: {
+              group: {
+                roleAssignments: {
+                  some: {
+                    orgId,
+                    projectId: null,
+                    systemRole: { in: [SystemRole.OWNER, SystemRole.ADMIN] },
+                    OR: [
+                      { expiresAt: null },
+                      { expiresAt: { gt: new Date() } },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
     },
     select: { user: { select: { email: true } } },
   });

@@ -20,25 +20,25 @@ export function InAppAgentDisabledDialog({
     feature: "halo",
   });
   const canRequestFromAdmins = !canUpdateOrgSettings && Boolean(organizationId);
+  const requestLabel = adminRequest.isRequested
+    ? "Admins notified"
+    : "Ask admins to enable";
+  const actions = canRequestFromAdmins
+    ? [
+        {
+          label: requestLabel,
+          loading: adminRequest.isPending,
+          disabled: adminRequest.isRequested,
+          onClick: adminRequest.request,
+        },
+      ]
+    : undefined;
 
   return (
     <Dialog
       title="AI features are disabled"
       closeLabel="Close"
-      actions={
-        canRequestFromAdmins
-          ? [
-              {
-                label: adminRequest.isRequested
-                  ? "Admins notified"
-                  : "Ask admins to enable",
-                loading: adminRequest.isPending,
-                disabled: adminRequest.isRequested,
-                onClick: adminRequest.request,
-              },
-            ]
-          : undefined
-      }
+      actions={actions}
     >
       <Dialog.Body>
         <AIFeaturesDisabledNotice
