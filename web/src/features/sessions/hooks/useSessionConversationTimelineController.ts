@@ -477,9 +477,13 @@ export function useSessionConversationTimelineController(
   useLayoutEffect(() => {
     if (!contentReady) return;
     const feed = feedRef.current;
+    // A scroll away from the top before the opened turn is placed is the
+    // user. The controller's own jump also leaves scrollTop past 1px, and
+    // that must still be allowed to follow row growth until the feed is shown.
     if (
       forcedRevealRef.current &&
       initialTraceId &&
+      openedTraceIdRef.current === null &&
       (releasedInitialScrollRef.current ||
         (feed !== null && Math.abs(feed.scrollTop) > 1))
     ) {
