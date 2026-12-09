@@ -80,7 +80,10 @@ export const agentsRouter = createTRPCRouter({
     agentsProcedure.input(z.object({ traceId: z.string().min(1) })),
     { resourceType: "trace", action: "read", idKey: "traceId" },
     async ({ input, audit }) => {
-      const structure = await getAgentTraceStructure(input);
+      const structure = await getAgentTraceStructure({
+        projectId: input.projectId,
+        traceId: input.traceId,
+      });
       audit.refs(observationRefs(structure.observations));
       audit.count(structure.observations.length);
       return structure;
@@ -96,7 +99,12 @@ export const agentsRouter = createTRPCRouter({
       const calls = new Map<string, AgentCall>();
       const traces: Array<{
         traceId: string;
-        status: "complete" | "incomplete" | "unavailable" | "budget";
+        status:
+          | "complete"
+          | "incomplete"
+          | "unavailable"
+          | "budget"
+          | "no_match";
         spans: number;
       }> = [];
       let spans = 0;
@@ -114,8 +122,6 @@ export const agentsRouter = createTRPCRouter({
           const structure = await getAgentTraceStructure({
             projectId: input.projectId,
             traceId: candidate.traceId,
-            fromTimestamp: input.fromTimestamp,
-            toTimestamp: input.toTimestamp,
             selection,
             limit: Math.min(
               AGENT_TRACE_SPAN_LIMIT,
@@ -124,9 +130,16 @@ export const agentsRouter = createTRPCRouter({
             timeoutMs: Math.min(2000, remainingMs),
           });
           spans += structure.readCount;
+          let status: "complete" | "incomplete" | "no_match" = "incomplete";
+          if (structure.complete)
+            status = structure.observations.some(
+              (observation) => observation.inScope,
+            )
+              ? "complete"
+              : "no_match";
           traces.push({
             traceId: candidate.traceId,
-            status: structure.complete ? "complete" : "incomplete",
+            status,
             spans: structure.observations.length,
           });
           audit.refs(observationRefs(structure.observations));

@@ -4,6 +4,7 @@ import {
   clickhouseFormatAvailable,
   normalizeCapturedQueries,
   resetCaptures,
+  queueQueryResult,
 } from "./__tests__/goldenHarness";
 
 vi.mock("./clickhouse", async (importOriginal) => {
@@ -47,7 +48,7 @@ describeWithClickhouse("golden: bounded agent evidence", () => {
     });
     const queries = normalizeCapturedQueries(capturedQueries);
     expect(queries[0].sql).toMatch(
-      /FROM events_(?:core|full) AS e\n {4}WHERE \(e\.project_id = \{[^}]+\}\)\n {8}AND \(e\.start_time >= \{[^}]+\}\)\n {8}AND \(e\.start_time <= \{[^}]+\}\)/,
+      /FROM events_(?:core|full) AS e\nWHERE \(e\.project_id = \{[^}]+\}\)\n {4}AND \(e\.start_time >= \{[^}]+\}\)\n {4}AND \(e\.start_time <= \{[^}]+\}\)/,
     );
     expect(queries).toMatchSnapshot();
   });
@@ -62,9 +63,15 @@ describeWithClickhouse("golden: bounded agent evidence", () => {
   });
 
   it("confirms capped prefixes with bounded full-value lookups for the three exact keys", async () => {
+    for (const spanId of ["oi-span", "lc-span", "gen-ai-span"])
+      queueQueryResult([{ traceId: "trace", spanId }]);
     await confirmAgentNames({ ...window, prefixes: ["x".repeat(200)] });
     const queries = normalizeCapturedQueries(capturedQueries);
-    for (const { sql } of queries)
+    const valueQueries = queries.filter(({ sql }) =>
+      sql.includes("FROM events_full AS e"),
+    );
+    expect(valueQueries).toHaveLength(3);
+    for (const { sql } of valueQueries)
       expect(sql).toMatch(
         /FROM events_full AS e\n {4}WHERE \(e\.project_id = \{[^}]+\}\)\n {8}AND \(e\.start_time >= \{[^}]+\}\)\n {8}AND \(e\.start_time <= \{[^}]+\}\)/,
       );

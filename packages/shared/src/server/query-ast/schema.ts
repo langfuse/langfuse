@@ -211,6 +211,13 @@ export type DedupSpec =
   | { strategy: "limitBy"; key: readonly string[]; version: string }
   | { strategy: "final" };
 
+/** Opt-in logical-span reads; ordinary events reads retain their native semantics. */
+export const EVENTS_LOGICAL_SPAN_STRATEGY = {
+  strategy: "limitBy",
+  key: ["project_id", "trace_id", "span_id"],
+  version: "event_ts",
+} as const satisfies DedupSpec;
+
 function defineTable<const Cols extends Record<string, ChColumnType>>(spec: {
   columns: Cols;
   /**

@@ -5,7 +5,10 @@ import {
   viewHasMetadata,
 } from "@langfuse/shared/query";
 import { filterOperators } from "@langfuse/shared";
-import { publicGranularities } from "@/src/features/public-api/types/metrics";
+import {
+  isPublicMetricsMeasure,
+  publicGranularities,
+} from "@/src/features/public-api/types/metrics";
 import { z } from "zod";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
@@ -85,6 +88,9 @@ export const [getMetricsSchemaTool, handleGetMetricsSchema] = defineTool({
           views: Object.fromEntries(
             selectedViews.map((viewName) => {
               const view = viewDeclarations.v2[viewName];
+              const publicMeasures = Object.entries(view.measures).filter(
+                ([name]) => isPublicMetricsMeasure(name),
+              );
               const filterableColumns = [
                 ...Object.entries(view.dimensions)
                   .filter(([, definition]) => !definition.pairExpand)
@@ -116,7 +122,7 @@ export const [getMetricsSchemaTool, handleGetMetricsSchema] = defineTool({
               ];
               const orderByFields = Object.keys(view.dimensions)
                 .concat(
-                  Object.entries(view.measures).flatMap(([name, definition]) =>
+                  publicMeasures.flatMap(([name, definition]) =>
                     getValidAggregationsForMeasureType(definition.type)
                       .filter((aggregation) => aggregation !== "histogram")
                       .map((aggregation) => `${aggregation}_${name}`),
@@ -148,7 +154,7 @@ export const [getMetricsSchemaTool, handleGetMetricsSchema] = defineTool({
                   filterableColumns,
                   orderByFields,
                   measures: Object.fromEntries(
-                    Object.entries(view.measures).map(([name, definition]) => [
+                    publicMeasures.map(([name, definition]) => [
                       name,
                       {
                         description: definition.description,

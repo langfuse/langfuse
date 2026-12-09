@@ -99,8 +99,10 @@ function AgentsWorkspace({
     setNavigation(CLEAR_AGENT_SELECTION);
   };
   const rangeToken = rangeToString(timeRange);
-  const presetMinutes =
-    "range" in timeRange ? TIME_RANGES[timeRange.range].minutes : null;
+  const preset = DASHBOARD_AGGREGATION_OPTIONS.find(
+    (option) => "range" in timeRange && option === timeRange.range,
+  );
+  const presetMinutes = preset ? TIME_RANGES[preset].minutes : null;
   const widerMinutes = TIME_RANGES.last30Days.minutes;
   const canExpandPeriod =
     presetMinutes !== null &&
