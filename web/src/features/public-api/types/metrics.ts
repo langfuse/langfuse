@@ -26,6 +26,17 @@ export const publicGranularities = granularities.extract([
   "month",
 ]);
 
+const metricsFilters = singleFilterList.refine(
+  (filters) =>
+    filters.every(
+      ({ column }) => column !== "agentName" && column !== "isAgentRun",
+    ),
+  {
+    message:
+      "Agent filters are only supported on internal observation queries.",
+  },
+);
+
 /**
  * Query Object Structure
  */
@@ -39,7 +50,7 @@ const MetricsQueryObject = z
     view: views.exclude(["billable-units"]),
     dimensions: z.array(dimension).optional().default([]),
     metrics: z.array(metric),
-    filters: singleFilterList.optional().default([]),
+    filters: metricsFilters.optional().default([]),
     timeDimension: z
       .object({
         granularity: publicGranularities,
@@ -107,7 +118,7 @@ export const MetricsQueryObjectV2 = z
     view: viewsV2,
     dimensions: z.array(dimension).optional().default([]),
     metrics: z.array(metric),
-    filters: singleFilterList.optional().default([]),
+    filters: metricsFilters.optional().default([]),
     timeDimension: z
       .object({
         granularity: publicGranularities,

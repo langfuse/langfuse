@@ -75,6 +75,11 @@ import {
   type ScalarFieldLowering,
 } from "./events-predicate-fields";
 import { scopedToEvents, type EventsExpressionBuilder } from "./events-selects";
+import {
+  agentRunCondition,
+  agentScopePredicate,
+  isAgentFilterColumn,
+} from "./events-agent-scope";
 
 /** A boolean expression for a WHERE clause. */
 export type Condition = Expression<SqlBool>;
@@ -266,6 +271,22 @@ function lowerCondition(
   eb: EventsExpressionBuilder,
   condition: PredicateCondition,
 ): Condition[] {
+  if (isAgentFilterColumn(condition.field.id)) {
+    if (
+      condition.field.id === "agentName" &&
+      condition.type === "string" &&
+      condition.op === "=" &&
+      condition.value.length > 0
+    ) {
+      return lowerNode(eb, agentScopePredicate({ name: condition.value }));
+    }
+    if (condition.field.id === "isAgentRun" && condition.type === "boolean") {
+      return [eb(agentRunCondition(eb), condition.op, eb.val(condition.value))];
+    }
+    throw new InvalidRequestError(
+      "Agent filters require a nonempty agentName string with '=' or an isAgentRun boolean.",
+    );
+  }
   return lowerEventsField(eb, resolveCondition(condition).lowering, condition);
 }
 

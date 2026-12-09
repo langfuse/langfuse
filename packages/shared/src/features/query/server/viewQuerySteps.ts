@@ -27,6 +27,8 @@ import {
   getValidAggregationsForMeasureType,
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { eventsObservationsView } from "../dataModel";
+import { isAgentFilterColumn } from "../../../server/repositories/events-agent-scope";
 import { compileClickhouseQuery } from "../../../server/query-ast/compile";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
@@ -311,6 +313,7 @@ function filterDimensionName(
 export type FilterColumn =
   | { kind: "time" }
   | { kind: "metadata" }
+  | { kind: "agent"; name: "agentName" | "isAgentRun" }
   | { kind: "dimension"; name: string };
 
 /**
@@ -323,6 +326,14 @@ function classifyFilterColumn(
   view: ViewDeclarationType,
   column: string,
 ): FilterColumn | undefined {
+  if (isAgentFilterColumn(column)) {
+    if (view !== eventsObservationsView) {
+      throw new InvalidRequestError(
+        "Agent filters are only supported for v2 observations queries.",
+      );
+    }
+    return { kind: "agent", name: column };
+  }
   const name = filterDimensionName(column, view.dimensions);
   if (name !== undefined) return { kind: "dimension", name };
   if (column === view.timeDimension) return { kind: "time" };

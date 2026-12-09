@@ -31,7 +31,7 @@ import {
 } from "../../../server/repositories/events-predicate";
 import { agentScopePredicate } from "../../../server/repositories/events-agent-scope";
 import type { AgentScope } from "../../../query-ast/agentScope";
-import type { EventsFieldLowering } from "../../../server/repositories/events-predicate-fields";
+import type { Condition } from "../../../server/repositories/events-predicate";
 import {
   eventsObservationsArrayDimension,
   eventsObservationsDimension,
@@ -58,10 +58,7 @@ import {
 } from "./viewQuerySteps";
 
 /** A dashboard filter as the events predicate lowering takes it. */
-type ObservationsFilter = {
-  lowering: EventsFieldLowering;
-  condition: PredicateCondition;
-};
+type ObservationsFilter = Condition[];
 
 /** The query's level and its one pairExpand dimension, which the source ARRAY JOINs. */
 type ObservationsPlan = ViewPlan & {
@@ -133,7 +130,13 @@ function lowerObservationsFilter(
   column: FilterColumn,
   condition: PredicateCondition,
 ): ObservationsFilter {
-  return { lowering: eventsObservationsFilterLowering(column), condition };
+  return column.kind === "agent"
+    ? [lowerEventsPredicate(observationsEb, condition)]
+    : lowerEventsFieldCondition(
+        observationsEb,
+        eventsObservationsFilterLowering(column),
+        condition,
+      );
 }
 
 /**
@@ -166,15 +169,8 @@ function astObservationsSource({
       lowerEventsPredicate(eb, agentScopePredicate(agentScope)),
     );
   }
-  const eventsEb = expressionBuilder(events);
-  for (const { lowering, condition } of filters) {
-    for (const conjunct of lowerEventsFieldCondition(
-      eventsEb,
-      lowering,
-      condition,
-    )) {
-      events = events.where(conjunct);
-    }
+  for (const conjunct of filters.flat()) {
+    events = events.where(conjunct);
   }
   events = events
     .where("e.start_time", ">=", from)

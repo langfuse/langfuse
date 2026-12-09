@@ -109,6 +109,10 @@ export function billableUnitsFilterCondition(
   condition: PredicateCondition,
 ): Expression<SqlBool> {
   switch (column.kind) {
+    case "agent":
+      throw new InvalidRequestError(
+        "Agent filters are only supported for v2 observations queries.",
+      );
     case "metadata":
       throw metadataFilterError(condition);
     case "time":

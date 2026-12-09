@@ -32,7 +32,10 @@ import {
   FilterList,
   filtersRequireEventsFull,
 } from "../queries/clickhouse-sql/clickhouse-filter";
-import { eventSearchCondition } from "../queries/clickhouse-sql/events-observation-row-selection";
+import {
+  compileEventsRowConditions,
+  eventSearchCondition,
+} from "../queries/clickhouse-sql/events-observation-row-selection";
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import { eventsTableUiColumnDefinitions } from "../tableMappings/mapEventsTable";
 import { compileClickhouseQuery } from "../query-ast/compile";
@@ -639,6 +642,244 @@ const numericMetadata = (
 const describeWithClickhouseLocal = clickhouseLocalAvailable()
   ? describe
   : describe.skip;
+
+describeWithClickhouseLocal("ordinary agent filters", () => {
+  it("keeps exact membership separate from verified runs before paging and aggregation", () => {
+    const nameKey = "attributes.agent.name";
+    const langchainKey = "lc_agent_name";
+    const genAiKey = "attributes.gen_ai.agent.name";
+    const marker = (scope: string) => ({
+      "attributes.gen_ai.operation.name": "invoke_agent",
+      "scope.name": scope,
+    });
+    type Row = {
+      id: string;
+      metadata: Record<string, string>;
+      hour?: number;
+      projectId?: string;
+      userId?: string;
+      date?: string;
+      parentId?: string;
+    };
+    const rows: Row[] = [
+      {
+        id: "run-one",
+        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+      },
+      {
+        id: "run-two",
+        hour: 1,
+        metadata: {
+          [langchainKey]: "Researcher",
+          ...marker("gcp.vertex.agent"),
+        },
+      },
+      {
+        id: "overlap-run",
+        hour: 1,
+        metadata: {
+          [nameKey]: "Researcher",
+          [langchainKey]: "Researcher",
+          [genAiKey]: "Researcher",
+          ...marker("eve.agent"),
+        },
+      },
+      {
+        id: "other-run",
+        metadata: {
+          [genAiKey]: "Planner",
+          ...marker("strands.telemetry.tracer"),
+        },
+      },
+      {
+        id: "oi-run",
+        metadata: {
+          [nameKey]: "Reviewer",
+          "attributes.openinference.span.kind": "AGENT",
+        },
+      },
+      { id: "generation", metadata: { [langchainKey]: "Researcher" } },
+      { id: "untagged-child", parentId: "run-one", metadata: {} },
+      {
+        id: "unknown",
+        metadata: { [genAiKey]: "Researcher", ...marker("unknown-producer") },
+      },
+      {
+        id: "ambiguous",
+        metadata: {
+          [nameKey]: "Researcher",
+          [langchainKey]: "Other",
+          ...marker("pydantic-ai"),
+        },
+      },
+      {
+        id: "long-conflict",
+        metadata: {
+          [nameKey]: `${"x".repeat(200)}A`,
+          [langchainKey]: `${"x".repeat(200)}B`,
+          ...marker("pydantic-ai"),
+        },
+      },
+      { id: "unnamed", metadata: marker("pydantic-ai") },
+      { id: "case", metadata: { [nameKey]: "researcher" } },
+      { id: "space", metadata: { [nameKey]: "Researcher " } },
+      { id: "prefix", metadata: { [nameKey]: "Researcher two" } },
+      {
+        id: "other-project",
+        projectId: "another-project",
+        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+      },
+      {
+        id: "other-user",
+        userId: "another-user",
+        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+      },
+      {
+        id: "outside-window",
+        date: "2026-01-01 00:00:00",
+        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+      },
+    ];
+    const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
+    const array = (values: string[]) => `[${values.map(quote).join(", ")}]`;
+    const source = rows
+      .map(
+        (row) => `SELECT
+      ${quote(row.projectId ?? PROJECT_ID)} AS project_id,
+      'one-trace' AS trace_id,
+      ${quote(row.id)} AS span_id,
+      ${quote(row.parentId ?? "")} AS parent_span_id,
+      'SPAN' AS type,
+      ${quote(row.id)} AS name,
+      ${quote(row.userId ?? "selected-user")} AS user_id,
+      toDateTime64(${quote(row.date ?? `2026-01-02 0${row.hour ?? 0}:00:00`)}, 3, 'UTC') AS start_time,
+      ${array(Object.keys(row.metadata))} AS metadata_names,
+      ${array(Object.values(row.metadata))} AS metadata_values
+    `,
+      )
+      .join(" UNION ALL ");
+    const agentName: FilterStateCondition = {
+      type: "string",
+      column: "agentName",
+      operator: "=",
+      value: "Researcher",
+    };
+    const runFilter = (value: boolean): FilterStateCondition => ({
+      type: "boolean",
+      column: "isAgentRun",
+      operator: "=",
+      value,
+    });
+    const select = (
+      filter: FilterStateCondition[],
+      selection: string,
+      suffix = "",
+    ) => {
+      const { events } = compileEventsRowConditions({
+        projectId: PROJECT_ID,
+        filter: [
+          {
+            type: "datetime",
+            column: "startTime",
+            operator: ">=",
+            value: new Date("2026-01-02T00:00:00Z"),
+          },
+          {
+            type: "datetime",
+            column: "startTime",
+            operator: "<",
+            value: new Date("2026-01-03T00:00:00Z"),
+          },
+          {
+            type: "string",
+            column: "userId",
+            operator: "=",
+            value: "selected-user",
+          },
+          ...filter,
+        ],
+      });
+      if (!events) throw new Error("Expected scoped row conditions");
+      const typed = events.sql.replace(
+        /\{[A-Za-z0-9_]+:([^}]+)\}/g,
+        (placeholder, type: string) => `CAST(${placeholder} AS ${type})`,
+      );
+      return executeClickhouseLocal(
+        substituteNamedParams(
+          `WITH matching AS (SELECT * FROM (${source}) AS e WHERE ${typed}) SELECT ${selection} FROM matching ${suffix}`,
+          events.params,
+        ),
+      );
+    };
+    const ids = (filter: FilterStateCondition[]) =>
+      select(filter, "span_id", "ORDER BY span_id").split("\n");
+
+    expect(ids([agentName])).toEqual([
+      "ambiguous",
+      "generation",
+      "overlap-run",
+      "run-one",
+      "run-two",
+      "unknown",
+    ]);
+    expect(ids([{ ...agentName, value: "Other" }])).toEqual(["ambiguous"]);
+    expect(ids([runFilter(true)])).toEqual([
+      "oi-run",
+      "other-run",
+      "overlap-run",
+      "run-one",
+      "run-two",
+    ]);
+    expect(ids([runFilter(false)])).toEqual([
+      "ambiguous",
+      "case",
+      "generation",
+      "long-conflict",
+      "prefix",
+      "space",
+      "unknown",
+      "unnamed",
+      "untagged-child",
+    ]);
+    expect(
+      ids([
+        { type: "boolean", column: "isAgentRun", operator: "<>", value: true },
+      ]),
+    ).toEqual(ids([runFilter(false)]));
+    expect(
+      compileEventsRowConditions({
+        projectId: PROJECT_ID,
+        filter: [runFilter(true)],
+      }).requiresEventsFull,
+    ).toBe(true);
+    expect(
+      compileEventsRowConditions({ projectId: PROJECT_ID, filter: [agentName] })
+        .requiresEventsFull,
+    ).toBe(false);
+    expect(
+      compileEventsRowConditions({
+        projectId: PROJECT_ID,
+        filter: [{ ...agentName, value: "x".repeat(200) }],
+      }).requiresEventsFull,
+    ).toBe(true);
+    expect(select([], "count()")).toBe("14");
+    expect(select([agentName, runFilter(true)], "count()")).toBe("3");
+    expect(
+      select(
+        [agentName, runFilter(true)],
+        "span_id",
+        "ORDER BY span_id LIMIT 1 OFFSET 1",
+      ),
+    ).toBe("run-one");
+    expect(
+      select(
+        [agentName, runFilter(true)],
+        "toHour(start_time), count()",
+        "GROUP BY toHour(start_time) ORDER BY toHour(start_time)",
+      ),
+    ).toBe("0\t1\n1\t2");
+  });
+});
 
 describeWithClickhouseLocal("numeric metadata conditions", () => {
   // One row per case: `num` holds a number, `text` a non-number, `other`
