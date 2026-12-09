@@ -354,6 +354,107 @@ describe("MarkdownView code blocks", () => {
   });
 });
 
+describe("MarkdownView comment mention badges", () => {
+  // Comment views opt in via `enableMentions`; untrusted markdown (traces,
+  // LLM output) renders through the same renderer without the flag and must
+  // keep treating `user:` URLs as unsafe.
+  const renderWithMentions = (markdown: string) =>
+    render(<MarkdownView markdown={markdown} enableMentions />);
+
+  const mentionBadge = (container: HTMLElement, userId: string) =>
+    container.querySelector(`[data-user-id="${userId}"]`);
+
+  it("renders a stored comment mention as a mention badge", () => {
+    const { container } = renderWithMentions("Hi @[Maya](user:user-123)!");
+
+    const badge = mentionBadge(container, "user-123");
+    expect(badge).not.toBeNull();
+    expect(badge!.textContent).toBe("@Maya");
+    // Mentions are badges, not anchors.
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("does not duplicate the @ stored in front of the mention link", () => {
+    const { container } = renderWithMentions("Hi @[Maya](user:user-123)!");
+
+    expect(container.textContent).toContain("Hi @Maya!");
+    expect(container.textContent).not.toContain("@@Maya");
+  });
+
+  it("renders mentions at the start, middle and end of a comment", () => {
+    const { container } = renderWithMentions(
+      "@[Maya](user:user-123) start, middle @[Noor](user:noor-42) middle, end @[Sam](user:sam-7).",
+    );
+
+    expect(mentionBadge(container, "user-123")!.textContent).toBe("@Maya");
+    expect(mentionBadge(container, "noor-42")!.textContent).toBe("@Noor");
+    expect(mentionBadge(container, "sam-7")!.textContent).toBe("@Sam");
+    expect(container.textContent).toBe(
+      "@Maya start, middle @Noor middle, end @Sam.",
+    );
+  });
+
+  it("renders a mention inside a list item without doubling the @", () => {
+    const { container } = renderWithMentions("- ping @[Maya](user:user-123)");
+
+    expect(container.querySelector("li")!.textContent).toBe("ping @Maya");
+  });
+
+  it.each([
+    ["*Maya*", "@Maya"],
+    ["`Maya`", "@Maya"],
+    ["user_name", "@user_name"],
+    // Canonical names may contain square brackets (#14836).
+    ["Maya [Platform Team]", "@Maya [Platform Team]"],
+  ])(
+    "renders the display name %s as %s without [object Object]",
+    (storedName, expectedBadge) => {
+      const { container } = renderWithMentions(
+        `@[${storedName}](user:user-123)`,
+      );
+
+      expect(container.textContent).not.toContain("[object Object]");
+      expect(mentionBadge(container, "user-123")!.textContent).toBe(
+        expectedBadge,
+      );
+    },
+  );
+
+  it("renders a bare user: link without a preceding @ as a single badge", () => {
+    const { container } = renderWithMentions("[Maya](user:user-123)");
+
+    expect(mentionBadge(container, "user-123")!.textContent).toBe("@Maya");
+    expect(container.textContent).toBe("@Maya");
+  });
+
+  it("keeps a user: link whose user id has an invalid shape as plain text", () => {
+    // 31 characters: one past the id cap the mention format allows.
+    const { container } = renderWithMentions(`@[Maya](user:${"a".repeat(31)})`);
+
+    expect(container.querySelector("[data-user-id]")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).toContain("@Maya");
+  });
+
+  it("does not render a mention badge without the comment opt-in", () => {
+    const { container } = render(
+      <MarkdownView markdown="@hi @[Maya](user:user-123)" />,
+    );
+
+    expect(container.querySelector("[data-user-id]")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+    // Still readable as plain text in the muted unsafe-link span.
+    expect(container.textContent).toContain("@Maya");
+  });
+
+  it("still blocks javascript: URLs when mention rendering is enabled", () => {
+    const { container } = renderWithMentions("[x](javascript:alert(1))");
+
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).toContain("x");
+  });
+});
+
 describe("prependBasePathToInternalHref", () => {
   // A native <a> loses the NEXT_PUBLIC_BASE_PATH that <Link> used to prepend to
   // root-relative internal hrefs; this helper restores it for subpath deploys.

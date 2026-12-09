@@ -39,7 +39,7 @@ import { ResizableImage } from "@/src/components/ui/ResizableImage";
 import { LangfuseMediaView } from "@/src/components/ui/LangfuseMediaView";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
 import { type MarkdownViewState } from "./MarkdownViewController";
-import { MENTION_USER_PREFIX } from "@/src/features/comments/lib/mentionParser";
+import { parseMentionUserHref } from "@/src/features/comments/lib/mentionParser";
 import { getSafeImageUrl, getSafeLinkUrl } from "@/src/components/ui/safe-url";
 import { env } from "@/src/env.mjs";
 import {
@@ -86,6 +86,11 @@ const HangingCheckboxContext = createContext(false);
 
 // True where task lists show their `[x]` / `[ ]` markers as typed.
 const TaskListAsTextContext = createContext(false);
+
+// True where comment mention links (`@[Name](user:id)`) render as mention
+// badges. Off by default: MarkdownView also renders untrusted trace and LLM
+// content, whose `user:` URLs must stay blocked.
+const MentionsEnabledContext = createContext(false);
 
 function TaskCheckbox({
   type,
@@ -312,8 +317,113 @@ function MarkdownCode({
   );
 }
 
+/**
+ * Stable `react-markdown` `a` renderer. Defined at module scope so custom-element
+ * types stay stable across parent re-renders.
+ */
+function MarkdownLink({
+  children,
+  href,
+}: {
+  children?: ReactNode;
+  href?: string;
+}) {
+  const mentionsEnabled = useContext(MentionsEnabledContext);
+
+  const promptReference = parsePromptReferenceMarkdownHref(href);
+  if (promptReference) {
+    return (
+      <PromptReferenceButton
+        promptRef={promptReference}
+        fallbackText={getNodeTextContent(children)}
+      />
+    );
+  }
+
+  // Handle mention links (comment views only, see MentionsEnabledContext).
+  // getNodeTextContent keeps markdown characters in a stored display name
+  // (`*Maya*`, backticks, brackets) from flattening to "[object Object]".
+  const userId = mentionsEnabled && href ? parseMentionUserHref(href) : null;
+  if (userId) {
+    return (
+      <MentionBadge
+        userId={userId}
+        displayName={getNodeTextContent(children)}
+      />
+    );
+  }
+
+  // Handle regular links. These are user-content URLs opened in a
+  // new tab (target="_blank"), so a native <a> is correct: a Next.js
+  // <Link> gives no client-routing benefit for an external new-tab
+  // navigation, but it DOES run the router's href validation, which
+  // throws "Invalid href '…' passed to next/router" for the many
+  // malformed URLs embedded in trace content (e.g. a URL containing
+  // a second `https://`). That was a top Sentry noise family
+  // (LANGFUSE-5DZ / 5EA / 5ER, ~40k lifetime events). getSafeLinkUrl
+  // already gates the protocol/shape; a native <a> never validates.
+  // Re-apply NEXT_PUBLIC_BASE_PATH for root-relative internal hrefs,
+  // which <Link> used to prepend automatically (subpath deploys).
+  const safeHref = getSafeLinkUrl(href);
+  if (safeHref) {
+    return (
+      <a
+        href={prependBasePathToInternalHref(
+          safeHref,
+          env.NEXT_PUBLIC_BASE_PATH ?? "",
+        )}
+        className="underline"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {children}
+      </a>
+    );
+  }
+  return <span className="text-muted-foreground underline">{children}</span>;
+}
+
+/**
+ * Removes the literal `@` that a stored mention keeps in front of its link
+ * (`@[Name](user:id)`). MentionBadge renders its own `@`, so the stored
+ * character has to go once the link renders as a badge or the name shows as
+ * `@@Name`. Only the `@` glued to a well-formed mention link is removed — an
+ * extra typed one (`@@[Name](user:id)`) stays visible.
+ */
+const stripMentionMarkerBeforeMentionLinks = (node: MarkdownAstNode): void => {
+  const children = node.children;
+  if (!Array.isArray(children)) return;
+
+  for (const child of children) stripMentionMarkerBeforeMentionLinks(child);
+
+  for (let index = 0; index < children.length - 1; index += 1) {
+    const current = children[index];
+    const next = children[index + 1];
+    if (
+      current?.type !== "text" ||
+      typeof current.value !== "string" ||
+      !current.value.endsWith("@") ||
+      next?.type !== "link" ||
+      typeof next.url !== "string" ||
+      parseMentionUserHref(next.url) === null
+    )
+      continue;
+    current.value = current.value.slice(0, -1);
+  }
+};
+
+const remarkMentionMarkerStripper = () => (tree: MarkdownAstNode) => {
+  stripMentionMarkerBeforeMentionLinks(tree);
+};
+
 const remarkPluginsDefault = [remarkGfm];
 const remarkPluginsWithPromptRefs = [remarkGfm, remarkPromptReferences];
+const remarkPluginsWithMentions = [remarkGfm, remarkMentionMarkerStripper];
+const remarkPluginsWithMentionsAndPromptRefs = [
+  remarkGfm,
+  remarkMentionMarkerStripper,
+  remarkPromptReferences,
+];
 const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
   url,
   key,
@@ -323,6 +433,22 @@ const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
     ? url
     : defaultUrlTransform(url);
 };
+
+/**
+ * Comment views (`enableMentions`) additionally let mention hrefs through,
+ * which `defaultUrlTransform` strips (it only keeps http(s), mailto, irc(s)
+ * and xmpp) — that stripping is why mention badges never rendered (#21698).
+ * Only well-formed `user:<id>` hrefs pass; everything else, including
+ * `javascript:`, still goes through the default sanitization.
+ */
+const markdownUrlTransformWithMentions: NonNullable<Options["urlTransform"]> = (
+  url,
+  key,
+  node,
+) =>
+  key === "href" && parseMentionUserHref(url) !== null
+    ? url
+    : markdownUrlTransform(url, key, node);
 
 // In a muted view (`group/markdown` with `data-muted`) headings keep the foreground colour. Their margin
 // replaces the 8px `space-y-2` margin of the block they sit in, so text sits 6px under them.
@@ -343,53 +469,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
       </p>
     );
   },
-  a({ children, href }) {
-    const promptReference = parsePromptReferenceMarkdownHref(href);
-    if (promptReference) {
-      return (
-        <PromptReferenceButton
-          promptRef={promptReference}
-          fallbackText={getNodeTextContent(children)}
-        />
-      );
-    }
-
-    // Handle mention links
-    if (href?.startsWith(MENTION_USER_PREFIX)) {
-      const userId = href.replace(MENTION_USER_PREFIX, "");
-      const displayName = String(children);
-      return <MentionBadge userId={userId} displayName={displayName} />;
-    }
-
-    // Handle regular links. These are user-content URLs opened in a
-    // new tab (target="_blank"), so a native <a> is correct: a Next.js
-    // <Link> gives no client-routing benefit for an external new-tab
-    // navigation, but it DOES run the router's href validation, which
-    // throws "Invalid href '…' passed to next/router" for the many
-    // malformed URLs embedded in trace content (e.g. a URL containing
-    // a second `https://`). That was a top Sentry noise family
-    // (LANGFUSE-5DZ / 5EA / 5ER, ~40k lifetime events). getSafeLinkUrl
-    // already gates the protocol/shape; a native <a> never validates.
-    // Re-apply NEXT_PUBLIC_BASE_PATH for root-relative internal hrefs,
-    // which <Link> used to prepend automatically (subpath deploys).
-    const safeHref = getSafeLinkUrl(href);
-    if (safeHref) {
-      return (
-        <a
-          href={prependBasePathToInternalHref(
-            safeHref,
-            env.NEXT_PUBLIC_BASE_PATH ?? "",
-          )}
-          className="underline"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {children}
-        </a>
-      );
-    }
-    return <span className="text-muted-foreground underline">{children}</span>;
-  },
+  a: MarkdownLink,
   ul({ children }) {
     if (isChecklist(children)) return <TaskList>{children}</TaskList>;
 
@@ -498,6 +578,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
 
 function MarkdownRenderer({ markdown }: { markdown: string }) {
   const promptReferenceProjectId = usePromptReferenceProjectId();
+  const mentionsEnabled = useContext(MentionsEnabledContext);
   const characterLimit = useMarkdownRenderCharacterLimit();
 
   // Guard against payloads that would overflow the JS call stack while
@@ -532,12 +613,20 @@ function MarkdownRenderer({ markdown }: { markdown: string }) {
       <div className="space-y-2 overflow-x-auto text-sm wrap-break-word">
         <MemoizedReactMarkdown
           remarkPlugins={
-            promptReferenceProjectId
-              ? remarkPluginsWithPromptRefs
-              : remarkPluginsDefault
+            mentionsEnabled
+              ? promptReferenceProjectId
+                ? remarkPluginsWithMentionsAndPromptRefs
+                : remarkPluginsWithMentions
+              : promptReferenceProjectId
+                ? remarkPluginsWithPromptRefs
+                : remarkPluginsDefault
           }
           components={markdownComponents}
-          urlTransform={markdownUrlTransform}
+          urlTransform={
+            mentionsEnabled
+              ? markdownUrlTransformWithMentions
+              : markdownUrlTransform
+          }
         >
           {markdown}
         </MemoizedReactMarkdown>
@@ -561,12 +650,15 @@ export function MarkdownViewContent({
   state,
   muted = false,
   taskLists = "checkbox",
+  enableMentions = false,
 }: {
   state: MarkdownViewState;
   /** Body text in the muted colour, headings in the foreground colour, text closer under a heading. */
   muted?: boolean;
   /** `text`: task items show `[x]` / `[ ]` as typed, not a checkbox. */
   taskLists?: "checkbox" | "text";
+  /** Render `@[Name](user:id)` comment mentions as mention badges. Comment views only; untrusted markdown keeps `user:` URLs blocked. */
+  enableMentions?: boolean;
 }) {
   const {
     markdown,
@@ -576,60 +668,64 @@ export function MarkdownViewContent({
     remainingMedia,
   } = state;
   return (
-    <TaskListAsTextContext.Provider value={taskLists === "text"}>
-      <div
-        data-muted={muted || undefined}
-        className={cn(
-          "group/markdown grid grid-flow-row gap-2",
-          muted ? "text-muted-foreground" : "text-foreground-secondary",
-        )}
-      >
-        {typeof markdown === "string" ? (
-          // plain string
-          standaloneMediaDescriptor?.kind === "s3" ? (
-            <MediaReferenceTag descriptor={standaloneMediaDescriptor} />
-          ) : inlineMediaReferenceStrings.length > 0 ? (
-            inlineMediaReferenceStrings.map((referenceString, index) => (
-              <LangfuseMediaView
-                key={`${referenceString}-${index}`}
-                mediaReferenceString={referenceString}
-              />
-            ))
-          ) : (
-            <MarkdownRenderer markdown={markdown} />
-          )
-        ) : (
-          // content parts (multi-modal)
-          (markdown ?? []).map(renderContentPart)
-        )}
-        {audio ? (
-          <>
-            <MarkdownRenderer
-              markdown={audio.transcript ? "[Audio] \n" + audio.transcript : ""}
-            />
-            <LangfuseMediaView
-              mediaReferenceString={audio.data.referenceString}
-            />
-          </>
-        ) : null}
-        {remainingMedia.length > 0 && (
-          <>
-            <div className="text-muted-foreground border-t py-1 text-xs">
-              Media
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {remainingMedia.map((m) => (
+    <MentionsEnabledContext.Provider value={enableMentions}>
+      <TaskListAsTextContext.Provider value={taskLists === "text"}>
+        <div
+          data-muted={muted || undefined}
+          className={cn(
+            "group/markdown grid grid-flow-row gap-2",
+            muted ? "text-muted-foreground" : "text-foreground-secondary",
+          )}
+        >
+          {typeof markdown === "string" ? (
+            // plain string
+            standaloneMediaDescriptor?.kind === "s3" ? (
+              <MediaReferenceTag descriptor={standaloneMediaDescriptor} />
+            ) : inlineMediaReferenceStrings.length > 0 ? (
+              inlineMediaReferenceStrings.map((referenceString, index) => (
                 <LangfuseMediaView
-                  mediaAPIReturnValue={m}
-                  variant="icon"
-                  key={m.mediaId}
+                  key={`${referenceString}-${index}`}
+                  mediaReferenceString={referenceString}
                 />
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-    </TaskListAsTextContext.Provider>
+              ))
+            ) : (
+              <MarkdownRenderer markdown={markdown} />
+            )
+          ) : (
+            // content parts (multi-modal)
+            (markdown ?? []).map(renderContentPart)
+          )}
+          {audio ? (
+            <>
+              <MarkdownRenderer
+                markdown={
+                  audio.transcript ? "[Audio] \n" + audio.transcript : ""
+                }
+              />
+              <LangfuseMediaView
+                mediaReferenceString={audio.data.referenceString}
+              />
+            </>
+          ) : null}
+          {remainingMedia.length > 0 && (
+            <>
+              <div className="text-muted-foreground border-t py-1 text-xs">
+                Media
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {remainingMedia.map((m) => (
+                  <LangfuseMediaView
+                    mediaAPIReturnValue={m}
+                    variant="icon"
+                    key={m.mediaId}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </TaskListAsTextContext.Provider>
+    </MentionsEnabledContext.Provider>
   );
 
   function renderContentPart(
