@@ -1,4 +1,5 @@
 import { agentGraphScenario } from "./agent-graph";
+import { agentScopeScenario } from "./agent-scope";
 import { agentTimelineScenario } from "./agent-timeline";
 import { annotationQueueScenario } from "./annotation-queue";
 import { assistantSkillsScenario } from "./assistant-skills";
@@ -35,6 +36,7 @@ export const scenarios: Record<string, ScenarioDefinition> = {
   "trace-tree": traceTreeScenario,
   "agent-timeline": agentTimelineScenario,
   "agent-graph": agentGraphScenario,
+  "agent-scope": agentScopeScenario,
   "assistant-skills": assistantSkillsScenario,
   "deep-chain": deepChainScenario,
   "evaluator-gallery": evaluatorGalleryScenario,
