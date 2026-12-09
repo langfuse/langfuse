@@ -197,6 +197,20 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
       policies: [allow("organization", ["gateway:invoke"])],
       tags: ["principal:apiKey"],
     },
+    SCIM: {
+      id: "SCIM",
+      name: "SCIM",
+      description: "Provision users and groups through SCIM.",
+      policies: [
+        allow("organization", [
+          "organizationMembers:read",
+          "organizationMembers:CUD",
+          "groups:read",
+          "groups:CUD",
+        ]),
+      ],
+      tags: ["principal:apiKey"],
+    },
   };
 
 /** roleHasProjectPolicy reports whether a role grants any project-kind policy. */
