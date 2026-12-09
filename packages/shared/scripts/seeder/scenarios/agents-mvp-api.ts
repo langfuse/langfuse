@@ -1,0 +1,384 @@
+import { z } from "zod";
+import {
+  createIngestionEventSchema,
+  parseClickhouseUTCDateTimeFormat,
+  parseOutboundUrl,
+  type ObservationRecordInsertType,
+} from "../../../src/server";
+import { DEFAULT_SEED_API_KEY } from "../utils/postgres-seed-constants";
+import { agentsMvpScenario, buildAgentsMvpFixture } from "./agents-mvp";
+import {
+  chunk,
+  SeedError,
+  type ScenarioContext,
+  type ScenarioDefinition,
+  type SeedSummary,
+} from "./types";
+
+const VERIFY_BUDGET_MS = 12 * 60_000;
+const POLL_INTERVAL_MS = 5000;
+const ingestionEvent = createIngestionEventSchema(false);
+const IDENTITY_KEYS = [
+  "attributes.agent.name",
+  "lc_agent_name",
+  "attributes.gen_ai.agent.name",
+];
+const BOUNDARY_KEYS = [
+  "scope.name",
+  "attributes.gen_ai.operation.name",
+  "attributes.openinference.span.kind",
+];
+const OBSERVATION_EVENTS: Record<ObservationRecordInsertType["type"], string> =
+  {
+    AGENT: "agent-create",
+    TOOL: "tool-create",
+    CHAIN: "chain-create",
+    GENERATION: "generation-create",
+    SPAN: "span-create",
+    EVENT: "event-create",
+    RETRIEVER: "retriever-create",
+    EVALUATOR: "evaluator-create",
+    EMBEDDING: "embedding-create",
+    GUARDRAIL: "guardrail-create",
+  };
+
+const ObservationPage = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      projectId: z.string(),
+      traceId: z.string().nullable(),
+      type: z.string(),
+      parentObservationId: z.string().nullable(),
+      name: z.string().nullish(),
+      environment: z.string().nullish(),
+      userId: z.string().nullish(),
+      metadata: z.record(z.string(), z.unknown()).nullish(),
+      costDetails: z.record(z.string(), z.number()).optional(),
+      totalCost: z.number().nullable().optional(),
+    }),
+  ),
+  meta: z.object({ cursor: z.string().optional() }),
+});
+type ApiObservation = z.infer<typeof ObservationPage>["data"][number];
+
+function previewOrigin(value: string) {
+  const url = parseOutboundUrl(value);
+  if (
+    url.protocol !== "https:" ||
+    !/^pr-[1-9]\d*\.preview\.langfuse\.com$/.test(url.hostname) ||
+    url.port ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new SeedError(
+      "--base-url must be a PR preview origin, e.g. https://pr-123.preview.langfuse.com",
+      "this scenario writes synthetic demo data only to disposable previews",
+    );
+  }
+  return url.origin;
+}
+
+const apiHeaders = {
+  Authorization: `Basic ${Buffer.from(`${DEFAULT_SEED_API_KEY.public}:${DEFAULT_SEED_API_KEY.secret}`).toString("base64")}`,
+  "Content-Type": "application/json",
+};
+
+async function request(
+  ctx: ScenarioContext,
+  path: string,
+  init?: RequestInit,
+  deadline?: number,
+) {
+  const response = await fetch(`${previewOrigin(ctx.baseUrl)}${path}`, {
+    ...init,
+    headers: apiHeaders,
+    redirect: "error",
+    signal: AbortSignal.timeout(
+      Math.max(
+        1,
+        Math.min(15_000, (deadline ?? Date.now() + 15_000) - Date.now()),
+      ),
+    ),
+  });
+  if (!response.ok)
+    throw new SeedError(
+      `Preview seed API ${init?.method ?? "GET"} ${path.split("?")[0]} returned ${response.status}`,
+      "use a healthy preview with the default synthetic demo API keys",
+    );
+  return response;
+}
+
+const iso = (value: string) =>
+  parseClickhouseUTCDateTimeFormat(value).toISOString();
+const json = (value: string | null | undefined) =>
+  value ? (JSON.parse(value) as unknown) : null;
+
+function ingestionBatch(fixture: ReturnType<typeof buildAgentsMvpFixture>) {
+  return [
+    ...fixture.traces.map((trace) =>
+      ingestionEvent.parse({
+        id: `seed-event-${trace.id}`,
+        timestamp: iso(trace.event_ts),
+        type: "trace-create",
+        body: {
+          id: trace.id,
+          timestamp: iso(trace.timestamp),
+          name: trace.name,
+          environment: trace.environment,
+          userId: trace.user_id,
+          sessionId: trace.session_id,
+          metadata: trace.metadata,
+          tags: trace.tags,
+          release: trace.release,
+          version: trace.version,
+          input: json(trace.input),
+          output: json(trace.output),
+          public: false,
+        },
+      }),
+    ),
+    ...fixture.observations.map((observation) =>
+      ingestionEvent.parse({
+        id: `seed-event-${observation.id}`,
+        timestamp: iso(observation.event_ts),
+        type: OBSERVATION_EVENTS[observation.type],
+        body: {
+          id: observation.id,
+          traceId: observation.trace_id,
+          parentObservationId: observation.parent_observation_id,
+          name: observation.name,
+          environment: observation.environment,
+          metadata: observation.metadata,
+          startTime: iso(observation.start_time),
+          endTime: observation.end_time ? iso(observation.end_time) : null,
+          completionStartTime: observation.completion_start_time
+            ? iso(observation.completion_start_time)
+            : null,
+          level: observation.level,
+          statusMessage: observation.status_message,
+          input: json(observation.input),
+          output: json(observation.output),
+          model: observation.provided_model_name,
+          modelParameters: json(observation.model_parameters),
+          usageDetails: observation.usage_details,
+          costDetails: observation.cost_details,
+        },
+      }),
+    ),
+  ];
+}
+
+async function readTrace(
+  ctx: ScenarioContext,
+  traceId: string,
+  range: { from: string; to: string },
+  deadline: number,
+): Promise<ApiObservation[]> {
+  const rows: ApiObservation[] = [];
+  let cursor: string | undefined;
+  const seen = new Set<string>();
+  do {
+    if (Date.now() >= deadline)
+      throw new SeedError(
+        "Preview seed verification exceeded its 12-minute budget",
+      );
+    const query = new URLSearchParams({
+      traceId,
+      fromStartTime: range.from,
+      toStartTime: range.to,
+      limit: "1000",
+      fields: "basic,metadata,usage,model",
+      expandMetadata: [...IDENTITY_KEYS, ...BOUNDARY_KEYS].join(","),
+    });
+    if (cursor) query.set("cursor", cursor);
+    const page = ObservationPage.parse(
+      await (
+        await request(
+          ctx,
+          `/api/public/v2/observations?${query}`,
+          undefined,
+          deadline,
+        )
+      ).json(),
+    );
+    rows.push(...page.data);
+    cursor = page.meta.cursor;
+    if (cursor && seen.has(cursor))
+      throw new SeedError("Preview observation readback repeated a cursor");
+    if (cursor) seen.add(cursor);
+    if (seen.size > 20 || rows.length > 10_000)
+      throw new SeedError(
+        "Preview observation readback exceeded the bounded trace budget",
+      );
+  } while (cursor);
+  return rows;
+}
+
+function verifyRows(
+  ctx: ScenarioContext,
+  fixture: ReturnType<typeof buildAgentsMvpFixture>,
+  rows: ApiObservation[],
+) {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const trace of fixture.traces) {
+    if (!byId.has(`t-${trace.id}`)) return `waiting for trace ${trace.id}`;
+  }
+  const traceById = new Map(fixture.traces.map((trace) => [trace.id, trace]));
+  for (const expected of fixture.observations) {
+    const actual = byId.get(expected.id);
+    if (!actual) return `waiting for observation ${expected.id}`;
+    if (
+      actual.projectId !== ctx.projectId ||
+      actual.traceId !== expected.trace_id ||
+      actual.type !== expected.type ||
+      actual.name !== expected.name ||
+      actual.environment !== expected.environment ||
+      actual.userId !== traceById.get(expected.trace_id ?? "")?.user_id
+    )
+      return `observation context mismatch for ${expected.id}`;
+    if (
+      actual.parentObservationId !==
+      (expected.parent_observation_id ?? `t-${expected.trace_id}`)
+    )
+      return `parent mismatch for ${expected.id}`;
+    for (const [key, value] of Object.entries(expected.metadata ?? {})) {
+      if (actual.metadata?.[key] !== value)
+        return `metadata mismatch for ${expected.id}: ${key}`;
+    }
+    const expectedCost = expected.cost_details ?? {};
+    const actualCost = actual.costDetails ?? {};
+    if (
+      Object.keys(expectedCost).length === 0 &&
+      Object.keys(actualCost).length !== 0
+    )
+      return `unavailable cost mismatch for ${expected.id}`;
+    for (const [key, value] of Object.entries(expectedCost)) {
+      if (Math.abs((actualCost[key] ?? -1) - value) > 1e-9)
+        return `recorded cost mismatch for ${expected.id}: ${key}`;
+    }
+  }
+  return null;
+}
+
+const run = async (
+  input: ScenarioContext,
+  params: Record<string, string | number | boolean>,
+): Promise<SeedSummary> => {
+  const startedAt = Date.now();
+  const ctx = {
+    ...input,
+    baseUrl: previewOrigin(String(params["base-url"] || input.baseUrl)),
+  };
+  if (params.v4 === false)
+    throw new SeedError("agents-mvp-api requires v4 event readback");
+  const fixture = buildAgentsMvpFixture(ctx, { ...params, v4: true });
+  const batch = ingestionBatch(fixture);
+  const summary: SeedSummary = {
+    ...fixture.summary,
+    scenario: "agents-mvp-api",
+    target: "api",
+    params,
+    counts: { ...fixture.summary.counts, ingestionEvents: batch.length },
+  };
+  if (ctx.dryRun) return summary;
+
+  const projects = z
+    .object({ data: z.array(z.object({ id: z.string() })) })
+    .parse(await (await request(ctx, "/api/public/projects")).json());
+  if (!projects.data.some((project) => project.id === ctx.projectId))
+    throw new SeedError(
+      "The synthetic demo key does not authorize the requested project",
+    );
+  for (const events of chunk(batch, 100)) {
+    const result = z
+      .object({
+        successes: z.array(z.object({ id: z.string(), status: z.number() })),
+        errors: z.array(z.unknown()),
+      })
+      .parse(
+        await (
+          await request(ctx, "/api/public/ingestion", {
+            method: "POST",
+            body: JSON.stringify({ batch: events }),
+          })
+        ).json(),
+      );
+    if (
+      result.errors.length > 0 ||
+      result.successes.length !== events.length ||
+      result.successes.some((event) => event.status >= 300)
+    )
+      throw new SeedError(
+        `Preview ingestion rejected ${result.errors.length} events`,
+        "this scenario requires a dual-write preview; events_only deployments reject legacy observation ingestion",
+      );
+  }
+
+  ctx.log(
+    "synthetic events accepted; verifying v4 propagation (up to 12 minutes)",
+  );
+  const deadline = Date.now() + VERIFY_BUDGET_MS;
+  const range = {
+    from: iso(fixture.traces.map((trace) => trace.timestamp).sort()[0]),
+    to: iso(
+      fixture.observations
+        .map((observation) => observation.end_time ?? observation.start_time)
+        .sort()
+        .at(-1)!,
+    ),
+  };
+  let mismatch = "waiting for v4 observations";
+  do {
+    const rows: ApiObservation[] = [];
+    for (const traceIds of chunk(summary.traceIds, 3))
+      rows.push(
+        ...(
+          await Promise.all(
+            traceIds.map((traceId) => readTrace(ctx, traceId, range, deadline)),
+          )
+        ).flat(),
+      );
+    const result = verifyRows(ctx, fixture, rows);
+    if (!result) {
+      summary.verified = {
+        traces: fixture.traces.length,
+        observations: fixture.observations.length,
+        events: new Set(rows.map((row) => row.id)).size,
+        ingestionEvents: batch.length,
+        metadataAndCostRows: fixture.observations.length,
+      };
+      summary.durationMs = Date.now() - startedAt;
+      return summary;
+    }
+    mismatch = result;
+    if (Date.now() >= deadline) break;
+    ctx.log(
+      `v4 propagation: ${new Set(rows.map((row) => row.id)).size}/${fixture.events.length} event rows`,
+    );
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  } while (Date.now() < deadline);
+  throw new SeedError(
+    `Preview seed readback did not settle within 12 minutes: ${mismatch}`,
+    "inspect preview worker/event propagation health, then rerun the same deterministic seed",
+  );
+};
+
+export const agentsMvpApiScenario: ScenarioDefinition = {
+  name: "agents-mvp-api",
+  description:
+    "The Agents MVP synthetic fixture through public ingestion, restricted to PR preview hosts. Verifies v4 metadata, parent chains and paid/unknown/free cost after dual-write propagation.",
+  target: "api",
+  supportsV4: true,
+  flags: [
+    ...agentsMvpScenario.flags,
+    {
+      flag: "base-url",
+      type: "string",
+      default: "",
+      description: "PR preview origin (or set NEXTAUTH_URL)",
+    },
+  ],
+  run,
+};

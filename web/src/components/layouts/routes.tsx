@@ -12,6 +12,7 @@ import {
   TerminalIcon,
   Lightbulb,
   Grid2X2,
+  Bot,
   Sparkle,
   FileJson,
   FolderCode,
@@ -100,6 +101,7 @@ export type Route = {
       | undefined;
     projectId: string | undefined;
     canViewTopics: boolean;
+    canViewAgents: boolean;
     visibleGatewayPages: Record<GatewayPageSlug, boolean>;
     isLangfuseCloud: boolean;
     hasActiveCloudIncident: boolean;
@@ -227,6 +229,17 @@ export const ROUTES: Route[] = [
     title: "Users",
     href: `/project/[projectId]/users`,
     icon: UsersIcon,
+    productModule: "tracing",
+    group: RouteGroup.Observability,
+    section: RouteSection.Main,
+  },
+  {
+    title: "Agents",
+    href: "/project/[projectId]/agents",
+    icon: Bot,
+    label: <FeatureReleaseStatus status="internal" />,
+    projectRbacScopes: ["traces:read"],
+    show: ({ canViewAgents }) => canViewAgents,
     productModule: "tracing",
     group: RouteGroup.Observability,
     section: RouteSection.Main,

@@ -16,6 +16,8 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { useTraceAnalyticsDimensions } from "@/src/features/traces/hooks/useTraceAnalyticsDimensions";
 import { useTraceSearchMatches } from "@/src/features/traces/hooks/useTraceSearchMatches";
 import { useSelection } from "../../contexts/SelectionProvider";
+import { useTraceData } from "../../contexts/TraceDataProvider";
+import { useAgentTraceEvidence } from "../../contexts/AgentTraceEvidenceProvider";
 
 export type TraceGraphViewProps =
   | { variant: "loading" }
@@ -26,6 +28,8 @@ function TraceGraphViewReady({
 }: {
   agentGraphData: AgentGraphDataResponse[];
 }) {
+  const { trace } = useTraceData();
+  const agentEvidence = useAgentTraceEvidence();
   const {
     defaultObservationId,
     selectedNodeId,
@@ -82,6 +86,17 @@ function TraceGraphViewReady({
         selectionLocked ? undefined : handleSelectedObservationChange
       }
       agentGraphData={agentGraphData}
+      agentRunObservationIds={
+        new Set(
+          agentGraphData
+            .filter(
+              (observation) =>
+                agentEvidence.get(`${trace?.id}:${observation.id}`)?.kind ===
+                "run",
+            )
+            .map((observation) => observation.id),
+        )
+      }
       viewMode={graphViewMode}
       onViewModeChange={handleViewModeChange}
       onObservationSelect={handleObservationSelect}

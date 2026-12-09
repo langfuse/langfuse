@@ -479,6 +479,20 @@ describe("outlierStripResultColumn", () => {
 });
 
 describe("canReuseOutlierPlaceholder (LFE-14575)", () => {
+  it("drops another agent's bins on the same bucket grid", () => {
+    expect(
+      canReuseOutlierPlaceholder(
+        {
+          granularity: "5m",
+          scope: { projectId: "project", agentScope: { name: "Planner" } },
+        },
+        {
+          granularity: "5m",
+          scope: { projectId: "project", agentScope: { name: "Researcher" } },
+        },
+      ),
+    ).toBe(false);
+  });
   // The bucket grid is epoch-aligned, so same-granularity bins are
   // positionally correct on ANY window slide — granularity equality is the
   // whole rule. A ratio-based overlap gate regressed short-window +

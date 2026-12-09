@@ -11,6 +11,7 @@ import type { Session } from "next-auth";
 import { isInternalFeaturePreviewFlag } from "@/src/features/feature-flags/available-flags";
 import { getContextualFeatureFlags } from "@/src/features/feature-flags/utils";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
+import { canViewAgents } from "@/src/features/agents/agentsAccess";
 import { visibleGatewayPages } from "@/src/features/ai-gateway/fns/visibleGatewayPages";
 /** Organization type from user session (can be null when not in project/org context) */
 type Organization =
@@ -194,6 +195,7 @@ const filters = {
       organization: organization ?? undefined,
       projectId: ctx.routerProjectId,
       canViewTopics: canViewTopics(ctx.session, ctx.routerProjectId),
+      canViewAgents: canViewAgents(ctx.session, ctx.routerProjectId),
       visibleGatewayPages: gatewayPages,
       isLangfuseCloud: ctx.isLangfuseCloud,
       hasActiveCloudIncident: ctx.hasActiveCloudIncident,

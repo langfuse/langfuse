@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import type { PostHogConfig } from "posthog-js";
+import type { PostHogConfig, CaptureResult } from "posthog-js";
 import { fireEvent, render, screen } from "@testing-library/react";
 import {
   QueryInput,
@@ -19,6 +19,8 @@ const { initMock } = vi.hoisted(() => ({
 vi.mock("posthog-js", () => ({
   default: {
     init: initMock,
+    get_property: vi.fn(),
+    register: vi.fn(),
   },
 }));
 
@@ -118,6 +120,40 @@ describe("PostHog session replay privacy", () => {
       '[contenteditable="true"]',
     );
     expect(config.disable_session_recording).toBe(false);
+  });
+
+  it("redacts agent URL metadata before analytics and recorder export", async () => {
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_test");
+    vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://eu.i.posthog.com");
+    vi.stubEnv("NEXT_PUBLIC_LANGFUSE_CLOUD_REGION", "EU");
+    await import("@/src/pages/_app");
+    const config = initMock.mock.calls[0]![1] as Partial<PostHogConfig>;
+    const url =
+      "https://cloud.langfuse.com/project/p/agents?agent=private-agent-recorder-sentinel";
+    const request = config.session_recording?.maskCapturedNetworkRequestFn?.({
+      name: url,
+      duration: 1,
+      entryType: "resource",
+      startTime: 0,
+      requestBody: "private-body",
+      responseBody: "private-response",
+    });
+    expect(JSON.stringify(request)).not.toContain("private-");
+    const beforeSend = config.before_send as (
+      event: CaptureResult,
+    ) => CaptureResult;
+    const event = beforeSend({
+      uuid: "00000000-0000-4000-8000-000000000001",
+      event: "$pageview",
+      properties: {
+        $current_url: url,
+        title: "private-agent-recorder-sentinel",
+      },
+    } as CaptureResult);
+    expect(JSON.stringify(event)).not.toContain(
+      "private-agent-recorder-sentinel",
+    );
+    expect(event.event).toBe("$pageview");
   });
 
   // Stronger than disabling the recorder: the HIPAA region runs no product

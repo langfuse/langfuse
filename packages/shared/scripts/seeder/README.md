@@ -42,6 +42,8 @@ programmatic calls from the dx seed chain.
 | `trace-tree`        | one trace with a large, branching observation tree: all ten observation kinds always present, guaranteed depth backbone, hub node with many children, errors/retries/missing end times                                                                                                                                                                                   | `--observations`, `--depth`, `--breadth`, `--payload-bytes`, `--payload-style json\|text\|malformed\|unicode`, `--v4`                                                                             |
 | `agent-timeline`    | one trace: a realistic LangGraph-style refine-loop agent (planner → retriever → generator → critic → loop) unrolled over N turns, with observations staggered across a real timeline and langgraph_node/step metadata                                                                                                                                                    | `--turns`, `--turn-gap-ms`, `--timing-only`                                                                                                                                                       |
 | `agent-graph`       | one trace that is large as a GRAPH, not as a tree: many distinct langgraph_node names with parallel branches per super-step, so the aggregated graph gets thousands of distinct node-pair connections from a few hundred observations                                                                                                                                    | `--nodes`, `--steps`, `--parallel`                                                                                                                                                                |
+| `agents-mvp` | named executions and directly labeled model/tool observations across the three exact stored aliases; propagated, split and overlapping names; two runs in one trace; genuine nested calls through unlabeled wrappers; sibling, boundary-only, conflicting and missing-parent controls; paid, unknown and free models | `--days` (1–30), `--extra-agents` (0–200), `--v4` (default true) |
+| `agents-mvp-api` | the same deterministic Agents fixture through public ingestion, restricted to disposable PR preview hosts and the standard synthetic demo key; verifies v4 rows, exact identity/boundary metadata, parent chains, user/environment and paid/unknown/free cost | `--base-url`, plus `agents-mvp` flags; waits up to 12 minutes for dual-write propagation |
 | `deep-chain`        | one trace whose observations form a single deep parent chain of sequential generations (child starts after parent ends; depth = observation count) — the mis-parented-instrumentation shape that collapses tree/timeline layouts at extreme depth                                                                                                                        | `--observations`                                                                                                                                                                                  |
 | `long-session`      | one session with many traces for session-detail and virtualization work; creates the Postgres `trace_sessions` row the session page requires                                                                                                                                                                                                                             | `--traces`, `--observations-per-trace`, `--payload-bytes`, `--minutes`, `--session-id`, `--v4`                                                                                                    |
 | `many-traces`       | trace-list and filter performance via `numbers()` bulk SQL; parent/score/prompt/session links all resolve                                                                                                                                                                                                                                                                | `--count`, `--days`, `--observations-per-trace`, `--scores-per-trace`, `--rich-payloads`                                                                                                          |
@@ -63,6 +65,40 @@ Common flags: `--project` (defaults to the seeded example project),
 counts, writes nothing), `--json` (machine mode: pure-JSON stdout).
 
 Use `filter-variety --traces 1200 --names 240` for filter/search work on both Traces and Observations. Every requested name appears on a real root observation; repeated workflows produce varied counts. Generations link to existing project prompts when available. A fresh `--id-prefix` adds an independent fixture.
+
+For Agents, run `pnpm run seed -- agents-mvp`. `Policy desk` has six directly
+labeled observations per day split across `attributes.agent.name`,
+`lc_agent_name` and `attributes.gen_ai.agent.name`; one model row carries all
+three and must count once. `Researcher` has two verified executions in the
+`sibling-executions` trace. `Planner` calls `Researcher` through an unlabeled
+tool and wrapper in `nested`; the sibling trace must produce no call edge.
+`Boundary only` has a named execution and unlabeled model/tool descendants.
+`Unknown pricing` has no recorded cost and `Free model` has explicit zero cost.
+`Chain only`, `Model only` and `Unsupported producer` are discoverable names
+without a recognized execution. Conflicting identities and a missing parent
+exercise conservative run/relationship handling. The default window is seven
+completed UTC days, split between `synthetic-alex` and `synthetic-sam` users.
+Use `--days 1 --extra-agents 60` for a gallery longer than one viewport; seed a
+second copy with `--environment staging --id-prefix agents-staging` to test
+environment filters without changing the original fixture.
+
+To seed a disposable PR preview without cluster credentials, use:
+
+```bash
+pnpm run seed -- agents-mvp-api --base-url https://pr-123.preview.langfuse.com
+```
+
+This runs the same fixture builder and uses only the default public synthetic
+seed key. Other hosts, embedded URL credentials and redirects are rejected.
+The key must authorize the requested project. The command checks every result
+in the ingestion API's multi-status response, then follows v2 observation
+cursors until absent and verifies the stored IDs, exact metadata, parent
+chains, user/environment and recorded cost. An empty page with a cursor does
+not end verification. Dual-write propagation can take ten minutes; the
+verification budget is twelve minutes. An `events_only` preview rejects this
+legacy ingestion path explicitly. Use the cluster-backed `agents-mvp` command
+for that deployment mode. Add `--dry-run` to validate the payload without
+sending requests.
 
 For queue setup testing, use `annotation-queue --setup-demo --core-items 4`.
 It seeds Answer quality and Safety review queues with different, nonalphabetical

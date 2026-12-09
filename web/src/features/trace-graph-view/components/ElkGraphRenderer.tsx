@@ -28,6 +28,7 @@ import { requestGraphLayout } from "../layout/graphLayoutWorkerClient";
 import { GraphNode, SEARCH_DIM_OPACITY } from "./GraphNode";
 
 type ElkGraphRendererProps = {
+  agentRunNodeNames?: ReadonlySet<string>;
   graph: GraphCanvasData;
   selectedNodeName?: string | null;
   onCanvasNodeNameChange?: (nodeName: string | null) => void;
@@ -91,6 +92,7 @@ function strokeCompensation(k: number): number {
  * below a zoom threshold) and `fitted` (first framing applied).
  */
 export const ElkGraphRenderer: React.FC<ElkGraphRendererProps> = ({
+  agentRunNodeNames,
   graph,
   selectedNodeName = null,
   onCanvasNodeNameChange,
@@ -539,6 +541,7 @@ export const ElkGraphRenderer: React.FC<ElkGraphRendererProps> = ({
                 id={node.id}
                 label={meta.label}
                 type={meta.type}
+                agentRun={agentRunNodeNames?.has(node.id)}
                 x={node.x}
                 y={node.y}
                 width={node.width}

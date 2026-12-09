@@ -1,0 +1,641 @@
+import {
+  createEventsCh,
+  createObservation,
+  createObservationsCh,
+  createTrace,
+  createTracesCh,
+  type ObservationRecordInsertType,
+} from "../../../src/server";
+import { observationToEvent, traceToEvent } from "./event-mirror";
+import { generationUsageCost } from "./payload";
+import { jitter, utcDayStartMs } from "./rng";
+import {
+  chunk,
+  type ScenarioContext,
+  type ScenarioDefinition,
+  SeedError,
+  type SeedSummary,
+} from "./types";
+import { countRows, traceLink } from "./verify";
+
+const NAME_KEYS = [
+  "attributes.agent.name",
+  "lc_agent_name",
+  "attributes.gen_ai.agent.name",
+] as const;
+const OPERATION = "attributes.gen_ai.operation.name";
+const OPENINFERENCE_KIND = "attributes.openinference.span.kind";
+const DAY_MS = 86_400_000;
+
+type Node = {
+  key: string;
+  parent: string | null;
+  name: string;
+  type: ObservationRecordInsertType["type"];
+  metadata: Record<string, string>;
+  start: number;
+  end: number;
+  price?: "paid" | "unknown" | "free";
+  error?: boolean;
+};
+
+const identity = (name: string, key: number): Record<string, string> => ({
+  [NAME_KEYS[key]]: name,
+});
+
+const runNode = (
+  key: string,
+  parent: string | null,
+  name: string,
+  alias: number,
+  start: number,
+  end: number,
+): Node => ({
+  key,
+  parent,
+  name: `invoke_agent ${name}`,
+  type: "AGENT",
+  metadata: {
+    ...identity(name, alias),
+    [OPERATION]: "invoke_agent",
+    "scope.name": "pydantic-ai",
+  },
+  start,
+  end,
+});
+
+const generation = (
+  key: string,
+  parent: string,
+  metadata: Record<string, string>,
+  start: number,
+  end: number,
+  price: "paid" | "unknown" | "free" = "paid",
+): Node => ({
+  key,
+  parent,
+  name: "model completion",
+  type: "GENERATION",
+  metadata,
+  start,
+  end,
+  price,
+});
+
+const shapes = (): { key: string; nodes: Node[] }[] => [
+  {
+    key: "nested",
+    nodes: [
+      runNode("planner", null, "Planner", 2, 0, 20_000),
+      generation("plan-model", "planner", identity("Planner", 1), 100, 2200),
+      {
+        key: "delegate",
+        parent: "planner",
+        name: "consult_researcher",
+        type: "TOOL",
+        metadata: {},
+        start: 2400,
+        end: 18_000,
+      },
+      {
+        key: "wrapper",
+        parent: "delegate",
+        name: "workflow",
+        type: "SPAN",
+        metadata: { [OPENINFERENCE_KIND]: "CHAIN" },
+        start: 2450,
+        end: 17_950,
+      },
+      {
+        key: "researcher",
+        parent: "wrapper",
+        name: "Researcher",
+        type: "AGENT",
+        metadata: {
+          ...identity("Researcher", 0),
+          ...identity("Researcher", 1),
+          [OPENINFERENCE_KIND]: "AGENT",
+        },
+        start: 2500,
+        end: 17_900,
+      },
+      generation(
+        "research-model",
+        "researcher",
+        identity("Researcher", 2),
+        2600,
+        6500,
+      ),
+      {
+        key: "search",
+        parent: "researcher",
+        name: "search_documents",
+        type: "TOOL",
+        metadata: identity("Researcher", 1),
+        start: 6600,
+        end: 9500,
+      },
+      generation(
+        "research-answer",
+        "researcher",
+        identity("Researcher", 0),
+        9600,
+        17_800,
+      ),
+    ],
+  },
+  {
+    key: "split-aliases",
+    nodes: [
+      runNode("policy", null, "Policy desk", 2, 0, 9000),
+      generation("model-a", "policy", identity("Policy desk", 1), 100, 1700),
+      {
+        key: "tool",
+        parent: "policy",
+        name: "read_policy",
+        type: "TOOL",
+        metadata: identity("Policy desk", 0),
+        start: 1800,
+        end: 2500,
+      },
+      generation(
+        "overlap",
+        "policy",
+        Object.fromEntries(NAME_KEYS.map((key) => [key, "Policy desk"])),
+        2600,
+        5500,
+      ),
+      generation(
+        "unpriced",
+        "policy",
+        identity("Policy desk", 1),
+        5600,
+        7200,
+        "unknown",
+      ),
+      generation(
+        "free",
+        "policy",
+        identity("Policy desk", 2),
+        7300,
+        8900,
+        "free",
+      ),
+    ],
+  },
+  {
+    key: "sibling-executions",
+    nodes: [
+      {
+        key: "batch",
+        parent: null,
+        name: "batch requests",
+        type: "SPAN",
+        metadata: {},
+        start: 0,
+        end: 15_000,
+      },
+      runNode("research-one", "batch", "Researcher", 2, 100, 5000),
+      generation("first-answer", "research-one", {}, 200, 4900),
+      runNode("research-two", "batch", "Researcher", 0, 5200, 10_000),
+      generation("second-answer", "research-two", {}, 5300, 9900),
+      runNode("archive", "batch", "Archive", 2, 10_200, 14_900),
+      generation("archive-answer", "archive", {}, 10_300, 14_800),
+    ],
+  },
+  {
+    key: "boundary-only",
+    nodes: [
+      runNode("boundary", null, "Boundary only", 2, 0, 8000),
+      generation("untagged-model", "boundary", {}, 100, 2500),
+      {
+        key: "untagged-tool",
+        parent: "boundary",
+        name: "lookup_reference",
+        type: "TOOL",
+        metadata: {},
+        start: 2600,
+        end: 4900,
+      },
+      generation("untagged-answer", "boundary", {}, 5000, 7900),
+    ],
+  },
+  {
+    key: "unknown-pricing",
+    nodes: [
+      runNode("unknown", null, "Unknown pricing", 2, 0, 3200),
+      generation(
+        "unknown-model",
+        "unknown",
+        identity("Unknown pricing", 2),
+        100,
+        3100,
+        "unknown",
+      ),
+    ],
+  },
+  {
+    key: "zero-cost",
+    nodes: [
+      runNode("free", null, "Free model", 2, 0, 2200),
+      generation(
+        "free-model",
+        "free",
+        identity("Free model", 1),
+        100,
+        2100,
+        "free",
+      ),
+    ],
+  },
+  {
+    key: "named-non-runs",
+    nodes: [
+      {
+        key: "workflow",
+        parent: null,
+        name: "workflow",
+        type: "AGENT",
+        metadata: { [OPENINFERENCE_KIND]: "AGENT" },
+        start: 0,
+        end: 16_000,
+      },
+      {
+        key: "chain",
+        parent: "workflow",
+        name: "RunnableSequence",
+        type: "CHAIN",
+        metadata: identity("Chain only", 1),
+        start: 100,
+        end: 15_900,
+      },
+      generation("named-model", "chain", identity("Model only", 0), 200, 6200),
+      {
+        key: "named-tool",
+        parent: "chain",
+        name: "fetch_context",
+        type: "TOOL",
+        metadata: identity("Model only", 2),
+        start: 6300,
+        end: 15_800,
+        error: true,
+      },
+      {
+        ...runNode(
+          "unsupported",
+          "workflow",
+          "Unsupported producer",
+          2,
+          300,
+          4500,
+        ),
+        metadata: {
+          ...identity("Unsupported producer", 2),
+          [OPERATION]: "invoke_agent",
+          "scope.name": "gen_ai",
+        },
+      },
+    ],
+  },
+  {
+    key: "conflicting-boundary",
+    nodes: [
+      runNode("planner", null, "Planner", 2, 0, 15_000),
+      {
+        ...runNode("conflict", "planner", "Researcher", 0, 100, 14_900),
+        metadata: {
+          ...identity("Researcher", 0),
+          ...identity("Reviewer", 1),
+          [OPERATION]: "invoke_agent",
+        },
+      },
+      runNode("archive", "conflict", "Archive", 2, 200, 14_800),
+      generation("answer", "archive", {}, 300, 14_700),
+    ],
+  },
+  {
+    key: "missing-parent",
+    nodes: [
+      runNode("planner", null, "Planner", 2, 0, 7000),
+      runNode("orphan", "missing-span", "Researcher", 2, 100, 6900),
+      generation("answer", "orphan", {}, 200, 6800),
+    ],
+  },
+];
+
+export const buildAgentsMvpFixture = (
+  ctx: ScenarioContext,
+  params: Record<string, string | number | boolean>,
+) => {
+  const startedAt = Date.now();
+  const days = params.days as number;
+  const extraAgents = params["extra-agents"] as number;
+  const withV4 = params.v4 as boolean;
+  if (!Number.isInteger(days) || days < 1 || days > 30) {
+    throw new SeedError("--days must be an integer between 1 and 30");
+  }
+  if (!Number.isInteger(extraAgents) || extraAgents < 0 || extraAgents > 200) {
+    throw new SeedError("--extra-agents must be an integer between 0 and 200");
+  }
+
+  const writtenAt = Date.now();
+  const dayStart = utcDayStartMs();
+  const traceShapes = shapes();
+  for (let index = 0; index < extraAgents; index++) {
+    const name = `Assistant ${String(index + 1).padStart(3, "0")}`;
+    traceShapes.push({
+      key: `extra-${index}`,
+      nodes: [
+        runNode("run", null, name, index % 3, 0, 1500),
+        generation("model", "run", identity(name, (index + 1) % 3), 100, 1400),
+      ],
+    });
+  }
+
+  const traces = [];
+  const traceTimestamps: number[] = [];
+  const observations: ObservationRecordInsertType[] = [];
+  for (let day = 0; day < days; day++) {
+    for (const [shapeIndex, shape] of traceShapes.entries()) {
+      const traceId = `${ctx.idPrefix}-d${day}-${shape.key}`;
+      const timestamp =
+        dayStart -
+        (day + 1) * DAY_MS +
+        10 * 3_600_000 +
+        shapeIndex * 60_000 +
+        jitter(ctx.seed, day * 300 + shapeIndex, 5000);
+      const trace = createTrace({
+        id: traceId,
+        project_id: ctx.projectId,
+        environment: ctx.environment,
+        name: `agents: ${shape.key}`,
+        timestamp,
+        user_id: day % 2 === 0 ? "synthetic-alex" : "synthetic-sam",
+        session_id: null,
+        release: "agents-seed-1",
+        version: "1",
+        tags: ["seed", "agents-mvp", shape.key],
+        public: false,
+        bookmarked: false,
+        metadata: { scenario: "agents-mvp", fixture: shape.key },
+        input: JSON.stringify({
+          task: "Summarize the synthetic policy guide.",
+        }),
+        output: JSON.stringify({ result: "Synthetic reference summary." }),
+        created_at: writtenAt,
+        updated_at: writtenAt,
+        event_ts: writtenAt,
+      });
+      traces.push(trace);
+      traceTimestamps.push(timestamp);
+      for (const [nodeIndex, node] of shape.nodes.entries()) {
+        const usageInput =
+          200 + jitter(ctx.seed, nodeIndex + shapeIndex * 50, 900);
+        const usageOutput =
+          50 + jitter(ctx.seed, nodeIndex + shapeIndex * 70, 400);
+        const usage = generationUsageCost(usageInput, usageOutput);
+        let providedCostDetails: Record<string, number> =
+          usage.provided_cost_details;
+        let costDetails: Record<string, number> = usage.cost_details;
+        if (node.price === "unknown" || node.price === undefined) {
+          providedCostDetails = {};
+          costDetails = {};
+        }
+        if (node.price === "free") {
+          providedCostDetails = { input: 0, output: 0 };
+          costDetails = { input: 0, output: 0, total: 0 };
+        }
+        let totalCost = null;
+        if (node.price === "paid") totalCost = usage.total_cost;
+        if (node.price === "free") totalCost = 0;
+        observations.push(
+          createObservation({
+            id: `${traceId}-${node.key}`,
+            trace_id: traceId,
+            project_id: ctx.projectId,
+            environment: ctx.environment,
+            type: node.type,
+            parent_observation_id: node.parent
+              ? `${traceId}-${node.parent}`
+              : null,
+            name: node.name,
+            start_time: timestamp + node.start,
+            end_time: timestamp + node.end,
+            completion_start_time:
+              node.type === "GENERATION" ? timestamp + node.start + 90 : null,
+            level: node.error ? "ERROR" : "DEFAULT",
+            status_message: node.error ? "Synthetic tool timeout" : null,
+            version: null,
+            input: JSON.stringify({ task: "Read the synthetic reference." }),
+            output: JSON.stringify({ result: "Synthetic result." }),
+            metadata: {
+              scenario: "agents-mvp",
+              fixture: shape.key,
+              ...node.metadata,
+            },
+            provided_model_name:
+              node.type === "GENERATION" ? `seed-${node.price}-model` : null,
+            internal_model_id: null,
+            model_parameters: "{}",
+            provided_usage_details:
+              node.type === "GENERATION" ? usage.provided_usage_details : {},
+            usage_details:
+              node.type === "GENERATION" ? usage.usage_details : {},
+            provided_cost_details: providedCostDetails,
+            cost_details: costDetails,
+            total_cost: totalCost,
+            prompt_id: null,
+            prompt_name: null,
+            prompt_version: null,
+            created_at: writtenAt,
+            updated_at: writtenAt,
+            event_ts: writtenAt,
+          }),
+        );
+      }
+    }
+  }
+
+  const traceById = new Map(traces.map((trace) => [trace.id, trace]));
+  const events = withV4
+    ? [
+        ...traces.map(traceToEvent),
+        ...observations.flatMap((observation) => {
+          const trace = observation.trace_id
+            ? traceById.get(observation.trace_id)
+            : undefined;
+          return trace ? [observationToEvent(observation, trace)] : [];
+        }),
+      ]
+    : [];
+  const traceIds = traces.map((trace) => trace.id);
+  const firstTraceId = traces[0].id;
+  const summary: SeedSummary = {
+    scenario: "agents-mvp",
+    target: "clickhouse",
+    params,
+    projectId: ctx.projectId,
+    environment: ctx.environment,
+    traceIds,
+    sessionIds: [],
+    counts: {
+      traces: traces.length,
+      observations: observations.length,
+      events: events.length,
+      splitAliasRows: days * 6,
+      overlappingRows: days * 2,
+      conflictingRows: days,
+      unknownPriceRows: days * 2,
+      zeroPriceRows: days * 2,
+      missingParentTraces: days,
+      siblingExecutions: days * 3,
+    },
+    verified: {},
+    links: [
+      `${ctx.baseUrl}/project/${ctx.projectId}/agents`,
+      `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=${encodeURIComponent("Policy desk")}`,
+      `${traceLink(ctx, firstTraceId, traceTimestamps[0])}&observation=${encodeURIComponent(`${firstTraceId}-researcher`)}`,
+      traceLink(
+        ctx,
+        `${ctx.idPrefix}-d0-sibling-executions`,
+        traceTimestamps[2],
+      ),
+      traceLink(ctx, `${ctx.idPrefix}-d0-boundary-only`, traceTimestamps[3]),
+    ],
+    dryRun: ctx.dryRun,
+    durationMs: Date.now() - startedAt,
+  };
+  return { summary, traces, observations, events };
+};
+
+const run = async (
+  ctx: ScenarioContext,
+  params: Record<string, string | number | boolean>,
+): Promise<SeedSummary> => {
+  const startedAt = Date.now();
+  const { summary, traces, observations, events } = buildAgentsMvpFixture(
+    ctx,
+    params,
+  );
+  if (ctx.dryRun) return summary;
+  const days = params.days as number;
+  const withV4 = params.v4 as boolean;
+  const traceIds = summary.traceIds;
+
+  ctx.log(
+    `writing ${traces.length} traces and ${observations.length} observations`,
+  );
+  for (const batch of chunk(traces, 1000)) await createTracesCh(batch);
+  for (const batch of chunk(observations, 1000))
+    await createObservationsCh(batch);
+  for (const batch of chunk(events, 500)) await createEventsCh(batch);
+
+  const queryParams = { projectId: ctx.projectId, traceIds };
+  const where =
+    "project_id = {projectId: String} AND trace_id IN {traceIds: Array(String)}";
+  summary.verified.traces = await countRows(
+    "traces",
+    "project_id = {projectId: String} AND id IN {traceIds: Array(String)}",
+    queryParams,
+    "uniqExact(id)",
+  );
+  summary.verified.observations = await countRows(
+    "observations",
+    where,
+    queryParams,
+    "uniqExact(id)",
+  );
+  if (withV4) {
+    summary.verified.events = await countRows(
+      "events_full",
+      where,
+      queryParams,
+      "uniqExact(span_id)",
+    );
+    summary.verified.splitAliasRows = await countRows(
+      "events_full",
+      `${where} AND metadata_values[indexOf(metadata_names, 'fixture')] = 'split-aliases' AND parent_span_id != ''`,
+      queryParams,
+      "uniqExact(span_id)",
+    );
+    const aliasValues = NAME_KEYS.map(
+      (key) => `metadata_values[indexOf(metadata_names, '${key}')]`,
+    );
+    const nonemptyNames = `arrayFilter(value -> value != '', [${aliasValues.join(", ")}])`;
+    summary.verified.overlappingRows = await countRows(
+      "events_full",
+      `${where} AND length(${nonemptyNames}) >= 2 AND length(arrayDistinct(${nonemptyNames})) = 1`,
+      queryParams,
+      "uniqExact(span_id)",
+    );
+    summary.verified.conflictingRows = await countRows(
+      "events_full",
+      `${where} AND length(arrayDistinct(${nonemptyNames})) > 1`,
+      queryParams,
+      "uniqExact(span_id)",
+    );
+    summary.verified.unknownPriceRows = await countRows(
+      "events_full",
+      `${where} AND type = 'GENERATION' AND provided_model_name = 'seed-unknown-model' AND length(cost_details) = 0`,
+      queryParams,
+      "uniqExact(span_id)",
+    );
+    summary.verified.zeroPriceRows = await countRows(
+      "events_full",
+      `${where} AND type = 'GENERATION' AND provided_model_name = 'seed-free-model' AND mapContains(cost_details, 'total') AND cost_details['total'] = 0`,
+      queryParams,
+      "uniqExact(span_id)",
+    );
+  }
+  const expected = {
+    traces: traces.length,
+    observations: observations.length,
+    ...(withV4
+      ? {
+          events: events.length,
+          splitAliasRows: days * 6,
+          overlappingRows: days * 2,
+          conflictingRows: days,
+          unknownPriceRows: days * 2,
+          zeroPriceRows: days * 2,
+        }
+      : {}),
+  };
+  for (const [key, count] of Object.entries(expected)) {
+    if (summary.verified[key] !== count) {
+      throw new SeedError(
+        `Readback mismatch: expected ${count} ${key}, found ${summary.verified[key]}`,
+      );
+    }
+  }
+  summary.durationMs = Date.now() - startedAt;
+  return summary;
+};
+
+export const agentsMvpScenario: ScenarioDefinition = {
+  name: "agents-mvp",
+  description:
+    "Exact agent-name aliases, propagated and boundary-only names, overlapping/conflicting identities, repeated and nested executions, sibling/missing-parent controls, paid/unknown/free models. v4 on by default.",
+  supportsV4: true,
+  flags: [
+    {
+      flag: "days",
+      type: "number",
+      default: 7,
+      description: "completed UTC days of activity (1–30)",
+    },
+    {
+      flag: "extra-agents",
+      type: "number",
+      default: 0,
+      description: "additional named agents for viewport scheduling (0–200)",
+    },
+    {
+      flag: "v4",
+      type: "boolean",
+      default: true,
+      description: "mirror into v4 events tables",
+    },
+  ],
+  run,
+};

@@ -1,4 +1,5 @@
 import React from "react";
+import { AgentRunMarker } from "@/src/features/traces/components/AgentRunMarker";
 
 import { renderFilterIcon } from "@/src/components/ItemBadge";
 import { cn } from "@/src/utils/tailwind";
@@ -41,6 +42,7 @@ const isEndNode = (id: string) =>
   id === LANGFUSE_END_NODE_NAME || id === LANGGRAPH_END_NODE_NAME;
 
 export type GraphNodeProps = {
+  agentRun?: boolean;
   id: string;
   label: string;
   type: string;
@@ -65,6 +67,7 @@ export type GraphNodeProps = {
 };
 
 function GraphNodeComponent({
+  agentRun,
   id,
   label,
   type,
@@ -101,7 +104,7 @@ function GraphNodeComponent({
     ? {
         role: "button" as const,
         tabIndex: 0,
-        "aria-label": `${type} ${label}${counter ?? ""}`,
+        "aria-label": `${agentRun ? "Agent run · " : ""}${type} ${label}${counter ?? ""}`,
         "aria-pressed": !!selected,
         onClick: (event: React.MouseEvent) => {
           event.stopPropagation(); // don't trigger the canvas background deselect
@@ -162,6 +165,7 @@ function GraphNodeComponent({
       {...handlers}
     >
       {renderFilterIcon(type)}
+      {agentRun && <AgentRunMarker />}
       {!compact && (
         <>
           <span className="min-w-0 truncate" title={label}>

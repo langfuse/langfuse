@@ -16,6 +16,7 @@
  */
 
 import { cn } from "@/src/utils/tailwind";
+import { AgentRunMarker } from "@/src/features/traces/components/AgentRunMarker";
 import type { Density } from "../../../types";
 import type { PositionedNode, TextMeasurer } from "../types";
 
@@ -88,6 +89,7 @@ function roomAfter(
 export type RowMetrics = {
   /** Already formatted, e.g. `$0.02`. */
   costText?: string | null;
+  agentRun?: boolean;
 };
 
 export function TimelineRowMetrics({
@@ -172,11 +174,12 @@ export function TimelineRowMetrics({
       ? row.label
       : null;
   const showDuration = durationText != null && fitsText(durationText);
+  const showAgentRun = metrics.agentRun === true && fits(12);
   const showCost = Boolean(metrics.costText) && fitsText(metrics.costText!);
   // Nothing fitted: draw nothing. The row is not silent — hovering it names it
   // and states the same duration and cost, for every row at every density,
   // which is a better fallback than a title on a box of zero width.
-  if (!showDuration && !showCost) return null;
+  if (!showDuration && !showCost && !showAgentRun) return null;
 
   // What did not fit stays reachable on hover: a row that silently omits its
   // cost reads as a row without one.
@@ -199,6 +202,7 @@ export function TimelineRowMetrics({
       data-testid="timeline-dense-metrics"
       data-placement={placement}
     >
+      {showAgentRun && <AgentRunMarker />}
       {showDuration ? (
         <span
           className={

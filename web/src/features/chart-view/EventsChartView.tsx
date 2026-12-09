@@ -1,5 +1,9 @@
 import React, { useMemo } from "react";
-import { type FilterState } from "@langfuse/shared";
+import {
+  type AgentScope,
+  type FilterState,
+  type TracingSearchType,
+} from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import { type ChartViewConfig } from "./types";
 import { buildChartQuery, rowsToDataPoints } from "./lib/buildChartQuery";
@@ -17,6 +21,9 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
  */
 export function EventsChartView({
   projectId,
+  agentScope,
+  searchQuery,
+  searchType,
   filterState,
   fromTimestamp,
   toTimestamp,
@@ -24,6 +31,9 @@ export function EventsChartView({
   onConfigChange,
 }: {
   projectId: string;
+  agentScope?: AgentScope;
+  searchQuery?: string | null;
+  searchType?: TracingSearchType[];
   filterState: FilterState;
   fromTimestamp: Date;
   toTimestamp: Date;
@@ -47,7 +57,14 @@ export function EventsChartView({
   const validRange = fromTimestamp < toTimestamp;
 
   const queryResult = api.dashboard.executeQuery.useQuery(
-    { projectId, query, version: "v2" },
+    {
+      projectId,
+      query,
+      version: "v2",
+      agentScope,
+      searchQuery: searchQuery ?? undefined,
+      searchType,
+    },
     {
       enabled: validRange,
       meta: { silentHttpCodes: [412, 422] },
@@ -86,7 +103,9 @@ export function EventsChartView({
       isLoading={validRange && queryResult.isPending && !queryResult.isError}
       error={error}
       chartActions={
-        canManageDashboards && (
+        canManageDashboards &&
+        !agentScope &&
+        !searchQuery && (
           <AddToDashboardButton
             projectId={projectId}
             widgetInput={widgetInput}

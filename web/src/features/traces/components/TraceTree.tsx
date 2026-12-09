@@ -5,6 +5,7 @@ import {
   type TreeNodeMetadata,
 } from "./VirtualizedTreeNodeWrapper";
 import { SpanContent } from "./SpanContent";
+import { useAgentObservationEvidence } from "../contexts/AgentTraceEvidenceProvider";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useHandlePrefetchObservation } from "@/src/features/traces/hooks/useHandlePrefetchObservation";
@@ -158,6 +159,10 @@ function TraceTreeRow({
   commentCount: number | undefined;
   onHover: () => void;
 }) {
+  const agentEvidence = useAgentObservationEvidence(
+    node.traceId,
+    node.observationId ?? node.id,
+  );
   const { isEmbedded, preferredObservationId, matchingObservationIds } =
     useTracePresentation();
   const isSelectedObservation =
@@ -191,6 +196,7 @@ function TraceTreeRow({
     >
       <SpanContent
         node={node}
+        agentRun={agentEvidence?.kind === "run"}
         isSelectedObservation={isSelectedObservation}
         emphasis={emphasis}
         commentCount={commentCount}

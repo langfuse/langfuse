@@ -30,6 +30,7 @@ import {
   type MetricEmphasisContext,
 } from "@/src/features/traces/fns/metricEmphasis";
 import { CorrectionBadge } from "@/src/features/traces/components/CorrectionBadge";
+import { AgentRunMarker } from "./AgentRunMarker";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import {
@@ -39,6 +40,7 @@ import {
 
 interface SpanContentProps {
   node: TreeNode;
+  agentRun?: boolean;
   emphasis?: MetricEmphasisContext;
   commentCount?: number;
   /** The observation an embedder tests on. */
@@ -74,6 +76,7 @@ function SpanContentLoading() {
 
 function LoadedSpanContent({
   node,
+  agentRun,
   emphasis,
   commentCount,
   isSelectedObservation = false,
@@ -147,6 +150,7 @@ function LoadedSpanContent({
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {/* Name and badges row */}
         <div className="flex min-w-0 items-center gap-2 overflow-hidden">
+          {agentRun && <AgentRunMarker />}
           <span
             className="min-w-0 shrink truncate text-sm"
             title={nodeDisplayName}

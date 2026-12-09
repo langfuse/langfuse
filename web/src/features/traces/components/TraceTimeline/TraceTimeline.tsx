@@ -23,6 +23,7 @@ import { useHandlePrefetchObservation } from "@/src/features/traces/hooks/useHan
 import { useSelectTraceNode } from "@/src/features/traces/hooks/useSelectTraceNode";
 import { detectPointerModality } from "./fns/detectPointerModality";
 import { Timeline } from "./components/Timeline/Timeline";
+import { useAgentTraceEvidence } from "../../contexts/AgentTraceEvidenceProvider";
 
 function readPackedPreference(
   key: string,
@@ -46,6 +47,16 @@ function readPackedPreference(
 
 export function TraceTimeline() {
   const { roots, nodeMap, scope } = useTraceData();
+  const agentEvidence = useAgentTraceEvidence();
+  const agentRunIds = new Set(
+    Array.from(nodeMap.values())
+      .filter(
+        (node) =>
+          agentEvidence.get(`${node.traceId}:${node.observationId ?? node.id}`)
+            ?.kind === "run",
+      )
+      .map((node) => node.id),
+  );
   const {
     selectedNodeId,
     defaultObservationId,
@@ -152,6 +163,7 @@ export function TraceTimeline() {
           compress={false}
           showReadout={false}
           selectedId={selectedNodeId}
+          agentRunIds={agentRunIds}
           dimUnselected={selectedNodeId !== defaultObservationId}
           onSelect={selectionLocked ? undefined : selectNode}
           onHover={handleHoverNode}

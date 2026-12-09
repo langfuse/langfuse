@@ -1,0 +1,139 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { TRPCClientError } from "@trpc/client";
+import { type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AGENT_NAME_KEYS, type NameFacet } from "../lib/discovery";
+import { readNameSnapshot, writeNameSnapshot } from "../lib/nameSnapshot";
+import { useAgentDiscovery } from "./useAgentDiscovery";
+
+const { fetchFacet } = vi.hoisted(() => ({ fetchFacet: vi.fn() }));
+vi.mock("@/src/utils/api", () => ({
+  api: {
+    useUtils: () => ({ events: { metadataValues: { fetch: fetchFacet } } }),
+  },
+}));
+
+const RANGE = {
+  from: new Date("2026-12-01T00:00:00Z"),
+  to: new Date("2026-12-08T00:00:00Z"),
+};
+const SCOPE = "user:project:last7Days";
+
+const deferred = () => {
+  let resolve: (rows: NameFacet[]) => void = () => {};
+  const promise = new Promise<NameFacet[]>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+};
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  fetchFacet.mockReset();
+});
+
+function mountDiscovery(client: QueryClient) {
+  return renderHook(() => useAgentDiscovery("project", SCOPE, RANGE), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
+describe("agent name revalidation", () => {
+  it("keeps warm names through a partial fresh failure even with cached query results, then retires only after retry succeeds", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 0 } },
+    });
+    const first = deferred();
+    const second = deferred();
+    let failing = true;
+    writeNameSnapshot(localStorage, SCOPE, ["Cached", "Retired"], Date.now());
+    for (const key of AGENT_NAME_KEYS)
+      client.setQueryData(
+        [
+          "agents.names",
+          SCOPE,
+          key,
+          RANGE.from.toISOString(),
+          RANGE.to.toISOString(),
+        ],
+        key === AGENT_NAME_KEYS[0] ? [{ value: "Cached", count: 2 }] : [],
+      );
+    fetchFacet.mockImplementation(({ key }: { key: string }) => {
+      if (key === AGENT_NAME_KEYS[0]) return first.promise;
+      if (key === AGENT_NAME_KEYS[1]) return second.promise;
+      return failing
+        ? Promise.reject(new Error("Timed out"))
+        : Promise.resolve([]);
+    });
+
+    const { result } = mountDiscovery(client);
+    expect(result.current.names.map((agent) => agent.name)).toEqual([
+      "Cached",
+      "Retired",
+    ]);
+    expect(result.current.isRefreshing).toBe(true);
+    await act(async () => {
+      first.resolve([{ value: "New", count: 3 }]);
+      second.resolve([{ value: "New", count: 7 }]);
+    });
+    await waitFor(() => expect(result.current.failed).toBe(1));
+    expect(result.current.names.map((agent) => agent.name)).toEqual([
+      "Cached",
+      "Retired",
+      "New",
+    ]);
+    expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual([
+      "Cached",
+      "Retired",
+    ]);
+
+    failing = false;
+    await act(() => result.current.retry());
+    await waitFor(() => expect(result.current.failed).toBe(0));
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    expect(result.current.names).toEqual([
+      {
+        name: "New",
+        estimate: 7,
+        keys: [AGENT_NAME_KEYS[0], AGENT_NAME_KEYS[1]],
+      },
+    ]);
+    expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual(["New"]);
+    client.clear();
+  });
+
+  it("hides cached names and clears browser persistence on an access error without retrying it", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 0 } },
+    });
+    const denied = TRPCClientError.from({
+      error: {
+        code: -32003,
+        message: "Forbidden",
+        data: { code: "FORBIDDEN", httpStatus: 403 },
+      },
+    });
+    writeNameSnapshot(localStorage, SCOPE, ["Private name"], Date.now());
+    fetchFacet.mockImplementation(({ key }: { key: string }) =>
+      key === AGENT_NAME_KEYS[0]
+        ? Promise.reject(denied)
+        : Promise.resolve([{ value: "Successful facet", count: 1 }]),
+    );
+
+    const { result } = mountDiscovery(client);
+    await waitFor(() => expect(result.current.accessDenied).toBe(true));
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    expect(result.current.names).toEqual([]);
+    expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual([]);
+    expect(
+      fetchFacet.mock.calls.filter(
+        ([input]) => input.key === AGENT_NAME_KEYS[0],
+      ),
+    ).toHaveLength(1);
+    client.clear();
+  });
+});

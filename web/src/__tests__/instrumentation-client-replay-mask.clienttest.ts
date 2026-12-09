@@ -16,6 +16,8 @@ type ReplayOptions = {
   maskAllText: boolean;
   maskAllInputs: boolean;
   blockAllMedia: boolean;
+  block?: string[];
+  beforeAddRecordingEvent?: (event: unknown) => unknown;
 };
 
 const { initMock, replayIntegrationMock, replaySentinel } = vi.hoisted(() => {
@@ -55,9 +57,70 @@ async function loadSentryOptions(region: string | undefined) {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("Sentry browser privacy settings", () => {
+  it("keeps genuine errors while scrubbing agent URLs at every telemetry seam", async () => {
+    const secret = "private-agent-sentry-sentinel";
+    const url = `https://cloud.langfuse.com/project/p/agents?agent=${secret}`;
+    const options = await loadSentryOptions("EU");
+    const hooks = options as typeof options & {
+      beforeSend: (event: unknown) => unknown;
+      beforeBreadcrumb: (event: unknown) => unknown;
+      beforeSendSpan: (event: unknown) => unknown;
+    };
+    const privacy = options.integrations.find(
+      (integration) =>
+        (integration as { name?: string }).name === "AgentIdentityPrivacy",
+    ) as { processEvent: (event: unknown) => unknown };
+    const error = {
+      request: { url },
+      exception: {
+        values: [
+          { type: "TypeError", value: "A real rendering invariant failed" },
+        ],
+      },
+      breadcrumbs: [{ category: "navigation", data: { to: url } }],
+    };
+    const actual = hooks.beforeSend(error);
+    expect(actual).not.toBeNull();
+    expect(actual).toHaveProperty("exception", error.exception);
+    expect(JSON.stringify(actual)).not.toContain(secret);
+    for (const result of [
+      privacy.processEvent({
+        request: { url },
+        spans: [{ data: { agentScope: { name: secret } } }],
+      }),
+      hooks.beforeBreadcrumb({ data: { to: url } }),
+      hooks.beforeSendSpan({
+        data: {
+          "http.url": url,
+          "agentScope.name": secret,
+          "http.status_code": 500,
+        },
+      }),
+    ]) {
+      expect(JSON.stringify(result)).not.toContain(secret);
+    }
+    const recorder =
+      replayIntegrationMock.mock.calls[0]?.[0].beforeAddRecordingEvent;
+    expect(
+      JSON.stringify(recorder?.({ type: 5, data: { payload: { href: url } } })),
+    ).not.toContain(secret);
+  });
+
+  it("does not start an unmaskable replay on a cold agent identity URL", async () => {
+    vi.stubGlobal("window", {
+      location: {
+        href: "https://cloud.langfuse.com/project/p/agents?agent=private-agent",
+      },
+    });
+    const options = await loadSentryOptions("EU");
+    expect(replayIntegrationMock).not.toHaveBeenCalled();
+    expect(options.integrations).toContainEqual({ name: "BrowserTracing" });
+  });
+
   const regions: [string | undefined, string][] = [
     ["EU", "the EU cloud region"],
     ["US", "the US cloud region"],
@@ -88,6 +151,8 @@ describe("Sentry browser privacy settings", () => {
           maskAllText: true,
           maskAllInputs: true,
           blockAllMedia: true,
+          block: [".ph-no-capture"],
+          beforeAddRecordingEvent: expect.any(Function),
         });
         expect(options.integrations).toContain(replaySentinel);
       }

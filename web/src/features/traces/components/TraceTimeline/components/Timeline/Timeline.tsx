@@ -55,6 +55,7 @@ import {
 import { useTheme } from "next-themes";
 import { usePanZoomGestures } from "@/src/hooks/usePanZoomGestures";
 import { Scan, Minus, Plus, UnfoldVertical } from "@langfuse/icons";
+import { AgentRunMarker } from "@/src/features/traces/components/AgentRunMarker";
 import {
   ItemTypeIcon,
   type LangfuseItemType,
@@ -376,6 +377,7 @@ type MarqueeBox = {
 };
 
 export type TimelineProps = {
+  agentRunIds?: ReadonlySet<string>;
   roots: LayoutNode[];
   /** The measured box. Required — there is no fallback size. */
   box: Box;
@@ -497,6 +499,7 @@ export function Timeline({
   compress,
   showReadout,
   selectedId,
+  agentRunIds,
   dimUnselected = true,
   onSelect,
   onHover,
@@ -2107,7 +2110,10 @@ export function Timeline({
                       laneWidth={laneWidth}
                       measurer={measurer}
                       density={density}
-                      metrics={metricsOf?.(node.id) ?? {}}
+                      metrics={{
+                        ...metricsOf?.(node.id),
+                        agentRun: agentRunIds?.has(node.id),
+                      }}
                       showDuration={showDuration}
                       insideOnly={packed}
                       gaps={result.gaps.filter(
@@ -2216,6 +2222,7 @@ export function Timeline({
                   hovered for. */}
               <div className="flex items-center gap-1.5 px-2.5 py-2">
                 <TypeIcon type={focused.type} />
+                {agentRunIds?.has(focused.id) && <AgentRunMarker />}
                 <span className="truncate font-bold" title={focused.name}>
                   {focused.name}
                 </span>

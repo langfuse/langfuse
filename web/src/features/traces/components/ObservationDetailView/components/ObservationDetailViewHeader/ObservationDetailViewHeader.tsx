@@ -1,10 +1,12 @@
 import { memo } from "react";
+import { useRouter } from "next/router";
 import { UpsertModelFormDialogController } from "@/src/features/models/components/UpsertModelFormDialog/UpsertModelFormDialogController";
 import {
   type ObservationType,
   isGenerationLike,
   LangfuseInternalTraceEnvironment,
   type ScoreDomain,
+  classifyAgentObservation,
 } from "@langfuse/shared";
 import type Decimal from "decimal.js";
 import {
@@ -26,6 +28,9 @@ import {
   type MetadataDomainClient,
 } from "@/src/utils/clientSideDomainTypes";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
+import { useAgentObservationEvidence } from "@/src/features/traces/contexts/AgentTraceEvidenceProvider";
+import { useCanViewAgents } from "@/src/features/agents/agentsAccess";
+import { rangeToString } from "@/src/utils/date-range-utils";
 import { SampleBadge } from "@/src/features/traces/components/SampleBadge";
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
@@ -85,7 +90,22 @@ export const ObservationDetailViewHeader = memo(
     subtreeMetrics,
     treeNodeTotalCost,
   }: ObservationDetailViewHeaderProps) {
-    const { serverScores } = useTraceData();
+    const { serverScores, isPlaceholderData } = useTraceData();
+    const router = useRouter();
+    const canViewAgents = useCanViewAgents(projectId);
+    const structuralEvidence = useAgentObservationEvidence(
+      traceId,
+      observation.id,
+    );
+    const recordedEvidence = classifyAgentObservation({
+      type: observation.type,
+      name: observation.name ?? undefined,
+      metadata: observationWithIO?.metadata ?? observation.metadata,
+    });
+    const agentEvidence =
+      recordedEvidence.kind === "unnamed"
+        ? (structuralEvidence ?? recordedEvidence)
+        : recordedEvidence;
     const { isEmbedded, preferredObservationId } = useTracePresentation();
     const { isAnnotationMode } = useViewPreferences();
     const { isV4: isV4Enabled } = useReadPath();
@@ -131,6 +151,49 @@ export const ObservationDetailViewHeader = memo(
         searchText: `timestamp ${preparedDate.display}`,
       });
     if (!isAnnotationMode) {
+      if (canViewAgents && !isPlaceholderData && agentEvidence.name !== null) {
+        const query = new URLSearchParams({
+          agent: agentEvidence.name,
+          tab: agentEvidence.kind === "run" ? "runs" : "observations",
+          dateRange:
+            typeof router.query.dateRange === "string"
+              ? router.query.dateRange
+              : rangeToString({
+                  from: new Date(observation.startTime.getTime() - 3_600_000),
+                  to: new Date(observation.startTime.getTime() + 3_600_000),
+                }),
+        });
+        if (typeof router.query.agent === "string") {
+          for (const key of ["filter", "search", "searchType"]) {
+            const value = router.query[key];
+            if (typeof value === "string") query.set(key, value);
+            else if (Array.isArray(value))
+              for (const item of value) query.append(key, item);
+          }
+        }
+        metrics.unshift({
+          id: "agent",
+          type: "link",
+          href: `/project/${encodeURIComponent(projectId)}/agents?${query}`,
+          text: `${agentEvidence.kind === "run" ? "Agent run" : "Agent"} · ${agentEvidence.name}`,
+          searchText: "agent",
+        });
+      }
+      if (
+        canViewAgents &&
+        !isPlaceholderData &&
+        agentEvidence.kind === "ambiguous"
+      ) {
+        metrics.unshift({
+          id: "agent",
+          type: "value",
+          text: "Conflicting agent names",
+          title: agentEvidence.labels
+            .map(({ key, name }) => `${key}: ${name}`)
+            .join("\n"),
+          searchText: "conflicting agent names",
+        });
+      }
       if (latencySeconds != null)
         metrics.push({
           id: "latency",
