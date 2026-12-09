@@ -40,7 +40,7 @@ function CopyableSnippet({
 }) {
   const [copied, setCopied] = useState(false);
   const [isOpenedInTool, setIsOpenedInTool] = useState(false);
-  const { rememberedTool, openIn } = useOpenInAgent(
+  const { rememberedTool, openInTool } = useOpenInAgent(
     projectId,
     tracingSetupPrompt.id,
   );
@@ -88,7 +88,7 @@ function CopyableSnippet({
           rememberedTool={rememberedTool}
           onOpenIn={(tool, href) => {
             setIsOpenedInTool(true);
-            openIn(tool, href);
+            openInTool(tool, href);
           }}
         />
       </div>

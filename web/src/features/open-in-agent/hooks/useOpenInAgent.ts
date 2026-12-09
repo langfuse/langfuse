@@ -15,7 +15,7 @@ export function useOpenInAgent(projectId: string, promptId: string) {
   const rememberedTool: AgentTool | null = isAgentTool(storedTool)
     ? storedTool
     : null;
-  const openIn = (tool: AgentTool, href: string) => {
+  const openInTool = (tool: AgentTool, href: string) => {
     capture("onboarding:tracing_agent_prompt_open_in_clicked", {
       projectId,
       toolName: tool,
@@ -26,5 +26,5 @@ export function useOpenInAgent(projectId: string, promptId: string) {
     // A tool's own link scheme, handed to the operating system; not a page in the app.
     window.open(href, "_self");
   };
-  return { rememberedTool, openIn };
+  return { rememberedTool, openInTool };
 }
