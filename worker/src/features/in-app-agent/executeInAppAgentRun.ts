@@ -60,6 +60,7 @@ import {
 } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import {
   IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
+  IN_APP_AGENT_HEARTBEAT_STALE_MS,
   IN_APP_AGENT_RUN_MAX_DURATION_MS,
 } from "@langfuse/shared/in-app-agent/server/tunables";
 import {
@@ -221,9 +222,20 @@ export async function executeInAppAgentRun(
     );
 
   let heartbeatInFlight = false;
+  let lastAutomationHeartbeatAt = run.heartbeatAt?.getTime() ?? 0;
   const heartbeatTimer = setInterval(
     () => {
-      if (heartbeatInFlight || abortController.signal.aborted) return;
+      if (abortController.signal.aborted) return;
+      const heartbeatStartedAt = Date.now();
+      if (
+        automation &&
+        heartbeatStartedAt - lastAutomationHeartbeatAt >=
+          IN_APP_AGENT_HEARTBEAT_STALE_MS
+      ) {
+        abortController.abort("fenced" satisfies AbortReason);
+        return;
+      }
+      if (heartbeatInFlight) return;
       heartbeatInFlight = true;
       (automation
         ? renewHaloAutomationLease(
@@ -243,10 +255,11 @@ export async function executeInAppAgentRun(
             abortController.abort("fenced" satisfies AbortReason);
           } else if (result.cancelRequestedAt) {
             abortController.abort("cancelled" satisfies AbortReason);
+          } else if (automation) {
+            lastAutomationHeartbeatAt = heartbeatStartedAt;
           }
         })
         .catch((error) => {
-          if (automation) abortController.abort("fenced" satisfies AbortReason);
           logger.error("In-app agent heartbeat failed", {
             error,
             projectId,
