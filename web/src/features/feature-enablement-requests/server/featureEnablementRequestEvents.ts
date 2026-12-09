@@ -12,6 +12,7 @@ import { type FeatureEnablementRequestStatus } from "@/src/features/feature-enab
 export function captureFeatureEnablementRequested(
   requesterUserId: string,
   properties: {
+    orgId: string;
     feature: RequestableFeature;
     status: FeatureEnablementRequestStatus;
     isEmailSent: boolean;

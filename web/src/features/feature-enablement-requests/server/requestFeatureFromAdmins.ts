@@ -49,6 +49,7 @@ export async function requestFeatureFromAdmins({
   });
 
   captureFeatureEnablementRequested(requester.id, {
+    orgId,
     feature: featureKey,
     status,
     isEmailSent: status === "sent",
