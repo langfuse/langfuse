@@ -1,6 +1,7 @@
 export * from "./constants";
 export { decodeUnicodeEscapesOnly } from "./utils/unicode";
 export { stringify, stringifyForCsv } from "./utils/stringify";
+export { withTimeout } from "./utils/withTimeout";
 export * from "./interfaces/filters";
 export * from "./query-ast/predicate";
 export * from "./query-ast/filterStateCodec";

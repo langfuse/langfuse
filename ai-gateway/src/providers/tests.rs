@@ -34,6 +34,25 @@ const CALLER_CONTEXT_HEADERS: [(&str, &str); 9] = [
     ("langfuse-metadata", "private:value"),
 ];
 
+fn rewrite_body(
+    body: Bytes,
+    model_range: Range<usize>,
+    provider_model: &str,
+) -> Result<Bytes, ProviderError> {
+    let (prefix, suffix) = forward::split_upstream_body(
+        Route::OpenAiResponses,
+        body,
+        model_range,
+        false,
+        &StreamOptions::default(),
+        Vec::new(),
+    )?;
+    let model = serde_json::to_vec(provider_model).map_err(|_| ProviderError::Configuration)?;
+    Ok(Bytes::from(
+        [prefix.as_ref(), model.as_slice(), suffix.as_ref()].concat(),
+    ))
+}
+
 #[test]
 fn model_rewrite_changes_only_the_top_level_model_bytes() {
     let original = Bytes::from_static(
@@ -44,7 +63,7 @@ fn model_rewrite_changes_only_the_top_level_model_bytes() {
     );
     let model_range = model_range(&original).unwrap();
     assert_eq!(
-        rewrite_body(original, model_range, "provider-model", None, Vec::new()).unwrap(),
+        rewrite_body(original, model_range, "provider-model").unwrap(),
         expected
     );
 }
@@ -53,7 +72,7 @@ fn model_rewrite_changes_only_the_top_level_model_bytes() {
 fn model_rewrite_fails_closed_for_an_invalid_model_range() {
     let missing = Bytes::from_static(br#"{"input":{"model":"nested-model"}}"#);
     assert!(matches!(
-        rewrite_body(missing, 100..110, "provider-model", None, Vec::new()),
+        rewrite_body(missing, 100..110, "provider-model"),
         Err(ProviderError::Configuration)
     ));
 }
@@ -105,7 +124,7 @@ fn tcp_keepalive_retries_cover_timeout_within_kernel_bounds() {
 
 fn provider_with_policy(origin: String, policy: OutboundPolicy) -> ProviderTransport {
     let mut provider = ProviderTransport::with_limits(ProviderLimits::default(), policy).unwrap();
-    provider.origin_override = Some(origin);
+    provider.destinations.origin_override = Some(origin);
     provider
 }
 
@@ -191,7 +210,7 @@ fn model_rewrite_accepts_a_shorter_provider_model() {
     let original = Bytes::from_static(br#"{"model":"connection:model","input":"large"}"#);
     let model_range = model_range(&original).unwrap();
     assert_eq!(
-        rewrite_body(original, model_range, "m", None, Vec::new()).unwrap(),
+        rewrite_body(original, model_range, "m").unwrap(),
         r#"{"model":"m","input":"large"}"#
     );
 }

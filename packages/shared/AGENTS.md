@@ -138,7 +138,7 @@
   receive the storage object. The writer takes `TraceTranscriptData` with transcript,
   `executionIssues` (empty without a transcript) and required `traceContext`; session ID and trace name are nullable. The reader
   requires and returns both. Context timestamps
-  stay ISO strings. The writer skips envelopes over 1,000,000 UTF-16
+  stay ISO strings. The writer skips envelopes over `LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS` (default 1,000,000) UTF-16
   units; the reader validates the stored version and restores message dates, and
   throws `UnsupportedTraceTranscriptVersionError` for a newer version, which
   callers treat as retryable. Same-revision PUTs may overwrite.

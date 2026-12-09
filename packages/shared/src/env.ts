@@ -290,6 +290,13 @@ const EnvSchema = z.object({
     .min(0)
     .max(23)
     .default(4),
+  // Max UTF-16 length of the stored events-dispatch V1 trace transcript JSON envelope.
+  // Shared by worker (events-dispatch, Topics cost estimate) and web (trace eval test).
+  LANGFUSE_EVENTS_DISPATCH_MAX_TRANSCRIPT_CHARACTERS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(1_000_000),
   LANGFUSE_CODE_EVAL_EXECUTION_QUEUE_SHARD_COUNT: z.coerce
     .number()
     .positive()

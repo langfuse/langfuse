@@ -950,6 +950,7 @@ describe("Topics naming boundary", () => {
       slot: "clustering",
       model: "us.openai.gpt-5.6-terra",
     });
+    expect(state.call.mock.calls[0][0].maxOutputTokens).toBe(4096);
     expect(result.costDetails.total).toBeCloseTo(0.01615, 10);
     const submitted = JSON.parse(state.call.mock.calls[0][0].input);
     expect(
