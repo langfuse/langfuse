@@ -64,7 +64,7 @@ export function findThread(
           .filter(contributesToContinuity)
           .map((message) => message.identityKey),
       );
-      missing = defining.filter(
+      missing = missing.filter(
         (message) => !strippedIncoming.has(message.identityKey),
       );
       if (missing.length === 0) return true;

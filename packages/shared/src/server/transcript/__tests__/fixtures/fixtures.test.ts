@@ -643,6 +643,84 @@ describe("transcript fixtures", () => {
     ]);
   });
 
+  it("preserves already-matched continuity messages when stripClaimedResults modifies input", () => {
+    const screenshot = (url: string) => ({
+      type: "image_url",
+      image_url: { url },
+    });
+    const priorToolResult = {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          toolName: "lookup",
+          output: { type: "json", value: { prior: true } },
+        },
+      ],
+    };
+    const laterCall = {
+      role: "assistant",
+      content: [
+        {
+          type: "tool-call",
+          toolCallId: "call-1",
+          toolName: "lookup",
+          input: { id: 2 },
+        },
+      ],
+    };
+    const note = { role: "assistant", content: "Noted." };
+    const step = (id: string, input: unknown[], output: unknown[]) => ({
+      ...convertObservation(
+        createObservation({
+          id,
+          trace_id: traceId,
+          type: "GENERATION",
+          start_time: `2026-01-01T12:00:0${id}.000Z`,
+          input: JSON.stringify(input),
+          output: JSON.stringify(output),
+        }),
+      ),
+      nestingLevel: 0,
+    });
+
+    const transcript = assembleTranscript([
+      step(
+        "1",
+        [
+          {
+            role: "user",
+            content: [screenshot("https://example.com/step-1.png")],
+          },
+          note,
+          priorToolResult,
+        ],
+        [laterCall],
+      ),
+      step(
+        "2",
+        [
+          { role: "user", content: "<image>" },
+          note,
+          priorToolResult,
+          laterCall,
+          {
+            role: "user",
+            content: [screenshot("https://example.com/step-2.png")],
+          },
+        ],
+        [{ role: "assistant", content: "Done." }],
+      ),
+    ]);
+
+    expect(transcript?.threads).toHaveLength(1);
+    expect(transcript?.threads[0]?.currentTurn.observations).toEqual([
+      { id: "1", traceId },
+      { id: "2", traceId },
+    ]);
+  });
+
   it.each(transcriptFixtures)("$name", (fixture) => {
     const observations = fixture.observations.map((observation) =>
       convertObservation(createObservation(observation)),
