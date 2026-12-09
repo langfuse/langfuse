@@ -237,7 +237,7 @@ async function resolveMcpCredentialContext(
           automationId: true,
           automation: {
             select: {
-              createdByUser: { select: { id: true, v4BetaEnabled: true } },
+              createdByUserId: true,
             },
           },
         },
@@ -262,17 +262,24 @@ async function getHaloAutomationContext(
     id: string;
     automationId: string;
     automation: {
-      createdByUser: { id: string; v4BetaEnabled: boolean } | null;
+      createdByUserId: string | null;
     };
   },
 ): Promise<ServerContext["inAppAgent"]> {
   const getAllowedTools = () =>
     authorizeHaloAutomationTools(prisma, projectId, run.id);
+  const allowedToolNames = await getAllowedTools();
+  const ownerId = run.automation.createdByUserId;
   return {
     permissions: "automation",
     automationId: run.automationId,
-    owner: run.automation.createdByUser,
-    allowedToolNames: await getAllowedTools(),
+    owner: ownerId
+      ? await prisma.user.findUnique({
+          where: { id: ownerId },
+          select: { id: true, v4BetaEnabled: true },
+        })
+      : null,
+    allowedToolNames,
     assertToolAccess: async (name) => {
       const allowedTools: ReadonlySet<string> = await getAllowedTools();
       if (!allowedTools.has(name)) {

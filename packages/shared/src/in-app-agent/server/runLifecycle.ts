@@ -4,7 +4,7 @@ import {
   InAppAgentRunStatus,
   InAppAgentRunStatusSchema,
 } from "../../features/inAppAgent/types";
-import type { InAppAgentRun, Prisma, PrismaClient } from "../../db";
+import { Prisma, type InAppAgentRun, type PrismaClient } from "../../db";
 import { logger } from "../../server";
 import { recordRunTerminalOutcome } from "./runMetrics";
 import { buildInAppAgentApprovalDecisionEvent } from "../approvalEvents";
