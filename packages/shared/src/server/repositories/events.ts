@@ -1,3 +1,4 @@
+import { sumMapValuesWhereKeyContainsSql } from "../../utils/clickhouseMapSql";
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
@@ -3883,8 +3884,8 @@ export const getUserMetricsFromEventsTable = async (
       sum_total_cost,
       min_timestamp,
       max_timestamp,
-      arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'input') > 0, sum_usage_details))) as input_usage,
-      arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, 'output') > 0, sum_usage_details))) as output_usage,
+      ${sumMapValuesWhereKeyContainsSql("sum_usage_details", "input")} as input_usage,
+      ${sumMapValuesWhereKeyContainsSql("sum_usage_details", "output")} as output_usage,
       sum_usage_details['total'] as total_usage
     FROM stats
   `;
