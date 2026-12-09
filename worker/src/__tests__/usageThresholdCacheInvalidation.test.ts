@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { prisma } from "@langfuse/shared/src/db";
 import { type ParsedOrganization } from "@langfuse/shared";
 import {
+  apiKeyCacheInvalidated,
   redis,
   hashSecretKey,
   getDisplaySecretKey,
@@ -190,7 +191,9 @@ describe("Usage Threshold Cache Invalidation", () => {
       createAuthzContextCacheKey("basic", fastHashedKey),
     );
     expect(cachedAfter).toBeNull();
-    expect(await redis.get(gatewayResolveKey)).toBeNull();
+    expect(await redis.get(gatewayResolveKey)).toBe(
+      JSON.stringify(apiKeyCacheInvalidated),
+    );
 
     // Step 4: Verify org state was updated
     const updatedOrg = await prisma.organization.findUnique({

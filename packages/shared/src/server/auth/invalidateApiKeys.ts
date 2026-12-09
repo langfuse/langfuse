@@ -164,18 +164,25 @@ export async function invalidateCachedOrgApiKeys(
   const orgScopedApiKeys = apiKeys.filter((key) =>
     orgBoundApiKeyScopes.includes(key.scope),
   );
-  const keysToDelete = [
-    ...cacheKeysForRows(apiKeys),
-    ...gatewayResolveCacheKeysForRows(orgScopedApiKeys),
-  ];
-  if (keysToDelete.length === 0) {
+  const authzKeys = cacheKeysForRows(apiKeys);
+  const gatewayResolveKeys = gatewayResolveCacheKeysForRows(orgScopedApiKeys);
+  if (authzKeys.length === 0 && gatewayResolveKeys.length === 0) {
     logger.info(`No valid API keys to invalidate for org ${orgId}`);
     return;
   }
 
   if (redisClient) {
     logger.info(`Invalidating API keys in redis for org ${orgId}`);
-    await safeMultiDel(redisClient, keysToDelete);
+    await Promise.all([
+      authzKeys.length > 0 ? safeMultiDel(redisClient, authzKeys) : undefined,
+      gatewayResolveKeys.length > 0
+        ? markCacheEntriesInvalidated(
+            redisClient,
+            gatewayResolveKeys,
+            invalidatedApiKeyMarkerTtlSeconds,
+          )
+        : undefined,
+    ]);
   }
 }
 
