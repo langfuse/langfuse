@@ -718,6 +718,66 @@ describe("useSessionConversationTimelineController", () => {
     expect(result.current.entrySettled).toBe(true);
   });
 
+  it("hides the feed again when a slow load finishes after the fallback reveal", () => {
+    vi.useFakeTimers();
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    for (const item of traces) {
+      const entry = document.createElement("div");
+      entry.dataset.sessionTraceId = item.trace.id;
+      entry.dataset.sessionItemId = item.itemId;
+      entry.getBoundingClientRect = () =>
+        new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
+      feed.append(entry);
+    }
+    const view = renderHook(
+      ({ ready }: { ready: boolean }) =>
+        useSessionConversationTimelineController(
+          traces,
+          undefined,
+          "trace-b",
+          ready,
+        ),
+      { initialProps: { ready: false } },
+    );
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    expect(view.result.current.entrySettled).toBe(true);
+    expect(feed.scrollTop).toBe(0);
+    view.rerender({ ready: true });
+    expect(feed.scrollTop).toBe(20);
+  });
+
+  it("keeps a scroll the user made during the fallback reveal", () => {
+    vi.useFakeTimers();
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    const view = renderHook(
+      ({ ready }: { ready: boolean }) =>
+        useSessionConversationTimelineController(
+          traces,
+          undefined,
+          "trace-b",
+          ready,
+        ),
+      { initialProps: { ready: false } },
+    );
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    feed.scrollTop = 40;
+    view.rerender({ ready: true });
+    expect(feed.scrollTop).toBe(40);
+    expect(view.result.current.entrySettled).toBe(true);
+  });
+
   it("scrolls to the exact row when multiple rows share an observation", () => {
     const feed = document.createElement("div");
     Object.defineProperty(feed, "clientHeight", { value: 500 });

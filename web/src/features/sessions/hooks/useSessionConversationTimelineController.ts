@@ -130,6 +130,7 @@ export function useSessionConversationTimelineController(
   const openedTraceIdRef = useRef<string | null>(null);
   const alignedScrollTopRef = useRef<number | null>(null);
   const releasedInitialScrollRef = useRef(false);
+  const forcedRevealRef = useRef(false);
   const contentReadyRef = useRef(contentReady);
   contentReadyRef.current = contentReady;
   const [entrySettled, setEntrySettled] = useState(false);
@@ -476,6 +477,24 @@ export function useSessionConversationTimelineController(
   useLayoutEffect(() => {
     if (!contentReady) return;
     const feed = feedRef.current;
+    if (
+      forcedRevealRef.current &&
+      initialTraceId &&
+      feed &&
+      Math.abs(feed.scrollTop) > 1
+    ) {
+      releasedInitialScrollRef.current = true;
+      openedTraceIdRef.current = initialTraceId;
+      setEntrySettled(true);
+      return;
+    }
+    if (
+      forcedRevealRef.current &&
+      initialTraceId &&
+      openedTraceIdRef.current === null
+    ) {
+      setEntrySettled(false);
+    }
     if (!initialTraceId) {
       setEntrySettled(true);
       return;
@@ -537,10 +556,10 @@ export function useSessionConversationTimelineController(
   ]);
   useEffect(() => {
     if (entrySettled) return;
-    const timeout = window.setTimeout(
-      () => setEntrySettled(true),
-      SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS,
-    );
+    const timeout = window.setTimeout(() => {
+      forcedRevealRef.current = true;
+      setEntrySettled(true);
+    }, SESSION_TIMELINE_ENTRY_REVEAL_TIMEOUT_MS);
     return () => window.clearTimeout(timeout);
   }, [entrySettled]);
   return {
