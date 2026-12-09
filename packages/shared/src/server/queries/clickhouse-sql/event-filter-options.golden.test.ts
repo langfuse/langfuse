@@ -176,6 +176,17 @@ describeWithClickhouse("golden: events filter options, filtered", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  it("getEventsFilterOptionsForColumns filter=native agentScope=set", async () => {
+    await getEventsFilterOptionsForColumns({
+      projectId: FIXED_PROJECT_ID,
+      agentScope: { name: "Researcher" },
+      filter: NATIVE_FILTER,
+      columns: COLUMNS,
+    });
+
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
   // The single-column page builds its own FilterList over the column mapping.
   it("getEventsFilterOptionValuesPage filter=native", async () => {
     await getEventsFilterOptionValuesPage({

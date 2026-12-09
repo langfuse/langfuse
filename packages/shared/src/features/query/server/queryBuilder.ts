@@ -13,7 +13,11 @@ import { getViewDeclaration } from "../dataModel";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { env } from "../../../env";
 import type { PredicateSearch } from "../../../query-ast/predicate";
-import type { AgentScope } from "../../../query-ast/agentScope";
+import {
+  AGENT_SCOPE_UNSUPPORTED_MESSAGE,
+  type AgentScope,
+  isAgentScopeSupported,
+} from "../../../query-ast/agentScope";
 import { billableUnitsAstView } from "./billableUnitsQuery";
 import { scoresAstView } from "./scoresQuery";
 import { eventsObservationsAstView } from "./eventsObservationsQuery";
@@ -91,12 +95,10 @@ export class QueryBuilder {
     agentScope?: AgentScope,
     search?: PredicateSearch,
   ): Promise<{ query: string; parameters: Record<string, unknown> }> {
-    if (
-      (agentScope || search) &&
-      (this.version !== "v2" || query.view !== "observations")
-    ) {
+    assertAgentScopeSupported(agentScope, this.version, query.view);
+    if (search && (this.version !== "v2" || query.view !== "observations")) {
       throw new InvalidRequestError(
-        "Agent scope and tracing search are only supported for v2 observations queries.",
+        "Tracing search is only supported for v2 observations queries.",
       );
     }
     const parseResult = queryModel.safeParse(query);
@@ -128,5 +130,16 @@ export class QueryBuilder {
       this.version,
       this.chartConfig,
     );
+  }
+}
+
+/** Rejects a scope the target view would silently ignore, rather than broadening the query. */
+function assertAgentScopeSupported(
+  agentScope: AgentScope | undefined,
+  version: ViewVersion,
+  view: string,
+): void {
+  if (agentScope && !isAgentScopeSupported(version, view)) {
+    throw new InvalidRequestError(AGENT_SCOPE_UNSUPPORTED_MESSAGE);
   }
 }

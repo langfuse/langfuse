@@ -1,8 +1,10 @@
 import { z } from "zod";
 import {
+  AGENT_SCOPE_UNSUPPORTED_MESSAGE,
   agentScopeSchema,
   TracingSearchType,
   hasValidTracingSearchTypes,
+  isAgentScopeSupported,
   TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
 } from "@langfuse/shared";
 import { query, viewVersions } from "@langfuse/shared/query";
@@ -22,9 +24,9 @@ export const executeQueryInput = z
   })
   .refine(
     ({ agentScope, version, query }) =>
-      !agentScope || (version === "v2" && query.view === "observations"),
+      !agentScope || isAgentScopeSupported(version, query.view),
     {
-      message: "Agent scope is only supported for v2 observations queries.",
+      message: AGENT_SCOPE_UNSUPPORTED_MESSAGE,
       path: ["agentScope"],
     },
   )
