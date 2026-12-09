@@ -10,7 +10,10 @@ import {
   SessionConversationSidebar,
   type SessionConversationSidebarTrace,
 } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationSidebar/SessionConversationSidebar";
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { type SessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
 import { getSessionTranscriptRows } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptRows";
 import { getSessionToolStatus } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/fns/getSessionToolStatus";
@@ -36,9 +39,9 @@ export function SessionConversationalView(
     customization?: ComponentProps<
       typeof SessionConversationSidebar
     >["customization"];
-    traces: readonly (ComponentProps<
-      typeof SessionConversationTimeline
-    >["traces"][number] & { trace: EventSessionTrace })[];
+    traces: readonly (SessionConversationTimelineTraceItem & {
+      trace: EventSessionTrace;
+    })[];
     controller: SessionConversationTimelineController;
     initialTraceId?: string;
     sidebarMode: "fixed" | "collapsible";
@@ -293,13 +296,14 @@ export function SessionConversationalView(
           }
         >
           <SessionConversationTimeline
+            variant="ready"
             traces={timelineItems}
             controller={props.controller}
           />
         </div>
         {props.controller.entrySettled ? null : (
           <div className="absolute inset-0 overflow-auto">
-            <SessionConversationTimeline.TraceLoading />
+            <SessionConversationTimeline variant="loading" />
           </div>
         )}
       </div>

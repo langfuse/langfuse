@@ -1,5 +1,5 @@
 /* eslint-disable boundaries/dependencies -- TODO: component privacy */
-import { useMemo, useState, type ComponentProps } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/router";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { useSessionMessageTraces } from "@/src/features/traces/hooks/useSessionMessageTraces";
@@ -9,7 +9,10 @@ import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { traceNodeId } from "@/src/features/traces/fns/treeBuilding";
 import { useSessionTraceTranscripts } from "@/src/features/sessions/hooks/useSessionTraceTranscripts";
 import { useSessionConversationTimelineController } from "@/src/features/sessions/hooks/useSessionConversationTimelineController";
-import { SessionConversationTimeline } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
+import {
+  SessionConversationTimeline,
+  type SessionConversationTimelineTraceItem,
+} from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/SessionConversationTimeline";
 import { getSessionConversationEntries } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionConversationEntries";
 import { getSessionTranscriptThreads } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/fns/getSessionTranscriptThreads";
 const TRANSCRIPT_CHUNK_SIZE = 20;
@@ -128,33 +131,32 @@ export function ConnectedSessionMessagesView({
       .then(() => openDetails());
   };
 
-  const timelineTraces: ComponentProps<
-    typeof SessionConversationTimeline
-  >["traces"] = entries.map((entry) => {
-    const trace = traces[entry.traceIndex]!;
-    const result = results.get(trace.id);
-    const state = (() => {
-      if (!result || result.state === "loading")
-        return { type: "loading" as const };
-      if (result.state === "error") return { type: "error" as const };
-      const { visibleThreads, hiddenThreadCount } = getSessionTranscriptThreads(
-        result.transcript,
-      );
-      if (visibleThreads.length === 0 && hiddenThreadCount === 0)
-        return { type: "empty" as const };
-      return { type: "transcript" as const, result };
-    })();
-    return {
-      ...entry,
-      trace,
-      turnNumber: entry.traceIndex + 1,
-      variant: "embedded-session",
-      state,
-      scrollTarget: null,
-      onOpenTrace: () => openTrace(trace, undefined),
-      onOpenObservation: (id) => openTrace(trace, id),
-    };
-  });
+  const timelineTraces: SessionConversationTimelineTraceItem[] = entries.map(
+    (entry) => {
+      const trace = traces[entry.traceIndex]!;
+      const result = results.get(trace.id);
+      const state = (() => {
+        if (!result || result.state === "loading")
+          return { type: "loading" as const };
+        if (result.state === "error") return { type: "error" as const };
+        const { visibleThreads, hiddenThreadCount } =
+          getSessionTranscriptThreads(result.transcript);
+        if (visibleThreads.length === 0 && hiddenThreadCount === 0)
+          return { type: "empty" as const };
+        return { type: "transcript" as const, result };
+      })();
+      return {
+        ...entry,
+        trace,
+        turnNumber: entry.traceIndex + 1,
+        variant: "embedded-session",
+        state,
+        scrollTarget: null,
+        onOpenTrace: () => openTrace(trace, undefined),
+        onOpenObservation: (id) => openTrace(trace, id),
+      };
+    },
+  );
 
   if (tracesQuery.isError) {
     return (
@@ -169,7 +171,8 @@ export function ConnectedSessionMessagesView({
     );
   }
 
-  if (!tracesQuery.data) return <SessionConversationTimeline.TraceLoading />;
+  if (!tracesQuery.data)
+    return <SessionConversationTimeline variant="loading" />;
   if (traces.length === 0)
     return (
       <div className="text-muted-foreground p-3 text-sm">
@@ -194,6 +197,7 @@ export function ConnectedSessionMessagesView({
           }
         >
           <SessionConversationTimeline
+            variant="ready"
             traces={timelineTraces}
             controller={controller}
           />
@@ -201,7 +205,7 @@ export function ConnectedSessionMessagesView({
       </div>
       {controller.entrySettled ? null : (
         <div className="absolute inset-0 overflow-auto">
-          <SessionConversationTimeline.TraceLoading />
+          <SessionConversationTimeline variant="loading" />
         </div>
       )}
     </div>

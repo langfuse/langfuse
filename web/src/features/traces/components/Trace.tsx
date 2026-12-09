@@ -641,6 +641,7 @@ function TraceContent({
     : false;
   const messagesView = (
     <TraceMessagesView
+      variant="ready"
       onOpenObservation={(traceId, observationId) => {
         const params = new URLSearchParams({
           peek: traceId,
@@ -742,7 +743,7 @@ function TraceLoading({
   if (presentation === "messages") {
     return (
       <SkeletonGroup className={cn(traceContentClassName, "px-3 pt-2")}>
-        <TraceMessagesView.Loading />
+        <TraceMessagesView variant="loading" />
       </SkeletonGroup>
     );
   }
