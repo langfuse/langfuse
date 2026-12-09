@@ -39,6 +39,14 @@ export const Processing = meta.story({
     code: "LANGFUSE-COUPON",
     processing: true,
   },
+});
+
+export const ProcessingDisablesControls = meta.story({
+  name: "(Test) Applying state disables promotion controls",
+  args: {
+    code: "LANGFUSE-COUPON",
+    processing: true,
+  },
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     const dialog = within(
