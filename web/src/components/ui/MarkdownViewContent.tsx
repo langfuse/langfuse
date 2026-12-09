@@ -200,7 +200,22 @@ type MarkdownAstNode = {
   value?: string;
   url?: string;
   children?: MarkdownAstNode[];
+  data?: { hProperties?: Record<string, string> };
 };
+
+/**
+ * Hast property the mention pass sets on links that are stored mentions: an
+ * `@` glued to a well-formed `user:<id>` link — the only mention shape the
+ * server-side MENTION_REGEX / sanitizeMentions validates on write. Both
+ * renderers (badge + URL allowlist) gate on it, so a bare `[Name](user:id)`,
+ * which never passed that validation, stays a blocked unsafe link instead of
+ * spoofing a badge with an arbitrary display name and user id.
+ */
+const MENTION_LINK_DATA_ATTRIBUTE = "data-mention";
+
+const isMentionLinkNode = (node: ReactMarkdownNode | undefined): boolean =>
+  node?.type === "element" &&
+  node.properties[MENTION_LINK_DATA_ATTRIBUTE] === "";
 
 const splitTextNodeWithPromptReferences = (
   node: MarkdownAstNode,
@@ -324,9 +339,11 @@ function MarkdownCode({
 function MarkdownLink({
   children,
   href,
+  node,
 }: {
   children?: ReactNode;
   href?: string;
+  node?: ReactMarkdownNode;
 }) {
   const mentionsEnabled = useContext(MentionsEnabledContext);
 
@@ -341,9 +358,16 @@ function MarkdownLink({
   }
 
   // Handle mention links (comment views only, see MentionsEnabledContext).
+  // Only links the mention pass marked — an `@` glued to a well-formed
+  // `user:<id>` href, the shape the server validates on write — render as a
+  // badge; a bare `[Name](user:id)` stays an unsafe link so it cannot spoof a
+  // badge with an unvalidated display name or user id.
   // getNodeTextContent keeps markdown characters in a stored display name
   // (`*Maya*`, backticks, brackets) from flattening to "[object Object]".
-  const userId = mentionsEnabled && href ? parseMentionUserHref(href) : null;
+  const userId =
+    mentionsEnabled && isMentionLinkNode(node) && href
+      ? parseMentionUserHref(href)
+      : null;
   if (userId) {
     return (
       <MentionBadge
@@ -384,17 +408,21 @@ function MarkdownLink({
 }
 
 /**
- * Removes the literal `@` that a stored mention keeps in front of its link
- * (`@[Name](user:id)`). MentionBadge renders its own `@`, so the stored
- * character has to go once the link renders as a badge or the name shows as
- * `@@Name`. Only the `@` glued to a well-formed mention link is removed — an
- * extra typed one (`@@[Name](user:id)`) stays visible.
+ * Marks stored mention links and removes the literal `@` they keep in front
+ * of the link (`@[Name](user:id)`). MentionBadge renders its own `@`, so the
+ * stored character has to go once the link renders as a badge or the name
+ * shows as `@@Name`. Only the `@` glued to a well-formed mention link is
+ * consumed — an extra typed one (`@@[Name](user:id)`) stays visible.
+ *
+ * The marker (see MENTION_LINK_DATA_ATTRIBUTE) doubles as the render-time
+ * mention gate: it is only set when the stored text matched the same shape
+ * the server validated on write, so renderers can trust it.
  */
-const stripMentionMarkerBeforeMentionLinks = (node: MarkdownAstNode): void => {
+const markMentionLinks = (node: MarkdownAstNode): void => {
   const children = node.children;
   if (!Array.isArray(children)) return;
 
-  for (const child of children) stripMentionMarkerBeforeMentionLinks(child);
+  for (const child of children) markMentionLinks(child);
 
   for (let index = 0; index < children.length - 1; index += 1) {
     const current = children[index];
@@ -409,19 +437,26 @@ const stripMentionMarkerBeforeMentionLinks = (node: MarkdownAstNode): void => {
     )
       continue;
     current.value = current.value.slice(0, -1);
+    next.data = {
+      ...next.data,
+      hProperties: {
+        ...next.data?.hProperties,
+        [MENTION_LINK_DATA_ATTRIBUTE]: "",
+      },
+    };
   }
 };
 
-const remarkMentionMarkerStripper = () => (tree: MarkdownAstNode) => {
-  stripMentionMarkerBeforeMentionLinks(tree);
+const remarkMentionLinkMarker = () => (tree: MarkdownAstNode) => {
+  markMentionLinks(tree);
 };
 
 const remarkPluginsDefault = [remarkGfm];
 const remarkPluginsWithPromptRefs = [remarkGfm, remarkPromptReferences];
-const remarkPluginsWithMentions = [remarkGfm, remarkMentionMarkerStripper];
+const remarkPluginsWithMentions = [remarkGfm, remarkMentionLinkMarker];
 const remarkPluginsWithMentionsAndPromptRefs = [
   remarkGfm,
-  remarkMentionMarkerStripper,
+  remarkMentionLinkMarker,
   remarkPromptReferences,
 ];
 const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
@@ -438,15 +473,19 @@ const markdownUrlTransform: NonNullable<Options["urlTransform"]> = (
  * Comment views (`enableMentions`) additionally let mention hrefs through,
  * which `defaultUrlTransform` strips (it only keeps http(s), mailto, irc(s)
  * and xmpp) — that stripping is why mention badges never rendered (#21698).
- * Only well-formed `user:<id>` hrefs pass; everything else, including
- * `javascript:`, still goes through the default sanitization.
+ * Only links the mention pass marked (see MENTION_LINK_DATA_ATTRIBUTE) pass,
+ * so a bare `[Name](user:id)` — which the server never validated — keeps
+ * going through default sanitization, as does everything else, including
+ * `javascript:`.
  */
 const markdownUrlTransformWithMentions: NonNullable<Options["urlTransform"]> = (
   url,
   key,
   node,
 ) =>
-  key === "href" && parseMentionUserHref(url) !== null
+  key === "href" &&
+  parseMentionUserHref(url) !== null &&
+  isMentionLinkNode(node)
     ? url
     : markdownUrlTransform(url, key, node);
 

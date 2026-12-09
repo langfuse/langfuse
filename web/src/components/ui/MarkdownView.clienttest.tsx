@@ -420,11 +420,35 @@ describe("MarkdownView comment mention badges", () => {
     },
   );
 
-  it("renders a bare user: link without a preceding @ as a single badge", () => {
+  it("keeps a bare user: link without a preceding @ blocked as an unsafe link", () => {
+    // The server only sanitizes `@[Name](user:id)` (MENTION_REGEX requires the
+    // `@`), so a bare link never had its user validated. Badging it anyway
+    // would let a comment spoof mention badges for arbitrary display names,
+    // so it must fall through to the unsafe-link rendering.
     const { container } = renderWithMentions("[Maya](user:user-123)");
 
+    expect(container.querySelector("[data-user-id]")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).toBe("Maya");
+  });
+
+  it("blocks a bare user: link without the comment opt-in", () => {
+    const { container } = render(
+      <MarkdownView markdown="[Maya](user:user-123)" />,
+    );
+
+    expect(container.querySelector("[data-user-id]")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+    expect(container.textContent).toBe("Maya");
+  });
+
+  it("keeps one literal @ when a comment starts a mention with two", () => {
+    // Only the `@` glued to the mention link is consumed; a typed extra one
+    // stays visible, so the comment reads `@@Maya`, not `Maya`.
+    const { container } = renderWithMentions("@@[Maya](user:user-123)");
+
+    expect(container.textContent).toBe("@@Maya");
     expect(mentionBadge(container, "user-123")!.textContent).toBe("@Maya");
-    expect(container.textContent).toBe("@Maya");
   });
 
   it("keeps a user: link whose user id has an invalid shape as plain text", () => {
