@@ -62,6 +62,7 @@ describe("OtelIngestionProcessor Vercel AI SDK Bedrock cache writes", () => {
         int("gen_ai.usage.input_tokens", 2310),
         int("gen_ai.usage.output_tokens", 5),
         int("ai.usage.cachedInputTokens", 300),
+        int("ai.usage.inputTokenDetails.noCacheTokens", 10),
         int("ai.usage.inputTokenDetails.cacheReadTokens", 300),
         int("ai.usage.inputTokenDetails.cacheWriteTokens", 2000),
         providerMetadata({ cacheWriteInputTokens: 2000 }),
@@ -72,6 +73,17 @@ describe("OtelIngestionProcessor Vercel AI SDK Bedrock cache writes", () => {
         input_cached_tokens: 300,
         input_cache_write: 2000,
       },
+    },
+    {
+      sdk: "@ai-sdk/amazon-bedrock <=4.0.12, input excludes cache writes but emits their breakdown",
+      attributes: [
+        int("gen_ai.usage.input_tokens", 10),
+        int("gen_ai.usage.output_tokens", 5),
+        int("ai.usage.inputTokenDetails.noCacheTokens", 10),
+        int("ai.usage.inputTokenDetails.cacheWriteTokens", 2000),
+        providerMetadata({ cacheWriteInputTokens: 2000 }),
+      ],
+      expected: { input: 10, output: 5, input_cache_write: 2000 },
     },
     {
       sdk: "ai@5, input already excludes cache tokens",
