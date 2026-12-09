@@ -136,6 +136,194 @@ describe("dashboard.executeQuery version contract", () => {
     orderBy: null,
   };
 
+  it("settles logical agent spans before lists, facets, pagination and aggregate measures", async () => {
+    const start = new Date("2026-02-10T00:00:00Z");
+    const traceId = randomUUID();
+    const runIds = [`first-${randomUUID()}`, `second-${randomUUID()}`];
+    const modelId = `model-${randomUUID()}`;
+    const retiredId = `retired-${randomUUID()}`;
+    const boundaryId = `boundary-${randomUUID()}`;
+    const deletedId = `deleted-${randomUUID()}`;
+    const reassignedUserId = `reassigned-${randomUUID()}`;
+    const metadata = (name = "Researcher", operation = "invoke_agent") => ({
+      "attributes.gen_ai.agent.name": name,
+      "attributes.gen_ai.operation.name": operation,
+      "scope.name": "pydantic-ai",
+    });
+    const row = (
+      id: string,
+      minute: number,
+      newer = false,
+      overrides: Parameters<typeof createEvent>[0] = {},
+    ) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: traceId,
+        id,
+        span_id: id,
+        start_time: new Date(start.getTime() + minute * 60_000),
+        event_ts: new Date(start.getTime() + (newer ? 20 : 10) * 60_000),
+        user_id: "selected-user",
+        type: "SPAN",
+        name: id,
+        metadata_names: Object.keys(metadata()),
+        metadata_values: Object.values(metadata()),
+        source: "ingestion-api-backfill",
+        cost_details: {},
+        ...overrides,
+      });
+    const first = row(runIds[0], 1);
+    const second = row(runIds[1], 2);
+    const model = row(modelId, 3, true, {
+      type: "GENERATION",
+      cost_details: { total: 3 },
+      metadata_values: Object.values(metadata("Researcher", "chat")),
+    });
+    await createEventsCh([
+      first,
+      { ...first, source: "ingestion-api-dual-write" },
+      second,
+      { ...second, source: "ingestion-api-dual-write" },
+      row(modelId, 3, false, {
+        type: "GENERATION",
+        cost_details: { total: 100 },
+        metadata_values: Object.values(metadata("Researcher", "chat")),
+      }),
+      model,
+      { ...model, source: "ingestion-api-dual-write" },
+      row(retiredId, 4),
+      row(retiredId, 4, true, {
+        metadata_values: Object.values(metadata("Planner")),
+      }),
+      row(boundaryId, 5),
+      row(boundaryId, 5, true, {
+        metadata_values: Object.values(metadata("Researcher", "chat")),
+      }),
+      row(deletedId, 6),
+      row(deletedId, 6, true, { is_deleted: 1 }),
+      row(reassignedUserId, 7),
+      row(reassignedUserId, 7, true, { user_id: "other-user" }),
+    ]);
+    const caller = makeCaller({ v4BetaEnabled: true });
+    const filter = [
+      {
+        type: "datetime" as const,
+        column: "startTime",
+        operator: ">=" as const,
+        value: start,
+      },
+      {
+        type: "datetime" as const,
+        column: "startTime",
+        operator: "<=" as const,
+        value: new Date(start.getTime() + 3_600_000),
+      },
+      {
+        type: "string" as const,
+        column: "userId",
+        operator: "=" as const,
+        value: "selected-user",
+      },
+    ];
+    const base = { projectId, filter, searchQuery: null, searchType: [] };
+    const scope = { name: "Researcher" };
+    const runs = { ...base, agentScope: { ...scope, kind: "runs" as const } };
+    const pages = await Promise.all(
+      [1, 2].map((page) =>
+        caller.events.all({
+          ...runs,
+          orderBy: { column: "startTime", order: "DESC" },
+          page,
+          limit: 1,
+        }),
+      ),
+    );
+    expect(
+      pages.flatMap((page) =>
+        page.observations.map((observation) => observation.id),
+      ),
+    ).toEqual(runIds.toReversed());
+    const secondInTrace = await caller.events.all({
+      ...runs,
+      filter: [
+        ...filter,
+        {
+          type: "positionInTrace",
+          column: "positionInTrace",
+          key: "nthFromStart",
+          operator: "=",
+          value: 2,
+        },
+      ],
+      orderBy: null,
+      page: 1,
+      limit: 10,
+    });
+    expect(
+      secondInTrace.observations.map((observation) => observation.id),
+    ).toEqual([runIds[1]]);
+    await expect(
+      caller.events.countAll({ ...runs, orderBy: null }),
+    ).resolves.toEqual({ totalCount: 2, uniqueTraceCount: 1 });
+    await expect(
+      caller.events.countAll({ ...base, agentScope: scope, orderBy: null }),
+    ).resolves.toEqual({ totalCount: 4, uniqueTraceCount: 1 });
+    const facets = await caller.events.filterOptions({
+      projectId,
+      agentScope: scope,
+      filter,
+      startTimeFilter: filter.filter(
+        (condition) => condition.type === "datetime",
+      ),
+      columns: ["type"],
+      includeApproxCount: true,
+    });
+    expect(facets.type).toEqual(
+      expect.arrayContaining([
+        { value: "SPAN", count: 3 },
+        { value: "GENERATION", count: 1 },
+      ]),
+    );
+    const aggregate: QueryType = {
+      view: "observations",
+      dimensions: [],
+      metrics: [
+        { measure: "count", aggregation: "count" },
+        { measure: "totalCost", aggregation: "sum" },
+      ],
+      filters: [filter[2]],
+      timeDimension: { granularity: "hour" },
+      fromTimestamp: start.toISOString(),
+      toTimestamp: new Date(start.getTime() + 3_600_000).toISOString(),
+      orderBy: null,
+    };
+    for (const optimized of [false, true]) {
+      const observations = await executeQuery(
+        projectId,
+        aggregate,
+        "v2",
+        optimized,
+        { agentScope: scope },
+      );
+      expect(
+        observations.reduce((sum, item) => sum + Number(item.count_count), 0),
+      ).toBe(4);
+      expect(
+        observations.reduce((sum, item) => sum + Number(item.sum_totalCost), 0),
+      ).toBe(3);
+      const executions = await executeQuery(
+        projectId,
+        aggregate,
+        "v2",
+        optimized,
+        { agentScope: runs.agentScope },
+      );
+      expect(
+        executions.reduce((sum, item) => sum + Number(item.count_count), 0),
+      ).toBe(2);
+    }
+  });
+
   it("applies agent scope before dashboard time buckets and aggregations", async () => {
     const start = new Date("2026-01-02T00:00:00.000Z");
     const boundaryId = randomUUID();

@@ -1130,6 +1130,9 @@ async function getObservationsFromEventsTableInternal<T>(
         "e.span_id",
         `ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ${direction}, e.event_ts ${direction}, e.span_id ${direction}) as _rn`,
       )
+      .when(Boolean(opts.agentScope), (b) =>
+        b.latestSpans(rowConditions.startTime).whereRaw("e.is_deleted = 0"),
+      )
       .when(rowConditions.requiresEventsFull, (b) => b.forceFullTable())
       .where(rowConditionClause(rowConditions.events))
       .where(rowConditionClause(rowConditions.search));

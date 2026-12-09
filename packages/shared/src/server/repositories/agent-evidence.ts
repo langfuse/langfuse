@@ -88,7 +88,10 @@ const AGENT_NAME_PAIR_LIMIT = 2000;
 
 type AgentSpanKey = { traceId: string; spanId: string };
 
-/** Revisions can move across periods; settle only the bounded candidate keys. */
+/**
+ * Core revision discovery crosses time partitions for the bounded candidate pairs.
+ * Value reads use only their latest in-period keys, so moved revisions cannot revive old labels.
+ */
 const latestAgentSpanKeysInPeriod = (
   pairs: AgentSpanKey[],
   fromTimestamp: Date,
@@ -186,12 +189,14 @@ export async function getAgentCallCandidates(
   };
 }
 
-/** A bounded trace projection with only structure and agent identity/boundary evidence. */
+/**
+ * Resolves complete ancestry across the trace's history within span, time and byte budgets.
+ * Core-only bounds cross time partitions for one authorized project/trace; the identity
+ * projection then uses those native bounds. No trace payload columns are selected.
+ */
 export async function getAgentTraceStructure(params: {
   projectId: string;
   traceId: string;
-  fromTimestamp: Date;
-  toTimestamp: Date;
   selection?: AgentEvidenceSelection;
   limit?: number;
   timeoutMs?: number;

@@ -36,6 +36,25 @@ describe("metrics timestamp compatibility", () => {
   );
 });
 
+describe("metrics public boundaries", () => {
+  it("keeps price evidence on internal dashboard queries", () => {
+    const input = {
+      view: "observations",
+      dimensions: [],
+      filters: [],
+      timeDimension: null,
+      orderBy: null,
+      metrics: [{ measure: "pricedObservationCount", aggregation: "sum" }],
+      fromTimestamp: "2026-02-01T00:00:00Z",
+      toTimestamp: "2026-02-02T00:00:00Z",
+    };
+    expect(querySchema.safeParse(input).success).toBe(true);
+    expect(
+      GetMetricsV2Query.safeParse({ query: JSON.stringify(input) }).success,
+    ).toBe(false);
+  });
+});
+
 describe("/api/public/metrics API Endpoint", () => {
   // Test setup variables
   const testTraces: Array<{

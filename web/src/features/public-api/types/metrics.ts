@@ -26,6 +26,9 @@ export const publicGranularities = granularities.extract([
   "month",
 ]);
 
+export const isPublicMetricsMeasure = (measure: string) =>
+  measure !== "pricedObservationCount";
+
 /**
  * Query Object Structure
  */
@@ -106,7 +109,11 @@ export const MetricsQueryObjectV2 = z
   .object({
     view: viewsV2,
     dimensions: z.array(dimension).optional().default([]),
-    metrics: z.array(metric),
+    metrics: z.array(
+      metric.refine(({ measure }) => isPublicMetricsMeasure(measure), {
+        message: "Invalid metric",
+      }),
+    ),
     filters: singleFilterList.optional().default([]),
     timeDimension: z
       .object({

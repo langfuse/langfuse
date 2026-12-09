@@ -351,6 +351,10 @@ export const buildEventsObservationRowSelection = ({
     ordersByTraceScore;
   // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsQueryBuilder({ projectId });
+  if (agentScope)
+    queryBuilder
+      .latestSpans(rowConditions.startTime)
+      .whereRaw("e.is_deleted = 0");
 
   if (needsObservationScores) {
     queryBuilder

@@ -1,4 +1,6 @@
 import { OBSERVATIONS_TO_TRACE_INTERVAL } from "../../repositories/constants";
+import { bindUtcDateTimeParam } from "../../clickhouse/client";
+import { EVENTS_LOGICAL_SPAN_STRATEGY } from "../../query-ast/schema";
 import {
   FIELD_SETS,
   isEventsFieldKey,
@@ -484,6 +486,10 @@ abstract class BaseEventsQueryBuilder extends AbstractCTEQueryBuilder {
     return "events_core";
   }
 
+  protected buildFromSection(): string {
+    return `FROM ${this.getTableName()} e${this.buildSampleSection()}`;
+  }
+
   /**
    * Build the final query string
    */
@@ -500,8 +506,7 @@ abstract class BaseEventsQueryBuilder extends AbstractCTEQueryBuilder {
     parts.push(this.buildSelectClause());
 
     // FROM - choose table based on data requirements
-    const tableName = this.getTableName();
-    parts.push(`FROM ${tableName} e${this.buildSampleSection()}`);
+    parts.push(this.buildFromSection());
 
     // JOINs
     const joinSection = this.buildJoinSection();
@@ -567,6 +572,7 @@ abstract class BaseEventsQueryBuilder extends AbstractCTEQueryBuilder {
  * @deprecated Use `getClickhouseKysely().selectFrom("events as e")` with `eventsRowFieldSelects` and `compileClickhouseQuery`.
  */
 export class EventsQueryBuilder extends BaseEventsQueryBuilder {
+  private latestSpanBounds?: { from?: number; to?: number };
   private ioFields:
     | { mode: "full" }
     | { mode: "truncated"; charLimit?: number }
@@ -591,6 +597,46 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder {
    */
   constructor(options: { projectId: string | NoProjectIdType }) {
     super(options);
+  }
+
+  /** Settles revisions inside the native period before row predicates or aggregation. */
+  latestSpans(bounds: { from?: number; to?: number }): this {
+    this.latestSpanBounds = bounds;
+    return this;
+  }
+
+  protected override buildFromSection(): string {
+    if (!this.latestSpanBounds) return super.buildFromSection();
+    const conditions: string[] = [];
+    if (this.projectId !== NoProjectId)
+      conditions.push("e.project_id = {projectId: String}");
+    for (const [bound, operator] of [
+      ["from", ">="],
+      ["to", "<="],
+    ] as const) {
+      const value = this.latestSpanBounds[bound];
+      if (value === undefined) continue;
+      const parameter = `agentLatest${bound}`;
+      const { placeholder, value: boundValue } = bindUtcDateTimeParam(
+        parameter,
+        new Date(value),
+      );
+      this.params[parameter] = boundValue;
+      conditions.push(`e.start_time ${operator} ${placeholder}`);
+    }
+    const sampleFactor =
+      this.sampleRowCount === null
+        ? ""
+        : ", e._sample_factor AS _sample_factor";
+    const strategy = EVENTS_LOGICAL_SPAN_STRATEGY;
+    return [
+      `FROM (SELECT e.*${sampleFactor}`,
+      `FROM ${this.getTableName()} e${this.buildSampleSection()}`,
+      conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "",
+      `ORDER BY e.${strategy.version} DESC LIMIT 1 BY ${strategy.key.map((column) => `e.${column}`).join(", ")}) e`,
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
 
   /**

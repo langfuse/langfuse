@@ -80,7 +80,10 @@ export const agentsRouter = createTRPCRouter({
     agentsProcedure.input(z.object({ traceId: z.string().min(1) })),
     { resourceType: "trace", action: "read", idKey: "traceId" },
     async ({ input, audit }) => {
-      const structure = await getAgentTraceStructure(input);
+      const structure = await getAgentTraceStructure({
+        projectId: input.projectId,
+        traceId: input.traceId,
+      });
       audit.refs(observationRefs(structure.observations));
       audit.count(structure.observations.length);
       return structure;
@@ -119,8 +122,6 @@ export const agentsRouter = createTRPCRouter({
           const structure = await getAgentTraceStructure({
             projectId: input.projectId,
             traceId: candidate.traceId,
-            fromTimestamp: input.fromTimestamp,
-            toTimestamp: input.toTimestamp,
             selection,
             limit: Math.min(
               AGENT_TRACE_SPAN_LIMIT,

@@ -28,6 +28,7 @@ import {
   arrayJoinElements,
   useFinal,
 } from "../../../server/query-ast/extensions";
+import { latestEventsInPeriod } from "../../../server/query-ast/eventRelations";
 import {
   lowerEventsFieldCondition,
   lowerEventsPredicate,
@@ -165,7 +166,11 @@ function astObservationsSource({
 }): ViewSource<ObservationsDb, "e"> {
   const db = getClickhouseKysely();
   // from events_truncated as e where <filters> and e.start_time between <from> and <to>
-  let events = db.selectFrom("events_truncated as e");
+  let events = agentScope
+    ? db
+        .selectFrom(latestEventsInPeriod(from, to).as("e"))
+        .where("e.is_deleted", "=", 0)
+    : db.selectFrom("events_truncated as e");
   if (agentScope) {
     events = events.where((eb) =>
       lowerEventsPredicate(eb, agentScopePredicate(agentScope)),
