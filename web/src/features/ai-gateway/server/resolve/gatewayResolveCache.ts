@@ -277,19 +277,20 @@ export async function evictUserGatewayResolveCache(
     where: { orgId: p.orgId, userId: { in: p.userIds } },
     select: { grantId: true },
   });
+  // Access tokens are stored under the hash the gateway caches them by.
   const tokens =
     grants.length === 0
       ? []
       : await prisma.oidcProviderRecord.findMany({
           where: {
             grantId: { in: grants.map(({ grantId }) => grantId) },
-            tokenHash: { not: null },
+            model: "AccessToken",
           },
-          select: { tokenHash: true },
+          select: { id: true },
         });
   const hashes = [
     ...keys.flatMap(({ fastHashedSecretKey }) => fastHashedSecretKey ?? []),
-    ...tokens.flatMap(({ tokenHash }) => tokenHash ?? []),
+    ...tokens.map(({ id }) => id),
   ];
   await Promise.all(hashes.map(invalidateGatewayResolveCacheForApiKey));
 }

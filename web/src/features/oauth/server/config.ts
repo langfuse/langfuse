@@ -1,4 +1,5 @@
 import { env } from "@/src/env.mjs";
+import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 
 // The prefixes let the public API tell OAuth tokens from API keys without a lookup.
@@ -10,6 +11,15 @@ export const OAUTH_MOUNT_PATH = "/api/oauth";
 export function isOAuthAccessToken(token: string): boolean {
   return token.startsWith(ACCESS_TOKEN_PREFIX);
 }
+
+/** presentsOAuthAccessToken tells whether an Authorization header carries an OAuth access token, so errors can answer in OAuth terms. */
+export function presentsOAuthAccessToken(header: string | undefined): boolean {
+  const credential = parseAuthorizationHeader(header);
+  return credential.kind === "bearer" && isOAuthAccessToken(credential.token);
+}
+
+/** OAUTH_INVALID_TOKEN_CHALLENGE is the RFC 6750 challenge for a missing, expired or revoked access token. */
+export const OAUTH_INVALID_TOKEN_CHALLENGE = 'Bearer error="invalid_token"';
 
 export function isOAuthServerEnabled(): boolean {
   return env.LANGFUSE_OAUTH_SERVER_ENABLED === "true";

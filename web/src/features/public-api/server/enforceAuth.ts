@@ -215,22 +215,32 @@ async function missingOAuthProjectError(
   if (!orgId || !organization) {
     return infrastructureError(`Missing bound org on credential`);
   }
-  const projectIds = organization.projectIds.filter((projectId) =>
-    userCanReadProject(context, orgId, projectId),
+  // Both policy sets: a token without project:read doesn't get to list names.
+  const projectIds = organization.projectIds.filter(
+    (projectId) =>
+      authorize(
+        { policies: context.policies },
+        OrganizationId(orgId),
+        "project:read",
+        ProjectId(projectId),
+      ).success,
   );
   try {
-    const projects = await prisma.project.findMany({
-      where: { id: { in: projectIds }, deletedAt: null },
-      select: { id: true, name: true },
-      orderBy: { name: "asc" },
-      take: 50,
-    });
+    const projects =
+      projectIds.length === 0
+        ? []
+        : await prisma.project.findMany({
+            where: { id: { in: projectIds }, deletedAt: null },
+            select: { id: true, name: true },
+            orderBy: { name: "asc" },
+            take: 50,
+          });
     const list =
       projects.length > 0
-        ? projects.map(({ id, name }) => `${name} (${id})`).join(", ")
-        : "none";
+        ? ` Projects you can use: ${projects.map(({ id, name }) => `${name} (${id})`).join(", ")}.`
+        : "";
     return forbiddenError(
-      `This OAuth access token covers an organization. Name the project with the '${projectIdHeader}' header or the 'projectId' query parameter. Projects you can use: ${list}.`,
+      `This OAuth access token covers an organization. Name the project with the '${projectIdHeader}' header or the 'projectId' query parameter.${list}`,
     );
   } catch (error) {
     return infrastructureError(

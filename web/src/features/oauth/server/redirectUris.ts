@@ -1,37 +1,53 @@
 /**
- * Hosted MCP clients whose fixed HTTPS callbacks self-registered clients may
- * use. Any other HTTPS host would let a stranger register a client that sends
- * authorization codes to a site they control.
+ * The fixed callbacks of hosted MCP clients that self-registered clients may
+ * use, matched exactly: another page on these hosts that reflects or forwards
+ * the query string would hand the code to whoever started the flow.
  */
-const HOSTED_CALLBACK_HOSTS = new Set([
-  "claude.ai",
-  "claude.com",
-  "chatgpt.com",
-  "vscode.dev",
-  "insiders.vscode.dev",
+const HOSTED_CALLBACKS = new Set([
+  "https://claude.ai/api/mcp/auth_callback",
+  "https://claude.com/api/mcp/auth_callback",
+  "https://chatgpt.com/connector_platform_oauth_redirect",
+  "https://vscode.dev/redirect",
+  "https://insiders.vscode.dev/redirect",
 ]);
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-/** Schemes a browser runs or reads locally; never valid as a redirect. */
-const FORBIDDEN_SCHEMES = new Set([
-  "javascript:",
-  "data:",
-  "file:",
-  "vbscript:",
-  "about:",
-  "blob:",
-  "ftp:",
-  "ws:",
-  "wss:",
+/**
+ * Desktop MCP clients whose schemes are not reverse-DNS. Any other scheme must
+ * be reverse-DNS (RFC 8252 §7.1), which keeps out schemes that open the URL in
+ * a browser, such as `microsoft-edge:` or `googlechromes:`, and so would send
+ * the code to a website.
+ */
+const DESKTOP_CLIENT_SCHEMES = new Set([
+  "cursor:",
+  "vscode:",
+  "vscode-insiders:",
+  "windsurf:",
 ]);
 
-const SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:$/;
+const REVERSE_DNS_SCHEME = /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:$/;
+
+/**
+ * isAdminRedirectUri reports whether an operator may register a redirect URI:
+ * any https callback, an http one on loopback only (RFC 9700 §2.1), or an app
+ * scheme. Plain http elsewhere would send codes over the network unencrypted.
+ */
+export function isAdminRedirectUri(uri: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (url.protocol === "http:") return LOOPBACK_HOSTS.has(url.hostname);
+  return true;
+}
 
 /**
  * isRegistrableRedirectUri reports whether a client that registers itself may
  * use a redirect URI: an http loopback callback on any port (RFC 8252 §7.3), a
- * private-use scheme such as `cursor://` (RFC 8252 §7.1), or a callback on a
+ * private-use scheme such as `cursor://` (RFC 8252 §7.1), or the callback of a
  * known hosted MCP client.
  */
 export function isRegistrableRedirectUri(uri: string): boolean {
@@ -43,8 +59,11 @@ export function isRegistrableRedirectUri(uri: string): boolean {
   }
   if (url.hash || url.username || url.password) return false;
   if (url.protocol === "http:") return LOOPBACK_HOSTS.has(url.hostname);
-  if (url.protocol === "https:") return HOSTED_CALLBACK_HOSTS.has(url.hostname);
+  if (url.protocol === "https:") {
+    return !url.search && HOSTED_CALLBACKS.has(`${url.origin}${url.pathname}`);
+  }
   return (
-    !FORBIDDEN_SCHEMES.has(url.protocol) && SCHEME_PATTERN.test(url.protocol)
+    DESKTOP_CLIENT_SCHEMES.has(url.protocol) ||
+    REVERSE_DNS_SCHEME.test(url.protocol)
   );
 }

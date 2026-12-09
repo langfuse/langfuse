@@ -32,7 +32,13 @@ import { type ServerContext } from "@/src/features/mcp/types";
 import { getAuditRequestContext } from "@/src/features/audit-logs/server/getAuditRequestContext";
 import { addUserToSpan, logger } from "@langfuse/shared/src/server";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
-import { BaseError, ForbiddenError, safeJsonParse } from "@langfuse/shared";
+import {
+  BaseError,
+  ForbiddenError,
+  safeJsonParse,
+  UnauthorizedError,
+} from "@langfuse/shared";
+import { ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
 import {
@@ -45,6 +51,7 @@ import {
   getMcpResource,
   getMcpResourceMetadataUrl,
   isOAuthServerEnabled,
+  presentsOAuthAccessToken,
 } from "@/src/features/oauth/server/config";
 import { MCP_SCOPES } from "@/src/features/oauth/scopes";
 
@@ -187,7 +194,12 @@ export default async function handler(
 
     // Format error for user (never throw from handler)
     if (!res.headersSent) {
-      const mcpError = formatErrorForUser(error);
+      const oauth = presentsOAuthAccessToken(req.headers.authorization);
+      // A rejected OAuth token gets its own reason, not the API-key setup hint.
+      const mcpError =
+        oauth && error instanceof UnauthorizedError
+          ? { code: ProtocolErrorCode.InvalidRequest, message: error.message }
+          : formatErrorForUser(error);
 
       // Return appropriate HTTP status based on error type
       let status = 500;
@@ -207,7 +219,7 @@ export default async function handler(
           "WWW-Authenticate",
           isOAuthServerEnabled()
             ? [
-                `Bearer resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`,
+                `Bearer ${oauth ? 'error="invalid_token", ' : ""}resource_metadata="${getMcpResourceMetadataUrl()}", scope="${MCP_SCOPES.join(" ")}"`,
                 basic,
               ]
             : basic,

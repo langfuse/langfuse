@@ -5,6 +5,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
+import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { isOAuthServerEnabled } from "@/src/features/oauth/server/config";
 
 const UpdateApplicationSchema = z.object({ firstParty: z.boolean() });
@@ -59,13 +60,20 @@ export default async function handler(
     return;
   }
 
+  const ofClient = { payload: { path: ["clientId"], equals: clientId } };
+  const accessTokens = await prisma.oidcProviderRecord.findMany({
+    where: { model: "AccessToken", ...ofClient },
+    select: { id: true },
+  });
   const [deleted] = await prisma.$transaction([
     prisma.oAuthApplication.deleteMany({ where: { clientId } }),
-    prisma.oidcProviderRecord.deleteMany({
-      where: { payload: { path: ["clientId"], equals: clientId } },
-    }),
+    prisma.oidcProviderRecord.deleteMany({ where: ofClient }),
     prisma.oAuthGrantOrganization.deleteMany({ where: { clientId } }),
   ]);
+  // The gateway would otherwise keep accepting them until its cache expires.
+  await Promise.all(
+    accessTokens.map(({ id }) => invalidateGatewayResolveCacheForApiKey(id)),
+  );
   if (deleted.count === 0) {
     res.status(404).json({ error: "OAuth application not found" });
     return;

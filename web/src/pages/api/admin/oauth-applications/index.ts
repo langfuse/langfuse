@@ -12,11 +12,23 @@ import {
 } from "@/src/features/oauth/server/applications";
 import { isOAuthServerEnabled } from "@/src/features/oauth/server/config";
 import { getOAuthProvider } from "@/src/features/oauth/server/provider";
+import { isAdminRedirectUri } from "@/src/features/oauth/server/redirectUris";
 import { isApiScope } from "@/src/features/oauth/scopes";
 
 const CreateApplicationSchema = z.object({
   name: z.string().trim().min(1).max(200),
-  redirectUris: z.array(z.string().max(2000)).min(1).max(20),
+  redirectUris: z
+    .array(
+      z
+        .string()
+        .max(2000)
+        .refine(
+          isAdminRedirectUri,
+          "Use https, an app scheme or loopback http",
+        ),
+    )
+    .min(1)
+    .max(20),
   scopes: z
     .array(z.string().refine(isApiScope, "Unknown Langfuse API scope"))
     .default([]),

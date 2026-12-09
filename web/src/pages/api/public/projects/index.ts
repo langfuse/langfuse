@@ -6,6 +6,10 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import {
+  OAUTH_INVALID_TOKEN_CHALLENGE,
+  presentsOAuthAccessToken,
+} from "@/src/features/oauth/server/config";
 
 /** projectKeyRequired is the 403 body when the project-scoped GET receives a non-project key. */
 const projectKeyRequired =
@@ -31,11 +35,16 @@ export default async function handler(
     });
     if (!auth.success) {
       const status = auth.error.httpCode;
+      const oauth = presentsOAuthAccessToken(req.headers.authorization);
+      if (oauth && status === 401) {
+        res.setHeader("WWW-Authenticate", OAUTH_INVALID_TOKEN_CHALLENGE);
+      }
       return res.status(status).json({
-        message: status === 403 ? projectKeyRequired : auth.error.message,
+        message:
+          status === 403 && !oauth ? projectKeyRequired : auth.error.message,
       });
     }
-    // project:read guarantees a project-scoped key, so projectId is always set.
+    // project:read guarantees a project-scoped credential, so projectId is always set.
     const projectId = auth.scope.projectId as string;
 
     try {

@@ -140,10 +140,11 @@ export class GatewayResolveRepository {
     providers: GatewayProvider[];
   }) {
     const now = new Date();
+    // Access tokens are stored under the same salted hash the gateway sends.
     const token = await this.prisma.oidcProviderRecord.findFirst({
       where: {
         model: "AccessToken",
-        tokenHash: params.fastHashedSecretKey,
+        id: params.fastHashedSecretKey,
         expiresAt: { gt: now },
       },
       select: { payload: true, grantId: true, expiresAt: true },
