@@ -5,6 +5,7 @@ import { StringParam, useQueryParam } from "use-query-params";
 import { ErrorBoundary } from "@sentry/nextjs";
 import { GitBranch } from "@langfuse/icons";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
+import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import {
   useTraceData,
@@ -52,9 +53,8 @@ function SingleTraceMessagesView({
   const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
   const { selectNode } = useSelection();
   const [, setTraceView] = useQueryParam("traceView", StringParam);
-  const router = useRouter();
   const { isEmbedded } = useTracePresentation();
-  const { messageTrace, sessionNavigation } = useTraceMessagesNavigation();
+  const { messageTrace } = useTraceMessagesNavigation();
   const { data, state } = useTraceMessagesTranscript(
     {
       context: "other",
@@ -102,28 +102,6 @@ function SingleTraceMessagesView({
       }
     >
       <div className="flex h-full min-h-0 w-full flex-col">
-        {/* An embed has its own way to step through traces. */}
-        {sessionNavigation && !isEmbedded ? (
-          <SessionTraceNavigationBar
-            position={sessionNavigation.position}
-            total={sessionNavigation.total}
-            sessionHref={sessionNavigation.sessionHref}
-            currentTraceId={sessionNavigation.currentTraceId}
-            timeline={sessionNavigation.timeline}
-            onSelectTrace={(traceId) => {
-              const selected = sessionNavigation.timeline.find(
-                (span) => span.id === traceId,
-              );
-              openNeighbor(router, selected?.link)?.();
-            }}
-            onPrevious={openNeighbor(router, sessionNavigation.previous)}
-            onNext={openNeighbor(router, sessionNavigation.next)}
-            previousHref={sessionNavigation.previous?.href}
-            nextHref={sessionNavigation.next?.href}
-            previousShallow={sessionNavigation.previous?.shallow}
-            nextShallow={sessionNavigation.next?.shallow}
-          />
-        ) : null}
         <div
           className={cn(
             "flex min-h-0 flex-1 flex-col gap-3",
@@ -150,6 +128,43 @@ function SingleTraceMessagesView({
         </div>
       </div>
     </ErrorBoundary>
+  );
+}
+
+function TraceViewTabBar({
+  sessionNavigation: showSessionNavigation,
+  ...tabBar
+}: Pick<ComponentProps<typeof TabBar>, "label" | "tabs"> & {
+  sessionNavigation: boolean;
+}) {
+  const router = useRouter();
+  const { sessionNavigation } = useTraceMessagesNavigation({
+    enabled: showSessionNavigation,
+  });
+  return (
+    <TabBar {...tabBar}>
+      {showSessionNavigation && sessionNavigation ? (
+        <SessionTraceNavigationBar
+          position={sessionNavigation.position}
+          total={sessionNavigation.total}
+          sessionHref={sessionNavigation.sessionHref}
+          currentTraceId={sessionNavigation.currentTraceId}
+          timeline={sessionNavigation.timeline}
+          onSelectTrace={(traceId) => {
+            const selected = sessionNavigation.timeline.find(
+              (span) => span.id === traceId,
+            );
+            openNeighbor(router, selected?.link)?.();
+          }}
+          onPrevious={openNeighbor(router, sessionNavigation.previous)}
+          onNext={openNeighbor(router, sessionNavigation.next)}
+          previousHref={sessionNavigation.previous?.href}
+          nextHref={sessionNavigation.next?.href}
+          previousShallow={sessionNavigation.previous?.shallow}
+          nextShallow={sessionNavigation.next?.shallow}
+        />
+      ) : null}
+    </TabBar>
   );
 }
 
@@ -193,3 +208,6 @@ function HiddenThreadsDivider({
 
 /** Placeholder for a messages-only trace while it loads. */
 TraceMessagesView.Loading = SessionConversationTimeline.TraceLoading;
+
+/** The trace view tabs; the row can also step through the traces of the session. */
+TraceMessagesView.TabBar = TraceViewTabBar;

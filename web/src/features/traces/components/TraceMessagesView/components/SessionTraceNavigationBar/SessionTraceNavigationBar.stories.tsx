@@ -71,7 +71,7 @@ export const NoSession = meta.story({
     expect(
       canvas.queryByRole("group", { name: "Session timeline" }),
     ).toBeNull();
-    await expect(canvas.getByText("Trace 12 of 36")).toBeVisible();
+    await expect(canvas.getByText(/Trace 12\/36/)).toBeVisible();
   },
 });
 
@@ -79,7 +79,9 @@ export const Narrow = meta.story({
   name: "(Test) Narrow bar keeps the arrows in view",
   play: async ({ canvas, canvasElement }) => {
     const frame = canvasElement.parentElement;
-    const row = canvas.getByRole("link", { name: /Session/ }).parentElement;
+    const row = canvas
+      .getByRole("link", { name: "this session" })
+      .closest("div");
     if (!frame || !row) throw new Error("Missing bar");
     frame.style.width = "260px";
     await new Promise((resolve) => setTimeout(resolve, 20));

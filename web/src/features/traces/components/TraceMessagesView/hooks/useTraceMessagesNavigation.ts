@@ -8,7 +8,9 @@ import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferenc
 
 export type TraceMessagesNeighbor = Pick<LinkProps, "href" | "shallow">;
 
-export function useTraceMessagesNavigation() {
+export function useTraceMessagesNavigation({
+  enabled = true,
+}: { enabled?: boolean } = {}) {
   const { trace, isPlaceholderData } = useSingleTraceData();
   const { isPeekMode, isAnnotationMode } = useViewPreferences();
   const router = useRouter();
@@ -16,7 +18,7 @@ export function useTraceMessagesNavigation() {
   const { data: sessionTraces } = api.sessions.tracesFromEvents.useQuery(
     { projectId: trace.projectId, sessionId: trace.sessionId ?? "" },
     {
-      enabled: Boolean(trace.sessionId),
+      enabled: enabled && Boolean(trace.sessionId),
       staleTime: (query) => {
         const latestTrace = query.state.data?.at(-1);
         if (!latestTrace) return 30 * 1_000;

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Link, { type LinkProps } from "next/link";
-import { ArrowLeft, ArrowRight, Clock } from "@langfuse/icons";
+import { ArrowLeft, ArrowRight } from "@langfuse/icons";
 import { HeaderActionButton } from "@/src/components/HeaderActionButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Button } from "@/src/components/ui/button";
@@ -42,22 +42,22 @@ export function SessionTraceNavigationBar({
   const showTrack = sessionContainsTrace(timeline, currentTraceId);
 
   return (
-    <div ref={rootRef} className="@container/sessionnav sticky top-0 z-1">
-      <div className="bg-muted/40 flex h-8 shrink-0 items-center gap-2 border-b px-2 @min-[520px]/sessionnav:gap-6">
+    <div
+      ref={rootRef}
+      className="@container/sessionnav flex min-w-0 flex-1 items-center justify-end gap-3"
+    >
+      {/* Bottom padding equals the tab underline, so the text shares the tabs' baseline. */}
+      <span className="text-muted-foreground hidden shrink-0 pb-0.5 text-sm leading-none whitespace-nowrap tabular-nums @3xs/sessionnav:inline">
+        Trace {position}/{total} in{" "}
         <Link
           href={sessionHref}
-          className="text-foreground hover:text-foreground flex shrink-0 items-center gap-1.5 text-sm"
+          className="text-link hover:text-link-hover hover:underline"
         >
-          <Clock size="sm" color="muted" aria-hidden />
-          <span className="shrink-0">Session</span>
-          <span className="text-muted-foreground shrink-0" aria-hidden>
-            ›
-          </span>
-          <span className="shrink-0 whitespace-nowrap tabular-nums">
-            Trace {position} of {total}
-          </span>
+          this session
         </Link>
-        {showTrack ? (
+      </span>
+      {showTrack ? (
+        <div className="hidden max-w-md min-w-0 flex-1 @sm/sessionnav:flex">
           <SessionTraceTrack
             traces={timeline.map((span) => ({
               id: span.id,
@@ -77,25 +77,25 @@ export function SessionTraceNavigationBar({
                 : undefined
             }
           />
-        ) : null}
-        <div className="flex shrink-0 items-center gap-0.5">
-          <SessionArrow
-            label="Previous trace in session"
-            shortcut={["Shift", "K"]}
-            icon={<ArrowLeft size="base" />}
-            href={previousHref}
-            shallow={previousShallow}
-            onClick={onPrevious}
-          />
-          <SessionArrow
-            label="Next trace in session"
-            shortcut={["Shift", "J"]}
-            icon={<ArrowRight size="base" />}
-            href={nextHref}
-            shallow={nextShallow}
-            onClick={onNext}
-          />
         </div>
+      ) : null}
+      <div className="flex shrink-0 items-center gap-0.5">
+        <SessionArrow
+          label="Previous trace in session"
+          shortcut={["Shift", "K"]}
+          icon={<ArrowLeft size="base" />}
+          href={previousHref}
+          shallow={previousShallow}
+          onClick={onPrevious}
+        />
+        <SessionArrow
+          label="Next trace in session"
+          shortcut={["Shift", "J"]}
+          icon={<ArrowRight size="base" />}
+          href={nextHref}
+          shallow={nextShallow}
+          onClick={onNext}
+        />
       </div>
     </div>
   );

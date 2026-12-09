@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { type ComponentProps, useEffect, useRef } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
 import { Plus, Settings2, EllipsisVertical } from "@langfuse/icons";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -12,6 +12,7 @@ export function TabBar({
   tabs,
   createAction,
   manageAction,
+  children,
 }: {
   label: string;
   tabs: (Pick<
@@ -28,6 +29,8 @@ export function TabBar({
   })[];
   createAction?: { label: string; onClick: () => void };
   manageAction?: { label: string; onClick: () => void };
+  /** Shown after the tabs, at the end of the row. */
+  children?: ReactNode;
 }) {
   const scrollerRef = useRevealActiveTab();
   return (
@@ -88,6 +91,11 @@ export function TabBar({
             />
           )}
         </Tooltip>
+      )}
+      {children != null && (
+        <div className="flex min-w-0 flex-1 items-center justify-end pl-2">
+          {children}
+        </div>
       )}
       {manageAction && (
         <div className="flex flex-1 shrink-0 justify-end pl-2">

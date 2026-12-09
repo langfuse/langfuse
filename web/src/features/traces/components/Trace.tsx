@@ -47,7 +47,6 @@ import { staleProps } from "@/src/features/traces/fns/staleProps";
 import { cn } from "@/src/utils/tailwind";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
 import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { StringParam, useQueryParam } from "use-query-params";
@@ -653,7 +652,7 @@ function TraceContent({
       }
       layout="fill"
     >
-      <TabBar
+      <TraceMessagesView.TabBar
         label="Trace views"
         tabs={[
           { value: "trace", label: "Trace" },
@@ -663,6 +662,7 @@ function TraceContent({
             disabled: messagesDisabled,
           },
         ]}
+        sessionNavigation={activeView === "messages"}
       />
       <Tabs.Content value="trace" layout="fill">
         {sessionErrorBanner}
