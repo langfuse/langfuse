@@ -9,7 +9,20 @@ import type { FilterState } from "../../types";
 import type { TracingSearchType } from "../../interfaces/search";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { queryClickhouseAst } from "../query-ast/exec";
-import { firstMetadataValue, literal, aliasRef } from "../query-ast/extensions";
+import {
+  firstMetadataValue,
+  literal,
+  aliasRef,
+  limitBy,
+  toUnixTimestamp64Milli,
+  count,
+} from "../query-ast/extensions";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import {
+  eventsPredicateSource,
+  resolvePredicateSourceField,
+} from "../../query-ast/sources";
+import { EVENTS_FIELD_LOWERINGS } from "./events-predicate-fields";
 import { lowerEventsPredicate, lowerEventsSearch } from "./events-predicate";
 import { agentScopePredicate } from "./events-agent-scope";
 
@@ -29,6 +42,23 @@ export type AgentEvidenceSelection = {
 };
 
 const selectionPredicate = (selection: AgentEvidenceSelection) => {
+  for (const filter of selection.filter) {
+    const field = resolvePredicateSourceField(
+      eventsPredicateSource,
+      filter.column,
+    );
+    if (
+      filter.type === "positionInTrace" ||
+      !field ||
+      !Object.hasOwn(EVENTS_FIELD_LOWERINGS, field.id) ||
+      (field.id === "metadata" &&
+        !["stringObject", "numberObject", "null"].includes(filter.type))
+    ) {
+      throw new InvalidRequestError(
+        "Calls in recent traces does not support the selected filter. Remove score, comment, topic or position filters and try again.",
+      );
+    }
+  }
   const { predicate, search } = fromFilterState(selection);
   predicate.children.push(
     {
@@ -68,25 +98,55 @@ export async function getAgentCallCandidates(
       })),
     });
   }
-  let query = getClickhouseKysely()
+  const db = getClickhouseKysely();
+  const latest = db
     .selectFrom("events as e")
     .select((eb) => [
       "e.trace_id as traceId",
-      eb.fn.min<Date>("e.start_time").as("firstMatchingAt"),
-      eb.fn.max<Date>("e.start_time").as("lastMatchingAt"),
+      "e.start_time as startTime",
+      "e.is_deleted as isDeleted",
+      eb
+        .and([
+          lowerEventsPredicate(eb, predicate),
+          ...(search ? [lowerEventsSearch(eb, search)] : []),
+        ])
+        .as("inScope"),
     ])
-    .where((eb) => lowerEventsPredicate(eb, predicate))
-    .where("e.is_deleted", "=", 0)
-    .groupBy("e.trace_id")
+    .where("e.start_time", ">=", selection.fromTimestamp)
+    .where("e.start_time", "<=", selection.toTimestamp)
+    .orderBy("e.event_ts", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [
+          eb.ref("e.project_id"),
+          eb.ref("e.trace_id"),
+          eb.ref("e.span_id"),
+        ],
+      }),
+    )
+    .as("latest");
+  const query = db
+    .selectFrom(latest)
+    .select((eb) => [
+      "traceId",
+      eb.fn.max<Date>("startTime").as("lastMatchingAt"),
+    ])
+    .where("isDeleted", "=", 0)
+    .where("inScope", "=", true)
+    .groupBy("traceId")
     .orderBy(aliasRef("lastMatchingAt"), "desc")
-    .orderBy("e.trace_id", "desc")
+    .orderBy("traceId", "desc")
     .limit(AGENT_CALL_TRACE_LIMIT + 1);
-  if (search) query = query.where((eb) => lowerEventsSearch(eb, search));
   const rows = await queryClickhouseAst(query, {
     projectId: selection.projectId,
     preferredClickhouseService: "EventsReadOnly",
     clickhouseConfigs: { request_timeout: 2500 },
-    clickhouseSettings: { max_execution_time: 2, max_result_bytes: "1048576" },
+    clickhouseSettings: {
+      date_time_output_format: "iso",
+      max_execution_time: 2,
+      max_result_bytes: "1048576",
+    },
   });
   return {
     traces: rows.slice(0, AGENT_CALL_TRACE_LIMIT),
@@ -111,7 +171,38 @@ export async function getAgentTraceStructure(params: {
   const match = params.selection
     ? selectionPredicate(params.selection)
     : undefined;
-  const query = getClickhouseKysely()
+  const db = getClickhouseKysely();
+  const deadline = Date.now() + (params.timeoutMs ?? 2500);
+  const options = () => ({
+    projectId: params.projectId,
+    preferredClickhouseService: "EventsReadOnly" as const,
+    clickhouseConfigs: { request_timeout: Math.max(1, deadline - Date.now()) },
+    clickhouseSettings: {
+      date_time_output_format: "iso" as const,
+      max_execution_time: Math.max(0.001, (deadline - Date.now()) / 1000),
+      max_result_bytes: "2097152",
+      result_overflow_mode: "throw" as const,
+    },
+  });
+  // Resolving exact trace bounds needs only project/trace pruning. The wider
+  // identity projection then retains time pruning without losing old ancestors.
+  const bounds = await queryClickhouseAst(
+    db
+      .selectFrom("events as e")
+      .select((eb) => [
+        toUnixTimestamp64Milli(eb.fn.min<Date>("e.start_time")).as("fromMs"),
+        toUnixTimestamp64Milli(eb.fn.max<Date>("e.start_time")).as("toMs"),
+        count().as("versions"),
+      ])
+      .where("e.trace_id", "=", params.traceId),
+    options(),
+  );
+  const bound = bounds[0];
+  if (!bound || Number(bound.versions) === 0)
+    return { observations: [], complete: false, limit, readCount: 0 };
+  if (Date.now() >= deadline)
+    throw new Error("Agent trace inspection timed out");
+  const latest = db
     .selectFrom("events as e")
     .select((eb) => {
       const metadata = (key: string) =>
@@ -122,6 +213,7 @@ export async function getAgentTraceStructure(params: {
         );
       return [
         "e.span_id as id",
+        "e.is_deleted as isDeleted",
         "e.trace_id as traceId",
         "e.parent_span_id as parentObservationId",
         "e.type as type",
@@ -144,22 +236,28 @@ export async function getAgentTraceStructure(params: {
       ];
     })
     .where("e.trace_id", "=", params.traceId)
-    .where("e.is_deleted", "=", 0)
-    .where("e.start_time", ">=", params.fromTimestamp)
-    .where("e.start_time", "<=", params.toTimestamp)
-    .orderBy("e.start_time", "asc")
-    .orderBy("e.span_id", "asc")
+    .where("e.start_time", ">=", new Date(Number(bound.fromMs)))
+    .where("e.start_time", "<", new Date(Number(bound.toMs) + 1))
+    .orderBy("e.event_ts", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [
+          eb.ref("e.project_id"),
+          eb.ref("e.trace_id"),
+          eb.ref("e.span_id"),
+        ],
+      }),
+    )
+    .as("latest");
+  const query = db
+    .selectFrom(latest)
+    .selectAll()
+    .where("isDeleted", "=", 0)
+    .orderBy("startTime", "asc")
+    .orderBy("id", "asc")
     .limit(limit + 1);
-  const rows = await queryClickhouseAst(query, {
-    projectId: params.projectId,
-    preferredClickhouseService: "EventsReadOnly",
-    clickhouseConfigs: { request_timeout: params.timeoutMs ?? 2500 },
-    clickhouseSettings: {
-      max_execution_time: Math.max(0.01, (params.timeoutMs ?? 2000) / 1000),
-      max_result_bytes: "2097152",
-      result_overflow_mode: "throw",
-    },
-  });
+  const rows = await queryClickhouseAst(query, options());
   const observations = rows.slice(0, limit).map((row) => ({
     id: row.id,
     traceId: row.traceId,
@@ -225,19 +323,37 @@ export async function confirmAgentNames(params: {
           value: prefix,
         })),
       };
-      const query = getClickhouseKysely()
+      const db = getClickhouseKysely();
+      const latest = db
         .selectFrom("events as e")
-        .select((eb) =>
+        .select((eb) => [
           firstMetadataValue(
             eb.ref("e.metadata_names"),
             eb.ref("e.metadata_values"),
             literal(key),
           ).as("name"),
-        )
-        .where((eb) => lowerEventsPredicate(eb, predicate))
+          "e.is_deleted as isDeleted",
+          eb.and([lowerEventsPredicate(eb, predicate)]).as("matches"),
+        ])
         .where("e.start_time", ">=", params.fromTimestamp)
         .where("e.start_time", "<=", params.toTimestamp)
-        .where("e.is_deleted", "=", 0)
+        .orderBy("e.event_ts", "desc")
+        .$call(
+          limitBy({
+            count: 1,
+            columns: (eb) => [
+              eb.ref("e.project_id"),
+              eb.ref("e.trace_id"),
+              eb.ref("e.span_id"),
+            ],
+          }),
+        )
+        .as("latest");
+      const query = db
+        .selectFrom(latest)
+        .select("name")
+        .where("isDeleted", "=", 0)
+        .where("matches", "=", true)
         .groupBy("name")
         .orderBy("name", "asc")
         .limit(101);

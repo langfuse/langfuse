@@ -14,7 +14,7 @@ const metadataEquals = (key: string, value: string): PredicateCondition => ({
 });
 
 /** Producer-specific execution markers, independent of how a span was typed. */
-export const agentExecutionPredicate = (): Predicate => ({
+const agentExecutionPredicate = (): Predicate => ({
   kind: "or",
   children: [
     {

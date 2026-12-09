@@ -93,6 +93,7 @@ describe("Clickhouse Events Repository Test", () => {
       parent: string,
       metadata: Record<string, string>,
       type = "SPAN",
+      minutesBefore = 0,
     ) =>
       createEvent({
         project_id: evidenceProject,
@@ -100,19 +101,32 @@ describe("Clickhouse Events Repository Test", () => {
         id,
         span_id: id,
         parent_span_id: parent,
-        start_time: start,
+        start_time: new Date(start.getTime() - minutesBefore * 60_000),
         type,
         input: "private payload",
         metadata_names: Object.keys(metadata),
         metadata_values: Object.values(metadata),
       });
     await createEventsCh([
-      event(rootId, "", {
-        "attributes.gen_ai.agent.name": prefix + " Planner",
-        "attributes.gen_ai.operation.name": "invoke_agent",
-        "scope.name": "pydantic-ai",
-      }),
-      event(middleId, rootId, {}, "EVENT"),
+      event(
+        rootId,
+        "",
+        {
+          "attributes.gen_ai.agent.name": prefix + " Planner",
+          "attributes.gen_ai.operation.name": "invoke_agent",
+          "scope.name": "pydantic-ai",
+        },
+        "SPAN",
+        240,
+      ),
+      event(middleId, rootId, {}, "EVENT", 120),
+      {
+        ...event(childId, rootId, {
+          "attributes.agent.name": prefix + " Obsolete",
+          "attributes.openinference.span.kind": "AGENT",
+        }),
+        event_ts: "2026-02-03 00:00:00.000000",
+      },
       event(childId, middleId, {
         "attributes.agent.name": prefix + " Researcher",
         "attributes.openinference.span.kind": "AGENT",
@@ -184,6 +198,51 @@ describe("Clickhouse Events Repository Test", () => {
     ]);
     expect(structure.complete).toBe(true);
     expect(
+      structure.observations.filter(
+        (observation) => observation.id === childId,
+      ),
+    ).toHaveLength(1);
+    expect(
+      (await getAgentTraceStructure({ ...window, traceId, limit: 3 })).complete,
+    ).toBe(true);
+    for (const filter of [
+      {
+        type: "numberObject",
+        column: "scores",
+        key: "accuracy",
+        operator: ">",
+        value: 0,
+      },
+      { type: "number", column: "commentCount", operator: ">", value: 0 },
+      {
+        type: "arrayOptions",
+        column: "topics",
+        operator: "any of",
+        value: ["topic"],
+      },
+      {
+        type: "positionInTrace",
+        column: "positionInTrace",
+        key: "root",
+        operator: "=",
+        value: 1,
+      },
+    ] satisfies FilterCondition[]) {
+      await expect(
+        makeEvidenceCaller("engineer@langfuse.com").recentCalls({
+          ...window,
+          filter: [filter],
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    await expect(
+      makeEvidenceCaller("engineer@langfuse.com").recentCalls({
+        ...window,
+        toTimestamp: window.fromTimestamp,
+        filter: [],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
       structure.observations.find((observation) => observation.id === middleId)
         ?.type,
     ).toBe("EVENT");
@@ -199,10 +258,22 @@ describe("Clickhouse Events Repository Test", () => {
       ...window,
       prefixes: [prefix],
     });
-    expect(confirmed.names.map((name) => name.name).sort()).toEqual([
-      prefix + " Planner",
+    expect(confirmed.names.map((name) => name.name)).toEqual([
       prefix + " Researcher",
     ]);
+    expect(
+      structure.observations.find((observation) => observation.id === childId)
+        ?.startTime,
+    ).toMatch(/Z$/);
+    expect(
+      (
+        await makeEvidenceCaller("engineer@langfuse.com").recentCalls({
+          ...window,
+          filter: [],
+          agentScope: { name: prefix + " Obsolete" },
+        })
+      ).inspectedTraceCount,
+    ).toBe(0);
   });
 
   it("selects verified agent executions before pagination, counts and facets", async () => {

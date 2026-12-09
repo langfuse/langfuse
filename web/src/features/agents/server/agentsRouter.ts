@@ -3,6 +3,7 @@ import {
   agentScopeSchema,
   hasValidTracingSearchTypes,
   LangfuseNotFoundError,
+  InvalidRequestError,
   singleFilterList,
   TracingSearchType,
   TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
@@ -42,7 +43,9 @@ const agentsProcedure = protectedProjectProcedure
     if (!canViewAgents(ctx.session, input.projectId))
       throw new LangfuseNotFoundError("Agents is not available.");
     if (input.fromTimestamp >= input.toTimestamp)
-      throw new LangfuseNotFoundError("The time range is empty.");
+      throw new InvalidRequestError(
+        "The start time must be before the end time.",
+      );
     return next();
   });
 
@@ -111,12 +114,8 @@ export const agentsRouter = createTRPCRouter({
           const structure = await getAgentTraceStructure({
             projectId: input.projectId,
             traceId: candidate.traceId,
-            fromTimestamp: new Date(
-              new Date(candidate.firstMatchingAt).getTime() - 3_600_000,
-            ),
-            toTimestamp: new Date(
-              Math.max(Date.now(), input.toTimestamp.getTime()),
-            ),
+            fromTimestamp: input.fromTimestamp,
+            toTimestamp: input.toTimestamp,
             selection,
             limit: Math.min(
               AGENT_TRACE_SPAN_LIMIT,

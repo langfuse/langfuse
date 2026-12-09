@@ -1,7 +1,7 @@
 import type { getAgentTraceStructure } from "@langfuse/shared/src/server";
 
 type Structure = Awaited<ReturnType<typeof getAgentTraceStructure>>;
-export type AgentCallExample = {
+type AgentCallExample = {
   traceId: string;
   observationId: string;
   startTime: string;
