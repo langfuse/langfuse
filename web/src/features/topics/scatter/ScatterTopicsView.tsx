@@ -157,6 +157,12 @@ export function ScatterTopicsView({
   function clearPickedTopic() {
     if (selected) selectTopic(null, "map");
   }
+  function clearAllFilters() {
+    traceFilters.setSearchQuery(null);
+    traceFilters.setFilters([]);
+  }
+  const hasFilteredEmptyState =
+    isSearching || hasTraceFieldFilters || hasOtherFacetFilters;
   function listTitle() {
     if (isSearching) return "Matching traces";
     return selected ? selected.name : "All traces";
@@ -395,11 +401,8 @@ export function ScatterTopicsView({
           peekView={peekView}
           tracePanelRef={tracePanelRef}
           divider="none"
-          emptyMessage={
-            isSearching || hasTraceFieldFilters || hasOtherFacetFilters
-              ? "No matches."
-              : undefined
-          }
+          emptyMessage={hasFilteredEmptyState ? "No matches." : undefined}
+          onClearFilters={hasFilteredEmptyState ? clearAllFilters : undefined}
           topicColors={new Map(topics.map((topic) => [topic.id, topic.color]))}
           search={{
             projectId,

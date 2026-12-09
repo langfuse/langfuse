@@ -21,7 +21,21 @@ const assignment: FilterState[number] = {
   operator: "any of",
   value: ["assigned"],
 };
-const facets = [{ facetId: "intent" }, { facetId: "sentiment" }];
+const facets = [
+  {
+    facetId: "intent",
+    name: "Intent",
+    topics: [
+      { id: "billing", name: "Billing questions" },
+      { id: "support", name: "Support" },
+    ],
+  },
+  {
+    facetId: "sentiment",
+    name: "Sentiment",
+    topics: [{ id: "pos", name: "Positive" }],
+  },
+];
 
 function setup(
   initialSearch = "",
@@ -39,8 +53,15 @@ function setup(
     return children({ location, replace: setLocation, push: setLocation });
   };
   const hook = renderHook(
-    () => useTopicTraceFilters(projectId, facets, mapId),
+    ({
+      hookFacets,
+      facetsReady,
+    }: {
+      hookFacets: typeof facets;
+      facetsReady: boolean;
+    }) => useTopicTraceFilters(projectId, hookFacets, mapId, { facetsReady }),
     {
+      initialProps: { hookFacets: facets, facetsReady: false },
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryParamProvider
           adapter={Adapter}
@@ -61,6 +82,7 @@ function setup(
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe("Topics map-scoped filters", () => {
@@ -186,12 +208,86 @@ describe("Topics map-scoped filters", () => {
   });
 
   it("ignores malformed cached state", () => {
-    localStorage.setItem(
+    sessionStorage.setItem(
       "topics-trace-filters-v3",
       JSON.stringify({ broken: null }),
     );
     const { result } = setup();
     expect(result.current.filters).toEqual([]);
     expect(result.current.searchQuery).toBeNull();
+  });
+
+  it("stores filters in sessionStorage and ignores localStorage", () => {
+    localStorage.setItem(
+      "topics-trace-filters-v3",
+      JSON.stringify({
+        [JSON.stringify(["project", "map-a"])]: {
+          filter: encodeFiltersGeneric([topic]),
+          search: "stale",
+        },
+      }),
+    );
+    const { result } = setup("", "project", "map-a");
+    expect(result.current.filters).toEqual([]);
+    expect(result.current.searchQuery).toBeNull();
+
+    act(() => result.current.setFilters([topic]));
+    expect(sessionStorage.getItem("topics-trace-filters-v3")).toContain(
+      "billing",
+    );
+  });
+
+  it("prunes stale topic IDs only after facet options load, keeping valid siblings and non-topic filters", async () => {
+    const staleOnly: FilterState[number] = {
+      column: "topics",
+      type: "categoryOptions",
+      key: "Sentiment",
+      operator: "any of",
+      value: ["retired-sentiment-id"],
+    };
+    const mixed: FilterState[number] = {
+      column: "topics",
+      type: "categoryOptions",
+      key: "Intent",
+      operator: "any of",
+      value: ["billing", "retired-intent-id"],
+    };
+    const env: FilterState[number] = {
+      column: "environment",
+      type: "stringOptions",
+      operator: "any of",
+      value: ["production"],
+    };
+    const initialFilters: FilterState = [staleOnly, mixed, env];
+
+    sessionStorage.setItem(
+      "topics-trace-filters-v3",
+      JSON.stringify({
+        [JSON.stringify(["project", "map-a"])]: {
+          filter: encodeFiltersGeneric(initialFilters),
+          search: null,
+        },
+      }),
+    );
+
+    const { result, rerender, unmount } = setup("", "project", "map-a");
+
+    // Options are not loaded yet: do not prune.
+    expect(result.current.filters).toEqual(initialFilters);
+
+    // Once facet options finish loading, prune retired IDs and clauses while keeping valid ones.
+    rerender({ hookFacets: facets, facetsReady: true });
+    const expected: FilterState = [{ ...mixed, value: ["billing"] }, env];
+    expect(result.current.filters).toEqual(expected);
+
+    await waitFor(() => {
+      const persisted = JSON.parse(
+        sessionStorage.getItem("topics-trace-filters-v3") ?? "{}",
+      ) as Record<string, { filter: string }>;
+      expect(persisted[JSON.stringify(["project", "map-a"])]?.filter).toBe(
+        encodeFiltersGeneric(expected),
+      );
+    });
+    unmount();
   });
 });

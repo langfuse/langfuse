@@ -12,6 +12,7 @@ import {
   createTopicTraceRegistry,
   filterTopicTraces,
   partitionTopicTraceFilters,
+  pruneStaleTopicFilters,
   topicTraceQuery,
   topicTracingFilters,
   getTopicAssignment,
@@ -613,5 +614,41 @@ describe("cross-facet topic filtering", () => {
     expect(
       topicTracingFilters(crossFilters, "invoice", intentFacet, allFacets),
     ).toBeUndefined();
+  });
+
+  it("prunes retired topic IDs while keeping valid sibling IDs and non-topic filters", () => {
+    const envFilter: FilterState[number] = {
+      column: "environment",
+      type: "stringOptions",
+      operator: "any of",
+      value: ["production"],
+    };
+    const assignmentFilter: FilterState[number] = {
+      column: "assignment",
+      type: "stringOptions",
+      operator: "any of",
+      value: ["assigned"],
+    };
+    const mixedFilters: FilterState = [
+      topicFilter("any of", ["billing", "retired-intent"], "Intent"),
+      topicFilter("any of", ["retired-only"], "Sentiment"),
+      topicFilter("none of", ["retired-neg", "pos"], "Sentiment"),
+      topicFilter("any of", ["gone"], "RemovedFacet"),
+      assignmentFilter,
+      envFilter,
+    ];
+
+    expect(pruneStaleTopicFilters(mixedFilters, allFacets)).toEqual([
+      topicFilter("any of", ["billing"], "Intent"),
+      topicFilter("none of", ["pos"], "Sentiment"),
+      assignmentFilter,
+      envFilter,
+    ]);
+
+    const cleanFilters: FilterState = [
+      topicFilter("any of", ["billing"], "Intent"),
+      envFilter,
+    ];
+    expect(pruneStaleTopicFilters(cleanFilters, allFacets)).toBe(cleanFilters);
   });
 });

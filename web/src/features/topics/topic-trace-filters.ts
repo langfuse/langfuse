@@ -172,6 +172,53 @@ function splitTopicTraceFilters(
 }
 
 /**
+ * Drops retired topic values from `topics.<Facet>` filters once the active
+ * map's facets have loaded. Keeps valid sibling values, non-topic filters,
+ * and empty clauses intact; returns `filters` unchanged when nothing is stale.
+ */
+export function pruneStaleTopicFilters(
+  filters: FilterState,
+  allFacets: readonly TopicFilterFacet[],
+): FilterState {
+  if (filters.length === 0 || allFacets.length === 0) return filters;
+  const lookupsByFacet = new Map<TopicFilterFacet, TopicFilterLookup>();
+  let changed = false;
+  const pruned: FilterState = [];
+  for (const filter of filters) {
+    if (
+      filter.column !== "topics" ||
+      filter.type !== "categoryOptions" ||
+      filter.value.length === 0
+    ) {
+      pruned.push(filter);
+      continue;
+    }
+    const facet = findTopicFilterFacet(allFacets, filter.key);
+    if (!facet) {
+      changed = true;
+      continue;
+    }
+    let lookup = lookupsByFacet.get(facet);
+    if (!lookup) {
+      lookup = topicFilterLookup(facetAllTopics(facet));
+      lookupsByFacet.set(facet, lookup);
+    }
+    const validValues = filter.value.filter(
+      (value) => resolveTopicFilterValue(value, lookup).length > 0,
+    );
+    if (validValues.length === filter.value.length) {
+      pruned.push(filter);
+      continue;
+    }
+    changed = true;
+    if (validValues.length > 0) {
+      pruned.push({ ...filter, value: validValues });
+    }
+  }
+  return changed ? pruned : filters;
+}
+
+/**
  * Splits filters into active-facet filters, sibling-facet filters, and tracing
  * filters. `otherFacetTopics` is null when an `any of` sibling filter targets a
  * facet or topic absent from this map (matches nothing).
