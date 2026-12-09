@@ -10,6 +10,7 @@ import { type PlanPickerSubscription } from "@/src/ee/features/billing/types/Pla
 import { formatBillingDay } from "@/src/ee/features/billing/utils/formatBillingDate";
 import {
   planDialogSourceFromQuery,
+  planFromQuery,
   withoutPlanDialogParams,
 } from "@/src/ee/features/billing/utils/planDialogLink";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
@@ -92,15 +93,23 @@ export function PlanPickerDialogController({
     router.isReady && !isLoading && !isDisabled
       ? planDialogSourceFromQuery(router.query)
       : null;
-  const capturePickerOpened = (source: string) =>
-    capture("project_settings:pricing_dialog_opened", { source, plan });
+  const capturePickerOpened = (
+    source: string,
+    linkedPlan: CloudPlan | null = null,
+  ) =>
+    capture("project_settings:pricing_dialog_opened", {
+      source,
+      plan,
+      linkedPlan,
+    });
 
   return (
-    <DialogController<{ source: string }>
-      renderDialog={({ closeDialog }) => (
+    <DialogController<{ source: string; linkedPlan: CloudPlan | null }>
+      renderDialog={({ state, closeDialog }) => (
         <PlanPickerDialog
           onClose={closeDialog}
           currentPlan={currentPlan}
+          linkedPlan={state.linkedPlan}
           subscription={subscription}
           isProcessing={planChange.isProcessing}
           onCheckout={planChange.startCheckout}
@@ -128,8 +137,9 @@ export function PlanPickerDialogController({
         <PlanPickerLinkOpener
           linkSource={linkSource}
           onOpenFromLink={(source) => {
-            openDialog({ source });
-            capturePickerOpened(source);
+            const linkedPlan = planFromQuery(router.query);
+            openDialog({ source, linkedPlan });
+            capturePickerOpened(source, linkedPlan);
             // The link is used up: a reload or a later close must not open the picker again.
             router.replace(
               {
@@ -144,7 +154,7 @@ export function PlanPickerDialogController({
         >
           {children({
             openDialog: () => {
-              openDialog({ source: "billing_page" });
+              openDialog({ source: "billing_page", linkedPlan: null });
               capturePickerOpened("billing_page");
             },
           })}

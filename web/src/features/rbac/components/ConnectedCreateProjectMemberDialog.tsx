@@ -1,6 +1,8 @@
 import { entitlementAccess, planLabels } from "@langfuse/shared";
 import type { ComponentProps } from "react";
 
+import { hasPricingPlan } from "@/src/ee/features/billing/fns/hasPricingPlan";
+import { planDialogHref } from "@/src/ee/features/billing/utils/planDialogLink";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import {
   useEntitlementLimit,
@@ -95,7 +97,13 @@ export function ConnectedCreateProjectMemberDialog({
           upgradePlanName:
             unlimitedMembersPlan && planLabels[unlimitedMembersPlan],
           billingHref: canManageBilling
-            ? `/organization/${orgId}/settings/billing`
+            ? planDialogHref(
+                orgId,
+                "lock",
+                hasPricingPlan(unlimitedMembersPlan)
+                  ? unlimitedMembersPlan
+                  : undefined,
+              )
             : undefined,
         }
       : undefined;

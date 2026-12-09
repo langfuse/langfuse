@@ -1,6 +1,7 @@
 import {
   planDialogHref,
   planDialogSourceFromQuery,
+  planFromQuery,
   withoutPlanDialogParams,
 } from "@/src/ee/features/billing/utils/planDialogLink";
 
@@ -9,6 +10,16 @@ describe("plan dialog link", () => {
     expect(planDialogHref("org-1", "sidebar")).toBe(
       "/organization/org-1/settings/billing?plans=open&source=sidebar",
     );
+  });
+
+  it("names the plan to open on, and reads it back", () => {
+    const href = planDialogHref("org-1", "lock", "cloud:team");
+    expect(href).toBe(
+      "/organization/org-1/settings/billing?plans=open&source=lock&plan=team",
+    );
+    const query = Object.fromEntries(new URLSearchParams(href.split("?")[1]));
+    expect(planFromQuery(query)).toBe("cloud:team");
+    expect(planFromQuery({ plans: "open", plan: "gold" })).toBeNull();
   });
 
   it("reads the source of a link it built", () => {
@@ -35,6 +46,7 @@ describe("plan dialog link", () => {
         organizationId: "org-1",
         plans: "open",
         source: "sidebar",
+        plan: "pro",
       }),
     ).toEqual({ organizationId: "org-1" });
   });
