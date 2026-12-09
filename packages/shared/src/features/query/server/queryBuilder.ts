@@ -12,7 +12,11 @@ import {
 import { getViewDeclaration } from "../dataModel";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { env } from "../../../env";
-import type { AgentScope } from "../../../query-ast/agentScope";
+import {
+  AGENT_SCOPE_UNSUPPORTED_MESSAGE,
+  type AgentScope,
+  isAgentScopeSupported,
+} from "../../../query-ast/agentScope";
 import { billableUnitsAstView } from "./billableUnitsQuery";
 import { scoresAstView } from "./scoresQuery";
 import { eventsObservationsAstView } from "./eventsObservationsQuery";
@@ -87,14 +91,7 @@ export class QueryBuilder {
     enableSingleLevelOptimization = false,
     agentScope?: AgentScope,
   ): Promise<{ query: string; parameters: Record<string, unknown> }> {
-    if (
-      agentScope &&
-      (this.version !== "v2" || query.view !== "observations")
-    ) {
-      throw new InvalidRequestError(
-        "Agent scope is only supported for v2 observations queries.",
-      );
-    }
+    assertAgentScopeSupported(agentScope, this.version, query.view);
     const parseResult = queryModel.safeParse(query);
     if (!parseResult.success) {
       throw new InvalidRequestError(
@@ -119,5 +116,16 @@ export class QueryBuilder {
       this.version,
       this.chartConfig,
     );
+  }
+}
+
+/** Rejects a scope the target view would silently ignore, rather than broadening the query. */
+function assertAgentScopeSupported(
+  agentScope: AgentScope | undefined,
+  version: ViewVersion,
+  view: string,
+): void {
+  if (agentScope && !isAgentScopeSupported(version, view)) {
+    throw new InvalidRequestError(AGENT_SCOPE_UNSUPPORTED_MESSAGE);
   }
 }
