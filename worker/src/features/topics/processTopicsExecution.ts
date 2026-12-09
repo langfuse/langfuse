@@ -699,8 +699,7 @@ async function clusterFacet(
     const nameGroup = async (group: (typeof evidence)[number]) => {
       const categoryLabel =
         primaryTopicLabel(
-          candidates.find((topic) => topic.topicVersionId === group.id)!
-            .labels,
+          candidates.find((topic) => topic.topicVersionId === group.id)!.labels,
         ) ?? undefined;
       const costDetails: Record<string, number> = {};
       const outcome = await instrumentAsync(

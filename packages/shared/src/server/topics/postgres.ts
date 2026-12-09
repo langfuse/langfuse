@@ -286,15 +286,21 @@ export async function updateTopicFacetSettings(input: {
     include: { versions: { orderBy: { version: "desc" }, take: 1 } },
   });
   if (!facet) throw new InvalidRequestError("Facet not found in this project.");
-  const row = await prisma.evaluator.update({
-    where: { id: facet.id },
-    data: {
-      settings: serializeFacetSettings(
-        input.settings,
-        parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
-      ),
+  const config = serializeFacetSettings(
+    input.settings,
+    parseFacetOutputDefinition(facet.versions[0]?.outputDefinition),
+  );
+  await prisma.facetEvaluatorOutputConfig.upsert({
+    where: { evaluatorId: facet.id },
+    create: { evaluatorId: facet.id, projectId: input.projectId, ...config },
+    update: config,
+  });
+  const row = await prisma.evaluator.findFirstOrThrow({
+    where: { id: facet.id, projectId: input.projectId },
+    include: {
+      versions: { orderBy: { version: "desc" } },
+      facetOutputConfig: true,
     },
-    include: { versions: { orderBy: { version: "desc" } } },
   });
   return topicFacet(row);
 }

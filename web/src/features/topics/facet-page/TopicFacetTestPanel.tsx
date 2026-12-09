@@ -5,7 +5,7 @@ import { Play, Shuffle } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
+import { TextLink } from "@/src/components/design-system/table/internal/TextLink/TextLink.pure";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 import { topicLabelBadgeColor } from "../prepare-topic-display";
