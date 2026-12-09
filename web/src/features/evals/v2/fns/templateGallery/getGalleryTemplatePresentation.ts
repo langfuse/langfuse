@@ -1,4 +1,3 @@
-/* eslint-disable @repo/export-rules */
 import { formatDistanceToNowStrict } from "date-fns";
 import { EvalTemplateTypeEnum, type EvalTemplateType } from "@langfuse/shared";
 
@@ -55,8 +54,4 @@ export function getGalleryTemplatePresentation(
   return template.source === "managed"
     ? managedPresentation(template)
     : customPresentation(template);
-}
-
-export function getGalleryTemplateId(template: GalleryTemplate) {
-  return template.source === "managed" ? template.key : template.id;
 }

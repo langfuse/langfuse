@@ -26,6 +26,7 @@ pnpm run seed -- session-shapes --shape all        # chat / coding-agent / mixed
 pnpm run seed -- session-shapes --shape media      # messages carrying @@@langfuseMedia:...@@@ refs (needs MinIO)
 pnpm run seed -- session-variety --sessions 120 --days 14  # many sessions for the sessions TABLE + its filters/search bar (topic ids, multi user/tag, 4 envs, session metadata, numeric+categorical+boolean scores, comments)
 pnpm run seed -- many-traces --count 100000 --days 14
+pnpm run seed -- agent-scope --count 1000000 --days 14 --names 1000  # native v4 rows: split/overlapping aliases, untagged descendants, short and 200-codepoint names
 pnpm run seed -- filter-variety --traces 1200 --names 240 --v4  # readable root names with common/rare counts, varied types/envs/tags/levels/models/users/sessions
 pnpm run seed -- outlier-traffic --days 90   # diurnal v4 traffic w/ cost/latency/token outliers (outlier chart strip)
 pnpm run seed -- scored-traces --traces 24 --v4   # scores w/ spaces in the name

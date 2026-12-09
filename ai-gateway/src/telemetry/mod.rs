@@ -32,7 +32,7 @@ use crate::{
 pub(crate) use batch::DEFAULT_BATCH_LINGER_MS;
 use batch::{BatchPolicy, Batches, Pending};
 use context::GenerationContext;
-pub(crate) use context::agent_client_metadata;
+pub(crate) use context::{agent_client_metadata, session_id_from_request};
 use otlp::Uploader;
 use retry::RetryPolicy;
 use secrecy::{ExposeSecret, SecretString};
@@ -48,6 +48,7 @@ const _: () = assert!(MAX_RECORD_BYTES < otlp::MAX_PAYLOAD_BYTES);
 pub(crate) const DEFAULT_RETAINED_BYTES: usize = 64 * 1024 * 1024;
 const MAX_QUEUED_RECORDS: usize = 1024;
 
+#[derive(Clone)]
 struct Grant {
     project_id: ProjectId,
     access_token: SecretString,
@@ -63,6 +64,7 @@ impl Grant {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct DeliveryContext {
     grant: Grant,
     generation: GenerationContext,
@@ -86,6 +88,15 @@ impl DeliveryContext {
         })
     }
 
+    /// Creates a sibling generation context sharing the same trace ID and parent
+    /// span ID, with a fresh observation ID for the next routing attempt.
+    pub(crate) fn for_next_attempt(&self) -> Self {
+        Self {
+            grant: self.grant.clone(),
+            generation: self.generation.with_new_observation_id(),
+        }
+    }
+
     pub(crate) fn observation_metadata(&self, facts: &InferenceFacts) -> Map<String, Value> {
         mapping::observation_metadata(facts, &self.generation)
     }
@@ -95,6 +106,13 @@ impl DeliveryContext {
             trace_id: self.generation.trace_id.clone(),
             observation_id: self.generation.observation_id.clone(),
         }
+    }
+
+    pub(crate) fn session_id(&self) -> Option<&str> {
+        self.generation
+            .attributes
+            .get("session.id")
+            .and_then(Value::as_str)
     }
 }
 

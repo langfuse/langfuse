@@ -177,9 +177,16 @@ function PolicyDialogContent({
     enabled: isOpen && needsModels,
   });
   const nonBilledModels = enabledModels
-    ? enabledModels.models
-        .filter((model) => !providerReportsBilledCost(model.provider))
-        .map((model) => model.model)
+    ? [
+        ...new Set([
+          ...enabledModels.models
+            .filter((model) => !providerReportsBilledCost(model.provider))
+            .map((model) => model.model),
+          ...(enabledModels.virtualModels ?? []).flatMap(
+            (vm) => vm.nonBilledTargetModels ?? [],
+          ),
+        ]),
+      ]
     : [];
   const pricedModels = useGatewayPricedModels({
     organizationId,

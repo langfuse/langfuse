@@ -19,7 +19,9 @@ use tokio::time::Instant;
 
 use crate::{
     correlation::RequestCorrelation,
-    resolution::{ApiFormat, IngestionMode, MetadataValue, ResolvedRequestContext},
+    resolution::{
+        ApiFormat, IngestionMode, MetadataValue, ProviderConnection, ResolvedRequestContext,
+    },
     telemetry, transport,
 };
 use anthropic_messages::AnthropicMessagesCapture;
@@ -93,6 +95,16 @@ impl ProtocolCapture {
             Self::OpenAiDecisions(_) => ApiFormat::OpenAiDecisions,
             Self::OpenAiEmbeddings(_) => ApiFormat::OpenAiEmbeddings,
             Self::AnthropicMessages(_) => ApiFormat::AnthropicMessages,
+        }
+    }
+
+    fn facts(&self) -> &ProviderFacts {
+        match self {
+            Self::OpenAiResponses(capture) => &capture.facts,
+            Self::OpenAiChatCompletions(capture) => &capture.facts,
+            Self::OpenAiDecisions(capture) => &capture.facts,
+            Self::OpenAiEmbeddings(capture) => &capture.facts,
+            Self::AnthropicMessages(capture) => &capture.facts,
         }
     }
 
@@ -245,6 +257,13 @@ pub(crate) fn policy_limit_rules(
     }
 }
 
+/// Whether capture parsed the request body's top-level members.
+#[derive(Clone, Copy)]
+enum BodyParseState {
+    Parsed,
+    Omitted,
+}
+
 /// Owned before dispatch and moved into the response body. Drop also covers a
 /// cancelled provider future before response headers have arrived.
 pub(crate) struct ExecutionCapture {
@@ -272,6 +291,7 @@ pub(crate) struct ExecutionCapture {
     suppress_output: bool,
     /// The caller left before the response; the execution still ran to its end.
     client_disconnected: bool,
+    body_parse_state: BodyParseState,
 }
 
 impl ExecutionCapture {
@@ -302,6 +322,7 @@ impl ExecutionCapture {
             suppress_input: false,
             suppress_output: false,
             client_disconnected: false,
+            body_parse_state: BodyParseState::Omitted,
         }
     }
 
@@ -313,6 +334,11 @@ impl ExecutionCapture {
     ) -> Self {
         let started = Instant::now();
         let request_body_bytes = input.body_bytes;
+        let body_parse_state = if input.members.is_some() {
+            BodyParseState::Parsed
+        } else {
+            BodyParseState::Omitted
+        };
         let request_text = input.text.take();
         let start_time_unix_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -363,6 +389,9 @@ impl ExecutionCapture {
                 "provider_connection_id": attribution.provider_connection_id(),
                 "connection_name": context.connection().name().and_then(bounded_string),
                 "provider": context.connection().provider().as_str(),
+                "virtual_model": context
+                    .routing_plan()
+                    .map(|plan| format!("route:{}", plan.virtual_model.slug)),
                 "key_metadata": key_metadata,
                 "ingestion_mode": context.ingestion_mode().as_str(),
             }),
@@ -376,6 +405,7 @@ impl ExecutionCapture {
             suppress_input: false,
             suppress_output: false,
             client_disconnected: false,
+            body_parse_state,
         }
     }
 
@@ -426,6 +456,142 @@ impl ExecutionCapture {
 
     pub(crate) fn set_provider_model(&mut self, model: &str) {
         self.provider_model = bounded_string(model);
+    }
+
+    fn set_served_connection(&mut self, connection: &ProviderConnection) {
+        self.provider_model = bounded_string(connection.provider_model());
+        if let Some(metadata) = self.metadata.as_object_mut() {
+            metadata.insert(
+                "provider_connection_id".into(),
+                Value::String(connection.id().to_owned()),
+            );
+            metadata.insert(
+                "connection_name".into(),
+                connection
+                    .name()
+                    .and_then(bounded_string)
+                    .map_or(Value::Null, Value::String),
+            );
+            metadata.insert(
+                "provider".into(),
+                Value::String(connection.provider().as_str().to_owned()),
+            );
+        }
+    }
+
+    /// Starts a routing attempt with its own start timestamp and routing metadata.
+    pub(crate) fn begin_attempt(&mut self, connection: &ProviderConnection, attempt_number: usize) {
+        self.started = Instant::now();
+        self.start_time_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        self.set_served_connection(connection);
+        if let Some(metadata) = self.metadata.as_object_mut() {
+            metadata.insert("routing_attempt".into(), json!(attempt_number));
+        }
+    }
+
+    pub(crate) fn generation_ids(&self) -> Option<crate::correlation::GenerationIds> {
+        self.delivery
+            .as_ref()
+            .map(|(_, delivery)| delivery.generation_ids())
+    }
+
+    pub(crate) fn client_metadata(&self) -> Option<&Map<String, Value>> {
+        self.protocol
+            .as_ref()
+            .and_then(ProtocolCapture::client_metadata)
+    }
+
+    pub(crate) fn body_was_parsed(&self) -> bool {
+        matches!(self.body_parse_state, BodyParseState::Parsed)
+    }
+
+    pub(crate) fn session_id(&self) -> Option<&str> {
+        self.delivery
+            .as_ref()
+            .and_then(|(_, delivery)| delivery.session_id())
+    }
+
+    /// Emits a generation for a failed intermediate fallback attempt under the
+    /// same trace ID and immediately rotates the observation ID so any later
+    /// attempt or terminal `finish`/`Drop` cannot overwrite this failed record.
+    pub(crate) fn emit_failed_attempt(
+        &mut self,
+        outcome: RelayOutcome,
+        http_status: Option<u16>,
+        headers: Option<&HeaderMap>,
+    ) {
+        // An intermediate attempt abandoned on timeout or transport error before
+        // headers may have started billable upstream processing; record an
+        // explicit uncharged reason before switching spend accounting to the
+        // next candidate.
+        if http_status.is_none()
+            && let Some(spend_limits) = &self.spend_limits
+        {
+            let reason = if outcome == RelayOutcome::Timeout {
+                "attempt_timeout"
+            } else {
+                "attempt_transport_error"
+            };
+            spend_limits.record_abandoned_attempt(reason);
+        }
+        let Some((telemetry, delivery)) = &mut self.delivery else {
+            return;
+        };
+        let Some(protocol) = &self.protocol else {
+            return;
+        };
+        let api_format = protocol.api_format();
+        let source = protocol.facts();
+        // Omit full request input/output on intermediate failed attempts so a
+        // multi-step outage cannot multiply 5 MiB payloads in the shared
+        // telemetry buffer; the final generation carries the full input.
+        let inference = ProviderFacts {
+            model: source.model.clone(),
+            requested_model: source.requested_model.clone(),
+            model_parameters: source.model_parameters.clone(),
+            request_metadata: source.request_metadata.clone(),
+            provider_request_id: headers
+                .and_then(|headers| transport::provider_request_id(headers, api_format))
+                .map(str::to_owned),
+            ..ProviderFacts::default()
+        };
+        let facts = InferenceFacts {
+            api_format,
+            start_time_unix_ms: self.start_time_unix_ms,
+            duration_ms: self.started.elapsed().as_millis(),
+            first_byte_ms: None,
+            completion_start_ms: None,
+            http_status,
+            retry_after_ms: headers.and_then(retry_after_ms),
+            upstream_model: self.provider_model.clone(),
+            request_body_bytes: self.request_body_bytes,
+            response_body_bytes: 0,
+            metadata: self.metadata.clone(),
+            outcome,
+            client_disconnected: false,
+            charged_cost_details: None,
+            usage_estimated: false,
+            rejection: None,
+            inference,
+        };
+        let span = self.span.clone();
+        let _entered = span.enter();
+        telemetry::debug_record(&facts);
+        telemetry.record(delivery.clone(), facts);
+        *delivery = delivery.for_next_attempt();
+    }
+
+    pub(crate) fn update_spend_target(
+        &mut self,
+        provider: crate::resolution::Provider,
+        pricing: Option<&crate::resolution::ModelPricing>,
+    ) {
+        if let Some(spend_limits) = &mut self.spend_limits {
+            spend_limits.set_served_target(provider, pricing);
+        }
     }
 
     /// Appends matched guardrails to the generation's metadata, by id, action

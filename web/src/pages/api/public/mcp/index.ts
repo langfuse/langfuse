@@ -43,6 +43,8 @@ import {
 import { getOrganization } from "@/src/features/auth/policy/helpers";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import { prisma } from "@langfuse/shared/src/db";
+import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/server/automationExecution";
 
 /**
  * MCP API Route Handler
@@ -113,14 +115,16 @@ export default async function handler(
       return rateLimitCheck.sendRestResponseIfLimited(res);
     }
 
-    // Build ServerContext from authenticated scope. In-app-agent keys need a
-    // run override for mutating tools; read-only tools remain available
-    // without it via their MCP readOnlyHint annotation.
+    const credentialContext = await resolveMcpCredentialContext(req, {
+      projectId,
+      apiKeyId: principal.apiKeyId,
+      isInAppAgentKey: principal.isInAppAgentKey,
+    });
     const context: ServerContext = {
       projectId,
       orgId,
       userId: undefined, // API keys don't have associated users
-      apiKeyId: principal.apiKeyId,
+      ...credentialContext,
       publicKey: principal.publicKey,
       plan: org.plan,
       rateLimitOverrides: org.rateLimitOverrides,
@@ -130,7 +134,6 @@ export default async function handler(
         req.headers,
         req.socket.remoteAddress,
       ),
-      inAppAgent: getInAppAgentContext(req, principal.isInAppAgentKey),
       auth: ctx,
     };
 
@@ -207,6 +210,95 @@ function requireOrganization(ctx: AuthorizationContext, orgId: string) {
   const org = getOrganization(ctx, orgId);
   if (org) return org;
   throw new ForbiddenError("Access denied: API key has no organization");
+}
+
+/** resolveMcpCredentialContext resolves the audited key identity and in-app agent access of an in-app agent key. */
+async function resolveMcpCredentialContext(
+  req: NextApiRequest,
+  scope: Pick<ServerContext, "projectId" | "apiKeyId"> & {
+    isInAppAgentKey?: boolean;
+  },
+): Promise<Pick<ServerContext, "apiKeyId" | "inAppAgent">> {
+  const { projectId, apiKeyId, isInAppAgentKey } = scope;
+  if (!isInAppAgentKey) return { apiKeyId };
+  if (!apiKeyId) throw new ForbiddenError("Missing Halo credential identity.");
+  if (!projectId) {
+    throw new ForbiddenError("Halo credentials must be bound to a project.");
+  }
+
+  const interactiveKey = await prisma.apiKey.findFirst({
+    where: { id: apiKeyId, projectId, createdByUserId: { not: null } },
+    select: { id: true },
+  });
+  if (interactiveKey) {
+    return { apiKeyId, inAppAgent: getInAppAgentContext(req, isInAppAgentKey) };
+  }
+
+  const run = await prisma.inAppAgentRun.findFirst({
+    where: {
+      projectId,
+      mcpApiKeyId: apiKeyId,
+      haloAutomationRun: { isNot: null },
+    },
+    select: {
+      haloAutomationRun: {
+        select: {
+          id: true,
+          automationId: true,
+          automation: {
+            select: {
+              createdByUserId: true,
+            },
+          },
+        },
+      },
+    },
+  });
+  const occurrence = run?.haloAutomationRun;
+  if (!occurrence) {
+    throw new ForbiddenError("The Halo automation credential is inactive.");
+  }
+
+  return {
+    // Audit records use the durable automation identity, not the temporary key.
+    apiKeyId: `halo-automation:${occurrence.automationId}`,
+    inAppAgent: await getHaloAutomationContext(projectId, occurrence),
+  };
+}
+
+async function getHaloAutomationContext(
+  projectId: string,
+  run: {
+    id: string;
+    automationId: string;
+    automation: {
+      createdByUserId: string | null;
+    };
+  },
+): Promise<ServerContext["inAppAgent"]> {
+  const getAllowedTools = () =>
+    authorizeHaloAutomationTools(prisma, projectId, run.id);
+  const allowedToolNames = await getAllowedTools();
+  const ownerId = run.automation.createdByUserId;
+  return {
+    permissions: "automation",
+    automationId: run.automationId,
+    owner: ownerId
+      ? await prisma.user.findUnique({
+          where: { id: ownerId },
+          select: { id: true, v4BetaEnabled: true },
+        })
+      : null,
+    allowedToolNames,
+    assertToolAccess: async (name) => {
+      const allowedTools: ReadonlySet<string> = await getAllowedTools();
+      if (!allowedTools.has(name)) {
+        throw new ForbiddenError(
+          "The Halo automation is not authorized for this tool.",
+        );
+      }
+    },
+  };
 }
 
 export function getInAppAgentContext(

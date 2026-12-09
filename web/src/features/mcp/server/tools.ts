@@ -144,10 +144,19 @@ export async function getEnabledTools(
     ),
   );
   const tools = enabled.flat();
-  if (context.projectId) return tools;
-  return tools.map(withProjectIdArgument);
+  const callable = automationCallableTools(tools, context);
+  if (context.projectId) return callable;
+  return callable.map(withProjectIdArgument);
 }
 
+/** automationCallableTools keeps only the tools an automation may call; other contexts get every tool. */
+function automationCallableTools(
+  tools: RegisteredTool[],
+  context: ServerContext,
+): RegisteredTool[] {
+  if (context.inAppAgent?.permissions !== "automation") return tools;
+  return tools.filter((tool) => canCallTool(tool, context));
+}
 /**
  * The tool with this name, when its feature is enabled in this context. Only
  * the owning feature's check runs, so a call costs no other feature's lookup.
@@ -177,6 +186,11 @@ export function canCallTool(
   context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
+  if (inAppAgent?.permissions === "automation") {
+    return [...inAppAgent.allowedToolNames].some(
+      (name) => name === tool.definition.name,
+    );
+  }
   return (
     !inAppAgent ||
     tool.definition.annotations?.readOnlyHint === true ||

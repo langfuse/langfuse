@@ -179,6 +179,9 @@ export async function createMcpServer(
       context,
       args,
     );
+    if (context.inAppAgent?.permissions === "automation") {
+      await context.inAppAgent.assertToolAccess(name);
+    }
 
     // Execute handler with context
     // Handler validates input; errors are formatted only at this boundary.
