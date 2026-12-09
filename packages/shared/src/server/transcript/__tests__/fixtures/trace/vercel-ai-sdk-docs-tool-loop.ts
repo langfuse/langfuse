@@ -1,3 +1,4 @@
+/* oxlint-disable no-template-curly-in-string -- baseline before rule enablement */
 import type { TranscriptFixture } from "../fixture-types";
 
 /**

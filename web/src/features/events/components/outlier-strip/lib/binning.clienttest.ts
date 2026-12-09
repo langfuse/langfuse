@@ -1,3 +1,4 @@
+/* oxlint-disable no-template-curly-in-string -- baseline before rule enablement */
 import { describe, it, expect } from "vitest";
 import {
   canReuseOutlierPlaceholder,

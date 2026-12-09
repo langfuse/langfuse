@@ -72,6 +72,7 @@ export default {
         "no-setter-return": "warn",
         "no-shadow-restricted-names": "warn",
         "no-sparse-arrays": "warn",
+        "no-template-curly-in-string": "warn",
         "no-this-before-super": "warn",
         "no-unassigned-vars": "warn",
         "no-undef": "warn",

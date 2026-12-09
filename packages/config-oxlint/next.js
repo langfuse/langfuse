@@ -181,6 +181,7 @@ export default {
           },
         ],
         "array-callback-return": "warn",
+        "no-template-curly-in-string": "warn",
         "no-void": "warn",
         eqeqeq: ["warn", "always", { null: "ignore" }],
         "no-else-return": "warn",

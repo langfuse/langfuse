@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary */
+/* oxlint-disable no-template-curly-in-string -- baseline before rule enablement */
 import { prisma } from "../../../src/db";
 import {
   createTrace,
