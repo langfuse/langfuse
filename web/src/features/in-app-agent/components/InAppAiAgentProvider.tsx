@@ -347,7 +347,6 @@ function InAppAiAgentProviderInner({
       { projectId },
       {
         enabled: open,
-        refetchInterval: open ? 30_000 : false,
         getNextPageParam: (lastPage) => lastPage.nextCursor,
       },
     );
