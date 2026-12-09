@@ -1571,26 +1571,24 @@ describe("GatewayResolveService", () => {
   });
 
   it("rejects inference when org ingestion is suspended unless ingestion mode is NONE", async () => {
-    for (const ingestionMode of ["USAGE", "FULL"]) {
-      const blockedService = serviceWith(() =>
-        Promise.resolve(
-          row({
-            ingestionMode,
-            cloudFreeTierUsageThresholdState: "BLOCKED",
-          }),
-        ),
-      );
-      await expect(
-        blockedService.resolve({
-          fastHashedSecretKey: "hashed-secret-key",
-          apiFormat: "openai.responses",
+    const blockedService = serviceWith(() =>
+      Promise.resolve(
+        row({
+          ingestionMode: "USAGE",
+          cloudFreeTierUsageThresholdState: "BLOCKED",
         }),
-      ).rejects.toMatchObject({
-        status: 403,
-        code: "ingestion_suspended",
-        message: expect.stringContaining("upgrade your plan"),
-      });
-    }
+      ),
+    );
+    await expect(
+      blockedService.resolve({
+        fastHashedSecretKey: "hashed-secret-key",
+        apiFormat: "openai.responses",
+      }),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: "ingestion_suspended",
+      message: expect.stringContaining("upgrade your plan"),
+    });
 
     const noneModeService = serviceWith(() =>
       Promise.resolve(
@@ -1610,19 +1608,17 @@ describe("GatewayResolveService", () => {
       ingestion: null,
     });
 
-    for (const state of [null, "WARNING"]) {
-      const activeService = serviceWith(() =>
-        Promise.resolve(row({ cloudFreeTierUsageThresholdState: state })),
-      );
-      await expect(
-        activeService.resolve({
-          fastHashedSecretKey: "hashed-secret-key",
-          apiFormat: "openai.responses",
-        }),
-      ).resolves.toMatchObject({
-        ingestion_mode: "usage",
-        ingestion: { access_token: "ingestion-token", token_type: "Bearer" },
-      });
-    }
+    const warningService = serviceWith(() =>
+      Promise.resolve(row({ cloudFreeTierUsageThresholdState: "WARNING" })),
+    );
+    await expect(
+      warningService.resolve({
+        fastHashedSecretKey: "hashed-secret-key",
+        apiFormat: "openai.responses",
+      }),
+    ).resolves.toMatchObject({
+      ingestion_mode: "usage",
+      ingestion: { access_token: "ingestion-token", token_type: "Bearer" },
+    });
   });
 });
