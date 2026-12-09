@@ -227,12 +227,23 @@ export function SessionConversationSidebar(
   });
   const initialTraceId =
     props.state === "loaded" ? props.initialTraceId : undefined;
-  const [initialListPlaced, setInitialListPlaced] = useState(!initialTraceId);
+  const [placedTraceId, setPlacedTraceId] = useState<string | null>(null);
+  const initialListPlaced = !initialTraceId || placedTraceId === initialTraceId;
   const activeTraceIndex = activeTraceId
-    ? traces.findIndex(
-        ({ trace, itemId }) => (itemId ?? trace.id) === activeTraceId,
-      )
+    ? (() => {
+        const exact = traces.findIndex(
+          ({ itemId }) => itemId === activeTraceId,
+        );
+        return exact >= 0
+          ? exact
+          : traces.findIndex(({ trace }) => trace.id === activeTraceId);
+      })()
     : -1;
+  const anchorIndex = initialTraceId
+    ? traces.findIndex((turn) => turn.trace.id === initialTraceId)
+    : -1;
+  const anchorMeasurement =
+    anchorIndex >= 0 ? virtualizer.measurementsCache[anchorIndex] : undefined;
   const activeTraceSize = virtualizer
     .getVirtualItems()
     .find((item) => item.index === activeTraceIndex)?.size;
@@ -278,15 +289,16 @@ export function SessionConversationSidebar(
   ]);
   useLayoutEffect(() => {
     if (!initialTraceId || initialListPlaced) return;
-    const index = traces.findIndex((turn) => turn.trace.id === initialTraceId);
+    const index = anchorIndex;
     const element = listRef.current;
     const turn = index >= 0 ? traces[index] : undefined;
-    if (!element || !turn || element.clientHeight === 0) return;
+    const height = sidebarHeight ?? element?.clientHeight ?? 0;
+    if (!element || !turn || height === 0) return;
     if (turn.transcriptRows === undefined) return;
-    const start = virtualizer.measurementsCache[index]?.start;
-    const size = virtualizer.measurementsCache[index]?.size;
+    const start = anchorMeasurement?.start;
+    const size = anchorMeasurement?.size;
     if (start === undefined || size === undefined) return;
-    const availableHeight = element.clientHeight - SIDEBAR_SCROLL_PADDING * 2;
+    const availableHeight = height - SIDEBAR_SCROLL_PADDING * 2;
     virtualizer.scrollToIndex(index, {
       align: size > availableHeight ? "start" : "auto",
       behavior: "auto",
@@ -294,15 +306,30 @@ export function SessionConversationSidebar(
     const top = element.scrollTop;
     const bottom = top + element.clientHeight;
     const targetInView = start < bottom - 8 && start + Math.min(size, 48) > top;
-    const visibleReady = virtualizer.getVirtualItems().every((item) => {
-      const row = traces[item.index];
-      return !row || row.transcriptRows !== undefined;
-    });
-    if (targetInView && visibleReady) setInitialListPlaced(true);
-  }, [initialListPlaced, initialTraceId, traces, virtualizer]);
+    const visibleItems = virtualizer.getVirtualItems();
+    const visibleReady =
+      visibleItems.length > 0 &&
+      visibleItems.every((item) => {
+        const row = traces[item.index];
+        return !row || row.transcriptRows !== undefined;
+      });
+    if (targetInView && visibleReady) setPlacedTraceId(initialTraceId);
+  }, [
+    anchorIndex,
+    anchorMeasurement?.size,
+    anchorMeasurement?.start,
+    initialListPlaced,
+    initialTraceId,
+    sidebarHeight,
+    traces,
+    virtualizer,
+  ]);
   useEffect(() => {
     if (!initialTraceId || initialListPlaced) return;
-    const timeout = window.setTimeout(() => setInitialListPlaced(true), 4_000);
+    const timeout = window.setTimeout(
+      () => setPlacedTraceId(initialTraceId),
+      4_000,
+    );
     return () => window.clearTimeout(timeout);
   }, [initialListPlaced, initialTraceId]);
   const cancelPendingFollow = () => {
