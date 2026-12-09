@@ -25,7 +25,8 @@ type SendFeatureEnablementRequestParams = {
   settingsPath: string;
 };
 
-/** Emails each admin individually. Returns false when email is not configured. */
+/** Emails each admin individually. Returns true when at least one email was
+ * accepted, false when email is not configured or no email went out. */
 export const sendFeatureEnablementRequestEmail = async ({
   env,
   to,
@@ -55,8 +56,8 @@ export const sendFeatureEnablementRequestEmail = async ({
   const mailer = createMailTransport(env.SMTP_CONNECTION_URL);
   const emailFromAddress = env.EMAIL_FROM_ADDRESS;
 
-  await Promise.all(
-    to.map(async (receiverEmail) => {
+  const results = await Promise.all(
+    to.map(async (receiverEmail): Promise<boolean> => {
       try {
         const html = await render(
           FeatureEnablementRequestTemplate({
@@ -71,18 +72,21 @@ export const sendFeatureEnablementRequestEmail = async ({
           }),
         );
 
-        await mailer.sendMail({
+        const info = await mailer.sendMail({
           to: receiverEmail,
           from: `Langfuse <${emailFromAddress}>`,
           replyTo: requesterEmail,
           subject: `${requesterName} asked you to enable ${featureName} for "${orgName}" on Langfuse`,
           html,
         });
+        // SES sends no per-recipient lists; SMTP lists refused recipients.
+        return (info.rejected?.length ?? 0) === 0;
       } catch (error) {
         logger.error(error);
+        return false;
       }
     }),
   );
 
-  return true;
+  return results.some(Boolean);
 };

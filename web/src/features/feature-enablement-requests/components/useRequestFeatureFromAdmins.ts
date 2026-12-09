@@ -40,7 +40,7 @@ export function useRequestFeatureFromAdmins({
         "Could not notify admins",
         status === "no_admins"
           ? "This organization has no other admins to notify."
-          : "Email is not configured on this Langfuse instance.",
+          : "The email could not be sent from this Langfuse instance.",
         {
           errorOrigin: "backend",
           errorCategory: "product_state",
