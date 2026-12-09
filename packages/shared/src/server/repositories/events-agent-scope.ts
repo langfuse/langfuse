@@ -5,6 +5,12 @@ import {
 } from "../../query-ast/agentScope";
 import type { Predicate, PredicateCondition } from "../../query-ast/predicate";
 
+/**
+ * Metadata keys that carry an observation's agent name.
+ * @internal Exported for the agent-scope seeder.
+ */
+export const AGENT_SCOPE_METADATA_KEYS = AGENT_NAME_KEYS;
+
 const metadataEquals = (key: string, value: string): PredicateCondition => ({
   kind: "condition",
   type: "stringObject",

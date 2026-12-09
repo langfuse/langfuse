@@ -8,6 +8,13 @@ export const agentScopeSchema = z.object({
 
 export type AgentScope = z.infer<typeof agentScopeSchema>;
 
+export const AGENT_SCOPE_UNSUPPORTED_MESSAGE =
+  "Agent scope is only supported for v2 observations queries.";
+
+/** Only the v2 observations view applies an agent scope; other views would ignore it. */
+export const isAgentScopeSupported = (version: string, view: string) =>
+  version === "v2" && view === "observations";
+
 export const AGENT_NAME_KEYS = [
   "attributes.agent.name",
   "lc_agent_name",

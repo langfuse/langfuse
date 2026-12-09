@@ -76,6 +76,7 @@ import {
 
 /** What `QueryBuilder` knows about one `build` call besides the query and its view. */
 export type BuildContext = {
+  /** Exact agent name the rows must carry; only the v2 observations view reads it. */
   agentScope?: AgentScope;
   search?: PredicateSearch;
   /** The project the query is compiled for (tenancy). */

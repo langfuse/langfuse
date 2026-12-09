@@ -82,7 +82,9 @@ const observationsEb = expressionBuilder<ObservationsDb, "e">();
  * predicate lowering.
  *
  * Rows: the observations in the query window, one inner row per
- * observation. Rows flagged deleted are read, as the SQL-text builder does.
+ * observation, narrowed to `ctx.agentScope` when set. Scoped rows settle the
+ * latest native-period revision and omit deletion markers before aggregation;
+ * unscoped rows retain the native read contract.
  *
  * Relations: those of the output; `scores` joins for the score measure.
  *
@@ -144,8 +146,9 @@ function lowerObservationsFilter(
 /**
  * The FROM, JOINs, ARRAY JOIN and WHERE of the v2 observations query:
  * `from events_truncated as e [inner join scores [final] on …] [array join …] where
- * <filters> and e.start_time between <from> and <to> [and scores.timestamp
- * between <from> and <to>]`.
+ * [<agent scope> and] <filters> and e.start_time between <from> and <to>
+ * [and scores.timestamp between <from> and <to>]`. The agent scope sits in
+ * the source, so both aggregation plans and the single-level query read it.
  */
 function astObservationsSource({
   window: { from, to },
@@ -165,7 +168,7 @@ function astObservationsSource({
   pairDimension: AppliedDimensionType | undefined;
 }): ViewSource<ObservationsDb, "e"> {
   const db = getClickhouseKysely();
-  // from events_truncated as e where <filters> and e.start_time between <from> and <to>
+  // Scoped rows settle the latest native-period revision before agent and user predicates.
   let events = agentScope
     ? db
         .selectFrom(latestEventsInPeriod(from, to).as("e"))

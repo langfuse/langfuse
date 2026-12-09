@@ -11,12 +11,9 @@ import {
   type SeedSummary,
 } from "./types";
 import { countRows, escapeLike, traceLink } from "./verify";
+import { AGENT_SCOPE_METADATA_KEYS } from "../../../src/server/repositories/events-agent-scope";
 
-const AGENT_KEYS = [
-  "attributes.agent.name",
-  "lc_agent_name",
-  "attributes.gen_ai.agent.name",
-];
+const AGENT_KEYS = [...AGENT_SCOPE_METADATA_KEYS];
 const LONG_NAME = `Researcher ${"x".repeat(189)}`;
 const BATCH_SIZE = 10_000;
 const DAY_MS = 86_400_000;
