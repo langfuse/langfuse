@@ -40,19 +40,24 @@ export default function AgentsPage() {
       ? router.query.agent
       : undefined;
   const canView = useCanViewAgents(projectId);
+  const accessPending =
+    !router.isReady || !projectId || session.status === "loading";
   // Browser persistence is cleared as soon as resolved access is lost.
   useEffect(() => {
     if (
       session.status === "unauthenticated" ||
-      (session.status === "authenticated" && !canView)
+      (router.isReady &&
+        !!projectId &&
+        session.status === "authenticated" &&
+        !canView)
     )
       clearAgentNameSnapshots();
-  }, [session.status, canView]);
-  if (!canView)
+  }, [router.isReady, projectId, session.status, canView]);
+  if (accessPending || !canView)
     return (
       <Page withPadding headerProps={{ title: "Agents", divider: false }}>
         <p role="status" className="text-muted-foreground p-4 text-sm">
-          {session.status === "loading"
+          {accessPending && session.status !== "unauthenticated"
             ? "Checking project access…"
             : "Agents requires employee Internal View, v4 and tracing read access."}
         </p>

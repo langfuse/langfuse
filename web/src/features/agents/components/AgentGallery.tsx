@@ -218,8 +218,8 @@ export function AgentGallery({
       )}
       {confirmationLimited && (
         <p role="status" className="text-muted-foreground pt-4 text-xs">
-          Some full-name lookups reached the 100-name limit. Narrow the period
-          to resolve more names.
+          Some full-name lookups reached their limit. Narrow the period to
+          resolve more names.
         </p>
       )}
       {discovery.capped && (

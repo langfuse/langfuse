@@ -98,10 +98,10 @@ export function useAgentDiscovery(
               rows.map((row) => row.value),
             ),
           );
-          const names = cycle.order.filter(
-            (name) => fresh.has(name) && !isCappedFacetValue(name),
+          cycle.order = cycle.order.filter((name) => fresh.has(name));
+          cycle.persist(
+            cycle.order.filter((name) => !isCappedFacetValue(name)),
           );
-          cycle.persist(names);
         }
         return values;
       },

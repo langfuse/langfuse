@@ -137,6 +137,7 @@ describe("agent name revalidation", () => {
     });
     const first = deferred();
     const second = deferred();
+    const cappedName = "😀".repeat(200);
     let failing = true;
     createNameSnapshotWriter(localStorage, SCOPE)(
       ["Cached", "Retired"],
@@ -168,7 +169,10 @@ describe("agent name revalidation", () => {
     ]);
     expect(result.current.isRefreshing).toBe(true);
     await act(async () => {
-      first.resolve([{ value: "New", count: 3 }]);
+      first.resolve([
+        { value: "New", count: 3 },
+        { value: cappedName, count: 2 },
+      ]);
       second.resolve([{ value: "New", count: 7 }]);
     });
     await waitFor(() => expect(result.current.failed).toBe(1));
@@ -176,6 +180,7 @@ describe("agent name revalidation", () => {
       "Cached",
       "Retired",
       "New",
+      cappedName,
     ]);
     expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual([
       "Cached",
@@ -192,8 +197,40 @@ describe("agent name revalidation", () => {
         estimate: 7,
         keys: [AGENT_NAME_KEYS[0], AGENT_NAME_KEYS[1]],
       },
+      { name: cappedName, estimate: 2, keys: [AGENT_NAME_KEYS[0]] },
     ]);
     expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual(["New"]);
+
+    const next = AGENT_NAME_KEYS.map(() => deferred());
+    fetchFacet.mockImplementation(({ key }: { key: string }) => {
+      const index = AGENT_NAME_KEYS.findIndex((candidate) => candidate === key);
+      return next[index].promise;
+    });
+    await act(async () => {
+      result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.isRefreshing).toBe(true));
+    await act(async () => {
+      next[0].resolve([{ value: "New", count: 5 }]);
+    });
+    await waitFor(() =>
+      expect(result.current.names).toEqual([
+        {
+          name: "New",
+          estimate: 7,
+          keys: [AGENT_NAME_KEYS[0], AGENT_NAME_KEYS[1]],
+        },
+        { name: cappedName, estimate: null, keys: [] },
+      ]),
+    );
+    await act(async () => {
+      next[1].resolve([]);
+      next[2].resolve([]);
+    });
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    expect(result.current.names).toEqual([
+      { name: "New", estimate: 5, keys: [AGENT_NAME_KEYS[0]] },
+    ]);
     client.clear();
   });
 
