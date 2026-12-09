@@ -19,10 +19,16 @@ describe("agentToolLink", () => {
     expect(link).not.toHaveProperty("href");
   });
 
-  it("counts the prompt in bytes, as the terminal does", () => {
+  it("counts Claude Code's prompt in bytes, as the terminal does", () => {
     expect(agentToolLink("claudeCode", "é".repeat(500))).toHaveProperty("href");
     expect(agentToolLink("claudeCode", "é".repeat(501))).toMatchObject({
       isTooLong: true,
     });
+  });
+
+  it("counts the other tools' prompts in characters", () => {
+    expect(agentToolLink("claudeDesktop", "é".repeat(14_000))).toHaveProperty(
+      "href",
+    );
   });
 });

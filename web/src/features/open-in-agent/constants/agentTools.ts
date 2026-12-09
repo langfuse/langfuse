@@ -2,14 +2,15 @@ import type { AgentTool } from "../types";
 
 type AgentToolInfo = {
   name: string;
-  maxPromptBytes: number;
+  /** The longest prompt the tool keeps whole, in the unit it cuts at. */
+  promptCap: { max: number; unit: "characters" | "bytes" };
   link: (encodedPrompt: string) => string;
 };
 
 export const AGENT_TOOLS: Record<AgentTool, AgentToolInfo> = {
   cursor: {
     name: "Cursor",
-    maxPromptBytes: 10_000,
+    promptCap: { max: 10_000, unit: "characters" },
     // Cursor decodes the whole link before it reads the prompt, so the prompt takes a second encoding.
     link: (prompt) =>
       `cursor://anysphere.cursor-deeplink/prompt?text=${encodeURIComponent(prompt)}`,
@@ -18,17 +19,17 @@ export const AGENT_TOOLS: Record<AgentTool, AgentToolInfo> = {
     name: "Claude Code",
     // macOS types the decoded prompt into a terminal, which cuts a line at 1,024 bytes without a warning; the rest is
     // room for the command around it.
-    maxPromptBytes: 1_000,
+    promptCap: { max: 1_000, unit: "bytes" },
     link: (prompt) => `claude-cli://open?q=${prompt}`,
   },
   claudeDesktop: {
     name: "Claude Desktop",
-    maxPromptBytes: 14_000,
+    promptCap: { max: 14_000, unit: "characters" },
     link: (prompt) => `claude://code/new?q=${prompt}`,
   },
   codex: {
     name: "Codex",
-    maxPromptBytes: 10_000,
+    promptCap: { max: 10_000, unit: "characters" },
     link: (prompt) => `codex://new?prompt=${prompt}`,
   },
 };
