@@ -359,8 +359,8 @@ importers:
         specifier: ^12.26.0
         version: 12.26.0(supports-color@8.1.1)
       '@clickhouse/client':
-        specifier: 1.23.1
-        version: 1.23.1
+        specifier: head
+        version: 1.26.0-head.27ed965.1
       '@google-cloud/storage':
         specifier: ^8.4.0
         version: 8.4.0(supports-color@8.1.1)
@@ -1988,9 +1988,9 @@ packages:
     resolution: {integrity: sha512-oP8ySvXTYRVRIusTehLTvpwynMLkEcaFZBASZRDDfNFZzSO02xQX1kVgMAz4VbtiMTMU6k01tjZE4KEDbrmonA==}
     engines: {node: '>=20'}
 
-  '@clickhouse/client@1.23.1':
-    resolution: {integrity: sha512-vs3/Zc1dHvT171btW5nMoPsPCJ6QVJ5pp7obxzO5sjqwFx/jjz9wwCAqcFOdc2DhprugDBaVn+4dVY8hG3A9nw==}
-    engines: {node: '>=20'}
+  '@clickhouse/client@1.26.0-head.27ed965.1':
+    resolution: {integrity: sha512-B1xWDywDGj2uRgYaREFVJLNZELQvUNshnareODXSyzZPOMsy3JyxUSLxEnfKCDx6LAdA/0qwi5luQ998uZpzAw==}
+    engines: {node: '>=22'}
 
   '@codemirror/autocomplete@6.20.3':
     resolution: {integrity: sha512-tlosUqb+3BbxCxZdu4tKeRghPFC+QM7q4X5YhKV2eCmPG+1r2F3f4AaSz5sCrFqUtX4Jh20VFTKecl16MgiV9g==}
@@ -13583,7 +13583,7 @@ snapshots:
 
   '@chat-adapter/catalog@4.45.0': {}
 
-  '@clickhouse/client@1.23.1': {}
+  '@clickhouse/client@1.26.0-head.27ed965.1': {}
 
   '@codemirror/autocomplete@6.20.3':
     dependencies:
