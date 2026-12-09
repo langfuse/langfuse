@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { PostHogLogo } from "@/src/components/PostHogLogo";
 import Header from "@/src/components/layouts/header";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
@@ -30,6 +29,89 @@ import { Card } from "@/src/components/ui/card";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useMemo } from "react";
+
+const ConnectedPostHogIntegrationForm = ({
+  state,
+  projectId,
+  writeMode,
+  projectCreatedAt,
+}: {
+  state?: NonNullable<RouterOutput["posthogIntegration"]["get"]["config"]>;
+  projectId: string;
+  writeMode: V4WriteMode;
+  // Raw ISO string, not a Date: a Date built in the parent's JSX would be a new
+  // reference on every render and would defeat the memo below.
+  projectCreatedAt: string;
+}) => {
+  const capture = usePostHogClientCapture();
+  const { isLangfuseCloud } = useLangfuseCloudRegion();
+  const integrationCreatedAt = state?.createdAt;
+  const exportSourceCtx: ExportSourceContext = useMemo(
+    () =>
+      buildExportSourceContext({
+        writeMode,
+        isCloud: isLangfuseCloud,
+        projectCreatedAt: new Date(projectCreatedAt),
+        integrationCreatedAt: integrationCreatedAt
+          ? new Date(integrationCreatedAt)
+          : null,
+        exporterCutoff: LEGACY_ANALYTICS_EXPORTER_CUTOFF,
+      }),
+    [writeMode, isLangfuseCloud, projectCreatedAt, integrationCreatedAt],
+  );
+  const defaultExportSource = getExportSourceFormValue(
+    state?.exportSource,
+    exportSourceCtx,
+  );
+
+  const utils = api.useUtils();
+  const mut = api.posthogIntegration.update.useMutation({
+    onSuccess: () => {
+      utils.posthogIntegration.invalidate();
+    },
+  });
+  const mutDelete = api.posthogIntegration.delete.useMutation({
+    onSuccess: () => {
+      utils.posthogIntegration.invalidate();
+    },
+  });
+
+  function onSubmit(values: PostHogIntegrationFormValues) {
+    capture("integrations:posthog_form_submitted");
+    mut.mutate({
+      projectId,
+      ...values,
+    });
+  }
+
+  const actionState = ((): "idle" | "saving" | "resetting" => {
+    if (mut.isPending) {
+      return "saving";
+    }
+    if (mutDelete.isPending) {
+      return "resetting";
+    }
+    return "idle";
+  })();
+
+  return (
+    <PostHogIntegrationForm
+      actionState={actionState}
+      configurationState={state ? "configured" : "new"}
+      defaultValues={{
+        posthogHostname: state?.posthogHostName ?? "",
+        posthogProjectApiKey: "",
+        enabled: state?.enabled ?? false,
+        exportSource: defaultExportSource,
+      }}
+      exportSourceContext={exportSourceCtx}
+      projectApiKeyDisplay={state?.posthogApiKeyDisplay}
+      resetError={mutDelete.error?.message}
+      onSubmit={onSubmit}
+      onReset={() => mutDelete.mutateAsync({ projectId })}
+    />
+  );
+};
 
 export default function PostHogIntegrationPage() {
   const router = useRouter();
@@ -100,78 +182,3 @@ export default function PostHogIntegrationPage() {
     </ContainerPage>
   );
 }
-
-const ConnectedPostHogIntegrationForm = ({
-  state,
-  projectId,
-  writeMode,
-  projectCreatedAt,
-}: {
-  state?: NonNullable<RouterOutput["posthogIntegration"]["get"]["config"]>;
-  projectId: string;
-  writeMode: V4WriteMode;
-  // Raw ISO string, not a Date: a Date built in the parent's JSX would be a new
-  // reference on every render and would defeat the memo below.
-  projectCreatedAt: string;
-}) => {
-  const capture = usePostHogClientCapture();
-  const { isLangfuseCloud } = useLangfuseCloudRegion();
-  const integrationCreatedAt = state?.createdAt;
-  const exportSourceCtx: ExportSourceContext = useMemo(
-    () =>
-      buildExportSourceContext({
-        writeMode,
-        isCloud: isLangfuseCloud,
-        projectCreatedAt: new Date(projectCreatedAt),
-        integrationCreatedAt: integrationCreatedAt
-          ? new Date(integrationCreatedAt)
-          : null,
-        exporterCutoff: LEGACY_ANALYTICS_EXPORTER_CUTOFF,
-      }),
-    [writeMode, isLangfuseCloud, projectCreatedAt, integrationCreatedAt],
-  );
-  const defaultExportSource = getExportSourceFormValue(
-    state?.exportSource,
-    exportSourceCtx,
-  );
-
-  const utils = api.useUtils();
-  const mut = api.posthogIntegration.update.useMutation({
-    onSuccess: () => {
-      utils.posthogIntegration.invalidate();
-    },
-  });
-  const mutDelete = api.posthogIntegration.delete.useMutation({
-    onSuccess: () => {
-      utils.posthogIntegration.invalidate();
-    },
-  });
-
-  function onSubmit(values: PostHogIntegrationFormValues) {
-    capture("integrations:posthog_form_submitted");
-    mut.mutate({
-      projectId,
-      ...values,
-    });
-  }
-
-  return (
-    <PostHogIntegrationForm
-      actionState={
-        mut.isPending ? "saving" : mutDelete.isPending ? "resetting" : "idle"
-      }
-      configurationState={state ? "configured" : "new"}
-      defaultValues={{
-        posthogHostname: state?.posthogHostName ?? "",
-        posthogProjectApiKey: "",
-        enabled: state?.enabled ?? false,
-        exportSource: defaultExportSource,
-      }}
-      exportSourceContext={exportSourceCtx}
-      projectApiKeyDisplay={state?.posthogApiKeyDisplay}
-      resetError={mutDelete.error?.message}
-      onSubmit={onSubmit}
-      onReset={() => mutDelete.mutateAsync({ projectId })}
-    />
-  );
-};

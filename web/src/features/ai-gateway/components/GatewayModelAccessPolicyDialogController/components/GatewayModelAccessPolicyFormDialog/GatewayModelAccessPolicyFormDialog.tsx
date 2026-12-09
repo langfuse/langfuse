@@ -136,9 +136,14 @@ export function GatewayModelAccessPolicyFormDialog({
   };
 
   const hasNonBilledModels =
-    enabledModels?.models.some(
+    (enabledModels?.models.some(
       (model) => !providerReportsBilledCost(model.provider),
-    ) ?? false;
+    ) ??
+      false) ||
+    (enabledModels?.virtualModels?.some(
+      (vm) => (vm.nonBilledTargetModels?.length ?? 0) > 0,
+    ) ??
+      false);
   const pricingPending =
     onlyPricedModels && hasNonBilledModels && pricedModels === undefined;
   const matcher = compileGatewayModelAccessPolicies([
@@ -146,8 +151,8 @@ export function GatewayModelAccessPolicyFormDialog({
   ]);
   const allowedModelSlugs =
     enabledModels && !pricingPending
-      ? new Set(
-          enabledModels.models
+      ? new Set([
+          ...enabledModels.models
             .filter((model) => {
               const isPriced =
                 providerReportsBilledCost(model.provider) ||
@@ -158,7 +163,21 @@ export function GatewayModelAccessPolicyFormDialog({
               );
             })
             .map((model) => model.slug),
-        )
+          ...(enabledModels.virtualModels ?? [])
+            .filter((virtualModel) => {
+              const isPriced =
+                Boolean(virtualModel.hasBilledCostTarget) ||
+                (virtualModel.nonBilledTargetModels?.some((model) =>
+                  pricedModels?.has(model),
+                ) ??
+                  false);
+              return matcher.matches(
+                virtualModel.fullSlug,
+                onlyPricedModels ? { isPriced } : undefined,
+              );
+            })
+            .map((virtualModel) => virtualModel.fullSlug),
+        ])
       : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
@@ -237,6 +256,7 @@ export function GatewayModelAccessPolicyFormDialog({
             allowedModelSlugs !== undefined ? (
               <AllowedModelsPreview
                 models={enabledModels.models}
+                virtualModels={enabledModels.virtualModels}
                 allowedSlugs={allowedModelSlugs}
                 unknownCatalogConnectionNames={unknownCatalogConnectionNames}
                 subjectLabel="Assigned callers"

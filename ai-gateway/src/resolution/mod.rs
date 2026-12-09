@@ -11,9 +11,11 @@ pub use contracts::{
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
 pub(crate) use contracts::{
-    ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, SpendLimit, string_enum,
-    valid_extra_header,
+    ModelPricing, ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, RoutingPlan,
+    RoutingStrategy, SpendLimit, string_enum, valid_extra_header,
 };
+#[cfg(test)]
+pub(crate) use contracts::{RoutingStep, VirtualModelInfo};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -50,7 +52,7 @@ const RESOLVE_VERSION_HEADER: &str = "langfuse-gateway-resolve-version";
 /// Highest `/resolve` response schema version this gateway can decode.
 /// Web uses this header to negotiate newer schemas while continuing to serve
 /// version 1 to older gateway pods during rolling deploys.
-const RESOLVE_PROTOCOL_VERSION: &str = "1";
+const RESOLVE_PROTOCOL_VERSION: &str = "2";
 const ERROR_CODE_HEADER: &str = "langfuse-gateway-error-code";
 const RATE_LIMIT_ERROR_CODE: &str = "rate_limit_exceeded";
 /// Shown when Web's rate-limit body is missing or unreadable.
