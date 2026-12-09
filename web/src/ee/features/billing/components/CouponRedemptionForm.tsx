@@ -4,6 +4,7 @@ import * as z from "zod";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Form } from "@/src/components/design-system/Form/Form";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 
 import { CouponCodeSchema } from "../utils/coupons";
 import { useCouponRedemption } from "./useCouponRedemption";
@@ -124,12 +125,10 @@ function CreditVisibilityNote() {
       Billing settings don&apos;t show redeemed credits or the remaining balance
       yet. If you have questions about your credits or see a discrepancy on your
       Langfuse bill, contact{" "}
-      <a
+      <InlineButton
         href="mailto:support@langfuse.com"
-        className="text-link hover:text-link-hover"
-      >
-        support@langfuse.com
-      </a>
+        text="support@langfuse.com"
+      />
       .
     </>
   );
