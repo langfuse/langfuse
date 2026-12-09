@@ -192,7 +192,9 @@ function isToolCallLike(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
 
   const call = value as Record<string, unknown>;
-  if (call.type === "tool-result") return false;
+  if (call.type === "tool-result" || call.type === "tool_call_response") {
+    return false;
+  }
 
   const functionCall = call.function as Record<string, unknown> | undefined;
   const hasOpenAiShape = Boolean(
@@ -210,9 +212,13 @@ function isToolCallLike(value: unknown): boolean {
   const hasToolCallMarker =
     "id" in call ||
     "index" in call ||
-    ["function", "function_call", "tool-call", "tool_use"].includes(
-      String(call.type),
-    );
+    [
+      "function",
+      "function_call",
+      "tool-call",
+      "tool_call",
+      "tool_use",
+    ].includes(String(call.type));
   const hasFlatToolCallShape = Boolean(
     call.name && "arguments" in call && hasToolCallMarker,
   );
@@ -230,14 +236,14 @@ function isMessageLike(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
 
   const message = value as Record<string, unknown>;
-  return ["role", "content", "tool_calls", "additional_kwargs"].some(
+  return ["role", "content", "parts", "tool_calls", "additional_kwargs"].some(
     (key) => key in message,
   );
 }
 
 /**
- * Helper to add a tool call from content-array parts.
- * Handles Anthropic `tool_use` and AI SDK `tool-call` parts.
+ * Helper to add a tool call from content/parts array items.
+ * Handles Anthropic `tool_use`, AI SDK `tool-call`, and OTel GenAI `tool_call` parts.
  */
 function addToolArgumentFromContentPart(
   args: ClickhouseToolArgument[],
@@ -252,8 +258,27 @@ function addToolArgumentFromContentPart(
     });
   }
 
-  if (part.type === "tool-call") {
+  if (part.type === "tool-call" || part.type === "tool_call") {
     addToolArgument(args, part);
+  }
+}
+
+function extractToolCallsFromParts(
+  parts: unknown,
+  args: ClickhouseToolArgument[],
+): void {
+  if (!Array.isArray(parts)) return;
+
+  for (const part of parts) {
+    if (
+      part &&
+      typeof part === "object" &&
+      ["tool_use", "tool-call", "tool_call"].includes(
+        (part as Record<string, unknown>).type as string,
+      )
+    ) {
+      addToolArgumentFromContentPart(args, part as Record<string, unknown>);
+    }
   }
 }
 
@@ -358,20 +383,9 @@ function extractToolCallsFromRawOutput(
     }
   }
 
-  // Tool calls in content arrays: Anthropic `tool_use`, AI SDK `tool-call`
-  if (Array.isArray(obj.content)) {
-    for (const part of obj.content) {
-      if (
-        part &&
-        typeof part === "object" &&
-        ["tool_use", "tool-call"].includes(
-          (part as Record<string, unknown>).type as string,
-        )
-      ) {
-        addToolArgumentFromContentPart(args, part as Record<string, unknown>);
-      }
-    }
-  }
+  // Tool calls in content/parts arrays: Anthropic `tool_use`, AI SDK `tool-call`, OTel GenAI `tool_call`
+  extractToolCallsFromParts(obj.content, args);
+  extractToolCallsFromParts(obj.parts, args);
 
   // LangChain additional_kwargs: {additional_kwargs: {tool_calls: [...]}}
   const additionalKwargs = obj.additional_kwargs as
@@ -392,20 +406,9 @@ function extractToolCallsFromMessage(
     parseArrayIfString(msg.tool_calls) ?? parseArrayIfString(msg.toolCalls);
   addToolArguments(args, messageToolCalls);
 
-  // Tool calls in content arrays: Anthropic `tool_use`, AI SDK `tool-call`
-  if (Array.isArray(msg.content)) {
-    for (const part of msg.content) {
-      if (
-        part &&
-        typeof part === "object" &&
-        ["tool_use", "tool-call"].includes(
-          (part as Record<string, unknown>).type as string,
-        )
-      ) {
-        addToolArgumentFromContentPart(args, part as Record<string, unknown>);
-      }
-    }
-  }
+  // Tool calls in content/parts arrays: Anthropic `tool_use`, AI SDK `tool-call`, OTel GenAI `tool_call`
+  extractToolCallsFromParts(msg.content, args);
+  extractToolCallsFromParts(msg.parts, args);
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

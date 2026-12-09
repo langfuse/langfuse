@@ -691,6 +691,59 @@ describe("extractToolsFromObservation", () => {
       });
     });
 
+    it("extracts OTel GenAI tool_call parts from gen_ai.output.messages and skips tool_call_response parts", () => {
+      const output = [
+        {
+          role: "assistant",
+          parts: [
+            { type: "text", content: "Let me look that up." },
+            {
+              type: "tool_call",
+              id: "call_1",
+              name: "get_weather",
+              arguments: { city: "Amsterdam" },
+            },
+            {
+              type: "tool_call",
+              id: "call_2",
+              name: "get_time",
+              arguments: '{"tz":"CET"}',
+            },
+          ],
+          finish_reason: "tool_call",
+        },
+        {
+          role: "tool",
+          parts: [
+            {
+              type: "tool_call_response",
+              id: "call_1",
+              response: { temp: 18 },
+            },
+          ],
+        },
+      ];
+
+      const { toolArguments } = extractToolsFromObservation(null, output);
+
+      expect(toolArguments).toEqual([
+        {
+          id: "call_1",
+          name: "get_weather",
+          arguments: '{"city":"Amsterdam"}',
+          type: "tool_call",
+          index: undefined,
+        },
+        {
+          id: "call_2",
+          name: "get_time",
+          arguments: '{"tz":"CET"}',
+          type: "tool_call",
+          index: undefined,
+        },
+      ]);
+    });
+
     it("extracts raw AI SDK tool call arrays from ingestion output", () => {
       const output = JSON.stringify([
         {
