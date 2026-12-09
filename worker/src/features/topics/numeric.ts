@@ -52,6 +52,93 @@ export const topicClusterSettings = (
   minSamples: exploratory ? 2 : 5,
 });
 
+/** Uses exploratory density thresholds for smaller label partitions so minority labels still cluster. */
+export const partitionClusterSettings = (
+  partitionSize: number,
+  exploratory: boolean,
+): TopicClusteringSettings =>
+  topicClusterSettings(exploratory || partitionSize < 100);
+
+export type LabelIslandCoordinates = {
+  label: string;
+  coordinates: readonly [number, number][];
+};
+
+/** Deterministic local disc layout for partitions too small to run UMAP/HDBSCAN. */
+export function fallbackIslandCoordinates(count: number): [number, number][] {
+  if (count <= 0) return [];
+  if (count === 1) return [[0, 0]];
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  return Array.from({ length: count }, (_, index) => {
+    const radius = Math.sqrt((index + 0.5) / count);
+    const angle = index * goldenAngle;
+    return [radius * Math.cos(angle), radius * Math.sin(angle)];
+  });
+}
+
+/**
+ * Normalizes each label partition's 2D coordinates into strictly disjoint cells
+ * on a deterministic grid, preserving each island's internal aspect ratio.
+ */
+export function packDisjointLabelIslands(
+  islands: readonly LabelIslandCoordinates[],
+  options?: { cellSize?: number; gap?: number },
+): Map<string, [number, number][]> {
+  const nonEmpty = islands.filter((island) => island.coordinates.length > 0);
+  const packed = new Map<string, [number, number][]>();
+  if (nonEmpty.length === 0) return packed;
+
+  const cellSize = options?.cellSize ?? 1;
+  const gap = options?.gap ?? 0.45;
+  const stride = cellSize + gap;
+  const columns = Math.ceil(Math.sqrt(nonEmpty.length));
+
+  for (let index = 0; index < nonEmpty.length; index++) {
+    const { label, coordinates } = nonEmpty[index];
+    const col = index % columns;
+    const row = Math.floor(index / columns);
+    const originX = col * stride;
+    const originY = -row * stride;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of coordinates) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const maxSpan = Math.max(spanX, spanY);
+    const pad = cellSize * 0.08;
+    const usable = cellSize - pad * 2;
+
+    const normalized: [number, number][] =
+      maxSpan <= 1e-12
+        ? coordinates.map(() => [
+            originX + cellSize / 2,
+            originY + cellSize / 2,
+          ])
+        : coordinates.map(([x, y]) => {
+            const scale = usable / maxSpan;
+            const offsetX = pad + (usable - spanX * scale) / 2;
+            const offsetY = pad + (usable - spanY * scale) / 2;
+            return [
+              originX + offsetX + (x - minX) * scale,
+              originY + offsetY + (y - minY) * scale,
+            ];
+          });
+
+    packed.set(label, normalized);
+  }
+
+  return packed;
+}
+
 // Only this small bootstrap runs in the child. The addon ships with the worker;
 // no source-file path, development loader, or inherited credentials are needed.
 const numericChildProgram = `

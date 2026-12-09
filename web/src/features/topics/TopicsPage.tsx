@@ -32,6 +32,8 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import { TopicCategoryFilter } from "./TopicCategoryFilter";
+import { defaultVisibleTopicLabels } from "./prepare-topic-display";
 import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
 import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
@@ -306,6 +308,12 @@ function TopicsWorkspaceContent({
   openSetup,
   openDeleteDialog,
 }: TopicsWorkspaceContentProps) {
+  // Categories picked per facet; the header filter and the results share them.
+  const [visibleLabelsByFacet, setVisibleLabelsByFacet] = useState<
+    Record<string, string[]>
+  >({});
+  const setVisibleLabels = (facetId: string, labels: string[]) =>
+    setVisibleLabelsByFacet((prev) => ({ ...prev, [facetId]: labels }));
   const [historyOpen, setHistoryOpen] = useState(false);
   const openFeedback = useOpenTopicsFeedback();
   const [resultsView, setResultsView] = useTopicsResultsView();
@@ -651,6 +659,10 @@ function TopicsWorkspaceContent({
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const headerFacet = shownFacets.find(
+          (facet) => facet.facetId === headerFacetId,
+        );
+        const headerLabels = headerFacet?.labelDefinition;
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -692,6 +704,21 @@ function TopicsWorkspaceContent({
                 )}
               </span>
             )}
+            {/* Handheld results show the category filter above themselves. */}
+            {!isHandheld && headerFacet && headerLabels && (
+              <TopicCategoryFilter
+                categories={headerLabels.categories}
+                defaultHidden={headerLabels.hiddenLabels}
+                visibleLabels={
+                  visibleLabelsByFacet[headerFacet.facetId] ??
+                  defaultVisibleTopicLabels(headerFacet)
+                }
+                labelCounts={headerFacet.labelCounts}
+                onChange={(labels) =>
+                  setVisibleLabels(headerFacet.facetId, labels)
+                }
+              />
+            )}
             {/* Handheld results pick their visualization from their own Visualize tab. */}
             {!isHandheld && (
               <span className="text-muted-foreground flex shrink-0 items-center gap-2 text-sm whitespace-nowrap">
@@ -706,17 +733,14 @@ function TopicsWorkspaceContent({
         );
         // A scan's question without topics shows where the scan stands, not the live-map empty state;
         // a no-topics result still has a completed map with no topics.
-        const analysisFacet = shownFacets.find(
-          (facet) => facet.facetId === headerFacetId,
-        );
         const analysisState =
           analysisId &&
           analysisResults.data &&
           !analysisResults.error &&
-          !analysisFacet?.map?.topics.length
+          !headerFacet?.map?.topics.length
             ? {
                 status: analysisResults.data.execution.status,
-                outcome: analysisFacet?.outcome,
+                outcome: headerFacet?.outcome,
               }
             : null;
         // Onboarding hides both picker placements.
@@ -1031,6 +1055,8 @@ function TopicsWorkspaceContent({
                           tracePanelRef={setTracePanel}
                           showUnassigned={showUnassigned}
                           mapActions={actions}
+                          visibleLabelsByFacet={visibleLabelsByFacet}
+                          onVisibleLabelsChange={setVisibleLabels}
                         />
                       </div>
                     )}

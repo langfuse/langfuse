@@ -18,6 +18,7 @@ const result = (
   runId: `${facet}-${ruleName}`,
   ruleName,
   summary: facet === "intent" ? intent : sentiment,
+  labels: [],
   outcome: "name" in topic ? "assigned" : topic.outcome,
   topicId: "name" in topic ? topic.name : null,
   topicName: "name" in topic ? topic.name : null,
