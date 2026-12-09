@@ -97,6 +97,7 @@ export function SessionConversationSidebar(
         // The trace the session was opened on. The list stays on the skeleton
         // until that turn is in view and its rows have resolved.
         initialTraceId?: string;
+        onInitialPlacement?: (traceId: string) => void;
         activePeek?: ActivePeek;
         search: string;
         searchQuery?: string;
@@ -318,6 +319,9 @@ export function SessionConversationSidebar(
       return targetInView && visibleReady ? "show" : "wait";
     },
   });
+  if (props.state === "loaded" && initialListPlaced && initialTraceId) {
+    props.onInitialPlacement?.(initialTraceId);
+  }
   const cancelPendingFollow = () => {
     if (followedSelectionRef.current) {
       followedSelectionRef.current.awaitingMeasurement = false;

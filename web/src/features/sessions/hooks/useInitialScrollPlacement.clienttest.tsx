@@ -40,6 +40,34 @@ describe("useInitialScrollPlacement", () => {
     expect(view.result.current.isPlaced).toBe(true);
   });
 
+  it("stays hidden after a fallback hide until placement reports show", () => {
+    vi.useFakeTimers();
+    const decision = { current: "wait" as InitialScrollPlacement };
+    const view = renderHook(
+      ({ revision }: { revision: number }) =>
+        useInitialScrollPlacement({
+          targetId: "trace-b",
+          revision,
+          attempt: () => decision.current,
+        }),
+      { initialProps: { revision: 0 } },
+    );
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    expect(view.result.current.isPlaced).toBe(true);
+    decision.current = "hide";
+    view.rerender({ revision: 1 });
+    expect(view.result.current.isPlaced).toBe(false);
+    decision.current = "wait";
+    view.rerender({ revision: 2 });
+    expect(view.result.current.isPlaced).toBe(false);
+    decision.current = "show";
+    view.rerender({ revision: 3 });
+    expect(view.result.current.isPlaced).toBe(true);
+    vi.useRealTimers();
+  });
+
   it("reveals when placement does not finish before the fallback", () => {
     vi.useFakeTimers();
     const { result } = renderHook(() =>

@@ -24,9 +24,11 @@ export function useInitialScrollPlacement({
   const [timedOut, setTimedOut] = useState(false);
   const attemptRef = useRef(attempt);
   attemptRef.current = attempt;
+  const hidAfterTimeoutRef = useRef(false);
   const isPlaced = !targetId || shownFor === targetId;
 
   useEffect(() => {
+    hidAfterTimeoutRef.current = false;
     setTimedOut(false);
     if (!targetId) return;
     const timeout = window.setTimeout(() => setTimedOut(true), timeoutMs);
@@ -36,11 +38,17 @@ export function useInitialScrollPlacement({
   useLayoutEffect(() => {
     if (!targetId) return;
     const result = attemptRef.current(timedOut, shownFor === targetId);
-    if (result === "show" || (result === "wait" && timedOut)) {
-      setShownFor(targetId);
+    if (result === "hide") {
+      if (timedOut) hidAfterTimeoutRef.current = true;
+      setShownFor(null);
       return;
     }
-    if (result === "hide") setShownFor(null);
+    if (
+      result === "show" ||
+      (result === "wait" && timedOut && !hidAfterTimeoutRef.current)
+    ) {
+      setShownFor(targetId);
+    }
   }, [revision, shownFor, targetId, timedOut]);
 
   const reveal = () => {

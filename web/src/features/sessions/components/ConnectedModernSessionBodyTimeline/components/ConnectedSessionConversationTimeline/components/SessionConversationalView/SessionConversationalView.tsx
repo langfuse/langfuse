@@ -48,6 +48,7 @@ export function SessionConversationalView(
   },
 ) {
   const { customization } = props;
+  const placedSidebarTraceIdRef = useRef<string | undefined>(undefined);
   const transcriptRef = useRef<HTMLDivElement>(null);
   const [collapsedTraceIds, setCollapsedTraceIds] = useState<Set<string>>(
     new Set(),
@@ -240,9 +241,7 @@ export function SessionConversationalView(
       : {
           ...props,
           traces: sidebarTraces,
-          initialTraceId: props.controller.entrySettled
-            ? undefined
-            : props.initialTraceId,
+          initialTraceId: props.initialTraceId,
           activeTraceId:
             !props.controller.entrySettled && props.initialTraceId
               ? props.initialTraceId
@@ -275,6 +274,14 @@ export function SessionConversationalView(
         ) : (
           <SessionConversationSidebar
             {...sidebarProps}
+            initialTraceId={
+              placedSidebarTraceIdRef.current === props.initialTraceId
+                ? undefined
+                : props.initialTraceId
+            }
+            onInitialPlacement={(traceId) => {
+              placedSidebarTraceIdRef.current = traceId;
+            }}
             customization={customization}
             sidebarToggle={sidebarToggle}
             onSelect={(...args) => {
