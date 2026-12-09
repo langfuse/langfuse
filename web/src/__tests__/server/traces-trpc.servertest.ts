@@ -93,6 +93,20 @@ describe("traces trpc", () => {
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     });
 
+    it("rejects a v4 event sort by metadata as a bad request", async () => {
+      await expect(
+        caller.events.all({
+          projectId,
+          filter: [],
+          searchQuery: null,
+          searchType: [],
+          page: 0,
+          limit: 50,
+          orderBy: { column: "Metadata", order: "DESC" },
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    });
+
     it("ignores legacy full-text-only search when legacy IO search is disabled", async () => {
       mutableEnv.LANGFUSE_DISABLE_LEGACY_TRACING_IO_SEARCH = "true";
       const tag = `legacy-io-search-disabled-${randomUUID()}`;

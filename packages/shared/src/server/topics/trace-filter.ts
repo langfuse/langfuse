@@ -1,10 +1,15 @@
+import type { Expression, SqlBool } from "kysely";
 import { type FilterState } from "../../types";
-import { isTopicFilter, TOPICS_MAX_TIME_RANGE_MS } from "../../topics";
-import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import {
-  currentTopicTraceIdsCondition,
-  TRACE_START_SLACK_MS,
-} from "./clickhouse";
+  isTopicFilter,
+  TOPICS_MAX_TIME_RANGE_MS,
+  type TopicTimeRange,
+} from "../../topics";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { getClickhouseKysely } from "../query-ast/dialect";
+import { limitBy, literal, typedValue } from "../query-ast/extensions";
+import { scopedToEvents } from "../repositories/events-selects";
+import { TRACE_START_SLACK_MS, timeRangeParams } from "./clickhouse";
 import { getPublishedTopicMaps, listTopicFacets } from "./postgres";
 
 // Topic filters follow the table window like score filters; longer or open windows are rejected.
@@ -34,15 +39,38 @@ function topicTimeRange(filter: FilterState) {
 }
 
 /**
- * Turns topic filters into ClickHouse conditions on the events query, so membership is
- * resolved inside the same query instead of shipping trace ids. Filter values are stable
- * topic ids (falling back to topic names for legacy URLs/saved views) resolved against
- * each facet's current published maps.
+ * One topic filter resolved against its facet's current published maps:
+ * - `matchNothing`: no trace can match (an unknown facet or topic under
+ *   `any of`, or date filters that cannot overlap);
+ * - `membership`: traces whose current topic in `facetId` is (or, `negated`,
+ *   is not) one of `topicIds`, looked up over `timeRange`.
+ * A filter that matches every trace resolves to nothing.
  */
-export async function topicFilterConditions(
+export type TopicFilterResolution =
+  | { kind: "matchNothing" }
+  | {
+      kind: "membership";
+      facetId: string;
+      topicIds: string[];
+      publishedRunIds: string[];
+      timeRange: TopicTimeRange;
+      negated: boolean;
+    };
+
+/** A topic filter that reads `topic_assignments`, not `matchNothing`. */
+type TopicMembership = Extract<TopicFilterResolution, { kind: "membership" }>;
+
+/**
+ * Resolves the topic filters of `filter`, in order. Filter values are stable
+ * topic ids, falling back to topic names for legacy URLs and saved views.
+ *
+ * Errors: `InvalidRequestError` when the start-time window of `filter` is
+ * open or longer than 93 days.
+ */
+export async function resolveTopicFilters(
   projectId: string,
   filter: FilterState,
-) {
+): Promise<TopicFilterResolution[]> {
   const topicFilters = filter.filter(isTopicFilter);
   if (topicFilters.length === 0) return [];
 
@@ -52,7 +80,7 @@ export async function topicFilterConditions(
     return topicFilters.flatMap((topicFilter) =>
       topicFilter.operator === "none of"
         ? []
-        : [{ query: "0 = 1", params: {} as Record<string, unknown> }],
+        : [{ kind: "matchNothing" as const }],
     );
 
   const facets = (await listTopicFacets(projectId)).filter((facet) =>
@@ -62,7 +90,7 @@ export async function topicFilterConditions(
     projectId,
     facets.map((facet) => facet.id),
   );
-  return topicFilters.flatMap((topicFilter, index) => {
+  return topicFilters.flatMap((topicFilter): TopicFilterResolution[] => {
     const facet = facets.find((item) => item.name === topicFilter.key);
     const facetTopics = maps
       .filter((map) => map.facetId === facet?.id)
@@ -82,16 +110,99 @@ export async function topicFilterConditions(
     ];
     const negated = topicFilter.operator === "none of";
     if (!facet || topicIds.length === 0)
-      return negated ? [] : [{ query: "0 = 1", params: {} }];
+      return negated ? [] : [{ kind: "matchNothing" }];
     return [
-      currentTopicTraceIdsCondition(`topicFilter${index}`, {
-        projectId,
+      {
+        kind: "membership",
         facetId: facet.id,
         topicIds,
         publishedRunIds: runIds,
         timeRange,
         negated,
-      }),
+      },
     ];
   });
+}
+
+/**
+ * A resolved topic filter as a condition on the events query: `0 = 1` for
+ * `matchNothing`, else `e.trace_id [NOT] IN (…)` over the traces whose
+ * current topic in the facet is one of the topic ids. Membership is resolved
+ * inside the same query instead of shipping trace ids.
+ */
+export const lowerTopicFilter = scopedToEvents(
+  (eb, topic: TopicFilterResolution): Expression<SqlBool> =>
+    topic.kind === "matchNothing"
+      ? eb(literal<number>(0), "=", literal<number>(1))
+      : eb(
+          "e.trace_id",
+          topic.negated ? "not in" : "in",
+          currentTopicTraceIds(topic),
+        ),
+);
+
+/**
+ * The trace ids whose current topic in `facetId` is one of `topicIds`. A
+ * trace's current topic per map is its newest assignment from each rule's
+ * published run, within `timeRange`.
+ */
+function currentTopicTraceIds({
+  facetId,
+  topicIds,
+  publishedRunIds,
+  timeRange,
+}: TopicMembership) {
+  const db = getClickhouseKysely();
+  const { from, to } = timeRangeParams(timeRange);
+  const unitFrom = typedValue<Date>(from, "DateTime64(3)");
+  const unitTo = typedValue<Date>(to, "DateTime64(3)");
+  const runs = typedValue<string>([...publishedRunIds], "Array(String)");
+  const topics = typedValue<string>([...topicIds], "Array(String)");
+  // Only traces that ever had one of the topics can currently have it;
+  // deduping just those keeps memory proportional to the match instead of
+  // every assigned trace in the window.
+  const candidateTraceIds = db
+    .selectFrom("topic_assignments as tc")
+    .select("tc.trace_id")
+    .where("tc.unit_start_time", ">=", unitFrom)
+    .where("tc.unit_start_time", "<", unitTo)
+    .where("tc.facet_id", "=", facetId)
+    .where("tc.trace_id", "!=", literal(""))
+    .where((eb) => eb("tc.clustering_run_id", "in", eb.parens(runs)))
+    .where((eb) => eb("tc.topic_stable_id", "in", eb.parens(topics)));
+  const currentAssignments = db
+    .selectFrom("topic_assignments as ta")
+    .select([
+      "ta.trace_id",
+      "ta.facet_id",
+      "ta.facet_version",
+      "ta.unit_start_time",
+      "ta.summary_processed_at",
+      "ta.topic_stable_id",
+      "ta.topic_id",
+      "ta.clustering_run_id",
+    ])
+    .where("ta.unit_start_time", ">=", unitFrom)
+    .where("ta.unit_start_time", "<", unitTo)
+    .where("ta.facet_id", "=", facetId)
+    .where("ta.trace_id", "!=", literal(""))
+    .where("ta.trace_id", "in", candidateTraceIds)
+    .where((eb) => eb("ta.clustering_run_id", "in", eb.parens(runs)))
+    .orderBy("ta.facet_version", "desc")
+    .orderBy("ta.created_at", "desc")
+    .orderBy("ta.origin", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [
+          eb.ref("ta.facet_id"),
+          eb.ref("ta.clustering_run_id"),
+          eb.ref("ta.trace_id"),
+        ],
+      }),
+    );
+  return db
+    .selectFrom(currentAssignments.as("current"))
+    .select("current.trace_id")
+    .where((eb) => eb("current.topic_stable_id", "in", eb.parens(topics)));
 }

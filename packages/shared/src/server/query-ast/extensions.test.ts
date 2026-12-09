@@ -32,9 +32,12 @@ import {
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import {
   arrayDistinct,
+  arrayElementAt,
   arrayEnumerateUniq,
   arrayExists,
+  arrayExistsWithIndex,
   arrayFilter,
+  arrayFirstIndex,
   arrayJoinElements,
   arrayLength,
   arrayMap,
@@ -61,6 +64,7 @@ import {
   limitBy,
   literal,
   mapExists,
+  rowNumber,
   mapFilter,
   mapLength,
   mapValue,
@@ -736,6 +740,77 @@ describe("arrayFilter", () => {
   });
 });
 
+describe("arrayExistsWithIndex", () => {
+  it("passes each element and its index and compiles through the function guard", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayExistsWithIndex<string>(
+          (tag, index) =>
+            eb.and([
+              eb(tag, "=", eb.ref("e.name")),
+              eb(index, ">", literal(1)),
+            ]),
+          eb.ref("e.tags"),
+        ).as("found"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayExists((v, i) -> (v = e.name and i > 1), e.tags, arrayEnumerate(e.tags)) as found from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
+describe("arrayFirstIndex", () => {
+  it("compiles through the function guard", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayFirstIndex<string>(
+          (tag) => eb(tag, "=", eb.ref("e.name")),
+          eb.ref("e.tags"),
+        ).as("position"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select arrayFirstIndex(x -> x = e.name, e.tags) as position from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
+describe("arrayElementAt", () => {
+  it("subscripts an array with a 1-based index", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        arrayElementAt(eb.ref("e.tags"), literal(1)).as("first_tag"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select e.tags[1] as first_tag from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
+describe("rowNumber", () => {
+  it("compiles as a window aggregate through the function guard", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [
+        "e.span_id",
+        rowNumber(eb)
+          .over((ob) =>
+            ob.partitionBy("e.trace_id").orderBy("e.start_time", "desc"),
+          )
+          .as("rn"),
+      ]);
+
+    expect(compileClickhouseQuery(qb, projectId).sql).toBe(
+      "select e.span_id, ROW_NUMBER() over(partition by e.trace_id order by e.start_time desc) as rn from events_core as e where e.project_id = {p1:String}",
+    );
+  });
+});
+
 describe("mapExists", () => {
   it("names both parameters per nesting level so inner ones do not shadow", () => {
     const eb = expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
@@ -1238,6 +1313,9 @@ describe("64-bit results", () => {
     >();
     expectTypeOf(
       toUnixTimestamp64Milli(eb.ref("e.start_time")).expressionType,
+    ).toEqualTypeOf<number | undefined>();
+    expectTypeOf(
+      rowNumber(eb).over((ob) => ob.partitionBy("e.trace_id")).expressionType,
     ).toEqualTypeOf<number | undefined>();
   });
 

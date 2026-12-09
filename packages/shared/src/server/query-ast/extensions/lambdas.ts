@@ -85,6 +85,42 @@ export function arrayFilter(
   return lambdaCall("arrayFilter", predicate, arrays, options.params, "x");
 }
 
+/** ClickHouse `arrayEnumerate(array)`: `[1, 2, …, length(array)]`. */
+function arrayEnumerate(array: Expression<unknown[]>): ChExpression<number[]> {
+  return functionCall("arrayEnumerate", [array]);
+}
+
+/**
+ * ClickHouse `arrayExists((v, i) -> predicate, array, arrayEnumerate(array))`:
+ * `predicate` receives each element and its 1-based index, `v`, `i` at the
+ * top level and `v1`, `i1`, … inside nested lambdas.
+ */
+export function arrayExistsWithIndex<T>(
+  predicate: (
+    element: Expression<T>,
+    index: Expression<number>,
+  ) => Expression<SqlBool>,
+  array: Expression<T[]>,
+): ChExpression<SqlBool> {
+  return functionCall("arrayExists", [
+    lambda(["v", "i"], predicate),
+    array,
+    arrayEnumerate(array),
+  ]);
+}
+
+/**
+ * ClickHouse `arrayFirstIndex(x -> predicate, array)`: the 1-based index of
+ * the first element `predicate` keeps, 0 when none does. `predicate`
+ * receives the lambda parameter named like {@link arrayExists} names its own.
+ */
+export function arrayFirstIndex<T>(
+  predicate: (element: Expression<T>) => Expression<SqlBool>,
+  array: Expression<T[]>,
+): ChExpression<number> {
+  return functionCall("arrayFirstIndex", [lambda(["x"], predicate), array]);
+}
+
 // Nesting depth of lambda bodies under construction. Each nesting level
 // names its lambda parameter differently, so an inner lambda never shadows
 // an outer one. Zero outside any lambda.

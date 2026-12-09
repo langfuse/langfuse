@@ -582,6 +582,14 @@ export const eventsRowFieldSelects = <K extends RowFieldKey>(
   keys: ReadonlyArray<K>,
 ) => pickRowFieldSelects(keys);
 
+/** An aggregate events field: `count` or `uniqueTraceCount`. */
+type AggregateFieldKey = Extract<EventsFieldKey, "count" | "uniqueTraceCount">;
+
+/** Aggregate event fields for `keys`, in that order. */
+export const eventsAggregateFieldSelects = <K extends AggregateFieldKey>(
+  keys: ReadonlyArray<K>,
+) => pickRowFieldSelects(keys);
+
 /** One observation's fields, without input/output. */
 export const observationByIdSelects = eventsRowFieldSelects(
   OBSERVATION_BY_ID_FIELDS,

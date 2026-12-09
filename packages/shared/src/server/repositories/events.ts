@@ -1,8 +1,6 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-import { isTopicFilter } from "../../topics";
-import { topicFilterConditions } from "../topics/trace-filter";
 import { prisma } from "../../db";
 import {
   TupleParam,
@@ -23,7 +21,6 @@ import type {
 import type { MetadataDomain } from "../../domain/traces";
 import { env } from "../../env";
 import { InternalServerError } from "../../errors/InternalServerError";
-import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import {
   convertDateToClickhouseDateTime,
@@ -103,20 +100,19 @@ import {
 
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
-  buildEventsObservationRowSelection,
-  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   rowConditionClause,
-  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
-  withoutPositionInTrace,
-  type EventsObservationFilterGroups,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+import {
+  getObservationListCounts,
+  getObservationListRows,
+  getTraceDeleteCursorRows,
+  observationIoSelects,
+} from "./events-observation-list";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { extractTimeFilter } from "../queries/clickhouse-sql/filter-utils";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   orderByToClickhouseSql,
-  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
-  orderByToEntries,
 } from "../queries/clickhouse-sql/orderby-factory";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -334,12 +330,20 @@ const applyBatchIOStringRendering = (
     | null;
 };
 
-type EventsObservationQueryResult = EventsObservationRecordReadType & {
-  latency?: string;
-  time_to_first_token?: string;
-  // UInt64 counts from the `toolCounts` field set, returned as strings.
-  tool_definitions_count?: string;
-  tool_calls_count?: string;
+/**
+ * An events observation row as the list and the public API reads return it,
+ * without `event_ts`, which no converter reads. Latencies and tool counts
+ * arrive as numbers from query-AST reads and as strings from string-built
+ * ones.
+ */
+type EventsObservationQueryResult = Omit<
+  EventsObservationRecordReadType,
+  "event_ts"
+> & {
+  latency?: string | number | null;
+  time_to_first_token?: string | number | null;
+  tool_definitions_count?: string | number;
+  tool_calls_count?: string | number;
 };
 
 /** Tool counts a read computed in ClickHouse instead of loading the tools. */
@@ -358,18 +362,6 @@ export type EventsToolData = "full" | "counts" | "none";
 type EventsObservationListQuery = ObservationTableQuery & {
   /** Defaults to `"none"`. */
   toolData?: EventsToolData;
-};
-
-/**
- * Extra row fields present when the query ran with an `ioSizeCap`
- * (EventsQueryBuilder.selectIOWithSizeCap). ClickHouse returns UInt64 as
- * string and the exists-flag as 0/1.
- */
-type IOSizeCapRowFields = {
-  input_length: string;
-  output_length: string;
-  metadata_truncated: 0 | 1;
-  metadata_length: string;
 };
 
 /**
@@ -481,13 +473,13 @@ async function enrichObservationsWithModelData(
       // Use ClickHouse-calculated latency/timeToFirstToken if available, otherwise use what converter calculated
       latency:
         o.latency !== undefined
-          ? o.latency
+          ? o.latency !== null && o.latency !== ""
             ? Number(o.latency) / 1000
             : null
           : (converted.latency ?? null),
       timeToFirstToken:
         o.time_to_first_token !== undefined
-          ? o.time_to_first_token
+          ? o.time_to_first_token !== null && o.time_to_first_token !== ""
             ? Number(o.time_to_first_token) / 1000
             : null
           : (converted.timeToFirstToken ?? null),
@@ -612,24 +604,22 @@ export const getObservationsForSessionFromEventsTable = async (params: {
   projectId: string;
   sessionId: string;
 }): Promise<{ observations: FullEventsObservations; totalCount: number }> => {
-  const records =
-    await getObservationsFromEventsTableInternal<EventsObservationQueryResult>({
-      projectId: params.projectId,
-      filter: [
-        {
-          column: "sessionId",
-          type: "string",
-          operator: "=",
-          value: params.sessionId,
-        },
-      ],
-      orderBy: { column: "startTime", order: "ASC" },
-      limit: MAX_OBSERVATIONS_PER_SESSION + 1,
-      offset: 0,
-      selectIOAndMetadata: false,
-      select: "rows",
-      dedupeBySpanId: true,
-    });
+  const records = await getObservationListRows({
+    projectId: params.projectId,
+    filter: [
+      {
+        column: "sessionId",
+        type: "string",
+        operator: "=",
+        value: params.sessionId,
+      },
+    ],
+    orderBy: { column: "startTime", order: "ASC" },
+    limit: MAX_OBSERVATIONS_PER_SESSION + 1,
+    offset: 0,
+    selectIOAndMetadata: false,
+    dedupeBySpanId: true,
+  });
   const withModelData = await enrichObservationsWithModelData(
     records.slice(0, MAX_OBSERVATIONS_PER_SESSION),
     params.projectId,
@@ -696,18 +686,16 @@ export const getObservationsForTraceFromEventsTable = async (params: {
     });
   }
 
-  const records =
-    await getObservationsFromEventsTableInternal<EventsObservationQueryResult>({
-      projectId,
-      filter,
-      orderBy: { column: "startTime", order: "ASC" },
-      limit: limit + 1,
-      offset: 0,
-      select: "rows",
-      selectIOAndMetadata,
-      selectMetadata,
-      toolData,
-    });
+  const records = await getObservationListRows({
+    projectId,
+    filter,
+    orderBy: { column: "startTime", order: "ASC" },
+    limit: limit + 1,
+    offset: 0,
+    selectIOAndMetadata,
+    selectMetadata,
+    toolData,
+  });
 
   const totalCount = records.length;
 
@@ -725,12 +713,7 @@ export const getObservationsForTraceFromEventsTable = async (params: {
 export const getObservationsCountFromEventsTable = async (
   opts: ObservationTableQuery,
 ) => {
-  const count = await getObservationsFromEventsTableInternal<{
-    count: string;
-  }>({
-    ...opts,
-    select: "count",
-  });
+  const count = await getObservationListCounts(opts, "count");
 
   return Number(count[0].count);
 };
@@ -743,13 +726,7 @@ export const getObservationsCountFromEventsTable = async (
 export const getObservationsCountsFromEventsTable = async (
   opts: ObservationTableQuery,
 ): Promise<{ totalCount: number; uniqueTraceCount: number }> => {
-  const counts = await getObservationsFromEventsTableInternal<{
-    count: string;
-    unique_trace_count: string;
-  }>({
-    ...opts,
-    select: "count-with-unique-traces",
-  });
+  const counts = await getObservationListCounts(opts, "countWithUniqueTraces");
 
   return {
     totalCount: Number(counts[0].count),
@@ -757,6 +734,13 @@ export const getObservationsCountsFromEventsTable = async (
   };
 };
 
+/**
+ * The observations list rows with model prices and tool counts attached.
+ * With `ioSizeCap`, IO and metadata over the cap come back as previews with
+ * their true lengths. Throws `InvalidRequestError` for an unsortable or
+ * unknown `orderBy` column and for a `positionInTrace` filter combined with a
+ * score filter.
+ */
 export async function getObservationsWithModelDataFromEventsTable(
   opts: EventsObservationListQuery & {
     ioSizeCap: NonNullable<ObservationTableQuery["ioSizeCap"]>;
@@ -768,12 +752,7 @@ export async function getObservationsWithModelDataFromEventsTable(
 export async function getObservationsWithModelDataFromEventsTable(
   opts: EventsObservationListQuery,
 ): Promise<FullEventsObservations> {
-  const observationRecords = await getObservationsFromEventsTableInternal<
-    EventsObservationQueryResult & Partial<IOSizeCapRowFields>
-  >({
-    ...opts,
-    select: "rows",
-  });
+  const observationRecords = await getObservationListRows(opts);
 
   const withModelData: Array<
     EventsObservation & ObservationPriceFields & ObservationToolCounts
@@ -934,11 +913,7 @@ export const getTraceDeleteCursorPageFromEvents = async (props: {
   // replica, a later span for the same trace can be emitted again. That is
   // acceptable because trace deletion is idempotent and only retries the same
   // trace id; the processor keeps its durable in-flight traceIds boundary.
-  const rows = await getObservationsFromEventsTableInternal<{
-    id: string;
-    trace_id: string;
-    start_time: string;
-  }>({
+  const rows = await getTraceDeleteCursorRows({
     projectId: props.projectId,
     filter: [
       ...props.filter,
@@ -959,7 +934,6 @@ export const getTraceDeleteCursorPageFromEvents = async (props: {
     // pool so the next page is read from the same side as the mutation path
     // instead of a potentially lagging EventsReadOnly replica.
     preferredClickhouseService: "ReadWrite",
-    select: "trace-delete-cursor",
   });
 
   return rows.map((row) => ({
@@ -968,233 +942,6 @@ export const getTraceDeleteCursorPageFromEvents = async (props: {
     timestamp: parseClickhouseUTCDateTimeFormat(row.start_time).toISOString(),
   }));
 };
-
-/**
- * Throws `InvalidRequestError` when a `positionInTrace` filter comes with a
- * score filter: events are ranked within their trace before any score is
- * joined, so a score filter cannot narrow the ranking. No-op without a
- * position filter.
- */
-const assertNoScoreFiltersWithPosition = (
-  positionFilter: FilterState[number] | undefined,
-  filterGroups: EventsObservationFilterGroups,
-): void => {
-  if (!positionFilter) return;
-  const scoreLeaf = [
-    ...filterGroups.observationScores,
-    ...filterGroups.traceScores,
-  ][0];
-  if (scoreLeaf) {
-    throw new InvalidRequestError(
-      `Column ${scoreLeaf.column} does not match a UI / CH table mapping.`,
-    );
-  }
-};
-
-/**
- * Reads observations from the events table for the observations list, its
- * counts and the trace-delete cursor scan.
- *
- * - Input: the list query (filters, search, order, page or cursor) and a
- *   `select` that picks the projection: `rows`, `count`,
- *   `count-with-unique-traces` or `trace-delete-cursor`.
- * - Behavior: the row-selection planner builds the WHERE (events filters and
- *   search through the events predicate, score filters as `FilterList` text)
- *   and the score CTEs. A `positionInTrace` filter becomes a `qualifying_obs`
- *   CTE that ranks the filtered events per trace by start time and keeps
- *   rank N.
- * - Output: the raw ClickHouse rows, typed `T` by the caller.
- * - Errors: `InvalidRequestError` (HTTP 400) for a score filter combined with
- *   `positionInTrace`, and for the filters the planner rejects.
- */
-async function getObservationsFromEventsTableInternal<T>(
-  opts: EventsObservationListQuery & {
-    selectMetadata?: boolean;
-    select:
-      | "count"
-      | "count-with-unique-traces"
-      | "rows"
-      | "trace-delete-cursor";
-    preferredClickhouseService?: PreferredClickhouseService;
-  },
-): Promise<Array<T>> {
-  const {
-    projectId,
-    filter,
-    selectIOAndMetadata,
-    selectMetadata,
-    toolData = "none",
-    renderingProps = DEFAULT_RENDERING_PROPS,
-    limit,
-    offset,
-    orderBy,
-    clickhouseConfigs,
-    preferredClickhouseService,
-  } = opts;
-
-  // Extract positionInTrace filter and build baseFilter without it
-  const positionFilter = filter.find((f) => f.type === "positionInTrace");
-  const baseFilter = withoutPositionInTrace(filter).filter(
-    (f) => !isTopicFilter(f),
-  );
-  // Topic membership lives in the topics tables; it joins the query as trace_id subqueries.
-  const topicConditions = await topicFilterConditions(projectId, filter);
-
-  const orderByEntries = orderByToEntries(
-    [orderBy ?? null],
-    eventsTableUiColumnDefinitions,
-  );
-
-  // Build filter list from baseFilter (without positionInTrace)
-  // Build query using EventsQueryBuilder
-  const { queryBuilder, filterGroups, rowConditions } =
-    buildEventsObservationRowSelection({
-      projectId,
-      filter: baseFilter,
-      searchQuery: opts.searchQuery,
-      searchType: opts.searchType,
-      orderBy,
-    });
-  assertNoScoreFiltersWithPosition(positionFilter, filterGroups);
-  for (const condition of topicConditions)
-    queryBuilder.whereRaw(condition.query, condition.params);
-
-  if (opts.select === "count") {
-    queryBuilder.selectFieldSet("count");
-  } else if (opts.select === "count-with-unique-traces") {
-    queryBuilder.selectFieldSet("countWithUniqueTraces");
-  } else if (opts.select === "trace-delete-cursor") {
-    queryBuilder.selectRaw(
-      "e.span_id AS id",
-      "e.trace_id AS trace_id",
-      "e.start_time AS start_time",
-    );
-  } else {
-    queryBuilder.selectFieldSet(
-      toolData === "full" ? "base" : "baseWithoutTools",
-      "calculated",
-    );
-    if (toolData === "counts") {
-      queryBuilder.selectFieldSet("toolCounts");
-    }
-    if (selectIOAndMetadata) {
-      if (opts.ioSizeCap) {
-        queryBuilder.selectIOWithSizeCap(
-          opts.ioSizeCap.inlineChars,
-          opts.ioSizeCap.previewChars,
-        );
-      } else {
-        queryBuilder.selectIO(
-          renderingProps.truncated,
-          env.LANGFUSE_SERVER_SIDE_IO_CHAR_LIMIT,
-        );
-      }
-    }
-    if (selectIOAndMetadata || selectMetadata) {
-      queryBuilder.selectFieldSet("metadata");
-    }
-  }
-
-  const isTraceDeleteCursorSelect = opts.select === "trace-delete-cursor";
-  const isCursorPagination =
-    isTraceDeleteCursorSelect || Boolean(opts.cursorPagination);
-
-  // Handle positionInTrace via CTE with ROW_NUMBER()
-  // All modes use the same pattern: rank observations per trace, pick rn = N.
-  // `root` remains only for backward compatibility and maps to `first`.
-  // root/first/nthFromStart → ORDER BY start_time ASC
-  // last/nthFromEnd         → ORDER BY start_time DESC
-  if (positionFilter && "key" in positionFilter) {
-    const key = positionFilter.key;
-    const isFromEnd = key === "last" || key === "nthFromEnd";
-    const direction = isFromEnd ? "DESC" : "ASC";
-    const position = (() => {
-      if (key === "last" || key === "first" || key === "root") {
-        return 1;
-      }
-      if (typeof positionFilter.value === "number") {
-        return positionFilter.value;
-      }
-      return 1;
-    })();
-
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-    const qualifyingObsBuilder = new EventsQueryBuilder({ projectId })
-      .selectRaw(
-        "e.span_id",
-        `ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ${direction}, e.event_ts ${direction}, e.span_id ${direction}) as _rn`,
-      )
-      .when(rowConditions.requiresEventsFull, (b) => b.forceFullTable())
-      .where(rowConditionClause(rowConditions.events))
-      .where(rowConditionClause(rowConditions.search));
-
-    queryBuilder.withCTE(
-      "qualifying_obs",
-      qualifyingObsBuilder.buildWithParams(),
-    );
-
-    queryBuilder.whereRaw(
-      "e.span_id IN (SELECT span_id FROM qualifying_obs WHERE _rn = {_posRn: UInt32})",
-      { _posRn: Math.max(1, position) },
-    );
-  }
-
-  queryBuilder
-    .when(isCursorPagination, (b) =>
-      applyObservationsCursorFilter(opts.cursor, b),
-    )
-    .when(isCursorPagination, (b) => {
-      const cursorOrderedBuilder = b.orderByColumns([
-        ...orderByForObservationsQuery("e"),
-        ...(opts.dedupeBySpanId
-          ? [{ column: "e.event_ts", direction: "DESC" as const }]
-          : []),
-      ]);
-
-      if (isTraceDeleteCursorSelect) {
-        return cursorOrderedBuilder.limitBy("e.trace_id", "e.project_id");
-      }
-      if (opts.dedupeBySpanId) {
-        return cursorOrderedBuilder.limitBy(
-          "e.span_id",
-          "e.trace_id",
-          "e.project_id",
-        );
-      }
-      return cursorOrderedBuilder;
-    })
-    .when(
-      !isCursorPagination &&
-        (orderByEntries.length > 0 || Boolean(opts.dedupeBySpanId)),
-      (b) =>
-        b.orderByColumns(
-          opts.dedupeBySpanId
-            ? // event_ts DESC within the caller's order so LIMIT 1 BY keeps
-              // the newest version of each span.
-              [
-                ...orderByEntries,
-                { column: "e.event_ts", direction: "DESC" as const },
-              ]
-            : orderByEntries,
-        ),
-    )
-    .when(!isCursorPagination && Boolean(opts.dedupeBySpanId), (b) =>
-      b.limitBy("e.span_id", "e.trace_id", "e.project_id"),
-    )
-    .limit(limit, isCursorPagination ? undefined : offset);
-
-  const { query, params } = queryBuilder.buildWithParams();
-
-  return queryClickhouse<T>({
-    query,
-    params,
-    tags: { projectId },
-    clickhouseConfigs,
-    preferredClickhouseService: preferredClickhouseService ?? "EventsReadOnly",
-    // Buffering reads ahead on every stream; wasted once LIMIT is filled.
-    clickhouseSettings: { read_in_order_use_buffering: 0 },
-  });
-}
 
 export const getObservationByIdFromEventsTable = async ({
   id,
@@ -1415,19 +1162,6 @@ export const getObservationIdentityByIdFromEventsTable = async ({
   );
   return observation;
 };
-
-/** `input`/`output`, capped to the server-side char limit on a truncated read. */
-function observationIoSelects(
-  eb: ExpressionBuilder<{ e: IoColumns }, "e">,
-  truncated: boolean | undefined,
-) {
-  if (!truncated) return ["e.input", "e.output"] as const;
-  const charLimit = env.LANGFUSE_SERVER_SIDE_IO_CHAR_LIMIT;
-  return [
-    leftUTF8(eb.ref("e.input"), charLimit).as("input"),
-    leftUTF8(eb.ref("e.output"), charLimit).as("output"),
-  ];
-}
 
 /**
  * Get a trace by ID from the events table.

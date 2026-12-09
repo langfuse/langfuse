@@ -5,7 +5,9 @@ import {
   ExpressionWrapper,
   IdentifierNode,
   ValueNode,
+  type AggregateFunctionBuilder,
   type Expression,
+  type ExpressionBuilder,
   type SqlBool,
 } from "kysely";
 import { ParametricAggregateNode, asOperationNode } from "../nodes";
@@ -46,6 +48,16 @@ export function medianExact(
 /** ClickHouse `any(value)`: some value of the group. */
 export function anyValue<T>(value: Expression<T>): ChExpression<T> {
   return aggregate("any", [value]);
+}
+
+/**
+ * ClickHouse `ROW_NUMBER()` as a window aggregate, for `.over(...)`: the
+ * 1-based position of the row in its window partition.
+ */
+export function rowNumber<DB, TB extends keyof DB>(
+  eb: ExpressionBuilder<DB, TB>,
+): AggregateFunctionBuilder<DB, TB, number> {
+  return eb.fn.agg<number>("ROW_NUMBER");
 }
 
 /** ClickHouse `anyIf(value, condition)`: some value among the matching rows. */

@@ -9,11 +9,6 @@
  * (`events-score-predicate.ts`) bind through. Callers write the `.with(…)`
  * and the joins, whose keys differ per query. Not for the v3 and experiment
  * score aggregates: other tuple shapes, raw SQL (`query-fragments.ts`).
- *
- * Its relations (`__lf_scores`, `__lf_tmp`) are in the events batch export's
- * relation list, whose names it keeps out of its score columns: a score name
- * there becomes an output alias, and an alias named like a relation fails
- * the compile (`shadowing.ts`).
  */
 import {
   type Expression,
@@ -66,10 +61,13 @@ export type ScoreCategoryEntry = string & {
 };
 
 /**
- * The score arrays both aggregate levels emit ({@link scoreArraySelects}).
- * `scores_avg` and `score_categories_tuples` are positional: `name`,
- * `data_type` and `string_value` are all strings, so the types catch a
- * swapped `avg_value` but not a swap among those three.
+ * The score arrays both aggregate levels emit ({@link scoreArraySelects}):
+ *
+ * - `scores_avg` and `score_categories_tuples` are positional: `name`,
+ *   `data_type` and `string_value` are all strings, so the types catch a
+ *   swapped `avg_value` but not a swap among those three;
+ * - `score_categories_tuples` is optional: an aggregate emits it only with
+ *   `tupleEncoding` ({@link ScoreAggregateOptions}).
  */
 export type ScoreArrays = {
   scores_avg: [
@@ -80,7 +78,7 @@ export type ScoreArrays = {
   ][];
   score_categories: ScoreCategoryEntry[];
   score_booleans: ScoreBooleanEntry[];
-  score_categories_tuples: [
+  score_categories_tuples?: [
     name: string,
     stringValue: string | null,
     dataType: string,
@@ -88,7 +86,7 @@ export type ScoreArrays = {
 };
 
 /**
- * A `__lf_scores_agg` row ({@link observationScoresAggregate}): the arrays of one
+ * A `scores_agg` row ({@link observationScoresAggregate}): the arrays of one
  * observation's scores, keyed by `trace_id` and `observation_id`.
  */
 type ObservationScoreAggregateRow = ScoreArrays & {
@@ -97,7 +95,7 @@ type ObservationScoreAggregateRow = ScoreArrays & {
 };
 
 /**
- * A `__lf_trace_scores_agg` row ({@link traceScoresAggregate}): the arrays of one
+ * A `trace_scores_agg` row ({@link traceScoresAggregate}): the arrays of one
  * trace's scores without an observation, keyed by `project_id` and
  * `trace_id`, with the ids of those scores.
  */
@@ -108,28 +106,37 @@ type TraceScoreAggregateRow = ScoreArrays & {
 };
 
 /**
- * Where a score aggregate starts reading and whether it deduplicates.
- * `startTimeFrom` is the events' lower `startTime` bound as ClickHouse
- * `DateTime64(3)` text, or null to read every score; the aggregate subtracts
- * its own lookback. `skipDedup` reads `scores` without FINAL
- * (`shouldSkipScoresDedup`).
+ * Which scores a score aggregate reads and which arrays it emits:
+ *
+ * - `startTimeFrom`: the events' lower `startTime` bound as ClickHouse
+ *   `DateTime64(3)` text, or null to read every score; the aggregate
+ *   subtracts its own lookback.
+ * - `skipDedup`: read `scores` without FINAL (`shouldSkipScoresDedup`).
+ * - `tupleEncoding`: also emit `score_categories_tuples`, for a consumer
+ *   that parses categorical scores whose names may hold a colon (the batch
+ *   export); filters read `score_categories` and need no tuples.
+ * - `scoreNames`: read only scores with one of these names, the pushdown
+ *   of a query that uses scores for filtering only (the events score
+ *   selection derives it); undefined reads every name.
  */
-type ScoreAggregateOptions = {
+export type ScoreAggregateOptions = {
   startTimeFrom: string | null;
   skipDedup: boolean;
+  tupleEncoding: boolean;
+  scoreNames?: ReadonlyArray<string>;
 };
 
-/** The per-score rows a score aggregate groups, as its subquery `__lf_tmp`. */
+/** The per-score rows a score aggregate groups, as its subquery `tmp`. */
 type ScoreRowsBuilder = ExpressionBuilder<
   {
-    __lf_tmp: {
+    tmp: {
       name: string;
       data_type: string;
       string_value: string | null;
       avg_value: number;
     };
   },
-  "__lf_tmp"
+  "tmp"
 >;
 
 /**
@@ -153,15 +160,24 @@ const scoreBooleanEntry = (
 ) => concat(name, literal(":"), lowerUTF8(value)).$castTo<ScoreBooleanEntry>();
 
 /**
- * The score arrays of one score aggregate, as `buildScoresAggregationCTE`
- * (query-fragments.ts) builds them with its tuple encoding. One array each:
+ * Whether a score row is a categorical or text score with a value: the rows
+ * `score_categories` and `score_categories_tuples` collect.
+ */
+const isCategoricalScore = (eb: ScoreRowsBuilder) =>
+  eb.and([
+    eb("data_type", "in", [literal("CATEGORICAL"), literal("TEXT")]),
+    notEmpty(eb.ref("string_value")),
+  ]);
+
+/**
+ * The score arrays every score aggregate emits, as
+ * `buildScoresAggregationCTE` (query-fragments.ts) builds them. One array
+ * each:
  *
  * - `scores_avg`: numeric and boolean scores, `(name, avg_value, data_type,
  *   string_value)`.
  * - `score_categories`: categorical and text scores, `'<name>:<value>'`.
  * - `score_booleans`: boolean scores, `'<name>:true|false'`, deduplicated.
- * - `score_categories_tuples`: categorical and text scores, `(name, value,
- *   data_type)`, safe to parse when a name contains a colon.
  *
  * Renders as:
  *
@@ -171,16 +187,10 @@ const scoreBooleanEntry = (
  *       ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)))
  *       AS score_categories,
  *     groupUniqArrayIf(concat(name, ':', lowerUTF8(string_value)),
- *       ((data_type = 'BOOLEAN') AND notEmpty(string_value))) AS score_booleans,
- *     groupArrayIf(tuple(name, string_value, data_type),
- *       ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)))
- *       AS score_categories_tuples
+ *       ((data_type = 'BOOLEAN') AND notEmpty(string_value))) AS score_booleans
  */
 const scoreArraySelects = (eb: ScoreRowsBuilder) => {
-  const categorical = eb.and([
-    eb("data_type", "in", [literal("CATEGORICAL"), literal("TEXT")]),
-    notEmpty(eb.ref("string_value")),
-  ]);
+  const categorical = isCategoricalScore(eb);
   return [
     groupArrayIf(
       tuple(
@@ -205,18 +215,27 @@ const scoreArraySelects = (eb: ScoreRowsBuilder) => {
         notEmpty(eb.ref("string_value")),
       ]),
     ).as("score_booleans"),
-    groupArrayIf(
-      tuple(eb.ref("name"), eb.ref("string_value"), eb.ref("data_type")),
-      categorical,
-    ).as("score_categories_tuples"),
   ];
 };
 
-/** The builder of a select over the `scores` table alone, as `__lf_scores`. */
-type ScoresTableBuilder = ExpressionBuilder<
-  ClickHouseDatabase & { __lf_scores: ClickHouseDatabase["scores"] },
-  "__lf_scores"
->;
+/**
+ * `score_categories_tuples`, the aggregate's array with `tupleEncoding`
+ * (`includeTupleEncoding` in query-fragments.ts): categorical and text scores
+ * as `(name, value, data_type)`, safe to parse when a name contains a colon.
+ * Renders as:
+ *
+ *     groupArrayIf(tuple(name, string_value, data_type),
+ *       ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)))
+ *       AS score_categories_tuples
+ */
+const scoreCategoryTuplesSelect = (eb: ScoreRowsBuilder) =>
+  groupArrayIf(
+    tuple(eb.ref("name"), eb.ref("string_value"), eb.ref("data_type")),
+    isCategoricalScore(eb),
+  ).as("score_categories_tuples");
+
+/** The builder of a select over the `scores` table alone, unaliased. */
+type ScoresTableBuilder = ExpressionBuilder<ClickHouseDatabase, "scores">;
 
 /**
  * `timestamp >= <startTimeFrom> - <lookback…>` over `scores`, from
@@ -238,19 +257,42 @@ const scoreTimestampLowerBoundCondition = (
   );
 
 /**
- * The observation score aggregate `__lf_scores_agg`: one row per
- * (`observation_id`, `trace_id`) with {@link scoreArraySelects}, over scores
- * from an hour before `startTimeFrom` on, FINAL unless `skipDedup`. The
- * return type checks the selects against {@link ObservationScoreAggregateRow}.
+ * `name IN ({…:Array(String)})` over `scores`, the score-name pushdown the
+ * legacy aggregates take as `scoreRowsFilter` (`planScoreFilterPushdown`).
+ */
+const scoreNameCondition = (
+  eb: ScoresTableBuilder,
+  scoreNames: ReadonlyArray<string>,
+) =>
+  eb(
+    "name",
+    "in",
+    eb.parens(typedValue<string>([...scoreNames], "Array(String)")),
+  );
+
+/**
+ * The observation score aggregate `scores_agg`, checked against
+ * {@link ObservationScoreAggregateRow} by its return type:
+ *
+ * - one row per (`observation_id`, `trace_id`);
+ * - {@link scoreArraySelects}, plus `score_categories_tuples` with
+ *   `tupleEncoding`;
+ * - over scores from an hour before `startTimeFrom` on, of `scoreNames` only
+ *   if set, FINAL unless `skipDedup`.
  */
 export function observationScoresAggregate(
   qb: QueryCreator<ClickHouseDatabase>,
-  { startTimeFrom, skipDedup }: ScoreAggregateOptions,
+  {
+    startTimeFrom,
+    skipDedup,
+    tupleEncoding,
+    scoreNames,
+  }: ScoreAggregateOptions,
 ): Expression<ObservationScoreAggregateRow> {
   return qb
     .selectFrom((eb) =>
       eb
-        .selectFrom("scores as __lf_scores")
+        .selectFrom("scores")
         .$if(!skipDedup, useFinal(["scores"]))
         .select([
           "observation_id",
@@ -261,6 +303,9 @@ export function observationScoresAggregate(
           "string_value",
         ])
         .select((inner) => inner.fn.avg("value").as("avg_value"))
+        .$if(scoreNames !== undefined, (inner) =>
+          inner.where((web) => scoreNameCondition(web, scoreNames!)),
+        )
         .$if(startTimeFrom !== null, (inner) =>
           inner.where((web) =>
             scoreTimestampLowerBoundCondition(web, startTimeFrom!, [
@@ -277,29 +322,39 @@ export function observationScoresAggregate(
           "string_value",
         ])
         .orderBy("trace_id")
-        .as("__lf_tmp"),
+        .as("tmp"),
     )
     .select(["trace_id", "observation_id"])
     .select(scoreArraySelects)
+    .$if(tupleEncoding, (outer) => outer.select(scoreCategoryTuplesSelect))
     .groupBy(["observation_id", "trace_id"]);
 }
 
 /**
- * The trace score aggregate `__lf_trace_scores_agg`: one row per (`project_id`,
- * `trace_id`) of the scores without an observation, with their ids and
- * {@link scoreArraySelects}, over scores from two days and an hour before
- * `startTimeFrom` on (trace-to-observation skew, then the score lookback),
- * FINAL unless `skipDedup`. The return type checks the selects against
- * {@link TraceScoreAggregateRow}.
+ * The trace score aggregate `trace_scores_agg`, checked against
+ * {@link TraceScoreAggregateRow} by its return type:
+ *
+ * - one row per (`project_id`, `trace_id`) of the scores without an
+ *   observation;
+ * - their ids and {@link scoreArraySelects}, plus `score_categories_tuples`
+ *   with `tupleEncoding`;
+ * - over scores from two days and an hour before `startTimeFrom` on
+ *   (trace-to-observation skew, then the score lookback), of `scoreNames`
+ *   only if set, FINAL unless `skipDedup`.
  */
 export function traceScoresAggregate(
   qb: QueryCreator<ClickHouseDatabase>,
-  { startTimeFrom, skipDedup }: ScoreAggregateOptions,
+  {
+    startTimeFrom,
+    skipDedup,
+    tupleEncoding,
+    scoreNames,
+  }: ScoreAggregateOptions,
 ): Expression<TraceScoreAggregateRow> {
   return qb
     .selectFrom((eb) =>
       eb
-        .selectFrom("scores as __lf_scores")
+        .selectFrom("scores")
         .$if(!skipDedup, useFinal(["scores"]))
         .select([
           "project_id",
@@ -311,6 +366,9 @@ export function traceScoresAggregate(
         ])
         .select((inner) => inner.fn.avg("value").as("avg_value"))
         .where("observation_id", "is", null)
+        .$if(scoreNames !== undefined, (inner) =>
+          inner.where((web) => scoreNameCondition(web, scoreNames!)),
+        )
         .$if(startTimeFrom !== null, (inner) =>
           inner.where((web) =>
             scoreTimestampLowerBoundCondition(web, startTimeFrom!, [
@@ -327,7 +385,7 @@ export function traceScoresAggregate(
           "data_type",
           "string_value",
         ])
-        .as("__lf_tmp"),
+        .as("tmp"),
     )
     .select((eb) => [
       "trace_id",
@@ -335,6 +393,7 @@ export function traceScoresAggregate(
       groupUniqArray(eb.ref("id")).as("score_ids"),
     ])
     .select(scoreArraySelects)
+    .$if(tupleEncoding, (outer) => outer.select(scoreCategoryTuplesSelect))
     .groupBy(["project_id", "trace_id"]);
 }
 

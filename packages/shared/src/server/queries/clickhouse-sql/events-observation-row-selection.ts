@@ -21,6 +21,7 @@ import {
   CategoryOptionsFilter,
   type Filter,
   FilterList,
+  NullFilter,
   NumberObjectFilter,
 } from "./clickhouse-filter";
 import { EventsQueryBuilder } from "./event-query-builder";
@@ -97,6 +98,12 @@ const OBSERVATION_SCORE_FIELDS = {
   "s.score_booleans": `${TRACE_SCORES_JOIN_ALIAS}.score_booleans`,
 } as const;
 
+/** The score array columns of both levels, `s.*` and `ts.*`. */
+const SCORE_ARRAY_FIELDS: ReadonlySet<string> = new Set([
+  ...Object.keys(OBSERVATION_SCORE_FIELDS),
+  ...Object.values(OBSERVATION_SCORE_FIELDS),
+]);
+
 /** A Filter whose predicate combines its children with a single junction. */
 const unionFilter = (filters: Filter[], junction: "AND" | "OR"): Filter => ({
   clickhouseTable: filters[0].clickhouseTable,
@@ -121,8 +128,22 @@ const unionFilter = (filters: Filter[], junction: "AND" | "OR"): Filter => ({
  * boolean `=` are existence checks -> OR. Categorical `none of` and boolean
  * `<>` are exclusions, which over a union must be `NOT-obs AND NOT-trace`
  * (De Morgan), not `NOT(obs OR trace)`, so they use AND.
+ *
+ * A `null` filter on a score column of either level stays on its own level
+ * and reads the left-joined array's emptiness: `is null` as `empty(<col>)`,
+ * `is not null` as `notEmpty(<col>)`; the arrays are `[]`, never NULL.
  */
 export const toLevelAgnosticScoreFilter = (filter: Filter): Filter => {
+  if (filter instanceof NullFilter && SCORE_ARRAY_FIELDS.has(filter.field)) {
+    return new NullFilter({
+      clickhouseTable: filter.clickhouseTable,
+      field: filter.field,
+      operator: filter.operator,
+      tablePrefix: filter.tablePrefix,
+      emptyArrayEqualsNull: true,
+    });
+  }
+
   if (filter instanceof NumberObjectFilter && filter.field === "s.scores_avg") {
     const traceFilter = new NumberObjectFilter({
       clickhouseTable: filter.clickhouseTable,

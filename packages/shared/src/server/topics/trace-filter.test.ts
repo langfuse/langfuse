@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { convertDateToClickhouseDateTime } from "../clickhouse/client.js";
 import { TRACE_START_SLACK_MS } from "./clickhouse.js";
-import { topicFilterConditions } from "./trace-filter.js";
+import { resolveTopicFilters } from "./trace-filter.js";
 
 const postgres = vi.hoisted(() => ({
   listTopicFacets: vi.fn(),
@@ -44,36 +43,36 @@ it("follows the table window up to 93 days and rejects longer or open windows", 
   const daysBefore = (days: number) =>
     new Date(to.getTime() - days * 86_400_000);
 
-  const [last90] = await topicFilterConditions("project-b", [
+  const [last90] = await resolveTopicFilters("project-b", [
     topicFilter,
     bound(">=", daysBefore(90)),
     bound("<", to),
   ]);
-  expect(last90?.params.topicFilter0_from).toBe(
-    convertDateToClickhouseDateTime(
-      new Date(daysBefore(90).getTime() - TRACE_START_SLACK_MS),
-    ),
-  );
+  expect(last90).toMatchObject({
+    timeRange: {
+      from: new Date(daysBefore(90).getTime() - TRACE_START_SLACK_MS),
+    },
+  });
 
   // An older bar bound beside the picker's bound does not widen the window.
-  const [tightest] = await topicFilterConditions("project-b", [
+  const [tightest] = await resolveTopicFilters("project-b", [
     topicFilter,
     bound(">=", daysBefore(400)),
     bound(">=", daysBefore(7)),
     bound("<", to),
   ]);
-  expect(tightest?.params.topicFilter0_from).toBe(
-    convertDateToClickhouseDateTime(
-      new Date(daysBefore(7).getTime() - TRACE_START_SLACK_MS),
-    ),
-  );
+  expect(tightest).toMatchObject({
+    timeRange: {
+      from: new Date(daysBefore(7).getTime() - TRACE_START_SLACK_MS),
+    },
+  });
 
   for (const window of [
     [bound("<", to)],
     [bound(">=", daysBefore(94)), bound("<", to)],
   ])
     await expect(
-      topicFilterConditions("project-b", [topicFilter, ...window]),
+      resolveTopicFilters("project-b", [topicFilter, ...window]),
     ).rejects.toThrow("Topic filters cover at most 93 days.");
 });
 
@@ -94,10 +93,10 @@ it("matches nothing without querying when the table's date filters cannot overla
   ];
 
   await expect(
-    topicFilterConditions("project-b", [topicFilter, ...bounds]),
-  ).resolves.toEqual([{ query: "0 = 1", params: {} }]);
+    resolveTopicFilters("project-b", [topicFilter, ...bounds]),
+  ).resolves.toEqual([{ kind: "matchNothing" }]);
   await expect(
-    topicFilterConditions("project-b", [
+    resolveTopicFilters("project-b", [
       { ...topicFilter, operator: "none of" as const },
       ...bounds,
     ]),
@@ -138,26 +137,23 @@ it("matches stable topic IDs directly (including after rename or with duplicate 
   ];
 
   // Stable ID targets only topic-a even though topic-b shares the same name.
-  const [byId] = await topicFilterConditions("project-b", [
+  const [byId] = await resolveTopicFilters("project-b", [
     { ...topicFilter, value: ["topic-a"] },
     ...window,
   ]);
-  expect(byId?.params.topicFilter0_topicIds).toEqual(["topic-a"]);
+  expect(byId).toMatchObject({ topicIds: ["topic-a"] });
 
   // Stable ID keeps matching after a topic rename.
-  const [afterRename] = await topicFilterConditions("project-b", [
+  const [afterRename] = await resolveTopicFilters("project-b", [
     { ...topicFilter, value: ["topic-c"] },
     ...window,
   ]);
-  expect(afterRename?.params.topicFilter0_topicIds).toEqual(["topic-c"]);
+  expect(afterRename).toMatchObject({ topicIds: ["topic-c"] });
 
   // Legacy name-based URLs still resolve to matching topic IDs.
-  const [legacyName] = await topicFilterConditions("project-b", [
+  const [legacyName] = await resolveTopicFilters("project-b", [
     { ...topicFilter, value: ["Support"] },
     ...window,
   ]);
-  expect(legacyName?.params.topicFilter0_topicIds).toEqual([
-    "topic-a",
-    "topic-b",
-  ]);
+  expect(legacyName).toMatchObject({ topicIds: ["topic-a", "topic-b"] });
 });
