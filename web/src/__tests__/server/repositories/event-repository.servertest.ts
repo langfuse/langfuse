@@ -88,6 +88,7 @@ describe("Clickhouse Events Repository Test", () => {
     const rootId = randomUUID();
     const middleId = randomUUID();
     const childId = randomUUID();
+    const movedId = randomUUID();
     const event = (
       id: string,
       parent: string,
@@ -131,6 +132,20 @@ describe("Clickhouse Events Repository Test", () => {
         "attributes.agent.name": prefix + " Researcher",
         "attributes.openinference.span.kind": "AGENT",
       }),
+      {
+        ...event(movedId, "", {
+          "attributes.agent.name": prefix + " Moved",
+          "attributes.openinference.span.kind": "AGENT",
+        }),
+        event_ts: "2026-02-03 00:00:00.000000",
+      },
+      {
+        ...event(movedId, "", {
+          "attributes.agent.name": prefix + " Moved elsewhere",
+          "attributes.openinference.span.kind": "AGENT",
+        }),
+        start_time: "2026-02-05 00:00:00.000000",
+      },
       {
         ...event(randomUUID(), "", {
           "attributes.agent.name": prefix + " Other project",
@@ -203,7 +218,7 @@ describe("Clickhouse Events Repository Test", () => {
       ),
     ).toHaveLength(1);
     expect(
-      (await getAgentTraceStructure({ ...window, traceId, limit: 3 })).complete,
+      (await getAgentTraceStructure({ ...window, traceId, limit: 4 })).complete,
     ).toBe(true);
     for (const filter of [
       {
@@ -258,6 +273,15 @@ describe("Clickhouse Events Repository Test", () => {
       ...window,
       prefixes: [prefix],
     });
+    expect(
+      (
+        await makeEvidenceCaller("engineer@langfuse.com").recentCalls({
+          ...window,
+          filter: [],
+          agentScope: { name: prefix + " Moved" },
+        })
+      ).inspectedTraceCount,
+    ).toBe(0);
     expect(confirmed.names.map((name) => name.name)).toEqual([
       prefix + " Researcher",
     ]);

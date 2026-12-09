@@ -4,7 +4,6 @@ import {
   clickhouseFormatAvailable,
   normalizeCapturedQueries,
   resetCaptures,
-  queueQueryResult,
 } from "./__tests__/goldenHarness";
 
 vi.mock("./clickhouse", async (importOriginal) => {
@@ -50,13 +49,6 @@ describeWithClickhouse("golden: bounded agent evidence", () => {
   });
 
   it("projects bounded structure and only fixed identity fields from full values", async () => {
-    queueQueryResult([
-      {
-        fromMs: String(window.fromTimestamp.getTime()),
-        toMs: String(window.toTimestamp.getTime()),
-        versions: 3,
-      },
-    ]);
     await getAgentTraceStructure({
       ...window,
       traceId: "trace",
