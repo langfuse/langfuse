@@ -705,17 +705,15 @@ export function renderTranscript(
           ),
       ) ?? parts.at(-1);
   let lastAction = "none";
-  // A tool call without a result in this run waits outside it: an approval, a client-side tool or a form.
+  // A final call without a traced result: telemetry only. It is often the run's answer (an output or reply tool)
+  // or a tool whose execution is not traced, so the rendered text does not call it unanswered.
   const pendingCall =
     config.toolCalls.include &&
     lastPart?.kind === "part" &&
     lastPart.part.type === "tool-call" &&
     !matchedCalls.has(lastPart);
   if (lastPart?.kind === "part") {
-    if (lastPart.part.type === "tool-call")
-      lastAction = pendingCall
-        ? "assistant tool call, no result in this run"
-        : "assistant tool call";
+    if (lastPart.part.type === "tool-call") lastAction = "assistant tool call";
     else if (
       lastPart.part.type === "tool-result" ||
       lastPart.message.role === "tool"

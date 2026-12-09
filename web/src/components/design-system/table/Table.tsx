@@ -50,6 +50,7 @@ export interface TableProps<TData> {
   loadingRowCount?: number;
   noResultsMessage?: string | null;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
+  isRowClickable?: (row: TData) => boolean;
   getRowLabel?: (row: TData) => string;
   selectedRowId?: string | null;
   columnVisibility?: VisibilityState;
@@ -57,6 +58,7 @@ export interface TableProps<TData> {
   columnOrder?: ColumnOrderState;
   onColumnOrderChange?: OnChangeFn<ColumnOrderState>;
   rowHeight?: "s" | "m" | "l";
+  enableColumnResizing?: boolean;
   /** `false` for a table that sits directly under a divider, such as page tabs. */
   topBorder?: boolean;
 }
@@ -83,6 +85,7 @@ export function Table<TData extends object>({
   loadingRowCount = 8,
   noResultsMessage = "No results",
   onRowClick,
+  isRowClickable,
   getRowLabel,
   selectedRowId,
   columnVisibility,
@@ -90,6 +93,7 @@ export function Table<TData extends object>({
   columnOrder,
   onColumnOrderChange,
   rowHeight,
+  enableColumnResizing = true,
   topBorder = true,
 }: TableProps<TData>) {
   const tableColumns = useMemo<ColumnDef<TData>[]>(() => {
@@ -165,6 +169,7 @@ export function Table<TData extends object>({
     ];
   }, [actions, actionsDisabledReason, actionsVisibility, columns]);
   const table = useReactTable({
+    enableColumnResizing,
     data: data.status === "success" ? data.data : NO_ROWS,
     columns: tableColumns,
     getCoreRowModel: getCoreRowModel(),
@@ -384,69 +389,77 @@ export function Table<TData extends object>({
               </tr>
             )}
             {data.status === "success" &&
-              table.getRowModel().rows.map((row) => (
-                <tr
-                  key={row.id}
-                  className={clsx(
-                    "group/row hover:bg-accent transition-colors",
-                    rowHeightClasses[rowHeight ?? "s"],
-                    onRowClick ? "cursor-pointer" : "cursor-default",
-                    onRowClick &&
-                      "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
-                    selectedRowId === row.id && "bg-muted",
-                  )}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  aria-label={getRowLabel?.(row.original)}
-                  aria-keyshortcuts={onRowClick ? "Enter Space" : undefined}
-                  aria-selected={
-                    selectedRowId === undefined
-                      ? undefined
-                      : selectedRowId === row.id
-                  }
-                  onClick={(event) => {
-                    if (shouldIgnoreRowClickTarget(event.target)) return;
-                    onRowClick?.(row.original, event);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    if (!event.currentTarget.contains(event.target as Node))
-                      return;
-                    if (shouldIgnoreRowClickTarget(event.target)) return;
-                    if (!onRowClick) return;
-                    event.preventDefault();
-                    onRowClick?.(row.original);
-                  }}
-                >
-                  {row.getVisibleCells().map((cell) => {
-                    const column = cell.column.columnDef;
-                    return (
-                      <td
-                        key={cell.id}
-                        className={twMerge(
-                          clsx(
-                            "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
-                            column.cellPadding === "none" ? "p-0" : "p-2",
-                            column.cellClassName,
-                            column.sensitive && "ph-no-capture",
-                            column.hideBelowMd && "hidden md:table-cell",
-                          ),
-                        )}
-                      >
-                        <div
-                          className={clsx(
-                            "flex min-w-0 items-center",
-                            rowHeight === "s" && "h-8",
-                            rowHeight === "m" && "h-20",
-                            rowHeight === "l" && "h-60",
+              table.getRowModel().rows.map((row) => {
+                const handleRowClick =
+                  isRowClickable?.(row.original) === false
+                    ? undefined
+                    : onRowClick;
+                return (
+                  <tr
+                    key={row.id}
+                    className={clsx(
+                      "group/row hover:bg-accent transition-colors",
+                      rowHeightClasses[rowHeight ?? "s"],
+                      handleRowClick ? "cursor-pointer" : "cursor-default",
+                      handleRowClick &&
+                        "focus-visible:outline-primary focus-visible:outline-2 focus-visible:outline-offset-[-2px]",
+                      selectedRowId === row.id && "bg-muted",
+                    )}
+                    tabIndex={handleRowClick ? 0 : undefined}
+                    aria-label={getRowLabel?.(row.original)}
+                    aria-keyshortcuts={
+                      handleRowClick ? "Enter Space" : undefined
+                    }
+                    aria-selected={
+                      selectedRowId === undefined
+                        ? undefined
+                        : selectedRowId === row.id
+                    }
+                    onClick={(event) => {
+                      if (shouldIgnoreRowClickTarget(event.target)) return;
+                      handleRowClick?.(row.original, event);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== " ") return;
+                      if (!event.currentTarget.contains(event.target as Node))
+                        return;
+                      if (shouldIgnoreRowClickTarget(event.target)) return;
+                      if (!handleRowClick) return;
+                      event.preventDefault();
+                      handleRowClick(row.original);
+                    }}
+                  >
+                    {row.getVisibleCells().map((cell) => {
+                      const column = cell.column.columnDef;
+                      return (
+                        <td
+                          key={cell.id}
+                          className={twMerge(
+                            clsx(
+                              "h-full overflow-hidden border-b align-middle text-xs whitespace-nowrap",
+                              column.cellPadding === "none" ? "p-0" : "p-2",
+                              column.cellClassName,
+                              column.sensitive && "ph-no-capture",
+                              column.hideBelowMd && "hidden md:table-cell",
+                            ),
                           )}
                         >
-                          {flexRender(column.cell, cell.getContext())}
-                        </div>
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                          <div
+                            className={clsx(
+                              "flex min-w-0 items-center",
+                              rowHeight === "s" && "h-8",
+                              rowHeight === "m" && "h-20",
+                              rowHeight === "l" && "h-60",
+                            )}
+                          >
+                            {flexRender(column.cell, cell.getContext())}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             {data.status === "success" &&
               table.getRowModel().rows.length === 0 && (
                 <tr className="hover:bg-transparent">

@@ -227,6 +227,26 @@
       "import": "./dist/src/in-app-agent/server/eventCompaction.js",
       "require": "./dist/src/in-app-agent/server/eventCompaction.js"
     },
+    "./in-app-agent/server/automationExecution": {
+      "import": "./dist/src/in-app-agent/server/automationExecution.js",
+      "require": "./dist/src/in-app-agent/server/automationExecution.js"
+    },
+    "./in-app-agent/server/automationBudget": {
+      "import": "./dist/src/in-app-agent/server/automationBudget.js",
+      "require": "./dist/src/in-app-agent/server/automationBudget.js"
+    },
+    "./in-app-agent/server/automationReadiness": {
+      "import": "./dist/src/in-app-agent/server/automationReadiness.js",
+      "require": "./dist/src/in-app-agent/server/automationReadiness.js"
+    },
+    "./in-app-agent/server/automationOccurrences": {
+      "import": "./dist/src/in-app-agent/server/automationOccurrences.js",
+      "require": "./dist/src/in-app-agent/server/automationOccurrences.js"
+    },
+    "./in-app-agent/server/automationSchedule": {
+      "import": "./dist/src/in-app-agent/server/automationSchedule.js",
+      "require": "./dist/src/in-app-agent/server/automationSchedule.js"
+    },
     "./in-app-agent/server/mcpPolicy": {
       "import": "./dist/src/in-app-agent/server/mcpPolicy.js",
       "require": "./dist/src/in-app-agent/server/mcpPolicy.js"
