@@ -19,7 +19,7 @@
  * the transport layer needs direct response control for both JSON and SSE responses.
  * Error handling, header validation, and CORS are implemented in this route layer.
  *
- * Authentication: BasicAuth (Project ID:Secret Key) - LF-1927
+ * Authentication: the API key's secret key, as BasicAuth (Project ID:Secret Key) or Bearer - LF-1927
  * Resources: Added in LF-1928
  * Tools: Added in LF-1929
  */
@@ -35,10 +35,12 @@ import { RateLimitService } from "@/src/features/public-api/server/RateLimitServ
 import { BaseError, ForbiddenError, safeJsonParse } from "@langfuse/shared";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
+import { authenticator } from "@/src/features/apiKey/authenticator";
 import {
-  __dangerouslySkipAuthz,
-  enforceAuth,
-} from "@/src/features/public-api/server/enforceAuth";
+  type AuthorizationContext,
+  type Principal,
+} from "@/src/features/auth/policy/types";
+import { getOrganization } from "@/src/features/auth/policy/helpers";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 import { prisma } from "@langfuse/shared/src/db";
@@ -51,7 +53,7 @@ import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/serv
  *
  * Request flow:
  * 1. Validate Host/Origin headers and handle CORS
- * 2. Authenticate request using BasicAuth (Project ID:Secret Key)
+ * 2. Authenticate the API key's secret key
  * 3. Check rate limits
  * 4. Extract ServerContext from authenticated API key
  * 5. Create fresh MCP server instance with context in closures
@@ -76,9 +78,8 @@ export default async function handler(
     }
 
     // Each tool authorizes its own action.
-    const authResult = await enforceAuth({
-      req,
-      action: __dangerouslySkipAuthz,
+    const authResult = await authenticator.authenticate({
+      headers: req.headers,
       allowInAppAgentKey: true,
     });
 
@@ -86,30 +87,21 @@ export default async function handler(
       throw authResult.error;
     }
 
-    const { scope, ctx } = authResult;
-
-    // MCP requires a secret key resolved to a project: public keys and
-    // org keys without a target project are rejected.
-    if (
-      ctx.principal.kind !== "apiKey" ||
-      ctx.principal.presentation !== "privateKey" ||
-      !scope.projectId
-    ) {
-      throw new ForbiddenError(
-        "Access denied: MCP requires project-scoped API keys with BasicAuth",
-      );
-    }
+    const ctx = authResult.context;
+    const principal = requireSecretKeyPrincipal(ctx.principal);
+    const { orgId, projectId } = principal.boundResource;
+    const org = requireOrganization(ctx, orgId);
 
     addUserToSpan({
-      apiKeyId: scope.apiKeyId,
-      publicKey: scope.publicKey,
-      projectId: scope.projectId,
-      orgId: scope.orgId,
-      plan: scope.plan,
+      apiKeyId: principal.apiKeyId,
+      publicKey: principal.publicKey,
+      projectId,
+      orgId,
+      plan: org.plan,
     });
 
     // Check if ingestion is suspended due to usage limits
-    if (scope.isIngestionSuspended) {
+    if (org.isIngestionSuspended) {
       throw new ForbiddenError(
         "Access suspended: Usage threshold exceeded. Please upgrade your plan.",
       );
@@ -117,29 +109,26 @@ export default async function handler(
 
     // Rate limit MCP requests
     const rateLimitCheck =
-      await RateLimitService.getInstance().rateLimitRequest(
-        scope,
-        "public-api",
-      );
+      await RateLimitService.getInstance().rateLimitRequest(org, "public-api");
 
     if (rateLimitCheck?.isRateLimited()) {
       return rateLimitCheck.sendRestResponseIfLimited(res);
     }
 
     const credentialContext = await resolveMcpCredentialContext(req, {
-      projectId: scope.projectId,
-      apiKeyId: scope.apiKeyId,
-      isInAppAgentKey: scope.isInAppAgentKey,
+      projectId,
+      apiKeyId: principal.apiKeyId,
+      isInAppAgentKey: principal.isInAppAgentKey,
     });
     const context: ServerContext = {
-      projectId: scope.projectId,
-      orgId: scope.orgId,
+      projectId,
+      orgId,
       userId: undefined, // API keys don't have associated users
       ...credentialContext,
-      publicKey: scope.publicKey,
-      plan: scope.plan,
-      rateLimitOverrides: scope.rateLimitOverrides,
-      accessAuditLogEnabled: scope.accessAuditLogEnabled,
+      publicKey: principal.publicKey,
+      plan: org.plan,
+      rateLimitOverrides: org.rateLimitOverrides,
+      accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
       userAgent: req.headers["user-agent"],
       auditRequest: getAuditRequestContext(
         req.headers,
@@ -206,6 +195,24 @@ export default async function handler(
   }
 }
 
+/** requireSecretKeyPrincipal admits an API key presented with its secret key; a public key alone only grants score ingestion. */
+function requireSecretKeyPrincipal(principal: Principal): ApiKeyPrincipal {
+  if (principal.kind === "apiKey" && principal.presentation === "privateKey") {
+    return principal;
+  }
+  throw new ForbiddenError(
+    "Access denied: MCP requires an API key's secret key",
+  );
+}
+
+/** requireOrganization returns the API key's organization from its authorization context. */
+function requireOrganization(ctx: AuthorizationContext, orgId: string) {
+  const org = getOrganization(ctx, orgId);
+  if (org) return org;
+  throw new ForbiddenError("Access denied: API key has no organization");
+}
+
+/** resolveMcpCredentialContext resolves the audited key identity and in-app agent access of an in-app agent key. */
 async function resolveMcpCredentialContext(
   req: NextApiRequest,
   scope: Pick<ServerContext, "projectId" | "apiKeyId"> & {
@@ -215,6 +222,9 @@ async function resolveMcpCredentialContext(
   const { projectId, apiKeyId, isInAppAgentKey } = scope;
   if (!isInAppAgentKey) return { apiKeyId };
   if (!apiKeyId) throw new ForbiddenError("Missing Halo credential identity.");
+  if (!projectId) {
+    throw new ForbiddenError("Halo credentials must be bound to a project.");
+  }
 
   const interactiveKey = await prisma.apiKey.findFirst({
     where: { id: apiKeyId, projectId, createdByUserId: { not: null } },
@@ -328,3 +338,6 @@ export const config = {
     },
   },
 };
+
+/** ApiKeyPrincipal is the api-key variant of `Principal`. */
+type ApiKeyPrincipal = Extract<Principal, { kind: "apiKey" }>;
