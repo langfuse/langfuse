@@ -778,6 +778,64 @@ describe("useSessionConversationTimelineController", () => {
     expect(view.result.current.entrySettled).toBe(true);
   });
 
+  it("does not jump after a wheel during the fallback reveal", () => {
+    vi.useFakeTimers();
+    const feed = createMeasuredFeed();
+    const traces = ["trace-0", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    const view = renderHook(
+      ({ ready }: { ready: boolean }) =>
+        useSessionConversationTimelineController(
+          traces,
+          undefined,
+          "trace-b",
+          ready,
+        ),
+      { initialProps: { ready: false } },
+    );
+    act(() => {
+      vi.advanceTimersByTime(4_000);
+    });
+    feed.dispatchEvent(new WheelEvent("wheel"));
+    view.rerender({ ready: true });
+    expect(feed.scrollTop).toBe(0);
+  });
+
+  it("does not move the feed when the opened turn grows after it is revealed", async () => {
+    const feed = createMeasuredFeed();
+    const traces = ["trace-a", "trace-b"].map((id) => ({
+      trace: { ...trace, id },
+      itemId: id,
+    }));
+    for (const item of traces) {
+      const entry = document.createElement("div");
+      entry.dataset.sessionTraceId = item.trace.id;
+      entry.dataset.sessionItemId = item.itemId;
+      entry.getBoundingClientRect = () =>
+        new DOMRect(0, 200 + 400 - feed.scrollTop, 100, 120);
+      feed.append(entry);
+    }
+    let measurements = [{ start: 16 }, { start: 400 }];
+    vi.spyOn(virtualizer, "getTotalSize").mockImplementation(
+      () => measurements[measurements.length - 1]!.start + 80,
+    );
+    vi.spyOn(virtualizer, "measurementsCache", "get").mockImplementation(
+      () => measurements,
+    );
+    const view = renderHook(
+      ({ items }: { items: { trace: typeof trace; itemId: string }[] }) =>
+        useSessionConversationTimelineController(items, undefined, "trace-b"),
+      { initialProps: { items: traces } },
+    );
+    await waitFor(() => expect(view.result.current.entrySettled).toBe(true));
+    const placed = feed.scrollTop;
+    measurements = [{ start: 16 }, { start: 1_800 }];
+    view.rerender({ items: traces.map((item) => ({ ...item })) });
+    expect(feed.scrollTop).toBe(placed);
+  });
+
   it("scrolls to the exact row when multiple rows share an observation", () => {
     const feed = document.createElement("div");
     Object.defineProperty(feed, "clientHeight", { value: 500 });

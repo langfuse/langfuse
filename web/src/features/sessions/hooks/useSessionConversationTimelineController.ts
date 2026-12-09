@@ -480,8 +480,8 @@ export function useSessionConversationTimelineController(
     if (
       forcedRevealRef.current &&
       initialTraceId &&
-      feed &&
-      Math.abs(feed.scrollTop) > 1
+      (releasedInitialScrollRef.current ||
+        (feed !== null && Math.abs(feed.scrollTop) > 1))
     ) {
       releasedInitialScrollRef.current = true;
       openedTraceIdRef.current = initialTraceId;
@@ -520,6 +520,9 @@ export function useSessionConversationTimelineController(
       alignedScrollTopRef.current = feed.scrollTop;
       return;
     }
+    // Once the feed is visible, a later row resize (an expanded tool call)
+    // must not pull the scroll position again.
+    if (entrySettled) return;
     if (
       releasedInitialScrollRef.current ||
       alignedScrollTopRef.current === null
@@ -553,7 +556,25 @@ export function useSessionConversationTimelineController(
     virtualizer,
     virtualizer.measurementsCache,
     contentReady,
+    entrySettled,
   ]);
+  useEffect(() => {
+    const feed = feedRef.current;
+    if (!feed || entrySettled) return;
+    const takeOver = () => {
+      releasedInitialScrollRef.current = true;
+    };
+    feed.addEventListener("wheel", takeOver, { passive: true });
+    feed.addEventListener("touchstart", takeOver, { passive: true });
+    feed.addEventListener("pointerdown", takeOver);
+    feed.addEventListener("keydown", takeOver);
+    return () => {
+      feed.removeEventListener("wheel", takeOver);
+      feed.removeEventListener("touchstart", takeOver);
+      feed.removeEventListener("pointerdown", takeOver);
+      feed.removeEventListener("keydown", takeOver);
+    };
+  }, [entrySettled, feedRef, openedTraceListKey]);
   useEffect(() => {
     if (entrySettled) return;
     const timeout = window.setTimeout(() => {
