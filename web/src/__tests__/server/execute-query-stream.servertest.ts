@@ -290,8 +290,18 @@ describe("execute-query-stream handler", () => {
       { ...makeBody(), version: "v2", agentScope: { name: "Researcher" } },
       { ...observationBody, version: "v2", agentScope: { name: "" } },
       { ...observationBody, searchQuery: "selected", searchType: ["id"] },
-      { ...makeBody(), version: "v2", searchQuery: "selected", searchType: ["id"] },
-      { ...observationBody, version: "v2", searchQuery: "selected", searchType: [] },
+      {
+        ...makeBody(),
+        version: "v2",
+        searchQuery: "selected",
+        searchType: ["id"],
+      },
+      {
+        ...observationBody,
+        version: "v2",
+        searchQuery: "selected",
+        searchType: [],
+      },
     ]) {
       const { req, res } = createPostMocks(body);
       await handler(req, res);
