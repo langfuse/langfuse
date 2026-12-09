@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { MAX_PIVOT_TABLE_DIMENSIONS } from "@/src/features/widgets/utils/pivot-table-utils";
 import {
   curatedDashboardWidgets,
+  multiQueryConfigSaveSchema,
   multiQueryTabSchema,
   multiQueryTabSaveSchema,
   type MultiQueryTab,
@@ -88,6 +90,48 @@ describe("multi-query ordinary query composition", () => {
     expect(() => buildMultiQueryPlan(invalid, context)).toThrow(
       /Unknown measure/,
     );
+  });
+  it("rejects a pivot table with more breakdown fields than it can draw", () => {
+    for (const readPath of ["v3", "v4"] as const) {
+      const widget = curatedDashboardWidgets.find(
+        ({ id }) => id === `langfuse-chart-home-${readPath}-score-counts`,
+      );
+      if (widget?.definition.kind !== "multiQuery")
+        throw new Error("Expected the Home score counts chart");
+      expect(
+        widget.definition.config.queries[0]?.dimensions.length,
+      ).toBeLessThanOrEqual(MAX_PIVOT_TABLE_DIMENSIONS);
+      expect(
+        multiQueryConfigSaveSchema.safeParse(widget.definition.config).success,
+      ).toBe(true);
+    }
+
+    const pivot = structuredClone(config);
+    pivot.display.chartType = "PIVOT_TABLE";
+    pivot.queries = [pivot.queries[0]!];
+    pivot.queries[0]!.dimensions = [
+      { field: "name" },
+      { field: "type" },
+      { field: "providedModelName" },
+    ];
+    const saved = {
+      title: pivot.label,
+      description: "",
+      queries: pivot.queries,
+      display: pivot.display,
+    };
+    const rejected = multiQueryConfigSaveSchema.safeParse(saved);
+    expect(rejected.success).toBe(false);
+    if (!rejected.success) {
+      expect(rejected.error.issues.map((issue) => issue.message)).toContain(
+        `A pivot table supports at most ${MAX_PIVOT_TABLE_DIMENSIONS} dimensions.`,
+      );
+    }
+    expect(multiQueryTabSaveSchema.safeParse(pivot).success).toBe(true);
+
+    const series = structuredClone(saved);
+    series.display.chartType = "LINE_TIME_SERIES";
+    expect(multiQueryConfigSaveSchema.safeParse(series).success).toBe(true);
   });
   it("preserves a classic pivot table's saved dimension sort", () => {
     const pivot = structuredClone(config);
