@@ -251,13 +251,24 @@ export function applyHaloAutomationAction(
   return prisma.$transaction(async (tx) => {
     await lockHaloAutomationProject(tx, input.projectId);
     const automation = await loadActiveAutomation(tx, input, session.user.id);
-    return runAutomationAction(
+    const result = await runAutomationAction(
       tx,
       session,
       automation,
       input.action,
       new Date(),
     );
+    await auditLog(
+      {
+        session,
+        resourceType: "automation",
+        resourceId: automation.id,
+        action: input.action,
+        after: result ? { runId: result.id } : undefined,
+      },
+      tx,
+    );
+    return result;
   });
 }
 
@@ -275,24 +286,6 @@ async function resumeAutomation(
   });
 }
 
-async function deleteAutomation(
-  tx: Prisma.TransactionClient,
-  session: AutomationSession,
-  automation: Parameters<typeof stopSchedule>[1],
-  now: Date,
-) {
-  await stopSchedule(tx, automation, now, "delete");
-  await auditLog(
-    {
-      session,
-      resourceType: "automation",
-      resourceId: automation.id,
-      action: "delete",
-    },
-    tx,
-  );
-}
-
 function runAutomationAction(
   tx: Prisma.TransactionClient,
   session: AutomationSession,
@@ -300,11 +293,8 @@ function runAutomationAction(
   action: z.infer<typeof haloAutomationActionSchema>,
   now: Date,
 ) {
-  if (action === "pause") {
+  if (action === "pause" || action === "delete") {
     return stopSchedule(tx, automation, now, action);
-  }
-  if (action === "delete") {
-    return deleteAutomation(tx, session, automation, now);
   }
   if (action === "cancel") {
     return cancelHaloAutomationRuns(
@@ -502,7 +492,10 @@ async function loadActiveAutomation(
       deletedAt: null,
     },
     include: {
-      triggers: { select: { type: true, cron: true, timeZone: true } },
+      triggers: {
+        orderBy: { position: "asc" },
+        select: { type: true, cron: true, timeZone: true },
+      },
     },
   });
   if (!automation) {
@@ -525,6 +518,30 @@ export function saveHaloAutomation(
       input.automationId,
       input.triggers,
       input.timeZone,
+    );
+    await auditLog(
+      {
+        session,
+        resourceType: "automation",
+        resourceId: automation.id,
+        action: "update",
+        before: {
+          name: automation.name,
+          instruction: automation.instruction,
+          triggers: automation.triggers
+            .filter(({ type }) => type === "SCHEDULE")
+            .map(({ cron, timeZone }) => ({ cron, timeZone })),
+        },
+        after: {
+          name: input.name,
+          instruction: input.instruction,
+          triggers: input.triggers.map((cron) => ({
+            cron,
+            timeZone: input.timeZone,
+          })),
+        },
+      },
+      tx,
     );
   });
 }
