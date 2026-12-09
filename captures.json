@@ -101,6 +101,42 @@
       "height": 768,
       "bytes": 75939,
       "sha256": "e064cb9589b18ee03b64cd39a231dfda72ed486c17d655900cea1b4d899c9a07"
+    },
+    {
+      "file": "rich-gallery.png",
+      "width": 1440,
+      "height": 900,
+      "bytes": 116666,
+      "sha256": "864682d55131049bb469553d49f493b4f16a1c8279e55a363f1b03595221e2d2",
+      "source": "synthetic local demo",
+      "revision": "0f41bf53d6cac693163e9d53412dca07aac14bf5"
+    },
+    {
+      "file": "rich-agent.png",
+      "width": 1440,
+      "height": 900,
+      "bytes": 121798,
+      "sha256": "c51f918179764c0dcf71ef5a87b64d049da20001e6c6fab7d683b021501dc028",
+      "source": "synthetic local demo",
+      "revision": "0f41bf53d6cac693163e9d53412dca07aac14bf5"
+    },
+    {
+      "file": "native-dashboard.png",
+      "width": 1440,
+      "height": 900,
+      "bytes": 143058,
+      "sha256": "5ca87a7db6867e2fec3c5cf10cee8eae6a1245bb0c8fee8d6984799ba4e6a724",
+      "source": "synthetic local demo",
+      "revision": "0f41bf53d6cac693163e9d53412dca07aac14bf5"
+    },
+    {
+      "file": "native-tracing.png",
+      "width": 1440,
+      "height": 900,
+      "bytes": 270983,
+      "sha256": "ffc7458738a36de301d165093a1f9db2797702f5b4ec6876eb38ea46f010a2f4",
+      "source": "synthetic local demo",
+      "revision": "0f41bf53d6cac693163e9d53412dca07aac14bf5"
     }
   ]
 }
