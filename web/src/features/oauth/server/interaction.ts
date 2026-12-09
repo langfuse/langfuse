@@ -32,11 +32,20 @@ export type ConsentRequest = {
 /** InteractionMismatchError means the browser's interaction cookie belongs to another request or account than the page. */
 export class InteractionMismatchError extends Error {}
 
-/** requestedApiScopes collects API scopes across resources, as clients name either the API or the MCP endpoint. */
-function requestedApiScopes(
-  missingResourceScopes: Record<string, string[]> | undefined,
-): string[] {
-  return [...new Set(Object.values(missingResourceScopes ?? {}).flat())];
+/** missingScopes reads what the consent prompt asks for. API scopes are collected across resources, as clients name either the API or the MCP endpoint. */
+function missingScopes(interaction: Interaction) {
+  const details = interaction.prompt.details as {
+    missingOIDCScope?: string[];
+    missingOIDCClaims?: string[];
+    missingResourceScopes?: Record<string, string[]>;
+  };
+  const resourceScopes = details.missingResourceScopes ?? {};
+  return {
+    oidcScopes: details.missingOIDCScope ?? [],
+    oidcClaims: details.missingOIDCClaims ?? [],
+    resourceScopes,
+    apiScopes: [...new Set(Object.values(resourceScopes).flat())],
+  };
 }
 
 function needsLogin(interaction: Interaction, userId: string): boolean {
@@ -57,14 +66,11 @@ async function loadInteraction({ req, res }: Http, uid: string) {
 
 /** describeRedirectTarget names where the code goes: the host of a web callback, or the whole app-scheme URI, which a scheme alone wouldn't identify. */
 function describeRedirectTarget(redirectUri: unknown): string {
-  try {
-    const url = new URL(String(redirectUri));
-    return url.protocol === "http:" || url.protocol === "https:"
-      ? url.host
-      : `${url.protocol}${url.host ? `//${url.host}` : ""}${url.pathname}`;
-  } catch {
-    return "an unknown address";
-  }
+  const url = URL.parse(String(redirectUri));
+  if (!url) return "an unknown address";
+  return url.protocol === "http:" || url.protocol === "https:"
+    ? url.host
+    : `${url.protocol}${url.host ? `//${url.host}` : ""}${url.pathname}`;
 }
 
 export async function readConsentRequest(
@@ -84,11 +90,7 @@ export async function readConsentRequest(
       select: { isFirstParty: true },
     }),
   ]);
-  const details = interaction.prompt.details as {
-    missingOIDCScope?: string[];
-    missingResourceScopes?: Record<string, string[]>;
-  };
-  const apiScopes = requestedApiScopes(details.missingResourceScopes);
+  const { oidcScopes, apiScopes } = missingScopes(interaction);
   return {
     clientName: client?.clientName ?? clientId,
     firstParty: application?.isFirstParty ?? false,
@@ -96,7 +98,7 @@ export async function readConsentRequest(
       ? new URL(clientId).host
       : null,
     redirectTarget: describeRedirectTarget(interaction.params.redirect_uri),
-    oidcScopes: details.missingOIDCScope ?? [],
+    oidcScopes,
     apiScopes,
     needsOrganization: apiScopes.length > 0,
   };
@@ -112,14 +114,11 @@ export async function resumeInteraction(
   if (!needsLogin(interaction, userId)) {
     // Unknown scopes and ones the application may not have are dropped; if
     // nothing is left, the user would be asked to approve nothing.
-    const details = interaction.prompt.details as {
-      missingOIDCScope?: string[];
-      missingResourceScopes?: Record<string, string[]>;
-    };
+    const { oidcScopes, apiScopes } = missingScopes(interaction);
     if (
       interaction.prompt.name === "consent" &&
-      (details.missingOIDCScope ?? []).length === 0 &&
-      requestedApiScopes(details.missingResourceScopes).length === 0
+      oidcScopes.length === 0 &&
+      apiScopes.length === 0
     ) {
       return provider.interactionResult(
         http.req,
@@ -197,42 +196,34 @@ export async function decideInteraction(
       error_description: "The user denied the request",
     };
   } else {
-    const details = interaction.prompt.details as {
-      missingOIDCScope?: string[];
-      missingOIDCClaims?: string[];
-      missingResourceScopes?: Record<string, string[]>;
-    };
-    const apiScopes = requestedApiScopes(details.missingResourceScopes);
+    const { oidcScopes, oidcClaims, resourceScopes, apiScopes } =
+      missingScopes(interaction);
 
-    let bound: { orgId: string } | null = null;
+    let orgId: string | undefined;
     if (apiScopes.length > 0) {
       if (!decision.organizationId) {
         throw new ForbiddenError("Pick an organization you belong to");
       }
-      await assertCanGrant(userId, decision.organizationId, apiScopes);
-      bound = { orgId: decision.organizationId };
+      orgId = decision.organizationId;
+      await assertCanGrant(userId, orgId, apiScopes);
     }
 
     const clientId = String(interaction.params.client_id);
     const grant = new provider.Grant({ accountId: userId, clientId });
-    const oidcScopes = details.missingOIDCScope ?? [];
     if (oidcScopes.length > 0) grant.addOIDCScope(oidcScopes.join(" "));
-    const oidcClaims = details.missingOIDCClaims ?? [];
     if (oidcClaims.length > 0) grant.addOIDCClaims(oidcClaims);
-    for (const [resource, scopes] of Object.entries(
-      details.missingResourceScopes ?? {},
-    )) {
+    for (const [resource, scopes] of Object.entries(resourceScopes)) {
       grant.addResourceScope(resource, scopes.join(" "));
     }
     const grantId = await grant.save();
 
-    if (bound) {
+    if (orgId) {
       await prisma.oAuthGrantOrganization.create({
-        data: { grantId, clientId, userId, ...bound },
+        data: { grantId, clientId, userId, orgId },
       });
       await auditLog({
         userId,
-        orgId: bound.orgId,
+        orgId,
         resourceType: "oauthGrant",
         resourceId: grantId,
         action: "create",

@@ -4,6 +4,7 @@ import { type Adapter, type AdapterPayload, errors } from "oidc-provider";
 
 import { env } from "@/src/env.mjs";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import { auditLog } from "@/src/features/audit-logs/auditLog";
 
 import { findOAuthApplicationMetadata } from "./applications";
 
@@ -42,6 +43,26 @@ function toPayload(row: {
 /** evictGatewayContexts drops what the gateway cached for access tokens that stop being valid. */
 async function evictGatewayContexts(recordIds: string[]): Promise<void> {
   await Promise.all(recordIds.map(invalidateGatewayResolveCacheForApiKey));
+}
+
+/** unbindGrant removes a grant's organization binding and audits the revocation. */
+async function unbindGrant(grantId: string): Promise<void> {
+  const binding = await prisma.oAuthGrantOrganization.findUnique({
+    where: { grantId },
+  });
+  if (!binding) return;
+  const { count } = await prisma.oAuthGrantOrganization.deleteMany({
+    where: { grantId },
+  });
+  if (count === 0) return;
+  await auditLog({
+    userId: binding.userId,
+    orgId: binding.orgId,
+    resourceType: "oauthGrant",
+    resourceId: grantId,
+    action: "delete",
+    before: { clientId: binding.clientId },
+  });
 }
 
 /** PrismaOidcAdapter stores oidc-provider's models in Postgres; clients come from oauth_applications. */
@@ -107,11 +128,19 @@ export class PrismaOidcAdapter implements Adapter {
   async consume(id: string): Promise<void> {
     // Conditional, so two requests presenting the same code or refresh token
     // at once can't both use it: the second one finds it consumed.
+    const where = { model: this.model, id: this.recordId(id) };
     const { count } = await prisma.oidcProviderRecord.updateMany({
-      where: { model: this.model, id: this.recordId(id), consumedAt: null },
+      where: { ...where, consumedAt: null },
       data: { consumedAt: new Date() },
     });
     if (count === 0 && this.credential) {
+      // Concurrent reuse is replay, so end the grant as the provider does
+      // when the same credential comes back later (RFC 9700 §4.14.2).
+      const record = await prisma.oidcProviderRecord.findUnique({
+        where: { model_id: where },
+        select: { grantId: true },
+      });
+      if (record?.grantId) await this.revokeByGrantId(record.grantId);
       throw new errors.InvalidGrant(`${this.model} was already used`);
     }
   }
@@ -121,11 +150,7 @@ export class PrismaOidcAdapter implements Adapter {
     await prisma.oidcProviderRecord.deleteMany({
       where: { model: this.model, id: recordId },
     });
-    if (this.model === "Grant") {
-      await prisma.oAuthGrantOrganization.deleteMany({
-        where: { grantId: id },
-      });
-    }
+    if (this.model === "Grant") await unbindGrant(id);
     if (this.model === "AccessToken") await evictGatewayContexts([recordId]);
   }
 
@@ -134,12 +159,10 @@ export class PrismaOidcAdapter implements Adapter {
       where: { grantId, model: "AccessToken" },
       select: { id: true },
     });
-    await prisma.$transaction([
-      prisma.oidcProviderRecord.deleteMany({
-        where: { OR: [{ grantId }, { model: "Grant", id: grantId }] },
-      }),
-      prisma.oAuthGrantOrganization.deleteMany({ where: { grantId } }),
-    ]);
+    await prisma.oidcProviderRecord.deleteMany({
+      where: { OR: [{ grantId }, { model: "Grant", id: grantId }] },
+    });
+    await unbindGrant(grantId);
     await evictGatewayContexts(accessTokens.map(({ id }) => id));
   }
 }

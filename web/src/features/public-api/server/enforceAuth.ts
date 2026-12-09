@@ -165,17 +165,18 @@ async function enforceOAuthAuthz(
   action: ApiAction,
   span: Span,
 ): Promise<EnforceAuthResult> {
-  if (context.principal.kind !== "oauth") {
+  const { principal } = context;
+  if (principal.kind !== "oauth") {
     return infrastructureError(`Unexpected principal on the public api`);
   }
-  addUserToSpan({ userId: context.principal.userId }, span);
+  addUserToSpan({ userId: principal.userId }, span);
   if (action !== __dangerouslySkipAuthz && isOrgAction(action)) {
     return forbiddenError(
       "OAuth access tokens cannot perform organization actions",
     );
   }
   if (!getProjectId(context, req).success) {
-    return missingOAuthProjectError(context);
+    return missingOAuthProjectError(principal, context.policies);
   }
   const result = enforceProjectAuthz(context, req, action, span);
   if (!result.success || action !== __dangerouslySkipAuthz) return result;
@@ -205,21 +206,16 @@ function userCanReadProject(
 
 /** missingOAuthProjectError tells an OAuth client how to name its project and lists the ones the user can use, as its token covers a whole organization. */
 async function missingOAuthProjectError(
-  context: AuthorizationContext,
+  principal: Extract<Principal, { kind: "oauth" }>,
+  policies: AuthorizationContext["policies"],
 ): Promise<EnforceAuthResult> {
-  const orgId = getBoundOrgId(context);
-  const organization =
-    "organizations" in context.principal
-      ? context.principal.organizations.find((o) => o.orgId === orgId)
-      : undefined;
-  if (!orgId || !organization) {
-    return infrastructureError(`Missing bound org on credential`);
-  }
+  const [organization] = principal.organizations;
+  const { orgId } = organization;
   // Both policy sets: a token without project:read doesn't get to list names.
   const projectIds = organization.projectIds.filter(
     (projectId) =>
       authorize(
-        { policies: context.policies },
+        { policies },
         OrganizationId(orgId),
         "project:read",
         ProjectId(projectId),

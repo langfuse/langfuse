@@ -42,10 +42,9 @@ async function callInteraction<T>(
           body: JSON.stringify(body),
         },
   );
-  const json = (await response.json().catch(() => null)) as
-    | (T & { error?: undefined })
-    | { error?: string }
-    | null;
+  const json = (await response.json().catch(() => null)) as {
+    error?: string;
+  } | null;
   if (!response.ok || !json) throw new Error(errorMessage(json?.error));
   return json as T;
 }

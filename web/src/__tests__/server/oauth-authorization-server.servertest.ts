@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server as HttpServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createNetServer, type AddressInfo } from "node:net";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 import {
@@ -403,11 +403,39 @@ describe("OAuth authorization server", () => {
     ).json();
     expect(refreshed.access_token).toEqual(expect.any(String));
     expect(refreshed.refresh_token).not.toBe(tokens.refresh_token);
+    // Replaying a used refresh token ends the grant, on the audit log.
+    const { grantId } = await prisma.oAuthGrantOrganization.findFirstOrThrow({
+      where: { userId: user.id },
+    });
     const replay = await tokenRequest({
       grant_type: "refresh_token",
       refresh_token: tokens.refresh_token,
     });
     expect((await replay.json()).error).toBe("invalid_grant");
+    expect(
+      await prisma.auditLog.findFirst({
+        where: { resourceType: "oauthGrant", resourceId: grantId },
+        orderBy: { createdAt: "desc" },
+      }),
+    ).toMatchObject({ action: "delete", orgId, userId: user.id });
+  });
+
+  it("keeps tokens working after the browser session that approved them ends", async () => {
+    const { user, tokenRequest, tokens } = await connect();
+    await prisma.oidcProviderRecord.deleteMany({
+      where: {
+        model: "Session",
+        payload: { path: ["accountId"], equals: user.id },
+      },
+    });
+
+    const refreshed = await (
+      await tokenRequest({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+      })
+    ).json();
+    expect(refreshed.access_token).toEqual(expect.any(String));
   });
 
   it("accepts its access tokens on the public API for the organization's projects, within their scopes and the user's current role", async () => {
@@ -510,9 +538,15 @@ describe("OAuth authorization server", () => {
       'Bearer error="invalid_token"',
     );
 
+    // Discovery may be cached, so a forwarded host must not reach its URLs.
     const discovery = await (
-      await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`)
+      await fetch(`${baseUrl}/api/oauth/.well-known/openid-configuration`, {
+        headers: { "x-forwarded-host": "attacker.example" },
+      })
     ).json();
+    for (const key of ["token_endpoint", "registration_endpoint", "jwks_uri"]) {
+      expect(new URL(discovery[key]).origin).toBe(new URL(getIssuer()).origin);
+    }
     const registrationPath = new URL(discovery.registration_endpoint).pathname;
     expect(registrationPath).toBe("/api/oauth/register");
     const register = (redirectUris: string[]) =>
@@ -526,10 +560,12 @@ describe("OAuth authorization server", () => {
         }),
       });
     // Codes may not go to a website: not an arbitrary host, not another page of
-    // a hosted client, not through a scheme that opens the URL in a browser.
+    // a hosted client, not a page that forwards them, not through a scheme
+    // that opens the URL in a browser.
     for (const redirectUri of [
       "https://attacker.example/callback",
       "https://claude.ai/attacker-readable-page",
+      "https://vscode.dev/redirect",
       "microsoft-edge:https://attacker.example/callback",
       "googlechromes://attacker.example/callback",
     ]) {
@@ -1036,6 +1072,28 @@ describe("OAuth authorization server", () => {
       );
       expect(status).toBe(400);
       expect(body).toContain("client is not allowed");
+    });
+
+    it("does not connect to internal addresses to fetch a document", async () => {
+      let connections = 0;
+      const listener = createNetServer((socket) => {
+        connections++;
+        socket.destroy();
+      });
+      await new Promise<void>((resolve) =>
+        listener.listen(0, "127.0.0.1", resolve),
+      );
+      const { port } = listener.address() as AddressInfo;
+
+      for (const host of ["127.0.0.1", "localhost"]) {
+        const { status } = await authorizeError(
+          `https://${host}:${port}/client.json`,
+          "http://127.0.0.1/callback",
+        );
+        expect(status).toBe(400);
+      }
+      await new Promise((resolve) => listener.close(resolve));
+      expect(connections).toBe(0);
     });
 
     it("refuses documents whose client_id is another URL or that carry a secret", async () => {
