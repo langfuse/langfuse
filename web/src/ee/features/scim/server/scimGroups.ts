@@ -87,8 +87,12 @@ const groupWithMembers = {
 
 type ScimGroupWithMembers = Prisma.GroupGetPayload<typeof groupWithMembers>;
 
-/** changedMemberIds returns the users whose cached access or group name snapshot changed. */
-function changedMemberIds(
+/**
+ * Users whose cached access or gateway group-name snapshot changed: a
+ * display-name change invalidates every old and new member's cached group
+ * name, while otherwise only added or removed members need eviction.
+ */
+function userIdsToEvict(
   before: ScimGroupWithMembers,
   after: ScimGroupWithMembers,
 ): string[] {
@@ -352,7 +356,7 @@ async function replaceScimGroup(
   });
   await evictUserAccessCaches(prisma, {
     orgId,
-    userIds: changedMemberIds(before, updated),
+    userIds: userIdsToEvict(before, updated),
   });
   return updated;
 }
@@ -397,7 +401,7 @@ async function patchScimGroup(
   });
   await evictUserAccessCaches(prisma, {
     orgId,
-    userIds: changedMemberIds(before, updated),
+    userIds: userIdsToEvict(before, updated),
   });
   return updated;
 }
