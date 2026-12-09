@@ -1,0 +1,86 @@
+import { Check, ChevronDown } from "@langfuse/icons";
+
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { AGENT_TOOL_MARKS } from "../../constants/agentToolMarks";
+import { AGENT_TOOL_ORDER } from "../../constants/agentTools";
+import { agentToolLink, type AgentToolLink } from "../../fns/agentToolLink";
+import type { AgentTool } from "../../types";
+
+type OpenInAgentButtonProps = {
+  prompt: string;
+  /** The tool picked last time in this browser; it takes the main half and the check in the menu. */
+  rememberedTool: AgentTool | null;
+  /** Opening a tool is the caller's: it follows the link and records the pick. */
+  onOpenIn: (tool: AgentTool, href: string) => void;
+};
+
+/** Only the tools whose name doesn't already say where they open get a note. */
+const NOTES: Partial<Record<AgentTool, string>> = {
+  claudeCode: "In your terminal",
+};
+
+const HALF =
+  "text-secondary-foreground hover:bg-secondary/60 focus-visible:ring-ring inline-flex h-7 items-center gap-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none";
+
+/** One joined control: the main half opens the tool used last in one click, the chevron lists every tool. */
+export function OpenInAgentButton({
+  prompt,
+  rememberedTool,
+  onOpenIn,
+}: OpenInAgentButtonProps) {
+  const links = AGENT_TOOL_ORDER.map((tool) => agentToolLink(tool, prompt));
+  const opens = links.filter(
+    (link): link is Extract<AgentToolLink, { href: string }> => "href" in link,
+  );
+  const main = opens.find((link) => link.tool === rememberedTool) ?? opens[0];
+  const MainMark = main ? AGENT_TOOL_MARKS[main.tool] : null;
+  return (
+    <span className="bg-secondary inline-flex items-stretch overflow-hidden rounded-md">
+      {main && MainMark ? (
+        <button
+          type="button"
+          className={`${HALF} rounded-l-md pr-2 pl-2`}
+          onClick={() => onOpenIn(main.tool, main.href)}
+        >
+          <MainMark size="base" color="foreground" aria-hidden="true" />
+          Open in {main.name}
+        </button>
+      ) : null}
+      <span aria-hidden="true" className="bg-border my-1.5 w-px" />
+      <DropdownMenu
+        ariaLabel="Open in"
+        placement="bottom-end"
+        items={links.map((link) => ({
+          id: link.tool,
+          type: "item" as const,
+          icon: AGENT_TOOL_MARKS[link.tool],
+          title: link.name,
+          description: "href" in link ? NOTES[link.tool] : "Prompt too long",
+          badge:
+            link.tool === rememberedTool ? (
+              <Check size="sm" color="muted" aria-label="Last used" />
+            ) : undefined,
+          ...("href" in link
+            ? { onClick: () => onOpenIn(link.tool, link.href) }
+            : {
+                onClick: () => undefined,
+                disabled: {
+                  reason: `The prompt is ${link.tooLongBy} characters too long for ${link.name}.`,
+                },
+              }),
+        }))}
+      >
+        {({ getTriggerProps }) => (
+          <button
+            type="button"
+            aria-label="Choose where to open the prompt"
+            className={`${HALF} rounded-r-md px-1.5`}
+            {...getTriggerProps()}
+          >
+            <ChevronDown size="base" aria-hidden="true" />
+          </button>
+        )}
+      </DropdownMenu>
+    </span>
+  );
+}

@@ -1,0 +1,30 @@
+import useLocalStorage from "@/src/components/useLocalStorage";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { isAgentTool } from "../fns/isAgentTool";
+import type { AgentTool } from "../types";
+
+const REMEMBERED_TOOL_KEY = "langfuse-open-in-agent-tool";
+
+/** The tool this browser last opened a prompt in, and an open that records the pick and hands the tool's link to the operating system. */
+export function useOpenInAgent(projectId: string, promptId: string) {
+  const capture = usePostHogClientCapture();
+  const [storedTool, setStoredTool] = useLocalStorage<string | null>(
+    REMEMBERED_TOOL_KEY,
+    null,
+  );
+  const rememberedTool: AgentTool | null = isAgentTool(storedTool)
+    ? storedTool
+    : null;
+  const openIn = (tool: AgentTool, href: string) => {
+    capture("onboarding:tracing_agent_prompt_open_in_clicked", {
+      projectId,
+      toolName: tool,
+      promptId,
+      isRemembered: tool === rememberedTool,
+    });
+    setStoredTool(tool);
+    // A tool's own link scheme, handed to the operating system; not a page in the app.
+    window.open(href, "_self");
+  };
+  return { rememberedTool, openIn };
+}
