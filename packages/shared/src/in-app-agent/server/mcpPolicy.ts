@@ -607,6 +607,19 @@ export type InAppAgentToolPolicy = {
   readonly autoApproved: ReadonlySet<InAppAgentLangfuseMcpToolName>;
 };
 
+export function createHaloAutomationToolPolicy(
+  scopes: readonly ProjectScope[],
+): InAppAgentToolPolicy {
+  const allowed = new Set(
+    [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
+      const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+      const { scope } = policy.availability;
+      return policy.approval === "auto" && scopes.includes(scope);
+    }),
+  );
+  return { available: allowed, autoApproved: allowed };
+}
+
 export function createInAppAgentToolPolicy(params: {
   userAccess?: InAppAgentUserAccess;
   alwaysAllowedTools?: Iterable<string>;

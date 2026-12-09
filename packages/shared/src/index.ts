@@ -1,6 +1,7 @@
 export * from "./constants";
 export { decodeUnicodeEscapesOnly } from "./utils/unicode";
 export { stringify, stringifyForCsv } from "./utils/stringify";
+export { withTimeout } from "./utils/withTimeout";
 export * from "./interfaces/filters";
 export * from "./query-ast/predicate";
 export * from "./query-ast/filterStateCodec";
@@ -53,6 +54,7 @@ export * from "./utils/json";
 export * from "./utils/stringChecks";
 export * from "./utils/objects";
 export * from "./utils/typeChecks";
+export * from "./utils/hasInternalAccess";
 export * from "./utils/prompts";
 export * from "./utils/productUrl";
 export * from "./utils/jsonSchemaValidation";

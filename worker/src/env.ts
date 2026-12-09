@@ -192,6 +192,10 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
+  // Continued maps keep every previous topic and add only novel fit topics, so maps stay stable between refits.
+  LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
   // Rendered transcript characters per Topics summary request; ~135k-150k o200k tokens at typical density.
   LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()
@@ -352,6 +356,13 @@ const EnvSchema = z.object({
     .enum(["true", "false"])
     .optional(),
   LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_ENABLED: z
+    .enum(["true", "false"])
+    .optional(),
+  LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: z.enum(["true", "false"]).optional(),
+  LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
+  LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED: z
     .enum(["true", "false"])
     .optional(),
   LANGFUSE_IN_APP_AGENT_RETENTION_CLEANER_ENABLED: z

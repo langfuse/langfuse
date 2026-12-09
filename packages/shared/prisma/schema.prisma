@@ -86,6 +86,7 @@ model User {
   tracingReadinessUpdated   TracingReadinessSettings[]  @relation("UpdatedByUser")
   gatewayGuardrailsCreated  GatewayGuardrail[]          @relation("CreatedByUser")
   gatewayModelAccessPoliciesCreated GatewayModelAccessPolicy[] @relation("GatewayModelAccessPolicyCreatedBy")
+  gatewayVirtualModelsCreated       GatewayVirtualModel[]      @relation("GatewayVirtualModelCreatedBy")
   annotationQueueAssignment AnnotationQueueAssignment[]
   surveys                   Survey[]
   commentReactions          CommentReaction[]
@@ -101,6 +102,8 @@ model User {
   evaluationRulesCreated    EvaluationRule[]            @relation("EvaluationRuleCreatedByUser")
   gatewaySpendLimitsOwned   GatewaySpendLimit[]         @relation("GatewaySpendLimitOwner")
   gatewaySpendLimits        GatewaySpendLimit[]         @relation("GatewaySpendLimitUser")
+  haloAutomations                     HaloAutomation[]
+  manuallyTriggeredHaloAutomationRuns HaloAutomationRun[]
   gatewayGuardrailAssignments GatewayGuardrailAssignment[] @relation("GatewayGuardrailAssignmentUser")
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
 
@@ -158,6 +161,7 @@ model Organization {
   gatewayGuardrailAssignments      GatewayGuardrailAssignment[]
   gatewayModelAccessPolicies       GatewayModelAccessPolicy[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
+  gatewayVirtualModels             GatewayVirtualModel[]
   organizationLlmApiKeys           LlmApiKeys[]             @relation("OrganizationLlmApiKeys")
   models                           Model[]
   roleAssignments                  RoleAssignment[]         @relation("RoleAssignmentTenant")
@@ -240,6 +244,7 @@ model Project {
   InAppAgentConversation            InAppAgentConversation[]
   InAppAgentEvent                   InAppAgentEvent[]
   InAppAgentRun                     InAppAgentRun[]
+  haloAutomations                   HaloAutomation[]
   InAppAgentPendingToolApproval     InAppAgentPendingToolApproval[]
   topicClusteringRuns               TopicClusteringRun[]
   gatewayConfigs                    GatewayConfig[]                     @relation("GatewayDefaultIngestionProject")
@@ -678,9 +683,87 @@ model GatewayModelAccessPolicyAssignment {
   @@map("gateway_model_access_policy_assignments")
 }
 
+// A virtual model (`route:<slug>`) that routes requests across ordered fallback
+// steps, with optional weighted load balancing within each step.
+model GatewayVirtualModel {
+  id             String       @id @default(cuid())
+  organizationId String       @map("organization_id")
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  slug           String
+  steps          Json         @default("[]") @db.JsonB
+  createdBy      String?      @map("created_by")
+  createdByUser  User?        @relation("GatewayVirtualModelCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+  @@map("gateway_virtual_models")
+}
+
 enum InAppAgentConversationVisibilityScope {
   PERSONAL
   PROJECT
+}
+
+model HaloAutomation {
+  id                 String                  @id @default(cuid())
+  projectId          String                  @map("project_id")
+  project            Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdByUserId    String?                 @map("created_by_user_id")
+  creator            User?                   @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  name               String
+  instruction        String
+  triggers           HaloAutomationTrigger[]
+  scheduleCursor     DateTime                @map("schedule_cursor")
+  pausedAt           DateTime?               @map("paused_at")
+  deletedAt          DateTime?               @map("deleted_at")
+  createdAt          DateTime                @default(now()) @map("created_at")
+  updatedAt          DateTime                @updatedAt @map("updated_at")
+  runs               HaloAutomationRun[]
+
+  @@index([projectId, createdByUserId, deletedAt])
+  @@map("halo_automations")
+}
+
+enum HaloAutomationTriggerType {
+  SCHEDULE
+}
+
+model HaloAutomationTrigger {
+  id           String                    @id @default(cuid())
+  automationId String                    @map("automation_id")
+  automation   HaloAutomation            @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  type         HaloAutomationTriggerType
+  position     Int
+  cron         String
+  timeZone     String                    @map("time_zone")
+
+  @@unique([automationId, type, position])
+  @@map("halo_automation_triggers")
+}
+
+model HaloAutomationRun {
+  id                        String         @id @default(cuid())
+  automationId              String         @map("automation_id")
+  automation                HaloAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  occurrenceKey             String?        @map("occurrence_key")
+  scheduledAt               DateTime?      @map("scheduled_at")
+  manuallyTriggeredByUserId String?        @map("manually_triggered_by_user_id")
+  manuallyTriggeredByUser   User?          @relation(fields: [manuallyTriggeredByUserId], references: [id], onDelete: SetNull)
+  instruction               String
+  status                    String
+  reason                    String?
+  createdAt                 DateTime       @default(now()) @map("created_at")
+  agentRunId                String?        @map("agent_run_id")
+  agentRunProjectId         String?        @map("agent_run_project_id")
+  agentRun                  InAppAgentRun? @relation(fields: [agentRunId, agentRunProjectId], references: [id, projectId], onDelete: SetNull)
+
+  @@unique([automationId, occurrenceKey])
+  @@unique([agentRunId, agentRunProjectId])
+  @@index([automationId, createdAt, id])
+  @@index([status, scheduledAt])
+  @@map("halo_automation_runs")
 }
 
 model InAppAgentConversation {
@@ -746,6 +829,7 @@ model InAppAgentRun {
   request           Json?
   claimedAt         DateTime?              @map("claimed_at")
   heartbeatAt       DateTime?              @map("heartbeat_at")
+  haloAutomationRun HaloAutomationRun?
   cancelRequestedAt DateTime?              @map("cancel_requested_at")
   createdAt         DateTime               @default(now()) @map("created_at")
   updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at")
@@ -758,6 +842,7 @@ model InAppAgentRun {
   // migration since Prisma cannot express partial uniqueness in the schema DSL.
   @@id([id, projectId])
   @@index([projectId, conversationId, createdAt], map: "in_app_agent_runs_project_conversation_created_idx")
+  @@index([projectId, mcpApiKeyId])
   @@map("in_app_agent_runs")
 }
 

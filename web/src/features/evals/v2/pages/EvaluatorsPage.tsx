@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { formatDistanceToNowStrict } from "date-fns";
+import capitalize from "lodash/capitalize";
 import {
   type OrderByState,
   TableViewPresetTableName,
@@ -31,6 +32,7 @@ import {
 import { SearchableTableFilterLayout } from "@/src/components/table/resizable-filter-layout";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { getTargetDisplayName } from "@/src/features/evals/utils/evaluator-form-utils";
 import { Button } from "@/src/components/ui/button";
 import { EvaluatorsEmptyState } from "../components/EvaluatorsEmptyState/EvaluatorsEmptyState";
 import { PopoverTrigger } from "@/src/components/ui/popover";
@@ -88,6 +90,7 @@ import { V4MigrationUpdateRequiredBadge } from "@/src/features/v4-migration/V4Mi
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
+import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { EvaluatorAlertButton } from "@/src/features/evals/v2/components/Evaluators/EvaluatorAlertButton/EvaluatorAlertButton";
 
 type EvaluatorRow = RouterOutputs["evalsV2"]["list"]["evaluators"][number];
@@ -104,6 +107,16 @@ function RelativeDate({ date }: { date: Date }) {
       {formatDistanceToNowStrict(date, { addSuffix: true })}
     </span>
   );
+}
+
+function getRuleScopes({ assignments }: EvaluatorRow) {
+  return [
+    ...new Set(
+      assignments.map(({ evaluationRule }) =>
+        capitalize(getTargetDisplayName(evaluationRule.targetObject)),
+      ),
+    ),
+  ].toSorted();
 }
 
 function EvaluatorsOverviewSelectionBar({
@@ -463,6 +476,17 @@ function EvaluatorsPageContent({
         enableSorting: true,
         cell: ({ row }) => <EvaluatorTypeBadge type={row.original.type} />,
       },
+      createBadgeListTableColumn<EvaluatorRow>({
+        accessorFn: getRuleScopes,
+        id: "ruleScopes",
+        header: "Runs on",
+        headerTooltip: {
+          description: "What the rules attached to this evaluator evaluate.",
+        },
+        size: 200,
+        enableHiding: true,
+        enableSorting: false,
+      }),
       createNumberTableColumn<EvaluatorRow>({
         accessorFn: (row) => costs.data?.[row.id],
         id: "totalCost",

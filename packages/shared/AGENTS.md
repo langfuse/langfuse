@@ -15,6 +15,13 @@
 
 ## High-Signal Entry Points
 
+- Halo automation execution: `src/in-app-agent/server/automationExecution.ts`
+  owns project locking, capacity, lease fencing and reconciliation.
+  `automationOccurrences.ts` owns the five-minute start window for scheduled
+  runs and manual reservations; expired reservations are skipped. Web checks
+  `automationReadiness.ts` before accepting manual runs: the worker refreshes a
+  Redis heartbeat, and missing or unavailable Redis is not ready. Readiness is
+  advisory; reservations still expire if dispatch stops.
 - Main exports: `src/index.ts`
 - Dashboard widget formats live in `src/features/dashboards/`. Saved `DashboardWidget.definition` owns versioned charts and Markdown; dashboards use ordinary widget placements. A null definition uses the classic query fields. All saved kinds share the whole-widget `schemaVersion: 1` contract. The `multiQuery` kind contains one visualization with queries and browser formulas; `markdown` contains Markdown. Breaking changes advance the global schema version, not a kind-specific version. Unshipped version-tagged/tabbed rich definitions are unsupported; classic Home preset cards retain explicit conversion into separate widgets. Structural reads preserve invalid queries for repair; saves validate their semantics. `src/server/services/DashboardService/widget-definition-storage.ts` owns revision-checked widget saves, atomic Home-card replacement and classic-field projections. Its `projectedWidget` export computes fallback fields without deployment checks; author saves and conversion use `validatedWidgetProjection` to enforce the deployed query engine. New authoring must create saved widgets, not inline dashboard content. `chart-conversion.ts` replaces one placement atomically; `curated-dashboard.ts` resolves managed layouts and chart/Markdown widgets directly from the code catalog. Cloning snapshots those widgets into project-owned rows; existing classic catalog registration remains for dashboard metadata and Home foreign keys.
 - DB clients and types: `src/db.ts`
