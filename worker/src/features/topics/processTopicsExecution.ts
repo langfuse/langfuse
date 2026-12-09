@@ -78,6 +78,7 @@ import { env } from "../../env";
 import {
   carryClaimedTopics,
   type ClaimTopicState,
+  isCollapsedFit,
   matchTopicContinuity,
 } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
@@ -397,6 +398,8 @@ async function clusterFacet(
       return;
     }
     metrics.result("clustering", "topics_found");
+    if (isCollapsedFit(numeric.labels))
+      run = { ...run, config: { ...run.config, collapsed: true } };
     let candidates = prototypes.map((prototype) => ({
       topicVersionId: prototype.id,
       topicId: prototype.id,
@@ -414,7 +417,9 @@ async function clusterFacet(
       previous.topics.length > 0 &&
       // A small-sample map is replaced by the next standard fit, not carried.
       !previous.config.provisional &&
-      !previous.config.exploratory
+      !previous.config.exploratory &&
+      // A collapsed map would lock in: finer topics inside its few large ones count as claimed.
+      !previous.config.collapsed
     ) {
       const carried = await carryClaimedTopics(
         summaries.map((summary) => summary.embedding),

@@ -506,3 +506,21 @@ function quantile(values: number[], q: number) {
     (sorted[Math.ceil(position)] - sorted[lower]) * (position - lower)
   );
 }
+
+/**
+ * A fit that collapsed: at least 500 summaries, at most 5 topics, the largest holding at least half of the
+ * clustered summaries. Seen in small fits, where excess of mass picks parents over real topics; such a map is
+ * not carried by the claim rule, so the next refit fits fresh.
+ */
+export function isCollapsedFit(labels: readonly number[]) {
+  const sizes = new Map<number, number>();
+  for (const label of labels)
+    if (label >= 0) sizes.set(label, (sizes.get(label) ?? 0) + 1);
+  const clustered = [...sizes.values()].reduce((sum, size) => sum + size, 0);
+  return (
+    labels.length >= 500 &&
+    sizes.size > 0 &&
+    sizes.size <= 5 &&
+    Math.max(...sizes.values()) >= clustered / 2
+  );
+}

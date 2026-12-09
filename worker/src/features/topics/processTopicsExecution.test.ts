@@ -1210,6 +1210,34 @@ describe("Topics execution", () => {
     }
   });
 
+  it("with the claim rule, does not carry a collapsed map", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    try {
+      // 600 summaries in 2 topics, one holding 91%: a collapsed fit.
+      seedSummaries(600);
+      await updateSelection("first");
+      const first = [...state.runs.values()].at(-1)!;
+      expect(first.topics).toHaveLength(2);
+      expect(first.config.collapsed).toBe(true);
+
+      // The refit splits the large topic; carried, the halves would count as claimed and be dropped.
+      state.numeric.mockImplementation(async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector[0] > 0.5 ? 0 : vector[3] > 0 ? 1 : 2,
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      }));
+      await refitContinuing("second");
+
+      const second = [...state.runs.values()].at(-1)!;
+      expect(second.topics).toHaveLength(3);
+      expect(second.config.claimState).toBeUndefined();
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
   it("with the claim rule, names a carried topic whose naming failed again under a new version", async () => {
     env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
     try {
