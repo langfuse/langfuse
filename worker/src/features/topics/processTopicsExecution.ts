@@ -378,7 +378,28 @@ async function clusterFacet(
               }),
             ),
           );
-    if (prototypes.length === 0) {
+    const compatiblePrevious =
+      previous !== null &&
+      compatibleMap(scope.embeddingConfig, facet, previous);
+    const claimPrevious =
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true" &&
+      previous !== null &&
+      compatiblePrevious &&
+      previous.topics.length > 0 &&
+      // A small-sample map is replaced by the next standard fit, not carried.
+      !previous.config.provisional &&
+      !previous.config.exploratory &&
+      // Carried only when known not collapsed: finer topics inside a collapsed map's few large ones count as claimed.
+      previous.config.collapsed === false;
+    // The published map is collapsed only when it is this fit's; a carried map never is.
+    run = {
+      ...run,
+      config: {
+        ...run.config,
+        collapsed: !claimPrevious && isCollapsedFit(numeric.labels),
+      },
+    };
+    if (prototypes.length === 0 && !claimPrevious) {
       metrics.result("clustering", "no_topics");
       await assignSummaries(
         metrics,
@@ -397,9 +418,11 @@ async function clusterFacet(
       progress.outcome = "no_topics";
       return;
     }
-    metrics.result("clustering", "topics_found");
-    if (isCollapsedFit(numeric.labels))
-      run = { ...run, config: { ...run.config, collapsed: true } };
+    // Under the claim rule an empty fit counts as a miss for every carried topic.
+    metrics.result(
+      "clustering",
+      prototypes.length > 0 ? "topics_found" : "no_topics",
+    );
     let candidates = prototypes.map((prototype) => ({
       topicVersionId: prototype.id,
       topicId: prototype.id,
@@ -407,20 +430,7 @@ async function clusterFacet(
       radius: prototype.radius,
       metadata: {},
     }));
-    const compatiblePrevious =
-      previous !== null &&
-      compatibleMap(scope.embeddingConfig, facet, previous);
-    if (
-      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED === "true" &&
-      previous !== null &&
-      compatiblePrevious &&
-      previous.topics.length > 0 &&
-      // A small-sample map is replaced by the next standard fit, not carried.
-      !previous.config.provisional &&
-      !previous.config.exploratory &&
-      // A collapsed map would lock in: finer topics inside its few large ones count as claimed.
-      !previous.config.collapsed
-    ) {
+    if (claimPrevious) {
       const carried = await carryClaimedTopics(
         summaries.map((summary) => summary.embedding),
         prototypes,
@@ -639,7 +649,8 @@ async function clusterFacet(
     // A snapshot is never named again, and many failures mean the model is down: keep the previous map instead.
     if (
       failed.length > 0 &&
-      (scope.analysis || failed.length * 10 > unnamed.length)
+      // Counted against the whole map: under the claim rule most topics are carried and keep their names.
+      (scope.analysis || failed.length * 10 > evidence.length)
     )
       throw failed[0].error;
     let keptNames = 0;

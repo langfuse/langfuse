@@ -288,8 +288,9 @@ type Classification = ReturnType<typeof classifyTopic>;
  * - added when it is novel (cosine similarity below 0.9 to every previous centroid) and at least half of its
  *   members are not claimed by a previous topic within that topic's tight radius (75th percentile of its
  *   members' distances);
- * - a new version of its nearest previous topic when it is not novel but at least half of its members fall
- *   outside every previous radius, so a topic that drifts or widens keeps its traces;
+ * - a new version of its nearest previous topic when it is not novel, at least half of its members fall outside
+ *   every previous radius, and the fit no longer finds that topic elsewhere, so a topic that drifts keeps its traces;
+ *   while the fit still finds the previous topic, such an outlying group is added as a topic of its own;
  * - dropped otherwise, as a re-cut of topics that already cover its members.
  * A previous topic is retired when its pattern ended: 3 consecutive fits missed it (fewer than 0.1% of the rows are
  * its members that the fit places in a topic at least 0.9 similar to it) and its share of the rows fell to half its
@@ -313,23 +314,26 @@ export async function carryClaimedTopics(
     ...fitTopics,
   ]);
   const claimed = claimedRows(claims);
+  const support = fitSupport(fitTopics, previous, fitIds, claims);
   const { added, successors } = reconcileFitTopics(
     fitTopics,
     previous,
     fitIds,
     claims,
     claimed,
+    support,
   );
-  const supported = supportedTopics(fitTopics, previous, fitIds, claims);
   const members = new Map<string, number>();
-  for (const { topicId } of claims)
-    if (topicId !== null) members.set(topicId, (members.get(topicId) ?? 0) + 1);
+  for (const id of [...claims.map(({ topicId }) => topicId), ...fitIds])
+    if (id !== null) members.set(id, (members.get(id) ?? 0) + 1);
+  const shareOf = (id: string) => (members.get(id) ?? 0) / claims.length;
   const state: Record<string, ClaimTopicState> = {};
   for (const { topicVersionId, topicId } of previousTopics) {
-    const share = (members.get(topicVersionId) ?? 0) / claims.length;
+    const successor = successors.get(topicVersionId);
+    const share = shareOf(successor?.id ?? topicVersionId);
     const before = previousState[topicId];
     const found =
-      successors.has(topicVersionId) || supported.has(topicVersionId);
+      !!successor || support(topicVersionId) >= 0.001 * claims.length;
     const next = {
       misses: found ? 0 : (before?.misses ?? 0) + 1,
       peakShare: Math.max(before?.peakShare ?? share, share),
@@ -337,6 +341,8 @@ export async function carryClaimedTopics(
     if (next.misses < MAX_CLAIM_MISSES || share > next.peakShare / 2)
       state[topicId] = next;
   }
+  // New topics start tracking at their own share, so a burst that ends at once can be retired.
+  for (const { id } of added) state[id] = { misses: 0, peakShare: shareOf(id) };
   const candidates = [
     ...previousTopics
       .filter(({ topicId }) => topicId in state)
@@ -404,6 +410,7 @@ function reconcileFitTopics(
   fitIds: (string | null)[],
   claims: Classification[],
   claimed: boolean[],
+  support: (previousId: string, exceptFitId?: string) => number,
 ) {
   const added: ClaimPrototype[] = [];
   // The largest drifted fit topic succeeds its nearest previous topic; any other one is added.
@@ -426,6 +433,11 @@ function reconcileFitTopics(
       continue;
     }
     if (share((index) => claims[index].topicId === null) < 0.5) continue;
+    // The fit still finds the previous topic elsewhere: this outlying group is a topic of its own.
+    if (support(nearest.id, topic.id) >= 0.001 * claims.length) {
+      added.push(topic);
+      continue;
+    }
     const current = successors.get(nearest.id);
     if (current && current.size >= members.length) {
       added.push(topic);
@@ -440,8 +452,11 @@ function reconcileFitTopics(
   };
 }
 
-/** Previous topics whose pattern the fit still finds in at least 0.1% of the rows. */
-function supportedTopics(
+/**
+ * How many rows the fit still finds of a previous topic: its members that the fit places in a topic at least 0.9
+ * similar to it, optionally leaving out one fit topic.
+ */
+function fitSupport(
   fitTopics: readonly ClaimPrototype[],
   previous: ClaimPrototype[],
   fitIds: (string | null)[],
@@ -451,7 +466,7 @@ function supportedTopics(
   const centroids = new Map(
     previous.map((topic) => [topic.id, topic.centroid]),
   );
-  const counts = new Map<string, number>();
+  const counts = new Map<string, Map<string, number>>();
   claims.forEach(({ topicId }, index) => {
     const fitTopic =
       fitIds[index] === null ? undefined : fit.get(fitIds[index]!);
@@ -461,13 +476,15 @@ function supportedTopics(
       1 - cosineDistance(fitTopic.centroid, centroids.get(topicId)!) < 0.9
     )
       return;
-    counts.set(topicId, (counts.get(topicId) ?? 0) + 1);
+    const byFit = counts.get(topicId) ?? new Map<string, number>();
+    byFit.set(fitTopic.id, (byFit.get(fitTopic.id) ?? 0) + 1);
+    counts.set(topicId, byFit);
   });
-  return new Set(
-    [...counts].flatMap(([id, count]) =>
-      count >= 0.001 * claims.length ? [id] : [],
-    ),
-  );
+  return (previousId: string, exceptFitId?: string) =>
+    [...(counts.get(previousId) ?? [])].reduce(
+      (sum, [fitId, count]) => (fitId === exceptFitId ? sum : sum + count),
+      0,
+    );
 }
 
 /** A previous topic as it continues: unchanged, a new version after a naming failure, or its drifted successor. */
