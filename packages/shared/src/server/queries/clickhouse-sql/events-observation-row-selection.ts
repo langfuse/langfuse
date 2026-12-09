@@ -199,7 +199,8 @@ export const rowConditionClause = (
 });
 
 /**
- * {@link EventsRowConditions} for the events filters and the search. Both read
+ * {@link EventsRowConditions} for the events filters, the optional agent
+ * scope (ANDed with the filters) and the search. Both read
  * soft-deleted rows like the rest of the host query; the streams filter
  * `is_deleted` themselves. Throws `QueryCompileError` for a
  * `positionInTrace` leaf the caller did not strip
@@ -301,8 +302,9 @@ const compileScoreRowConditions = ({
 
 /**
  * The events query that selects the observation rows matching `filter`, the
- * search and `orderBy`: it sorts the filters into groups, compiles the events
- * filters and the search through the events predicate, and adds the
+ * agent scope, the search and `orderBy`: it sorts the filters into groups,
+ * compiles the events filters, the agent scope and the search through the
+ * events predicate, and adds the
  * observation and trace score CTEs and joins only when a score filter or a
  * score sort needs them. Throws
  * `InvalidRequestError` for a search without a search type, and
