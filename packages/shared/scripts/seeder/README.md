@@ -95,7 +95,10 @@ in the ingestion API's multi-status response, then follows v2 observation
 cursors until absent and verifies the stored IDs, exact metadata, parent
 chains, user/environment and recorded cost. An empty page with a cursor does
 not end verification. Dual-write propagation can take ten minutes; the
-verification budget is twelve minutes. An `events_only` preview rejects this
+verification budget is twelve minutes. It polls one canary trace while waiting,
+retains fully verified traces and honors API `Retry-After` responses. Add
+`--verify-only` to resume readback of already submitted fixture IDs without
+posting ingestion events again. An `events_only` preview rejects this
 legacy ingestion path explicitly. Use the cluster-backed `agents-mvp` command
 for that deployment mode. Add `--dry-run` to validate the payload without
 sending requests.

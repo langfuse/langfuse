@@ -77,26 +77,37 @@ export function AgentRecentCalls({
           )}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {query.data.calls.map((edge) => (
-              <Card key={JSON.stringify([edge.from, edge.to])}>
-                <button
-                  type="button"
-                  className="ph-no-capture hover:bg-accent/50 focus-visible:ring-ring flex w-full items-center gap-3 p-4 text-left text-sm focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
-                  onClick={() =>
-                    setSelected(JSON.stringify([edge.from, edge.to]))
-                  }
-                >
-                  <span className="min-w-0 flex-1 truncate" title={edge.from}>
-                    {edge.from}
-                  </span>
-                  <ArrowRight color="default" aria-label="calls" />
-                  <span className="min-w-0 flex-1 truncate" title={edge.to}>
-                    {edge.to}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {edge.count}
-                  </span>
-                </button>
-              </Card>
+              <div
+                className="ph-no-capture"
+                key={JSON.stringify([edge.from, edge.to])}
+              >
+                <Card>
+                  <Card.Action
+                    label={
+                      edge.from +
+                      " calls " +
+                      edge.to +
+                      " · " +
+                      edge.count +
+                      " calls"
+                    }
+                    onClick={() =>
+                      setSelected(JSON.stringify([edge.from, edge.to]))
+                    }
+                  >
+                    <span className="min-w-0 flex-1 truncate" title={edge.from}>
+                      {edge.from}
+                    </span>
+                    <ArrowRight color="default" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate" title={edge.to}>
+                      {edge.to}
+                    </span>
+                    <span className="text-muted-foreground tabular-nums">
+                      {edge.count}
+                    </span>
+                  </Card.Action>
+                </Card>
+              </div>
             ))}
           </div>
           {call && (

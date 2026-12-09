@@ -74,7 +74,7 @@ export function useAgentNameConfirmation(
                 fromTimestamp: range.from,
                 toTimestamp: range.to,
               },
-              { trpc: { context: { skipBatch: true } } },
+              { retry: false, trpc: { context: { skipBatch: true } } },
             ),
           signal,
         ),

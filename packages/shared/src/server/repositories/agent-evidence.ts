@@ -14,8 +14,8 @@ import {
   literal,
   aliasRef,
   limitBy,
-  toUnixTimestamp64Milli,
-  count,
+  toStringValue,
+  ifNull,
 } from "../query-ast/extensions";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import {
@@ -24,6 +24,7 @@ import {
 } from "../../query-ast/sources";
 import { EVENTS_FIELD_LOWERINGS } from "./events-predicate-fields";
 import { lowerEventsPredicate, lowerEventsSearch } from "./events-predicate";
+import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
 import { agentScopePredicate } from "./events-agent-scope";
 
 export const AGENT_TRACE_SPAN_LIMIT = 2000;
@@ -99,6 +100,16 @@ export async function getAgentCallCandidates(
     });
   }
   const db = getClickhouseKysely();
+  let matchingTraces = db
+    .selectFrom("events as e")
+    .select("e.trace_id")
+    .where("e.start_time", ">=", selection.fromTimestamp)
+    .where("e.start_time", "<=", selection.toTimestamp)
+    .where((eb) => lowerEventsPredicate(eb, predicate));
+  if (search)
+    matchingTraces = matchingTraces.where((eb) =>
+      lowerEventsSearch(eb, search),
+    );
   const latest = db
     .selectFrom("events as e")
     .select((eb) => [
@@ -112,8 +123,7 @@ export async function getAgentCallCandidates(
         ])
         .as("inScope"),
     ])
-    .where("e.start_time", ">=", selection.fromTimestamp)
-    .where("e.start_time", "<=", selection.toTimestamp)
+    .where("e.trace_id", "in", matchingTraces)
     .orderBy("e.event_ts", "desc")
     .$call(
       limitBy({
@@ -146,6 +156,8 @@ export async function getAgentCallCandidates(
       date_time_output_format: "iso",
       max_execution_time: 2,
       max_result_bytes: "1048576",
+      max_rows_in_set: "100000",
+      set_overflow_mode: "throw",
     },
   });
   return {
@@ -184,24 +196,16 @@ export async function getAgentTraceStructure(params: {
       result_overflow_mode: "throw" as const,
     },
   });
-  // Resolving exact trace bounds needs only project/trace pruning. The wider
-  // identity projection then retains time pruning without losing old ancestors.
-  const bounds = await queryClickhouseAst(
-    db
-      .selectFrom("events as e")
-      .select((eb) => [
-        toUnixTimestamp64Milli(eb.fn.min<Date>("e.start_time")).as("fromMs"),
-        toUnixTimestamp64Milli(eb.fn.max<Date>("e.start_time")).as("toMs"),
-        count().as("versions"),
-      ])
-      .where("e.trace_id", "=", params.traceId),
-    options(),
-  );
-  const bound = bounds[0];
-  if (!bound || Number(bound.versions) === 0)
-    return { observations: [], complete: false, limit, readCount: 0 };
-  if (Date.now() >= deadline)
-    throw new Error("Agent trace inspection timed out");
+  // Native scalar bounds retain the column's timezone and microsecond precision.
+  // The trace identity projection remains time-pruned without a client date roundtrip.
+  const traceStart = db
+    .selectFrom("events as trace_bounds")
+    .select((eb) => eb.fn.min<Date>("trace_bounds.start_time").as("startTime"))
+    .where("trace_bounds.trace_id", "=", params.traceId);
+  const traceEnd = db
+    .selectFrom("events as trace_bounds")
+    .select((eb) => eb.fn.max<Date>("trace_bounds.start_time").as("startTime"))
+    .where("trace_bounds.trace_id", "=", params.traceId);
   const latest = db
     .selectFrom("events as e")
     .select((eb) => {
@@ -218,8 +222,8 @@ export async function getAgentTraceStructure(params: {
         "e.parent_span_id as parentObservationId",
         "e.type as type",
         "e.name as name",
-        "e.start_time as startTime",
-        "e.end_time as endTime",
+        toStringValue(eb.ref("e.start_time")).as("startTime"),
+        ifNull(toStringValue(eb.ref("e.end_time")), literal("")).as("endTime"),
         metadata(AGENT_NAME_KEYS[0]).as("oiName"),
         metadata(AGENT_NAME_KEYS[1]).as("lcName"),
         metadata(AGENT_NAME_KEYS[2]).as("genAiName"),
@@ -236,8 +240,8 @@ export async function getAgentTraceStructure(params: {
       ];
     })
     .where("e.trace_id", "=", params.traceId)
-    .where("e.start_time", ">=", new Date(Number(bound.fromMs)))
-    .where("e.start_time", "<", new Date(Number(bound.toMs) + 1))
+    .where("e.start_time", ">=", traceStart)
+    .where("e.start_time", "<=", traceEnd)
     .orderBy("e.event_ts", "desc")
     .$call(
       limitBy({
@@ -264,8 +268,10 @@ export async function getAgentTraceStructure(params: {
     parentObservationId: row.parentObservationId || null,
     type: row.type,
     name: row.name,
-    startTime: row.startTime,
-    endTime: row.endTime,
+    startTime: parseClickhouseUTCDateTimeFormat(row.startTime).toISOString(),
+    endTime: row.endTime
+      ? parseClickhouseUTCDateTimeFormat(row.endTime).toISOString()
+      : null,
     inScope: Boolean(Number(row.inScope)),
     evidence: classifyAgentObservation({
       type: row.type,
@@ -289,6 +295,7 @@ export async function getAgentTraceStructure(params: {
   );
   const checked = new Set<string>();
   const complete =
+    observations.length > 0 &&
     rows.length <= limit &&
     observations.every((observation) => {
       const path = new Set<string>();
@@ -324,6 +331,12 @@ export async function confirmAgentNames(params: {
         })),
       };
       const db = getClickhouseKysely();
+      const matchingTraces = db
+        .selectFrom("events as e")
+        .select("e.trace_id")
+        .where("e.start_time", ">=", params.fromTimestamp)
+        .where("e.start_time", "<=", params.toTimestamp)
+        .where((eb) => lowerEventsPredicate(eb, predicate));
       const latest = db
         .selectFrom("events as e")
         .select((eb) => [
@@ -333,10 +346,10 @@ export async function confirmAgentNames(params: {
             literal(key),
           ).as("name"),
           "e.is_deleted as isDeleted",
+          "e.start_time as startTime",
           eb.and([lowerEventsPredicate(eb, predicate)]).as("matches"),
         ])
-        .where("e.start_time", ">=", params.fromTimestamp)
-        .where("e.start_time", "<=", params.toTimestamp)
+        .where("e.trace_id", "in", matchingTraces)
         .orderBy("e.event_ts", "desc")
         .$call(
           limitBy({
@@ -354,6 +367,8 @@ export async function confirmAgentNames(params: {
         .select("name")
         .where("isDeleted", "=", 0)
         .where("matches", "=", true)
+        .where("startTime", ">=", params.fromTimestamp)
+        .where("startTime", "<=", params.toTimestamp)
         .groupBy("name")
         .orderBy("name", "asc")
         .limit(101);
@@ -364,6 +379,8 @@ export async function confirmAgentNames(params: {
         clickhouseSettings: {
           max_execution_time: 2,
           max_result_bytes: "1048576",
+          max_rows_in_set: "100000",
+          set_overflow_mode: "throw",
           result_overflow_mode: "throw",
         },
       });

@@ -54,6 +54,7 @@ import {
   type TracingSearchType,
   type ScoreAggregate,
   type AgentScope,
+  type AbsoluteTimeRange,
   buildTracePath,
   getCachedInputCost,
   getCachedInputMetric,
@@ -295,6 +296,8 @@ export type EventsTableProps = {
   // External control props for embedded preview tables
   externalFilterState?: FilterState;
   externalDateRange?: TableDateRange;
+  /** Applies a pulse zoom to the owner of a controlled date range. */
+  onDateRangeChange?: (range: AbsoluteTimeRange) => void;
   limitRows?: number;
   /**
    * When true, render the time-range picker and auto-refresh button in the
@@ -353,6 +356,7 @@ export default function ObservationsEventsTable({
   showPeekPanel = true,
   externalFilterState,
   externalDateRange,
+  onDateRangeChange,
   limitRows,
   showControlsInPageHeader = false,
   enableAppRootDefault = false,
@@ -1005,7 +1009,7 @@ export default function ObservationsEventsTable({
   const outlierStripEnabled =
     chartSurfaceEnabled &&
     promptVersion === undefined &&
-    (!externalDateRange || Boolean(agentScope)) &&
+    (!externalDateRange || Boolean(agentScope && onDateRangeChange)) &&
     !externalFilterState;
 
   // The chart is actually on screen (not just enabled). Only then do we mark
@@ -2103,6 +2107,26 @@ export default function ObservationsEventsTable({
       (queryFilter.explicitFilterState ?? []).map((filter) => filter.column),
     ).size + (searchQuery && searchQuery.trim().length > 0 ? 1 : 0);
 
+  const noResultsMessage = useMemo(() => {
+    if (isSilencedError)
+      return (
+        <span className="text-muted-foreground">
+          {observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE}
+        </span>
+      );
+    if (agentScope?.kind === "runs")
+      return (
+        <span className="flex flex-col gap-1 text-center">
+          <strong>No verified runs</strong>
+          <span className="text-muted-foreground">
+            No supported execution boundary matches this period and filters.
+            View directly labeled spans in Observations.
+          </span>
+        </span>
+      );
+    return undefined;
+  }, [agentScope?.kind, isSilencedError, observationsError?.message]);
+
   return (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
       <div className="flex h-full w-full flex-col">
@@ -2551,7 +2575,7 @@ export default function ObservationsEventsTable({
                 searchIgnored={!agentScope && Boolean(searchQuery)}
                 searchQuery={agentScope ? searchQuery : undefined}
                 searchType={agentScope ? searchType : undefined}
-                onSelectRange={setTimeRangeTransient}
+                onSelectRange={onDateRangeChange ?? setTimeRangeTransient}
                 topicStripe={topicStripe}
               />
             )}
@@ -2597,22 +2621,7 @@ export default function ObservationsEventsTable({
                           data: visibleRows,
                         }
                 }
-                noResultsMessage={
-                  agentScope?.kind === "runs" && !isSilencedError ? (
-                    <span className="flex flex-col gap-1 text-center">
-                      <strong>No verified runs</strong>
-                      <span className="text-muted-foreground">
-                        No supported execution boundary matches this period and
-                        filters. View directly labeled spans in Observations.
-                      </span>
-                    </span>
-                  ) : isSilencedError ? (
-                    <span className="text-muted-foreground">
-                      {observationsError?.message ||
-                        RESOURCE_LIMIT_ERROR_MESSAGE}
-                    </span>
-                  ) : undefined
-                }
+                noResultsMessage={noResultsMessage}
                 pagination={
                   limitRows
                     ? undefined

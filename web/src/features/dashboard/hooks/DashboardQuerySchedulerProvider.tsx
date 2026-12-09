@@ -316,7 +316,14 @@ export const useScheduledDashboardExecuteQuery = (
   progress: QueryProgress | null;
   error: string | null;
 } => {
-  const useSSE = requestedSSE && !fetchQuery;
+  // The stream endpoint accepts only project, query and version. Keep richer
+  // membership and tracing-search inputs on the HTTP contract.
+  const useSSE =
+    requestedSSE &&
+    !fetchQuery &&
+    !input.agentScope &&
+    input.searchQuery === undefined &&
+    input.searchType === undefined;
   const context = useContext(DashboardQuerySchedulerContext);
   const utils = api.useUtils();
   const queryClient = useQueryClient();
@@ -379,7 +386,9 @@ export const useScheduledDashboardExecuteQuery = (
   };
   const trpcResult = useQuery<DashboardExecuteQueryOutput, Error>({
     ...reactQueryOptions,
-    queryKey: queryCacheKey,
+    queryKey: useSSE
+      ? ["dashboard.inactive-http", effectiveRunKey]
+      : queryCacheKey,
     queryFn: () =>
       actions.runNonAbortable(effectiveRunKey, () =>
         fetchQuery
@@ -387,6 +396,7 @@ export const useScheduledDashboardExecuteQuery = (
           : utils.dashboard.executeQuery.fetch(input, {
               trpc,
               meta: queryMeta,
+              retry: false,
             }),
       ),
     staleTime: queryOptions.staleTime ?? cachePolicy.staleTime,
@@ -402,7 +412,10 @@ export const useScheduledDashboardExecuteQuery = (
   // share one stream and a transport flip reuses cached rows.
   const sseResult = useSSEDashboardQuery(input, {
     enabled: enabled && canFetch && useSSE,
-    queryKey: queryCacheKey,
+    // Inactive observers must not replace the active query's fetch function.
+    queryKey: useSSE
+      ? queryCacheKey
+      : ["dashboard.inactive-sse", effectiveRunKey],
     staleTime:
       typeof queryOptions.staleTime === "number"
         ? queryOptions.staleTime

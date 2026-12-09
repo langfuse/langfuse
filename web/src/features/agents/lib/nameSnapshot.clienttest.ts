@@ -4,7 +4,6 @@ import {
   clearAgentNameSnapshots,
   createNameSnapshotWriter,
   readNameSnapshot,
-  writeNameSnapshot,
 } from "./nameSnapshot";
 
 const NOW = Date.UTC(2026, 11, 9, 10);
@@ -18,7 +17,7 @@ afterEach(() => {
 describe("agent name snapshots", () => {
   it("isolates accounts, projects and relative/custom period selections and expires old or future data", () => {
     const scope = agentNameSnapshotScope("user-a", "project-a", "last7Days");
-    writeNameSnapshot(localStorage, scope, ["Researcher"], NOW);
+    createNameSnapshotWriter(localStorage, scope)(["Researcher"], NOW);
 
     expect(readNameSnapshot(localStorage, scope, NOW + 14 * 60_000)).toEqual([
       "Researcher",
@@ -42,9 +41,7 @@ describe("agent name snapshots", () => {
 
   it("bounds and deduplicates names, replaces a scope in place and retains only recent scopes", () => {
     const names = Array.from({ length: 60 }, (_, index) => `Agent ${index}`);
-    writeNameSnapshot(
-      localStorage,
-      "first",
+    createNameSnapshotWriter(localStorage, "first")(
       ["", "x".repeat(2049), ...names, ...names],
       NOW,
     );
@@ -52,15 +49,13 @@ describe("agent name snapshots", () => {
       names.slice(0, 50),
     );
     for (let index = 0; index < 6; index++)
-      writeNameSnapshot(
-        localStorage,
-        `scope-${index}`,
+      createNameSnapshotWriter(localStorage, `scope-${index}`)(
         [String(index)],
         NOW + index,
       );
     expect(readNameSnapshot(localStorage, "first", NOW + 6)).toEqual([]);
-    writeNameSnapshot(localStorage, "scope-0", ["Refreshed"], NOW + 7);
-    writeNameSnapshot(localStorage, "new", ["Newest"], NOW + 8);
+    createNameSnapshotWriter(localStorage, "scope-0")(["Refreshed"], NOW + 7);
+    createNameSnapshotWriter(localStorage, "new")(["Newest"], NOW + 8);
     expect(readNameSnapshot(localStorage, "scope-0", NOW + 8)).toEqual([
       "Refreshed",
     ]);
@@ -76,7 +71,7 @@ describe("agent name snapshots", () => {
       localStorage.setItem(STORAGE_KEY, corrupt);
       expect(readNameSnapshot(localStorage, "scope", NOW)).toEqual([]);
     }
-    writeNameSnapshot(localStorage, "scope", ["Before sign-out"], NOW);
+    createNameSnapshotWriter(localStorage, "scope")(["Before sign-out"], NOW);
     const lateWrite = createNameSnapshotWriter(localStorage, "scope");
     localStorage.setItem("other-feature", "preserve me");
     clearAgentNameSnapshots();
@@ -97,7 +92,7 @@ describe("agent name snapshots", () => {
     };
     expect(readNameSnapshot(blockedStorage, "scope", NOW)).toEqual([]);
     expect(() =>
-      writeNameSnapshot(blockedStorage, "scope", ["Name"], NOW),
+      createNameSnapshotWriter(blockedStorage, "scope")(["Name"], NOW),
     ).not.toThrow();
     vi.stubGlobal("localStorage", blockedStorage);
     expect(() => clearAgentNameSnapshots()).not.toThrow();

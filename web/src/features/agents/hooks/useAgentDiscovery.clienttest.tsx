@@ -4,13 +4,18 @@ import { TRPCClientError } from "@trpc/client";
 import { type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGENT_NAME_KEYS, type NameFacet } from "../lib/discovery";
-import { readNameSnapshot, writeNameSnapshot } from "../lib/nameSnapshot";
+import {
+  createNameSnapshotWriter,
+  readNameSnapshot,
+} from "../lib/nameSnapshot";
 import { useAgentDiscovery } from "./useAgentDiscovery";
 
 const { fetchFacet } = vi.hoisted(() => ({ fetchFacet: vi.fn() }));
 vi.mock("@/src/utils/api", () => ({
   api: {
-    useUtils: () => ({ events: { metadataValues: { fetch: fetchFacet } } }),
+    useUtils: () => ({
+      client: { events: { metadataValues: { query: fetchFacet } } },
+    }),
   },
 }));
 
@@ -43,6 +48,89 @@ function mountDiscovery(client: QueryClient) {
 }
 
 describe("agent name revalidation", () => {
+  it("ignores superseded refresh responses before and after the current facets settle", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retryDelay: 0 } },
+    });
+    const older = AGENT_NAME_KEYS.map(() => deferred());
+    const current = AGENT_NAME_KEYS.map(() => deferred());
+    const attempts = new Map<string, number>();
+    createNameSnapshotWriter(localStorage, SCOPE)(
+      ["Warm", "Retired"],
+      Date.now(),
+    );
+    for (const key of AGENT_NAME_KEYS)
+      client.setQueryData(
+        [
+          "agents.names",
+          SCOPE,
+          key,
+          RANGE.from.toISOString(),
+          RANGE.to.toISOString(),
+        ],
+        [{ value: "Warm", count: 1 }],
+      );
+    // The transport deliberately ignores cancellation, as a reply may already be in flight.
+    fetchFacet.mockImplementation(({ key }: { key: string }) => {
+      const index = AGENT_NAME_KEYS.findIndex((candidate) => candidate === key);
+      const attempt = attempts.get(key) ?? 0;
+      attempts.set(key, attempt + 1);
+      return (attempt === 0 ? older : current)[index].promise;
+    });
+
+    const { result, rerender } = mountDiscovery(client);
+    await waitFor(() => expect(fetchFacet).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      result.current.refresh();
+    });
+    await waitFor(() => expect(fetchFacet).toHaveBeenCalledTimes(6));
+    await act(async () => {
+      current[0].resolve([{ value: "Fresh", count: 3 }]);
+      older[1].resolve([{ value: "Obsolete", count: 90 }]);
+      older[2].resolve([{ value: "Obsolete", count: 99 }]);
+      await Promise.all([
+        current[0].promise,
+        older[1].promise,
+        older[2].promise,
+      ]);
+    });
+    await waitFor(() =>
+      expect(result.current.names.some((agent) => agent.name === "Fresh")).toBe(
+        true,
+      ),
+    );
+    rerender();
+    expect(result.current.names.map((agent) => agent.name)).toEqual([
+      "Warm",
+      "Retired",
+      "Fresh",
+    ]);
+    expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual([
+      "Warm",
+      "Retired",
+    ]);
+
+    await act(async () => {
+      current[1].resolve([{ value: "Fresh", count: 7 }]);
+      current[2].resolve([{ value: "Fresh", count: 9 }]);
+    });
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual([
+      "Fresh",
+    ]);
+    await act(async () => {
+      older[0].resolve([{ value: "Obsolete", count: 100 }]);
+    });
+    rerender();
+    expect(result.current.names).toEqual([
+      { name: "Fresh", estimate: 9, keys: [...AGENT_NAME_KEYS] },
+    ]);
+    expect(readNameSnapshot(localStorage, SCOPE, Date.now())).toEqual([
+      "Fresh",
+    ]);
+    client.clear();
+  });
+
   it("keeps warm names through a partial fresh failure even with cached query results, then retires only after retry succeeds", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retryDelay: 0 } },
@@ -50,7 +138,10 @@ describe("agent name revalidation", () => {
     const first = deferred();
     const second = deferred();
     let failing = true;
-    writeNameSnapshot(localStorage, SCOPE, ["Cached", "Retired"], Date.now());
+    createNameSnapshotWriter(localStorage, SCOPE)(
+      ["Cached", "Retired"],
+      Date.now(),
+    );
     for (const key of AGENT_NAME_KEYS)
       client.setQueryData(
         [
@@ -117,7 +208,7 @@ describe("agent name revalidation", () => {
         data: { code: "FORBIDDEN", httpStatus: 403 },
       },
     });
-    writeNameSnapshot(localStorage, SCOPE, ["Private name"], Date.now());
+    createNameSnapshotWriter(localStorage, SCOPE)(["Private name"], Date.now());
     fetchFacet.mockImplementation(({ key }: { key: string }) =>
       key === AGENT_NAME_KEYS[0]
         ? Promise.reject(denied)

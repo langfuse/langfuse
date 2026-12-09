@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentsMvpApiScenario } from "../../scripts/seeder/scenarios/agents-mvp-api";
 import { type ScenarioContext } from "../../scripts/seeder/scenarios/types";
 
@@ -13,7 +13,32 @@ const context: ScenarioContext = {
 };
 const params = { days: 1, "extra-agents": 0, v4: true };
 
+afterEach(() => vi.unstubAllGlobals());
+
 describe("public Agents preview seed", () => {
+  it("resumes without writes and stops when Retry-After exceeds its verification budget", async () => {
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST")
+        throw new Error("Verification must not write");
+      if (url.endsWith("/api/public/projects"))
+        return Response.json({ data: [{ id: context.projectId }] });
+      return new Response("Rate limited", {
+        status: 429,
+        headers: { "Retry-After": "721" },
+      });
+    });
+    await expect(
+      agentsMvpApiScenario.run(
+        { ...context, dryRun: false },
+        {
+          ...params,
+          "base-url": "https://pr-123.preview.langfuse.com",
+          "verify-only": true,
+        },
+      ),
+    ).rejects.toThrow("rate limit exceeds the remaining verification budget");
+  });
+
   it("rejects non-preview destinations and URL credentials before issuing requests", async () => {
     for (const baseUrl of [
       "http://127.0.0.1:3000",

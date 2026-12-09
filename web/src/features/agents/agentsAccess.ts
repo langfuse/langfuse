@@ -1,6 +1,4 @@
 import { type Session } from "next-auth";
-import { useSession } from "next-auth/react";
-import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import {
   hasInternalAccess,
   isInternalViewEnabled,
@@ -29,10 +27,4 @@ export function canViewAgents(
     project.forceV3Experience !== true &&
     hasProjectAccess({ session, projectId, scope: "traces:read" })
   );
-}
-
-export function useCanViewAgents(projectId: string | null | undefined) {
-  const { data: session } = useSession();
-  const internalFeaturesEnabled = useInternalFeaturesEnabled();
-  return internalFeaturesEnabled && canViewAgents(session, projectId);
 }

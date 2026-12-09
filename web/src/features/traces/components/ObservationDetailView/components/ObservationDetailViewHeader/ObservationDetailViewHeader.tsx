@@ -7,6 +7,7 @@ import {
   LangfuseInternalTraceEnvironment,
   type ScoreDomain,
   classifyAgentObservation,
+  TIME_RANGES,
 } from "@langfuse/shared";
 import type Decimal from "decimal.js";
 import {
@@ -28,9 +29,15 @@ import {
   type MetadataDomainClient,
 } from "@/src/utils/clientSideDomainTypes";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
-import { useAgentObservationEvidence } from "@/src/features/traces/contexts/AgentTraceEvidenceProvider";
-import { useCanViewAgents } from "@/src/features/agents/agentsAccess";
-import { rangeToString } from "@/src/utils/date-range-utils";
+import {
+  useAgentObservationEvidence,
+  useAgentTraceEnabled,
+} from "@/src/features/traces/contexts/AgentTraceEvidenceProvider";
+import {
+  rangeFromString,
+  rangeToString,
+  toAbsoluteTimeRange,
+} from "@/src/utils/date-range-utils";
 import { SampleBadge } from "@/src/features/traces/components/SampleBadge";
 import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useViewPreferences } from "@/src/features/traces/contexts/ViewPreferencesProvider";
@@ -77,6 +84,26 @@ export interface ObservationDetailViewHeaderProps {
   treeNodeTotalCost?: Decimal;
 }
 
+function agentObservationPeriod(value: unknown, startTime: Date): string {
+  if (typeof value === "string") {
+    const parsed = rangeFromString(
+      value,
+      Object.keys(TIME_RANGES),
+      "last7Days",
+    );
+    const valid =
+      rangeToString(parsed) === value ||
+      ("range" in parsed && parsed.range === value);
+    const range = valid ? toAbsoluteTimeRange(parsed) : undefined;
+    if (range && range.from <= startTime && range.to >= startTime)
+      return rangeToString(range);
+  }
+  return rangeToString({
+    from: new Date(startTime.getTime() - 3_600_000),
+    to: new Date(startTime.getTime() + 3_600_000),
+  });
+}
+
 export const ObservationDetailViewHeader = memo(
   function ObservationDetailViewHeader({
     observation,
@@ -92,7 +119,7 @@ export const ObservationDetailViewHeader = memo(
   }: ObservationDetailViewHeaderProps) {
     const { serverScores, isPlaceholderData } = useTraceData();
     const router = useRouter();
-    const canViewAgents = useCanViewAgents(projectId);
+    const canViewAgents = useAgentTraceEnabled();
     const structuralEvidence = useAgentObservationEvidence(
       traceId,
       observation.id,
@@ -155,13 +182,10 @@ export const ObservationDetailViewHeader = memo(
         const query = new URLSearchParams({
           agent: agentEvidence.name,
           tab: agentEvidence.kind === "run" ? "runs" : "observations",
-          dateRange:
-            typeof router.query.dateRange === "string"
-              ? router.query.dateRange
-              : rangeToString({
-                  from: new Date(observation.startTime.getTime() - 3_600_000),
-                  to: new Date(observation.startTime.getTime() + 3_600_000),
-                }),
+          dateRange: agentObservationPeriod(
+            router.query.dateRange,
+            observation.startTime,
+          ),
         });
         if (typeof router.query.agent === "string") {
           for (const key of ["filter", "search", "searchType"]) {

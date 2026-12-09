@@ -66,7 +66,7 @@ export function readNameSnapshot(
   );
 }
 
-export function writeNameSnapshot(
+function writeNameSnapshot(
   storage: StorageAccess,
   scope: string,
   names: string[],

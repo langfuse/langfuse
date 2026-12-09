@@ -16,7 +16,7 @@ import {
 } from "./types";
 
 const VERIFY_BUDGET_MS = 12 * 60_000;
-const POLL_INTERVAL_MS = 5000;
+const POLL_INTERVAL_MS = 15_000;
 const ingestionEvent = createIngestionEventSchema(false);
 const IDENTITY_KEYS = [
   "attributes.agent.name",
@@ -91,23 +91,52 @@ async function request(
   init?: RequestInit,
   deadline?: number,
 ) {
-  const response = await fetch(`${previewOrigin(ctx.baseUrl)}${path}`, {
-    ...init,
-    headers: apiHeaders,
-    redirect: "error",
-    signal: AbortSignal.timeout(
-      Math.max(
-        1,
-        Math.min(15_000, (deadline ?? Date.now() + 15_000) - Date.now()),
+  while (true) {
+    if (deadline !== undefined && Date.now() >= deadline)
+      throw new SeedError(
+        "Preview seed verification exceeded its 12-minute budget",
+      );
+    const response = await fetch(`${previewOrigin(ctx.baseUrl)}${path}`, {
+      ...init,
+      headers: apiHeaders,
+      redirect: "error",
+      signal: AbortSignal.timeout(
+        Math.max(
+          1,
+          Math.min(15_000, (deadline ?? Date.now() + 15_000) - Date.now()),
+        ),
       ),
-    ),
-  });
-  if (!response.ok)
-    throw new SeedError(
-      `Preview seed API ${init?.method ?? "GET"} ${path.split("?")[0]} returned ${response.status}`,
-      "use a healthy preview with the default synthetic demo API keys",
-    );
-  return response;
+    });
+    if (response.status === 429 && deadline !== undefined) {
+      const retryAfter = response.headers.get("retry-after");
+      const seconds = Number(retryAfter);
+      const retryAt =
+        retryAfter && !Number.isFinite(seconds) ? Date.parse(retryAfter) : NaN;
+      const waitMs = Math.max(
+        1000,
+        retryAfter && Number.isFinite(seconds)
+          ? seconds * 1000
+          : retryAt - Date.now() || 60_000,
+      );
+      await response.body?.cancel();
+      if (Date.now() + waitMs >= deadline)
+        throw new SeedError(
+          "Preview API rate limit exceeds the remaining verification budget",
+          "wait for Retry-After, then rerun with --verify-only",
+        );
+      ctx.log(
+        `public read rate limited; honoring Retry-After (${Math.ceil(waitMs / 1000)}s)`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      continue;
+    }
+    if (!response.ok)
+      throw new SeedError(
+        `Preview seed API ${init?.method ?? "GET"} ${path.split("?")[0]} returned ${response.status}`,
+        "use a healthy preview with the default synthetic demo API keys",
+      );
+    return response;
+  }
 }
 
 const iso = (value: string) =>
@@ -218,7 +247,10 @@ async function readTrace(
 
 function verifyRows(
   ctx: ScenarioContext,
-  fixture: ReturnType<typeof buildAgentsMvpFixture>,
+  fixture: Pick<
+    ReturnType<typeof buildAgentsMvpFixture>,
+    "traces" | "observations"
+  >,
   rows: ApiObservation[],
 ) {
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -275,12 +307,17 @@ const run = async (
     throw new SeedError("agents-mvp-api requires v4 event readback");
   const fixture = buildAgentsMvpFixture(ctx, { ...params, v4: true });
   const batch = ingestionBatch(fixture);
+  const submittedEvents = params["verify-only"] === true ? 0 : batch.length;
   const summary: SeedSummary = {
     ...fixture.summary,
     scenario: "agents-mvp-api",
     target: "api",
     params,
-    counts: { ...fixture.summary.counts, ingestionEvents: batch.length },
+    counts: {
+      ...fixture.summary.counts,
+      ingestionEvents: batch.length,
+      submittedEvents,
+    },
   };
   if (ctx.dryRun) return summary;
 
@@ -291,7 +328,7 @@ const run = async (
     throw new SeedError(
       "The synthetic demo key does not authorize the requested project",
     );
-  for (const events of chunk(batch, 100)) {
+  for (const events of chunk(submittedEvents > 0 ? batch : [], 100)) {
     const result = z
       .object({
         successes: z.array(z.object({ id: z.string(), status: z.number() })),
@@ -317,7 +354,9 @@ const run = async (
   }
 
   ctx.log(
-    "synthetic events accepted; verifying v4 propagation (up to 12 minutes)",
+    submittedEvents > 0
+      ? "synthetic events accepted; verifying v4 propagation (up to 12 minutes)"
+      : "verifying previously submitted synthetic events (up to 12 minutes)",
   );
   const deadline = Date.now() + VERIFY_BUDGET_MS;
   const range = {
@@ -329,35 +368,66 @@ const run = async (
         .at(-1)!,
     ),
   };
+  const expectedByTrace = new Map(
+    fixture.traces.map((trace) => [
+      trace.id,
+      {
+        traces: [trace],
+        observations: fixture.observations.filter(
+          (observation) => observation.trace_id === trace.id,
+        ),
+      },
+    ]),
+  );
+  const verifiedTraces = new Map<string, ApiObservation[]>();
+  const canaryTraceId = summary.traceIds.at(-1)!;
+  let canaryReady = false;
   let mismatch = "waiting for v4 observations";
   do {
-    const rows: ApiObservation[] = [];
-    for (const traceIds of chunk(summary.traceIds, 3))
-      rows.push(
-        ...(
-          await Promise.all(
-            traceIds.map((traceId) => readTrace(ctx, traceId, range, deadline)),
-          )
-        ).flat(),
+    const pending = canaryReady
+      ? summary.traceIds.filter((traceId) => !verifiedTraces.has(traceId))
+      : [canaryTraceId];
+    for (const traceIds of chunk(pending, 3)) {
+      const results = await Promise.all(
+        traceIds.map(async (traceId) => ({
+          traceId,
+          rows: await readTrace(ctx, traceId, range, deadline),
+        })),
       );
-    const result = verifyRows(ctx, fixture, rows);
-    if (!result) {
+      for (const { traceId, rows } of results) {
+        const result = verifyRows(ctx, expectedByTrace.get(traceId)!, rows);
+        if (result) mismatch = result;
+        else verifiedTraces.set(traceId, rows);
+      }
+    }
+    if (!canaryReady && verifiedTraces.has(canaryTraceId)) {
+      canaryReady = true;
+      ctx.log("v4 canary ready; verifying remaining traces once");
+      continue;
+    }
+    if (verifiedTraces.size === summary.traceIds.length) {
+      const rows = [...verifiedTraces.values()].flat();
       summary.verified = {
         traces: fixture.traces.length,
         observations: fixture.observations.length,
         events: new Set(rows.map((row) => row.id)).size,
-        ingestionEvents: batch.length,
+        ...(submittedEvents > 0 ? { ingestionEvents: submittedEvents } : {}),
+        submittedEvents,
         metadataAndCostRows: fixture.observations.length,
       };
       summary.durationMs = Date.now() - startedAt;
       return summary;
     }
-    mismatch = result;
     if (Date.now() >= deadline) break;
     ctx.log(
-      `v4 propagation: ${new Set(rows.map((row) => row.id)).size}/${fixture.events.length} event rows`,
+      `v4 propagation: ${verifiedTraces.size}/${fixture.traces.length} fully verified traces (${canaryReady ? "remaining traces" : "one canary request per poll"})`,
     );
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    await new Promise((resolve) =>
+      setTimeout(
+        resolve,
+        Math.min(POLL_INTERVAL_MS, Math.max(0, deadline - Date.now())),
+      ),
+    );
   } while (Date.now() < deadline);
   throw new SeedError(
     `Preview seed readback did not settle within 12 minutes: ${mismatch}`,
@@ -378,6 +448,13 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
       type: "string",
       default: "",
       description: "PR preview origin (or set NEXTAUTH_URL)",
+    },
+    {
+      flag: "verify-only",
+      type: "boolean",
+      default: false,
+      description:
+        "verify previously submitted fixture IDs without posting ingestion events",
     },
   ],
   run,

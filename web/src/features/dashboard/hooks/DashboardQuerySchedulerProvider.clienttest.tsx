@@ -90,6 +90,99 @@ it.each([
   }
 });
 
+it.each([false, true])(
+  "keeps scoped retries on tRPC with SSE requested=%s",
+  async (useSSE) => {
+    let attempts = 0;
+    let name = "Researcher";
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (request) => {
+        if (String(request).includes("execute-query-stream"))
+          return new Response(JSON.stringify({ message: "Wrong transport" }), {
+            status: 503,
+          });
+        attempts++;
+        if (attempts === 1)
+          return new Response(
+            JSON.stringify({
+              error: {
+                json: {
+                  message: "Temporary query failure",
+                  code: -32603,
+                  data: {
+                    code: "INTERNAL_SERVER_ERROR",
+                    httpStatus: 503,
+                    path: "dashboard.executeQuery",
+                  },
+                },
+              },
+            }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          );
+        const queryInput = JSON.parse(
+          new URL(String(request)).searchParams.get("input") ?? "{}",
+        );
+        const count = queryInput.json?.agentScope?.name === "Archive" ? 13 : 7;
+        return new Response(
+          JSON.stringify({
+            result: { data: { json: [{ count_count: count }] } },
+          }),
+          {
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      });
+    const Page = api.withTRPC(() => {
+      const result = useScheduledDashboardExecuteQuery(
+        {
+          projectId: "project-retry",
+          version: "v2",
+          agentScope: { name },
+          query: {
+            view: "observations",
+            dimensions: [],
+            metrics: [{ measure: "count", aggregation: "count" }],
+            filters: [],
+            timeDimension: null,
+            fromTimestamp: "2026-01-01T00:00:00.000Z",
+            toTimestamp: "2026-01-02T00:00:00.000Z",
+            orderBy: null,
+          },
+        },
+        {
+          queryId: "scoped-transport-retry",
+          useSSE,
+          retry: 1,
+          retryDelay: 0,
+          meta: { silentAllErrors: true },
+        },
+      );
+      return createElement(
+        "div",
+        null,
+        result.isSuccess ? String(result.data?.[0]?.count_count) : result.error,
+      );
+    });
+    try {
+      const { rerender } = render(createElement(Page));
+      await screen.findByText("7");
+      expect(attempts).toBe(2);
+      name = "Archive";
+      rerender(createElement(Page));
+      expect(screen.queryByText("7")).not.toBeInTheDocument();
+      await screen.findByText("13");
+      expect(attempts).toBe(3);
+      name = "Researcher";
+      rerender(createElement(Page));
+      await screen.findByText("7");
+      expect(attempts).toBe(3);
+    } finally {
+      fetchMock.mockRestore();
+    }
+  },
+);
+
 describe("getDashboardSchedulerResetKey", () => {
   const base = {
     projectId: "project-1",

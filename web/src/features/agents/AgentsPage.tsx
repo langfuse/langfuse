@@ -11,13 +11,14 @@ import {
   DASHBOARD_AGGREGATION_OPTIONS,
   rangeToString,
   toAbsoluteTimeRange,
+  type AbsoluteTimeRange,
   type TimeRange,
 } from "@/src/utils/date-range-utils";
 import {
   DashboardQuerySchedulerProvider,
   useDashboardQueryScheduler,
 } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
-import { useCanViewAgents } from "./agentsAccess";
+import { useCanViewAgents } from "./hooks/useCanViewAgents";
 import {
   agentNameSnapshotScope,
   clearAgentNameSnapshots,
@@ -79,9 +80,16 @@ function AgentsWorkspace({
   const { timeRange, setTimeRange } = useDashboardDateRange({
     defaultRelativeAggregation: "last7Days",
   });
+  const { setTimeRange: setTransientTimeRange } = useDashboardDateRange({
+    persistAsDefault: false,
+  });
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
   const changeTimeRange = (next: TimeRange) => {
     setTimeRange(next);
+    setNavigation(CLEAR_AGENT_SELECTION);
+  };
+  const zoomTimeRange = (next: AbsoluteTimeRange) => {
+    setTransientTimeRange(next);
     setNavigation(CLEAR_AGENT_SELECTION);
   };
   const rangeToken = rangeToString(timeRange);
@@ -120,6 +128,7 @@ function AgentsWorkspace({
         scope={agentNameSnapshotScope(userId, projectId, rangeToken)}
         timeRange={timeRange}
         changePeriod={() => changeTimeRange({ range: "last30Days" })}
+        onDateRangeChange={zoomTimeRange}
       />
     </Page>
   );
@@ -131,12 +140,14 @@ function AgentPeriod({
   scope,
   timeRange,
   changePeriod,
+  onDateRangeChange,
 }: {
   projectId: string;
   name: string | undefined;
   scope: string;
   timeRange: TimeRange;
   changePeriod: () => void;
+  onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
   // A relative selection resolves once per mounted period, shared by every request.
   const [range] = useState(() => toAbsoluteTimeRange(timeRange));
@@ -155,7 +166,12 @@ function AgentPeriod({
           changePeriod={changePeriod}
         />
       ) : (
-        <AgentDetail projectId={projectId} name={name} range={range} />
+        <AgentDetail
+          projectId={projectId}
+          name={name}
+          range={range}
+          onDateRangeChange={onDateRangeChange}
+        />
       )}
     </DashboardQuerySchedulerProvider>
   );

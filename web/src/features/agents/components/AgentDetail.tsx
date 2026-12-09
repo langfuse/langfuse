@@ -1,4 +1,5 @@
 import { useRouter } from "next/router";
+import isEqual from "lodash/isEqual";
 import { useQueryParams } from "use-query-params";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -34,10 +35,12 @@ export function AgentDetail({
   projectId,
   name,
   range,
+  onDateRangeChange,
 }: {
   projectId: string;
   name: string;
   range: AbsoluteTimeRange;
+  onDateRangeChange: (range: AbsoluteTimeRange) => void;
 }) {
   const router = useRouter();
   const [, setNavigation] = useQueryParams(AGENT_NAVIGATION_PARAMS);
@@ -66,6 +69,7 @@ export function AgentDetail({
           projectId={projectId}
           agentScope={{ name, kind: "runs" }}
           externalDateRange={range}
+          onDateRangeChange={onDateRangeChange}
           showAllEnvironments
         />
       </Tabs.Content>
@@ -75,6 +79,7 @@ export function AgentDetail({
           projectId={projectId}
           agentScope={{ name }}
           externalDateRange={range}
+          onDateRangeChange={onDateRangeChange}
           showAllEnvironments
         />
       </Tabs.Content>
@@ -146,8 +151,12 @@ function AgentDashboardTab({
         searchType={search.searchType}
         unsupported={unsupported}
         onOpenRows={(tab, extraFilters) => {
-          if (extraFilters.length > 0)
-            core.setFilterState([...core.filterState, ...extraFilters]);
+          const addedFilters = extraFilters.filter(
+            (extra) =>
+              !core.filterState.some((filter) => isEqual(filter, extra)),
+          );
+          if (addedFilters.length > 0)
+            core.setFilterState([...core.filterState, ...addedFilters]);
           setNavigation({ ...CLEAR_AGENT_SELECTION, tab });
         }}
       />

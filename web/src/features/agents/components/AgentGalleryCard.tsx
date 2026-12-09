@@ -45,6 +45,12 @@ export function AgentGalleryCard({
   );
   const label = count === undefined ? "Estimated observations" : "Observations";
   const displayCount = count ?? agent.estimate;
+  const formattedCount = (() => {
+    if (displayCount === null || displayCount === undefined) return "—";
+    return (
+      (count === undefined ? "≈ " : "") + compactNumberFormatter(displayCount)
+    );
+  })();
   const href = agentHref(projectId, agent.name, range);
   return (
     <div ref={ref}>
@@ -73,10 +79,7 @@ export function AgentGalleryCard({
           <dl>
             <dt className="text-muted-foreground text-xs">{label}</dt>
             <dd className="h-7 text-xl font-bold tabular-nums">
-              {displayCount === null || displayCount === undefined
-                ? "—"
-                : (count === undefined ? "≈ " : "") +
-                  compactNumberFormatter(displayCount)}
+              {formattedCount}
             </dd>
           </dl>
           <div className="flex h-9 items-center" aria-busy={query.isPending}>

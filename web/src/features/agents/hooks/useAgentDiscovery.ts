@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { TRPCClientError } from "@trpc/client";
 import { api } from "@/src/utils/api";
 import { type AbsoluteTimeRange, type TimeFilter } from "@langfuse/shared";
@@ -39,6 +39,7 @@ export function useAgentDiscovery(
   range: AbsoluteTimeRange,
 ) {
   const utils = api.useUtils();
+  const queryClient = useQueryClient();
   const [cycle] = useState(() => {
     let order: string[] = [];
     let persist = (_names: string[]) => {};
@@ -49,27 +50,41 @@ export function useAgentDiscovery(
     } catch {
       /* SSR and blocked browser storage use a cold visit. */
     }
-    return { order, successful: new Map<AgentNameKey, NameFacet[]>(), persist };
+    return {
+      order,
+      successful: new Map<AgentNameKey, NameFacet[]>(),
+      persist,
+      generation: 0,
+    };
   });
+  const queryKeys = AGENT_NAME_KEYS.map((key) => [
+    "agents.names",
+    scope,
+    key,
+    range.from.toISOString(),
+    range.to.toISOString(),
+  ]);
   const queries = useQueries({
-    queries: AGENT_NAME_KEYS.map((key) => ({
-      queryKey: [
-        "agents.names",
-        scope,
-        key,
-        range.from.toISOString(),
-        range.to.toISOString(),
-      ],
-      queryFn: async () => {
-        const values = await utils.events.metadataValues
-          .fetch(
+    queries: AGENT_NAME_KEYS.map((key, index) => ({
+      queryKey: queryKeys[index],
+      queryFn: async ({ signal }) => {
+        const generation = cycle.generation;
+        cycle.successful.delete(key);
+        const values = await utils.client.events.metadataValues
+          .query(
             { projectId, key, startTimeFilter: agentTimeFilter(range) },
-            { trpc: { context: { skipBatch: true } } },
+            { signal, context: { skipBatch: true } },
           )
           .catch((error: unknown) => {
-            if (accessError(error)) clearAgentNameSnapshots();
+            if (
+              !signal.aborted &&
+              generation === cycle.generation &&
+              accessError(error)
+            )
+              clearAgentNameSnapshots();
             throw error;
           });
+        if (signal.aborted || generation !== cycle.generation) return values;
         cycle.successful.set(key, values);
         cycle.order = [
           ...new Set([
@@ -121,7 +136,14 @@ export function useAgentDiscovery(
       );
     },
     refresh: async () => {
+      const generation = ++cycle.generation;
       cycle.successful.clear();
+      await Promise.all(
+        queryKeys.map((queryKey) =>
+          queryClient.cancelQueries({ queryKey, exact: true }),
+        ),
+      );
+      if (generation !== cycle.generation) return;
       await Promise.all(queries.map((query) => query.refetch()));
     },
   };

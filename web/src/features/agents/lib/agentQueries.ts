@@ -1,6 +1,7 @@
 import { type AbsoluteTimeRange, type FilterState } from "@langfuse/shared";
 import { dashboardQuery } from "@langfuse/shared/query";
 import { toChartFilters } from "@/src/features/chart-view/lib/chartFilterCompatibility";
+import { parseChartTimestamp } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 
 export type AgentRecipe = "activity" | "runs" | "cost" | "models";
 export const AGENT_MODEL_FILTER: FilterState = [
@@ -69,7 +70,7 @@ export function activityValues(
   const interval = agentActivityInterval(range).milliseconds;
   const counts = new Map(
     rows.map((row) => [
-      new Date(row.time_dimension as string | number).getTime(),
+      parseChartTimestamp(row.time_dimension)?.getTime(),
       Number(row.count_count ?? 0),
     ]),
   );
