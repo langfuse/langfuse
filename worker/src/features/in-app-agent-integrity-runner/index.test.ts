@@ -20,7 +20,10 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   env: {
     LANGFUSE_IN_APP_AGENT_INTEGRITY_RUNNER_INTERVAL_MS: 60_000,
-    LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED: "false",
+    LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED: "false" as
+      | string
+      | undefined,
+    LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED: "false",
   },
 }));
 
@@ -182,7 +185,7 @@ describe("InAppAgentIntegrityRunner", () => {
   });
 
   it("reconciles expired automation runs once per project without a scheduler", async () => {
-    mocks.env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED = "true";
+    mocks.env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED = undefined;
     mocks.automationFindMany.mockResolvedValue([
       { automation: { projectId: "project-1" } },
       { automation: { projectId: "project-1" } },

@@ -78,10 +78,7 @@ export class InAppAgentIntegrityRunner extends PeriodicExclusiveRunner {
   protected async execute(): Promise<number | void> {
     return await this.withLock(async () => {
       await this.reconcileAndReportUnsettledRuns();
-      const automationIntegrityEnabled =
-        env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED ??
-        env.LANGFUSE_HALO_AUTOMATION_SCHEDULER_ENABLED;
-      if (automationIntegrityEnabled === "true") {
+      if (env.LANGFUSE_HALO_AUTOMATION_INTEGRITY_RUNNER_ENABLED !== "false") {
         await this.reconcileAutomationRuns();
         await this.cleanupAutomationMcpApiKeys();
       }
