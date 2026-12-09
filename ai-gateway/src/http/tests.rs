@@ -1477,6 +1477,55 @@ async fn model_policy_rejections_use_provider_native_permission_errors() {
     assert_eq!(provider.calls(), 0);
 }
 
+#[tokio::test]
+async fn ingestion_suspended_rejections_use_provider_native_permission_errors() {
+    let web = FakeServer::start(|_| async {
+        Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header("langfuse-gateway-error-code", "ingestion_suspended")
+            .body(Body::from("private-web-body"))
+            .unwrap()
+    })
+    .await;
+    let provider = FakeServer::start(|_| async { Response::new(Body::empty()) }).await;
+    let gateway = Gateway::start(Some(inference(&web, &provider))).await;
+
+    let openai = gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(r#"{"model":"Production key:gpt-4.1"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(openai.status(), StatusCode::FORBIDDEN);
+    let openai_body: serde_json::Value =
+        serde_json::from_str(&openai.text().await.unwrap()).unwrap();
+    assert_eq!(openai_body["error"]["type"], "permission_error");
+    assert_eq!(openai_body["error"]["code"], "ingestion_suspended");
+    assert_eq!(
+        openai_body["error"]["message"],
+        "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan."
+    );
+
+    let anthropic = reqwest::Client::new()
+        .post(format!("{}/anthropic/v1/messages", gateway.url))
+        .header("x-api-key", "gateway-key")
+        .body(r#"{"model":"Production key:claude-sonnet-4-5"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anthropic.status(), StatusCode::FORBIDDEN);
+    let anthropic_body: serde_json::Value =
+        serde_json::from_str(&anthropic.text().await.unwrap()).unwrap();
+    assert_eq!(anthropic_body["error"]["type"], "permission_error");
+    assert_eq!(
+        anthropic_body["error"]["message"],
+        "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan."
+    );
+    assert_eq!(web.calls(), 2);
+    assert_eq!(provider.calls(), 0);
+}
+
 const RATE_LIMIT_MESSAGE: &str = "Langfuse AI Gateway rate limit exceeded: your organization's Hobby plan allows 100 requests per minute. Retry after 23s or upgrade your plan.";
 
 #[tokio::test]

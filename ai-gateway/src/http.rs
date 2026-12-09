@@ -664,6 +664,7 @@ impl InferenceHttpError {
                     R::InvalidRequest => "invalid_request",
                     R::Forbidden => "forbidden",
                     R::ModelNotAllowed => "model_not_allowed",
+                    R::IngestionSuspended => "ingestion_suspended",
                     R::ReasoningLevelNotAllowed => "reasoning_level_not_allowed",
                     R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
@@ -922,6 +923,12 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "Model is not allowed for this provider connection",
             "permission_error",
             "model_not_allowed",
+        ),
+        R::IngestionSuspended => (
+            StatusCode::FORBIDDEN,
+            "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
+            "permission_error",
+            "ingestion_suspended",
         ),
         R::ReasoningLevelNotAllowed => (
             StatusCode::BAD_REQUEST,

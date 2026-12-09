@@ -721,66 +721,6 @@ async fn ingestion_mode_none_relays_without_uploading() {
 }
 
 #[tokio::test]
-async fn ingestion_suspended_relays_without_uploading_and_records_skipped() {
-    use crate::test_support::resolution_response_for;
-
-    const JSON: &str = r#"{"id":"resp-1","model":"actual","status":"completed","output":[],"usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}"#;
-    let sink = FakeServer::start(|_| async { Response::new(Body::from("{}")) }).await;
-    let telemetry =
-        Telemetry::for_test(&ControlPlaneConfig::new(&sink.url, "service-key").unwrap());
-    let web = FakeServer::start(|_| async {
-        let bytes = to_bytes(
-            resolution_response_for(ApiFormat::OpenAiResponses, "provider-secret").into_body(),
-            4096,
-        )
-        .await
-        .unwrap();
-        let mut body: Value = serde_json::from_slice(&bytes).unwrap();
-        body["ingestion_suspended"] = json!(true);
-        Response::builder()
-            .header("content-type", "application/json")
-            .body(Body::from(body.to_string()))
-            .unwrap()
-    })
-    .await;
-    let context = web
-        .control_plane()
-        .resolve(
-            "gateway-secret",
-            ApiFormat::OpenAiResponses,
-            "Production key:provider-model",
-            0,
-            "test-request-id",
-        )
-        .await
-        .unwrap();
-    let upstream = FakeServer::start(|_| async {
-        Response::builder()
-            .header("content-type", "application/json")
-            .body(Body::from(JSON))
-            .unwrap()
-    })
-    .await;
-    let relay = provider(&upstream).with_telemetry(telemetry.clone());
-    let response = relay
-        .forward(
-            relay.admit(None),
-            context,
-            &HeaderMap::new(),
-            Bytes::from_static(br#"{"model":"requested","input":"prompt-canary"}"#),
-        )
-        .await
-        .unwrap();
-    assert_eq!(to_bytes(response.into_body(), 4096).await.unwrap(), JSON);
-    telemetry
-        .shutdown(Instant::now() + Duration::from_secs(1))
-        .await;
-    assert_eq!(upstream.calls(), 1);
-    assert_eq!(sink.calls(), 0);
-    assert_eq!(telemetry.skipped(), 1);
-}
-
-#[tokio::test]
 async fn cancelled_and_timed_out_executions_upload_after_provider_context_is_released() {
     use crate::{resolution::ControlPlaneConfig, telemetry::Telemetry};
 

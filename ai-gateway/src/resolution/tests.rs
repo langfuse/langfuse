@@ -2091,54 +2091,6 @@ async fn delivering_modes_require_an_ingestion_grant_and_project() {
     assert_invalid_context(body).await;
 }
 
-#[tokio::test]
-async fn resolves_ingestion_suspended_and_defaults_false_when_omitted() {
-    let mut body = success("project-1", "provider-token");
-    body["ingestion_suspended"] = json!(true);
-    let web = FakeWeb::start(move |_| {
-        let body = body.clone();
-        async move { response(body) }
-    })
-    .await;
-    let context = web
-        .control_plane()
-        .resolve_at(
-            GATEWAY_KEY,
-            ApiFormat::OpenAiResponses,
-            "primary:gpt-4.1",
-            0,
-            NOW_TIME,
-            REQUEST_ID,
-        )
-        .await
-        .unwrap();
-    assert_eq!(context.ingestion_mode(), IngestionMode::Usage);
-    assert!(context.is_ingestion_suspended());
-    assert!(context.delivery_target().is_none());
-
-    // Older Web versions omit `ingestion_suspended`; it defaults to false.
-    let legacy = success("project-1", "provider-token");
-    let legacy_web = FakeWeb::start(move |_| {
-        let legacy = legacy.clone();
-        async move { response(legacy) }
-    })
-    .await;
-    let context = legacy_web
-        .control_plane()
-        .resolve_at(
-            GATEWAY_KEY,
-            ApiFormat::OpenAiResponses,
-            "primary:gpt-4.1",
-            0,
-            NOW_TIME,
-            REQUEST_ID,
-        )
-        .await
-        .unwrap();
-    assert!(!context.is_ingestion_suspended());
-    assert!(context.delivery_target().is_some());
-}
-
 async fn assert_invalid_context(body: Value) {
     assert_invalid_context_for(body, ApiFormat::OpenAiResponses).await;
 }
@@ -2266,7 +2218,6 @@ fn decodes_v2_steps_only_direct_and_virtual_model_responses() {
         "version": 2,
         "attribution": attribution,
         "ingestion_mode": "usage",
-        "ingestion_suspended": true,
         "ingestion": ingestion,
         "steps": [{
             "strategy": "weighted",
@@ -2280,8 +2231,6 @@ fn decodes_v2_steps_only_direct_and_virtual_model_responses() {
     .unwrap();
     let direct = contracts::decode(&direct_v2, ApiFormat::OpenAiResponses, NOW).unwrap();
     assert!(direct.routing_plan().is_none());
-    assert!(direct.is_ingestion_suspended());
-    assert!(direct.delivery_target().is_none());
     assert_eq!(direct.connection().id(), "connection-1");
     assert_eq!(direct.connection().provider_model(), "gpt-4.1");
 

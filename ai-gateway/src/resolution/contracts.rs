@@ -465,10 +465,6 @@ struct WireResolutionResponse {
     attribution: RequestAttribution,
     #[serde(deserialize_with = "string_enum")]
     ingestion_mode: IngestionMode,
-    /// True when trace ingestion is suspended for the organization (e.g. Cloud
-    /// free-tier usage threshold); absent from older Web versions.
-    #[serde(default)]
-    ingestion_suspended: bool,
     /// Absent only in [`IngestionMode::None`]; nothing is delivered without it.
     ingestion: Option<IngestionGrant>,
     /// Empty when the key has no limits or its spend is not recorded.
@@ -509,7 +505,6 @@ struct ResolutionResponse {
     target: ResolvedTarget,
     attribution: RequestAttribution,
     ingestion_mode: IngestionMode,
-    ingestion_suspended: bool,
     ingestion: Option<IngestionGrant>,
     spend_limits: Vec<SpendLimit>,
     guardrails: Vec<crate::guardrails::Guardrail>,
@@ -784,9 +779,6 @@ impl ResolvedRequestContext {
     pub fn ingestion_mode(&self) -> IngestionMode {
         self.0.ingestion_mode
     }
-    pub fn is_ingestion_suspended(&self) -> bool {
-        self.0.ingestion_suspended
-    }
     pub fn ingestion(&self) -> Option<&IngestionGrant> {
         self.0.ingestion.as_ref()
     }
@@ -829,9 +821,9 @@ impl ResolvedRequestContext {
             .any(crate::guardrails::Guardrail::is_active)
     }
     /// The project and grant telemetry is delivered with. Resolution guarantees both
-    /// in every delivering mode unless ingestion is suspended.
+    /// in every mode but [`IngestionMode::None`], which never delivers.
     pub fn delivery_target(&self) -> Option<(&ProjectId, &IngestionGrant)> {
-        if self.0.ingestion_mode == IngestionMode::None || self.is_ingestion_suspended() {
+        if self.0.ingestion_mode == IngestionMode::None {
             return None;
         }
         Some((
@@ -996,7 +988,6 @@ pub(super) fn decode(
         target,
         attribution: wire.attribution,
         ingestion_mode: wire.ingestion_mode,
-        ingestion_suspended: wire.ingestion_suspended,
         ingestion: wire.ingestion,
         spend_limits: wire.spend_limits,
         guardrails: wire.guardrails,

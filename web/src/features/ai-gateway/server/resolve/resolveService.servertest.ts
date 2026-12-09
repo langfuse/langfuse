@@ -154,22 +154,6 @@ const serviceWith = (
         pricing: service.findPricing(context),
       });
     },
-    resolveWithVersion: async (params: {
-      fastHashedSecretKey: string;
-      apiFormat: GatewayApiFormat;
-      resolveVersion: 1 | 2;
-    }) => {
-      const context = await contextResolver.authenticateRequest({
-        ...params,
-        model: "Production OpenAI:gpt-4o",
-      });
-      return service.resolve({
-        context,
-        apiFormat: params.apiFormat,
-        pricing: service.findPricing(context),
-        resolveVersion: params.resolveVersion,
-      });
-    },
   };
 };
 
@@ -264,7 +248,6 @@ describe("GatewayResolveService", () => {
         provider_connection_id: "connection-1",
       },
       ingestion_mode: "usage",
-      ingestion_suspended: false,
       ingestion: {
         access_token: "ingestion-token",
         token_type: "Bearer",
@@ -1587,48 +1570,59 @@ describe("GatewayResolveService", () => {
     }
   });
 
-  it("marks ingestion_suspended on both v1 and v2 when the org is free-tier blocked while preserving grant compatibility", async () => {
-    const blockedService = serviceWith(() =>
-      Promise.resolve(row({ cloudFreeTierUsageThresholdState: "BLOCKED" })),
-    );
-
-    for (const resolveVersion of [1, 2] as const) {
-      const blocked = GatewayResolveResponseSchema.parse(
-        await blockedService.resolveWithVersion({
+  it("rejects inference when org ingestion is suspended unless ingestion mode is NONE", async () => {
+    for (const ingestionMode of ["USAGE", "FULL"]) {
+      const blockedService = serviceWith(() =>
+        Promise.resolve(
+          row({
+            ingestionMode,
+            cloudFreeTierUsageThresholdState: "BLOCKED",
+          }),
+        ),
+      );
+      await expect(
+        blockedService.resolve({
           fastHashedSecretKey: "hashed-secret-key",
           apiFormat: "openai.responses",
-          resolveVersion,
         }),
-      );
-      expect(blocked).toMatchObject({
-        version: resolveVersion,
-        ingestion_mode: "usage",
-        ingestion_suspended: true,
-        ingestion: {
-          access_token: "ingestion-token",
-          token_type: "Bearer",
-        },
+      ).rejects.toMatchObject({
+        status: 403,
+        code: "ingestion_suspended",
+        message: expect.stringContaining("upgrade your plan"),
       });
     }
+
+    const noneModeService = serviceWith(() =>
+      Promise.resolve(
+        row({
+          ingestionMode: "NONE",
+          cloudFreeTierUsageThresholdState: "BLOCKED",
+        }),
+      ),
+    );
+    await expect(
+      noneModeService.resolve({
+        fastHashedSecretKey: "hashed-secret-key",
+        apiFormat: "openai.responses",
+      }),
+    ).resolves.toMatchObject({
+      ingestion_mode: "none",
+      ingestion: null,
+    });
 
     for (const state of [null, "WARNING"]) {
       const activeService = serviceWith(() =>
         Promise.resolve(row({ cloudFreeTierUsageThresholdState: state })),
       );
-      for (const resolveVersion of [1, 2] as const) {
-        const active = GatewayResolveResponseSchema.parse(
-          await activeService.resolveWithVersion({
-            fastHashedSecretKey: "hashed-secret-key",
-            apiFormat: "openai.responses",
-            resolveVersion,
-          }),
-        );
-        expect(active).toMatchObject({
-          version: resolveVersion,
-          ingestion_mode: "usage",
-          ingestion_suspended: false,
-        });
-      }
+      await expect(
+        activeService.resolve({
+          fastHashedSecretKey: "hashed-secret-key",
+          apiFormat: "openai.responses",
+        }),
+      ).resolves.toMatchObject({
+        ingestion_mode: "usage",
+        ingestion: { access_token: "ingestion-token", token_type: "Bearer" },
+      });
     }
   });
 });

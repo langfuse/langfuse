@@ -47,6 +47,7 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::InvalidRequest => (ErrorOrigin::Client, "invalid_request"),
         R::Forbidden => (ErrorOrigin::Client, "forbidden"),
         R::ModelNotAllowed => (ErrorOrigin::Client, "model_not_allowed"),
+        R::IngestionSuspended => (ErrorOrigin::Client, "ingestion_suspended"),
         R::ReasoningLevelNotAllowed => (ErrorOrigin::Client, "reasoning_level_not_allowed"),
         R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
@@ -560,10 +561,6 @@ impl InferenceService {
         let Some(telemetry) = &self.telemetry else {
             return;
         };
-        if context.is_ingestion_suspended() {
-            telemetry.record_skipped(crate::telemetry::SKIP_REASON_INGESTION_SUSPENDED);
-            return;
-        }
         let Some((input, _reservation)) = RequestInput::parse_on_cpu(
             &self.cpu,
             CpuClass::for_context(context),

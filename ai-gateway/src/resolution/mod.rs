@@ -525,6 +525,13 @@ async fn read_response(
         {
             return Err(ResolutionError::ModelNotAllowed);
         }
+        403 if response
+            .headers()
+            .get(ERROR_CODE_HEADER)
+            .is_some_and(|value| value == "ingestion_suspended") =>
+        {
+            return Err(ResolutionError::IngestionSuspended);
+        }
         403 => return Err(ResolutionError::Forbidden),
         404 => return Err(ResolutionError::NoRoute),
         429 if response
@@ -714,6 +721,8 @@ pub enum ResolutionError {
     Forbidden,
     #[error("model is not allowed")]
     ModelNotAllowed,
+    #[error("ingestion suspended")]
+    IngestionSuspended,
     #[error("reasoning level is not allowed")]
     ReasoningLevelNotAllowed,
     #[error("fast mode is not allowed")]

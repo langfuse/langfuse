@@ -299,13 +299,12 @@ impl ProviderTransport {
         if !route.captures_generation() {
             return Ok((ExecutionCapture::unobserved(), reservation));
         }
-        let telemetry = self
+        let delivery = self
             .telemetry
             .as_ref()
             .filter(|_| context.ingestion_mode() != IngestionMode::None);
-        let delivery = telemetry.filter(|_| !context.is_ingestion_suspended());
         // Spend recording also reads request `model_parameters` (e.g. `service_tier`)
-        // to match pricing tiers even when telemetry delivery is skipped.
+        // to match pricing tiers even when `IngestionMode::None` skips telemetry delivery.
         let (input, reservation) = if delivery.is_some() || charges_spend {
             let capture_body = if redactions.is_empty() {
                 body.clone()
@@ -335,8 +334,6 @@ impl ProviderTransport {
             ExecutionCapture::for_request(route.api_format(), context, headers, input);
         if let Some(telemetry) = delivery {
             capture.deliver_to(telemetry.clone(), context, headers, correlation);
-        } else if let Some(telemetry) = telemetry {
-            telemetry.record_skipped(crate::telemetry::SKIP_REASON_INGESTION_SUSPENDED);
         }
         Ok((capture, reservation))
     }

@@ -97,8 +97,10 @@ export class GatewayResolveService {
     const { ingestionProjectId } = context;
     // Skip requests `resolve` rejects with 403 or 404, so a client looping on
     // an unroutable model cannot turn each rejection into a pricing query.
+    const ingestionMode = getIngestionMode(context);
     if (
-      !getIngestionMode(context) ||
+      !ingestionMode ||
+      (ingestionMode !== "NONE" && context.isIngestionSuspended) ||
       !context.connection ||
       getEnforcedSpendLimits(context).length === 0 ||
       !ingestionProjectId
@@ -180,6 +182,13 @@ export class GatewayResolveService {
           403,
         );
       }
+      if (deliversToLangfuse && context.isIngestionSuspended) {
+        throw new GatewayResolveError(
+          "Ingestion suspended: Usage threshold exceeded. Please upgrade your plan.",
+          403,
+          "ingestion_suspended",
+        );
+      }
       if (!context.connection || !context.providerModel) {
         throw new GatewayResolveError(
           "No enabled gateway connection supports this API format",
@@ -219,9 +228,6 @@ export class GatewayResolveService {
         },
         ingestion_mode:
           ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
-        ingestion_suspended: deliversToLangfuse && context.isIngestionSuspended,
-        // Keep minting the grant when suspended so older gateway pods that
-        // ignore `ingestion_suspended` still decode the response and forward LLM traffic.
         ingestion:
           deliversToLangfuse && ingestionProjectId
             ? this.createIngestionResponse({
