@@ -51,6 +51,7 @@ describe("AI Gateway organization rate limits", () => {
     guardrails: [],
     ingestionProjectId: "project-1",
     ingestionMode: "USAGE",
+    isIngestionSuspended: false,
     plan: "cloud:hobby",
     rateLimitOverrides: [],
     connection: null,

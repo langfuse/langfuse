@@ -46,6 +46,7 @@ const _: () = assert!(
 );
 const _: () = assert!(MAX_RECORD_BYTES < otlp::MAX_PAYLOAD_BYTES);
 pub(crate) const DEFAULT_RETAINED_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const SKIP_REASON_INGESTION_SUSPENDED: &str = "ingestion_suspended";
 const MAX_QUEUED_RECORDS: usize = 1024;
 
 #[derive(Clone)]
@@ -119,6 +120,7 @@ impl DeliveryContext {
 #[derive(Default)]
 struct Stats {
     accepted: AtomicU64,
+    skipped: AtomicU64,
     failed: AtomicU64,
     dropped: AtomicU64,
 }
@@ -127,6 +129,11 @@ impl Stats {
     fn record_accepted(&self, records: u64) {
         self.accepted.fetch_add(records, Ordering::Relaxed);
         crate::observability::delivery("accepted", "success", records);
+    }
+
+    fn record_skipped(&self, records: u64, reason: &'static str) {
+        self.skipped.fetch_add(records, Ordering::Relaxed);
+        crate::observability::delivery("skipped", reason, records);
     }
 
     fn record_failed(&self, records: u64, reason: &'static str) -> bool {
@@ -264,6 +271,15 @@ impl Telemetry {
         }
     }
 
+    pub(crate) fn record_skipped(&self, reason: &'static str) {
+        self.0.stats.record_skipped(1, reason);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn skipped(&self) -> u64 {
+        self.0.stats.skipped.load(Ordering::Relaxed)
+    }
+
     /// Open a pooled connection to Web so the first export skips connection setup.
     /// Returns whether Web answered.
     pub(crate) async fn open_connection(&self) -> bool {
@@ -286,6 +302,7 @@ impl Telemetry {
         }
         tracing::info!(
             accepted = self.0.stats.accepted.load(Ordering::Relaxed),
+            skipped = self.0.stats.skipped.load(Ordering::Relaxed),
             failed = self.0.stats.failed.load(Ordering::Relaxed),
             dropped = self.0.stats.dropped.load(Ordering::Relaxed),
             "gateway telemetry stopped"

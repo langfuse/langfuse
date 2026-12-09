@@ -580,6 +580,8 @@ export class GatewayApiKeyAuthenticator {
         ? (gatewayConfig?.defaultIngestionProjectId ?? null)
         : null,
       ingestionMode: gatewayConfig?.ingestionMode ?? null,
+      isIngestionSuspended:
+        organization.cloudFreeTierUsageThresholdState === "BLOCKED",
       plan: getOrganizationPlanServerSide(cloudConfig),
       rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],
       connections: organization.gatewayAiConnections.map((connection) => ({

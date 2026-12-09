@@ -430,6 +430,9 @@ const gatewayResolveResponseBaseFields = {
     })
     .strict(),
   ingestion_mode: z.enum(["none", "usage", "full"]),
+  // True when trace ingestion is suspended for the organization (e.g. Cloud
+  // free-tier block). Gateways predating this field ignore it.
+  ingestion_suspended: z.boolean(),
   // Null exactly in "none" mode: nothing is delivered, so no grant is minted.
   ingestion: z
     .object({

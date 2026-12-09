@@ -560,6 +560,10 @@ impl InferenceService {
         let Some(telemetry) = &self.telemetry else {
             return;
         };
+        if context.is_ingestion_suspended() {
+            telemetry.record_skipped(crate::telemetry::SKIP_REASON_INGESTION_SUSPENDED);
+            return;
+        }
         let Some((input, _reservation)) = RequestInput::parse_on_cpu(
             &self.cpu,
             CpuClass::for_context(context),

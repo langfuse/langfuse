@@ -7,6 +7,7 @@ import {
   getDisplaySecretKey,
   createShaHash,
   createAuthzContextCacheKey,
+  createGatewayResolveContextCacheKey,
   AUTHZ_CONTEXT_CACHE_PATTERN,
   safeMultiDel,
 } from "@langfuse/shared/src/server";
@@ -25,13 +26,16 @@ describe("Usage Threshold Cache Invalidation", () => {
   const testOrgId = "test-org-cache-invalidation";
   const testProjectId = "test-project-cache-invalidation";
   const testApiKeyId = "test-api-key-cache-invalidation";
+  const testOrgApiKeyId = "test-org-api-key-cache-invalidation";
   const testApiKeyPublic = "pk-lf-test-cache-inv";
   const testApiKeySecret = "sk-lf-test-cache-inv";
+  const testOrgApiKeyPublic = "pk-lf-test-org-cache-inv";
+  const testOrgApiKeySecret = "sk-lf-test-org-cache-inv";
 
   beforeEach(async () => {
     // Clean up any existing test data
     await prisma.apiKey.deleteMany({
-      where: { id: testApiKeyId },
+      where: { id: { in: [testApiKeyId, testOrgApiKeyId] } },
     });
     await prisma.project.deleteMany({
       where: { id: testProjectId },
@@ -79,7 +83,7 @@ describe("Usage Threshold Cache Invalidation", () => {
   afterEach(async () => {
     // Clean up test data
     await prisma.apiKey.deleteMany({
-      where: { id: testApiKeyId },
+      where: { id: { in: [testApiKeyId, testOrgApiKeyId] } },
     });
     await prisma.project.deleteMany({
       where: { id: testProjectId },
@@ -134,11 +138,31 @@ describe("Usage Threshold Cache Invalidation", () => {
       3600,
     );
 
+    const orgFastHashedKey = createShaHash(testOrgApiKeySecret, SALT);
+    await prisma.apiKey.create({
+      data: {
+        id: testOrgApiKeyId,
+        publicKey: testOrgApiKeyPublic,
+        hashedSecretKey: await hashSecretKey(testOrgApiKeySecret),
+        fastHashedSecretKey: orgFastHashedKey,
+        displaySecretKey: getDisplaySecretKey(testOrgApiKeySecret),
+        orgId: testOrgId,
+        scope: "ORGANIZATION",
+        note: "Test org key for gateway resolve cache invalidation",
+      },
+    });
+    const gatewayResolveKey = createGatewayResolveContextCacheKey(
+      "openai.responses",
+      orgFastHashedKey,
+    );
+    await redis.set(gatewayResolveKey, JSON.stringify({}), "EX", 3600);
+
     // Verify key is in cache
     const cachedBefore = await redis.get(
       createAuthzContextCacheKey("basic", fastHashedKey),
     );
     expect(cachedBefore).not.toBeNull();
+    expect(await redis.get(gatewayResolveKey)).not.toBeNull();
 
     // Step 2: Trigger threshold processing that blocks the org (250k threshold)
     const org: ParsedOrganization = {
@@ -166,6 +190,7 @@ describe("Usage Threshold Cache Invalidation", () => {
       createAuthzContextCacheKey("basic", fastHashedKey),
     );
     expect(cachedAfter).toBeNull();
+    expect(await redis.get(gatewayResolveKey)).toBeNull();
 
     // Step 4: Verify org state was updated
     const updatedOrg = await prisma.organization.findUnique({

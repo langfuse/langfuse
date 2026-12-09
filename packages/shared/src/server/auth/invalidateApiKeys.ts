@@ -11,7 +11,7 @@ import {
   createAuthzContextCacheKey,
   createGatewayResolveContextCacheKey,
 } from "./apiKeyCache";
-import { createShaHash } from "./apiKeys";
+import { createShaHash, orgBoundApiKeyScopes } from "./apiKeys";
 import { gatewayApiFormats } from "../../features/ai-gateway/constants";
 
 /** invalidatedApiKeyMarkerTtlSeconds outlasts any in-flight request that read a key before it was invalidated */
@@ -161,7 +161,13 @@ export async function invalidateCachedOrgApiKeys(
     },
   });
 
-  const keysToDelete = cacheKeysForRows(apiKeys);
+  const orgScopedApiKeys = apiKeys.filter((key) =>
+    orgBoundApiKeyScopes.includes(key.scope),
+  );
+  const keysToDelete = [
+    ...cacheKeysForRows(apiKeys),
+    ...gatewayResolveCacheKeysForRows(orgScopedApiKeys),
+  ];
   if (keysToDelete.length === 0) {
     logger.info(`No valid API keys to invalidate for org ${orgId}`);
     return;

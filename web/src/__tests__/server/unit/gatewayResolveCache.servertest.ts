@@ -27,6 +27,7 @@ const context: CachedResolveContext = {
   guardrails: [],
   ingestionProjectId: null,
   ingestionMode: null,
+  isIngestionSuspended: false,
   plan: "cloud:hobby",
   rateLimitOverrides: [],
   connections: [],
@@ -149,6 +150,7 @@ describe("GatewayResolveCache", () => {
       apiKeyName: null,
       userName: null,
       userEmail: null,
+      isIngestionSuspended: false,
     });
   });
 

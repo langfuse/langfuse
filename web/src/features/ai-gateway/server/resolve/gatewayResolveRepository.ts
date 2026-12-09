@@ -64,6 +64,7 @@ export class GatewayResolveRepository {
         organization: {
           select: {
             cloudConfig: true,
+            cloudFreeTierUsageThresholdState: true,
             // The defaults apply to the key or its user when they have no limit
             // of their own; the organization's limit applies to every key. The
             // null subjects match the partial index of these, so this reads at

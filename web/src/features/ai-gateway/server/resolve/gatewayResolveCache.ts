@@ -96,6 +96,8 @@ export const CachedResolveContext = z.object({
   guardrails: GatewayCachedGuardrailsSchema,
   ingestionProjectId: z.string().nullable(),
   ingestionMode: z.enum(["NONE", "USAGE", "FULL"]).nullable(),
+  // Defaulted so entries cached before this field existed still parse during rolling deploys.
+  isIngestionSuspended: z.boolean().default(false),
   plan: z.custom<Plan>((value) => plans.includes(value as Plan)),
   rateLimitOverrides: CloudConfigRateLimit,
   connections: z.array(

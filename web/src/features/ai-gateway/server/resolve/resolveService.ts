@@ -219,6 +219,9 @@ export class GatewayResolveService {
         },
         ingestion_mode:
           ingestionMode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
+        ingestion_suspended: deliversToLangfuse && context.isIngestionSuspended,
+        // Keep minting the grant when suspended so older gateway pods that
+        // ignore `ingestion_suspended` still decode the response and forward LLM traffic.
         ingestion:
           deliversToLangfuse && ingestionProjectId
             ? this.createIngestionResponse({
