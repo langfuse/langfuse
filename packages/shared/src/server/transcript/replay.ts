@@ -3,7 +3,7 @@ import { isEnrichmentPart, type PreparedMessage } from "./messages";
 
 type Occurrences = { shown: number; seen: number };
 
-const hasMedia = (message: PreparedMessage) =>
+export const hasMedia = (message: PreparedMessage) =>
   message.parts.some((part) => part.type === "file" && part.reasoning !== true);
 
 /**
@@ -12,7 +12,7 @@ const hasMedia = (message: PreparedMessage) =>
  * matching continuity anchor. Tail messages without a following anchor are
  * never treated as replaced.
  */
-function findReplacedMedia(
+export function findReplacedMedia(
   messages: PreparedMessage[],
   input: PreparedMessage[],
 ) {

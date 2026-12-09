@@ -8,7 +8,11 @@ import {
   type MessageKeys,
   type PreparedMessage,
 } from "./messages";
-import { createMessageDeduplicator } from "./replay";
+import {
+  createMessageDeduplicator,
+  findReplacedMedia,
+  hasMedia,
+} from "./replay";
 
 export type TranscriptObservation = OrderedObservation & { traceId: string };
 
@@ -32,17 +36,31 @@ export const createThread = (): ThreadState => ({
   replayEnrichments: new WeakSet(),
 });
 
-/** Find the newest thread whose continuity-defining messages all appear in the input. */
-export function findThread(threads: ThreadState[], input: PreparedMessage[]) {
+/**
+ * Find the newest thread whose continuity-defining messages all appear in the
+ * input, allowing historical media messages to match in-place non-media
+ * placeholders followed by a continuity anchor.
+ */
+export function findThread(
+  threads: ThreadState[],
+  input: PreparedMessage[],
+  toolCalls: ToolCallRegistry,
+) {
   const incoming = new Set(
     input.filter(contributesToContinuity).map((message) => message.identityKey),
   );
-  return threads.findLast(({ messages }) => {
-    const defining = messages.filter(contributesToContinuity);
-    return (
-      defining.length > 0 &&
-      defining.every((message) => incoming.has(message.identityKey))
+  return threads.findLast((thread) => {
+    const defining = thread.messages.filter(contributesToContinuity);
+    if (defining.length === 0) return false;
+    const missing = defining.filter(
+      (message) => !incoming.has(message.identityKey),
     );
+    if (missing.length === 0) return true;
+    if (!missing.every(hasMedia)) return false;
+
+    const strippedInput = toolCalls.stripClaimedResults(thread, input);
+    const replacedMedia = findReplacedMedia(thread.messages, strippedInput);
+    return missing.every((message) => replacedMedia.shown.has(message));
   });
 }
 
