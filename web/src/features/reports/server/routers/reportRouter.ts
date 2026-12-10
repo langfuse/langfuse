@@ -11,9 +11,9 @@ import {
   protectedProjectProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import {
-  reportDocumentId,
-  reportLayoutSchema,
-  reportVersion,
+  ReportDocumentIdSchema,
+  ReportLayoutSchema,
+  ReportVersionSchema,
 } from "../../schema";
 import {
   publishReport,
@@ -29,10 +29,10 @@ import {
 import { readReport, readReportBlock } from "../services/reportReadService";
 
 const projectInput = z.object({ projectId: z.string() });
-const ref = projectInput.extend({ reportId: reportDocumentId });
+const ref = projectInput.extend({ reportId: ReportDocumentIdSchema });
 const viewInput = ref.extend({
-  documentId: reportDocumentId.optional(),
-  revision: reportVersion.optional(),
+  documentId: ReportDocumentIdSchema.optional(),
+  revision: ReportVersionSchema.optional(),
 });
 
 const project = protectedProjectProcedureWithoutTracing.input(projectInput);
@@ -71,8 +71,8 @@ const readEvidence = read.use(async ({ next }) => {
 });
 
 const blockInput = viewInput.extend({
-  blockId: reportDocumentId,
-  expectedRevision: reportVersion,
+  blockId: ReportDocumentIdSchema,
+  expectedRevision: ReportVersionSchema,
   // Keeps client caches separate across read paths; the session selects the source.
   readPath: z.enum(["v3", "v4"]).optional(),
 });
@@ -112,7 +112,7 @@ export const reportRouter = createTRPCRouter({
       `;
     return revisions.map(({ layout, ...revision }) => ({
       ...revision,
-      documentIds: visibleDocuments(reportLayoutSchema.parse(layout)),
+      documentIds: visibleDocuments(ReportLayoutSchema.parse(layout)),
     }));
   }),
   draft: read.input(ref).query(async ({ ctx, input }) => {
@@ -134,7 +134,7 @@ export const reportRouter = createTRPCRouter({
       validateReport({ ...input, ownerId: ctx.session.user.id }),
     ),
   publish: write
-    .input(ref.extend({ revision: reportVersion }))
+    .input(ref.extend({ revision: ReportVersionSchema }))
     .mutation(({ ctx, input }) =>
       publishReport({
         ...input,

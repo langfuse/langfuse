@@ -9,16 +9,16 @@ import {
   type reportDraftPatchSchema,
 } from "../../reportAuthoringSchemas";
 import {
-  reportDocumentId,
-  reportDocumentSchema,
-  reportDraftSchema,
-  reportLayoutSchema,
+  ReportDocumentIdSchema,
+  ReportDocumentSchema,
+  ReportDraftSchema,
+  ReportLayoutSchema,
 } from "../../schema";
 import { readLatestDraft, saveDraft } from "./reportService";
 
 type ReportOwner = { projectId: string; ownerId: string };
 const MAX_BLOCK_BYTES = 24_000;
-const blockIdentity = z.object({ id: reportDocumentId });
+const blockIdentity = z.object({ id: ReportDocumentIdSchema });
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -71,7 +71,7 @@ export async function getReportOverview({
     title: revision.report.title,
     revision: revision.number,
     publishedAt: revision.publishedAt,
-    layout: reportLayoutSchema.parse(revision.layout),
+    layout: ReportLayoutSchema.parse(revision.layout),
     documents: revision.documents,
   };
 }
@@ -326,7 +326,7 @@ export async function patchReportDraft(
       }
       jsonl = [...lines.values()].join("\n");
     }
-    const document = reportDocumentSchema.parse({
+    const document = ReportDocumentSchema.parse({
       documentId,
       title,
       properties: edit.properties ?? previous?.properties,
@@ -346,7 +346,7 @@ export async function patchReportDraft(
       propertySchema: layout.propertySchema,
     };
   })();
-  const draft = reportDraftSchema.parse({
+  const draft = ReportDraftSchema.parse({
     layout: draftLayout,
     documents: [...documents.values()],
   });

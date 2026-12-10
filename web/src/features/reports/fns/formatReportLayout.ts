@@ -1,7 +1,7 @@
-import { type reportLayoutSchema } from "../schema";
+import { type ReportLayoutSchema } from "../schema";
 import { assertUnreachable } from "@/src/utils/types";
 
-type StoredReportLayout = ReturnType<typeof reportLayoutSchema.parse>;
+type StoredReportLayout = ReturnType<typeof ReportLayoutSchema.parse>;
 type InboxLayout = Extract<StoredReportLayout, { kind: "inbox" }>;
 type McpReportLayout =
   | Pick<

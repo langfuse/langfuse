@@ -7,26 +7,28 @@ export const MAX_REPORT_DOCUMENT_BYTES = 512_000;
 export const MAX_REPORT_DOCUMENTS = 50;
 export const MAX_REPORT_BLOCKS = 500;
 export const MAX_REPORT_NESTING = 64;
-export const reportDocumentId = z
+
+export const ReportDocumentIdSchema = z
   .string()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
-export const reportVersion = z.number().int().min(1).max(2_147_483_647);
 
-export const reportDocumentLabel = z
+export const ReportVersionSchema = z.number().int().min(1).max(2_147_483_647);
+
+export const ReportDocumentLabelSchema = z
   .string()
   .trim()
   .min(1)
   .max(120)
   .refine((value) => !value.includes("\0"), "NUL characters are not allowed.");
 
-export const inboxPropertyDisplay = z.strictObject({
-  key: reportDocumentLabel,
-  label: reportDocumentLabel,
+export const InboxPropertyDisplaySchema = z.strictObject({
+  key: ReportDocumentLabelSchema,
+  label: ReportDocumentLabelSchema,
   inboxAlign: z.enum(["start", "end"]).optional(),
   options: z
     .array(
       z.strictObject({
-        value: reportDocumentLabel,
+        value: ReportDocumentLabelSchema,
         tone: z.enum(["neutral", "info", "success", "warning", "danger"]),
       }),
     )
@@ -39,7 +41,7 @@ export const inboxPropertyDisplay = z.strictObject({
     .optional(),
 });
 
-const propertyRule = z
+const PropertyRuleSchema = z
   .strictObject({
     type: z.enum(["string", "boolean", "number", "enum"]),
     required: z.boolean().optional(),
@@ -76,23 +78,23 @@ const propertyRule = z
     "A numeric property's min must be less than or equal to its max.",
   );
 
-export const reportPropertySchema = z
-  .record(reportDocumentLabel, propertyRule)
+export const ReportPropertySchema = z
+  .record(ReportDocumentLabelSchema, PropertyRuleSchema)
   .refine(
     (rules) => Object.keys(rules).length <= 32,
     "Too many property rules.",
   );
 
-export const reportLayoutSchema = z.discriminatedUnion("kind", [
+export const ReportLayoutSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("default"),
-    propertySchema: reportPropertySchema.optional(),
+    propertySchema: ReportPropertySchema.optional(),
   }),
   z.strictObject({
     kind: z.literal("inbox"),
-    propertySchema: reportPropertySchema.optional(),
+    propertySchema: ReportPropertySchema.optional(),
     propertyDisplay: z
-      .array(inboxPropertyDisplay)
+      .array(InboxPropertyDisplaySchema)
       .max(16)
       .refine(
         (fields) =>
@@ -101,7 +103,7 @@ export const reportLayoutSchema = z.discriminatedUnion("kind", [
       )
       .optional(),
     documents: z
-      .array(reportDocumentId)
+      .array(ReportDocumentIdSchema)
       .max(MAX_REPORT_DOCUMENTS)
       .refine(
         (ids) => new Set(ids).size === ids.length,
@@ -124,7 +126,7 @@ export function hasValidDocumentPropertyDepth(value: unknown) {
   return true;
 }
 
-const documentProperties = z
+const DocumentPropertiesSchema = z
   .unknown()
   .refine(
     hasValidDocumentPropertyDepth,
@@ -132,17 +134,17 @@ const documentProperties = z
   )
   .pipe(z.record(z.string(), z.json()));
 
-export const reportDocumentSchema = z.strictObject({
-  documentId: reportDocumentId,
-  title: reportDocumentLabel,
-  properties: documentProperties.default({}),
+export const ReportDocumentSchema = z.strictObject({
+  documentId: ReportDocumentIdSchema,
+  title: ReportDocumentLabelSchema,
+  properties: DocumentPropertiesSchema.default({}),
   jsonl: z.string().max(MAX_REPORT_DOCUMENT_BYTES),
 });
 
-export const reportDraftSchema = z.strictObject({
-  layout: reportLayoutSchema,
+export const ReportDraftSchema = z.strictObject({
+  layout: ReportLayoutSchema,
   documents: z
-    .array(reportDocumentSchema)
+    .array(ReportDocumentSchema)
     .min(1)
     .max(MAX_REPORT_DOCUMENTS)
     .refine(
@@ -153,65 +155,65 @@ export const reportDraftSchema = z.strictObject({
     ),
 });
 
-const linkAttrs = z.strictObject({
+const LinkAttrsSchema = z.strictObject({
   href: z.string(),
   title: z.string().nullable().optional(),
 });
-const imageAttrs = z.strictObject({
+const ImageAttrsSchema = z.strictObject({
   src: z.string(),
   alt: z.string().nullable().optional(),
   title: z.string().nullable().optional(),
 });
 
-const markSchema = z.discriminatedUnion("type", [
+const MarkSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.enum(["bold", "strong", "em", "code"]) }),
-  z.strictObject({ type: z.literal("link"), attrs: linkAttrs }),
+  z.strictObject({ type: z.literal("link"), attrs: LinkAttrsSchema }),
 ]);
 
-const inlineNodeSchema = z.discriminatedUnion("type", [
+const InlineNodeSchema = z.discriminatedUnion("type", [
   z.strictObject({
     type: z.literal("text"),
     text: z.string().min(1),
-    marks: z.array(markSchema).optional(),
+    marks: z.array(MarkSchema).optional(),
   }),
   z.strictObject({
     type: z.literal("hard_break"),
-    marks: z.array(markSchema).optional(),
+    marks: z.array(MarkSchema).optional(),
   }),
   z.strictObject({
     type: z.literal("image"),
-    attrs: imageAttrs,
-    marks: z.array(markSchema).optional(),
+    attrs: ImageAttrsSchema,
+    marks: z.array(MarkSchema).optional(),
   }),
 ]);
 
-const paragraphSchema = z.strictObject({
+const ParagraphSchema = z.strictObject({
   type: z.literal("paragraph"),
-  content: z.array(inlineNodeSchema).optional(),
+  content: z.array(InlineNodeSchema).optional(),
 });
-const headingSchema = z.strictObject({
+const HeadingSchema = z.strictObject({
   type: z.literal("heading"),
   attrs: z.strictObject({ level: z.number().int().min(1).max(6) }),
-  content: z.array(inlineNodeSchema).optional(),
+  content: z.array(InlineNodeSchema).optional(),
 });
-const codeBlockSchema = z.strictObject({
+const CodeBlockSchema = z.strictObject({
   type: z.literal("code_block"),
   content: z
     .array(z.strictObject({ type: z.literal("text"), text: z.string().min(1) }))
     .optional(),
 });
-const ruleSchema = z.strictObject({ type: z.literal("horizontal_rule") });
+const RuleSchema = z.strictObject({ type: z.literal("horizontal_rule") });
 
 type ListItem = {
   type: "list_item";
-  content: [z.infer<typeof paragraphSchema>, ...ReportTextBlockNode[]];
+  content: [z.infer<typeof ParagraphSchema>, ...ReportTextBlockNode[]];
 };
 type ReportTextBlockNode =
   | z.infer<
-      | typeof paragraphSchema
-      | typeof headingSchema
-      | typeof codeBlockSchema
-      | typeof ruleSchema
+      | typeof ParagraphSchema
+      | typeof HeadingSchema
+      | typeof CodeBlockSchema
+      | typeof RuleSchema
     >
   | { type: "blockquote"; content: ReportTextBlockNode[] }
   | { type: "bullet_list"; content: ListItem[] }
@@ -219,21 +221,21 @@ type ReportTextBlockNode =
 export type ReportTextNode =
   | ReportTextBlockNode
   | ListItem
-  | z.infer<typeof inlineNodeSchema>;
+  | z.infer<typeof InlineNodeSchema>;
 
-const reportTextBlockNodeSchema: z.ZodType<ReportTextBlockNode> = z.lazy(() => {
+const ReportTextBlockNodeSchema: z.ZodType<ReportTextBlockNode> = z.lazy(() => {
   const listItemSchema = z.strictObject({
     type: z.literal("list_item"),
-    content: z.tuple([paragraphSchema], reportTextBlockNodeSchema),
+    content: z.tuple([ParagraphSchema], ReportTextBlockNodeSchema),
   });
   return z.discriminatedUnion("type", [
-    paragraphSchema,
-    headingSchema,
-    codeBlockSchema,
-    ruleSchema,
+    ParagraphSchema,
+    HeadingSchema,
+    CodeBlockSchema,
+    RuleSchema,
     z.strictObject({
       type: z.literal("blockquote"),
-      content: z.array(reportTextBlockNodeSchema).min(1),
+      content: z.array(ReportTextBlockNodeSchema).min(1),
     }),
     z.strictObject({
       type: z.literal("bullet_list"),
@@ -249,17 +251,17 @@ const reportTextBlockNodeSchema: z.ZodType<ReportTextBlockNode> = z.lazy(() => {
   ]);
 });
 
-const emptyProps = z.strictObject({});
-const textContent = z.array(reportTextBlockNodeSchema);
-const storedTextBlock = z.strictObject({
-  id: reportDocumentId,
+const EmptyPropsSchema = z.strictObject({});
+const TextContentSchema = z.array(ReportTextBlockNodeSchema);
+const StoredTextBlockSchema = z.strictObject({
+  id: ReportDocumentIdSchema,
   schema: z.literal("text@1"),
-  props: emptyProps,
-  content: textContent,
+  props: EmptyPropsSchema,
+  content: TextContentSchema,
 });
 
-const storedChartBlock = z.strictObject({
-  id: reportDocumentId,
+const StoredChartBlockSchema = z.strictObject({
+  id: ReportDocumentIdSchema,
   schema: z.literal("chart@1"),
   props: z.strictObject({
     config: multiQueryConfigSaveSchema,
@@ -276,13 +278,13 @@ const storedChartBlock = z.strictObject({
   }),
 });
 
-const staticTableProps = z
+const StaticTablePropsSchema = z
   .strictObject({
-    columns: z.array(reportDocumentLabel).min(1).max(20),
+    columns: z.array(ReportDocumentLabelSchema).min(1).max(20),
     rows: z
       .array(
         z.strictObject({
-          id: reportDocumentId,
+          id: ReportDocumentIdSchema,
           cells: z.array(z.union([z.string().max(2048), z.number()])).max(20),
         }),
       )
@@ -295,7 +297,7 @@ const staticTableProps = z
     "Table rows must have unique IDs and match the column count.",
   );
 
-const observationTableField = z.enum([
+const ObservationTableFieldSchema = z.enum([
   "id",
   "traceId",
   "name",
@@ -303,13 +305,13 @@ const observationTableField = z.enum([
   "level",
   "startTime",
 ]);
-const liveTableProps = z.strictObject({
+const LiveTablePropsSchema = z.strictObject({
   source: z.strictObject({
     kind: z.literal("query"),
     query: z.strictObject({
       schema: z.literal("observations@1"),
       // Accepted for existing table@1 blocks; columns control the output.
-      select: z.array(observationTableField).min(1).max(6).optional(),
+      select: z.array(ObservationTableFieldSchema).min(1).max(6).optional(),
       lookbackHours: z.number().int().min(1).max(336),
       limit: z.number().int().min(1).max(100),
       name: z.string().min(1).max(256).optional(),
@@ -319,22 +321,22 @@ const liveTableProps = z.strictObject({
   columns: z
     .array(
       z.strictObject({
-        field: observationTableField,
-        label: reportDocumentLabel,
+        field: ObservationTableFieldSchema,
+        label: ReportDocumentLabelSchema,
       }),
     )
     .min(1)
     .max(6),
 });
 
-const storedTableBlock = z.strictObject({
-  id: reportDocumentId,
+const StoredTableBlockSchema = z.strictObject({
+  id: ReportDocumentIdSchema,
   schema: z.literal("table@1"),
-  props: z.union([staticTableProps, liveTableProps]),
+  props: z.union([StaticTablePropsSchema, LiveTablePropsSchema]),
 });
 
-const storedEmbedBlock = z.strictObject({
-  id: reportDocumentId,
+const StoredEmbedBlockSchema = z.strictObject({
+  id: ReportDocumentIdSchema,
   schema: z.literal("embed@1"),
   props: z.strictObject({
     target: z.discriminatedUnion("kind", [
@@ -350,44 +352,44 @@ const storedEmbedBlock = z.strictObject({
   }),
 });
 
-const storedButtonBlock = z.strictObject({
-  id: reportDocumentId,
+const StoredButtonBlockSchema = z.strictObject({
+  id: ReportDocumentIdSchema,
   schema: z.literal("button@1"),
   props: z.strictObject({
     label: z.string().trim().min(1).max(100),
   }),
 });
 
-const rowBlock = z.strictObject({
-  id: reportDocumentId,
+const RowBlockSchema = z.strictObject({
+  id: ReportDocumentIdSchema,
   schema: z.literal("row@1"),
 });
 
 export type ReportBlock =
   | z.infer<
-      | typeof storedTextBlock
-      | typeof storedChartBlock
-      | typeof storedTableBlock
-      | typeof storedEmbedBlock
-      | typeof storedButtonBlock
+      | typeof StoredTextBlockSchema
+      | typeof StoredChartBlockSchema
+      | typeof StoredTableBlockSchema
+      | typeof StoredEmbedBlockSchema
+      | typeof StoredButtonBlockSchema
     >
-  | (z.infer<typeof rowBlock> & {
+  | (z.infer<typeof RowBlockSchema> & {
       props: {
         children: ReportBlock[];
       };
     });
 
-export const storedReportBlockSchema: z.ZodType<ReportBlock> =
+export const StoredReportBlockSchema: z.ZodType<ReportBlock> =
   z.discriminatedUnion("schema", [
-    storedTextBlock,
-    storedChartBlock,
-    storedTableBlock,
-    storedEmbedBlock,
-    storedButtonBlock,
-    rowBlock.extend({
+    StoredTextBlockSchema,
+    StoredChartBlockSchema,
+    StoredTableBlockSchema,
+    StoredEmbedBlockSchema,
+    StoredButtonBlockSchema,
+    RowBlockSchema.extend({
       props: z.strictObject({
         get children(): z.ZodType<ReportBlock[]> {
-          return z.array(storedReportBlockSchema).max(MAX_REPORT_BLOCKS);
+          return z.array(StoredReportBlockSchema).max(MAX_REPORT_BLOCKS);
         },
       }),
     }),

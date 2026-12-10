@@ -3,7 +3,7 @@ import { singleChart } from "@langfuse/shared/dashboards";
 import { applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
 import { normalizeMultiQueryResults } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
 import { planReportChart } from "./planReportChart";
-import { storedReportBlockSchema, type ReportBlock } from "../schema";
+import { StoredReportBlockSchema, type ReportBlock } from "../schema";
 
 const chart = {
   id: "calls",
@@ -49,7 +49,7 @@ const chart = {
 
 describe("report chart planning", () => {
   it("plans multiple queries with a fixed time range and evaluates their formula", () => {
-    const block = storedReportBlockSchema.parse(chart);
+    const block = StoredReportBlockSchema.parse(chart);
     if (block.schema !== "chart@1") throw new Error("Expected a chart block");
     const { config, timeRange } = block.props;
     const plan = planReportChart(block);

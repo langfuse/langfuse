@@ -1,55 +1,55 @@
 import { z } from "zod";
 import {
-  inboxPropertyDisplay,
+  InboxPropertyDisplaySchema,
   MAX_REPORT_BLOCKS,
   MAX_REPORT_DOCUMENTS,
-  reportDocumentId,
-  reportDocumentLabel,
-  reportPropertySchema,
-  reportVersion,
+  ReportDocumentIdSchema,
+  ReportDocumentLabelSchema,
+  ReportPropertySchema,
+  ReportVersionSchema,
 } from "./schema";
 
 const lineNumber = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const reportDocumentReadSchema = z.strictObject({
-  reportId: reportDocumentId,
-  documentId: reportDocumentId,
-  revision: reportVersion.optional(),
-  blockId: reportDocumentId.optional(),
+  reportId: ReportDocumentIdSchema,
+  documentId: ReportDocumentIdSchema,
+  revision: ReportVersionSchema.optional(),
+  blockId: ReportDocumentIdSchema.optional(),
   startLine: lineNumber.optional(),
   endLine: lineNumber.optional(),
-  afterBlockId: reportDocumentId.optional(),
-  beforeBlockId: reportDocumentId.optional(),
+  afterBlockId: ReportDocumentIdSchema.optional(),
+  beforeBlockId: ReportDocumentIdSchema.optional(),
   limit: z.number().int().min(1).max(25).optional(),
 });
 
 const block = z.strictObject({
-  id: reportDocumentId,
+  id: ReportDocumentIdSchema,
   schema: z.string(),
   props: z.record(z.string(), z.unknown()),
   content: z.array(z.unknown()).optional(),
 });
 const blockEdit = z.strictObject({
   op: z.enum(["upsert", "delete"]),
-  blockId: reportDocumentId.optional(),
+  blockId: ReportDocumentIdSchema.optional(),
   block: block.optional(),
 });
 const documentEdit = z.strictObject({
   op: z.enum(["upsert", "delete"]),
-  documentId: reportDocumentId,
-  title: reportDocumentLabel.optional(),
+  documentId: ReportDocumentIdSchema,
+  title: ReportDocumentLabelSchema.optional(),
   properties: z.record(z.string(), z.unknown()).optional(),
   blocks: z.array(blockEdit).max(MAX_REPORT_BLOCKS).optional(),
 });
 export const reportDraftPatchBaseSchema = z.strictObject({
-  reportId: reportDocumentId.optional(),
-  title: reportDocumentLabel.optional(),
-  baseRevision: reportVersion.optional(),
+  reportId: ReportDocumentIdSchema.optional(),
+  title: ReportDocumentLabelSchema.optional(),
+  baseRevision: ReportVersionSchema.optional(),
   layout: z
     .strictObject({
       kind: z.enum(["default", "inbox"]),
-      propertySchema: reportPropertySchema.optional(),
-      documentIds: z.array(reportDocumentId).optional(),
-      propertyDisplay: z.array(inboxPropertyDisplay).optional(),
+      propertySchema: ReportPropertySchema.optional(),
+      documentIds: z.array(ReportDocumentIdSchema).optional(),
+      propertyDisplay: z.array(InboxPropertyDisplaySchema).optional(),
     })
     .optional(),
   documents: z.array(documentEdit).max(MAX_REPORT_DOCUMENTS).optional(),
@@ -62,7 +62,7 @@ export const reportDraftPatchSchema = reportDraftPatchBaseSchema.extend({
       z.discriminatedUnion("op", [
         z.strictObject({
           op: z.literal("delete"),
-          documentId: reportDocumentId,
+          documentId: ReportDocumentIdSchema,
         }),
         documentEdit.extend({
           op: z.literal("upsert"),
@@ -71,7 +71,7 @@ export const reportDraftPatchSchema = reportDraftPatchBaseSchema.extend({
               z.discriminatedUnion("op", [
                 z.strictObject({
                   op: z.literal("delete"),
-                  blockId: reportDocumentId,
+                  blockId: ReportDocumentIdSchema,
                 }),
                 z.strictObject({
                   op: z.literal("upsert"),

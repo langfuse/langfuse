@@ -16,12 +16,12 @@ import {
   MAX_REPORT_BLOCKS,
   MAX_REPORT_DOCUMENT_BYTES,
   MAX_REPORT_NESTING,
-  type reportDraftSchema,
-  reportLayoutSchema,
-  storedReportBlockSchema,
+  type ReportDraftSchema,
+  ReportLayoutSchema,
+  StoredReportBlockSchema,
 } from "../../schema";
 
-type Draft = z.output<typeof reportDraftSchema>;
+type Draft = z.output<typeof ReportDraftSchema>;
 type ReportOwner = { projectId: string; ownerId: string };
 type ReportRef = ReportOwner & { reportId: string };
 
@@ -47,7 +47,7 @@ async function validateDocument(
     });
   }
   const ids = new Set<string>();
-  const blocks: z.output<typeof storedReportBlockSchema>[] = [];
+  const blocks: z.output<typeof StoredReportBlockSchema>[] = [];
   const liveBlocks: { blockId: string; definition: string }[] = [];
   function visit(value: unknown, depth: number): void {
     if (depth > MAX_REPORT_NESTING)
@@ -62,7 +62,7 @@ async function validateDocument(
     }
   }
   const chartQueries: ReturnType<typeof planReportChart>["queries"] = [];
-  function checkIds(block: z.output<typeof storedReportBlockSchema>): void {
+  function checkIds(block: z.output<typeof StoredReportBlockSchema>): void {
     if (ids.has(block.id)) throw new Error(`Duplicate block ID: ${block.id}`);
     ids.add(block.id);
     if (ids.size > MAX_REPORT_BLOCKS) throw new Error("Too many blocks.");
@@ -96,7 +96,7 @@ async function validateDocument(
         value = decoded.value;
       }
       visit(value, 0);
-      const block = storedReportBlockSchema.parse(value);
+      const block = StoredReportBlockSchema.parse(value);
       checkIds(block);
       blocks.push(block);
     } catch (cause) {
@@ -163,7 +163,7 @@ async function validatePublication(
   revision: Awaited<ReturnType<typeof readLatestDraft>>,
   projectId: string,
 ) {
-  const layout = reportLayoutSchema.parse(revision.layout);
+  const layout = ReportLayoutSchema.parse(revision.layout);
   const visible = new Set(visibleDocuments(layout));
   if (
     visible.size !== revision.documents.length ||

@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { formatReportLayout } from "@/src/features/reports/fns/formatReportLayout";
-import { reportDocumentId } from "@/src/features/reports/schema";
+import { ReportDocumentIdSchema } from "@/src/features/reports/schema";
 import { getReportOverview } from "@/src/features/reports/server/services/reportAuthoringService";
 import { defineHaloOnlyTool } from "../../../core/define-halo-only-tool";
 import { withReportToolErrors } from "../withReportToolErrors";
 
-const schema = z.strictObject({ reportId: reportDocumentId });
+const schema = z.strictObject({ reportId: ReportDocumentIdSchema });
 
 export const [getReportTool, handleGetReport] = defineHaloOnlyTool({
   name: "getReport",

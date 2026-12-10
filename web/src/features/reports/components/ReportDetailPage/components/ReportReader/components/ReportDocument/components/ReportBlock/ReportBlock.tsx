@@ -4,7 +4,7 @@ import { Card } from "@/src/components/ui/card";
 import { assertUnreachable } from "@/src/utils/types";
 import { EvidenceTable } from "../../../EvidenceTable/EvidenceTable";
 import {
-  storedReportBlockSchema,
+  StoredReportBlockSchema,
   type ReportBlock as ReportBlockDefinition,
   type ReportTextNode,
 } from "../../../../../../../../schema";
@@ -191,7 +191,7 @@ export function ReportBlock({
         ))}
       </section>
     );
-  const parsed = storedReportBlockSchema.safeParse(value);
+  const parsed = StoredReportBlockSchema.safeParse(value);
   return (
     <section
       id={id}

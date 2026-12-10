@@ -1,12 +1,15 @@
 import { z } from "zod";
-import { reportDocumentId, reportVersion } from "@/src/features/reports/schema";
+import {
+  ReportDocumentIdSchema,
+  ReportVersionSchema,
+} from "@/src/features/reports/schema";
 import { publishReport } from "@/src/features/reports/server/services/reportService";
 import { defineHaloOnlyTool } from "../../../core/define-halo-only-tool";
 import { withReportToolErrors } from "../withReportToolErrors";
 
 const schema = z.strictObject({
-  reportId: reportDocumentId,
-  revision: reportVersion,
+  reportId: ReportDocumentIdSchema,
+  revision: ReportVersionSchema,
 });
 
 export const [publishReportTool, handlePublishReport] = defineHaloOnlyTool({

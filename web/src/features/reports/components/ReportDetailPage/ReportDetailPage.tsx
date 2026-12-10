@@ -5,7 +5,7 @@ import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingF
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { ConnectedReportReader } from "./components/ReportReader/ConnectedReportReader";
-import { reportDocumentId, reportVersion } from "../../schema";
+import { ReportDocumentIdSchema, ReportVersionSchema } from "../../schema";
 
 export default function ReportDetailPage() {
   const router = useRouter();
@@ -25,10 +25,11 @@ export default function ReportDetailPage() {
       ? Number(revision)
       : undefined;
   if (
-    !reportDocumentId.safeParse(reportId).success ||
+    !ReportDocumentIdSchema.safeParse(reportId).success ||
     (documentPath !== undefined &&
-      !reportDocumentId.safeParse(documentId).success) ||
-    (revision !== undefined && !reportVersion.safeParse(parsedRevision).success)
+      !ReportDocumentIdSchema.safeParse(documentId).success) ||
+    (revision !== undefined &&
+      !ReportVersionSchema.safeParse(parsedRevision).success)
   ) {
     return (
       <Page

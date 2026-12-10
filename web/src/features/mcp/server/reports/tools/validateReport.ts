@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { reportDocumentId } from "@/src/features/reports/schema";
+import { ReportDocumentIdSchema } from "@/src/features/reports/schema";
 import { validateReport } from "@/src/features/reports/server/services/reportService";
 import { defineHaloOnlyTool } from "../../../core/define-halo-only-tool";
 import { withReportToolErrors } from "../withReportToolErrors";
 
-const schema = z.strictObject({ reportId: reportDocumentId });
+const schema = z.strictObject({ reportId: ReportDocumentIdSchema });
 
 export const [validateReportTool, handleValidateReport] = defineHaloOnlyTool({
   name: "validateReport",

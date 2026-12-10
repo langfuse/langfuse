@@ -1,7 +1,7 @@
 import { type prisma } from "@langfuse/shared/src/db";
 import { TRPCError } from "@trpc/server";
 import { encodeReportBlocks } from "../../fns/encodeReportBlocks";
-import { reportLayoutSchema, storedReportBlockSchema } from "../../schema";
+import { ReportLayoutSchema, StoredReportBlockSchema } from "../../schema";
 import { visibleDocuments } from "./reportService";
 
 type ReportViewRef = {
@@ -43,7 +43,7 @@ async function resolveReport(db: typeof prisma, input: ReportViewRef) {
   });
   const revision = report?.revisions[0];
   if (!report || !revision) throw new TRPCError({ code: "NOT_FOUND" });
-  const layout = reportLayoutSchema.parse(revision.layout);
+  const layout = ReportLayoutSchema.parse(revision.layout);
   const visible = visibleDocuments(layout).flatMap((id) => {
     const document = revision.documents.find(
       ({ documentId }) => documentId === id,
@@ -147,5 +147,5 @@ export async function readReportBlock(
     select: { definition: true },
   });
   if (!entry) throw new TRPCError({ code: "NOT_FOUND" });
-  return storedReportBlockSchema.parse(JSON.parse(entry.definition));
+  return StoredReportBlockSchema.parse(JSON.parse(entry.definition));
 }
