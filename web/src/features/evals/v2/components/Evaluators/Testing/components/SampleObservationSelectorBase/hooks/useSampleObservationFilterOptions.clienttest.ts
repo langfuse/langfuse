@@ -28,7 +28,11 @@ describe("useSampleObservationFilterOptions", () => {
   beforeEach(() => {
     useEventsFilterOptionsMock.mockReturnValue({
       filterOptions: {
-        environment: [{ value: "langfuse-code-eval" }, { value: "production" }],
+        environment: [
+          { value: "langfuse-code-eval" },
+          { value: "langfuse-prompt-experiment" },
+          { value: "production" },
+        ],
         traceTags: [{ value: "customer-facing" }],
       },
       isFilterOptionsPending: false,
@@ -62,6 +66,7 @@ describe("useSampleObservationFilterOptions", () => {
         ?.displayValueByFilterValue?.get("dataset-id"),
     ).toBe("Support tickets");
     expect(result.current.observed?.environment).toEqual([
+      { value: "langfuse-prompt-experiment" },
       { value: "production" },
     ]);
     expect(result.current.observed?.datasetName).toEqual([
@@ -72,7 +77,12 @@ describe("useSampleObservationFilterOptions", () => {
       result.current.builderColumns.find(
         (column) => column.id === "environment",
       ),
-    ).toMatchObject({ options: [{ value: "production" }] });
+    ).toMatchObject({
+      options: [
+        { value: "langfuse-prompt-experiment" },
+        { value: "production" },
+      ],
+    });
     expect(
       result.current.builderColumns.find((column) => column.id === "tags"),
     ).toMatchObject({ options: [{ value: "customer-facing" }] });
@@ -116,5 +126,13 @@ describe("useSampleObservationFilterOptions", () => {
     expect(result.current.queryOnlyColumnIds).toEqual(
       expect.arrayContaining(experimentColumns),
     );
+    expect(result.current.observed?.environment).toEqual([
+      { value: "production" },
+    ]);
+    expect(
+      result.current.builderColumns.find(
+        (column) => column.id === "environment",
+      ),
+    ).toMatchObject({ options: [{ value: "production" }] });
   });
 });

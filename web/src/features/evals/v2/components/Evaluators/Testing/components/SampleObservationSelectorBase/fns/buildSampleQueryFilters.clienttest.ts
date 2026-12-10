@@ -40,6 +40,25 @@ describe("buildSampleQueryFilters", () => {
         ]),
       },
     ]);
+    const observationQueryFilters = buildSampleQueryFilters([], [], {
+      includePromptExperiments: true,
+    });
+    expect(observationQueryFilters).toEqual([
+      {
+        column: "environment",
+        type: "stringOptions",
+        operator: "none of",
+        value: expect.arrayContaining([
+          "langfuse-llm-as-a-judge",
+          "langfuse-code-eval",
+          "llm-as-a-judge",
+          "topics-internal",
+        ]),
+      },
+    ]);
+    expect(observationQueryFilters[0]?.value).not.toContain(
+      "langfuse-prompt-experiment",
+    );
     expect(visibleFilters).toHaveLength(1);
   });
 
@@ -50,7 +69,11 @@ describe("buildSampleQueryFilters", () => {
         name: "Environment",
         type: "stringOptions",
         internal: "environment",
-        options: [{ value: "langfuse-code-eval" }, { value: "production" }],
+        options: [
+          { value: "langfuse-code-eval" },
+          { value: "langfuse-prompt-experiment" },
+          { value: "production" },
+        ],
       },
     ];
 
@@ -60,23 +83,50 @@ describe("buildSampleQueryFilters", () => {
         options: [{ value: "production" }],
       },
     ]);
+    expect(
+      removeInternalEvaluationEnvironmentColumnOptions(columns, {
+        includePromptExperiments: true,
+      }),
+    ).toEqual([
+      {
+        ...columns[0],
+        options: [
+          { value: "langfuse-prompt-experiment" },
+          { value: "production" },
+        ],
+      },
+    ]);
   });
 
   it("keeps valid experiment and user environment options visible", () => {
+    const observed = {
+      environment: [
+        { value: "langfuse-code-eval" },
+        { value: "langfuse-prompt-experiment" },
+        { value: "llm-as-a-judge" },
+        { value: "topics-internal" },
+        { value: "topics" },
+        { value: "sdk-experiment" },
+        { value: "my-langfuse-production" },
+        { value: "production" },
+      ],
+    };
+
+    expect(removeInternalEvaluationEnvironmentOptions(observed)).toEqual({
+      environment: [
+        { value: "topics" },
+        { value: "sdk-experiment" },
+        { value: "my-langfuse-production" },
+        { value: "production" },
+      ],
+    });
     expect(
-      removeInternalEvaluationEnvironmentOptions({
-        environment: [
-          { value: "langfuse-code-eval" },
-          { value: "llm-as-a-judge" },
-          { value: "topics-internal" },
-          { value: "topics" },
-          { value: "sdk-experiment" },
-          { value: "my-langfuse-production" },
-          { value: "production" },
-        ],
+      removeInternalEvaluationEnvironmentOptions(observed, {
+        includePromptExperiments: true,
       }),
     ).toEqual({
       environment: [
+        { value: "langfuse-prompt-experiment" },
         { value: "topics" },
         { value: "sdk-experiment" },
         { value: "my-langfuse-production" },

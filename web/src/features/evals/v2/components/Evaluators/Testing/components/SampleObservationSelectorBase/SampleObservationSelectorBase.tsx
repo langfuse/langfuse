@@ -290,12 +290,18 @@ export function SampleObservationSelectorBase(
     [timeRange],
   );
   const effectiveFilters = useMemo(
-    () => buildSampleQueryFilters(previewFilters, timeFilters(timeRange)),
-    [previewFilters, timeRange],
+    () =>
+      buildSampleQueryFilters(previewFilters, timeFilters(timeRange), {
+        includePromptExperiments: !isTraceTarget,
+      }),
+    [previewFilters, timeRange, isTraceTarget],
   );
   const refiningFilter = useMemo(
-    () => buildSampleQueryFilters(previewFilters),
-    [previewFilters],
+    () =>
+      buildSampleQueryFilters(previewFilters, [], {
+        includePromptExperiments: !isTraceTarget,
+      }),
+    [previewFilters, isTraceTarget],
   );
   const options = useSampleObservationFilterOptions({
     projectId,
