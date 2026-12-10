@@ -654,6 +654,47 @@ describe("in-app agent persistence", () => {
     }
   });
 
+  it("names an untitled conversation by its first question", async () => {
+    const { caller, projectId, userId } = await createCaller();
+    const conversation = await createConversation({ projectId, userId });
+    const firstRun = await createClaimedRunFixture({
+      projectId,
+      conversationId: conversation.id,
+      userId,
+    });
+    await startCompactRun({
+      projectId,
+      conversationId: conversation.id,
+      runId: firstRun.id,
+      messageId: "first-question",
+      content: "Which traces\nfailed  yesterday?",
+    });
+    await finishConversationRun({ projectId, runId: firstRun.id });
+    const secondRun = await createClaimedRunFixture({
+      projectId,
+      conversationId: conversation.id,
+      userId,
+    });
+    await startCompactRun({
+      projectId,
+      conversationId: conversation.id,
+      runId: secondRun.id,
+      messageId: "second-question",
+      content: "And today?",
+    });
+
+    const listed = await caller.listConversations({ projectId });
+    const snapshot = await caller.getConversation({
+      projectId,
+      conversationId: conversation.id,
+    });
+
+    expect(listed.conversations.map(({ title }) => title)).toEqual([
+      "Which traces failed yesterday?",
+    ]);
+    expect(snapshot.conversation.title).toBe("Which traces failed yesterday?");
+  });
+
   it("scores feedback on the approval-chain root run and rejects run id mismatches", async () => {
     const { caller, projectId, userId } = await createCaller();
     const conversation = await createConversation({ projectId, userId });
