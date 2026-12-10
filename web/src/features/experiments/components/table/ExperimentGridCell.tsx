@@ -1,6 +1,5 @@
-/* The experiment marker's colour is data — which run this is, out of the N
-   selected (`getExperimentColorStyles`) — so it arrives as a `markerClass`
-   string rather than as a design-system variant. */
+/* Experiment comparison runs use a finite palette (`getExperimentColorStyles`);
+   the grid cell accepts the palette token and maps it locally. */
 import { EmptyValue } from "@/src/components/design-system/table/components/EmptyValue/EmptyValue";
 import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";
 import { ConnectedIOTableCell } from "@/src/components/table/ConnectedIOTableCell";
@@ -22,8 +21,10 @@ import { Separator } from "@/src/components/ui/separator";
 import { type VisibilityState } from "@tanstack/react-table";
 import {
   type CellRowDef,
+  type ExperimentMarkerColor,
   getVisibleCellRows,
 } from "@/src/features/experiments/components/table/types";
+import { markerColors } from "@/src/components/design-system/Tag/Tag";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 import { usdFormatter } from "@/src/utils/numbers";
 import { SquarePen } from "@langfuse/icons";
@@ -59,7 +60,8 @@ type ExperimentGridCellProps = {
   baselineExperimentName?: string;
   isLoading?: boolean;
   columnVisibility?: VisibilityState;
-  markerClass?: string;
+  /** Which run in the comparison palette colours the section marker. */
+  markerColor?: ExperimentMarkerColor;
   showScoreLevelLabels: boolean;
   /** Clicking this experiment's cell selects it in peek navigation instead of the row's default (baseline) target. */
   onExperimentClick?: (event: React.MouseEvent) => void;
@@ -327,12 +329,12 @@ function renderOutputCell(data: GridCellData) {
 const GroupSection = ({
   header,
   children,
-  markerClass,
+  markerColor,
   grow = false,
 }: {
   header?: string;
   children: React.ReactNode;
-  markerClass?: string;
+  markerColor?: ExperimentMarkerColor;
   /** Take the cell's spare vertical space instead of hugging its content. */
   grow?: boolean;
 }) => (
@@ -347,11 +349,11 @@ const GroupSection = ({
   >
     {header && (
       <div className="flex items-center gap-1.5">
-        {markerClass !== undefined && (
+        {markerColor !== undefined && (
           <span
             className={cn(
               "h-3 w-0.5 shrink-0 rounded-full",
-              markerClass || "bg-transparent",
+              markerColors[markerColor],
             )}
           />
         )}
@@ -391,7 +393,7 @@ export const ExperimentGridCell = ({
   baselineExperimentName,
   isLoading = false,
   columnVisibility = {},
-  markerClass,
+  markerColor,
   showScoreLevelLabels,
   onExperimentClick,
   onAnnotate,
@@ -554,7 +556,7 @@ export const ExperimentGridCell = ({
               <Fragment key={row.accessorKey}>
                 <GroupSection
                   header={row.header}
-                  markerClass={isFirst ? markerClass : undefined}
+                  markerColor={isFirst ? markerColor : undefined}
                   grow
                 >
                   <div className="min-h-16 flex-1 overflow-hidden">
@@ -572,7 +574,7 @@ export const ExperimentGridCell = ({
               <Fragment key={row.accessorKey}>
                 <GroupSection
                   header={row.header}
-                  markerClass={isFirst ? markerClass : undefined}
+                  markerColor={isFirst ? markerColor : undefined}
                 >
                   <div className="flex flex-col gap-0.5">
                     {(content as CellRowDef<GridCellData>[]).map((child) => (
@@ -593,7 +595,7 @@ export const ExperimentGridCell = ({
               <Fragment key={row.accessorKey}>
                 <GroupSection
                   header={row.header}
-                  markerClass={isFirst ? markerClass : undefined}
+                  markerColor={isFirst ? markerColor : undefined}
                 >
                   {row.cell({ data: cellData })}
                 </GroupSection>

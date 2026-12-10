@@ -233,7 +233,7 @@ export const ExperimentGridView = ({
                 )?.experimentName
               }
               columnVisibility={columnVisibility}
-              markerClass={colorStyles?.markerClass}
+              markerColor={colorStyles?.markerColor}
               onAnnotate={
                 canAnnotate &&
                 peekView?.openPeek &&
