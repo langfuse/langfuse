@@ -1,7 +1,5 @@
 import { useSession } from "next-auth/react";
-import { useState, type ReactNode } from "react";
 
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { env } from "@/src/env.mjs";
 import { InAppAgentDisabledDialogView } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogView";
 import { type InAppAgentEntryPoint } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
@@ -19,47 +17,8 @@ function adminRequestMessage(organizationId: string) {
   return `Hi! Could you enable AI features for our Langfuse organization? You can turn them on in the organization settings: ${settingsUrl}\n\nThanks!`;
 }
 
-/**
- * Opens from any Halo entry point while the organization has AI features off.
- * Stays open while AI features are being enabled.
- */
-export function InAppAgentDisabledDialogController({
-  organizationId,
-  onEnabled,
-  children,
-}: {
-  organizationId: string | undefined;
-  /** Called once AI features are on and the session knows it. */
-  onEnabled: () => void;
-  children: (control: {
-    openDialog: (entryPoint: InAppAgentEntryPoint) => void;
-  }) => ReactNode;
-}) {
-  // Covers the session refresh after the mutation as well.
-  const [isEnabling, setIsEnabling] = useState(false);
-
-  return (
-    <DialogController<InAppAgentEntryPoint>
-      onBeforeClose={() => !isEnabling}
-      renderDialog={({ state: entryPoint, closeDialog }) => (
-        <InAppAgentDisabledDialog
-          organizationId={organizationId}
-          entryPoint={entryPoint}
-          isEnabling={isEnabling}
-          onEnablingChange={setIsEnabling}
-          onEnabled={() => {
-            closeDialog();
-            onEnabled();
-          }}
-        />
-      )}
-    >
-      {({ openDialog }) => children({ openDialog })}
-    </DialogController>
-  );
-}
-
-function InAppAgentDisabledDialog({
+/** Dialog content; render it from a `DialogController`. */
+export function InAppAgentDisabledDialog({
   organizationId,
   entryPoint,
   isEnabling,
@@ -153,7 +112,10 @@ function InAppAgentDisabledDialog({
           method: "email",
           entryPoint,
         });
-        window.location.href = `mailto:${adminEmails.join(",")}?subject=${encodeURIComponent(REQUEST_SUBJECT)}&body=${encodeURIComponent(adminRequestMessage(organizationId))}`;
+        window.open(
+          `mailto:${adminEmails.join(",")}?subject=${encodeURIComponent(REQUEST_SUBJECT)}&body=${encodeURIComponent(adminRequestMessage(organizationId))}`,
+          "_self",
+        );
       }}
     />
   );
