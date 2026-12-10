@@ -3,6 +3,12 @@ import { basicAuth, type ProjectKeys } from "../target.ts";
 import { fetchWithRetry } from "../http.ts";
 import type { ScoreSpec } from "./otlp.ts";
 
+export type MetricsView =
+  | "observations"
+  | "scores-numeric"
+  | "scores-categorical"
+  | "scores-boolean";
+
 /** Note on the keys mcp-bench creates, so it can find and prune them. */
 export const BENCH_KEY_NOTE = "mcp-bench";
 
@@ -174,7 +180,7 @@ export class PublicApi {
 
   /** GET /api/public/v2/metrics (events-table backed). Returns raw rows. */
   async metrics(query: {
-    view: "observations" | "scores-numeric";
+    view: MetricsView;
     dimensions?: { field: string }[];
     metrics: { measure: string; aggregation: string }[];
     filters?: unknown[];

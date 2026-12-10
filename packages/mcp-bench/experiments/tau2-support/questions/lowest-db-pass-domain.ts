@@ -9,7 +9,8 @@ export default q({
   tiers: ALL_TIERS,
   prompt: () =>
     `The "db_check" score is 1 when the final database state was correct and 0 otherwise. ` +
-    `Which domain has the lowest db_check pass rate (share of db_check-scored conversations with value 1), and what is that rate?`,
+    `Which domain has the lowest db_check pass rate (share of db_check-scored conversations with value 1), and what is that rate? ` +
+    `If domains tie, pick the alphabetically first.`,
   answerFormat: `{"domain": "retail", "passRate": 0.42}`,
   answerSchema: z.object({ domain: z.string(), passRate: z.number() }),
   answer: (data) => {
@@ -24,9 +25,11 @@ export default q({
         convs.filter((c) => dbReward(c) === 1).length / convs.length,
       ),
     }));
-    return rates.sort(
-      (a, b) => a.passRate - b.passRate || (a.domain < b.domain ? -1 : 1),
-    )[0]!;
+    const lowest = rates.sort(
+      (a, b) => a.passRate - b.passRate || a.domain.localeCompare(b.domain),
+    )[0];
+    if (!lowest) throw new Error("No db_check scores in this tier.");
+    return lowest;
   },
   grade: tolerant,
 });

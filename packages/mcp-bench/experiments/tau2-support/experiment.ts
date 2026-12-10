@@ -9,7 +9,7 @@ const experiment: Experiment<Tau2Data> = {
   id: "tau2-support",
   description:
     "Customer-support agent conversations from tau2-bench (airline, retail, telecom) seeded as traces, generations, tool calls and scores. Tests observation lookup, filtering, metrics and score queries over MCP.",
-  version: 2,
+  version: 3,
   dataProject: "mcp-bench-tau2-support",
   focus: ["observations", "metrics", "scores"],
   tiers: ["tiny", "small", "medium", "full"],

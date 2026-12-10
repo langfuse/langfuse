@@ -11,11 +11,12 @@ export default q({
   tiers: ALL_TIERS,
   prompt: () =>
     `For each domain, which agent model has the highest mean reward score? If two models tie, ` +
-    `pick the one with the lower total agent LLM cost in that domain.`,
+    `pick the one with the lower total agent LLM cost in that domain, then the alphabetically first. ` +
+    `Leave out domains with no reward scores.`,
   answerFormat: `{"rows": [{"domain": "airline", "agentModel": "model-a"}]}`,
   answerSchema: z.object({ rows: z.array(Row) }),
   answer: (data) => ({
-    rows: domains(data).map((domain) => {
+    rows: domains(data).flatMap((domain) => {
       const stats = agentModels(data)
         .map((agentModel) => {
           const convs = inDomain(data, domain).filter(
@@ -29,8 +30,13 @@ export default q({
           };
         })
         .filter((s) => s.n > 0)
-        .sort((a, b) => b.meanReward - a.meanReward || a.cost - b.cost);
-      return { domain, agentModel: stats[0]!.agentModel };
+        .sort(
+          (a, b) =>
+            b.meanReward - a.meanReward ||
+            a.cost - b.cost ||
+            a.agentModel.localeCompare(b.agentModel),
+        );
+      return stats[0] ? [{ domain, agentModel: stats[0].agentModel }] : [];
     }),
   }),
   grade: (e, a) => setMatch(e.rows, a.rows, (r) => r.domain, 0),

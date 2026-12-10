@@ -32,7 +32,7 @@ ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- tau2-support --
 
 ### 3. A Langfuse Cloud organization
 
-No local stack is needed. Create an organization API key (Organization settings → API keys) and write `.mcp-bench/targets/cloud.env`:
+No local stack is needed, but the organization needs the admin API: a Teams or Enterprise plan on Cloud, or an Enterprise licence when self-hosted. Create an organization API key (Organization settings → API keys) and write `.mcp-bench/targets/cloud.env`:
 
 ```bash
 LANGFUSE_HOST=https://cloud.langfuse.com   # or https://us.cloud.langfuse.com

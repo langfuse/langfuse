@@ -8,10 +8,15 @@ import {
   type Target,
 } from "../target.ts";
 import { sendSpans, type SeedCounts, type SeedPayload } from "./otlp.ts";
-import { BENCH_KEY_NOTE, metricValue, PublicApi } from "./public-api.ts";
+import {
+  BENCH_KEY_NOTE,
+  metricValue,
+  PublicApi,
+  type MetricsView,
+} from "./public-api.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Margin around the seed window so clock rounding never drops a row. */
+/** Margin past now, so clock skew between this machine and the target never drops a row. */
 const WINDOW_MARGIN_MS = 60 * 60 * 1000;
 const INGESTION_TIMEOUT_MS = 15 * 60 * 1000;
 
@@ -57,6 +62,21 @@ export function seededProjectName(
   return `${experiment.dataProject}-${tier}`;
 }
 
+const DELETE_TIMEOUT_MS = 120_000;
+
+/** Project deletion is asynchronous; a new project needs the name to be free. */
+async function waitUntilDeleted(org: PublicApi, name: string): Promise<void> {
+  const deadline = Date.now() + DELETE_TIMEOUT_MS;
+  while ((await org.orgProjects()).some((p) => p.name === name)) {
+    if (Date.now() > deadline) {
+      throw new Error(
+        `Project ${name} was still listed ${DELETE_TIMEOUT_MS / 1000}s after deleting it.`,
+      );
+    }
+    await sleep(2000);
+  }
+}
+
 /** What a seeded project records about its seed, in its project metadata. */
 const SeedRecord = z.object({
   experiment: z.string(),
@@ -66,15 +86,22 @@ const SeedRecord = z.object({
 });
 type SeedRecord = z.infer<typeof SeedRecord>;
 
-async function liveCounts(
-  api: PublicApi,
-  window: { fromMs: number; toMs: number },
-): Promise<SeedCounts> {
+/**
+ * What the project holds now, over all time: rows an agent adds during a run
+ * (e.g. a score created through MCP, timestamped now) count as a mismatch.
+ */
+async function liveCounts(api: PublicApi): Promise<SeedCounts> {
   const range = {
-    fromTimestamp: new Date(window.fromMs - WINDOW_MARGIN_MS).toISOString(),
-    toTimestamp: new Date(window.toMs + WINDOW_MARGIN_MS).toISOString(),
+    fromTimestamp: new Date(0).toISOString(),
+    toTimestamp: new Date(Date.now() + WINDOW_MARGIN_MS).toISOString(),
   };
-  const [byType, traces, scores] = await Promise.all([
+  const scoreCount = (view: MetricsView) =>
+    api.metrics({
+      view,
+      metrics: [{ measure: "count", aggregation: "count" }],
+      ...range,
+    });
+  const [byType, traces, ...scoreViews] = await Promise.all([
     api.metrics({
       view: "observations",
       dimensions: [{ field: "type" }],
@@ -86,11 +113,9 @@ async function liveCounts(
       metrics: [{ measure: "traceId", aggregation: "uniq" }],
       ...range,
     }),
-    api.metrics({
-      view: "scores-numeric",
-      metrics: [{ measure: "count", aggregation: "count" }],
-      ...range,
-    }),
+    scoreCount("scores-numeric"),
+    scoreCount("scores-categorical"),
+    scoreCount("scores-boolean"),
   ]);
   const observationsByType: Record<string, number> = {};
   for (const row of byType) {
@@ -100,7 +125,10 @@ async function liveCounts(
   return {
     traces: traces[0] ? metricValue(traces[0], "traceId") : 0,
     observations: Object.values(observationsByType).reduce((a, b) => a + b, 0),
-    scores: scores[0] ? metricValue(scores[0], "count") : 0,
+    scores: scoreViews.reduce(
+      (sum, rows) => sum + (rows[0] ? metricValue(rows[0], "count") : 0),
+      0,
+    ),
     observationsByType,
   };
 }
@@ -152,7 +180,7 @@ async function sendPayload(opts: {
   let live: SeedCounts | undefined;
   let lastLine = "";
   while (Date.now() < deadline) {
-    live = await liveCounts(api, payload.window);
+    live = await liveCounts(api);
     if (countsMatch(payload.expected, live)) {
       log(`Seeded: ${describeCounts(live)}`);
       return;
@@ -207,7 +235,7 @@ export async function ensureSeeded<TData>(opts: {
         anchor: new Date(record.data.anchor),
         log,
       });
-      const live = await liveCounts(api, payload.window);
+      const live = await liveCounts(api);
       if (countsMatch(payload.expected, live)) {
         log(`${name} is seeded (${describeCounts(live)}).`);
         return { project, data, payload };
@@ -215,6 +243,7 @@ export async function ensureSeeded<TData>(opts: {
     }
     log(`Replacing ${name}: it does not hold this seed.`);
     await org.deleteProject(existing.id);
+    await waitUntilDeleted(org, name);
   }
 
   const anchor = defaultAnchor();

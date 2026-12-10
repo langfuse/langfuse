@@ -15,7 +15,7 @@ import {
 
 /**
  * The local stack: the repository's docker-compose.yml with
- * docker/compose.yml on top (and docker/compose.build.yml for `--build`), as
+ * compose.yml on top (and compose.build.yml for `--build`), as
  * its own compose project.
  */
 const COMPOSE_PROJECT = "mcp-bench";

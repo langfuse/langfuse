@@ -53,7 +53,7 @@ async function build(
 
 /**
  * The images a bench run needs: the runtime (the verifier) and
- * Harbor with the Langfuse plugin, pinned in docker/harbor.Dockerfile.
+ * Harbor with the Langfuse plugin, pinned in harbor.Dockerfile.
  */
 export async function buildImages(log: (msg: string) => void): Promise<void> {
   await build(RUNTIME_IMAGE, "runtime.Dockerfile", PACKAGE_ROOT, log);

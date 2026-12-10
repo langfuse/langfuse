@@ -157,8 +157,12 @@ function mapConversation(
     });
   }
 
+  // Calls from one agent message share its time; 1 ms apart keeps their order.
+  const callsPerMessage = new Map<number, number>();
   for (const call of agentToolCalls(c)) {
-    const start = msgTime[call.messageIndex]!;
+    const k = callsPerMessage.get(call.messageIndex) ?? 0;
+    callsPerMessage.set(call.messageIndex, k + 1);
+    const start = msgTime[call.messageIndex]! + k;
     const end =
       call.resultIndex !== undefined ? msgTime[call.resultIndex]! : start;
     spans.push({

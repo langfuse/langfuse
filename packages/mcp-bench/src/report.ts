@@ -20,8 +20,9 @@ interface GroupStats {
   trials: number;
   correct: number;
   accuracy: number;
-  costUsd: number;
-  /** Total cost divided by correct answers; null when nothing was correct. */
+  /** Null when any trial recorded no cost (e.g. the nop agent). */
+  costUsd: number | null;
+  /** Total cost divided by correct answers; null when nothing was correct or the cost is unknown. */
   costPerCorrect: number | null;
   meanDurationS: number | null;
   meanMcpCalls: number;
@@ -73,7 +74,9 @@ function groupStats(rows: TrialRow[]): GroupStats[] {
   }
   return [...groups.entries()].map(([key, group]) => {
     const correct = group.reduce((s, r) => s + r.correct, 0);
-    const costUsd = group.reduce((s, r) => s + (r.costUsd ?? 0), 0);
+    const costUsd = group.every((r) => r.costUsd !== null)
+      ? group.reduce((s, r) => s + r.costUsd!, 0)
+      : null;
     const durations = group
       .map((r) => r.durationS)
       .filter((d): d is number => d !== null);
@@ -83,7 +86,8 @@ function groupStats(rows: TrialRow[]): GroupStats[] {
       correct,
       accuracy: group.length > 0 ? correct / group.length : 0,
       costUsd,
-      costPerCorrect: correct ? costUsd / correct : null,
+      costPerCorrect:
+        costUsd !== null && correct > 0 ? costUsd / correct : null,
       meanDurationS:
         durations.length > 0
           ? durations.reduce((a, b) => a + b, 0) / durations.length
@@ -167,6 +171,7 @@ export function gate(
     }
     if (
       b.costPerCorrect !== null &&
+      h.costUsd !== null &&
       (h.costPerCorrect === null ||
         h.costPerCorrect > b.costPerCorrect * (1 + opts.maxCostIncrease))
     ) {
