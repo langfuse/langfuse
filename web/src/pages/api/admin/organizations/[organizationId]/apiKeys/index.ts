@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { type NextApiRequest, type NextApiResponse } from "next";
 import {
   logger,

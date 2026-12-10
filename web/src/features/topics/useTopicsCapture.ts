@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { useCallback } from "react";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";

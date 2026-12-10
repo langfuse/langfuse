@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 // Semantic validation — the single "is this committable" gate.
 //
 // The tolerant parser accepts structurally-fine input that the flat Langfuse

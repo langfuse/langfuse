@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 /* oxlint-disable eqeqeq -- legacy Stripe invoice line parsing uses loose typeof checks */
 import type Stripe from "stripe";
 import { TRPCError } from "@trpc/server";

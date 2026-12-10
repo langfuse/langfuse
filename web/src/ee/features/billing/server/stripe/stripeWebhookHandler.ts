@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 /* oxlint-disable eqeqeq -- subscription item arity checks mirror Stripe webhook edge cases */
 /* eslint-disable no-nested-ternary */
 import {

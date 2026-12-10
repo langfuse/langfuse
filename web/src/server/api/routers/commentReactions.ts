@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { z } from "zod";
 import {
   throwIfNoProjectAccess,

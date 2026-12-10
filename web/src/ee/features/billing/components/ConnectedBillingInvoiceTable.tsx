@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { useRef, useState } from "react";
 
 import { type PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";

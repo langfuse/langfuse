@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 // Editor AST → flat Langfuse filter contract.
 //
 //   astToFilterState(ast) -> { filters, searchQuery, searchType, errors, predicate }

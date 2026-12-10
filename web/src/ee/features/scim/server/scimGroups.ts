@@ -1,3 +1,4 @@
+/* oxlint-disable no-useless-return -- baseline before rule enablement */
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { InvalidRequestError } from "@langfuse/shared";
 import { GroupSource, Prisma, prisma } from "@langfuse/shared/src/db";
