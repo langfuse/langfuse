@@ -23,6 +23,12 @@ export function useOpenInAgent(projectId: string, promptId: string) {
       isRemembered: tool === rememberedTool,
     });
     setStoredTool(tool);
+    // Also written now: the hook writes after render, and the hand-off below can replace the page first.
+    try {
+      localStorage.setItem(REMEMBERED_TOOL_KEY, JSON.stringify(tool));
+    } catch {
+      // storage is off, so the pick isn't remembered
+    }
     // A tool's own link scheme, handed to the operating system; not a page in the app.
     window.open(href, "_self");
   };
