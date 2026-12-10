@@ -4,11 +4,22 @@
  * server edge and hand the result to the query layer as generic extra
  * conditions, so the query layer never sees an agent scope.
  */
-import { expressionBuilder } from "kysely";
 import type { AgentScope } from "../../query-ast/agentScope";
 import type { PredicateOr } from "../../query-ast/predicate";
-import type { ClickHouseDatabase } from "../query-ast/schema";
-import { type Condition, lowerEventsPredicate } from "./events-predicate";
+import {
+  array,
+  arrayDistinct,
+  arrayFilter,
+  arrayLength,
+  arrayMap,
+  firstMetadataValue,
+  literal,
+} from "../query-ast/extensions";
+import {
+  type Condition,
+  eventsExpressionBuilder,
+  lowerEventsPredicate,
+} from "./events-predicate";
 import type { EventsExpressionBuilder } from "./events-selects";
 
 /**
@@ -22,7 +33,7 @@ export const AGENT_SCOPE_METADATA_KEYS = [
 ] as const;
 
 /** Matches names on this observation only, without inheriting parent metadata. */
-const agentScopePredicate = ({ name }: { name: string }): PredicateOr => ({
+const agentScopePredicate = (name: string): PredicateOr => ({
   kind: "or",
   children: AGENT_SCOPE_METADATA_KEYS.map((key) => ({
     kind: "condition",
@@ -34,22 +45,110 @@ const agentScopePredicate = ({ name }: { name: string }): PredicateOr => ({
 });
 
 /**
- * The builder the conditions are built with, detached from any query: each
- * host splices them into a query that reads events as `e`.
+ * The metadata entries that mark an agent run boundary, per producer
+ * convention. The run condition and its prefilter both read this one list,
+ * so the prefilter never drops a row the run condition keeps.
  */
-const eventsEb: EventsExpressionBuilder = expressionBuilder<
-  { e: ClickHouseDatabase["events"] },
-  "e"
->();
+const AGENT_RUN_MARKERS = {
+  genAi: { key: "attributes.gen_ai.operation.name", value: "invoke_agent" },
+  openInference: { key: "attributes.openinference.span.kind", value: "AGENT" },
+} as const;
+
+/** The `scope_name` of the gen_ai producers whose `invoke_agent` span is a run boundary. */
+const GEN_AI_RUN_PRODUCERS = [
+  "pydantic-ai",
+  "gcp.vertex.agent",
+  "strands.telemetry.tracer",
+  "eve.agent",
+] as const;
 
 /**
- * `scope` as row conditions over `e`, for the hosts' `extraConditions`:
- * `name` matches the rows carrying that exact name under any of
- * {@link AGENT_SCOPE_METADATA_KEYS}. No scope yields none.
+ * Either run marker, as a predicate: the generic metadata lowering keeps
+ * its metadata skip-index prefilter, which the run condition lacks.
+ */
+const agentRunMarkerPredicate: PredicateOr = {
+  kind: "or",
+  children: Object.values(AGENT_RUN_MARKERS).map(({ key, value }) => ({
+    kind: "condition",
+    type: "stringObject",
+    field: { id: "metadata", key },
+    op: "=",
+    value,
+  })),
+};
+
+/**
+ * A verified agent run: exactly one distinct non-empty name across
+ * {@link AGENT_SCOPE_METADATA_KEYS}, and either a gen_ai `invoke_agent`
+ * span from a known producer or an openinference `AGENT` span named under
+ * `attributes.agent.name`. Every key is a code constant, so it renders
+ * inline:
+ *
+ *   length(arrayDistinct(arrayFilter(x -> x != '',
+ *     arrayMap(v -> <first value of v>, array('attributes.agent.name', …))))) = 1
+ *   and ((<gen_ai marker> and e.scope_name in ('pydantic-ai', …))
+ *     or (<openinference marker> and <first value of 'attributes.agent.name'> != ''))
+ */
+const agentRunCondition = (eb: EventsExpressionBuilder): Condition => {
+  const valueOf = (key: Parameters<typeof firstMetadataValue>[2]) =>
+    firstMetadataValue(
+      eb.ref("e.metadata_names"),
+      eb.ref("e.metadata_values"),
+      key,
+    );
+  const marked = (marker: { key: string; value: string }) =>
+    eb(valueOf(literal(marker.key)), "=", literal(marker.value));
+  const empty = literal("");
+  const names = arrayFilter(
+    (name) => eb(name, "!=", empty),
+    [
+      arrayMap(valueOf, [
+        array(...AGENT_SCOPE_METADATA_KEYS.map((key) => literal(key))),
+      ]),
+    ],
+  );
+  return eb.and([
+    eb(arrayLength(arrayDistinct(names)), "=", literal(1)),
+    eb.or([
+      eb.and([
+        marked(AGENT_RUN_MARKERS.genAi),
+        eb(
+          eb.ref("e.scope_name"),
+          "in",
+          GEN_AI_RUN_PRODUCERS.map((scope) => literal(scope)),
+        ),
+      ]),
+      eb.and([
+        marked(AGENT_RUN_MARKERS.openInference),
+        eb(valueOf(literal("attributes.agent.name")), "!=", empty),
+      ]),
+    ]),
+  ]);
+};
+
+/**
+ * `scope` as row conditions over `e`, for the hosts' `extraConditions`,
+ * ANDed:
+ * - `name`: the rows carrying that exact name under any of
+ *   {@link AGENT_SCOPE_METADATA_KEYS};
+ * - `requireRun: true`: the run markers (prunable by the metadata indexes),
+ *   then the verified-run condition. `false` or absent adds none.
+ *
+ * No scope, or one with neither, yields none: the same SQL as no scope.
  */
 export function agentScopeConditions(
   scope: AgentScope | undefined,
 ): Condition[] {
-  if (!scope) return [];
-  return [lowerEventsPredicate(eventsEb, agentScopePredicate(scope))];
+  const eb = eventsExpressionBuilder();
+  const conditions: Condition[] = [];
+  if (scope?.name !== undefined) {
+    conditions.push(lowerEventsPredicate(eb, agentScopePredicate(scope.name)));
+  }
+  if (scope?.requireRun) {
+    conditions.push(
+      lowerEventsPredicate(eb, agentRunMarkerPredicate),
+      agentRunCondition(eb),
+    );
+  }
+  return conditions;
 }

@@ -1730,6 +1730,22 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
 
+  // The run condition reads untruncated metadata values, so the read routes
+  // to events_full; its marker prefilter keeps the metadata skip indexes.
+  it.each([
+    ["run", { requireRun: true }],
+    ["name+run", { name: "Researcher", requireRun: true }],
+  ] as const)("planner select=count agentScope=%s", async (_name, scope) => {
+    await expect(
+      getObservationsCountFromEventsTable({
+        projectId: FIXED_PROJECT_ID,
+        filter: NATIVE_FILTER,
+        extraConditions: agentScopeConditions(scope),
+      }),
+    ).rejects.toThrow(TypeError);
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
   it("planner select=count-with-unique-traces", async () => {
     await expect(
       getObservationsCountsFromEventsTable({

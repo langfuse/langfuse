@@ -128,10 +128,12 @@ const PREDICATE_PARAM_PREFIX = "evpred_";
 const SEARCH_PARAM_PREFIX = "evsearch_";
 
 /**
- * A builder typed like the one of `selectFrom("events as e")`, for the
- * bridge, which hands each conjunct to its own `where`.
+ * A builder typed like the one of `selectFrom("events as e")`, detached from
+ * any query. The bridge hands each conjunct it builds to its own `where`;
+ * a caller builds `extraConditions` with it (e.g. `agentScopeConditions`).
+ * Those conditions must be `e.`-qualified and contain no subqueries.
  */
-const eventsExpressionBuilder = (): EventsExpressionBuilder =>
+export const eventsExpressionBuilder = (): EventsExpressionBuilder =>
   expressionBuilder<{ e: ClickHouseDatabase["events"] }, "e">();
 
 /** A condition's SQL text, binds, and whether it must read `events_full`. */
