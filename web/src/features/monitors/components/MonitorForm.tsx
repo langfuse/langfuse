@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-/* eslint-disable @repo/no-style-props */
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import React, { useMemo, useRef } from "react";
@@ -909,17 +908,13 @@ const Header = ({
 const Section = ({
   title,
   step,
-  icon,
   hasNextStep = false,
   children,
-  className,
 }: {
   title: string;
   step?: number;
-  icon?: IconComponent;
   hasNextStep?: boolean;
   children: React.ReactNode;
-  className?: string;
 }) => (
   <div className="relative">
     {hasNextStep && (
@@ -928,8 +923,8 @@ const Section = ({
         className="bg-border absolute top-9 bottom-0 left-3 w-px -translate-x-1/2"
       />
     )}
-    <Header title={title} step={step} icon={icon} />
-    <div className={cn("space-y-4 pr-2 pb-4 pl-8", className)}>{children}</div>
+    <Header title={title} step={step} />
+    <div className="space-y-4 pr-2 pb-4 pl-8">{children}</div>
   </div>
 );
 
