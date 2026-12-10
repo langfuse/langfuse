@@ -103,6 +103,7 @@ export function ConnectedCreateProjectMemberDialog({
                 hasPricingPlan(unlimitedMembersPlan)
                   ? unlimitedMembersPlan
                   : undefined,
+                "members",
               )
             : undefined,
         }
