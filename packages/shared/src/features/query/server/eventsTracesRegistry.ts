@@ -36,7 +36,6 @@ import {
   uniq,
   uniqIf,
 } from "../../../server/query-ast/extensions";
-import { QueryCompileError } from "../../../server/query-ast/errors";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
 import type {
   EventsFieldLowering,
@@ -53,7 +52,7 @@ import {
   type Read as EntryRead,
   type ScalarDimensionEntry,
 } from "./registryEntry";
-import type { FilterColumn } from "./viewQuerySteps";
+import { agentFilterCompileError, type FilterColumn } from "./viewQuerySteps";
 
 /** The relations a v2 traces query reads: events as `e`, and `scores`. */
 export type TracesDb = {
@@ -178,11 +177,7 @@ export function eventsTracesFilterLowering(
     };
   }
   if (column.kind === "metadata") return { filter: { kind: "metadata" } };
-  if (column.kind === "agent") {
-    throw new QueryCompileError(
-      "Agent filters compile only in the v2 observations view; classifyFilterColumn rejects them in other views.",
-    );
-  }
+  if (column.kind === "agent") throw agentFilterCompileError();
   const { filter, prunedBy } = eventsTracesDimension(column.name);
   return { filter, prunedBy };
 }

@@ -31,7 +31,7 @@ import {
   DATETIME_MAX_SECONDS,
   type ClickHouseDatabase,
 } from "../../../server/query-ast/schema";
-import type { FilterColumn } from "./viewQuerySteps";
+import { agentFilterCompileError, type FilterColumn } from "./viewQuerySteps";
 
 /** The relation a billable-units query reads: the ledger as `b`. */
 export type BillableUnitsDb = { b: ClickHouseDatabase["billable_events"] };
@@ -111,9 +111,7 @@ export function billableUnitsFilterCondition(
 ): Expression<SqlBool> {
   switch (column.kind) {
     case "agent":
-      throw new QueryCompileError(
-        "Agent filters compile only in the v2 observations view; classifyFilterColumn rejects them in other views.",
-      );
+      throw agentFilterCompileError();
     case "metadata":
       throw metadataFilterError(condition);
     case "time":

@@ -55,7 +55,7 @@ import {
   type QueryLevel,
   type Read as EntryRead,
 } from "./registryEntry";
-import type { FilterColumn } from "./viewQuerySteps";
+import { agentFilterCompileError, type FilterColumn } from "./viewQuerySteps";
 
 /** A row of the `events_traces` subquery (`eventsTraceAttributes`). */
 type TraceAttributesRow = {
@@ -263,11 +263,7 @@ export function scoreFilterLowering(
 ): FieldLowering<ScoresBuilder> {
   if (column.kind === "time") return TIMESTAMP_FILTER;
   if (column.kind === "metadata") return METADATA_FILTER;
-  if (column.kind === "agent") {
-    throw new QueryCompileError(
-      "Agent filters compile only in the v2 observations view; classifyFilterColumn rejects them in other views.",
-    );
-  }
+  if (column.kind === "agent") throw agentFilterCompileError();
   return scoreDimension(column.name).filter;
 }
 

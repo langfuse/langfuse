@@ -320,6 +320,12 @@ export type FilterColumn =
   | { kind: "agent"; name: AgentFilterColumn }
   | { kind: "dimension"; name: string };
 
+export function agentFilterCompileError(): QueryCompileError {
+  return new QueryCompileError(
+    "Agent filters compile only in the v2 observations view; classifyFilterColumn rejects them in other views.",
+  );
+}
+
 /**
  * The {@link FilterColumn} a filter on `column` names in `view`, first match:
  * 1. an agent filter (`agentName`, `requireAgentRun`); `InvalidRequestError`
