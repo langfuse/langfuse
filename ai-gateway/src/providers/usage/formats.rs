@@ -62,7 +62,8 @@ fn openai_usage(
         let value = usage.get(key).filter(|value| value.as_u64().is_some())?;
         kept.insert(key.into(), value.clone());
     }
-    for key in details {
+    for (index, key) in details.into_iter().enumerate() {
+        let is_input_details = index == 0;
         match usage.get(key) {
             Some(Value::Null) => {
                 kept.insert(key.into(), Value::Null);
@@ -70,7 +71,7 @@ fn openai_usage(
             Some(Value::Object(details)) => {
                 kept.insert(
                     key.into(),
-                    Value::Object(filter_openai_details(details, true)),
+                    Value::Object(filter_openai_details(details, is_input_details)),
                 );
             }
             _ => {}
@@ -79,7 +80,10 @@ fn openai_usage(
     Some(kept)
 }
 
-fn filter_openai_details(details: &Map<String, Value>, allow_nested: bool) -> Map<String, Value> {
+fn filter_openai_details(
+    details: &Map<String, Value>,
+    allow_cache_write_details: bool,
+) -> Map<String, Value> {
     let mut filtered = Map::new();
     for (key, value) in details {
         match value {
@@ -89,11 +93,13 @@ fn filter_openai_details(details: &Map<String, Value>, allow_nested: bool) -> Ma
             _ if value.as_u64().is_some() => {
                 filtered.insert(key.clone(), value.clone());
             }
-            Value::Object(nested) if allow_nested => {
-                filtered.insert(
-                    key.clone(),
-                    Value::Object(filter_openai_details(nested, false)),
-                );
+            Value::Object(nested)
+                if allow_cache_write_details && key == "cache_write_tokens_details" =>
+            {
+                let nested_counts = filter_openai_details(nested, false);
+                if !nested_counts.is_empty() {
+                    filtered.insert(key.clone(), Value::Object(nested_counts));
+                }
             }
             _ => {}
         }
