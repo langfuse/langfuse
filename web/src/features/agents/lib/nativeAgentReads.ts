@@ -3,7 +3,12 @@ import { TRPCClientError } from "@trpc/client";
 import { AGENT_NAME_KEYS, type AgentNameKey } from "./discovery";
 
 export const AGENT_METADATA_VALUE_LIMIT = 2000;
-export const AGENT_CALL_SAMPLE = { traces: 20, spans: 100, milliseconds: 8000 };
+export const AGENT_CALL_SAMPLE = {
+  candidates: 100,
+  traces: 20,
+  spans: 100,
+  milliseconds: 8000,
+};
 const MAX_SAMPLE_BYTES = 2_000_000;
 const PREFIX_ROWS = 12;
 const denied = (error: unknown) =>
@@ -319,7 +324,7 @@ async function readCallSample(
         value: true,
       },
     ],
-    200,
+    AGENT_CALL_SAMPLE.candidates,
     signal,
   );
   const traceIds = [
