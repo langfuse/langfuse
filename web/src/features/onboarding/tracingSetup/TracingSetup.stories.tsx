@@ -24,10 +24,14 @@ const actions = {
   onAfterCopyInstall: fn(),
   onAfterCopyKeys: fn(),
   onCreateKeys: fn(),
+  onRetryKeys: fn(),
   onAfterManualLinkClick: fn(),
 };
 
+const PROJECT_ID = "cm1c3c3684project";
+
 const base = {
+  projectId: PROJECT_ID,
   keys: { status: "none" } as ProjectKeys,
   baseUrl: "https://cloud.langfuse.com",
   keyHint: keyHint(true),
@@ -51,7 +55,7 @@ const setup = (
 const READY: ProjectKeys = {
   status: "ready",
   keys: {
-    publicKey: "cm1c3c3684project",
+    publicKey: PROJECT_ID,
     secretKey: "sk-lf-e53b07a1-4c2b-6a09",
   },
 };
@@ -205,7 +209,55 @@ export const KeysExisting = meta.story({
 });
 
 export const KeysNoAccess = meta.story({
+  name: "(Test) A member's .env shows the project id as the public key",
   args: { ...base, state: setup({}), keys: { status: "noAccess" } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTitle(PROJECT_ID)).toBeInTheDocument();
+    await expect(canvas.queryByText("<your-project-id>")).toBeNull();
+  },
+});
+
+export const KeysReadFailed = meta.story({
+  name: "(Test) A failed key read offers Try again",
+  args: { ...base, state: setup({}), keys: { status: "error" } },
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
+    await expect(args.actions.onRetryKeys).toHaveBeenCalled();
+  },
+});
+
+export const ClaudeCodeWithSavedKey = meta.story({
+  name: "(Test) Claude Code installs with a saved key when none is made here",
+  args: {
+    ...base,
+    state: setup({ path: "codingAgent", agent: "claudeCode" }),
+    keys: { status: "existing" },
+  },
+  play: async ({ canvas, canvasElement }) => {
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Pick your agent and install its plugin",
+      }),
+    ).toBeVisible();
+    await expect(canvasElement).toHaveTextContent(
+      `--config LANGFUSE_PUBLIC_KEY=${PROJECT_ID}`,
+    );
+    await expect(canvasElement).toHaveTextContent(
+      "--config LANGFUSE_SECRET_KEY=<your-secret-key>",
+    );
+    // Step 1 offers the copy; step 2's block stays under its veil.
+    await expect(
+      canvas.getByRole("button", { name: "Copy command" }),
+    ).toBeVisible();
+  },
+});
+
+export const KeyReadyExplainsTheKey = meta.story({
+  name: "(Test) A ready key says what it can do",
+  args: { ...base, state: setup({}), keys: READY },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("What a Developer key can do")).toBeVisible();
+  },
 });
 
 export const KeyRolesOff = meta.story({
@@ -267,6 +319,10 @@ export const TestWalkthrough = meta.story({
         name: "Hand this prompt to your coding agent",
       }),
     ).toBeVisible();
+    // The picked card is gone, so focus moves to the setup's title, not the top of the page.
+    await waitFor(() =>
+      expect(canvasElement.querySelector("#tracing-setup-title")).toHaveFocus(),
+    );
 
     await expect(
       canvas.getByRole("link", { name: /100\+ integrations/ }),

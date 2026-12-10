@@ -19,6 +19,7 @@ export function useSetupKeys(projectId: string): {
   keys: ProjectKeys;
   roleSelectionEnabled: boolean;
   createKeys: (trigger: CreateTrigger) => void;
+  retryKeys: () => void;
 } {
   const capture = usePostHogClientCapture();
   const { data: session } = useSession();
@@ -70,7 +71,11 @@ export function useSetupKeys(projectId: string): {
     });
   };
 
-  return { keys: keysState(), roleSelectionEnabled, createKeys };
+  const retryKeys = () => {
+    existing.refetch().catch(() => undefined);
+  };
+
+  return { keys: keysState(), roleSelectionEnabled, createKeys, retryKeys };
 
   function keysState(): ProjectKeys {
     if (visit.keys) return { status: "ready", keys: visit.keys };

@@ -79,6 +79,7 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
       >
         <KeysStep
           keys={props.keys}
+          projectId={props.projectId}
           baseUrl={props.baseUrl}
           keyHint={props.keyHint}
           manageKeysHref={props.manageKeysHref}
@@ -86,6 +87,7 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
           isSecretShown={isSecretShown}
           onToggleSecret={() => setIsSecretShown(!isSecretShown)}
           onCreateKeys={actions.onCreateKeys}
+          onRetryKeys={actions.onRetryKeys}
           onAfterCopy={actions.onAfterCopyKeys}
         />
       </SetupStep>

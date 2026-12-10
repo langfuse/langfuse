@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { maskSecretKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/fns/maskSecretKey";
 
 import { CODING_AGENTS } from "../../constants/codingAgents";
-import { PLACEHOLDER_KEYS } from "../../constants/placeholderKeys";
 import { formatAgentKeys } from "../../fns/formatAgentKeys";
 import { installCommand } from "../../fns/installCommand";
 import type { ApiKeys, CodingAgent } from "../../types";
@@ -10,8 +9,9 @@ import { CopyBlock } from "../CopyBlock/CopyBlock";
 
 type AgentKeysProps = {
   agent: CodingAgent;
-  /** null shows placeholders: the keys don't exist in this visit yet. */
+  /** null shows the placeholder: the keys don't exist in this visit yet. */
   keys: ApiKeys | null;
+  placeholder: ApiKeys;
   baseUrl: string;
   isSecretShown: boolean;
   onToggleSecret: () => void;
@@ -24,6 +24,7 @@ type AgentKeysProps = {
 export function AgentKeys({
   agent,
   keys,
+  placeholder,
   baseUrl,
   isSecretShown,
   onToggleSecret,
@@ -32,7 +33,7 @@ export function AgentKeys({
 }: AgentKeysProps) {
   const { keysTarget } = CODING_AGENTS[agent];
   const keysBlock = formatAgentKeys(agent, {
-    ...(keys ?? PLACEHOLDER_KEYS),
+    ...(keys ?? placeholder),
     baseUrl,
   });
   // A plugin that takes its keys on the command line installs in the same paste: one block, one copy.

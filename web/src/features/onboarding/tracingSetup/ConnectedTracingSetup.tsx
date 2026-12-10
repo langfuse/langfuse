@@ -30,7 +30,8 @@ export function ConnectedTracingSetup({
   const capture = usePostHogClientCapture();
   const baseUrl = useLangfuseBaseUrl();
   const utils = api.useUtils();
-  const { keys, roleSelectionEnabled, createKeys } = useSetupKeys(projectId);
+  const { keys, roleSelectionEnabled, createKeys, retryKeys } =
+    useSetupKeys(projectId);
   const visit = useSetupVisitStore(useShallow(selectVisit(projectId)));
   const markSetupShown = useSetupVisitStore(
     (store) => store.actions.markSetupShown,
@@ -88,6 +89,7 @@ export function ConnectedTracingSetup({
   return (
     <TracingSetup
       state={state}
+      projectId={projectId}
       keys={keys}
       baseUrl={baseUrl}
       keyHint={{
@@ -164,6 +166,7 @@ export function ConnectedTracingSetup({
           }
         },
         onCreateKeys: () => createKeys("button"),
+        onRetryKeys: retryKeys,
         onAfterManualLinkClick: (link) =>
           capture("onboarding:tracing_manual_docs_link_clicked", {
             projectId,

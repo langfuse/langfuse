@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { maskSecretKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/fns/maskSecretKey";
 
-import { PLACEHOLDER_KEYS } from "../../constants/placeholderKeys";
 import { formatEnvKeys } from "../../fns/formatEnvKeys";
 import type { ApiKeys } from "../../types";
 import { BlockHeader } from "../BlockHeader/BlockHeader";
@@ -10,8 +9,9 @@ import type { KeyRowValue } from "../KeyRow/KeyRow";
 import { KeyRows } from "../KeyRows/KeyRows";
 
 type EnvKeysProps = {
-  /** null shows placeholders: the keys don't exist in this visit yet. */
+  /** null shows the placeholder: the keys don't exist in this visit yet. */
   keys: ApiKeys | null;
+  placeholder: ApiKeys;
   baseUrl: string;
   isSecretShown: boolean;
   onToggleSecret: () => void;
@@ -22,10 +22,11 @@ type EnvKeysProps = {
 
 function rowsFor(
   keys: ApiKeys | null,
+  placeholder: ApiKeys,
   baseUrl: string,
   isSecretShown: boolean,
 ): KeyRowValue[] {
-  const { secretKey: secret, publicKey } = keys ?? PLACEHOLDER_KEYS;
+  const { secretKey: secret, publicKey } = keys ?? placeholder;
   return [
     {
       label: "LANGFUSE_SECRET_KEY",
@@ -48,6 +49,7 @@ function rowsFor(
 /** The three .env lines under their header: Show secret and Copy .env right above, each row with its own copy. */
 export function EnvKeys({
   keys,
+  placeholder,
   baseUrl,
   isSecretShown,
   onToggleSecret,
@@ -68,7 +70,7 @@ export function EnvKeys({
       </BlockHeader>
       <div className="relative">
         <KeyRows
-          rows={rowsFor(keys, baseUrl, isSecretShown)}
+          rows={rowsFor(keys, placeholder, baseUrl, isSecretShown)}
           isCopyable={keys !== null}
           onAfterCopy={() => onAfterCopy("row")}
         />

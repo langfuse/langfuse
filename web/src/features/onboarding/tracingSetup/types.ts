@@ -71,11 +71,15 @@ type TracingSetupActions = {
   /** "all" for the whole block, "row" for one key. */
   onAfterCopyKeys: (scope: "all" | "row") => void;
   onCreateKeys: () => void;
+  /** Reads the key list again after a failed read. */
+  onRetryKeys: () => void;
   onAfterManualLinkClick: (link: GuideLink) => void;
 };
 
 export type TracingSetupProps = {
   state: TracingSetupState;
+  /** The project's id, which is also its public key. */
+  projectId: string;
   keys: ProjectKeys;
   /** This instance's own address, as the SDKs and plugins need it. */
   baseUrl: string;
@@ -94,6 +98,7 @@ export type TracingSetupProps = {
 /** What a step list gets: the setup's props with the state narrowed to the setup step. */
 export type SetupStepsProps = Pick<
   TracingSetupProps,
+  | "projectId"
   | "keys"
   | "baseUrl"
   | "keyHint"

@@ -3,6 +3,7 @@ import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { CODING_AGENTS } from "../../constants/codingAgents";
+import { placeholderKeys } from "../../constants/placeholderKeys";
 import type { CodingAgent, ProjectKeys, TracingSetupProps } from "../../types";
 import { AgentKeys } from "../AgentKeys/AgentKeys";
 import { EnvKeys } from "../EnvKeys/EnvKeys";
@@ -12,6 +13,7 @@ type KeysFormat = { kind: "env" } | { kind: "agent"; agent: CodingAgent };
 
 type KeysStepProps = {
   keys: ProjectKeys;
+  projectId: string;
   format: KeysFormat;
   baseUrl: string;
   keyHint: TracingSetupProps["keyHint"];
@@ -20,6 +22,7 @@ type KeysStepProps = {
   isSecretShown: boolean;
   onToggleSecret: () => void;
   onCreateKeys: () => void;
+  onRetryKeys: () => void;
   onAfterCopy: (scope: "all" | "row") => void;
 };
 
@@ -37,15 +40,20 @@ export function KeysStep(props: KeysStepProps) {
         keyHint={props.keyHint}
         manageKeysHref={props.manageKeysHref}
         onCreateKeys={props.onCreateKeys}
+        onRetryKeys={props.onRetryKeys}
       />
     </KeysOverlay>
   );
   const target = format.kind === "agent" ? CODING_AGENTS[format.agent] : null;
+  const placeholder = placeholderKeys(props.projectId);
+  // The key the setup makes: what it can do, beside the key as it's made and once it's there.
+  const isSetupKey = keys.status === "creating" || isReady;
   return (
     <div className="flex flex-col gap-2">
       {format.kind === "env" ? (
         <EnvKeys
           keys={values}
+          placeholder={placeholder}
           baseUrl={baseUrl}
           isSecretShown={isSecretShown}
           onToggleSecret={onToggleSecret}
@@ -57,6 +65,7 @@ export function KeysStep(props: KeysStepProps) {
         <AgentKeys
           agent={format.agent}
           keys={values}
+          placeholder={placeholder}
           baseUrl={baseUrl}
           isSecretShown={isSecretShown}
           onToggleSecret={onToggleSecret}
@@ -68,6 +77,15 @@ export function KeysStep(props: KeysStepProps) {
       {isReady && target ? (
         <p className="text-muted-foreground text-xs">{target.then}</p>
       ) : null}
+      {isSetupKey ? (
+        <p className="text-muted-foreground flex items-center gap-1 text-xs">
+          {props.keyHint.tooltip.label}
+          <InfoHint
+            label={props.keyHint.tooltip.label}
+            content={props.keyHint.tooltip.text}
+          />
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -78,9 +96,10 @@ function OverlayContent({
   keyHint,
   manageKeysHref,
   onCreateKeys,
+  onRetryKeys,
 }: Pick<
   KeysStepProps,
-  "keys" | "keyHint" | "manageKeysHref" | "onCreateKeys"
+  "keys" | "keyHint" | "manageKeysHref" | "onCreateKeys" | "onRetryKeys"
 >) {
   const manageKeys = (
     <InlineButton text="Manage API keys" href={manageKeysHref} />
@@ -126,11 +145,14 @@ function OverlayContent({
     case "error":
       return (
         <>
-          <p className="text-sm">
-            The API keys of this project could not be read.
-          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <p className="text-sm">
+              The API keys of this project could not be read.
+            </p>
+            <Button text="Try again" size="sm" onClick={onRetryKeys} />
+          </div>
           <p className="text-muted-foreground text-xs">
-            Reload the page, or use keys you saved from {manageKeys}.
+            Or use keys you saved, from {manageKeys}.
           </p>
         </>
       );

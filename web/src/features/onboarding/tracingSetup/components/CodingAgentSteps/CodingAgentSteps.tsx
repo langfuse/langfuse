@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { CODING_AGENTS } from "../../constants/codingAgents";
+import { SAVED_SECRET_PLACEHOLDER } from "../../constants/placeholderKeys";
 import type { SetupStepsProps } from "../../types";
 import { AgentChips } from "../AgentChips/AgentChips";
 import { AgentInstallStep } from "../AgentInstallStep/AgentInstallStep";
@@ -16,7 +17,12 @@ export function CodingAgentSteps({
 }: SetupStepsProps) {
   const [isSecretShown, setIsSecretShown] = useState(false);
   const { name, keysTarget } = CODING_AGENTS[progress.agent];
-  const isInstalledWithKeys = keysTarget.kind === "command";
+  // No key is made in this visit, so a plugin that installs with its keys shows its install with a saved key's place.
+  const isSavedKeyNeeded = ["existing", "noAccess", "error"].includes(
+    props.keys.status,
+  );
+  const isInstalledWithKeys =
+    keysTarget.kind === "command" && !isSavedKeyNeeded;
   return (
     <div>
       <SetupStep
@@ -37,6 +43,15 @@ export function CodingAgentSteps({
           />
           <AgentInstallStep
             agent={progress.agent}
+            savedKeyTemplate={
+              isSavedKeyNeeded
+                ? {
+                    publicKey: props.projectId,
+                    secretKey: SAVED_SECRET_PLACEHOLDER,
+                    baseUrl: props.baseUrl,
+                  }
+                : null
+            }
             onAfterCopy={actions.onAfterCopyInstall}
           />
         </div>
@@ -44,7 +59,7 @@ export function CodingAgentSteps({
       <SetupStep
         number={2}
         title={
-          isInstalledWithKeys
+          keysTarget.kind === "command"
             ? `Install and connect ${name}`
             : `Add your keys to ${name}`
         }
@@ -57,6 +72,7 @@ export function CodingAgentSteps({
       >
         <KeysStep
           keys={props.keys}
+          projectId={props.projectId}
           baseUrl={props.baseUrl}
           keyHint={props.keyHint}
           manageKeysHref={props.manageKeysHref}
@@ -64,6 +80,7 @@ export function CodingAgentSteps({
           isSecretShown={isSecretShown}
           onToggleSecret={() => setIsSecretShown(!isSecretShown)}
           onCreateKeys={actions.onCreateKeys}
+          onRetryKeys={actions.onRetryKeys}
           onAfterCopy={actions.onAfterCopyKeys}
         />
       </SetupStep>
