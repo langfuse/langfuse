@@ -73,7 +73,6 @@ export function MobileTopicVisualization({
         onSelectTopic={selectMapTopic}
         onSelectTrace={onSelectTrace}
         previewOnSelect
-        fillContainer
       />
     </div>
   );

@@ -95,7 +95,6 @@ export function TopicTreemapView({
           topicColors={new Map(topics.map((topic) => [topic.id, topic.color]))}
           peekView={peekView}
           tracePanelRef={horizontal ? tracePanelRef : undefined}
-          divider="none"
         />
       }
     />
