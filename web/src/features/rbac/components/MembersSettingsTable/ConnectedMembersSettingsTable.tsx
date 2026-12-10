@@ -113,12 +113,15 @@ export function ConnectedMembersSettingsTable({
       : `orgMembers_${orgId}_pagination`,
     { pageIndex: 0, pageSize: 10 },
   );
-  // The stored page belongs to the role and search filters it was paged under;
-  // any other filter (dropdown, URL, or history navigation) starts on the first page.
+  // Each mount starts on page 1; paging within the visit can restore the
+  // stored index until search or role filters change.
+  const [useStoredPageIndex, setUseStoredPageIndex] = useState(false);
+  const filtersMatchStoredPagination =
+    (storedPagination.rolesKey ?? "") === rolesKey &&
+    (storedPagination.searchKey ?? "") === searchKey;
   const paginationState = {
     pageIndex:
-      (storedPagination.rolesKey ?? "") === rolesKey &&
-      (storedPagination.searchKey ?? "") === searchKey
+      useStoredPageIndex && filtersMatchStoredPagination
         ? storedPagination.pageIndex
         : 0,
     pageSize: storedPagination.pageSize,
@@ -355,8 +358,10 @@ export function ConnectedMembersSettingsTable({
           pagination={{
             mode: "offset",
             totalCount: members.data?.totalCount ?? null,
-            onChange: (state) =>
-              setPaginationState({ ...state, rolesKey, searchKey }),
+            onChange: (state) => {
+              setUseStoredPageIndex(true);
+              setPaginationState({ ...state, rolesKey, searchKey });
+            },
             state: paginationState,
           }}
         />
