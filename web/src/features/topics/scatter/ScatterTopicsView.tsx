@@ -394,7 +394,6 @@ export function ScatterTopicsView({
           }
           peekView={peekView}
           tracePanelRef={tracePanelRef}
-          divider="none"
           emptyMessage={
             isSearching || hasTraceFieldFilters || hasOtherFacetFilters
               ? "No matches."
