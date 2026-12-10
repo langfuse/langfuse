@@ -1,5 +1,7 @@
 import { Transform, type TransformCallback } from "stream";
 import { stringifyForCsv } from "../../../utils/stringify";
+import { type StreamTransformationOptions } from "./types";
+import { UTF8_BOM } from "./utf8Bom";
 
 const DELIMITER = ",";
 const CSV_DOUBLE_QUOTE = /"/g;
@@ -10,7 +12,9 @@ function escapeCsvField(field: string): string {
 
 const YIELD_INTERVAL_MS = 50;
 
-export function transformStreamToCsv(): Transform {
+export function transformStreamToCsv(
+  options?: StreamTransformationOptions,
+): Transform {
   let isFirstChunk = true;
   let headers: string[] = [];
   let processingTimeMs = 0;
@@ -27,7 +31,11 @@ export function transformStreamToCsv(): Transform {
       if (isFirstChunk) {
         // Extract headers from the first object
         headers = Object.keys(row);
-        this.push(headers.map(escapeCsvField).join(DELIMITER) + "\n");
+        this.push(
+          (options?.bom ? UTF8_BOM : "") +
+            headers.map(escapeCsvField).join(DELIMITER) +
+            "\n",
+        );
         isFirstChunk = false;
       }
 
