@@ -268,32 +268,59 @@ const loweringKindError = (condition: PredicateCondition) =>
     `'${condition.type}' conditions on '${condition.field.id}' need a lowering of another value kind.`,
   );
 
+/** `condition` as conjuncts over `e`: an agent filter or a registry field. */
 function lowerCondition(
   eb: EventsExpressionBuilder,
   condition: PredicateCondition,
 ): Condition[] {
   if (isAgentFilterColumn(condition.field.id)) {
-    if (
-      condition.field.id === "agentName" &&
-      condition.type === "string" &&
-      condition.op === "=" &&
-      condition.value.length > 0
-    ) {
-      return lowerNode(eb, agentScopePredicate({ name: condition.value }));
-    }
-    if (condition.field.id === "isAgentRun" && condition.type === "boolean") {
-      const run = agentRunCondition(eb);
-      const positive =
-        condition.op === "=" ? condition.value : !condition.value;
-      return positive
-        ? [...lowerNode(eb, agentRunMarkerPredicate()), run]
-        : [eb.not(eb.parens(run))];
-    }
-    throw new InvalidRequestError(
-      "Agent filters require a nonempty agentName string with '=' or an isAgentRun boolean.",
-    );
+    return lowerAgentCondition(eb, condition);
   }
   return lowerEventsField(eb, resolveCondition(condition).lowering, condition);
+}
+
+/** What an agent filter selects: rows carrying one exact name, or (non-)runs. */
+type AgentFilter = { name: string } | { run: boolean };
+
+/**
+ * The {@link AgentFilter} `condition` states: `agentName` takes only `=`
+ * with a nonempty name, `isAgentRun` a boolean. Throws `InvalidRequestError`
+ * for any other shape.
+ */
+function agentFilter(condition: PredicateCondition): AgentFilter {
+  if (
+    condition.field.id === "agentName" &&
+    condition.type === "string" &&
+    condition.op === "=" &&
+    condition.value.length > 0
+  ) {
+    return { name: condition.value };
+  }
+  if (condition.field.id === "isAgentRun" && condition.type === "boolean") {
+    return {
+      run: condition.op === "=" ? condition.value : !condition.value,
+    };
+  }
+  throw new InvalidRequestError(
+    "Agent filters require a nonempty agentName string with '=' or an isAgentRun boolean.",
+  );
+}
+
+/**
+ * An `agentName` or `isAgentRun` filter as conjuncts over `e`; neither field
+ * has a registry lowering. A run filter leads with the marker equalities so
+ * the metadata indexes can prune; its negation has no such prefilter.
+ */
+function lowerAgentCondition(
+  eb: EventsExpressionBuilder,
+  condition: PredicateCondition,
+): Condition[] {
+  const filter = agentFilter(condition);
+  if ("name" in filter) return lowerNode(eb, agentScopePredicate(filter));
+  const run = agentRunCondition(eb);
+  return filter.run
+    ? [...lowerNode(eb, agentRunMarkerPredicate()), run]
+    : [eb.not(eb.parens(run))];
 }
 
 /**
