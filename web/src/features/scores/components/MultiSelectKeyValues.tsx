@@ -47,13 +47,9 @@ type MultiSelectKeyValuesProps<
   placeholder?: string;
   groupedOptions?: MultiSelectGroup[];
   className?: string;
-  disabled?: boolean;
-  items?: string;
-  align?: "center" | "end" | "start";
   controlButtons?: React.ReactNode;
   hideClearButton?: boolean;
   iconLeft?: React.ReactNode;
-  iconRight?: React.ReactNode;
   variant?: ButtonProps["variant"];
   showSelectedValueStrings?: boolean;
 };
@@ -68,13 +64,9 @@ export function MultiSelectKeyValues<
   options,
   groupedOptions,
   className,
-  disabled,
-  items = "items",
-  align = "center",
   controlButtons,
   hideClearButton = false,
   iconLeft,
-  iconRight,
   variant = "secondary",
   showSelectedValueStrings = true,
 }: MultiSelectKeyValuesProps<T>) {
@@ -130,7 +122,7 @@ export function MultiSelectKeyValues<
           }
           const filterValues = formatFilterValues();
           onValueChange(
-            filterValues.length ? filterValues : [],
+            filterValues.length > 0 ? filterValues : [],
             value,
             selectedValueKeys,
           );
@@ -177,14 +169,12 @@ export function MultiSelectKeyValues<
         <Button
           variant={variant}
           className={cn(
-            "ring-offset-background placeholder:text-muted-foreground focus:ring-ring flex h-8 w-full items-center justify-between rounded-md px-3 py-1 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "placeholder:text-muted-foreground flex h-8 w-full items-center justify-between rounded-md px-3 py-1 text-sm disabled:cursor-not-allowed disabled:opacity-50",
             className,
           )}
-          disabled={disabled}
         >
           {iconLeft}
           {title}
-          {iconRight}
           <DropdownIndicator nudge />
           {selectedValueKeys.size > 0 && (
             <>
@@ -220,7 +210,7 @@ export function MultiSelectKeyValues<
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
-        align={align}
+        align="center"
         className="w-[200px]"
         onPointerDownOutside={() => setIsOpen(false)}
       >
@@ -288,7 +278,7 @@ export function MultiSelectKeyValues<
                   onValueChange([]);
                 }}
               >
-                Clear {items}
+                Clear items
               </DropdownMenuItem>
             </>
           )}

@@ -34,7 +34,6 @@ import { getExistingEvaluators } from "@/src/features/experiments/hooks/useExper
 import { useExperimentV2EvaluatorSelection } from "@/src/features/experiments/hooks/useExperimentV2EvaluatorSelection";
 import { getFinalModelParams } from "@/src/utils/getFinalModelParams";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   CreateExperimentData,
   type CreateExperiment,
@@ -507,7 +506,7 @@ export const MultiStepExperimentForm = ({
         ? v2EvaluatorSelection.isPending
         : !!datasetId && !evaluators.data))
   ) {
-    return <Skeleton className="min-h-[70dvh] w-full" />;
+    return <div className="bg-skeleton min-h-[70dvh] w-full rounded-md" />;
   }
 
   // Prepare grouped props

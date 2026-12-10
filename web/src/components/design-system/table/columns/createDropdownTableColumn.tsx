@@ -1,10 +1,9 @@
-/* eslint-disable boundaries/dependencies */
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { MoreVertical } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+// eslint-disable-next-line boundaries/dependencies -- Existing row action menu controller.
 import { DropdownMenuController } from "@/src/components/ui/dropdown-menu";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -24,7 +23,7 @@ export function createDropdownTableColumn<
 }) {
   return createTableColumn<TData, TValue>({
     ...options,
-    loadingCell: <Skeleton className="h-8 w-8 shrink-0 rounded-md" />,
+    loadingCell: <div className="bg-skeleton h-8 w-8 shrink-0 rounded-md" />,
     renderCell: (value, context) => {
       const items = renderMenu(value, context);
       if (!items) return null;

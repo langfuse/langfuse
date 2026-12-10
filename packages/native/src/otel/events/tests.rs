@@ -1,4 +1,4 @@
-use super::super::value::json;
+use super::super::value::{json, MAX_DEPTH};
 use super::super::value_properties::ordinary_json;
 use super::build::AI_GATEWAY_SERVICE_NAME;
 use super::*;
@@ -35,7 +35,7 @@ fn skips_ignored_envelope_values_without_materializing_them() {
 
     // A materialized field can be skipped while its resource and following resource remain
     // processable.
-    let nested = "[".repeat(200) + "null" + &"]".repeat(200);
+    let nested = "[".repeat(MAX_DEPTH) + "null" + &"]".repeat(MAX_DEPTH);
     let input = format!(
         r#"[{{"scopeSpans":[{{"spans":[{{"traceId":"t","spanId":"deep","attributes":{nested}}}]}}]}},{{"scopeSpans":[{{"spans":[{{"traceId":"t","spanId":"kept"}}]}}]}}]"#
     );

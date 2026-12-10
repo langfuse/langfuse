@@ -1,8 +1,10 @@
 import {
   encodeFiltersGeneric,
+  type FilterState,
   MAX_URL_FILTER_QUERY_LENGTH,
 } from "@langfuse/shared";
 import { TOPICS_MAX_TIME_RANGE_MS } from "@langfuse/shared/topics";
+import { APP_ROOT_OBSERVATION_FILTER } from "@/src/features/events/lib/appRootDefaultFilterPolicy";
 import { type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 import { rangeToString } from "@/src/utils/date-range-utils";
 
@@ -49,7 +51,10 @@ export function useTracesWithSelection(
 }
 
 /** Map topics first, then topics only seen in assignments. Index order drives topic colors in every view. */
-export function orderedFacetTopics(facet: Facet) {
+export function orderedFacetTopics<T extends { id: string }>(facet: {
+  topics: readonly T[];
+  map: { topics: readonly T[] } | null;
+}): readonly T[] {
   if (!facet.map) return facet.topics;
   const mapped = facet.map.topics;
   return [
@@ -60,59 +65,39 @@ export function orderedFacetTopics(facet: Facet) {
   ];
 }
 
+export type TopicTracingTarget = { facet: Facet; filters: FilterState };
+
 /**
- * Tracing link for a topic: v4 filters by the topic over the map's window. Other
- * selections list these traces by ID; null when the IDs exceed the URL budget.
+ * Tracing link for the listed traces: their topic filters over the map's window,
+ * scoped to root observations when the project uses the app-root default and the URL length budget allows.
+ * Null when there is no filter for them, on the legacy read path, or when the topic filter URL would be too long.
  */
 export function topicTracesHref(
   projectId: string,
-  rows: FacetRow[],
   isV4: boolean,
-  topic?: { facet: Facet; name: string },
+  target?: TopicTracingTarget,
+  defaultToRootObservations = false,
 ) {
-  return topic && isV4
-    ? topicFilterHref(projectId, topic.facet, topic.name)
-    : traceIdsHref(projectId, rows, isV4);
-}
-
-function topicFilterHref(projectId: string, facet: Facet, topicName: string) {
+  if (!target || !isV4) return null;
   // The tracing topic filter rejects windows longer than the Topics maximum.
-  const { to } = facet.window;
+  const { to } = target.facet.window;
   const from = Math.max(
-    facet.window.from.getTime(),
+    target.facet.window.from.getTime(),
     to.getTime() - TOPICS_MAX_TIME_RANGE_MS + 1,
   );
-  return tracingHref(
-    projectId,
-    encodeFiltersGeneric([
-      {
-        column: "topics",
-        type: "categoryOptions",
-        key: facet.name,
-        operator: "any of",
-        value: [topicName],
-      },
-    ]),
-    { from: new Date(from), to },
-  );
-}
-
-function traceIdsHref(projectId: string, rows: FacetRow[], isV4: boolean) {
-  if (rows.length === 0) return null;
-  const filter = encodeFiltersGeneric([
-    {
-      column: isV4 ? "traceId" : "id",
-      type: "stringOptions",
-      operator: "any of",
-      value: rows.map((row) => row.traceId),
-    },
-  ]);
-  if (filter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
-  const times = rows.map((row) => new Date(row.unitStartTime).getTime());
-  return tracingHref(projectId, filter, {
-    from: new Date(Math.min(...times) - 60_000),
-    to: new Date(Math.max(...times) + 60_000),
-  });
+  const topicFilter = encodeFiltersGeneric(target.filters);
+  if (topicFilter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
+  let filter = topicFilter;
+  if (defaultToRootObservations) {
+    const withRootFilter = encodeFiltersGeneric([
+      ...target.filters,
+      APP_ROOT_OBSERVATION_FILTER,
+    ]);
+    if (withRootFilter.length <= MAX_URL_FILTER_QUERY_LENGTH) {
+      filter = withRootFilter;
+    }
+  }
+  return tracingHref(projectId, filter, { from: new Date(from), to });
 }
 
 function tracingHref(

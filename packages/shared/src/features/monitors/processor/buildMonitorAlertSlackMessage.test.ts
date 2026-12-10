@@ -127,6 +127,19 @@ describe("buildMonitorAlertSlackMessage", () => {
     );
   });
 
+  it("adds no scores note to a billable-units alert, whose view has no data table", () => {
+    const { attachments } = buildMonitorAlertSlackMessage({
+      ...mockMonitorAlert,
+      view: "billable-units",
+    });
+    expect(attachments![0].blocks![1].text.text).not.toContain(
+      "scores link is unavailable",
+    );
+    expect(linkText(attachments)).toBe(
+      `:arrow_right: *<${mockMonitorAlert.permalink}|View in Langfuse>*`,
+    );
+  });
+
   it("explains a score link that does not fit in the link section", () => {
     const dataPermalink = `https://cloud.langfuse.com/project/proj_01/scores?filter=${"a".repeat(2900)}`;
     const { attachments } = buildMonitorAlertSlackMessage({

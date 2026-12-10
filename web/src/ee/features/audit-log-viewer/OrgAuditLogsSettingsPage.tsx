@@ -30,7 +30,7 @@ export function OrgAuditLogsSettingsPage(props: { orgId: string }) {
         </Banner>
       );
     }
-    return <ConnectedAuditLogsTable scope="organization" orgId={props.orgId} />;
+    return <ConnectedAuditLogsTable.Organization orgId={props.orgId} />;
   })();
 
   return (

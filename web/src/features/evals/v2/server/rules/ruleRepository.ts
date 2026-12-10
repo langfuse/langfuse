@@ -34,14 +34,17 @@ export type RulePrisma = PrismaClient | Prisma.TransactionClient;
 
 const MAX_REUSABLE_FILTER_CANDIDATES = 20;
 
-/** Opt-in for trace transcript rules; only the gated rule router sets it. */
+/**
+ * Opt-in for trace transcript rules. The gated rule router, the public REST
+ * API, and the MCP rule tools set it.
+ */
 export type RuleVisibility = { includeTraceTranscriptRules?: boolean };
 
 /**
  * FACET (Topics) rules are always excluded; trace transcript rules too, unless
  * the caller opts in through `RuleVisibility`.
  */
-function visibleRuleWhere(visibility?: RuleVisibility) {
+export function visibleRuleWhere(visibility?: RuleVisibility) {
   return {
     assignments: { none: { evaluator: { type: EvalTemplateType.FACET } } },
     ...(visibility?.includeTraceTranscriptRules
@@ -159,9 +162,13 @@ function ruleWhere(params: {
   };
 }
 
+export type ListRulesPageInput = Omit<ListRulesInput, "targetObjects"> & {
+  targetObjects?: (EvalTargetObject | typeof TopicsTargetObject)[];
+};
+
 export async function listRules(params: {
   prisma: PrismaClient;
-  input: ListRulesInput;
+  input: ListRulesPageInput;
   visibility?: RuleVisibility;
 }) {
   const where = ruleWhere({ ...params.input, visibility: params.visibility });
@@ -184,13 +191,19 @@ export async function listRules(params: {
   return { rules, totalItems };
 }
 
+export type ListRulesCursorInput = Omit<ListRulesPageInput, "page"> & {
+  cursor?: { createdAt: Date; id: string };
+};
+
 export async function listRulesCursor(params: {
   prisma: PrismaClient;
-  input: Omit<ListRulesInput, "page"> & {
-    cursor?: { createdAt: Date; id: string };
-  };
+  input: ListRulesCursorInput;
+  visibility?: RuleVisibility;
 }) {
-  const baseWhere = ruleWhere(params.input);
+  const baseWhere = ruleWhere({
+    ...params.input,
+    visibility: params.visibility,
+  });
   const where: Prisma.EvaluationRuleWhereInput = params.input.cursor
     ? {
         AND: [
@@ -595,6 +608,33 @@ export async function listSelectedRuleIds(params: {
   return rules.map(({ id }) => id);
 }
 
+export function listRuleAssignments(params: {
+  prisma: RulePrisma;
+  projectId: string;
+  ruleIds: string[];
+  enabled?: boolean;
+  visibility?: RuleVisibility;
+}) {
+  return params.prisma.evaluationRule.findMany({
+    where: {
+      projectId: params.projectId,
+      id: { in: params.ruleIds },
+      ...(params.enabled === undefined
+        ? {}
+        : {
+            status: params.enabled
+              ? JobConfigState.ACTIVE
+              : JobConfigState.INACTIVE,
+          }),
+      ...visibleRuleWhere(params.visibility),
+    },
+    select: {
+      targetObject: true,
+      assignments: { select: { evaluatorId: true, variableMapping: true } },
+    },
+  });
+}
+
 export async function replaceAssignments(params: {
   prisma: RulePrisma;
   projectId: string;
@@ -698,7 +738,7 @@ export async function countRulesForEvaluators(params: {
 }
 
 export async function listRulesForEvaluator(params: {
-  prisma: PrismaClient;
+  prisma: RulePrisma;
   projectId: string;
   evaluatorId: string;
   visibility?: RuleVisibility;

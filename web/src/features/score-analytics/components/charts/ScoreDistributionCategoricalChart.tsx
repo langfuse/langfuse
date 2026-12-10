@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { useMemo } from "react";
 import { BarChart } from "@/src/components/design-system/charts/BarChart/BarChart";
 import { StackedBarChart } from "@/src/components/design-system/charts/StackedBarChart/StackedBarChart";

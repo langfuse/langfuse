@@ -1,5 +1,7 @@
+/* eslint-disable @repo/no-length-as-boolean */
 "use client";
 
+import { clsx } from "clsx";
 import {
   autoUpdate,
   flip,
@@ -29,9 +31,8 @@ import { Check, Search, X, type IconComponent } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import Link from "next/link";
 import * as React from "react";
-import { cn } from "@/src/utils/tailwind";
 
-import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
+import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
@@ -696,9 +697,9 @@ function DropdownMenuNode({
         )}
         <span className="flex min-w-0 flex-1 flex-col text-left">
           <span
-            className={cn(
+            className={clsx(
               "overflow-hidden text-ellipsis whitespace-nowrap",
-              item.type === "entity" && "font-medium",
+              item.type === "entity" && "font-bold",
             )}
             title={item.disabled?.reason ?? item.title}
           >
@@ -902,7 +903,7 @@ function DropdownMenuNode({
               }}
               className={menuVariants({
                 width,
-                className: cn(
+                className: clsx(
                   description && "w-80",
                   noCapture && "ph-no-capture",
                 ),
@@ -918,7 +919,7 @@ function DropdownMenuNode({
             >
               {hasHeader ? (
                 <div
-                  className={cn(
+                  className={clsx(
                     "bg-popover text-muted-foreground sticky top-0 z-1 px-3 pt-2.5 text-xs font-bold",
                     search && "pb-1",
                   )}
@@ -982,7 +983,7 @@ function DropdownMenuNode({
               ) : null}
               {search ? (
                 <div
-                  className={cn(
+                  className={clsx(
                     "border-border bg-popover sticky top-0 z-1 flex h-9 items-stretch border-b",
                     hasHeader && "border-t",
                   )}
@@ -1081,9 +1082,15 @@ function DropdownMenuNode({
 }
 
 function DropdownSubmenu(
-  props: Omit<
+  props: Pick<
     React.ComponentProps<typeof ControlledDropdownMenu>,
-    "open" | "onOpenChange"
+    | "items"
+    | "disabled"
+    | "maxHeight"
+    | "placement"
+    | "ariaLabel"
+    | "search"
+    | "children"
   >,
 ) {
   const [open, onOpenChange] = React.useState(false);

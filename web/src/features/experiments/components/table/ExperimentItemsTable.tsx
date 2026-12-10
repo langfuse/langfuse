@@ -1,5 +1,4 @@
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
-/* eslint-disable @repo/no-style-props */
 import { useRouter } from "next/router";
 import { useExperimentResultsState } from "@/src/features/experiments/hooks/useExperimentResultsState";
 import { buildExperimentFilterContextId } from "@/src/features/experiments/lib/experiment-filter-context";
@@ -84,7 +83,6 @@ import {
 } from "@/src/features/scores/lib/scoreColumns";
 import { composeAggregateScoreKey } from "@/src/features/scores/lib/aggregateScores";
 import { createScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   ExperimentCompareTable,
   LIST_VIEW_ROW_HEIGHTS,
@@ -259,7 +257,6 @@ const StackedExperimentCell = ({
   allExperimentIds,
   colorExperimentIds,
   renderValue,
-  className,
   row,
   onExperimentClick,
 }: {
@@ -267,7 +264,6 @@ const StackedExperimentCell = ({
   allExperimentIds: string[];
   colorExperimentIds?: string[];
   renderValue: (exp: ExperimentItemData) => React.ReactNode;
-  className?: string;
   row?: ExperimentItemsTableRow;
   /** Clicking one experiment's line opens that run, not the row's baseline. */
   onExperimentClick?: ExperimentCellClickHandler;
@@ -279,7 +275,7 @@ const StackedExperimentCell = ({
 
   return (
     <div
-      className={cn("grid h-full min-h-0", className)}
+      className="grid h-full min-h-0"
       style={{
         gridTemplateRows: `repeat(${Math.max(allExperimentIds.length, 1)}, minmax(0, 1fr))`,
       }}
@@ -1302,7 +1298,7 @@ export default function ExperimentItemsTable({
         enableHiding: true,
         cell: () => {
           return isObservationScoreColumnsLoading ? (
-            <Skeleton className="h-3 w-1/2" />
+            <div className="bg-skeleton h-3 w-1/2 rounded-md" />
           ) : null;
         },
         columns: observationExperimentScoreColumns,
@@ -1314,7 +1310,7 @@ export default function ExperimentItemsTable({
         enableHiding: true,
         cell: () => {
           return isTraceScoreColumnsLoading ? (
-            <Skeleton className="h-3 w-1/2" />
+            <div className="bg-skeleton h-3 w-1/2 rounded-md" />
           ) : null;
         },
         columns: traceExperimentScoreColumns,

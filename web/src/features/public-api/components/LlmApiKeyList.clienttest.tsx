@@ -4,7 +4,6 @@ import { QueryParamProvider } from "use-query-params";
 import { WindowHistoryAdapter } from "use-query-params/adapters/window";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { api } from "@/src/utils/api";
 import { LlmApiKeyList } from "./LlmApiKeyList";
 
@@ -17,9 +16,9 @@ const organizationQueryResult = vi.hoisted(() => ({
 vi.mock("@/src/components/layouts/header", () => ({
   default: () => null,
 }));
-vi.mock("@/src/components/ui/InfoTooltip/InfoTooltip", () => ({
-  InfoTooltip: ({ children, label }: PropsWithChildren<{ label: string }>) => (
-    <span aria-label={label}>{children}</span>
+vi.mock("@/src/components/design-system/InfoHint/InfoHint", () => ({
+  InfoHint: ({ content, label }: { content: string; label: string }) => (
+    <span aria-label={label}>{content}</span>
   ),
 }));
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
@@ -78,9 +77,7 @@ vi.mock("@/src/utils/api", () => ({
 function TestProvider({ children }: PropsWithChildren) {
   return (
     <QueryParamProvider adapter={WindowHistoryAdapter}>
-      <TooltipProvider>
-        <LayerProvider>{children}</LayerProvider>
-      </TooltipProvider>
+      <LayerProvider>{children}</LayerProvider>
     </QueryParamProvider>
   );
 }

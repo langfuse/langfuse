@@ -249,12 +249,15 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         ("provider_connection_id", "connection.id"),
         ("connection_name", "connection.name"),
         ("provider", "connection.provider"),
+        ("virtual_model", "virtual_model"),
+        ("routing_attempt", "routing.attempt"),
     ] {
         if let Some(value) = facts.metadata.get(source).filter(|value| !value.is_null()) {
             metadata.insert(format!("langfuse.gateway.{target}"), value.clone());
         }
     }
     metadata.extend(guardrail_metadata(facts));
+    metadata.extend(group_spend_limit_metadata(facts));
     for (key, value) in [
         ("model.requested", &facts.inference.requested_model),
         ("model.upstream", &facts.upstream_model),
@@ -311,6 +314,24 @@ fn generation_metadata(facts: &InferenceFacts) -> Map<String, Value> {
                 json!(MAX_INPUT_CAPTURE_BYTES),
             );
         }
+    }
+    metadata
+}
+
+/// Per-budget metadata keys (`langfuse.gateway.budgets.<id> = "charged"`),
+/// so `ClickHouse` sums exact spend per shared budget via `idx_metadata_names`
+/// without reading `metadata_values` or drifting when group membership changes.
+fn group_spend_limit_metadata(facts: &InferenceFacts) -> Map<String, Value> {
+    let mut metadata = Map::new();
+    let Some(limit_ids) = facts
+        .metadata
+        .get("group_spend_limit_ids")
+        .and_then(Value::as_array)
+    else {
+        return metadata;
+    };
+    for id in limit_ids.iter().filter_map(Value::as_str) {
+        metadata.insert(format!("langfuse.gateway.budgets.{id}"), json!("charged"));
     }
     metadata
 }
@@ -401,6 +422,9 @@ fn upstream_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         "langfuse.gateway.request.body_bytes".into(),
         json!(facts.request_body_bytes),
     );
+    if facts.usage_estimated {
+        metadata.insert("langfuse.gateway.usage.estimated".into(), json!(true));
+    }
     if facts.http_status.is_some() {
         metadata.insert(
             "langfuse.gateway.response.body_bytes".into(),
@@ -463,6 +487,11 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
             message.push_str(error);
         }
         ("ERROR", Some(message))
+    } else if facts.client_disconnected {
+        (
+            "WARNING",
+            Some("Client disconnected before the provider responded".into()),
+        )
     } else if facts.outcome == RelayOutcome::Cancelled
         && facts.inference.provider_status.as_deref() != Some("completed")
     {
@@ -565,6 +594,8 @@ mod tests {
             response_body_bytes: 256,
             metadata: json!({"ingestion_mode": "full", "key_id": "key", "key_metadata": {"team": "search"}}),
             outcome: RelayOutcome::Eof,
+            client_disconnected: false,
+            usage_estimated: false,
             charged_cost_details: None,
             rejection: None,
             inference: crate::capture::ProviderFacts::default(),
@@ -751,6 +782,7 @@ mod tests {
         facts.metadata["organization_id"] = json!("org");
         facts.metadata["provider_connection_id"] = json!("connection");
         facts.metadata["key_owner_user_id"] = json!("user");
+        facts.metadata["group_spend_limit_ids"] = json!(["group-limit-1"]);
         facts.metadata["key_metadata"] = json!({
             "team": "search", "enabled": true, "cost_center": 42,
             "langfuse.gateway.response.status_code": 500,
@@ -775,6 +807,10 @@ mod tests {
             assert!(metadata.get(key).is_none(), "{key}");
         }
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.team"], "search");
+        assert_eq!(
+            metadata["langfuse.gateway.budgets.group-limit-1"],
+            "charged"
+        );
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],

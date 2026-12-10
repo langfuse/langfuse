@@ -18,6 +18,7 @@ function useInvalidateModelLists() {
     onOrganizationSuccess: () => {
       utils.organizationModels.invalidate();
       utils.models.invalidate();
+      utils.aiGateway.getModelPrices.invalidate();
     },
   };
 }

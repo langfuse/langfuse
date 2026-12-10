@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ProjectScope } from "../../features/rbac/projectAccessRights";
 import { hasProjectAccessByRole } from "../../features/rbac/projectAccessRights";
 import { Role } from "../../db";
-import { IN_APP_AGENT_REDIRECT_TOOL_NAME } from "../constants";
+import { IN_APP_AGENT_PRODUCT_URL_TOOL_NAME } from "../constants";
 import {
   buildInAppAgentToolApprovalEvent,
   type InAppAgentToolApprovalSource,
@@ -400,6 +400,18 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "dashboards:CUD" },
   },
+  convertDashboardPlacement: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  saveDashboardWidget: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  getDashboardWidgetGuide: {
+    approval: "auto",
+    availability: { scope: "dashboards:read" },
+  },
   listDashboardWidgets: {
     approval: "auto",
     availability: { scope: "dashboards:read" },
@@ -456,7 +468,7 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "topics:read" },
   },
-  listTopicRules: {
+  listTopicMaps: {
     approval: "auto",
     availability: { scope: "topics:read" },
   },
@@ -519,7 +531,7 @@ export async function createInAppAgentMcpRunOverride(params: {
 }
 
 export const IN_APP_AGENT_AUTO_APPROVED_EXTERNAL_TOOL_NAMES = new Set([
-  IN_APP_AGENT_REDIRECT_TOOL_NAME,
+  IN_APP_AGENT_PRODUCT_URL_TOOL_NAME,
 ]);
 
 export const IN_APP_AGENT_SANDBOX_TOOL_NAMES = new Set([
@@ -594,6 +606,19 @@ export type InAppAgentToolPolicy = {
   readonly available: ReadonlySet<InAppAgentLangfuseMcpToolName>;
   readonly autoApproved: ReadonlySet<InAppAgentLangfuseMcpToolName>;
 };
+
+export function createHaloAutomationToolPolicy(
+  scopes: readonly ProjectScope[],
+): InAppAgentToolPolicy {
+  const allowed = new Set(
+    [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
+      const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+      const { scope } = policy.availability;
+      return policy.approval === "auto" && scopes.includes(scope);
+    }),
+  );
+  return { available: allowed, autoApproved: allowed };
+}
 
 export function createInAppAgentToolPolicy(params: {
   userAccess?: InAppAgentUserAccess;

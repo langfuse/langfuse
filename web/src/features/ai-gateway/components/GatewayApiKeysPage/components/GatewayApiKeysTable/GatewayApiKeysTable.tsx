@@ -8,7 +8,6 @@ import { createBadgeListTableColumn } from "@/src/components/design-system/table
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 import type {
   AsyncTableData,
@@ -24,6 +23,10 @@ import {
 import { GatewayApiKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeysEmptyState/GatewayApiKeysEmptyState";
 import { GatewayDefaultBudgetTag } from "@/src/features/ai-gateway/components/GatewayDefaultBudgetTag/GatewayDefaultBudgetTag";
 import { GatewaySpendBudgetBadge } from "@/src/features/ai-gateway/components/GatewaySpendBudgetBadge/GatewaySpendBudgetBadge";
+import {
+  GatewaySubjectFilterDropdown,
+  type GatewaySubjectFilterDropdownProps,
+} from "@/src/features/ai-gateway/components/GatewaySubjectFilterDropdown/GatewaySubjectFilterDropdown";
 import { GatewayApiKeyModelsCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyModelsCell/GatewayApiKeyModelsCell";
 import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
@@ -58,7 +61,7 @@ type GatewayApiKey = {
   spentUsd?: number;
 };
 
-const lastUsedSkeleton = <Skeleton className="h-4 w-1/2" />;
+const lastUsedSkeleton = <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
 
 /** `isTracked` is false when gateway traffic is not recorded (ingestion mode `NONE` or no active ingestion project). */
 type GatewayApiKeysLastUsedState =
@@ -68,7 +71,9 @@ type GatewayApiKeysLastUsedState =
 
 type GatewayApiKeysSpendState = { status: "loading" | "error" | "success" };
 
-const budgetSkeleton = <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />;
+const budgetSkeleton = (
+  <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />
+);
 
 export function GatewayApiKeysTable({
   data,
@@ -81,6 +86,8 @@ export function GatewayApiKeysTable({
   ingestionProjectId,
   pagination,
   search,
+  userFilter,
+  groupFilter,
   orderBy,
   setOrderBy,
 }: Pick<TableProps<GatewayApiKey>, "orderBy" | "setOrderBy"> & {
@@ -95,10 +102,15 @@ export function GatewayApiKeysTable({
   ingestionProjectId?: string | null;
   pagination: PaginationBarProps;
   search: { value: string; onChange: (value: string) => void };
+  userFilter?: GatewaySubjectFilterDropdownProps;
+  groupFilter?: GatewaySubjectFilterDropdownProps;
 }) {
-  const hasSearch = search.value.trim().length > 0;
+  const hasFilters =
+    search.value.trim().length > 0 ||
+    (userFilter?.value.length ?? 0) > 0 ||
+    (groupFilter?.value.length ?? 0) > 0;
   /** An out-of-range page is also empty; it keeps the table so its pagination can page back. */
-  const hasNoKeys = !hasSearch && pagination.totalCount === 0;
+  const hasNoKeys = !hasFilters && pagination.totalCount === 0;
   const columns: LangfuseColumnDef<GatewayApiKey>[] = [
     createDateTableColumn<GatewayApiKey>({
       accessorFn: (row) => row.apiKey.createdAt,
@@ -203,7 +215,7 @@ export function GatewayApiKeysTable({
       sensitive: true,
       hideBelowMd: true,
       enableResizing: false,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       renderCell: (patterns) => (
         <GatewayApiKeyModelsCell patterns={patterns ?? null} />
       ),
@@ -264,6 +276,7 @@ export function GatewayApiKeysTable({
   return (
     <TableCard
       tableName="gatewayApiKeys"
+      height="fill"
       columns={columns}
       data={data}
       orderBy={orderBy}
@@ -275,9 +288,35 @@ export function GatewayApiKeysTable({
           ? undefined
           : { ...search, placeholder: "Search by name or user" }
       }
+      filters={
+        hasNoKeys
+          ? undefined
+          : [
+              ...(userFilter
+                ? [
+                    {
+                      id: "users",
+                      type: "custom" as const,
+                      content: <GatewaySubjectFilterDropdown {...userFilter} />,
+                    },
+                  ]
+                : []),
+              ...(groupFilter
+                ? [
+                    {
+                      id: "groups",
+                      type: "custom" as const,
+                      content: (
+                        <GatewaySubjectFilterDropdown {...groupFilter} />
+                      ),
+                    },
+                  ]
+                : []),
+            ]
+      }
       noResultsMessage={
-        hasSearch
-          ? "No gateway keys match the current search."
+        hasFilters
+          ? "No gateway keys match the current filters."
           : "No gateway keys created."
       }
       emptyState={

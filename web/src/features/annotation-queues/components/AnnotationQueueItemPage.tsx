@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Card } from "@/src/components/ui/card";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import {
@@ -66,7 +65,8 @@ type QueuePageProps = {
 export function AnnotationQueueItemPage(props: QueuePageProps) {
   const router = useRouter();
   const { status } = useSession();
-  if (!router.isReady) return <Skeleton className="h-full w-full" />;
+  if (!router.isReady)
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   const singleItem = router.query.singleItem === "true";
   return (
     <AnnotationQueueRunLoader
@@ -154,7 +154,8 @@ function AnnotationQueueRunLoader({
     refetchOnReconnect: false,
     meta: { toastOperation: "annotation_queue.load" },
   });
-  if (bootstrap.isPending) return <Skeleton className="h-full w-full" />;
+  if (bootstrap.isPending)
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   if (bootstrap.isError) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
@@ -391,7 +392,7 @@ function AnnotationQueueRunContent({
     queueConfigsLoading ||
     objectData.isLoading
   ) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   if (!relevantItem && !(itemId && seenItemIds.includes(itemId))) {

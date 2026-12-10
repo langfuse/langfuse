@@ -12,7 +12,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  selectTriggerClassName,
+  selectTriggerButtonClassName,
 } from "@/src/components/ui/select";
 import {
   Popover,
@@ -41,29 +41,16 @@ const DEFAULT_CHOICES: ScoreOutputChoice[] = [{ label: "" }, { label: "" }];
 const DEFAULT_MIN_VALUE = "0";
 const DEFAULT_MAX_VALUE = "1";
 
-export type ScoreOutputConstraints = {
-  dataTypes?: ScoreOutputDataType[];
-  allowMultipleMatches?: boolean;
-};
-
 export function ScoreOutputSection({
   state,
   onChange,
   readOnly = false,
-  constraints,
 }: {
   state: ScoreOutputSelectorState;
   onChange: (next: ScoreOutputSelectorState) => void;
   readOnly?: boolean;
-  constraints?: ScoreOutputConstraints;
 }) {
   const boundsId = useId();
-  const dataTypeOptions = constraints?.dataTypes
-    ? DATA_TYPE_OPTIONS.filter((option) =>
-        constraints.dataTypes?.includes(option.value),
-      )
-    : DATA_TYPE_OPTIONS;
-  const allowMultipleMatches = constraints?.allowMultipleMatches ?? true;
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
   const [editingChoiceIndex, setEditingChoiceIndex] = useState<number | null>(
     null,
@@ -133,8 +120,7 @@ export function ScoreOutputSection({
         <span className="text-muted-foreground w-16 shrink-0 font-bold">
           Return
         </span>
-        {state.dataType === ScoreDataTypeEnum.CATEGORICAL &&
-        allowMultipleMatches ? (
+        {state.dataType === ScoreDataTypeEnum.CATEGORICAL && (
           <Select
             value={state.shouldAllowMultipleMatches ? "multiple" : "one"}
             disabled={readOnly}
@@ -156,14 +142,10 @@ export function ScoreOutputSection({
               <SelectItem value="multiple">multiple</SelectItem>
             </SelectContent>
           </Select>
-        ) : (
-          !allowMultipleMatches && (
-            <span className="text-muted-foreground">one</span>
-          )
         )}
         <Select
           value={state.dataType}
-          disabled={readOnly || dataTypeOptions.length < 2}
+          disabled={readOnly}
           onValueChange={(value) =>
             handleDataTypeChange(value as ScoreOutputDataType)
           }
@@ -172,7 +154,7 @@ export function ScoreOutputSection({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {dataTypeOptions.map((option) => (
+            {DATA_TYPE_OPTIONS.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>
@@ -194,15 +176,14 @@ export function ScoreOutputSection({
             ) : null}
             <Popover>
               <PopoverTrigger asChild>
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  className={cn(selectTriggerClassName, "w-auto")}
+                  className={cn(selectTriggerButtonClassName, "w-auto")}
                   disabled={readOnly}
                 >
                   {numericBoundsLabel}
                   <DropdownIndicator />
-                </Button>
+                </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-72">
                 <div className="flex flex-col gap-4">
@@ -272,10 +253,9 @@ export function ScoreOutputSection({
                 onDone={() => setEditingChoiceIndex(null)}
               >
                 <PopoverTrigger asChild>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    className={cn(selectTriggerClassName, "w-auto")}
+                    className={cn(selectTriggerButtonClassName, "w-auto")}
                     disabled={readOnly}
                   >
                     <span>
@@ -299,7 +279,7 @@ export function ScoreOutputSection({
                       </Tooltip>
                     ) : null}
                     {!readOnly ? <DropdownIndicator /> : null}
-                  </Button>
+                  </button>
                 </PopoverTrigger>
               </CategoryEditorPopover>
             ))}

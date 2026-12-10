@@ -4,6 +4,7 @@ import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { TopicsEmptyState } from "./TopicsEmptyState";
 import {
   type Facet,
+  type TopicTracingTarget,
   type TopicTraceQuery,
   type UseTopicTraces,
 } from "./facet-topics";
@@ -14,6 +15,7 @@ import {
 import { TopicTreemap } from "./TopicTreemap";
 import { TopicTraceList } from "./TopicTraceList";
 import { TopicsSplit } from "./TopicsSplit";
+import { pickedTopicFilters, topicTracingFilters } from "./topic-trace-filters";
 import { useTopicsCapture } from "./useTopicsCapture";
 
 type TopicTreemapViewProps = {
@@ -85,11 +87,11 @@ export function TopicTreemapView({
           swatchColor={selected?.color}
           traces={traces}
           totalCount={selected ? selected.count : facet.counts.total}
-          tracingTopic={
-            !selected || selected.id === UNASSIGNED_TOPIC_ID
-              ? undefined
-              : { facet, name: selected.name }
-          }
+          tracingTopic={treemapTracingTarget(
+            facet,
+            selected?.id,
+            showUnassigned,
+          )}
           topicColors={new Map(topics.map((topic) => [topic.id, topic.color]))}
           peekView={peekView}
           tracePanelRef={horizontal ? tracePanelRef : undefined}
@@ -103,4 +105,21 @@ export function TopicTreemapView({
 function topicQuery(topicId: string): TopicTraceQuery {
   if (topicId === UNASSIGNED_TOPIC_ID) return { assigned: false };
   return { topicIds: { operator: "any of", values: [topicId] } };
+}
+
+function treemapTracingTarget(
+  facet: Facet,
+  selectedId: string | undefined,
+  showUnassigned: boolean,
+): TopicTracingTarget | undefined {
+  // A picked unassigned tile has no topic filter, so it gets no link.
+  if (selectedId === UNASSIGNED_TOPIC_ID) return undefined;
+  const filters = topicTracingFilters(
+    selectedId ? pickedTopicFilters(facet.name, selectedId) : [],
+    null,
+    facet,
+    [facet],
+    { assignedOnly: !showUnassigned },
+  );
+  return filters ? { facet, filters } : undefined;
 }

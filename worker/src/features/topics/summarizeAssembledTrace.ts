@@ -13,13 +13,15 @@ import {
   getCurrentSpan,
   instrumentAsync,
   isInternalEvalEnvironment,
-  prepareAssembledTopicTranscript,
   recordIncrement,
-  renderStoredTopicText,
-  TOPICS_TEXT_VERSION,
   type ExecutionIssue,
   type Transcript,
 } from "@langfuse/shared/src/server";
+import {
+  prepareAssembledTopicTranscript,
+  renderStoredTopicText,
+  TOPICS_TEXT_VERSION,
+} from "@langfuse/shared/topics/server";
 import { context as otelContext } from "@opentelemetry/api";
 import { env as workerEnv } from "../../env";
 import { TopicMetrics, type TopicResult } from "./metrics";
@@ -326,21 +328,13 @@ async function summarizeTraceFacets(params: {
     for (const facet of facets) outcome(facet, "empty_input", "rule");
     return undefined;
   }
-  const { text, visibleReply } = renderStoredTopicText(
+  const { text, response } = renderStoredTopicText(
     params.transcript,
     params.executionIssues,
   );
-  // How often the `visible reply` line says "none", and what those runs ended on: per project via the span,
-  // overall via the counter.
-  const ending = visibleReply.noneEnding ?? "has_reply";
-  getCurrentSpan()?.setAttributes({
-    "langfuse.topics.visible_reply": visibleReply.value,
-    "langfuse.topics.visible_reply_none_ending": ending,
-  });
-  recordIncrement("langfuse.topics.visible_reply", 1, {
-    visible_reply: visibleReply.value,
-    none_ending: ending,
-  });
+  // What runs respond with, per project via the span and overall via the counter.
+  getCurrentSpan()?.setAttribute("langfuse.topics.response", response);
+  recordIncrement("langfuse.topics.response", 1, { response });
   metrics.summaryInputCharacters(
     "text",
     text.length,

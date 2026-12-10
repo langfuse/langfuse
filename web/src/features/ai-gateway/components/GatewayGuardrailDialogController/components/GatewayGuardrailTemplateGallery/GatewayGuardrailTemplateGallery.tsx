@@ -1,4 +1,5 @@
-import { ChevronRight } from "@langfuse/icons";
+import { ArrowUpRight, ChevronRight, Split } from "@langfuse/icons";
+import { LakeraMark } from "@langfuse/icons/brand";
 import { SiOpenai } from "@langfuse/icons/si";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -7,10 +8,13 @@ import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   type GatewayGuardrailTemplate,
   type GatewayGuardrailTemplatePreview,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
+import { buildGatewayFeatureRequestUrl } from "@/src/features/ai-gateway/fns/buildGatewayFeatureRequestUrl";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayGuardrailTemplateGallery.module.css";
+
+const REQUEST_GUARDRAIL_URL = buildGatewayFeatureRequestUrl("guardrail");
 
 const BUILT_IN_TEMPLATES = GATEWAY_GUARDRAIL_TEMPLATES.filter(
   (template) => !template.external,
@@ -45,8 +49,19 @@ export function GatewayGuardrailTemplateGallery({
 
   return (
     <>
-      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 border-b px-4 pb-3 text-xs">
-        Choose what to detect.
+      <p className="bg-modal text-muted-foreground relative -mt-3 shrink-0 px-4 pb-3 text-sm">
+        Choose what to detect, or{" "}
+        <a
+          href={REQUEST_GUARDRAIL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-foreground hover:text-foreground/80 focus-visible:ring-ring inline-flex items-center gap-0.5 rounded-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+        >
+          <span className="underline underline-offset-2">
+            request a new one
+          </span>
+          <ArrowUpRight size="sm" aria-hidden />
+        </a>
       </p>
       <Tabs value={activeTab} onValueChange={handleTabChange} layout="fill">
         <Tabs.List
@@ -192,13 +207,17 @@ function TemplatePreview({
         return <AwsColorLogo />;
       case "openai":
         return <SiOpenai size="xl" aria-hidden />;
+      case "lakera":
+        return <LakeraMark size="xl" aria-hidden />;
+      case "decision_model":
+        return <Split size="xl" aria-hidden />;
     }
   }
   return (
     <span className="bg-popover/95 border-border/60 flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs shadow-2xs">
       <span className="text-muted-foreground shrink-0">{preview.label}:</span>
       <span
-        className="text-foreground truncate font-medium"
+        className="text-foreground truncate font-bold"
         title={preview.value}
       >
         {preview.value}

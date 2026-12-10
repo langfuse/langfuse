@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * JsonRowFixed - Fixed column content (line number + expand button)
  *
@@ -22,8 +21,6 @@ export interface JsonRowFixedProps {
   currentMatchIndexInRow?: number;
   onToggleExpansion?: (rowId: string) => void;
   stringWrapMode?: "nowrap" | "truncate" | "wrap";
-  className?: string;
-  isToggling?: boolean; // Show spinner when this row is being toggled
 }
 
 export function JsonRowFixed({
@@ -38,8 +35,6 @@ export function JsonRowFixed({
   currentMatchIndexInRow,
   onToggleExpansion,
   stringWrapMode = "wrap",
-  className,
-  isToggling = false,
 }: JsonRowFixedProps) {
   // Calculate background based on search match
   const backgroundColor = (() => {
@@ -54,7 +49,6 @@ export function JsonRowFixed({
 
   return (
     <div
-      className={className}
       style={{
         position: "relative",
         display: "flex",
@@ -84,7 +78,6 @@ export function JsonRowFixed({
         isExpandable={row.isExpandable}
         onClick={() => onToggleExpansion?.(row.id)}
         theme={theme}
-        isToggling={isToggling}
       />
 
       {/* Match count badge (positioned absolutely in top-right corner) */}
@@ -103,7 +96,7 @@ export function JsonRowFixed({
               minWidth: "16px",
               height: "14px",
               fontSize: "9px",
-              fontWeight: 600,
+              fontWeight: "var(--font-weight-bold)",
               borderRadius: "7px",
               backgroundColor: theme.searchMatchBackground,
               color: theme.foreground,

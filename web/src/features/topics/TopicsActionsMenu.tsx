@@ -63,6 +63,19 @@ export function TopicsActionsMenu({
           }}
         />
       )}
+      {actions.deleteSelected && (
+        <HeaderActionMenuRow
+          label={actions.deleteSelected.label}
+          icon={<actions.deleteSelected.icon size="base" color="destructive" />}
+          variant="destructive"
+          disabled={Boolean(actions.deleteSelected.disabledReason)}
+          disabledReason={actions.deleteSelected.disabledReason}
+          onClick={() => {
+            closeMenu();
+            actions.deleteSelected?.onSelect();
+          }}
+        />
+      )}
     </>
   );
 }

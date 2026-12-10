@@ -1,4 +1,3 @@
-/* eslint-disable boundaries/dependencies */
 "use client";
 
 import * as React from "react";
@@ -6,7 +5,9 @@ import * as React from "react";
 import { Banner } from "../Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+// eslint-disable-next-line boundaries/dependencies -- Existing confirmation input.
 import { Input } from "@/src/components/ui/input";
+// eslint-disable-next-line boundaries/dependencies -- Existing confirmation input label.
 import { Label } from "@/src/components/ui/label";
 
 type ConfirmationDialogValueCallback<TValue, TResult> = [TValue] extends [
@@ -26,6 +27,7 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled = false,
   error,
   loading: externalLoading = false,
+  noCapture = false,
   onAfterDismiss,
   onConfirm,
   text,
@@ -41,6 +43,8 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled?: boolean;
   error?: string;
   loading?: boolean;
+  /** Blocks the dialog from session replay, for titles or text with customer data. */
+  noCapture?: boolean;
   onAfterDismiss?: () => void;
   onConfirm: ConfirmationDialogValueCallback<TValue, void | Promise<void>>;
   text: ConfirmationDialogContent<TValue>;
@@ -81,6 +85,7 @@ function ConfirmationDialogController<TValue = undefined>({
       }}
       renderDialog={({ closeDialog }) => (
         <Dialog
+          noCapture={noCapture}
           title={resolvedTitle}
           actions={[
             {
@@ -114,7 +119,7 @@ function ConfirmationDialogController<TValue = undefined>({
             <p className="text-muted-foreground text-sm">{resolvedText}</p>
             {error ? (
               <Banner variant="error" title="Error">
-                <p className="whitespace-pre-wrap">{error}</p>
+                <p className="ph-no-capture whitespace-pre-wrap">{error}</p>
               </Banner>
             ) : null}
             {requiresConfirmationInput ? (
