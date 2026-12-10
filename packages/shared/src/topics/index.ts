@@ -7,7 +7,7 @@ import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 export {
   BUILT_IN_TOPIC_FACETS,
   DEFAULT_TOPIC_FACETS,
-  latestBuiltInTopicFacetVersion,
+  latestReleasedBuiltInTopicFacetVersion,
   resolveBuiltInTopicFacetUpdate,
   type BuiltInTopicFacet,
   type BuiltInTopicFacetVersion,
@@ -406,11 +406,95 @@ export function reportedTopicSummaryState(
     : state;
 }
 
+const topicFacetClusteringModeSchema = z.enum(["per_label", "global"]);
+
+const topicLabelValueSchema = z.string().trim().min(1).max(64);
+
+const topicFacetLabelsDefinitionSchema = z.object({
+  description: z.string().trim().max(500).optional(),
+  options: z
+    .array(
+      z.object({
+        value: topicLabelValueSchema,
+        description: z.string().trim().max(500).optional(),
+      }),
+    )
+    .min(2, "Add at least 2 options.")
+    .max(20, "Use at most 20 options."),
+  shouldAllowMultipleMatches: z.literal(false).default(false),
+});
+
+export const topicFacetOutputDefinitionSchema = z
+  .object({ labels: topicFacetLabelsDefinitionSchema.optional() })
+  .superRefine((value, ctx) => {
+    const values = new Set<string>();
+    value.labels?.options.forEach(({ value: label }, index) => {
+      if (values.has(label.toLowerCase()))
+        ctx.addIssue({
+          code: "custom",
+          message: "Options must be unique.",
+          path: ["labels", "options", index, "value"],
+        });
+      values.add(label.toLowerCase());
+    });
+  });
+export type TopicFacetOutputDefinition = z.infer<
+  typeof topicFacetOutputDefinitionSchema
+>;
+
+/** How maps are built from a facet's summaries and how views show them; unversioned. */
+export const topicFacetSettingsSchema = z.object({
+  clustering: z
+    .object({
+      mode: topicFacetClusteringModeSchema.default("per_label"),
+      /** Labeled, but left out of the map. */
+      excludedLabels: z.array(topicLabelValueSchema).default([]),
+    })
+    .default({ mode: "per_label", excludedLabels: [] }),
+  display: z
+    .object({
+      /** Hidden in views until picked. */
+      hiddenLabels: z.array(topicLabelValueSchema).default([]),
+    })
+    .default({ hiddenLabels: [] }),
+});
+export type TopicFacetSettings = z.infer<typeof topicFacetSettingsSchema>;
+export const DEFAULT_TOPIC_FACET_SETTINGS = topicFacetSettingsSchema.parse({});
+
+/** The label values a facet version lets the model pick, in their defined order. */
+export function topicFacetLabelValues(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): string[] {
+  return outputDefinition?.labels?.options.map((option) => option.value) ?? [];
+}
+
+/** Returns the primary single-select category label for a summary or topic, if any. */
+export function primaryTopicLabel(
+  labels: readonly string[] | undefined,
+): string | null {
+  return labels?.[0] ?? null;
+}
+
+/** Strips a redundant leading "<Label>: " prefix when displaying a summary alongside its label badge. */
+export function stripLeadingTopicLabel(
+  summary: string,
+  labels: readonly string[] | undefined,
+): string {
+  const label = primaryTopicLabel(labels);
+  if (!label) return summary;
+  const trimmed = summary.trim();
+  const prefix = `${label}:`;
+  if (trimmed.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase())
+    return summary;
+  return trimmed.slice(prefix.length).trimStart();
+}
+
 export interface TopicFacetVersion {
   projectId: string;
   facetId: string;
   version: number;
   prompt: string;
+  outputDefinition?: TopicFacetOutputDefinition | null;
   createdAt: string;
 }
 export interface TopicFacet {
@@ -420,6 +504,8 @@ export interface TopicFacet {
   description: string;
   isBuiltIn: boolean;
   versions: TopicFacetVersion[];
+  /** Stored settings, else the built-in defaults; only labels of the newest version. */
+  settings: TopicFacetSettings;
 }
 export const topicSourceSchema = z.union([
   z.object({
@@ -444,6 +530,7 @@ export type TopicSummary = z.infer<typeof topicSourceSchema> & {
   unitStartTime: string;
   state: TopicSummaryState;
   summary: string;
+  labels?: string[];
   embedding: number[];
   transcriptId: string;
   transcriptVersion: string;
@@ -496,6 +583,10 @@ export interface TopicDefinition {
     "facetId" | "facetVersion" | "traceId" | "sessionId"
   >[];
   metadata: Record<string, unknown>;
+  /** Stable ID of the parent topic; absent at the top level. */
+  parentTopicId?: string;
+  /** A parent groups other topics and is never assigned traces; absent for a leaf. */
+  kind?: "parent";
 }
 
 /** Compares finite classifier geometry with a bounded Float64 roundoff tolerance. */

@@ -147,6 +147,41 @@ describe("Topics eval-backed configuration", () => {
     ).rejects.toThrow(/built-in/i);
   });
 
+  it("keeps facet settings across versions and drops labels a newer version removed", async () => {
+    const options = (...values: string[]) => ({
+      labels: {
+        options: values.map((value) => ({ value })),
+        shouldAllowMultipleMatches: false as const,
+      },
+    });
+    const prompt = "Describe how likely the run needs a human.";
+    const facet = await createTopicFacet({
+      projectId,
+      name: "Escalation risk",
+      description: "",
+      prompt,
+      outputDefinition: options("Low", "Medium", "High"),
+      settings: {
+        clustering: { mode: "per_label", excludedLabels: ["Low"] },
+        display: { hiddenLabels: ["Medium"] },
+      },
+    });
+    await createTopicFacetVersion({
+      projectId,
+      facetId: facet.id,
+      prompt,
+      outputDefinition: options("Medium", "High"),
+    });
+    const stored = (await listTopicFacets(projectId)).find(
+      ({ id }) => id === facet.id,
+    );
+    expect(stored?.versions).toHaveLength(2);
+    expect(stored?.settings).toEqual({
+      clustering: { mode: "per_label", excludedLabels: [] },
+      display: { hiddenLabels: ["Medium"] },
+    });
+  });
+
   it("keeps at most five Topics rules per project when creates race", async () => {
     const facets = await ensureDefaultTopicFacets(ruleProjectId);
     const facetIds = facets.slice(0, 2).map((facet) => facet.id);
@@ -833,6 +868,7 @@ describe("Topics definition persistence", () => {
       sessionId: summary.sessionId,
       state: summary.state,
       summary: summary.summary,
+      labels: [],
       unitStartTime: summary.unitStartTime,
       createdAt: summary.createdAt,
     };
@@ -1105,7 +1141,7 @@ describe("Topics definition persistence", () => {
     });
   });
 
-  it("round-trips every definition field, Float64 geometry and normalized source references through ClickHouse", async () => {
+  it("round-trips every definition field, tree position, Float64 geometry and normalized source references through ClickHouse", async () => {
     const topic: TopicDefinition = {
       projectId,
       topicVersionId: randomUUID(),
@@ -1146,7 +1182,10 @@ describe("Topics definition persistence", () => {
         output: 0.5,
         total: 0.500123456789,
       },
+      parentTopicId: randomUUID(),
+      kind: "parent",
     };
+    // A top-level leaf: both tree fields read back absent.
     const other: TopicDefinition = {
       ...topic,
       topicVersionId: randomUUID(),
@@ -1158,6 +1197,8 @@ describe("Topics definition persistence", () => {
       representativeSummaries: [],
       metadata: {},
       costDetails: undefined,
+      parentTopicId: undefined,
+      kind: undefined,
     };
 
     await writeTopicDefinitions([

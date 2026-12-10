@@ -277,7 +277,12 @@ function isDominantSuccessor(
   );
 }
 
-type ClaimPrototype = { id: string; centroid: number[]; radius: number };
+type ClaimPrototype = {
+  id: string;
+  centroid: number[];
+  radius: number;
+  labels?: string[];
+};
 const MAX_CLAIM_MISSES = 3;
 /** A carried topic's consecutive fit misses and the largest share of rows it held. */
 export type ClaimTopicState = { misses: number; peakShare: number };
@@ -358,6 +363,7 @@ export async function carryClaimedTopics(
       topicId: topic.id,
       centroid: topic.centroid,
       radius: topic.radius,
+      labels: topic.labels ?? [],
       metadata: { continuity: { status: "new", rule: "claim" } },
     })),
   ];
@@ -489,7 +495,15 @@ function fitSupport(
 
 /** A previous topic as it continues: unchanged, a new version after a naming failure, or its drifted successor. */
 function continuePreviousTopic(
-  { topicVersionId, topicId, centroid, radius, metadata }: TopicDefinition,
+  {
+    topicVersionId,
+    topicId,
+    centroid,
+    radius,
+    labels,
+    metadata,
+    parentTopicId,
+  }: TopicDefinition,
   successor: ClaimPrototype | undefined,
   newVersionId: (topicVersionId: string) => string,
 ) {
@@ -499,6 +513,8 @@ function continuePreviousTopic(
       topicId,
       centroid: successor.centroid,
       radius: successor.radius,
+      labels: successor.labels ?? labels,
+      ...(parentTopicId && { parentTopicId }),
       metadata: { continuity: { status: "continued", rule: "claim" } },
     };
   // A topic whose naming failed is named again, which needs a new version of the same topic.
@@ -510,6 +526,8 @@ function continuePreviousTopic(
     topicId,
     centroid,
     radius,
+    labels,
+    ...(parentTopicId && { parentTopicId }),
     metadata: rest,
   };
 }

@@ -10,6 +10,10 @@ export const FacetTraceSource = createContext<
       projectId: string;
       facetId: string;
       defaultToRootObservations?: boolean;
+      /** Undefined means all categories; empty array means no categories active. */
+      labels?: string[];
+      /** Configured categories for deterministic badge colors. */
+      categories?: string[];
     } & TopicMapScope)
   | null
 >(null);
@@ -19,22 +23,28 @@ export function useFacetTopicTraces(
   query: TopicTraceQuery | null,
 ): TopicTracesResult {
   const source = useContext(FacetTraceSource);
+  const emptyLabels =
+    source?.labels !== undefined && source.labels.length === 0;
+  const effectiveQuery = query === null || emptyLabels ? null : query;
   const result = api.topics.traces.useInfiniteQuery(
     {
       projectId: source?.projectId ?? "",
       facetId: source?.facetId ?? "",
       ruleId: source?.ruleId,
       analysisId: source?.analysisId,
-      ...query,
+      ...(source?.labels && source.labels.length > 0
+        ? { labels: source.labels }
+        : {}),
+      ...effectiveQuery,
     },
     {
-      enabled: Boolean(source) && query !== null,
+      enabled: Boolean(source) && effectiveQuery !== null,
       getNextPageParam: (page) => page.nextCursor ?? undefined,
       meta: { toastOperation: "topics.load" },
     },
   );
   // Disabled queries keep their cached pages, so `null` must not read them.
-  if (query === null)
+  if (effectiveQuery === null)
     return {
       rows: [],
       isLoading: false,

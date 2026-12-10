@@ -26,7 +26,9 @@ exports[`golden: topics lookups > getTopicDefinitions ids=one 1`] = `
     t.labels AS labels,
     t.representative_summaries AS representativeSummaries,
     t.metadata AS metadataJson,
-    t.cost_details AS costDetails
+    t.cost_details AS costDetails,
+    t.parent_stable_id AS parentStableId,
+    t.kind AS kind
 FROM topics AS t
 WHERE (t.project_id = {param1:String})
     AND (t.id IN ({param2:Array(String)}))

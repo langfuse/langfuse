@@ -76,6 +76,30 @@ describe("resolveBuiltInTopicFacetUpdate", () => {
     });
   });
 
+  it("does not offer an unreleased newer version or its changes", () => {
+    const withUnreleased = [
+      {
+        ...catalog[0],
+        versions: [
+          ...catalog[0].versions,
+          { ...version(4, ["Fourth change"]), released: false },
+        ],
+      },
+    ];
+    expect(
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 3 },
+        withUnreleased,
+      ),
+    ).toBeNull();
+    expect(
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 2 },
+        withUnreleased,
+      ),
+    ).toMatchObject({ latestVersion: 3, changes: ["Third change"] });
+  });
+
   it("reports no update for the newest version", () => {
     expect(
       resolveBuiltInTopicFacetUpdate(

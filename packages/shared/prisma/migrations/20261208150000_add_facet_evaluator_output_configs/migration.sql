@@ -1,0 +1,19 @@
+CREATE TABLE IF NOT EXISTS "facet_evaluator_output_configs" (
+    "evaluator_id" TEXT NOT NULL,
+    "project_id" TEXT NOT NULL,
+    "clustering" JSONB,
+    "display" JSONB,
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "facet_evaluator_output_configs_pkey" PRIMARY KEY ("evaluator_id"),
+    CONSTRAINT "facet_evaluator_output_configs_evaluator_id_fkey"
+        FOREIGN KEY ("evaluator_id") REFERENCES "evaluators"("id")
+        ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT "facet_evaluator_output_configs_project_id_fkey"
+        FOREIGN KEY ("project_id") REFERENCES "projects"("id")
+        ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS "facet_evaluator_output_configs_project_id_idx"
+    ON "facet_evaluator_output_configs"("project_id");

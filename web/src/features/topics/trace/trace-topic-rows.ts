@@ -1,3 +1,4 @@
+import { primaryTopicLabel } from "@langfuse/shared/topics";
 import { type RouterOutputs } from "@/src/utils/api";
 import { treemapBadgeColor } from "@/src/features/topics/topic-map-colors";
 
@@ -16,11 +17,16 @@ export function traceTopicRows(facets: TraceTopicFacet[]) {
     const assigned = results.filter((result) => result.topicName);
     const status =
       results.find((result) => result.outcome !== "awaiting_map") ?? results[0];
+    const summarized = results.find((result) => result.summary);
+    const category = primaryTopicLabel(summarized?.labels);
     return {
       id: facetId,
       label: results[0].name,
+      // Labeled summaries are stored without their category, so it leads here.
       description:
-        results.find((result) => result.summary)?.summary ?? undefined,
+        summarized?.summary && category
+          ? `${category}: ${summarized.summary}`
+          : (summarized?.summary ?? undefined),
       values:
         assigned.length > 0
           ? assigned.map((result) => ({

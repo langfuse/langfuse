@@ -192,6 +192,8 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
+  // PoC: parent topics above the leaves of global maps (Ward on the first map, model placement after).
+  LANGFUSE_TOPICS_HIERARCHY: z.enum(["true", "false"]).default("false"),
   // Continued maps keep every previous topic and add only novel fit topics, so maps stay stable between refits.
   LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED: z
     .enum(["true", "false"])
@@ -202,6 +204,8 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(500_000),
+  // Fits labeled facets per label as their definition asks; off fits them globally.
+  LANGFUSE_TOPICS_LABEL_CLUSTERING: z.enum(["true", "false"]).default("false"),
   LANGFUSE_SECONDARY_OTEL_INGESTION_QUEUE_ENABLED_PROJECT_IDS: z
     .string()
     .optional(),

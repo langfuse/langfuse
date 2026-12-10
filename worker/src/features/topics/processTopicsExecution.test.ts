@@ -34,11 +34,13 @@ const { topicSourceKey } = vi.hoisted(() => ({
     ]),
 }));
 const state = vi.hoisted(() => ({
+  hierarchy: vi.fn(),
   executions: new Map<string, TopicExecution>(),
   summaries: new Map<string, TopicSummary>(),
   runs: new Map<string, TopicRun>(),
   assignments: new Map<string, TopicAssignment>(),
   facets: new Map<string, TopicFacetVersion>(),
+  excludedLabels: [] as string[],
   visible: true,
   hiddenSources: 0,
   resultReads: vi.fn(),
@@ -172,6 +174,13 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         description: "",
         isBuiltIn: false,
         versions: [version],
+        settings: {
+          clustering: {
+            mode: "per_label",
+            excludedLabels: state.excludedLabels,
+          },
+          display: { hiddenLabels: [] },
+        },
       })),
     createTopicRun: async (
       input: Pick<
@@ -379,6 +388,8 @@ vi.mock("./llm/models", () => ({
     };
   },
   nameTopicGroup: (_models: unknown, ...args: unknown[]) => state.name(...args),
+  hierarchyCall: (_models: unknown, ...args: unknown[]) =>
+    state.hierarchy(...args),
 }));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
@@ -565,6 +576,7 @@ beforeEach(() => {
   state.runs.clear();
   state.assignments.clear();
   state.facets.clear();
+  state.excludedLabels = [];
   state.visible = true;
   state.hiddenSources = 0;
   state.sampleNaming = false;
@@ -926,6 +938,43 @@ describe("Topics execution", () => {
         },
       ]);
     }
+  });
+
+  it("fits a per-label facet globally while label clustering is off, leaving out excluded labels", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [
+            { value: "Negative" },
+            { value: "Positive" },
+            { value: "Neutral" },
+          ],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    state.excludedLabels = ["Neutral"];
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        ["Negative", "Positive", "Neutral"][
+          Number(summary.traceId!.slice(5)) % 3
+        ],
+      ];
+    state.executions.set("labeled", execution("labeled", 0, [labeled]));
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "labeled",
+    });
+
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+    expect(state.numeric.mock.calls[0][0]).toHaveLength(100);
+    const run = [...state.runs.values()].at(-1)!;
+    expect(run.status).toBe("completed");
+    expect(run.config).not.toHaveProperty("clusteringMode");
+    expect(run.config.excludedLabels).toEqual(["Neutral"]);
   });
 
   it("fits a snapshot below the standard minimum as a small sample", async () => {
@@ -1381,6 +1430,79 @@ describe("Topics execution", () => {
       ).toBeGreaterThan(0);
     } finally {
       env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+    }
+  });
+
+  it("with the hierarchy, writes parents over the leaves and keeps them when a claim refit adds a topic", async () => {
+    env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "true";
+    env.LANGFUSE_TOPICS_HIERARCHY = "true";
+    try {
+      // Twelve leaves on the first map; a thirteenth group appears later.
+      seedSummaries(130);
+      for (const [i, summary] of [...state.summaries.values()].entries()) {
+        summary.embedding.fill(0);
+        summary.embedding[i < 120 ? i % 12 : 12] = 1;
+        summary.embedding[20] = Math.sin(i) * 0.03;
+      }
+      const byDimension = async (vectors: number[][]) => ({
+        status: "complete",
+        labels: vectors.map((vector) =>
+          vector.findIndex((value) => value > 0.5),
+        ),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      });
+      const later = [...state.summaries.entries()].filter(
+        ([, summary]) => summary.embedding[12] > 0.5,
+      );
+      for (const [key] of later) state.summaries.delete(key);
+      state.numeric.mockImplementation(byDimension);
+      state.hierarchy.mockImplementation(async (system: string) =>
+        system.startsWith("Each group")
+          ? {
+              output: {
+                parents: [0, 1].map((id) => ({
+                  id,
+                  name: `Parent ${id}`,
+                  description: "Grouped topics.",
+                })),
+              },
+            }
+          : { output: { assign: [{ id: 0, parent: 0 }] } },
+      );
+      await updateSelection("first");
+      const first = structuredClone([...state.runs.values()].at(-1)!);
+      const parents = first.topics.filter((topic) => topic.kind === "parent");
+      const leaves = first.topics.filter((topic) => topic.kind !== "parent");
+      expect(parents.map((parent) => parent.name).sort()).toEqual([
+        "Parent 0",
+        "Parent 1",
+      ]);
+      expect(leaves).toHaveLength(12);
+      const parentIds = new Set(parents.map((parent) => parent.topicId));
+      expect(leaves.every((leaf) => parentIds.has(leaf.parentTopicId!))).toBe(
+        true,
+      );
+      // Traces go to leaves only.
+      const parentVersions = new Set(parents.map((p) => p.topicVersionId));
+      expect(
+        [...state.assignments.values()].some(
+          (row) => row.topicVersionId && parentVersions.has(row.topicVersionId),
+        ),
+      ).toBe(false);
+
+      for (const [key, summary] of later) state.summaries.set(key, summary);
+      await refitContinuing("second");
+      const second = [...state.runs.values()].at(-1)!;
+      for (const topic of first.topics)
+        expect(second.topics).toContainEqual(topic);
+      const added = second.topics.find(
+        (topic) => !first.topics.some((old) => old.topicId === topic.topicId),
+      )!;
+      expect(added.kind).toBeUndefined();
+      expect(parentIds.has(added.parentTopicId!)).toBe(true);
+    } finally {
+      env.LANGFUSE_TOPICS_CLAIM_CARRY_ENABLED = "false";
+      env.LANGFUSE_TOPICS_HIERARCHY = "false";
     }
   });
 

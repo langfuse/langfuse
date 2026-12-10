@@ -7,6 +7,7 @@ import type * as topicsServer from "@langfuse/shared/topics/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   topicEmbeddingConfigSchema,
+  DEFAULT_TOPIC_FACET_SETTINGS,
   DEFAULT_TOPIC_FACETS,
   TOPICS_ANALYSIS_SAMPLING_SEED,
   TOPICS_SLICE_MAX_TRACES,
@@ -14,6 +15,7 @@ import {
   type TopicExecutionInput,
 } from "@langfuse/shared/topics";
 
+const settings = DEFAULT_TOPIC_FACET_SETTINGS;
 const mocks = vi.hoisted(() => ({
   getCurrentTopicMapRows: vi.fn(),
   getTopicResultCounts: vi.fn(),
@@ -538,6 +540,7 @@ describe("Topics published scatter map", () => {
       {
         traceId: "trace-a",
         summary: "Latest refund summary",
+        labels: [],
         unitStartTime: summary.unitStartTime,
         topicId: "topic-a",
         outcome: "assigned",
@@ -547,6 +550,7 @@ describe("Topics published scatter map", () => {
       {
         traceId: "trace-b",
         summary: summary.summary,
+        labels: [],
         unitStartTime: summary.unitStartTime,
         topicId: null,
         outcome: "outlier",
@@ -880,6 +884,7 @@ describe("Topics current results", () => {
       insufficientInput: 1,
       emptyInput: 0,
       inputTooLarge: 0,
+      labelCounts: [],
       topics: [
         {
           topicId: "topic-a",
@@ -898,7 +903,12 @@ describe("Topics current results", () => {
 
   it("skips counting while the project has no stored summaries", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
     ]);
     mocks.hasStoredTopicSummaries.mockResolvedValue(false);
     expect(await caller("VIEWER").currentResults({ projectId })).toEqual({
@@ -910,11 +920,17 @@ describe("Topics current results", () => {
 
   it("lists only the facets enabled on the project's rule", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
       {
         id: "other-facet",
         name: "Sentiment",
         versions: [{ version: facetVersion }],
+        settings,
       },
     ]);
     mocks.listTopicRules.mockResolvedValue([{ facetIds: [facetId] }] as Awaited<
@@ -927,7 +943,12 @@ describe("Topics current results", () => {
 
   it("counts over the published map's window and names its topics", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
     ]);
     mocks.getPublishedTopicRun.mockResolvedValue({
       ...run,
@@ -951,7 +972,12 @@ describe("Topics current results", () => {
 
   it("gives the stripe the oldest covering rule's map, from Postgres only", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       { id: "rule-other", name: "Other", facetIds: ["other-facet"] },
@@ -979,7 +1005,12 @@ describe("Topics current results", () => {
 
   it("falls back to the next covering rule when the oldest has no map yet", async () => {
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       { id: "rule-a", name: "New rule", facetIds: [facetId] },
@@ -1356,7 +1387,12 @@ describe("Topics analyses", () => {
       },
     });
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
     ]);
     mocks.getTopicRun.mockResolvedValue(run);
     mocks.getTopicResultCounts.mockResolvedValue([
@@ -1371,6 +1407,7 @@ describe("Topics analyses", () => {
         insufficientInput: 0,
         emptyInput: 0,
         inputTooLarge: 0,
+        labelCounts: [],
         topics: [{ topicId: "topic-a", count: 3 }],
       },
     ]);
@@ -1429,8 +1466,18 @@ describe("Topics analyses", () => {
       config: { timeRange },
     };
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
-      { id: siblingFacetId, name: "Sentiment", versions: [{ version: 2 }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
+      {
+        id: siblingFacetId,
+        name: "Sentiment",
+        versions: [{ version: 2 }],
+        settings,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       {
@@ -1537,8 +1584,18 @@ describe("Topics analyses", () => {
       config: { timeRange },
     };
     mocks.listTopicFacets.mockResolvedValue([
-      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
-      { id: siblingFacetId, name: "Sentiment", versions: [{ version: 1 }] },
+      {
+        id: facetId,
+        name: "Intent",
+        versions: [{ version: facetVersion }],
+        settings,
+      },
+      {
+        id: siblingFacetId,
+        name: "Sentiment",
+        versions: [{ version: 1 }],
+        settings,
+      },
     ]);
     mocks.listTopicRules.mockResolvedValue([
       {
