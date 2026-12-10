@@ -46,14 +46,6 @@ export function TopicGroupsMenu({
   const openGroup = groups.find((group) => group.id === controls.openGroupId);
   return (
     <span className="flex shrink-0 items-center gap-1">
-      {openGroup && (
-        <IconButton
-          label={`Show all ${noun}`}
-          icon={ArrowLeft}
-          size="sm"
-          onClick={() => controls.openGroup(null)}
-        />
-      )}
       <FloatingController
         open={open}
         onOpenChange={setOpen}

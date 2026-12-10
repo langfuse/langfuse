@@ -1,4 +1,5 @@
 /* eslint-disable react/no-unstable-nested-components */
+import { shareLabel } from "./topic-value-display";
 import {
   type PointerEvent,
   type ComponentProps,
@@ -85,6 +86,7 @@ export function TopicTraceList({
   traces,
   rowHeightKey = "topicTraces",
   totalCount,
+  shareOf,
   matchCount,
   tracingTopic,
   peekView,
@@ -282,7 +284,8 @@ export function TopicTraceList({
             ) : (
               totalCount !== null && (
                 <span className="text-muted-foreground shrink-0 font-mono text-xs">
-                  · {traceCountLabel(totalCount)}
+                  · {shareOf ? `${shareLabel(totalCount, shareOf)} · ` : ""}
+                  {traceCountLabel(totalCount)}
                 </span>
               )
             )}
@@ -364,6 +367,8 @@ type TopicTraceListProps = {
   rowHeightKey?: string;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
+  /** All traces on the map; given, the count also shows as its share. */
+  shareOf?: number;
   /** While filters are on, how many of the map's traces in this list match. */
   matchCount?: { matched: number; mapped: number };
   /** Topic filters for the listed traces; Open in Tracing is hidden without them. */

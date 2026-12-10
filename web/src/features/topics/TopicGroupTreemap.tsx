@@ -65,7 +65,10 @@ export function TopicGroupTreemap({
   onSelectTopic,
 }: TopicGroupTreemapProps) {
   const openGroup = groups.find((group) => group.id === controls.openGroupId);
-  const shown = groups.filter((group) => controls.shownGroupIds.has(group.id));
+  // The map lays out largest first; the menu and rail keep the label order.
+  const shown = groups
+    .filter((group) => controls.shownGroupIds.has(group.id))
+    .toSorted((a, b) => b.count - a.count);
   const items = railItems({
     groups,
     total,

@@ -36,6 +36,7 @@ import {
   partitionTopicTraceFilters,
   pickedTopicFilters,
   pickedTopicId,
+  topicsFilters,
   topicTraceQuery,
   topicTracingFilters,
 } from "../topic-trace-filters";
@@ -132,8 +133,17 @@ export function ScatterTopicsView({
     (topic) => topic.id === selectedTopicId,
   );
   const selectedGroup = topicGroup(groups, selected?.id);
+  // With a group open and nothing picked or typed, the list holds that group's traces.
+  const listedGroup =
+    selected ||
+    activeFacetFilters.length > 0 ||
+    traceFilters.searchQuery?.trim()
+      ? undefined
+      : visibleGroups.find((group) => group.id === groupControls?.openGroupId);
+  const listedGroupTopicIds = listedGroup?.topics.map((topic) => topic.id);
   const isSearching =
     !selected &&
+    !listedGroup &&
     (traceFilters.filters.length > 0 ||
       Boolean(traceFilters.searchQuery?.trim()));
   const traces = useTraces(listQuery());
@@ -149,9 +159,16 @@ export function ScatterTopicsView({
           allFacets: facetsInMap,
         },
       );
-    if (selected)
+    if (selected || listedGroupTopicIds)
       return {
-        ...topicQuery(selected.id),
+        ...(selected
+          ? topicQuery(selected.id)
+          : {
+              topicIds: {
+                operator: "any of" as const,
+                values: listedGroupTopicIds ?? [],
+              },
+            }),
         ...(hasTraceFieldFilters && { filter: traceFieldFilters }),
         ...(otherFacetTopics.length > 0 && { otherFacetTopics }),
       };
@@ -196,13 +213,13 @@ export function ScatterTopicsView({
   }
   function listTitle() {
     if (isSearching) return "Matching traces";
-    return selected ? selected.name : "All traces";
+    return selected?.name ?? listedGroup?.name ?? "All traces";
   }
   function listCount() {
     // A search or server-side filter's total is unknown; the list only holds the loaded pages.
     if (isSearching || hasTraceFieldFilters || hasOtherFacetFilters)
       return null;
-    return selected ? selected.count : facet.counts.total;
+    return selected?.count ?? listedGroup?.count ?? facet.counts.total;
   }
   // Bars scale to the biggest real topic; Unassigned would flatten the rest.
   const maxCount = Math.max(
@@ -286,10 +303,12 @@ export function ScatterTopicsView({
       return topicMatches.get(selected.id) ?? { matched: 0, mapped: 0 };
     // A search or active-facet filter narrows the list beyond what the map counts.
     if (hasActiveFacetFilter) return null;
+    const listed = listedGroupTopicIds && new Set(listedGroupTopicIds);
     let matched = 0;
     let mapped = 0;
     for (const [topicId, count] of topicMatches) {
       if (!showUnassigned && topicId === UNASSIGNED_TOPIC_ID) continue;
+      if (listed && !listed.has(topicId)) continue;
       matched += count.matched;
       mapped += count.mapped;
     }
@@ -303,16 +322,27 @@ export function ScatterTopicsView({
       [...topicHighlightIds].filter((id) => serverMatches.has(id)),
     );
   }, [topicHighlightIds, serverMatches, mapData?.status]);
+  const listedGroupKey =
+    listedGroupTopicIds && JSON.stringify(listedGroupTopicIds);
   const resolvedTracingFilters = useMemo(
     () =>
       topicTracingFilters(
-        traceFilters.filters,
+        listedGroupKey
+          ? [
+              ...topicsFilters(
+                facet.name,
+                JSON.parse(listedGroupKey) as string[],
+              ),
+              ...traceFilters.filters,
+            ]
+          : traceFilters.filters,
         traceFilters.searchQuery,
         facet,
         facetsInMap,
         { assignedOnly: !showUnassigned },
       ),
     [
+      listedGroupKey,
       traceFilters.filters,
       traceFilters.searchQuery,
       facet,
@@ -433,7 +463,9 @@ export function ScatterTopicsView({
       }
       traces={
         <TopicTraceList
-          key={isSearching ? "search" : (selected?.id ?? "all")}
+          key={
+            isSearching ? "search" : (selected?.id ?? listedGroup?.id ?? "all")
+          }
           projectId={projectId}
           title={listTitle()}
           description={
@@ -441,7 +473,9 @@ export function ScatterTopicsView({
               ? undefined
               : selected.description
           }
-          swatchColor={isSearching ? undefined : selected?.color}
+          swatchColor={
+            isSearching ? undefined : (selected?.color ?? listedGroup?.color)
+          }
           titleBadge={
             !isSearching && selectedGroup
               ? { text: selectedGroup.name, color: selectedGroup.badgeColor }
@@ -449,6 +483,9 @@ export function ScatterTopicsView({
           }
           traces={traces}
           totalCount={listCount()}
+          shareOf={
+            !isSearching && (selected || listedGroup) ? total : undefined
+          }
           matchCount={listMatch ?? undefined}
           tracingTopic={
             resolvedTracingFilters

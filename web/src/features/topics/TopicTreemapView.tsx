@@ -21,7 +21,11 @@ import {
 } from "./topic-groups";
 import { TopicTraceList } from "./TopicTraceList";
 import { TopicsSplit } from "./TopicsSplit";
-import { pickedTopicFilters, topicTracingFilters } from "./topic-trace-filters";
+import {
+  pickedTopicFilters,
+  topicsFilters,
+  topicTracingFilters,
+} from "./topic-trace-filters";
 import { useTopicsCapture } from "./useTopicsCapture";
 
 type TopicTreemapViewProps = {
@@ -64,11 +68,21 @@ export function TopicTreemapView({
           ...(unassigned ? [unassigned] : []),
         ]
       : flatTopics;
-  // No tile picked lists every trace; picking a tile again clears it.
+  // No tile picked lists the open group's traces, else every trace; picking a tile again clears it.
   const selected = topics.find((topic) => topic.id === selectedTopicId);
   const selectedGroup = topicGroup(groups, selected?.id);
-  const allTraces = showUnassigned ? {} : { assigned: true };
-  const traces = useTraces(selected ? topicQuery(selected.id) : allTraces);
+  const openGroup = groups.find(
+    (group) => group.id === groupControls?.openGroupId,
+  );
+  const listedGroup = selected ? undefined : openGroup;
+  const listedGroupTopicIds = listedGroup?.topics.map((topic) => topic.id);
+  const traces = useTraces(listQuery());
+  function listQuery(): TopicTraceQuery {
+    if (selected) return topicQuery(selected.id);
+    if (listedGroupTopicIds)
+      return { topicIds: { operator: "any of", values: listedGroupTopicIds } };
+    return showUnassigned ? {} : { assigned: true };
+  }
   const isWide = useMediaQuery({ query: "(min-width: 1024px)" });
   function selectTopic(topicId: string) {
     if (topicId !== selectedTopicId)
@@ -109,16 +123,16 @@ export function TopicTreemapView({
       }
       traces={
         <TopicTraceList
-          key={selected?.id ?? "all"}
+          key={selected?.id ?? listedGroup?.id ?? "all"}
           rowHeightKey="topicTracesTreemap"
           projectId={projectId}
-          title={selected ? selected.name : "All traces"}
+          title={selected?.name ?? listedGroup?.name ?? "All traces"}
           description={
             !selected || selected.id === UNASSIGNED_TOPIC_ID
               ? undefined
               : selected.description
           }
-          swatchColor={selected?.color}
+          swatchColor={selected?.color ?? listedGroup?.color}
           titleBadge={
             selectedGroup && {
               text: selectedGroup.name,
@@ -126,10 +140,14 @@ export function TopicTreemapView({
             }
           }
           traces={traces}
-          totalCount={selected ? selected.count : facet.counts.total}
+          totalCount={
+            selected?.count ?? listedGroup?.count ?? facet.counts.total
+          }
+          shareOf={selected || listedGroup ? total : undefined}
           tracingTopic={treemapTracingTarget(
             facet,
             selected?.id,
+            listedGroupTopicIds,
             showUnassigned,
           )}
           topicColors={new Map(topics.map((topic) => [topic.id, topic.color]))}
@@ -149,16 +167,16 @@ function topicQuery(topicId: string): TopicTraceQuery {
 function treemapTracingTarget(
   facet: Facet,
   selectedId: string | undefined,
+  groupTopicIds: string[] | undefined,
   showUnassigned: boolean,
 ): TopicTracingTarget | undefined {
   // A picked unassigned tile has no topic filter, so it gets no link.
   if (selectedId === UNASSIGNED_TOPIC_ID) return undefined;
-  const filters = topicTracingFilters(
-    selectedId ? pickedTopicFilters(facet.name, selectedId) : [],
-    null,
-    facet,
-    [facet],
-    { assignedOnly: !showUnassigned },
-  );
+  const picked = selectedId
+    ? pickedTopicFilters(facet.name, selectedId)
+    : groupTopicIds && topicsFilters(facet.name, groupTopicIds);
+  const filters = topicTracingFilters(picked ?? [], null, facet, [facet], {
+    assignedOnly: !showUnassigned,
+  });
   return filters ? { facet, filters } : undefined;
 }
