@@ -1,0 +1,71 @@
+import type { PromptTemplate } from "@/src/features/open-in-agent/types";
+
+/** A feature page with an empty state of its own. */
+export type FeatureName = "sessions" | "users";
+
+/** What a feature's data must carry before its page has anything to show. */
+type FeatureMissing = "session-id" | "user-id";
+
+/** A check as the page holds it: its last answer (none until the first), and whether its last ask failed. */
+export type CheckResult = { answer: boolean | undefined; isError: boolean };
+
+/** The tracing check, whose answer can be the sign-in session's until the check gives its own. */
+export type TracingCheckResult = CheckResult & { isFromSession: boolean };
+
+/** What the page knows about a feature: never "not set up" while a check is unanswered or failed. */
+export type FeatureFacts =
+  | { status: "loading" }
+  | { status: "error" }
+  | {
+      status: "known";
+      hasTraces: boolean;
+      isSetUp: boolean;
+      /** "No traces" is the sign-in session's answer; the tracing check hasn't confirmed it yet. */
+      isFromSession: boolean;
+    };
+
+/** What a feature page shows. */
+export type FeatureState =
+  | { name: "loading" }
+  | { name: "error" }
+  /** The feature needs another one set up first: no traces yet. */
+  | {
+      name: "requiresFeature";
+      requires: "tracing";
+      /** Painted from the sign-in session, before the tracing check confirms it: shown, not yet a view. */
+      isFromSession: boolean;
+    }
+  /** Traces arrive, but none carry what the feature reads. */
+  | { name: "missingData"; missing: FeatureMissing }
+  | { name: "ready" };
+
+/** The states the empty state renders; while loading and when ready, the page shows its table. */
+export type EmptyFeatureState = Exclude<
+  FeatureState,
+  { name: "loading" | "ready" }
+>;
+
+/** One feature's empty state: what it needs, its words, its prompt and its docs. */
+export type FeatureEntry = {
+  requires: "tracing";
+  missing: FeatureMissing;
+  title: string;
+  line: string;
+  /** Under step 1, "Send your first trace", e.g. "Sessions are built from traces." */
+  firstTraceLine: string;
+  /** Step 2, e.g. "Add a session id to your traces". */
+  addStepTitle: string;
+  /** Under step 2: what the coding agent does with the prompt. */
+  addStepLine: string;
+  /** Step 3, e.g. "Sessions appear here". */
+  appearStepTitle: string;
+  errorTitle: string;
+  prompt: PromptTemplate<Record<string, never>>;
+  /** Step 2's by-hand links: the docs' setup section, and a demo of the page with data. */
+  guideText: string;
+  guideHref: string;
+  demoText: string;
+  demoHref: string;
+  /** The feature's docs page, for "Learn more" at the end of the line. */
+  docsHref: string;
+};
