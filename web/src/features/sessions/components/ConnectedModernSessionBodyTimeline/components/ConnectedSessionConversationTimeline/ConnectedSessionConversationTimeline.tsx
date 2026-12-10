@@ -34,6 +34,7 @@ export function ConnectedSessionConversationTimeline(
       row: EventSessionTrace & { observationId?: string },
     ) => void;
     controller: SessionConversationTimelineController;
+    initialTraceId?: string;
     resultsByTraceId: ReadonlyMap<string, SessionTraceTranscriptState>;
     scrollTarget: SessionConversationTimelineScrollTarget | null;
     sidebarMode: ComponentProps<
