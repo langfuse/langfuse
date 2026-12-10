@@ -12,6 +12,26 @@ export type AgentName = {
 };
 export type NameFacet = { value: string; count?: number };
 
+/** Expanded confirmation results share the same exact-name card identity. */
+export function mergeExpandedAgentNames(
+  names: readonly (AgentName & { confirmed?: true })[],
+): Array<AgentName & { confirmed?: true }> {
+  const found = new Map<string, AgentName & { confirmed?: true }>();
+  for (const agent of names) {
+    const previous = found.get(agent.name);
+    const estimates = [previous?.estimate, agent.estimate].filter(
+      (value): value is number => typeof value === "number",
+    );
+    found.set(agent.name, {
+      ...agent,
+      keys: [...new Set((previous?.keys ?? []).concat(agent.keys))],
+      estimate: estimates.length > 0 ? Math.max(...estimates) : null,
+      ...(previous?.confirmed || agent.confirmed ? { confirmed: true } : {}),
+    });
+  }
+  return [...found.values()];
+}
+
 /** Facet counts can overlap and are sampled. Their maximum is an estimate, never a sum. */
 export function mergeAgentNames(
   order: readonly string[],

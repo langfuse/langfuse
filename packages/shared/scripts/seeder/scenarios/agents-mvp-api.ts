@@ -155,46 +155,69 @@ async function request(
       throw new SeedError(
         "Preview seed verification exceeded its 12-minute budget",
       );
-    const response = await fetch(`${previewOrigin(ctx.baseUrl)}${path}`, {
-      ...init,
-      headers: ctx.apiHeaders,
-      redirect: "error",
-      signal: AbortSignal.timeout(
-        Math.max(
-          1,
-          Math.min(15_000, (deadline ?? Date.now() + 15_000) - Date.now()),
-        ),
+    const signal = AbortSignal.timeout(
+      Math.max(
+        1,
+        Math.min(15_000, (deadline ?? Date.now() + 15_000) - Date.now()),
       ),
-    });
-    if (response.status === 429 && deadline !== undefined) {
-      const retryAfter = response.headers.get("retry-after");
-      const seconds = Number(retryAfter);
-      const retryAt =
-        retryAfter && !Number.isFinite(seconds) ? Date.parse(retryAfter) : NaN;
-      const waitMs = Math.max(
-        1000,
-        retryAfter && Number.isFinite(seconds)
-          ? seconds * 1000
-          : retryAt - Date.now() || 60_000,
-      );
-      await response.body?.cancel();
-      if (Date.now() + waitMs >= deadline)
-        throw new SeedError(
-          "Preview API rate limit exceeds the remaining verification budget",
-          "wait for Retry-After, then rerun with --verify-only",
+    );
+    try {
+      const response = await fetch(`${previewOrigin(ctx.baseUrl)}${path}`, {
+        ...init,
+        headers: ctx.apiHeaders,
+        redirect: "error",
+        signal,
+      });
+      if (response.status === 429 && deadline !== undefined) {
+        const retryAfter = response.headers.get("retry-after");
+        const seconds = Number(retryAfter);
+        const retryAt =
+          retryAfter && !Number.isFinite(seconds)
+            ? Date.parse(retryAfter)
+            : NaN;
+        const waitMs = Math.max(
+          1000,
+          retryAfter && Number.isFinite(seconds)
+            ? seconds * 1000
+            : retryAt - Date.now() || 60_000,
         );
-      ctx.log(
-        `public read rate limited; honoring Retry-After (${Math.ceil(waitMs / 1000)}s)`,
+        await response.body?.cancel();
+        if (Date.now() + waitMs >= deadline)
+          throw new SeedError(
+            "Preview API rate limit exceeds the remaining verification budget",
+            "wait for Retry-After, then rerun with --verify-only",
+          );
+        ctx.log(
+          `public read rate limited; honoring Retry-After (${Math.ceil(waitMs / 1000)}s)`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+        continue;
+      }
+      if (!response.ok)
+        throw new SeedError(
+          `Preview seed API ${init?.method ?? "GET"} ${path.split("?")[0]} returned ${response.status}`,
+          "use a healthy preview and a key scoped to the synthetic target project",
+        );
+      return (await response.json()) as unknown;
+    } catch (error) {
+      const timedOut =
+        (error instanceof Error && error.name === "TimeoutError") ||
+        (signal.aborted && signal.reason?.name === "TimeoutError");
+      if (
+        deadline === undefined ||
+        (init?.method ?? "GET") !== "GET" ||
+        !timedOut
+      )
+        throw error;
+      if (Date.now() >= deadline)
+        throw new SeedError(
+          "Preview seed verification exceeded its 12-minute budget",
+        );
+      ctx.log("public read timed out; retrying within the verification budget");
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(POLL_INTERVAL_MS, deadline - Date.now())),
       );
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-      continue;
     }
-    if (!response.ok)
-      throw new SeedError(
-        `Preview seed API ${init?.method ?? "GET"} ${path.split("?")[0]} returned ${response.status}`,
-        "use a healthy preview and a key scoped to the synthetic target project",
-      );
-    return response;
   }
 }
 
@@ -282,14 +305,12 @@ async function readTrace(
     });
     if (cursor) query.set("cursor", cursor);
     const page = ObservationPage.parse(
-      await (
-        await request(
-          ctx,
-          `/api/public/v2/observations?${query}`,
-          undefined,
-          deadline,
-        )
-      ).json(),
+      await request(
+        ctx,
+        `/api/public/v2/observations?${query}`,
+        undefined,
+        deadline,
+      ),
     );
     rows.push(...page.data);
     cursor = page.meta.cursor;
@@ -442,7 +463,7 @@ const run = async (
 
   const projects = z
     .object({ data: z.array(z.object({ id: z.string() })) })
-    .parse(await (await request(ctx, "/api/public/projects")).json());
+    .parse(await request(ctx, "/api/public/projects"));
   if (!projects.data.some((project) => project.id === ctx.projectId))
     throw new SeedError(
       "The configured synthetic preview key does not authorize the requested project",
@@ -454,12 +475,10 @@ const run = async (
         errors: z.array(z.unknown()),
       })
       .parse(
-        await (
-          await request(ctx, "/api/public/ingestion", {
-            method: "POST",
-            body: JSON.stringify({ batch: events }),
-          })
-        ).json(),
+        await request(ctx, "/api/public/ingestion", {
+          method: "POST",
+          body: JSON.stringify({ batch: events }),
+        }),
       );
     if (
       result.errors.length > 0 ||
@@ -583,7 +602,7 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
   supportsV4: true,
   flags: [
     ...agentsMvpScenario.flags
-      .filter((flag) => flag.flag !== "reference-date")
+      .filter((flag) => !["reference-date", "verify-only"].includes(flag.flag))
       .map((flag) => {
         if (flag.flag === "days")
           return {

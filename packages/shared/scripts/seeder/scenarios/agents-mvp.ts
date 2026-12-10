@@ -795,68 +795,77 @@ const run = async (
   const withV4 = params.v4 as boolean;
   const traceIds = summary.traceIds;
 
-  ctx.log(
-    `writing ${traces.length} traces and ${observations.length} observations`,
-  );
-  for (const batch of chunk(traces, 1000)) await createTracesCh(batch);
-  for (const batch of chunk(observations, 1000))
-    await createObservationsCh(batch);
-  for (const batch of chunk(events, 500)) await createEventsCh(batch);
+  if (params["verify-only"] !== true) {
+    ctx.log(
+      `writing ${traces.length} traces and ${observations.length} observations`,
+    );
+    for (const batch of chunk(traces, 1000)) await createTracesCh(batch);
+    for (const batch of chunk(observations, 1000))
+      await createObservationsCh(batch);
+    for (const batch of chunk(events, 500)) await createEventsCh(batch);
+  }
 
-  const queryParams = { projectId: ctx.projectId, traceIds };
+  // Fixture span IDs include their trace ID, so disjoint trace batches also have disjoint span IDs.
+  const countFixtureRows = async (
+    table: string,
+    where: string,
+    expression: string,
+  ) => {
+    let total = 0;
+    for (const ids of chunk(traceIds, 200))
+      total += await countRows(
+        table,
+        where,
+        { projectId: ctx.projectId, traceIds: ids },
+        expression,
+      );
+    return total;
+  };
   const where =
     "project_id = {projectId: String} AND trace_id IN {traceIds: Array(String)}";
-  summary.verified.traces = await countRows(
+  summary.verified.traces = await countFixtureRows(
     "traces",
     "project_id = {projectId: String} AND id IN {traceIds: Array(String)}",
-    queryParams,
     "uniqExact(id)",
   );
-  summary.verified.observations = await countRows(
+  summary.verified.observations = await countFixtureRows(
     "observations",
     where,
-    queryParams,
     "uniqExact(id)",
   );
   if (withV4) {
-    summary.verified.events = await countRows(
+    summary.verified.events = await countFixtureRows(
       "events_full",
       where,
-      queryParams,
       "uniqExact(span_id)",
     );
-    summary.verified.splitAliasRows = await countRows(
+    summary.verified.splitAliasRows = await countFixtureRows(
       "events_full",
       `${where} AND metadata_values[indexOf(metadata_names, 'fixture')] = 'split-aliases' AND parent_span_id != ''`,
-      queryParams,
       "uniqExact(span_id)",
     );
     const aliasValues = NAME_KEYS.map(
       (key) => `metadata_values[indexOf(metadata_names, '${key}')]`,
     );
     const nonemptyNames = `arrayFilter(value -> value != '', [${aliasValues.join(", ")}])`;
-    summary.verified.overlappingRows = await countRows(
+    summary.verified.overlappingRows = await countFixtureRows(
       "events_full",
       `${where} AND length(${nonemptyNames}) >= 2 AND length(arrayDistinct(${nonemptyNames})) = 1`,
-      queryParams,
       "uniqExact(span_id)",
     );
-    summary.verified.conflictingRows = await countRows(
+    summary.verified.conflictingRows = await countFixtureRows(
       "events_full",
       `${where} AND length(arrayDistinct(${nonemptyNames})) > 1`,
-      queryParams,
       "uniqExact(span_id)",
     );
-    summary.verified.unknownPriceRows = await countRows(
+    summary.verified.unknownPriceRows = await countFixtureRows(
       "events_full",
       `${where} AND type = 'GENERATION' AND provided_model_name = 'seed-unknown-model' AND length(cost_details) = 0`,
-      queryParams,
       "uniqExact(span_id)",
     );
-    summary.verified.zeroPriceRows = await countRows(
+    summary.verified.zeroPriceRows = await countFixtureRows(
       "events_full",
       `${where} AND type = 'GENERATION' AND provided_model_name = 'seed-free-model' AND mapContains(cost_details, 'total') AND cost_details['total'] = 0`,
-      queryParams,
       "uniqExact(span_id)",
     );
   }
@@ -916,6 +925,13 @@ export const agentsMvpScenario: ScenarioDefinition = {
       default: false,
       description:
         "add one named-only two-agent trace across completed UTC-day buckets",
+    },
+    {
+      flag: "verify-only",
+      type: "boolean",
+      default: false,
+      description:
+        "verify existing fixture IDs without writing; reuse the original --reference-date and parameters",
     },
     {
       flag: "reference-date",

@@ -5,9 +5,29 @@ import {
   AGENT_NAME_KEYS,
   isCappedFacetValue,
   mergeAgentNames,
+  mergeExpandedAgentNames,
 } from "./discovery";
 
 describe("agent name discovery", () => {
+  it("shows one card for overlapping confirmed names without summing sampled estimates", () => {
+    const name = "Researcher ".repeat(25);
+    expect(
+      mergeExpandedAgentNames([
+        { name, keys: [AGENT_NAME_KEYS[0]], estimate: 7 },
+        { name, keys: [AGENT_NAME_KEYS[1]], estimate: 3, confirmed: true },
+        { name: name.toLowerCase(), keys: [AGENT_NAME_KEYS[2]], estimate: 1 },
+      ]),
+    ).toEqual([
+      {
+        name,
+        keys: [AGENT_NAME_KEYS[0], AGENT_NAME_KEYS[1]],
+        estimate: 7,
+        confirmed: true,
+      },
+      { name: name.toLowerCase(), keys: [AGENT_NAME_KEYS[2]], estimate: 1 },
+    ]);
+  });
+
   it("merges exact values across aliases and uses the largest sampled estimate", () => {
     const names = mergeAgentNames(
       [],

@@ -62,11 +62,11 @@ import {
   type ScoreAggregate,
   type AgentScope,
   type AbsoluteTimeRange,
-  buildTracePath,
   getCachedInputCost,
   getCachedInputMetric,
 } from "@langfuse/shared";
 import { formatIntervalSeconds } from "@/src/utils/dates";
+import { buildEventsTableTracePath } from "@/src/features/events/lib/eventsTablePaths";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
@@ -2783,28 +2783,17 @@ export default function ObservationsEventsTable({
                     const timestamp = row.timestamp;
 
                     if (traceId) {
-                      const observationUrl = buildTracePath({
+                      const observationUrl = buildEventsTableTracePath({
                         projectId,
                         traceId,
                         observationId,
                         timestamp,
+                        agentScope,
+                        dateRange: chartTimeWindow,
                       });
-                      const destination = new URL(
-                        observationUrl,
-                        window.location.origin,
-                      );
-                      if (agentScope) {
-                        destination.searchParams.set("agent", agentScope.name);
-                        destination.searchParams.set(
-                          "dateRange",
-                          rangeToString(chartTimeWindow),
-                        );
-                      }
 
                       window.open(
-                        getSafeRedirectPath(
-                          destination.pathname + destination.search,
-                        ),
+                        getSafeRedirectPath(observationUrl),
                         "_blank",
                         "noopener,noreferrer",
                       );

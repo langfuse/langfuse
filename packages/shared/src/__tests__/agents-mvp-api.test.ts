@@ -28,6 +28,73 @@ afterEach(() => {
 });
 
 describe("public Agents preview seed", () => {
+  it("retries read and body timeouts within the budget while preserving cancellation and the deadline", async () => {
+    vi.useFakeTimers();
+    const started = Date.parse("2026-12-10T12:00:00Z");
+    vi.setSystemTime(started);
+    let reads = 0;
+    let mode: "transient" | "deadline" | "canceled" = "transient";
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST")
+        throw new Error("Verification must not write");
+      if (url.endsWith("/api/public/projects"))
+        return Response.json({ data: [{ id: context.projectId }] });
+      reads++;
+      if (mode === "deadline") {
+        vi.setSystemTime(started + 720_001);
+        throw new DOMException("Read timed out", "TimeoutError");
+      }
+      if (mode === "canceled") throw new DOMException("Canceled", "AbortError");
+      if (reads === 1) throw new DOMException("Read timed out", "TimeoutError");
+      if (reads === 2)
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.error(
+                new DOMException("Body timed out", "TimeoutError"),
+              );
+            },
+          }),
+        );
+      return new Response("Rate limited", {
+        status: 429,
+        headers: { "Retry-After": "721" },
+      });
+    });
+    const options = {
+      ...params,
+      "base-url": "https://pr-123.preview.langfuse.com",
+      "verify-only": true,
+      "reference-date": "2026-12-10",
+    };
+    const outcome = agentsMvpApiScenario
+      .run({ ...context, dryRun: false }, options)
+      .catch((error) => error as Error);
+    await vi.waitFor(() => expect(reads).toBe(1));
+    await vi.runOnlyPendingTimersAsync();
+    await vi.runOnlyPendingTimersAsync();
+    expect(await outcome).toMatchObject({
+      message: expect.stringContaining(
+        "rate limit exceeds the remaining verification budget",
+      ),
+    });
+    expect(reads).toBe(3);
+    mode = "deadline";
+    reads = 0;
+    vi.setSystemTime(started);
+    await expect(
+      agentsMvpApiScenario.run({ ...context, dryRun: false }, options),
+    ).rejects.toThrow("exceeded its 12-minute budget");
+    expect(reads).toBe(1);
+    mode = "canceled";
+    reads = 0;
+    vi.setSystemTime(started);
+    await expect(
+      agentsMvpApiScenario.run({ ...context, dryRun: false }, options),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(reads).toBe(1);
+  });
+
   it("uses project-bound synthetic credentials and OpenInference boundaries without relabeling unsupported producers", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));

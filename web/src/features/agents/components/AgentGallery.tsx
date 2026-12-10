@@ -6,7 +6,11 @@ import { Card } from "@/src/components/design-system/Card/Card";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 import { api } from "@/src/utils/api";
 import { useAgentDiscovery, agentTimeFilter } from "../hooks/useAgentDiscovery";
-import { isCappedFacetValue, type AgentName } from "../lib/discovery";
+import {
+  isCappedFacetValue,
+  mergeExpandedAgentNames,
+  type AgentName,
+} from "../lib/discovery";
 import { useAgentNameConfirmation } from "../hooks/useAgentNameConfirmation";
 import { agentHref } from "../lib/agentLinks";
 import { AgentNameConfirmationCard } from "./AgentNameConfirmationCard";
@@ -73,14 +77,17 @@ export function AgentGallery({
     discovery.accessDenied ? [] : confirmationCandidates,
     range,
   );
-  const names = discovery.names
-    .flatMap((agent): Array<AgentName & { confirmed?: true }> => {
-      const confirmation = confirmations.get(agent.name);
-      return confirmation?.status === "success" && confirmation.names.length > 0
-        ? confirmation.names.map((name) => ({ ...name, confirmed: true }))
-        : [agent];
-    })
-    .filter((agent) => agent.name.toLocaleLowerCase().includes(searchTerm));
+  const names = mergeExpandedAgentNames(
+    discovery.names.flatMap(
+      (agent): Array<AgentName & { confirmed?: true }> => {
+        const confirmation = confirmations.get(agent.name);
+        return confirmation?.status === "success" &&
+          confirmation.names.length > 0
+          ? confirmation.names.map((name) => ({ ...name, confirmed: true }))
+          : [agent];
+      },
+    ),
+  ).filter((agent) => agent.name.toLocaleLowerCase().includes(searchTerm));
   const confirmationLimited = Array.from(confirmations.values()).some(
     (result) => result.status === "success" && result.capped,
   );
