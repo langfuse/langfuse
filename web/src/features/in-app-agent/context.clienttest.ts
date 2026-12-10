@@ -50,11 +50,6 @@ describe("getInAppAgentScreenContextDescription", () => {
       expected: { type: "observations-list" },
     },
     {
-      name: "trace setup page",
-      url: "/project/project-1/traces/setup",
-      expected: { type: "page" },
-    },
-    {
       name: "prompt version",
       url: "/project/project-1/prompts/folder%2Fcheckout?version=12",
       expected: {

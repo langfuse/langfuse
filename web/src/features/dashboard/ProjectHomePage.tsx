@@ -66,7 +66,6 @@ import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/Dashboa
 import { DashboardWidgetsGrid } from "@/src/features/dashboard-blocks/DashboardWidgetsGrid";
 import { ConnectedHomeDashboardSelect } from "@/src/features/dashboard/components/ConnectedHomeDashboardSelect";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
-import { setupTracingRoute } from "@/src/features/setup/setupRoutes";
 
 const WIDGET_FILTER_DEBOUNCE_MS = 600;
 
@@ -438,7 +437,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 !hasTracingConfigured &&
                 project &&
                 (hasSetupTracingAccess ? (
-                  <Link href={setupTracingRoute(project.id)}>
+                  <Link href={`/project/${project.id}/traces`}>
                     <Button>Configure Tracing</Button>
                   </Link>
                 ) : (
@@ -507,7 +506,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                       className="w-full justify-start font-normal"
                     >
                       <Link
-                        href={setupTracingRoute(project.id)}
+                        href={`/project/${project.id}/traces`}
                         onClick={() => closeMenu()}
                       >
                         Configure tracing
