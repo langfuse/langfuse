@@ -59,6 +59,7 @@ import {
 } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
+import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
 import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
   type GatewayVirtualModelStepStrategy,
@@ -130,6 +131,7 @@ type GatewayApiKeyAuthenticatorConfig = {
 export class GatewayApiKeyAuthenticator {
   private readonly repository: GatewayResolveRepository;
   private readonly spendLimits: GatewaySpendLimitRepository;
+  private readonly team: GatewayTeamRepository;
   private readonly guardrails: GatewayGuardrailService;
   private readonly modelAccessPolicies: GatewayModelAccessPolicyService;
   private readonly cache: GatewayResolveCache;
@@ -141,6 +143,7 @@ export class GatewayApiKeyAuthenticator {
   ) {
     this.repository = new GatewayResolveRepository(prisma);
     this.spendLimits = new GatewaySpendLimitRepository(prisma);
+    this.team = new GatewayTeamRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
     this.modelAccessPolicies = new GatewayModelAccessPolicyService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
@@ -506,6 +509,7 @@ export class GatewayApiKeyAuthenticator {
       modelAccessPolicies,
       ,
       { groupTotalLimits, winningGroupMemberDefault },
+      userGroups,
     ] = await Promise.all([
       this.guardrails.resolveForKey({
         organizationId,
@@ -531,6 +535,9 @@ export class GatewayApiKeyAuthenticator {
             groupTotalLimits: [],
             winningGroupMemberDefault: null,
           }),
+      row.userId && hasGroupsEntitlement
+        ? this.team.listUserGroups({ organizationId, userId: row.userId })
+        : Promise.resolve([]),
     ]);
     const context: CachedResolveContext = {
       organizationId,
@@ -539,6 +546,7 @@ export class GatewayApiKeyAuthenticator {
       apiKeyName: row.note || null,
       userName: row.user?.name || null,
       userEmail: row.user?.email || null,
+      userGroups,
       keyMetadata: toKeyMetadata(row.gatewayAssociation?.metadata),
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,

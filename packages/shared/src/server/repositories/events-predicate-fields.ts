@@ -84,11 +84,19 @@ type EventsDb = { e: ClickHouseDatabase["events"] };
  * default, `(eb) => eb.ref("e.name")` type-checks and
  * `(eb) => eb.ref("scores.name")` does not.
  */
+/** Facts for an array lowering that matches prefixed keys directly on a column (e.g. `metadata_names`). */
+type ArrayLoweringFacts<B> = {
+  /** Prepended to each filter value when comparing against `value`. */
+  valuePrefix?: string;
+  /** Additional predicate required for a match (e.g. `service_name = 'langfuse-ai-gateway'`). */
+  guard?: (eb: B) => Expression<SqlBool>;
+};
+
 export type ScalarFieldLowering<B = EventsExpressionBuilder> =
   | (ScalarFacts &
       StringIndexFacts & { kind: "string"; value: Lowered<string, B> })
   | KindedLowering<"nullableString", B>
-  | KindedLowering<"array", B>
+  | (KindedLowering<"array", B> & ArrayLoweringFacts<B>)
   | KindedLowering<"scalar", B>;
 
 /** Value type of each kind without index facts. */

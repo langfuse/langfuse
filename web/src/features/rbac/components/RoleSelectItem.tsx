@@ -16,6 +16,7 @@ export const RoleSelectItem = ({
   isProjectRole,
   disabledReason,
   showPermissionCount,
+  showIcon,
   onViewPermissions,
 }: {
   role: SystemRole;
@@ -25,9 +26,11 @@ export const RoleSelectItem = ({
   /** disabledReason makes the option unselectable and explains why. */
   disabledReason?: string;
   showPermissionCount?: boolean;
+  /** showIcon renders the role's icon before its name. */
+  showIcon?: boolean;
   onViewPermissions: (role: SystemRole) => void;
 }) => {
-  const { name: label, description } = display(role);
+  const { name: label, description, Icon } = display(role);
   const keepDefaultNote = role === "NONE" && isProjectRole;
 
   return (
@@ -37,6 +40,7 @@ export const RoleSelectItem = ({
       className="group pl-2 [&>span:not([data-checkmark])]:flex-1 [&>span[data-checkmark]]:hidden"
     >
       <div className="flex w-full items-start gap-2 text-left">
+        {showIcon && <Icon size="base" __rawClassName="mt-1" />}
         <div className="flex flex-col">
           <span className="font-bold">
             {label}

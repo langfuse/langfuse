@@ -2,6 +2,7 @@ import { projectRoleAccessRights } from "@langfuse/shared";
 import {
   allOrganizationActions,
   allProjectActions,
+  getSystemRoles,
   organizationRoleAccessRights,
   systemRoleAccessRights,
   type ProjectAction,
@@ -188,33 +189,71 @@ describe("systemRoleAccessRights", () => {
     }
   });
 
-  it("tags api-key roles and user roles disjointly", () => {
-    const tagsFor = (role: keyof typeof systemRoleAccessRights) =>
-      systemRoleAccessRights[role].tags;
-    for (const role of [
-      "SCORES_INGEST",
-      "APPLICATION",
-      "AI_GATEWAY_INFERENCE",
-    ] as const) {
-      expect(tagsFor(role)).toEqual(["principal:apiKey"]);
-    }
-    for (const role of [
-      "LEGACY_PROJECT_API_KEY",
-      "LEGACY_ORGANIZATION_API_KEY",
-      "INGEST",
-    ] as const) {
-      expect(tagsFor(role)).toEqual(["principal:apiKey", "legacy"]);
-    }
-    for (const role of [
+  it("lists the roles of each principal kind", () => {
+    expect(getSystemRoles({ principal: "user" })).toEqual([
       "OWNER",
       "ADMIN",
       "MEMBER",
       "VIEWER",
       "NONE",
       "AI_GATEWAY",
-    ] as const) {
-      expect(tagsFor(role)).toContain("principal:user");
+    ]);
+    expect(getSystemRoles({ principal: "apiKey" })).toEqual([
+      "OWNER",
+      "ADMIN",
+      "MEMBER",
+      "VIEWER",
+      "LEGACY_PROJECT_API_KEY",
+      "LEGACY_ORGANIZATION_API_KEY",
+      "INGEST",
+      "APPLICATION",
+      "SCORES_INGEST",
+      "AI_GATEWAY_INFERENCE",
+    ]);
+    expect(getSystemRoles({ legacy: true })).toEqual([
+      "LEGACY_PROJECT_API_KEY",
+      "LEGACY_ORGANIZATION_API_KEY",
+      "INGEST",
+    ]);
+  });
+
+  it.each([
+    ["project", ["ADMIN", "MEMBER", "VIEWER", "APPLICATION", "SCORES_INGEST"]],
+    [
+      "organization",
+      [
+        "OWNER",
+        "ADMIN",
+        "MEMBER",
+        "VIEWER",
+        "APPLICATION",
+        "SCORES_INGEST",
+        "AI_GATEWAY_INFERENCE",
+      ],
+    ],
+  ] as const)("offers %s keys %j at creation", (scope, roles) => {
+    expect(
+      getSystemRoles({
+        owner: scope,
+        principal: "apiKey",
+        legacy: false,
+      }),
+    ).toEqual(roles);
+  });
+
+  it.each([
+    ["project", "LEGACY_PROJECT_API_KEY"],
+    ["organization", "LEGACY_ORGANIZATION_API_KEY"],
+  ] as const)("gives %s keys the single legacy role %s", (scope, role) => {
+    expect(getSystemRoles({ owner: scope, legacy: true })).toEqual([role]);
+  });
+
+  it("offers project keys only roles with a project policy", () => {
+    for (const role of getSystemRoles({ owner: "project" })) {
+      const kinds = systemRoleAccessRights[role].policies.map(
+        (policy) => policy.resourceKind,
+      );
+      expect(kinds).toContain("project");
     }
-    expect(tagsFor("AI_GATEWAY")).toEqual(["principal:user"]);
   });
 });
