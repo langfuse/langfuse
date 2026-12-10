@@ -362,7 +362,6 @@ export function ScatterTopicsView({
                     }}
                     selectedTraceId={mapSelectedTraceId}
                     pinSelection
-                    fillContainer
                   />
                 </div>
               </>
