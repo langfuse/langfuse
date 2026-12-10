@@ -20,6 +20,7 @@ import {
   getInAppAgentInstrumentationTraceId,
   IN_APP_AGENT_PRODUCT_ENVIRONMENT,
   InAppAgentToolInputsSchema,
+  isDefaultConversationTitle,
 } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMessageFeedbackValueSchema } from "../schema";
 import {
@@ -41,6 +42,8 @@ import {
   getInAppAgentApiAccessScope,
 } from "@/src/features/in-app-agent/server/rateLimit";
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
+import { getFirstQuestions } from "@/src/features/in-app-agent/server/conversationTitles";
+import { getConversationDisplayTitle } from "@/src/features/in-app-agent/lib/conversationDisplayTitle";
 import { hasInternalAccess } from "@/src/features/feature-flags/utils";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
@@ -175,10 +178,23 @@ export const inAppAgentRouter = createTRPCRouter({
 
       const page = conversations.slice(0, input.limit);
       const lastConversation = page.at(-1);
+      const firstQuestions = await getFirstQuestions({
+        prisma: ctx.prisma,
+        projectId: input.projectId,
+        conversationIds: page
+          .filter((conversation) =>
+            isDefaultConversationTitle(conversation.title),
+          )
+          .map((conversation) => conversation.id),
+      });
 
       return {
         conversations: page.map((conversation) => ({
           ...serializeConversation(conversation),
+          title: getConversationDisplayTitle(
+            conversation.title,
+            firstQuestions.get(conversation.id),
+          ),
           latestRun: serializeConversationLatestRun(conversation.runs[0]),
         })),
         nextCursor:

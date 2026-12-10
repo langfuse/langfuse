@@ -4,6 +4,7 @@
 export * from "./schema";
 export * from "./approvalEvents";
 export * from "./constants";
+export * from "./conversationTitle";
 export * from "./interrupts";
 export * from "./messages";
 export * from "./questionnaire";

@@ -24,6 +24,10 @@ import { truncate } from "../../utils/stringChecks";
 import { assertUnreachable } from "../../utils/typeChecks";
 import { AgUiMessageSchema, type AgUiEvent, type AgUiMessage } from "../schema";
 import {
+  getDefaultConversationTitle,
+  isDefaultConversationTitle,
+} from "../conversationTitle";
+import {
   dropEmptyAssistantMessages,
   dropUnpairedAssistantToolCalls,
 } from "../messages";
@@ -543,7 +547,7 @@ export async function maybeInferAndPersistConversationTitle(params: {
       return;
     }
 
-    if (!isUnsetConversationTitle(conversation.title)) {
+    if (!isDefaultConversationTitle(conversation.title)) {
       return;
     }
 
@@ -1444,22 +1448,6 @@ function parseSandboxToolCallValue(
 
   const parsed = safeJsonParse(value);
   return parsed === undefined ? value : parsed;
-}
-
-function getDefaultConversationTitle(date: Date) {
-  const weekday = date.toLocaleDateString("en-US", { weekday: "long" });
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-
-  return `Chat on ${weekday} at ${hours}:${minutes}`;
-}
-
-function isUnsetConversationTitle(title: string | null) {
-  if (!title) {
-    return true;
-  }
-
-  return /^Chat on [A-Za-z]+ at \d{2}:\d{2}$/.test(title);
 }
 
 export function buildConversationTitleTranscript(

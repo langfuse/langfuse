@@ -45,6 +45,10 @@ import {
   requestRunCancellation,
 } from "@langfuse/shared/in-app-agent/server/runLifecycle";
 
+import {
+  getConversationDisplayTitle,
+  getFirstQuestion,
+} from "@/src/features/in-app-agent/lib/conversationDisplayTitle";
 import { serializeInAppAgentDisplayState } from "@/src/features/in-app-agent/lib/display";
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
 import { resolveInAppAgentRunContext } from "@/src/features/in-app-agent/server/runContext";
@@ -110,7 +114,13 @@ export async function getBackgroundConversationSnapshot(params: {
   const latestRun = runs.at(-1) ?? null;
 
   return {
-    conversation: serializeConversation(conversation),
+    conversation: {
+      ...serializeConversation(conversation),
+      title: getConversationDisplayTitle(
+        conversation.title,
+        getFirstQuestion(messages),
+      ),
+    },
     messages,
     displayState: serializeInAppAgentDisplayState(displayState),
     eventCursor: events.reduce(

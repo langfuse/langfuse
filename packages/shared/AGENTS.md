@@ -205,7 +205,9 @@
 - `@langfuse/shared/in-app-agent` via `src/in-app-agent/index.ts`:
   client-safe durable in-app-agent contracts: AG-UI messages/events/context,
   run requests/status/errors, approval events, constants, message helpers,
-  interrupt parsing, and the questionnaire tool contract (`questionnaire.ts`:
+  interrupt parsing, the default conversation title (`conversationTitle.ts`:
+  the one place that writes and recognises it), and the questionnaire tool
+  contract (`questionnaire.ts`:
   args, positional answers carried on `approvalDecision` requests, result, and
   the shared resolver web and worker both validate with). Never re-export
   server code here.
