@@ -1,68 +1,109 @@
 # mcp-bench
 
-Benchmarks coding agents answering questions about seeded Langfuse data through the Langfuse MCP server. [Harbor](https://harborframework.com) runs and grades the trials inside Docker, so you need only Docker and Node.
+Benchmarks coding agents (Claude Code, Codex, …) on answering questions about seeded Langfuse data, using only the Langfuse MCP server. [Harbor](https://harborframework.com) runs and grades every trial in Docker, so you need only Docker and Node.
 
-## Getting started
+All commands are `pnpm --filter @repo/mcp-bench run <command>`, with flags after `--`. `run up -- --help` lists every flag.
+
+## Choose what to benchmark
+
+### 1. The latest Langfuse OSS release
 
 ```bash
 pnpm install
-pnpm --filter @repo/mcp-bench run up           # Langfuse on :3100 (seeded), Harbor viewer on :8080
-pnpm --filter @repo/mcp-bench run bench:check  # one trial with a dummy agent, no model key needed
-ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench
-pnpm --filter @repo/mcp-bench run report -- <job>
+pnpm --filter @repo/mcp-bench run up                                                                                    # Langfuse on :3100, seeded; Harbor viewer on :8080
+pnpm --filter @repo/mcp-bench run bench                                                                                 # lists experiments and jobs
+ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- tau2-support --job claude-code                         # Claude Code
+OPENAI_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- tau2-support --job codex                                  # Codex
+ANTHROPIC_API_KEY=... OPENAI_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- tau2-support --job claude-vs-codex  # both, in one job
 ```
 
-Watch the trials at http://localhost:8080 while they run. Log in to Langfuse at http://localhost:3100 as `demo@langfuse.com` / `password`.
+Each experiment is a set of questions in `experiments/`, and each job is an agent setup in `harbor/jobs/`. `bench` needs one experiment and at least one job; without them it lists the options and runs nothing.
 
-## Advanced usage
+`up` pulls the latest `langfuse/langfuse:4` images. Pin another release with `up -- --image-tag <tag>`.
 
-### Commands
+### 2. Your local checkout
 
-All commands are `pnpm --filter @repo/mcp-bench run <command>`, with flags after `--` (`pnpm up` without `run` is pnpm's own update command). `run up -- --help` lists every flag.
+```bash
+pnpm --filter @repo/mcp-bench run up -- --build
+ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- tau2-support --job claude-code
+```
 
-| Command                                  | What it does                                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `up`                                     | Start Langfuse and the viewer, make sure the tiny tier is seeded                                                    |
-| `up -- --build`                          | The same with web and worker built from this checkout, to test unreleased MCP changes                               |
-| `up -- --image-tag <tag>`                | A specific released version (default `4`)                                                                           |
-| `up -- --fresh`                          | Delete the stack's data first                                                                                       |
-| `down`                                   | Stop everything (`-- --volumes` also deletes the data)                                                              |
-| `seed -- [<experiment>...] --tier small` | Seed more tiers of the given experiments (default: all), one project each (repeat `--tier`)                         |
-| `bench -- <experiment>`                  | Every question of the experiment with Claude Code, 3 samples each; the name may be left out while there is only one |
-| `bench:compare`                          | Claude Code against Codex on the same tasks, in one job (`claude-vs-codex.yaml`)                                    |
-| `bench -- <experiment> --job codex`      | Another job config from `harbor/jobs/`; repeat `--job` to run several                                               |
-| `bench -- <experiment> --question <id>`  | Only some questions; also `--samples`, `--concurrency`, `--tier`                                                    |
-| `bench:check`                            | One question with Harbor's `nop` agent, to check the pipeline                                                       |
-| `report -- <job>`                        | Accuracy, cost, time and MCP calls per agent and model, and per question                                            |
-| `report -- <job> --base <job>`           | Compare two jobs; exits 1 if accuracy drops or cost per correct answer rises >15%                                   |
+`--build` builds web and worker from this checkout, so you can benchmark unreleased MCP changes. Run `up -- --build` again after each change.
 
-### Agents, models and versions
+### 3. A Langfuse Cloud organization
 
-Each file in `harbor/jobs/` is one agent setup: the model, the agent CLI version, the allowed tools and the samples per question. Copy one to compare another model or version. Claude Code may use only the `mcp__langfuse` tools; Codex runs with shell, web search and other built-ins off. Model credentials (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) are passed to Harbor from your shell.
+No local stack is needed. Create an organization API key (Organization settings → API keys) and write `.mcp-bench/targets/cloud.env`:
 
-To run Claude Code on your Claude subscription instead of an API key, create a token with `claude setup-token` and run `CLAUDE_CODE_OAUTH_TOKEN=... run bench` (add `CLAUDE_FORCE_OAUTH=1` if `ANTHROPIC_API_KEY` is also set).
+```bash
+LANGFUSE_HOST=https://cloud.langfuse.com   # or https://us.cloud.langfuse.com
+MCP_BENCH_ORG_PUBLIC_KEY=pk-lf-...
+MCP_BENCH_ORG_SECRET_KEY=sk-lf-...
+# Optional: a project that receives one experiment run per bench job
+MCP_BENCH_TELEMETRY_PUBLIC_KEY=pk-lf-...
+MCP_BENCH_TELEMETRY_SECRET_KEY=sk-lf-...
+```
 
-### How a run works
+```bash
+pnpm --filter @repo/mcp-bench run seed -- --target cloud
+ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- tau2-support --job claude-code --target cloud   # add --no-telemetry without telemetry keys
+```
 
-1. `bench` turns each question into a Harbor task from `harbor/task/` under `build/tasks/<experiment>-<tier>-<run>/`, and builds `mcp-bench/runtime:local` (the verifier) and `mcp-bench/harbor:local` (Harbor and the Langfuse plugin, pinned in `docker/harbor.Dockerfile`).
-2. It uses the tier's seeded project (see below), seeding it first if it is missing.
-3. In each trial, the agent's only MCP server is the target's MCP endpoint with the seeded project's keys. Against the local stack, the agent container joins the stack's network (`harbor/stack-network.compose.yaml`); a remote target is reached over the internet. Nothing blocks tools that write, and every trial reads the same project: if a run changes its data, `seed` replaces it.
-4. The agent answers with one fenced JSON block. A separate verifier container reads the final message from the agent's logs and grades it against `tests/expected.json`. `reward.json` holds `correct`, `answer_parsed` and `mcp_calls` (tool calls in the agent's trajectory).
+The bench creates its own projects in that organization (`mcp-bench-<experiment>-<tier>`). Any other Langfuse instance works the same way.
 
-Results land in `jobs/<job>/`, which `report` and the viewer read. Each job is also a dataset run per agent and model in the `mcp-bench-telemetry` project, tagged with a hash of the MCP tool list, and `bench` prints a link to the job's traces there. There a run is a user (the job name) and each question a session (`<job>/<question>`), in the `mcp-bench` environment, through the plugin wrapper in `harbor/plugin/` (`--no-telemetry` turns it off).
+## Reading results
 
-### Seeded projects
+`bench` prints a link to the job's traces and to its experiment comparison in the telemetry project. Watch trials live in the Harbor viewer at http://localhost:8080. On the local stack, log in at http://localhost:3100 as `demo@langfuse.com` / `password`.
 
-Each experiment has one Langfuse project per tier, named `<dataProject>-<tier>`, for example `mcp-bench-tau2-support-tiny` and `mcp-bench-tau2-support-small`. Several tiers live side by side: `up` makes sure tiny is there (`--tier` repeatable), `seed -- --tier small --tier medium` adds more, and `bench -- --tier small` seeds the project first if it is missing. The project's metadata records the experiment version and seed anchor, so every run against it asks about the same time window. A project that no longer matches (new experiment version, missing or changed data) is replaced by a freshly seeded one. You can browse these projects too; bench only reads them.
+```bash
+pnpm --filter @repo/mcp-bench run report -- <job>                # accuracy, cost, time, MCP calls
+pnpm --filter @repo/mcp-bench run report -- <job> --base <job>   # exits 1 on a regression
+```
 
-### The local stack
+## How it is set up
 
-`up` runs the repository's `docker-compose.yml` with `docker/compose.yml` on top, as its own compose project with its own volumes and only web published, so it runs next to a dev stack. Headless init creates the login and the telemetry project; a local test licence enables the admin API, which creates the organization API key that creates every other project. Keys are kept in `.mcp-bench/targets/local.env`. `--build` adds `docker/compose.build.yml`.
+```mermaid
+flowchart LR
+  cli["mcp-bench CLI<br/>(your machine)"]
+  subgraph target["Langfuse target: local stack or Cloud"]
+    seeded[("seeded project<br/>per experiment and tier")]
+    mcp["MCP endpoint<br/>/api/public/mcp"]
+    telemetry[("telemetry project")]
+  end
+  subgraph harbor["Harbor container"]
+    agent["agent container<br/>(Claude Code, Codex)"]
+    verifier["verifier container"]
+  end
+  cli -- "1. seed data" --> seeded
+  cli -- "2. harbor run" --> harbor
+  agent -- "3. MCP tool calls" --> mcp
+  mcp --- seeded
+  agent -- "4. final answer" --> verifier
+  harbor -- "5. traces and experiment runs" --> telemetry
+```
 
-### Other targets
+1. **Seed.** Each experiment (in `experiments/`) defines its source data, how it maps to traces and scores, and its questions with known answers. `seed`, `up` and `bench` make sure the target has one project per experiment and tier, and reseed it when the experiment version or the data counts no longer match.
+2. **Run.** `bench` turns every question into a Harbor task and starts Harbor in a container. Each job config in `harbor/jobs/` is one agent setup: the agent, the model, the allowed tools and the samples per question.
+3. **Answer.** Each trial runs the agent in its own container. Its only MCP server is the target's MCP endpoint, with a key for the seeded project. On the local stack, the agent joins the stack's Docker network; a remote target is reached over the internet.
+4. **Grade.** A separate verifier container reads the agent's final JSON answer and grades it against the expected answer. Each trial's `reward.json` holds `correct`, `answer_parsed` and `mcp_calls`.
+5. **Report.** Results land in `jobs/<job>/`. With telemetry on, a Langfuse plugin also records each trial as a trace and each agent and model as an experiment run in the telemetry project.
 
-`seed` and `bench` take `--target <name>`, which reads `.mcp-bench/targets/<name>.env` for another Langfuse instance, such as Langfuse Cloud, with an organization API key (format in `src/target.ts`). It needs no local stack: leave `LANGFUSE_INTERNAL_HOST` unset. Flags after a second `--` go to `harbor run` unchanged, e.g. `bench -- --job codex -- --max-retries 1`.
+## Commands
 
-### Adding an experiment
+| Command | What it does |
+| --- | --- |
+| `up` | Start the local stack and the viewer, and seed the tiny tier (`--build`, `--image-tag <tag>`, `--fresh`, `--tier`) |
+| `down` | Stop everything (`-- --volumes` also deletes the data) |
+| `seed -- [<experiment>...]` | Seed projects for the given experiments (default: all); `--tier small` (repeatable), `--target` |
+| `bench -- <experiment> --job <name>` | Run every question of the experiment with the job's agents; `--job` is repeatable. Without an experiment or a job, it lists the options. Also `--question <id>`, `--samples`, `--concurrency`, `--tier`, `--target`, `--no-telemetry` |
+| `bench:check` | One question with Harbor's `nop` agent, to check the pipeline |
+| `report -- <job>` | Summarize a job; `--base <job>` compares two and exits 1 on a regression |
 
-Create `experiments/<id>/experiment.ts` default-exporting an `Experiment` (`src/experiment/types.ts`): how to load and select the source data, how to map it to spans and scores, and its questions. Set `dataProject` to the base name of its seeded projects, and bump `version` whenever answers could change.
+Flags after a second `--` go to `harbor run` unchanged, e.g. `bench -- tau2-support --job codex -- --max-retries 1`. Tiers are `tiny`, `small`, `medium` and `full`.
+
+## Agents and credentials
+
+Model keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) are passed from your shell to the agents. To use a Claude subscription instead, create a token with `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` (plus `CLAUDE_FORCE_OAUTH=1` if `ANTHROPIC_API_KEY` is also set). Claude Code may use only the Langfuse MCP tools; Codex runs with shell, web search and other built-ins off. Nothing blocks MCP tools that write. If a run adds or removes seeded data, the next `seed` or `bench` notices the changed counts and reseeds the project.
+
+## Adding an experiment
+
+Create `experiments/<id>/experiment.ts` that default-exports an `Experiment` (`src/experiment/types.ts`): how to load the source data, how to map it to spans and scores, and its questions. Set `dataProject` to the base name of its projects, and bump `version` whenever answers could change.

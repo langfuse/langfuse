@@ -1,4 +1,4 @@
-# Codex over MCP only. Run with `pnpm --filter @repo/mcp-bench run bench -- --job codex`.
+# Codex over MCP only.
 n_samples: 3
 n_concurrent_trials: 2
 agents:

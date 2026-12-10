@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { loadExperiment } from "../experiment/registry.ts";
 import type { Tier } from "../experiment/types.ts";
@@ -71,6 +71,31 @@ function jobTracesUrl(
     `${host.replace(/\/+$/, "")}/project/${encodeURIComponent(projectId)}/traces` +
     `?filter=${encodeURIComponent(filter)}&dateRange=${range.from}-${range.to}`
   );
+}
+
+/**
+ * The job configs in harbor/jobs/, each with the first line of its header
+ * comment as description and the models its agents run.
+ */
+export function listJobs(): {
+  name: string;
+  description: string;
+  models: string[];
+}[] {
+  const dir = join(paths.harbor, "jobs");
+  return readdirSync(dir)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .sort()
+    .map((file) => {
+      const text = readFileSync(join(dir, file), "utf8");
+      return {
+        name: file.replace(/\.ya?ml$/, ""),
+        description: /^#\s*(.*)/.exec(text)?.[1] ?? "",
+        models: [...text.matchAll(/^\s*model_name:\s*(\S+)/gm)].map(
+          (m) => m[1]!,
+        ),
+      };
+    });
 }
 
 /** A job config by path, or by name in harbor/jobs/ (`codex` or `codex.yaml`). */

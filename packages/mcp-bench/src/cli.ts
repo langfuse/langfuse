@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { bench } from "./bench/bench.ts";
+import { bench, listJobs } from "./bench/bench.ts";
 import { startViewer, stopViewer } from "./bench/harbor.ts";
 import { listExperimentIds, loadExperiment } from "./experiment/registry.ts";
 import { Tier } from "./experiment/types.ts";
@@ -26,10 +26,10 @@ Usage: pnpm --filter @repo/mcp-bench run <command> -- [flags]
   seed    seed [<experiment>...]: seed more tiers of the given experiments
           (default: all), one project each, named <dataProject>-<tier>:
           --tier small --tier medium (tiny|small|medium|full)
-  bench   bench <experiment>: run its questions with Harbor against the tier's
-          seeded project (seeded first when missing); the experiment may be
-          left out while there is only one
-          --job claude-code (repeatable; codex, nop, or a path), --question <id>
+  bench   bench <experiment> --job <name>: run the experiment's questions with
+          Harbor against the tier's seeded project (seeded first when missing).
+          Without an experiment or a job, bench lists them and runs nothing.
+          --job is repeatable (a config in harbor/jobs/ or a path), --question <id>
           (repeatable), --samples <n>, --concurrency <n>, --tier tiny,
           --no-telemetry, --dry-run, extra \`harbor run\` flags after a second \`--\`
   report  Summarize a job: report <job>; compare with --base <job> and exit 1 on
@@ -68,6 +68,58 @@ function jobDir(arg: string | undefined): string {
   const inJobs = join(paths.jobs, arg);
   if (existsSync(inJobs)) return inJobs;
   throw new Error(`No Harbor job at ${arg} or ${inJobs}`);
+}
+
+const table = (rows: [string, string][]) => {
+  const width = Math.max(...rows.map(([name]) => name.length));
+  return rows.map(([name, text]) => `  ${name.padEnd(width)}  ${text}`);
+};
+
+/** What bench needs but was not given: the experiments, the jobs, or both. */
+async function printBenchOptions(given: {
+  experiment: string | undefined;
+  jobs: string[];
+}) {
+  const lines: string[] = [];
+  if (given.experiment === undefined) {
+    const experiments = await Promise.all(
+      listExperimentIds().map(loadExperiment),
+    );
+    lines.push(
+      "Pick an experiment: bench -- <experiment>. Available experiments:",
+      "",
+      ...table(
+        experiments.map((e) => [
+          e.id,
+          // First sentence only; the full description is in experiment.ts.
+          `${e.description.split(/(?<=\.)\s/)[0]} (${e.questions.length} questions)`,
+        ]),
+      ),
+      "",
+    );
+  } else {
+    experimentIds([given.experiment]);
+  }
+  if (given.jobs.length === 0) {
+    lines.push(
+      "Pick a job: --job <name> (repeatable). Available jobs:",
+      "",
+      ...table(
+        listJobs().map((j) => [
+          j.name,
+          j.models.length > 0
+            ? `${j.description} (${j.models.join(", ")})`
+            : j.description,
+        ]),
+      ),
+      "",
+    );
+  }
+  const example = listExperimentIds()[0] ?? "<experiment>";
+  lines.push(
+    `Example: ANTHROPIC_API_KEY=... pnpm --filter @repo/mcp-bench run bench -- ${given.experiment ?? example} --job ${given.jobs[0] ?? "claude-code"}`,
+  );
+  log(lines.join("\n"));
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -169,20 +221,24 @@ async function main(argv: string[]): Promise<number> {
         "no-telemetry": { type: "boolean", default: false },
         "dry-run": { type: "boolean", default: false },
       });
-      const ids = experimentIds(positionals);
-      if (ids.length !== 1) {
-        throw new Error(
-          `bench runs one experiment: bench <experiment>. Available: ${ids.join(", ")}`,
-        );
+      // Without an experiment or a job, list the options and run nothing.
+      const jobs = values.job ?? [];
+      if (positionals.length !== 1 || jobs.length === 0) {
+        if (positionals.length > 1) {
+          throw new Error("bench runs one experiment: bench <experiment>.");
+        }
+        await printBenchOptions({
+          experiment: positionals[0],
+          jobs,
+        });
+        return 0;
       }
+      const [experiment] = experimentIds(positionals);
       await bench({
         target: values.target,
-        experiment: ids[0]!,
+        experiment: experiment!,
         tier: Tier.parse(values.tier),
-        jobs:
-          values.job !== undefined && values.job.length > 0
-            ? values.job
-            : ["claude-code"],
+        jobs,
         questions: values.question ?? [],
         samples: values.samples ? Number(values.samples) : undefined,
         concurrency: values.concurrency

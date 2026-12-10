@@ -1,4 +1,4 @@
-# Claude Code over MCP only, the default of `pnpm --filter @repo/mcp-bench run bench`.
+# Claude Code over MCP only.
 # bench adds the tasks, the docker environment, the MCP token and the Langfuse plugin.
 n_samples: 3
 n_concurrent_trials: 2

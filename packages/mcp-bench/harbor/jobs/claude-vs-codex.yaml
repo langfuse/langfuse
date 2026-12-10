@@ -1,7 +1,7 @@
-# Claude Code against Codex on the same tasks, in one Harbor job:
-# `pnpm --filter @repo/mcp-bench run bench:compare`. Each agent is the setup of
-# claude-code.yaml and codex.yaml; keep them in sync when changing either.
-# `report` and the telemetry dataset runs keep the two apart by agent and model.
+# Claude Code against Codex on the same tasks, in one Harbor job.
+# Each agent is the setup of claude-code.yaml and codex.yaml; keep them in sync
+# when changing either. `report` and the telemetry dataset runs keep the two
+# apart by agent and model.
 n_samples: 3
 n_concurrent_trials: 2
 agents:

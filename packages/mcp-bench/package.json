@@ -13,7 +13,6 @@
     "down": "tsx src/cli.ts down",
     "seed": "tsx src/cli.ts seed",
     "bench": "tsx src/cli.ts bench",
-    "bench:compare": "tsx src/cli.ts bench --job claude-vs-codex",
     "bench:check": "tsx src/cli.ts bench tau2-support --job nop --question count-max-steps --samples 1",
     "report": "tsx src/cli.ts report",
     "typecheck": "tsc --noEmit"
