@@ -492,6 +492,11 @@ export const env = createEnv({
       .number()
       .nonnegative()
       .default(3600),
+    // Serve media through the web server instead of presigned storage URLs,
+    // for deployments where browsers cannot reach the storage endpoint.
+    LANGFUSE_S3_MEDIA_DOWNLOAD_PROXY_ENABLED: z
+      .enum(["true", "false"])
+      .default("false"),
     LANGFUSE_S3_MEDIA_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
 
@@ -1270,6 +1275,8 @@ export const env = createEnv({
       process.env.LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE,
     LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS:
       process.env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS,
+    LANGFUSE_S3_MEDIA_DOWNLOAD_PROXY_ENABLED:
+      process.env.LANGFUSE_S3_MEDIA_DOWNLOAD_PROXY_ENABLED,
     LANGFUSE_S3_MEDIA_UPLOAD_SSE: process.env.LANGFUSE_S3_MEDIA_UPLOAD_SSE,
     LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID:
       process.env.LANGFUSE_S3_MEDIA_UPLOAD_SSE_KMS_KEY_ID,

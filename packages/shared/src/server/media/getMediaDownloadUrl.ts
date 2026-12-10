@@ -73,7 +73,7 @@ function mediaTypeEssence(contentType: string) {
   return contentType.split(";")[0].trim().toLowerCase();
 }
 
-function isSafeInlineMediaType(contentType: string) {
+export function isSafeInlineMediaType(contentType: string) {
   const mimeType = mediaTypeEssence(contentType);
   return (
     SAFE_INLINE_MEDIA_TYPES.has(mimeType) ||

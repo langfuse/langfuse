@@ -3,6 +3,10 @@ import { z } from "zod";
 import { env } from "@/src/env.mjs";
 import { getMediaStorageServiceClient } from "@/src/features/media/server/getMediaStorageClient";
 import {
+  getMediaProxyPath,
+  isMediaDownloadProxyEnabled,
+} from "@/src/features/media/server/mediaDownloadProxy";
+import {
   createTRPCRouter,
   protectedProjectProcedure,
 } from "@/src/server/api/trpc";
@@ -79,16 +83,17 @@ export const mediaRouter = createTRPCRouter({
           message: `Media upload failed`,
         });
 
-      const mediaStorageClient = getMediaStorageServiceClient(media.bucketName);
       const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
       const urlExpiry = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
-      const url = await getMediaDownloadUrl({
-        storageService: mediaStorageClient,
-        bucketPath: media.bucketPath,
-        contentType: media.contentType,
-        ttlSeconds,
-      });
+      const url = isMediaDownloadProxyEnabled()
+        ? getMediaProxyPath(projectId, mediaId)
+        : await getMediaDownloadUrl({
+            storageService: getMediaStorageServiceClient(media.bucketName),
+            bucketPath: media.bucketPath,
+            contentType: media.contentType,
+            ttlSeconds,
+          });
 
       return {
         mediaId,
@@ -183,6 +188,17 @@ export const mediaRouter = createTRPCRouter({
 
       const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
       const urlExpiry = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+
+      if (isMediaDownloadProxyEnabled()) {
+        return media.map<MediaReturnType>((m) => ({
+          mediaId: m.id,
+          contentType: m.content_type as MediaContentType,
+          contentLength: Number(m.content_length),
+          field: m.field,
+          url: getMediaProxyPath(projectId, m.id),
+          urlExpiry,
+        }));
+      }
 
       // Use Promise.all as better to fail all media requests than one of them only
       return await Promise.all(

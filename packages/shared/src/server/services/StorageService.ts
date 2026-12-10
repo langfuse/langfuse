@@ -83,7 +83,7 @@ function createGoogleCloudStorageAuthClient(googleCloudCredentials: string) {
  * Response headers must be ISO-8859-1, and object keys may hold any Unicode
  * or a `"`. Such keys get an ASCII fallback plus an RFC 6266 `filename*`.
  */
-function attachmentContentDisposition(fileName: string) {
+export function attachmentContentDisposition(fileName: string) {
   const asciiFileName = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
   if (asciiFileName === fileName) {
     return `attachment; filename="${fileName}"`;
@@ -160,6 +160,31 @@ function isObjectNotFoundError(err: unknown): boolean {
  * Check if an error is a DNS lookup failure (EAI_AGAIN)
  * and throw ServiceUnavailableError if so, otherwise rethrow the original error
  */
+/**
+ * Resolves once the stream has data buffered or has ended, and rejects if it
+ * fails first. The data stays buffered, so the stream can still be piped.
+ */
+export function waitUntilReadable(stream: Readable): Promise<void> {
+  return new Promise((resolve, reject) => {
+    function cleanup() {
+      stream.off("readable", onReady);
+      stream.off("end", onReady);
+      stream.off("error", onError);
+    }
+    function onReady() {
+      cleanup();
+      resolve();
+    }
+    function onError(err: Error) {
+      cleanup();
+      reject(err);
+    }
+    stream.on("readable", onReady);
+    stream.on("end", onReady);
+    stream.on("error", onError);
+  });
+}
+
 function handleStorageError(err: unknown, operation: string): never {
   // Check if error has a code property matching EAI_AGAIN
   if (
@@ -318,6 +343,23 @@ function createSecureAzureBlobRequestPolicyFactory(
   };
 }
 
+function storageBodyToReadable(body: unknown): Readable {
+  if (!body) return Readable.from([]);
+  if (body instanceof Readable) return body;
+  if (body instanceof Uint8Array) return Readable.from([body]);
+  const candidate = body as {
+    getReader?: () => unknown;
+    [Symbol.asyncIterator]?: () => AsyncIterator<unknown>;
+  };
+  if (candidate.getReader) {
+    return Readable.fromWeb(body as Parameters<typeof Readable.fromWeb>[0]);
+  }
+  if (candidate[Symbol.asyncIterator]) {
+    return Readable.from(body as AsyncIterable<unknown>);
+  }
+  throw new TypeError("Unsupported storage download body");
+}
+
 async function storageBodyToBytes(body: unknown): Promise<Uint8Array> {
   if (!body) return new Uint8Array();
   if (body instanceof Uint8Array) return body;
@@ -395,6 +437,11 @@ export interface StorageService {
   download(path: string): Promise<string>;
 
   downloadBytes(path: string): Promise<Uint8Array>;
+
+  /**
+   * Streams the stored object as raw bytes without buffering it in memory.
+   */
+  downloadStream(path: string): Promise<Readable>;
 
   listFiles(prefix: string): Promise<{ file: string; createdAt: Date }[]>;
 
@@ -764,6 +811,21 @@ class AzureBlobStorageService implements StorageService {
         err,
       );
       handleStorageError(err, "download bytes from Azure Blob Storage");
+    }
+  }
+
+  public async downloadStream(path: string): Promise<Readable> {
+    try {
+      await this.createContainerIfNotExists();
+      const response = await this.client.getBlobClient(path).download();
+      if (!response.readableStreamBody) throw Error("No stream body available");
+      return storageBodyToReadable(response.readableStreamBody);
+    } catch (err) {
+      logger.error(
+        `Failed to stream file from Azure Blob Storage ${path}`,
+        err,
+      );
+      handleStorageError(err, "stream file from Azure Blob Storage");
     }
   }
 
@@ -1234,6 +1296,18 @@ class S3StorageService implements StorageService {
     }
   }
 
+  public async downloadStream(path: string): Promise<Readable> {
+    try {
+      const response = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucketName, Key: path }),
+      );
+      return storageBodyToReadable(response.Body);
+    } catch (err) {
+      this.logClientFailure(`Failed to stream file from S3 ${path}`, err);
+      handleStorageError(err, "stream file from S3");
+    }
+  }
+
   public async listFiles(
     prefix: string,
   ): Promise<{ file: string; createdAt: Date }[]> {
@@ -1577,6 +1651,24 @@ class GoogleCloudStorageService implements StorageService {
         err,
       );
       handleStorageError(err, "download bytes from Google Cloud Storage");
+    }
+  }
+
+  public async downloadStream(path: string): Promise<Readable> {
+    try {
+      const stream = this.bucket.file(path).createReadStream();
+      // createReadStream() only sends the request once the stream is read and
+      // reports a missing object or an auth failure as a stream error. Wait for
+      // the first chunk so callers get a rejection before they commit to a
+      // response status.
+      await waitUntilReadable(stream);
+      return stream;
+    } catch (err) {
+      logger.error(
+        `Failed to stream file from Google Cloud Storage ${path}`,
+        err,
+      );
+      handleStorageError(err, "stream file from Google Cloud Storage");
     }
   }
 
@@ -2136,6 +2228,24 @@ class OCIObjectStorageService implements StorageService {
         err,
       );
       handleStorageError(err, "download bytes from OCI Object Storage");
+    }
+  }
+
+  public async downloadStream(path: string): Promise<Readable> {
+    try {
+      const { client, namespaceName } = await this.getClientAndNamespace();
+      const response = await client.getObject({
+        namespaceName,
+        bucketName: this.bucketName,
+        objectName: path,
+      });
+      return storageBodyToReadable((response as any).value);
+    } catch (err) {
+      logger.error(
+        `Failed to stream file from OCI Object Storage ${path}`,
+        err,
+      );
+      handleStorageError(err, "stream file from OCI Object Storage");
     }
   }
 
