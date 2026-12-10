@@ -27,6 +27,7 @@ import {
 } from "../../../server/query-ast/extensions";
 import {
   lowerEventsFieldCondition,
+  lowerEventsConjuncts,
   lowerEventsPredicate,
 } from "../../../server/repositories/events-predicate";
 import { agentScopePredicate } from "../../../server/repositories/events-agent-scope";
@@ -132,7 +133,7 @@ function lowerObservationsFilter(
   condition: PredicateCondition,
 ): ObservationsFilter {
   return column.kind === "agent"
-    ? [lowerEventsPredicate(observationsEb, condition)]
+    ? lowerEventsConjuncts(observationsEb, condition)
     : lowerEventsFieldCondition(
         observationsEb,
         eventsObservationsFilterLowering(column),

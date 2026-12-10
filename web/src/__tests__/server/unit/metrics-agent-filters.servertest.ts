@@ -40,8 +40,12 @@ describe("public metrics filters", () => {
           operator: "=",
           value: "Researcher",
         },
-        { type: "boolean", column: "isAgentRun", operator: "=", value: true },
-        { type: "boolean", column: "isAgentRun", operator: "=", value: false },
+        {
+          type: "boolean",
+          column: "requireAgentRun",
+          operator: "=",
+          value: true,
+        },
       ]) {
         expect(
           schema.safeParse({
@@ -60,7 +64,12 @@ describe("public metrics filters", () => {
         operator: "=",
         value: "Researcher",
       },
-      { type: "boolean", column: "isAgentRun", operator: "=", value: false },
+      {
+        type: "boolean",
+        column: "requireAgentRun",
+        operator: "=",
+        value: true,
+      },
     ] as const) {
       const rendering = renderRichWidget({
         definition: {

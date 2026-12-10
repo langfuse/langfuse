@@ -781,7 +781,7 @@ describe("queryBuilder agent scope", () => {
       };
       const runFilter = (value: boolean): FilterCondition => ({
         type: "boolean",
-        column: "isAgentRun",
+        column: "requireAgentRun",
         operator: "=",
         value,
       });
@@ -805,7 +805,16 @@ describe("queryBuilder agent scope", () => {
       };
       for (const single of [true, false]) {
         expect(await count([runFilter(true)], single)).toBe("2");
-        expect(await count([runFilter(false)], single)).toBe("2");
+        expect(await count([runFilter(false)], single)).toBe("4");
+        const sql = async (filters: FilterCondition[]) =>
+          (
+            await builder.build(
+              { ...baseQuery, filters },
+              "test-project",
+              single,
+            )
+          ).query;
+        expect(await sql([runFilter(false)])).toBe(await sql([]));
         expect(await count([agentName], single)).toBe("2");
         expect(await count([agentName, runFilter(true)], single)).toBe("1");
       }

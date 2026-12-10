@@ -279,13 +279,18 @@ function lowerCondition(
   return lowerEventsField(eb, resolveCondition(condition).lowering, condition);
 }
 
-/** What an agent filter selects: rows carrying one exact name, or (non-)runs. */
-type AgentFilter = { name: string } | { run: boolean };
+/**
+ * What an agent filter selects: rows carrying one exact name, or, when
+ * `requireRun`, verified runs. `requireRun: false` applies no restriction.
+ */
+type AgentFilter = { name: string } | { requireRun: boolean };
 
 /**
  * The {@link AgentFilter} `condition` states: `agentName` takes only `=`
- * with a nonempty name, `isAgentRun` a boolean. Throws `InvalidRequestError`
- * for any other shape.
+ * with a nonempty name. `requireAgentRun` is a boolean flag: it restricts to
+ * verified agent runs when true; false or absent applies no restriction
+ * (`<>` negates the value). Throws `InvalidRequestError` for any other
+ * shape.
  */
 function agentFilter(condition: PredicateCondition): AgentFilter {
   if (
@@ -296,20 +301,23 @@ function agentFilter(condition: PredicateCondition): AgentFilter {
   ) {
     return { name: condition.value };
   }
-  if (condition.field.id === "isAgentRun" && condition.type === "boolean") {
+  if (
+    condition.field.id === "requireAgentRun" &&
+    condition.type === "boolean"
+  ) {
     return {
-      run: condition.op === "=" ? condition.value : !condition.value,
+      requireRun: condition.op === "=" ? condition.value : !condition.value,
     };
   }
   throw new InvalidRequestError(
-    "Agent filters require a nonempty agentName string with '=' or an isAgentRun boolean.",
+    "Agent filters require a nonempty agentName string with '=' or a requireAgentRun boolean.",
   );
 }
 
 /**
- * An `agentName` or `isAgentRun` filter as conjuncts over `e`; neither field
- * has a registry lowering. A run filter leads with the marker equalities so
- * the metadata indexes can prune; its negation has no such prefilter.
+ * An `agentName` or `requireAgentRun` filter as conjuncts over `e`; neither
+ * field has a registry lowering. A required run leads with the marker
+ * equalities so the metadata indexes can prune; an unset flag adds none.
  */
 function lowerAgentCondition(
   eb: EventsExpressionBuilder,
@@ -317,11 +325,17 @@ function lowerAgentCondition(
 ): Condition[] {
   const filter = agentFilter(condition);
   if ("name" in filter) return lowerNode(eb, agentScopePredicate(filter));
-  const run = agentRunCondition(eb);
-  return filter.run
-    ? [...lowerNode(eb, agentRunMarkerPredicate), run]
-    : [eb.not(eb.parens(run))];
+  if (!filter.requireRun) return [];
+  return [...lowerNode(eb, agentRunMarkerPredicate), agentRunCondition(eb)];
 }
+
+/**
+ * `predicate` as the conjuncts over `e` to AND into a WHERE; none for a
+ * predicate that restricts nothing.
+ */
+export const lowerEventsConjuncts = scopedToEvents(
+  (eb, predicate: Predicate): Condition[] => lowerNode(eb, predicate),
+);
 
 /**
  * `condition` as conjuncts over `e`, comparing the value `lowering` gives;

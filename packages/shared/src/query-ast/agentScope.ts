@@ -9,7 +9,7 @@ export const AGENT_SCOPE_UNSUPPORTED_MESSAGE =
   "Agent scope is only supported for v2 observations queries.";
 
 /** Internal row-filter columns; neither is a grouping dimension or a stored column. */
-const AGENT_FILTER_COLUMNS = ["agentName", "isAgentRun"] as const;
+const AGENT_FILTER_COLUMNS = ["agentName", "requireAgentRun"] as const;
 
 export type AgentFilterColumn = (typeof AGENT_FILTER_COLUMNS)[number];
 

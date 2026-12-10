@@ -322,7 +322,7 @@ export type FilterColumn =
 
 /**
  * The {@link FilterColumn} a filter on `column` names in `view`: an agent
- * filter (`agentName`, `isAgentRun`), else a dimension (with the `…Name`
+ * filter (`agentName`, `requireAgentRun`), else a dimension (with the `…Name`
  * fallback of {@link filterDimensionName}), else its `timeDimension`
  * (`start_time`), else `metadata`; `undefined` for any other column. Throws
  * `InvalidRequestError` for an agent filter outside the v2 observations

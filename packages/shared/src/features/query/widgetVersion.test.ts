@@ -32,7 +32,7 @@ const stringMetadataShape: WidgetQueryShape = {
 
 const agentRunShape: WidgetQueryShape = {
   ...v1Shape,
-  filters: [{ column: "isAgentRun", type: "boolean" }],
+  filters: [{ column: "requireAgentRun", type: "boolean" }],
 };
 
 const tracesShape: WidgetQueryShape = {

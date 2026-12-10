@@ -486,8 +486,8 @@ describe("events predicate lowering", () => {
       "InvalidRequestError",
     ],
     [
-      "a string isAgentRun",
-      condition("isAgentRun", "=", "true"),
+      "a string requireAgentRun",
+      condition("requireAgentRun", "=", "true"),
       "InvalidRequestError",
     ],
   ] as [string, Predicate, string][])(
@@ -816,7 +816,7 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
     };
     const runFilter = (value: boolean): FilterStateCondition => ({
       type: "boolean",
-      column: "isAgentRun",
+      column: "requireAgentRun",
       operator: "=",
       value,
     });
@@ -880,24 +880,27 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
       "run-one",
       "run-two",
     ]);
-    expect(ids([runFilter(false)])).toEqual([
-      "ambiguous",
-      "case",
-      "generation",
-      "long-conflict",
-      "oi-unnamed",
-      "prefix",
-      "space",
-      "spoofed-scope",
-      "unknown",
-      "unnamed",
-      "untagged-child",
-    ]);
-    expect(
-      ids([
-        { type: "boolean", column: "isAgentRun", operator: "<>", value: true },
-      ]),
-    ).toEqual(ids([runFilter(false)]));
+    const unfiltered = compileEventsRowConditions({
+      projectId: PROJECT_ID,
+      filter: [agentName],
+    }).events;
+    for (const unset of [
+      runFilter(false),
+      {
+        type: "boolean",
+        column: "requireAgentRun",
+        operator: "<>",
+        value: true,
+      } satisfies FilterStateCondition,
+    ]) {
+      expect(
+        compileEventsRowConditions({
+          projectId: PROJECT_ID,
+          filter: [agentName, unset],
+        }).events,
+      ).toEqual(unfiltered);
+      expect(ids([unset])).toEqual(ids([]));
+    }
     expect(
       compileEventsRowConditions({
         projectId: PROJECT_ID,
