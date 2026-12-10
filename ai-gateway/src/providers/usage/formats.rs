@@ -70,19 +70,35 @@ fn openai_usage(
             Some(Value::Object(details)) => {
                 kept.insert(
                     key.into(),
-                    Value::Object(
-                        details
-                            .iter()
-                            .filter(|(_, value)| value.is_null() || value.as_u64().is_some())
-                            .map(|(key, value)| (key.clone(), value.clone()))
-                            .collect(),
-                    ),
+                    Value::Object(filter_openai_details(details, true)),
                 );
             }
             _ => {}
         }
     }
     Some(kept)
+}
+
+fn filter_openai_details(details: &Map<String, Value>, allow_nested: bool) -> Map<String, Value> {
+    let mut filtered = Map::new();
+    for (key, value) in details {
+        match value {
+            Value::Null => {
+                filtered.insert(key.clone(), Value::Null);
+            }
+            _ if value.as_u64().is_some() => {
+                filtered.insert(key.clone(), value.clone());
+            }
+            Value::Object(nested) if allow_nested => {
+                filtered.insert(
+                    key.clone(),
+                    Value::Object(filter_openai_details(nested, false)),
+                );
+            }
+            _ => {}
+        }
+    }
+    filtered
 }
 
 /// Embeddings report `prompt_tokens` and an equal `total_tokens`. Langfuse
@@ -93,4 +109,42 @@ fn embeddings_usage(usage: &Value) -> Option<Map<String, Value>> {
         .get("prompt_tokens")
         .filter(|value| value.as_u64().is_some())?;
     Some(Map::from_iter([("input".to_owned(), input.clone())]))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::provider_usage;
+    use crate::resolution::ApiFormat;
+
+    #[test]
+    fn openai_responses_provider_usage_preserves_nested_cache_write_ttl_split() {
+        let raw = json!({
+            "input_tokens": 1000,
+            "input_tokens_details": {
+                "cached_tokens": 100,
+                "cache_write_tokens": 500,
+                "cache_write_tokens_details": {
+                    "ttl_30m_tokens": 200,
+                    "ttl_12h_tokens": 300,
+                },
+            },
+            "output_tokens": 50,
+            "total_tokens": 1050,
+        });
+
+        let usage = provider_usage(ApiFormat::OpenAiResponses, Some("openai"), &raw, None)
+            .usage_details
+            .expect("Responses usage should parse");
+
+        let units = usage.usage_units();
+        assert_eq!(units.get("input"), Some(&400.0));
+        assert_eq!(units.get("input_cached_tokens"), Some(&100.0));
+        assert_eq!(units.get("input_cache_write_tokens"), None);
+        assert_eq!(units.get("input_cache_write_30m_tokens"), Some(&200.0));
+        assert_eq!(units.get("input_cache_write_12h_tokens"), Some(&300.0));
+        assert_eq!(units.get("output"), Some(&50.0));
+        assert_eq!(units.get("total"), Some(&1050.0));
+    }
 }
