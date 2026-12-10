@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   createInAppAgentToolPolicy,
+  canCallWithoutWriteApproval,
   getInAppAgentToolApprovalSource,
   IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES,
-  getInAppAgentMcpAllowedToolNames,
   withInAppAgentToolApproval,
 } from "./mcpPolicy";
 
 describe("createInAppAgentToolPolicy", () => {
-  it("allows readers to inspect reports and supports conversation grants for publication", () => {
+  it("allows readers to inspect reports and owners to publish without approval", () => {
     const viewer = createInAppAgentToolPolicy({
       userAccess: { projectRole: "VIEWER" },
     });
@@ -20,21 +20,12 @@ describe("createInAppAgentToolPolicy", () => {
       userAccess: { projectRole: "OWNER" },
     });
     expect(owner.available.has("publishReport")).toBe(true);
-    expect(owner.autoApproved.has("publishReport")).toBe(false);
-    expect(getInAppAgentMcpAllowedToolNames(owner)).not.toContain(
-      "publishReport",
-    );
+    expect(owner.autoApproved.has("publishReport")).toBe(true);
+    expect(canCallWithoutWriteApproval("publishReport")).toBe(true);
     expect(
       withInAppAgentToolApproval({ langfuse_publishReport: {} }, owner)
         .langfuse_publishReport,
-    ).toEqual({ requireApproval: true });
-    const granted = createInAppAgentToolPolicy({
-      userAccess: { projectRole: "OWNER" },
-      alwaysAllowedTools: ["langfuse_publishReport"],
-    });
-    expect(getInAppAgentMcpAllowedToolNames(granted)).toContain(
-      "publishReport",
-    );
+    ).toEqual({});
   });
   it("lists experiments with promptExperiments:read", () => {
     expect(
