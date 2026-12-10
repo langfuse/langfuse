@@ -3,7 +3,7 @@
 
 import { useId, type ComponentProps } from "react";
 
-import { FormFieldLayout } from "../internal/FormFieldLayout/FormFieldLayout";
+import { FormFieldLayout } from "../internal/FormFieldLayout/FormFieldLayout.pure";
 
 /**
  * Presents multiple controls as one compact field, without binding a form value.

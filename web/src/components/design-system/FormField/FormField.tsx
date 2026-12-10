@@ -10,7 +10,7 @@ import {
   type FieldValues,
 } from "react-hook-form";
 
-import { FormFieldLayout } from "../internal/FormFieldLayout/FormFieldLayout";
+import { FormFieldLayout } from "../internal/FormFieldLayout/FormFieldLayout.pure";
 
 export type FormFieldProps<
   TFieldValues extends FieldValues,
