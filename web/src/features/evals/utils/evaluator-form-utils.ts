@@ -4,6 +4,7 @@ import {
   singleFilterList,
   type langfuseObjects,
   TimeScopeSchema,
+  TopicsTargetObject,
   wipVariableMapping,
 } from "@langfuse/shared";
 import { OUTPUT_MAPPING } from "@/src/features/evals/utils/evaluator-constants";
@@ -91,6 +92,7 @@ export const RETIRED_TRACE_FILTER_COLUMNS = ["bookmarked", "⭐️"] as const;
 export const getTargetDisplayName = (target: string): string => {
   switch (target) {
     case "trace":
+    case TopicsTargetObject:
       return "traces";
     case "event":
       return "observations";

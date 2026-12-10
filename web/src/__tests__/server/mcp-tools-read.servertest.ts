@@ -43,6 +43,7 @@ import {
 import { nanoid } from "nanoid";
 import { createHash, randomUUID } from "crypto";
 import { z } from "zod";
+import { getEnabledTools } from "@/src/features/mcp/server/tools";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   buildEventBucketPrefix,
@@ -647,6 +648,20 @@ describe("MCP Read Tools", () => {
       >;
 
       expect(properties.projectId).toBeUndefined();
+    });
+
+    it("should require projectId for a key bound to no project", async () => {
+      const tools = await getEnabledTools(
+        mockServerContext({ projectId: undefined }),
+      );
+      const listed = tools.find(
+        (tool) => tool.definition.name === listMonitorsTool.name,
+      );
+
+      expect(listed?.definition.inputSchema.properties).toHaveProperty(
+        "projectId",
+      );
+      expect(listed?.definition.inputSchema.required).toContain("projectId");
     });
 
     it("should list, filter, order, and paginate monitors in the current project", async () => {

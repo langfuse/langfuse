@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 /**
  * Generic virtualized tree component using @tanstack/react-virtual.
  *
@@ -15,7 +14,6 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { flattenTree } from "../fns/flattenTree";
-import { cn } from "@/src/utils/tailwind";
 import { type TreeNodeMetadata } from "./VirtualizedTreeNodeWrapper";
 import { computeMaxVisualDepth, TREE_VISUAL_DEPTH } from "../fns/visualDepth";
 
@@ -37,7 +35,6 @@ interface VirtualizedTreeProps<T extends { id: string; children: T[] }> {
   estimateSize?: (node: T, index: number) => number;
   overscan?: number;
   defaultRowHeight?: number;
-  className?: string;
   /** Space above the first row, in px. */
   paddingStart?: number;
 }
@@ -56,7 +53,6 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
   // mistook it for pixels). ~16 rows ≈ half a viewport of headroom.
   overscan = 16,
   defaultRowHeight = 37,
-  className,
   paddingStart = 8,
 }: VirtualizedTreeProps<T>) {
   const parentRef = useRef<HTMLDivElement>(null);
@@ -177,10 +173,7 @@ export function VirtualizedTree<T extends { id: string; children: T[] }>({
     // bar takes layout width and rows stop short of it. There is no scrollbar
     // DOM node to raise above instead, and `scrollbar-gutter: stable` is
     // specified to do nothing for overlay scrollbars.
-    <div
-      ref={parentRef}
-      className={cn("scrollbar-visible h-full overflow-y-auto", className)}
-    >
+    <div ref={parentRef} className="scrollbar-visible h-full overflow-y-auto">
       <div
         style={{
           height: `${totalSize}px`,

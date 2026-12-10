@@ -87,8 +87,12 @@ const groupWithMembers = {
 
 type ScimGroupWithMembers = Prisma.GroupGetPayload<typeof groupWithMembers>;
 
-/** changedMemberIds returns the users who joined or left the group between the two states. */
-function changedMemberIds(
+/**
+ * Users whose cached access or gateway group-name snapshot changed: a
+ * display-name change invalidates every old and new member's cached group
+ * name, while otherwise only added or removed members need eviction.
+ */
+function userIdsToEvict(
   before: ScimGroupWithMembers,
   after: ScimGroupWithMembers,
 ): string[] {
@@ -96,6 +100,9 @@ function changedMemberIds(
     new Set(group.members.map((m) => m.organizationMembership.userId));
   const was = ids(before);
   const is = ids(after);
+  if (before.displayName !== after.displayName) {
+    return [...new Set([...was, ...is])];
+  }
   return [
     ...[...was].filter((id) => !is.has(id)),
     ...[...is].filter((id) => !was.has(id)),
@@ -294,7 +301,7 @@ async function createScimGroup(
   const { orgId } = actor;
   const { displayName, externalId, memberIds } = readScimGroup(body);
 
-  return transactOrConflict(async (tx) => {
+  const created = await transactOrConflict(async (tx) => {
     const group = await tx.group.create({
       data: { orgId, displayName, externalId, source: GroupSource.SCIM },
     });
@@ -312,6 +319,8 @@ async function createScimGroup(
     );
     return created;
   });
+  await evictUserAccessCaches(prisma, { orgId, userIds: memberIds });
+  return created;
 }
 
 async function replaceScimGroup(
@@ -347,7 +356,7 @@ async function replaceScimGroup(
   });
   await evictUserAccessCaches(prisma, {
     orgId,
-    userIds: changedMemberIds(before, updated),
+    userIds: userIdsToEvict(before, updated),
   });
   return updated;
 }
@@ -392,7 +401,7 @@ async function patchScimGroup(
   });
   await evictUserAccessCaches(prisma, {
     orgId,
-    userIds: changedMemberIds(before, updated),
+    userIds: userIdsToEvict(before, updated),
   });
   return updated;
 }

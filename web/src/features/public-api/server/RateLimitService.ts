@@ -5,6 +5,7 @@ import { RateLimiterRedis, RateLimiterRes } from "rate-limiter-flexible";
 import { env } from "@/src/env.mjs";
 import {
   type RateLimitResult,
+  type RateLimitScope,
   type RateLimitResource,
   type RateLimitConfig,
   type Plan,
@@ -12,7 +13,6 @@ import {
 import {
   ClickHouseResourceError,
   recordIncrement,
-  type ApiAccessScopeWithOptionalApiKeyId,
   logger,
   createNewRedisInstance,
   redisQueueRetryOptions,
@@ -83,7 +83,7 @@ export class RateLimitService {
 
   /** `points` is what this request costs, e.g. its byte size for byte-based resources. */
   async rateLimitRequest(
-    scope: ApiAccessScopeWithOptionalApiKeyId,
+    scope: RateLimitScope,
     resource: z.infer<typeof RateLimitResource>,
     points = 1,
   ) {
@@ -107,7 +107,7 @@ export class RateLimitService {
   }
 
   async checkRateLimit(
-    scope: ApiAccessScopeWithOptionalApiKeyId,
+    scope: RateLimitScope,
     resource: z.infer<typeof RateLimitResource>,
     points = 1,
   ) {
@@ -284,7 +284,7 @@ export const createHttpHeaderFromRateLimit = (res: RateLimitResult) => {
 };
 
 const getRateLimitConfig = (
-  scope: ApiAccessScopeWithOptionalApiKeyId,
+  scope: RateLimitScope,
   resource: z.infer<typeof RateLimitResource>,
 ) => {
   const planBasedConfig = getPlanBasedRateLimitConfig(scope.plan, resource);

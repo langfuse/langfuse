@@ -896,6 +896,62 @@ describe("stable evaluation rules public API", () => {
     ).resolves.toBeNull();
   });
 
+  it("hides trace rules and evaluators from other projects", async () => {
+    const { auth, projectId } = await createOrgProjectAndApiKey();
+    const { auth: otherProjectAuth, projectId: otherProjectId } =
+      await createOrgProjectAndApiKey();
+    const evaluator = await createCodeEvaluator("cross-project trace", auth);
+    const traceRule = await createTraceRule(projectId, evaluator.body.id);
+
+    for (const [method, body] of [
+      ["GET", undefined],
+      ["PATCH", { name: "cross-project rename", enabled: true }],
+      ["PATCH", { filter: [] }],
+      ["DELETE", undefined],
+    ] as const) {
+      const response = await makeAPICall(
+        method,
+        `/api/public/v2/evaluation-rules/${traceRule.id}`,
+        body,
+        otherProjectAuth,
+      );
+      expect(response.status).toBe(404);
+      expect(PublicApiError.parse(response.body)).toMatchObject({
+        code: "resource_not_found",
+        message: "Evaluation rule not found",
+      });
+    }
+    await expect(
+      prisma.evaluationRule.findUniqueOrThrow({
+        where: { id: traceRule.id },
+        select: { projectId: true, name: true, status: true },
+      }),
+    ).resolves.toEqual({ projectId, name: "trace rule", status: "INACTIVE" });
+
+    const crossProjectEvaluator = await makeAPICall(
+      "POST",
+      "/api/public/v2/evaluation-rules",
+      {
+        name: "cross-project evaluator rule",
+        target: "trace",
+        enabled: false,
+        filter: [],
+        evaluatorAssignments: [
+          { evaluatorId: evaluator.body.id, variableMapping: null },
+        ],
+      },
+      otherProjectAuth,
+    );
+    expect(crossProjectEvaluator.status).toBe(404);
+    expect(PublicApiError.parse(crossProjectEvaluator.body)).toMatchObject({
+      code: "resource_not_found",
+      message: "Evaluator not found",
+    });
+    await expect(
+      prisma.evaluationRule.count({ where: { projectId: otherProjectId } }),
+    ).resolves.toBe(0);
+  });
+
   it("patches an evaluation rule", async () => {
     const { auth, projectId } = await createOrgProjectAndApiKey();
     const evaluator = await createCodeEvaluator("patched rule evaluator", auth);
