@@ -11,6 +11,7 @@ import type { TopicsEventMap } from "@/src/features/topics/topicsAnalytics";
 import type { MembersEventMap } from "@/src/features/rbac/types/memberInviteAnalytics";
 import type { TracingSetupEventMap } from "@/src/features/onboarding/tracingSetup/tracingSetupAnalytics";
 import type { OpenInAgentEventMap } from "@/src/features/open-in-agent/openInAgentAnalytics";
+import type { FeatureStateEventMap } from "@/src/features/onboarding/featureState/featureStateAnalytics";
 import type { PlanLockEventMap } from "@/src/features/plan-locks/planLockAnalytics";
 import type {
   ToastInteractionEventProperties,
@@ -415,6 +416,8 @@ const events = {
     "create_new_button_click",
   ],
   onboarding: [
+    "empty_state_viewed",
+    "empty_state_action_clicked",
     "code_example_tab_switch",
     "tracing_check_active",
     "tracing_api_key_create_clicked",
@@ -661,6 +664,7 @@ type TypedEventMap = AnnotationEventMap &
   MembersEventMap &
   TracingSetupEventMap &
   OpenInAgentEventMap &
+  FeatureStateEventMap &
   PlanLockEventMap &
   ToastEventMap;
 
