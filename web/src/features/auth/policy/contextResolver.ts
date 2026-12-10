@@ -1,3 +1,5 @@
+import { type Session } from "next-auth";
+
 import {
   type ApiKey,
   type ApiKeyScope,
@@ -39,6 +41,7 @@ import {
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy, type Role } from "@/src/features/rbac/types";
 import { infrastructureError } from "./infrastructureError";
+import { toUserPrincipal } from "./helpers/toUserPrincipal";
 import {
   type AuthorizationContext,
   type BoundResource,
@@ -46,6 +49,7 @@ import {
   type Principal,
   type PrincipalOrganization,
   type Success,
+  type UserPrincipal,
 } from "./types";
 
 /** ContextResolver materializes an authenticated credential into its `AuthorizationContext`, loading and enriching the org it implies. */
@@ -64,6 +68,8 @@ export class ContextResolver {
           return this.resolveAdmin();
         case "ephemeral":
           return await this.resolveEphemeral(params);
+        case "session":
+          return await this.resolveSession(params);
         case "publicKey":
         case "privateKey":
           return await this.resolveApiKey(params);
@@ -107,6 +113,19 @@ export class ContextResolver {
         ],
       },
     };
+  }
+
+  /** resolveSession binds a signed-in user to their session's orgs, keeping only the projects their policies let them read. */
+  private async resolveSession({
+    session,
+  }: SessionCredential): Promise<Resolved> {
+    const userPolicies = await getPoliciesForUser(this.prisma, session.user.id);
+    const policies = [userPolicies];
+    const principal = readablePrincipal(
+      toUserPrincipal(session.user),
+      policies,
+    );
+    return { success: true, context: { principal, policies } };
   }
 
   /** resolveApiKey materializes an api key's context from its org and stored roles. */
@@ -292,6 +311,28 @@ function ephemeralPolicies(
   });
 }
 
+/** readablePrincipal drops every project the policies don't let the principal read. */
+function readablePrincipal(
+  principal: UserPrincipal,
+  policies: Policy[][],
+): UserPrincipal {
+  return {
+    ...principal,
+    organizations: principal.organizations.map((org) => ({
+      ...org,
+      projectIds: org.projectIds.filter(
+        (projectId) =>
+          authorize(
+            { policies },
+            OrganizationId(org.orgId),
+            "project:read",
+            ProjectId(projectId),
+          ).success,
+      ),
+    })),
+  };
+}
+
 /** tenantOf is the tenant of the user org owning resource, or undefined for a wildcard or a resource outside them. */
 function tenantOf(
   resource: ResourceId,
@@ -309,6 +350,7 @@ function tenantOf(
 /** credentialLabel names a credential in diagnostics by its id, never its secret. */
 function credentialLabel(params: ResolveContextParams): string {
   if ("apiKey" in params) return `api key ${params.apiKey.id}`;
+  if ("session" in params) return `session of user ${params.session.user.id}`;
   if ("userId" in params)
     return `ephemeral credential of user ${params.userId}`;
   return "the admin key";
@@ -351,10 +393,11 @@ function getCloudConfig(
   return org.cloudConfig ? CloudConfigSchema.parse(org.cloudConfig) : undefined;
 }
 
-/** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral credential, or the admin key. */
+/** ResolveContextParams is a verified credential: an api key with how it was presented, an ephemeral credential, a signed-in session, or the admin key. */
 export type ResolveContextParams =
   | ApiKeyCredential
   | EphemeralCredential
+  | SessionCredential
   | AdminCredential;
 
 /** ApiKeyCredential is a verified api key with how it was presented. */
@@ -372,8 +415,16 @@ export type EphemeralCredential = {
   resources: ResourceId[];
 };
 
+/** SessionCredential is a signed-in session, built before its principal and policies are resolved. */
+export type SessionCredential = {
+  authorization: "session";
+  session: Omit<Session, "principal" | "policies"> & { user: SessionUser };
+};
+
 /** AdminCredential is the verified self-host admin key. */
 type AdminCredential = { authorization: "admin" };
+
+type SessionUser = NonNullable<Session["user"]>;
 
 /** Resolved is the materialized context, or a generic 500/503 when the key's org or policies cannot be loaded. */
 export type Resolved =

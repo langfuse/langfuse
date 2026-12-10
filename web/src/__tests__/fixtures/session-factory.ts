@@ -13,6 +13,7 @@ import {
 } from "@langfuse/shared/rbac";
 
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
+import { toUserPrincipal } from "@/src/features/auth/policy/helpers/toUserPrincipal";
 import { type Policy } from "@/src/features/rbac/types";
 
 /** createSession builds a signed-in session with the policies the user's roles on each organization and project bind, defaulting every field a test leaves out. */
@@ -27,16 +28,18 @@ export function createSession({
   environment?: Partial<Session["environment"]>;
   expires?: string;
 } = {}): SignedInSession {
+  const sessionUser: SessionUser = {
+    id: "user-1",
+    name: "Demo User",
+    canCreateOrganizations: true,
+    featureFlags: testFeatureFlags(),
+    ...user,
+    organizations: organizations.map(sessionOrganization),
+  };
   return {
     expires,
-    user: {
-      id: "user-1",
-      name: "Demo User",
-      canCreateOrganizations: true,
-      featureFlags: testFeatureFlags(),
-      ...user,
-      organizations: organizations.map(sessionOrganization),
-    },
+    user: sessionUser,
+    principal: toUserPrincipal(sessionUser),
     environment: {
       enableExperimentalFeatures: false,
       selfHostedInstancePlan: null,
@@ -59,6 +62,8 @@ function sessionOrganization({
     metadata: {},
     aiFeaturesEnabled: false,
     aiTelemetryEnabled: false,
+    createdAt: new Date().toISOString(),
+    isIngestionSuspended: false,
     ...org,
     projects: projects.map(sessionProject),
   };

@@ -6,6 +6,7 @@ import {
 } from "@langfuse/shared/src/db";
 import { type Flags } from "@/src/features/feature-flags/types";
 import { type Policy } from "@/src/features/rbac/types";
+import { type UserPrincipal } from "@/src/features/auth/policy/types";
 import { type CloudConfigSchema, type Plan } from "@langfuse/shared";
 
 /**
@@ -37,6 +38,8 @@ declare module "next-auth" {
             supportAccess?: boolean; // granted through a ConductorOne support access request, not a real membership
             cloudConfig: CloudConfigSchema | undefined;
             plan: Plan;
+            createdAt: string; // iso datetime string
+            isIngestionSuspended: boolean;
             metadata: Record<string, unknown>;
             aiFeaturesEnabled: boolean;
             aiTelemetryEnabled: boolean;
@@ -62,6 +65,9 @@ declare module "next-auth" {
           hasPassword?: boolean;
         } & DefaultSession["user"])
       | null; // null if user does not exist anymore in the database but has active jwt
+
+    // The user with their orgs and readable projects; absent when the session has no user.
+    principal?: UserPrincipal;
 
     // The user's policy sets; empty when the session has no user.
     policies: Policy[][];

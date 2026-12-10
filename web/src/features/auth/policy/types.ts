@@ -20,6 +20,7 @@ export type PrincipalOrganization = {
   organizationCreatedAt: string;
   plan: Plan;
   rateLimitOverrides: z.infer<typeof CloudConfigRateLimit>;
+  /** projectIds are the org's live projects this credential can be bound to: tenant topology, not access. */
   projectIds: string[];
   isIngestionSuspended: boolean;
   /** Absent on authz contexts cached before the field existed; no org could have opted in then. */
@@ -46,6 +47,9 @@ export type Principal =
       organizations: PrincipalOrganization[];
       boundResource: BoundResource;
     };
+
+/** UserPrincipal is a signed-in user with the organizations they belong to. */
+export type UserPrincipal = Extract<Principal, { kind: "user" }>;
 
 /** OrgResource identifies an org node. */
 type OrgResource = { orgId: string };

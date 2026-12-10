@@ -81,7 +81,6 @@ import {
 } from "@/src/features/auth/server/verifyTurnstile";
 import { z } from "zod";
 import { CloudConfigSchema } from "@langfuse/shared";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import {
   CustomSSOProvider,
   GitHubEnterpriseProvider,
@@ -108,9 +107,8 @@ import {
 } from "@/src/features/events/lib/v4Rollout";
 import { canCreateOrganizations } from "@/src/features/organizations/server/canCreateOrganizations";
 import { isSignupOnboardingEnabled } from "@/src/features/onboarding/server/onboardingService";
-import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
-import { authorize } from "@/src/features/rbac/authorize";
-import { type Policy } from "@/src/features/rbac/types";
+import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
+import { type UserPrincipal } from "@/src/features/auth/policy/types";
 
 const staticProviders: Provider[] = [
   CredentialsProvider({
@@ -991,11 +989,8 @@ export async function getAuthOptions(
             v4WriteMode,
             dualPreviewAvailable,
           });
-          const policies = await sessionPolicies(dbUser);
-
-          return {
+          return authorizeSession({
             ...session,
-            policies,
             environment: {
               enableExperimentalFeatures:
                 env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
@@ -1079,18 +1074,13 @@ export async function getAuthOptions(
                             },
                           ),
                           cloudConfig: parsedCloudConfig.data,
-                          projects: orgMembership.organization.projects
-                            // Only include projects the user can read
-                            .filter(
-                              (project) =>
-                                authorize(
-                                  { policies },
-                                  OrganizationId(orgMembership.organization.id),
-                                  "project:read",
-                                  ProjectId(project.id),
-                                ).success,
-                            )
-                            .map((project) => {
+                          createdAt:
+                            orgMembership.organization.createdAt.toISOString(),
+                          isIngestionSuspended:
+                            orgMembership.organization
+                              .cloudFreeTierUsageThresholdState === "BLOCKED",
+                          projects: orgMembership.organization.projects.map(
+                            (project) => {
                               return {
                                 id: project.id,
                                 name: project.name,
@@ -1110,7 +1100,8 @@ export async function getAuthOptions(
                                   >) ?? {},
                                 createdAt: project.createdAt.toISOString(),
                               };
-                            }),
+                            },
+                          ),
 
                           // Enables features/entitlements based on the plan of the organization, either cloud or EE version when self-hosting
                           // If you edit this line, you risk executing code that is not MIT licensed (contained in /ee folders, see LICENSE)
@@ -1126,7 +1117,7 @@ export async function getAuthOptions(
                     hasPassword: Boolean(dbUser.password),
                   }
                 : null,
-          };
+          });
         });
       },
       async signIn({ user, account, profile, email: emailFlow }) {
@@ -1409,10 +1400,41 @@ const sanitizeServerSessionCallbackUrl = (
   );
 };
 
-/** sessionPolicies loads the signed-in user's policy set, and none for a token without a live user. */
-async function sessionPolicies(
-  user: { id: string } | null,
-): Promise<Policy[][]> {
-  if (!user) return [];
-  return [await getPoliciesForUser(prisma, user.id)];
+/** authorizeSession attaches the user's principal and policies to a built session, narrowing its projects to those the principal can read. */
+async function authorizeSession(
+  session: Omit<Session, "principal" | "policies">,
+): Promise<Session> {
+  const { user } = session;
+  if (!user) {
+    return { ...session, user: null, principal: undefined, policies: [] };
+  }
+  const resolved = await new ContextResolver().resolve({
+    authorization: "session",
+    session: { ...session, user },
+  });
+  if (!resolved.success) throw resolved.error;
+  const { principal, policies } = resolved.context;
+  if (principal.kind !== "user") {
+    throw new Error(`session resolved to a ${principal.kind} principal`);
+  }
+  return {
+    ...session,
+    user: { ...user, organizations: readableOrganizations(user, principal) },
+    principal,
+    policies,
+  };
+}
+
+/** readableOrganizations narrows each session org's projects to those the principal binds. */
+function readableOrganizations(
+  user: NonNullable<Session["user"]>,
+  principal: UserPrincipal,
+): NonNullable<Session["user"]>["organizations"] {
+  const readable = new Set(
+    principal.organizations.flatMap((org) => org.projectIds),
+  );
+  return user.organizations.map((org) => ({
+    ...org,
+    projects: org.projects.filter((project) => readable.has(project.id)),
+  }));
 }

@@ -19,6 +19,7 @@ import {
   type ResolveContextParams,
 } from "@/src/features/auth/policy/contextResolver";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const ORG = "org_1";
 const PRJ = "prj_1";
@@ -26,6 +27,7 @@ const OTHER_PRJ = "prj_2";
 const USER = "user_1";
 const MEMBER_USER = "user_member";
 const ADMIN_USER = "user_admin";
+const PROJECT_USER = "user_project";
 const TENANT = OrganizationId(ORG);
 const ORGANIZATION_CREATED_AT = new Date("2026-09-16T00:00:00.000Z");
 
@@ -87,6 +89,15 @@ const assignmentsFor = (principalId: string) => {
     return [orgAssignment(principal, "MEMBER")];
   if (principalId === `user/${ADMIN_USER}`)
     return [orgAssignment(principal, "ADMIN")];
+  if (principalId === `user/${PROJECT_USER}`)
+    return [
+      orgAssignment(principal, "NONE"),
+      {
+        ...orgAssignment(principal, "VIEWER"),
+        ownerId: `project/${PRJ}`,
+        projectId: PRJ,
+      },
+    ];
   if (principalId === "apiKey/key_v")
     return [
       {
@@ -451,6 +462,48 @@ describe("resolves an ephemeral credential", () => {
       authorize(ctx, TENANT, "organization:CRUD_apiKeys", OrganizationId(ORG))
         .success,
     ).toBe(false);
+  });
+});
+
+describe("resolves a session", () => {
+  it("binds the user to their orgs, keeping only the projects they can read, with their policies", async () => {
+    const {
+      principal: _principal,
+      policies: _policies,
+      ...session
+    } = createSession({
+      user: { id: PROJECT_USER },
+      organizations: [
+        {
+          id: ORG,
+          role: "NONE",
+          plan: "cloud:pro",
+          createdAt: ORGANIZATION_CREATED_AT.toISOString(),
+          isIngestionSuspended: true,
+          accessAuditLogEnabled: true,
+          projects: [{ id: PRJ }, { id: OTHER_PRJ }],
+        },
+      ],
+    });
+    const ctx = await contextFor({ authorization: "session", session });
+    expect(ctx.principal).toEqual({
+      kind: "user",
+      userId: PROJECT_USER,
+      organizations: [
+        {
+          orgId: ORG,
+          organizationCreatedAt: ORGANIZATION_CREATED_AT.toISOString(),
+          plan: "cloud:pro",
+          rateLimitOverrides: [],
+          projectIds: [PRJ],
+          isIngestionSuspended: true,
+          accessAuditLogEnabled: true,
+        },
+      ],
+    });
+    expect(new Set(ctx.policies.flat().map((policy) => policy.roleId))).toEqual(
+      new Set([SystemRoleId("NONE"), SystemRoleId("VIEWER")]),
+    );
   });
 });
 

@@ -16,6 +16,7 @@ const sessionWithRoleSelection = {
     },
   }),
   user: null,
+  principal: undefined,
   policies: [],
 };
 
