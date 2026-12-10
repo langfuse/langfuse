@@ -115,6 +115,26 @@ export const ProjectMember = meta.story({
   },
 });
 
+export const ProjectRolesLocked = meta.story({
+  name: "(Test) Shows the project role locked when the plan lacks it",
+  args: {
+    ...defaultArgs,
+    project: { id: "project-1", name: "Support assistant" },
+    projectRoleLock: {
+      id: "project-roles",
+      state: { kind: "plan", liftingPlan: "cloud:team", via: "upgrade" },
+      plan: "cloud:hobby",
+      organizationId: "org-1",
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByRole("button", { name: "Set a project role" }),
+    ).toBeDisabled();
+  },
+});
+
 export const LimitedPlan = meta.story({
   args: { ...defaultArgs, seatLimit: ownerSeats(1, 2) },
 });

@@ -35,7 +35,7 @@ const modelColumn = createTableColumn<GatewayVirtualModelRow, string>({
   renderCell: (fullSlug, { row }) => (
     <div className="ph-no-capture flex min-w-0 items-center gap-1.5">
       <span
-        className="block truncate font-mono text-xs font-bold"
+        className="block truncate font-mono text-xs"
         title={fullSlug ?? undefined}
       >
         {fullSlug ?? ""}
