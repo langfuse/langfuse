@@ -1,0 +1,209 @@
+import { useState } from "react";
+import useLocalStorage from "@/src/components/useLocalStorage";
+import useSessionStorage from "@/src/components/useSessionStorage";
+import { type Facet } from "./facet-topics";
+import {
+  type TopicDisplay,
+  UNASSIGNED_TOPIC_ID,
+} from "./prepare-topic-display";
+import { groupColors } from "./topic-map-colors";
+
+/** A group of leaf topics: a label of a categorical facet or a generated parent topic. */
+export type TopicGroup = {
+  id: string;
+  name: string;
+  description: string;
+  kind: "label" | "parent";
+  collapsedByDefault: boolean;
+};
+
+/** Leaves whose group is not on the map, e.g. a new topic not placed under a parent yet. */
+export const OTHER_GROUP_ID = "__other";
+
+export type TopicGroupDisplay = Omit<TopicGroup, "kind"> & {
+  kind: TopicGroup["kind"] | "other";
+  color: string;
+  badgeColor: ReturnType<typeof groupColors>["badge"];
+  frame: string;
+  tiles: TopicDisplay["tiles"];
+  count: number;
+  /** Leaf topics, largest first, in the group's color. */
+  topics: TopicDisplay[];
+};
+
+/**
+ * The facet's groups with their leaf topics; empty when the facet has none, so
+ * every view stays flat. Labels keep their defined order, generated groups go by size.
+ */
+export function prepareTopicGroups(
+  facet: Pick<Facet, "groups" | "topics">,
+  topics: readonly TopicDisplay[],
+): TopicGroupDisplay[] {
+  if (facet.groups.length === 0) return [];
+  const known = new Set(facet.groups.map((group) => group.id));
+  const groupOf = new Map(
+    facet.topics.map((topic) => [
+      topic.id,
+      topic.groupId && known.has(topic.groupId)
+        ? topic.groupId
+        : OTHER_GROUP_ID,
+    ]),
+  );
+  const members = (groupId: string) =>
+    topics
+      .filter(
+        (topic) =>
+          topic.id !== UNASSIGNED_TOPIC_ID && groupOf.get(topic.id) === groupId,
+      )
+      .toSorted((a, b) => b.count - a.count);
+  const sum = (items: TopicDisplay[]) =>
+    items.reduce((total, topic) => total + topic.count, 0);
+  const groups = facet.groups.map((group) => {
+    const leaves = members(group.id);
+    return { ...group, leaves, count: sum(leaves) };
+  });
+  const ordered = groups.every((group) => group.kind === "label")
+    ? groups
+    : groups.toSorted((a, b) => b.count - a.count);
+  const other = members(OTHER_GROUP_ID);
+  const all =
+    other.length > 0
+      ? [
+          ...ordered,
+          {
+            id: OTHER_GROUP_ID,
+            name: "Other topics",
+            description: "Topics not placed in a group yet.",
+            kind: "other" as const,
+            collapsedByDefault: false,
+            leaves: other,
+            count: sum(other),
+          },
+        ]
+      : ordered;
+  return all.map(({ leaves, ...group }, rank) => {
+    const colors = groupColors(rank);
+    return {
+      ...group,
+      color: colors.swatch,
+      badgeColor: colors.badge,
+      frame: colors.frame,
+      tiles: colors.tiles,
+      topics: leaves.map((topic) => ({
+        ...topic,
+        color: colors.swatch,
+        tiles: colors.tiles,
+      })),
+    };
+  });
+}
+
+/** The group a leaf topic belongs to, for its badge. */
+export function topicGroup(
+  groups: readonly TopicGroupDisplay[],
+  topicId: string | null | undefined,
+) {
+  if (!topicId) return undefined;
+  return groups.find((group) =>
+    group.topics.some((topic) => topic.id === topicId),
+  );
+}
+
+export type TopicGroupLayout = "groups" | "topics";
+
+/** One user's view of a map's groups; it never changes the facet's shared defaults. */
+export type TopicGroupControls = {
+  shownGroupIds: ReadonlySet<string>;
+  /** The group shown full size; null shows every shown group. */
+  openGroupId: string | null;
+  layout: TopicGroupLayout;
+  showUnassigned: boolean;
+  setGroupShown: (groupId: string, shown: boolean) => void;
+  openGroup: (groupId: string | null) => void;
+  setLayout: (layout: TopicGroupLayout) => void;
+  setShowUnassigned: (shown: boolean) => void;
+  reset: () => void;
+};
+
+type GroupOverrides = Record<string, boolean>;
+
+/** Shown groups: the user's switches, else the facet's defaults. Stale group IDs are ignored. */
+export function resolveShownGroups(
+  groups: readonly Pick<TopicGroupDisplay, "id" | "collapsedByDefault">[],
+  overrides: GroupOverrides | undefined,
+): Set<string> {
+  return new Set(
+    groups
+      .filter((group) => overrides?.[group.id] ?? !group.collapsedByDefault)
+      .map((group) => group.id),
+  );
+}
+
+/**
+ * Group switches live for the session, per map and facet: group IDs change
+ * with refits, and lasting defaults belong to the facet. The treemap layout is
+ * a lasting preference.
+ */
+export function useTopicGroupView({
+  projectId,
+  viewKey,
+  groups,
+  showUnassigned,
+  onShowUnassignedChange,
+}: {
+  projectId: string;
+  /** The map and facet the switches belong to. */
+  viewKey: string;
+  groups: readonly TopicGroupDisplay[];
+  showUnassigned: boolean;
+  onShowUnassignedChange: (shown: boolean) => void;
+}): TopicGroupControls {
+  const [stored, setStored] = useSessionStorage<Record<string, GroupOverrides>>(
+    `topics-groups:${projectId}`,
+    {},
+  );
+  const [layout, setLayout] = useLocalStorage<TopicGroupLayout>(
+    "topicsTreemapGroupLayout",
+    "groups",
+  );
+  // Switching map or facet closes an open group.
+  const [open, setOpen] = useState<{ key: string; id: string } | null>(null);
+  const overrides = stored[viewKey];
+  const shownGroupIds = resolveShownGroups(groups, overrides);
+  const openGroupId =
+    open?.key === viewKey && groups.some((group) => group.id === open.id)
+      ? open.id
+      : null;
+  function setGroupShown(groupId: string, shown: boolean) {
+    setStored((current) => ({
+      ...current,
+      [viewKey]: { ...current[viewKey], [groupId]: shown },
+    }));
+    if (!shown && openGroupId === groupId) setOpen(null);
+  }
+  function openGroup(groupId: string | null) {
+    // Opening a hidden group shows it, so the switch and the "N of M" count agree.
+    if (groupId && !shownGroupIds.has(groupId)) setGroupShown(groupId, true);
+    setOpen(groupId ? { key: viewKey, id: groupId } : null);
+  }
+  function reset() {
+    setStored((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([key]) => key !== viewKey),
+      ),
+    );
+    onShowUnassignedChange(true);
+    setOpen(null);
+  }
+  return {
+    shownGroupIds,
+    openGroupId,
+    layout: layout === "topics" ? "topics" : "groups",
+    showUnassigned,
+    setGroupShown,
+    openGroup,
+    setLayout,
+    setShowUnassigned: onShowUnassignedChange,
+    reset,
+  };
+}

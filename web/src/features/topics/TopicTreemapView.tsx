@@ -13,6 +13,12 @@ import {
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
 import { TopicTreemap } from "./TopicTreemap";
+import { TopicGroupTreemap } from "./TopicGroupTreemap";
+import {
+  prepareTopicGroups,
+  topicGroup,
+  type TopicGroupControls,
+} from "./topic-groups";
 import { TopicTraceList } from "./TopicTraceList";
 import { TopicsSplit } from "./TopicsSplit";
 import { pickedTopicFilters, topicTracingFilters } from "./topic-trace-filters";
@@ -29,6 +35,8 @@ type TopicTreemapViewProps = {
   useTraces: UseTopicTraces;
   /** Off leaves unassigned traces out of the all-traces list, as their tile is hidden. */
   showUnassigned?: boolean;
+  /** The user's view of the facet's groups; without groups the treemap stays flat. */
+  groupControls?: TopicGroupControls;
 };
 
 export function TopicTreemapView({
@@ -39,15 +47,38 @@ export function TopicTreemapView({
   tracePanelRef,
   useTraces,
   showUnassigned = true,
+  groupControls,
 }: TopicTreemapViewProps) {
   const capture = useTopicsCapture();
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const { topics, total } = prepareTopicDisplay(facet, "treemap");
+  const { topics: flatTopics, total } = prepareTopicDisplay(facet, "treemap");
+  const groups = groupControls ? prepareTopicGroups(facet, flatTopics) : [];
+  const unassigned = flatTopics.find(
+    (topic) => topic.id === UNASSIGNED_TOPIC_ID,
+  );
+  // Grouped, every topic takes its group's color.
+  const topics =
+    groups.length > 0
+      ? [
+          ...groups.flatMap((group) => group.topics),
+          ...(unassigned ? [unassigned] : []),
+        ]
+      : flatTopics;
   // No tile picked lists every trace; picking a tile again clears it.
   const selected = topics.find((topic) => topic.id === selectedTopicId);
+  const selectedGroup = topicGroup(groups, selected?.id);
   const allTraces = showUnassigned ? {} : { assigned: true };
   const traces = useTraces(selected ? topicQuery(selected.id) : allTraces);
   const isWide = useMediaQuery({ query: "(min-width: 1024px)" });
+  function selectTopic(topicId: string) {
+    if (topicId !== selectedTopicId)
+      capture("topics:topic_selected", {
+        view: "treemap",
+        surface: "tile",
+        isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
+      });
+    setSelectedTopicId(topicId === selectedTopicId ? null : topicId);
+  }
   const horizontal = sideBySide && isWide;
   if (facet.topics.length === 0) {
     return <TopicsEmptyState />;
@@ -58,20 +89,23 @@ export function TopicTreemapView({
       orientation={horizontal ? "horizontal" : "vertical"}
       defaultTopicsSize={horizontal ? "60%" : "50%"}
       topics={
-        <TopicTreemap
-          total={total}
-          topics={topics}
-          selectedTopicId={selected?.id ?? null}
-          onSelectTopic={(topicId) => {
-            if (topicId !== selectedTopicId)
-              capture("topics:topic_selected", {
-                view: "treemap",
-                surface: "tile",
-                isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
-              });
-            setSelectedTopicId(topicId === selectedTopicId ? null : topicId);
-          }}
-        />
+        groupControls && groups.length > 0 ? (
+          <TopicGroupTreemap
+            total={total}
+            groups={groups}
+            unassigned={unassigned}
+            controls={groupControls}
+            selectedTopicId={selected?.id ?? null}
+            onSelectTopic={selectTopic}
+          />
+        ) : (
+          <TopicTreemap
+            total={total}
+            topics={topics}
+            selectedTopicId={selected?.id ?? null}
+            onSelectTopic={selectTopic}
+          />
+        )
       }
       traces={
         <TopicTraceList
@@ -85,6 +119,12 @@ export function TopicTreemapView({
               : selected.description
           }
           swatchColor={selected?.color}
+          titleBadge={
+            selectedGroup && {
+              text: selectedGroup.name,
+              color: selectedGroup.badgeColor,
+            }
+          }
           traces={traces}
           totalCount={selected ? selected.count : facet.counts.total}
           tracingTopic={treemapTracingTarget(

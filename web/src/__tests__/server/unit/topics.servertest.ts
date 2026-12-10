@@ -207,6 +207,7 @@ const run = {
       radius: 0.2,
       centroid: [0.1, 0.9],
       representativeSummaries: [],
+      labels: [],
     },
   ],
 };
@@ -958,6 +959,45 @@ describe("Topics current results", () => {
       map: { runId: "run-a" },
     });
     expect(JSON.stringify(result)).not.toMatch(/embedding|centroid/);
+  });
+
+  it("groups leaf topics under the map's parent topics, which stay off the map", async () => {
+    mocks.listTopicFacets.mockResolvedValue([
+      { id: facetId, name: "Intent", versions: [{ version: facetVersion }] },
+    ]);
+    mocks.getPublishedTopicRun.mockResolvedValue({
+      ...run,
+      topics: [
+        {
+          ...run.topics[0],
+          topicVersionId: "topic-a-v1",
+          parentTopicId: "parent-billing",
+        },
+        {
+          ...run.topics[0],
+          topicId: "parent-billing",
+          topicVersionId: "parent-billing-v1",
+          name: "Billing",
+          type: "parent" as const,
+        },
+      ],
+    });
+    const {
+      facets: [result],
+    } = await caller("VIEWER").currentResults({ projectId });
+    expect(result.groups).toEqual([
+      {
+        id: "parent-billing",
+        name: "Billing",
+        description: run.topics[0].description,
+        kind: "parent",
+        collapsedByDefault: false,
+      },
+    ]);
+    expect(result.topics).toMatchObject([
+      { id: "topic-a", groupId: "parent-billing" },
+    ]);
+    expect(result.map?.topics.map((topic) => topic.id)).toEqual(["topic-a"]);
   });
 
   it("gives the stripe the oldest covering rule's map, from Postgres only", async () => {

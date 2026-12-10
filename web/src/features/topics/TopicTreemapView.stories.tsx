@@ -3,9 +3,14 @@ import { type ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../.storybook/preview";
 import { TopicTreemapView } from "./TopicTreemapView";
+import { TopicGroupsMenu } from "./TopicGroupsMenu";
 import {
+  outcomeGroupsStory,
+  resetTopicGroupView,
+  sentimentGroupsStory,
   staticTopicTraces,
   storyFacet,
+  useStoryGroupView,
 } from "@/.storybook/fixtures/topic-story-traces";
 
 const counts = [55, 45, 27, 23, 21, 20, 20, 18, 17, 16, 15, 15, 14, 14, 13];
@@ -32,6 +37,7 @@ const topics = names.map((name, index) => ({
   id: `topic-${index}`,
   versionId: `topic-${index}-v1`,
   runId: "run",
+  groupId: null,
   name,
   description: index === 0 ? LONG_DESCRIPTION : "",
   count: counts[index],
@@ -81,6 +87,7 @@ const defaultArgs: ComponentProps<typeof TopicTreemapView> = {
 const meta = preview.meta({
   component: TopicTreemapView,
   args: defaultArgs,
+  beforeEach: resetTopicGroupView,
   render: (args) => (
     <div className="flex h-screen flex-col p-2">
       <TopicTreemapView {...args} />
@@ -152,6 +159,7 @@ const manyTopics = Array.from({ length: 40 }, (_, index) => ({
   id: `many-${index}`,
   versionId: `many-${index}-v1`,
   runId: "run",
+  groupId: null,
   name: MANY_TOPIC_NAMES[index],
   description: "",
   count: Math.max(2, Math.round(120 / (index + 1))),
@@ -226,6 +234,7 @@ const issueTopics = [
   id: `issue-${index}`,
   versionId: `issue-${index}-v1`,
   runId: "run",
+  groupId: null,
   description: "",
 }));
 
@@ -361,5 +370,185 @@ export const DescriptionTooltipWhenClipped = meta.story({
       expect(description).toHaveAttribute("title", LONG_DESCRIPTION),
     );
     await expect(name).not.toHaveAttribute("title");
+  },
+});
+
+const storyTraces = new Map(
+  [sentimentGroupsStory, outcomeGroupsStory].map((story) => [
+    story,
+    staticTopicTraces(story.rows),
+  ]),
+);
+
+function GroupedTreemap({
+  story,
+  ...args
+}: ComponentProps<typeof TopicTreemapView> & {
+  story: typeof sentimentGroupsStory;
+}) {
+  const { groups, unassigned, controls } = useStoryGroupView(story.facet);
+  return (
+    <div className="flex h-screen flex-col p-2">
+      <div className="flex justify-end gap-2 pb-2">
+        <TopicGroupsMenu
+          groups={groups}
+          total={story.facet.counts.total}
+          controls={controls}
+          unassigned={unassigned}
+          showLayout
+          status="Clusters processed 4h ago"
+        />
+      </div>
+      <TopicTreemapView
+        {...args}
+        facet={story.facet}
+        useTraces={storyTraces.get(story) ?? args.useTraces}
+        showUnassigned={controls.showUnassigned}
+        groupControls={controls}
+      />
+    </div>
+  );
+}
+
+const groupedStory = (story: typeof sentimentGroupsStory) => ({
+  beforeEach: resetTopicGroupView,
+  render: (args: ComponentProps<typeof TopicTreemapView>) => (
+    <GroupedTreemap {...args} story={story} />
+  ),
+});
+
+/** Labels first: Neutral is collapsed by default and waits in the rail. */
+export const GroupedLabels = meta.story({
+  name: "(Test) Labels first, with a collapsed label in the rail",
+  ...groupedStory(sentimentGroupsStory),
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole("button", { name: /^Negative, 9 topics/ }),
+    ).toBeVisible();
+    const rail = canvas.getByRole("list", { name: "Other groups" });
+    await expect(
+      within(rail).getByRole("button", { name: /^Neutral/ }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /Labels: 2 of 3 shown/ }),
+    ).toBeVisible();
+  },
+});
+
+/** Generated parent topics, with the smallest groups kept at a readable size. */
+export const GroupedParents = meta.story({
+  name: "(Test) Generated groups keep small groups readable",
+  ...groupedStory(outcomeGroupsStory),
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole("button", {
+        name: /^Plan and quota restrictions, 2 topics/,
+      }),
+    ).toBeVisible();
+  },
+});
+
+/** An open group is one frame: its header switches groups, its close button returns to all. */
+export const OpenGroup = meta.story({
+  name: "(Test) An open group switches from its header and closes back to all groups",
+  ...groupedStory(outcomeGroupsStory),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", {
+        name: /^Interrupted before a response, 4 topics/,
+      }),
+    );
+    const topic = await canvas.findByRole("button", {
+      name: /^User stopped the generation, 48 traces/,
+    });
+    await userEvent.click(topic);
+    await expect(
+      await canvas.findByRole("heading", {
+        name: /User stopped the generation/,
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("list", { name: "Other groups" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^Interrupted before a response ·/ }),
+    );
+    await userEvent.click(
+      await within(document.body).findByRole("menuitem", {
+        name: /Generation ended without output/,
+      }),
+    );
+    await expect(
+      await canvas.findByRole("button", {
+        name: /^Empty completion returned, 40 traces/,
+      }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Back to all groups" }),
+    );
+    await expect(
+      await canvas.findByRole("button", {
+        name: /^Interrupted before a response, 4 topics/,
+      }),
+    ).toBeVisible();
+  },
+});
+
+/** Picking a collapsed group in the rail shows it among the groups again. */
+export const ReshowCollapsedGroup = meta.story({
+  name: "(Test) Picking a collapsed group in the rail shows it",
+  ...groupedStory(sentimentGroupsStory),
+  play: async ({ canvas }) => {
+    const rail = await canvas.findByRole("list", { name: "Other groups" });
+    await userEvent.click(
+      within(rail).getByRole("button", { name: /^Neutral/ }),
+    );
+    await expect(
+      await canvas.findByRole("button", { name: /^Neutral, 3 topics/ }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: /Labels: 3 of 3 shown/ }),
+    ).toBeVisible();
+  },
+});
+
+/** Every topic at once, framed by its group. */
+export const AllTopicsLayout = meta.story({
+  name: "(Test) All topics layout frames topics by group",
+  ...groupedStory(outcomeGroupsStory),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Groups: 8 of 8 shown/ }),
+    );
+    const body = within(document.body);
+    await userEvent.click(await body.findByRole("tab", { name: "All topics" }));
+    await expect(
+      await canvas.findByRole("group", {
+        name: "Interrupted before a response",
+      }),
+    ).toBeVisible();
+  },
+});
+
+/** Hiding a group in the menu moves it to the rail; Reset brings back the defaults. */
+export const HideGroupFromMenu = meta.story({
+  name: "(Test) Hiding a group in the menu removes its tile",
+  ...groupedStory(sentimentGroupsStory),
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      await canvas.findByRole("button", { name: /Labels: 2 of 3 shown/ }),
+    );
+    const body = within(document.body);
+    await userEvent.click(
+      await body.findByRole("button", { name: "Hide Negative from map" }),
+    );
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole("button", { name: /^Negative, 9 topics/ }),
+      ).not.toBeInTheDocument(),
+    );
+    await expect(
+      canvas.getByRole("button", { name: /Labels: 1 of 3 shown/ }),
+    ).toBeVisible();
   },
 });

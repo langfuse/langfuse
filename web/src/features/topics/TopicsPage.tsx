@@ -1,6 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, Sparkles } from "@langfuse/icons";
 import {
   keepPreviousData,
@@ -91,6 +91,16 @@ import {
   type UsePreviewTopics,
 } from "./TopicsMapPicker";
 import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
+import { TopicGroupsMenu } from "./TopicGroupsMenu";
+import {
+  prepareTopicDisplay,
+  UNASSIGNED_TOPIC_ID,
+} from "./prepare-topic-display";
+import {
+  prepareTopicGroups,
+  type TopicGroupControls,
+  useTopicGroupView,
+} from "./topic-groups";
 import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
 import { TopicsNoMapsState } from "./TopicsNoMapsState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
@@ -549,6 +559,48 @@ function TopicsWorkspaceContent({
   );
   const { selectedFacetId } = traceFilters;
   const capture = useTopicsCapture();
+  const groupFacet = shownResults.data?.facets.find(
+    (facet) => facet.facetId === selectedFacetId,
+  );
+  const facetGroups = useMemo(() => {
+    if (!groupFacet) return { groups: [], unassigned: undefined };
+    const { topics } = prepareTopicDisplay(groupFacet, "treemap");
+    return {
+      groups: prepareTopicGroups(groupFacet, topics),
+      unassigned: topics.find((topic) => topic.id === UNASSIGNED_TOPIC_ID),
+    };
+  }, [groupFacet]);
+  const groupView = useTopicGroupView({
+    projectId,
+    viewKey: `${analysisId ?? selectedRule?.id ?? "default"}:${selectedFacetId ?? ""}`,
+    groups: facetGroups.groups,
+    showUnassigned,
+    onShowUnassignedChange: setShowUnassigned,
+  });
+  const groupKind = (groupId: string) =>
+    facetGroups.groups.find((group) => group.id === groupId)?.kind ?? "other";
+  const groupControls: TopicGroupControls = {
+    ...groupView,
+    openGroup: (groupId) => {
+      if (groupId)
+        capture("topics:group_opened", {
+          view: resultsView,
+          groupKind: groupKind(groupId),
+        });
+      groupView.openGroup(groupId);
+    },
+    setGroupShown: (groupId, shown) => {
+      capture("topics:group_visibility_changed", {
+        shown,
+        groupKind: groupKind(groupId),
+      });
+      groupView.setGroupShown(groupId, shown);
+    },
+    setLayout: (layout) => {
+      capture("topics:group_layout_changed", { layout });
+      groupView.setLayout(layout);
+    },
+  };
   const openExecution = (id: string) => {
     router.push(
       {
@@ -665,6 +717,23 @@ function TopicsWorkspaceContent({
             Unassigned
           </label>
         );
+        // Grouped facets move the Unassigned switch into the groups menu.
+        const viewOptions =
+          facetGroups.groups.length > 0 && groupFacet ? (
+            <TopicGroupsMenu
+              groups={facetGroups.groups}
+              total={
+                showUnassigned
+                  ? groupFacet.counts.total
+                  : groupFacet.counts.assigned
+              }
+              controls={groupControls}
+              unassigned={facetGroups.unassigned}
+              showLayout={resultsView === "treemap"}
+            />
+          ) : (
+            unassignedSwitch
+          );
         const viewControls = (
           <>
             {headerFacetId && (
@@ -846,7 +915,7 @@ function TopicsWorkspaceContent({
                   <div className="flex items-center gap-3">
                     {mapPicker}
                     {!hasStrip && viewControls}
-                    {!hasStrip && unassignedSwitch}
+                    {!hasStrip && viewOptions}
                   </div>
                 ),
               actionButtonsRight: <TopicsHeaderActions actions={actions} />,
@@ -862,7 +931,7 @@ function TopicsWorkspaceContent({
                   now={now}
                   mapShown={mapShown}
                   controls={viewControls}
-                  options={unassignedSwitch}
+                  options={viewOptions}
                 />
               )}
               <div
@@ -890,7 +959,7 @@ function TopicsWorkspaceContent({
                     analysis={selectedAnalysis}
                     onViewRun={() => openExecution(selectedAnalysis.id)}
                     controls={viewControls}
-                    options={unassignedSwitch}
+                    options={viewOptions}
                   />
                 )}
                 <TopicSetupNotice
@@ -1030,6 +1099,11 @@ function TopicsWorkspaceContent({
                           traceFilters={traceFilters}
                           tracePanelRef={setTracePanel}
                           showUnassigned={showUnassigned}
+                          groupControls={
+                            facetGroups.groups.length > 0
+                              ? groupControls
+                              : undefined
+                          }
                           mapActions={actions}
                         />
                       </div>

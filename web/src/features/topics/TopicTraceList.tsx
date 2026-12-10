@@ -20,6 +20,7 @@ import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
 import { Button } from "@/src/components/design-system/Button/Button";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { cn } from "@/src/utils/tailwind";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
@@ -80,6 +81,7 @@ export function TopicTraceList({
   title,
   description,
   swatchColor,
+  titleBadge,
   traces,
   rowHeightKey = "topicTraces",
   totalCount,
@@ -260,6 +262,15 @@ export function TopicTraceList({
                 {title}
               </span>
             </h3>
+            {titleBadge && (
+              <span className="flex self-center">
+                <Badge
+                  text={titleBadge.text}
+                  color={titleBadge.color}
+                  size="sm"
+                />
+              </span>
+            )}
             {matchCount ? (
               <span
                 className="text-muted-foreground shrink-0 font-mono text-xs"
@@ -343,6 +354,11 @@ type TopicTraceListProps = {
   title: string;
   description?: string;
   swatchColor?: string;
+  /** The selected topic's group, e.g. its label. */
+  titleBadge?: {
+    text: string;
+    color: ComponentProps<typeof Badge>["color"];
+  };
   traces: TopicTracesResult;
   /** Each view keeps its own row height: the list sits beside the map in Scatter, full width elsewhere. */
   rowHeightKey?: string;
