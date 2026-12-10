@@ -5,7 +5,6 @@ import {
   type AgentScope,
   type FilterState,
   type QueryType,
-  type TracingSearchType,
 } from "@langfuse/shared";
 import { type TypedQuery } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
@@ -171,8 +170,6 @@ const ModeDropdownController = ({
 export function EventsOutlierStrip({
   projectId,
   agentScope,
-  searchQuery,
-  searchType,
   filterState,
   fromTimestamp,
   toTimestamp,
@@ -182,8 +179,6 @@ export function EventsOutlierStrip({
 }: {
   projectId: string;
   agentScope?: AgentScope;
-  searchQuery?: string | null;
-  searchType?: TracingSearchType[];
   filterState: FilterState;
   fromTimestamp: Date;
   toTimestamp: Date;
@@ -251,8 +246,6 @@ export function EventsOutlierStrip({
       query,
       version: "v2",
       agentScope,
-      searchQuery: searchQuery ?? undefined,
-      searchType,
     },
     {
       // Wait for the first width measurement, and never run a partially
@@ -272,8 +265,6 @@ export function EventsOutlierStrip({
                   query?: QueryType;
                   projectId: string;
                   agentScope?: AgentScope;
-                  searchQuery?: string;
-                  searchType?: TracingSearchType[];
                 };
               }
             | undefined
@@ -286,8 +277,6 @@ export function EventsOutlierStrip({
             scope: {
               projectId: previous?.projectId,
               agentScope: previous?.agentScope,
-              searchQuery: previous?.searchQuery,
-              searchType: previous?.searchType,
               filters: prevInput.filters,
             },
           },
@@ -296,8 +285,6 @@ export function EventsOutlierStrip({
             scope: {
               projectId,
               agentScope,
-              searchQuery: searchQuery ?? undefined,
-              searchType,
               filters,
             },
           },

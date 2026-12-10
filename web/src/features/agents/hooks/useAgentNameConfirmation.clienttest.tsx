@@ -4,38 +4,53 @@ import { type ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AGENT_NAME_KEYS } from "../lib/discovery";
 import { useAgentNameConfirmation } from "./useAgentNameConfirmation";
-
-const { confirmNames } = vi.hoisted(() => ({ confirmNames: vi.fn() }));
+const { list, metadata } = vi.hoisted(() => ({
+  list: vi.fn(),
+  metadata: vi.fn(),
+}));
 vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
-      client: { agents: { confirmNames: { query: confirmNames } } },
+      client: {
+        events: { all: { query: list }, batchIO: { query: metadata } },
+      },
     }),
   },
 }));
-
 afterEach(() => {
   cleanup();
-  confirmNames.mockReset();
+  list.mockReset();
+  metadata.mockReset();
 });
-
-it("keeps exact survivors during partial retries and retires them only after a complete lookup", async () => {
-  const prefix = "x".repeat(200);
-  const firstName = prefix + " first";
-  const secondName = prefix + " second";
-  type Response = {
-    names: Array<{ name: string; keys: string[] }>;
-    partial: boolean;
-    capped: boolean;
-  };
-  let resolve: (response: Response) => void = () => {};
-  confirmNames.mockResolvedValueOnce({
-    names: [{ name: firstName, keys: [AGENT_NAME_KEYS[0]] }],
-    partial: true,
-    capped: true,
-  });
-  confirmNames.mockImplementation(
-    () => new Promise<Response>((complete) => (resolve = complete)),
+it("confirms capped names only from bounded full-value native metadata and reports an incomplete sample", async () => {
+  const prefix = "x".repeat(200),
+    exact = prefix + " exact";
+  let limited = true;
+  let currentName = exact;
+  list.mockImplementation(({ filter }) =>
+    Promise.resolve({
+      observations: filter.some(
+        (f: { key?: string }) => f.key === AGENT_NAME_KEYS[0],
+      )
+        ? [
+            {
+              id: "run",
+              traceId: "trace",
+              startTime: new Date("2026-12-05T00:00:00Z"),
+            },
+          ]
+        : [],
+      hasMore: limited,
+    }),
+  );
+  metadata.mockImplementation(() =>
+    Promise.resolve([
+      {
+        id: "run",
+        traceId: "trace",
+        metadata: JSON.stringify({ [AGENT_NAME_KEYS[0]]: currentName }),
+      },
+    ]),
   );
   const client = new QueryClient({
     defaultOptions: { queries: { retryDelay: 0 } },
@@ -44,7 +59,7 @@ it("keeps exact survivors during partial retries and retires them only after a c
     () =>
       useAgentNameConfirmation(
         "project",
-        [{ name: prefix, keys: [AGENT_NAME_KEYS[0]], estimate: 100 }],
+        [{ name: prefix, keys: [AGENT_NAME_KEYS[0]], estimate: 1 }],
         {
           from: new Date("2026-12-03T00:00:00Z"),
           to: new Date("2026-12-09T23:59:59Z"),
@@ -56,54 +71,36 @@ it("keeps exact survivors during partial retries and retires them only after a c
       ),
     },
   );
-  await waitFor(() => expect(result.current).toMatchObject({ partial: true }));
-  expect(result.current).toMatchObject({
-    status: "success",
-    names: [{ name: firstName, keys: [AGENT_NAME_KEYS[0]], estimate: null }],
-    capped: true,
-  });
-  await act(async () => {
-    if (result.current?.status === "success") {
-      result.current.retry();
-      result.current.retry();
-    }
-  });
-  await waitFor(() =>
-    expect(result.current).toMatchObject({ isRefreshing: true }),
-  );
-  expect(confirmNames).toHaveBeenCalledTimes(2);
-  expect(result.current).toMatchObject({ names: [{ name: firstName }] });
-  await act(async () => {
-    resolve({
-      names: [{ name: secondName, keys: [AGENT_NAME_KEYS[1]] }],
-      partial: true,
-      capped: false,
-    });
-  });
   await waitFor(() =>
     expect(result.current).toMatchObject({
-      isRefreshing: false,
-      names: [{ name: firstName }, { name: secondName }],
+      status: "success",
+      capped: true,
+      partial: true,
+      names: [{ name: exact, keys: [AGENT_NAME_KEYS[0]], estimate: null }],
     }),
   );
+  expect(list.mock.calls.every(([input]) => input.limit <= 20)).toBe(true);
+  expect(metadata).toHaveBeenCalledTimes(1);
+  currentName = prefix + " replacement";
   await act(async () => {
     if (result.current?.status === "success") result.current.retry();
   });
   await waitFor(() =>
-    expect(result.current).toMatchObject({ isRefreshing: true }),
+    expect(result.current).toMatchObject({
+      status: "success",
+      partial: true,
+      names: [{ name: exact }, { name: currentName }],
+    }),
   );
+  limited = false;
   await act(async () => {
-    resolve({
-      names: [{ name: secondName, keys: [AGENT_NAME_KEYS[1]] }],
-      partial: false,
-      capped: false,
-    });
+    if (result.current?.status === "success") result.current.retry();
   });
   await waitFor(() =>
     expect(result.current).toMatchObject({
-      isRefreshing: false,
+      status: "success",
       partial: false,
-      names: [{ name: secondName, keys: [AGENT_NAME_KEYS[1]], estimate: null }],
+      names: [{ name: currentName }],
     }),
   );
   client.clear();

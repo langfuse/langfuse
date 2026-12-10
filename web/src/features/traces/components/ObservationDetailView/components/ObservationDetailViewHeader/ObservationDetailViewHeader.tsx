@@ -6,7 +6,6 @@ import {
   isGenerationLike,
   LangfuseInternalTraceEnvironment,
   type ScoreDomain,
-  classifyAgentObservation,
   TIME_RANGES,
 } from "@langfuse/shared";
 import type Decimal from "decimal.js";
@@ -29,10 +28,8 @@ import {
   type MetadataDomainClient,
 } from "@/src/utils/clientSideDomainTypes";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
-import {
-  useAgentObservationEvidence,
-  useAgentTraceEnabled,
-} from "@/src/features/traces/contexts/AgentTraceEvidenceProvider";
+import { useCanViewAgents } from "@/src/features/agents/hooks/useCanViewAgents";
+import { readAgentNameLabels } from "@/src/features/agents/lib/nativeAgentReads";
 import {
   rangeFromString,
   rangeToString,
@@ -119,20 +116,11 @@ export const ObservationDetailViewHeader = memo(
   }: ObservationDetailViewHeaderProps) {
     const { serverScores, isPlaceholderData } = useTraceData();
     const router = useRouter();
-    const canViewAgents = useAgentTraceEnabled();
-    const structuralEvidence = useAgentObservationEvidence(
-      traceId,
-      observation.id,
-    );
-    const recordedEvidence = classifyAgentObservation({
-      type: observation.type,
-      name: observation.name ?? undefined,
-      metadata: observationWithIO?.metadata ?? observation.metadata,
-    });
-    const agentEvidence =
-      recordedEvidence.kind === "unnamed"
-        ? (structuralEvidence ?? recordedEvidence)
-        : recordedEvidence;
+    const canViewAgents = useCanViewAgents(projectId);
+    const metadata = observationWithIO?.metadata ?? observation.metadata;
+    const agentLabels = readAgentNameLabels(metadata);
+    const agentNames = [...new Set(agentLabels.map(({ name }) => name))];
+    const agentName = agentNames.length === 1 ? agentNames[0] : null;
     const { isEmbedded, preferredObservationId } = useTracePresentation();
     const { isAnnotationMode } = useViewPreferences();
     const { isV4: isV4Enabled } = useReadPath();
@@ -178,10 +166,10 @@ export const ObservationDetailViewHeader = memo(
         searchText: `timestamp ${preparedDate.display}`,
       });
     if (!isAnnotationMode) {
-      if (canViewAgents && !isPlaceholderData && agentEvidence.name !== null) {
+      if (canViewAgents && !isPlaceholderData && agentName !== null) {
         const query = new URLSearchParams({
-          agent: agentEvidence.name,
-          tab: agentEvidence.kind === "run" ? "runs" : "observations",
+          agent: agentName,
+          tab: "dashboard",
           dateRange: agentObservationPeriod(
             router.query.dateRange,
             observation.startTime,
@@ -199,20 +187,16 @@ export const ObservationDetailViewHeader = memo(
           id: "agent",
           type: "link",
           href: `/project/${encodeURIComponent(projectId)}/agents?${query}`,
-          text: `${agentEvidence.kind === "run" ? "Agent run" : "Agent"} · ${agentEvidence.name}`,
+          text: `Agent · ${agentName}`,
           searchText: "agent",
         });
       }
-      if (
-        canViewAgents &&
-        !isPlaceholderData &&
-        agentEvidence.kind === "ambiguous"
-      ) {
+      if (canViewAgents && !isPlaceholderData && agentNames.length > 1) {
         metrics.unshift({
           id: "agent",
           type: "value",
           text: "Conflicting agent names",
-          title: agentEvidence.labels
+          title: agentLabels
             .map(({ key, name }) => `${key}: ${name}`)
             .join("\n"),
           searchText: "conflicting agent names",

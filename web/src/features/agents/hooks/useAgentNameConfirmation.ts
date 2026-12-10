@@ -1,13 +1,17 @@
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { type AbsoluteTimeRange } from "@langfuse/shared";
-import { api, type RouterOutputs } from "@/src/utils/api";
 import {
   AGENT_NAME_KEYS,
   isCappedFacetValue,
   type AgentName,
   type AgentNameKey,
 } from "../lib/discovery";
+import {
+  confirmAgentPrefix,
+  type ConfirmedAgentNames,
+} from "../lib/nativeAgentReads";
+import { useNativeAgentReader } from "./useNativeAgentReader";
 
 type Confirmation =
   | { status: "loading"; prefix: string }
@@ -22,7 +26,7 @@ type Confirmation =
       retry: () => void;
     };
 
-type ConfirmationData = RouterOutputs["agents"]["confirmNames"];
+type ConfirmationData = ConfirmedAgentNames;
 
 function retainPartialNames(previous: unknown, current: unknown) {
   const before = previous as ConfirmationData | undefined;
@@ -71,7 +75,7 @@ export function useAgentNameConfirmation(
   names: readonly AgentName[],
   range: AbsoluteTimeRange,
 ) {
-  const utils = api.useUtils();
+  const reader = useNativeAgentReader();
   const [run] = useState(nameConfirmationPool);
   const prefixes = [
     ...new Set(
@@ -83,7 +87,7 @@ export function useAgentNameConfirmation(
   const queries = useQueries({
     queries: prefixes.map((prefix) => ({
       queryKey: [
-        "agents.confirmNames",
+        "agents.confirmNames.native",
         projectId,
         prefix,
         range.from.toISOString(),
@@ -91,16 +95,7 @@ export function useAgentNameConfirmation(
       ],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         run(
-          () =>
-            utils.client.agents.confirmNames.query(
-              {
-                projectId,
-                prefixes: [prefix],
-                fromTimestamp: range.from,
-                toTimestamp: range.to,
-              },
-              { signal, context: { skipBatch: true } },
-            ),
+          () => confirmAgentPrefix(reader, projectId, prefix, range, signal),
           signal,
         ),
       retry: 1,

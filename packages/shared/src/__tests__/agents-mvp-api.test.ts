@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { agentsMvpApiScenario } from "../../scripts/seeder/scenarios/agents-mvp-api";
 import { buildAgentsMvpFixture } from "../../scripts/seeder/scenarios/agents-mvp";
 import { parseClickhouseUTCDateTimeFormat } from "../server";
 import { type ScenarioContext } from "../../scripts/seeder/scenarios/types";
+import { decodeFiltersGeneric } from "../features/filters/filterQueryEncoding";
 
 const context: ScenarioContext = {
   projectId: "7a88fb47-b4e2-43b8-a06c-a5ce950dc53a",
@@ -14,13 +18,221 @@ const context: ScenarioContext = {
   log: () => {},
 };
 const params = { days: 1, "extra-agents": 0, v4: true };
+let keyDirectory: string | undefined;
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  if (keyDirectory) rmSync(keyDirectory, { recursive: true, force: true });
+  keyDirectory = undefined;
 });
 
 describe("public Agents preview seed", () => {
+  it("uses project-bound synthetic credentials and OpenInference boundaries without relabeling unsupported producers", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T12:00:00Z"));
+    const host = "https://pr-123.preview.langfuse.com";
+    const projectId = "synthetic-clean-project";
+    const keys = {
+      host,
+      projectId,
+      publicKey: "pk-lf-unit-public",
+      secretKey: "sk-lf-unit-secret",
+    };
+    keyDirectory = mkdtempSync(join(tmpdir(), "agents-api-key-"));
+    const keyFile = join(keyDirectory, "key.json");
+    writeFileSync(keyFile, JSON.stringify(keys), { mode: 0o600 });
+    const logs: string[] = [];
+    const events: Array<{
+      type: string;
+      body: { id: string; metadata: Record<string, string> };
+    }> = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get("Authorization")).toBe(
+        `Basic ${Buffer.from(`${keys.publicKey}:${keys.secretKey}`).toString("base64")}`,
+      );
+      if (url.endsWith("/api/public/projects"))
+        return Response.json({ data: [{ id: projectId }] });
+      if (init?.method === "POST") {
+        const batch = JSON.parse(String(init.body)).batch as Array<{
+          id: string;
+          type: string;
+          body: { id: string; metadata: Record<string, string> };
+        }>;
+        events.push(...batch);
+        return Response.json(
+          {
+            successes: batch.map((event) => ({ id: event.id, status: 201 })),
+            errors: [],
+          },
+          { status: 207 },
+        );
+      }
+      return new Response("Rate limited", {
+        status: 429,
+        headers: { "Retry-After": "721" },
+      });
+    });
+    const options = {
+      ...params,
+      "base-url": host,
+      "api-key-file": keyFile,
+      "mvp-cases": true,
+      "activity-per-day": 4,
+    };
+    await expect(
+      agentsMvpApiScenario.run(
+        {
+          ...context,
+          projectId,
+          dryRun: false,
+          log: (message) => logs.push(message),
+        },
+        options,
+      ),
+    ).rejects.toThrow("rate limit exceeds the remaining verification budget");
+    const metadata = (suffix: string) =>
+      events.find(
+        (event) => event.body.id === `${context.idPrefix}-d0-${suffix}`,
+      )!.body.metadata;
+    expect(metadata("sibling-executions-research-one")).toMatchObject({
+      "attributes.agent.name": "Researcher",
+      "attributes.openinference.span.kind": "AGENT",
+      "scope.name": "synthetic-openinference",
+    });
+    expect(
+      metadata("sibling-executions-research-one")[
+        "attributes.gen_ai.operation.name"
+      ],
+    ).toBe("");
+    expect(metadata("named-non-runs-unsupported")["scope.name"]).toBe("gen_ai");
+    expect(
+      metadata("named-non-runs-unsupported")[
+        "attributes.openinference.span.kind"
+      ],
+    ).toBeUndefined();
+    expect(
+      metadata("conflicting-boundary-conflict")[
+        "attributes.openinference.span.kind"
+      ],
+    ).toBeUndefined();
+    expect(metadata("activity-0-run")).toMatchObject({
+      "attributes.agent.name": "Policy desk",
+      "attributes.openinference.span.kind": "AGENT",
+      "scope.name": "synthetic-openinference",
+    });
+    expect(events.length).toBeGreaterThan(64);
+    expect(logs.join("\n")).not.toContain(keys.secretKey);
+    expect(logs.join("\n")).not.toContain(keys.publicKey);
+    expect(logs.join("\n")).toContain("--api-key-file");
+    expect(logs.join("\n")).toContain("--activity-per-day 4");
+    await expect(
+      agentsMvpApiScenario.run(
+        { ...context, projectId },
+        { ...options, "activity-per-day": 101 },
+      ),
+    ).rejects.toThrow("between 0 and 100 for public API seeding");
+    for (const mismatch of [
+      { host: "https://pr-124.preview.langfuse.com" },
+      { projectId: "another-project" },
+    ]) {
+      writeFileSync(keyFile, JSON.stringify({ ...keys, ...mismatch }));
+      await expect(
+        agentsMvpApiScenario.run({ ...context, projectId }, options),
+      ).rejects.toThrow("must match the preview origin and project");
+    }
+  });
+
+  it("anchors a named-only trace across UTC buckets and preserves native execution scope", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-11T12:00:00Z"));
+    const options = {
+      ...params,
+      "mvp-cases": true,
+      "reference-date": "2026-12-10",
+    };
+    const fixture = buildAgentsMvpFixture(context, options);
+    expect(fixture.summary.counts).toMatchObject({
+      traces: 10,
+      observations: 54,
+      events: 64,
+    });
+    const rows = fixture.observations.filter(
+      (row) => row.metadata?.fixture === "inferred-two-buckets",
+    );
+    expect(rows).toHaveLength(13);
+    const named = (name: string) =>
+      rows.filter((row) =>
+        [
+          "attributes.agent.name",
+          "lc_agent_name",
+          "attributes.gen_ai.agent.name",
+        ].some((key) => row.metadata?.[key] === name),
+      );
+    expect(named("Researcher")).toHaveLength(10);
+    expect(named("Planner")).toHaveLength(2);
+    expect(
+      new Set(named("Researcher").map((row) => row.start_time.slice(0, 10))),
+    ).toEqual(new Set(["2026-12-08", "2026-12-09"]));
+    expect(
+      rows.some(
+        (row) =>
+          row.metadata?.["attributes.gen_ai.operation.name"] ||
+          row.metadata?.["attributes.openinference.span.kind"] === "AGENT",
+      ),
+    ).toBe(false);
+    const explicit = fixture.events.filter(
+      (row) =>
+        row.span_id ===
+          `${context.idPrefix}-d0-sibling-executions-research-one` ||
+        row.span_id ===
+          `${context.idPrefix}-d0-sibling-executions-research-two`,
+    );
+    expect(explicit.map((row) => row.scope_name)).toEqual([
+      "pydantic-ai",
+      "pydantic-ai",
+    ]);
+    expect(
+      fixture.events.find(
+        (row) =>
+          row.span_id === `${context.idPrefix}-d0-named-non-runs-unsupported`,
+      )?.scope_name,
+    ).toBe("gen_ai");
+    expect(rows.some((row) => row.total_cost === 0)).toBe(true);
+    expect(
+      rows.some((row) => row.type === "GENERATION" && row.total_cost === null),
+    ).toBe(true);
+    const repeatedRuns = new URL(
+      fixture.summary.links.find(
+        (link) =>
+          link.includes("filter=") && link.includes("sibling-executions"),
+      )!,
+    );
+    expect(
+      decodeFiltersGeneric(repeatedRuns.searchParams.get("filter")!),
+    ).toEqual([
+      {
+        column: "traceId",
+        type: "string",
+        operator: "=",
+        value: `${context.idPrefix}-d0-sibling-executions`,
+      },
+    ]);
+    expect(repeatedRuns.searchParams.get("dateRange")).toBe(
+      `${Date.parse("2026-12-09T00:00:00Z")}-${Date.parse("2026-12-10T00:00:00Z") - 1}`,
+    );
+    vi.setSystemTime(new Date("2026-12-12T12:00:00Z"));
+    expect(buildAgentsMvpFixture(context, options).summary.links).toEqual(
+      fixture.summary.links,
+    );
+    expect(
+      buildAgentsMvpFixture(context, {
+        ...params,
+        "reference-date": "2026-12-10",
+      }).summary.counts,
+    ).toMatchObject({ traces: 9, observations: 41, events: 50 });
+  });
+
   it("adds stable, varied activity within completed UTC days without changing baseline controls", () => {
     const anchor = Date.parse("2026-12-09T00:00:00Z");
     const baseParams = { ...params, days: 28 };
@@ -100,11 +312,6 @@ describe("public Agents preview seed", () => {
     );
     expect(recordedCost / runs.length).toBeGreaterThan(0.005);
     expect(recordedCost / runs.length).toBeLessThan(0.05);
-    expect(
-      agentsMvpApiScenario.flags.some(
-        (flag) => flag.flag === "activity-per-day",
-      ),
-    ).toBe(false);
   });
   it("rejects writes older than the legacy propagation trace-context window", async () => {
     await expect(
@@ -175,7 +382,8 @@ describe("public Agents preview seed", () => {
         events: 50,
         ingestionEvents: 50,
         splitAliasRows: 6,
-        overlappingRows: 2,
+        overlappingRows: 13,
+        syntheticBoundaryRows: 12,
         conflictingRows: 1,
         unknownPriceRows: 2,
         zeroPriceRows: 2,

@@ -1,5 +1,9 @@
-import { AGENT_NAME_KEYS } from "@langfuse/shared";
-export { AGENT_NAME_KEYS };
+/** Exact stored metadata keys used by the native agent-name filter. */
+export const AGENT_NAME_KEYS = [
+  "attributes.agent.name",
+  "lc_agent_name",
+  "attributes.gen_ai.agent.name",
+] as const;
 export type AgentNameKey = (typeof AGENT_NAME_KEYS)[number];
 export type AgentName = {
   name: string;

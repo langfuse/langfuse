@@ -3,7 +3,19 @@ import { dashboardQuery } from "@langfuse/shared/query";
 import { toChartFilters } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import { parseChartTimestamp } from "@/src/features/widgets/chart-library/prepareTimeAxis";
 
-export type AgentRecipe = "activity" | "runs" | "cost" | "models";
+export type AgentRecipe = "activity" | "runs" | "cost" | "modelCalls";
+export const AGENT_TRACE_ID_FILTER: FilterState = [
+  { column: "traceId", type: "string", operator: "is not empty", value: "" },
+];
+export const AGENT_RECORDED_START_FILTER: FilterState = [
+  {
+    column: "requireAgentRun",
+    type: "boolean",
+    operator: "=",
+    value: true,
+  },
+  ...AGENT_TRACE_ID_FILTER,
+];
 export const AGENT_MODEL_FILTER: FilterState = [
   {
     column: "type",
@@ -28,38 +40,24 @@ export function agentQuery(
   filters: FilterState = [],
 ) {
   return dashboardQuery("v2", "observations", {
-    dimensions: kind === "models" ? [{ field: "providedModelName" }] : [],
+    dimensions: kind === "cost" ? [{ field: "costType" }] : [],
     metrics: (() => {
-      if (kind === "runs")
+      if (kind === "cost")
         return [
-          { measure: "count", aggregation: "count" },
-          { measure: "latency", aggregation: "p50" },
-        ] as const;
-      if (kind === "cost" || kind === "models")
-        return [
-          { measure: "totalCost", aggregation: "sum" },
-          { measure: "pricedObservationCount", aggregation: "sum" },
+          { measure: "costByType", aggregation: "sum" },
           { measure: "count", aggregation: "count" },
         ] as const;
       return [{ measure: "count", aggregation: "count" }] as const;
     })().map((metric) => ({ ...metric })),
     filters: toChartFilters([
       ...filters,
-      ...(kind === "cost" || kind === "models" ? AGENT_MODEL_FILTER : []),
+      ...(kind === "runs" ? AGENT_RECORDED_START_FILTER : []),
+      ...(kind === "cost" || kind === "modelCalls" ? AGENT_MODEL_FILTER : []),
     ]),
-    timeDimension:
-      kind === "models"
-        ? null
-        : { granularity: agentActivityInterval(range).granularity },
+    timeDimension: { granularity: agentActivityInterval(range).granularity },
     fromTimestamp: range.from.toISOString(),
     toTimestamp: range.to.toISOString(),
-    orderBy:
-      kind === "models"
-        ? [{ field: "sum_totalCost", direction: "desc" }]
-        : null,
-    ...(kind === "models"
-      ? { chartConfig: { type: "table" as const, row_limit: 20 } }
-      : {}),
+    orderBy: null,
   });
 }
 

@@ -1,9 +1,5 @@
 import React, { useMemo } from "react";
-import {
-  type AgentScope,
-  type FilterState,
-  type TracingSearchType,
-} from "@langfuse/shared";
+import { type AgentScope, type FilterState } from "@langfuse/shared";
 import { api } from "@/src/utils/api";
 import { type ChartViewConfig } from "./types";
 import { buildChartQuery, rowsToDataPoints } from "./lib/buildChartQuery";
@@ -22,8 +18,6 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 export function EventsChartView({
   projectId,
   agentScope,
-  searchQuery,
-  searchType,
   filterState,
   fromTimestamp,
   toTimestamp,
@@ -32,8 +26,6 @@ export function EventsChartView({
 }: {
   projectId: string;
   agentScope?: AgentScope;
-  searchQuery?: string | null;
-  searchType?: TracingSearchType[];
   filterState: FilterState;
   fromTimestamp: Date;
   toTimestamp: Date;
@@ -62,8 +54,6 @@ export function EventsChartView({
       query,
       version: "v2",
       agentScope,
-      searchQuery: searchQuery ?? undefined,
-      searchType,
     },
     {
       enabled: validRange,
@@ -104,8 +94,7 @@ export function EventsChartView({
       error={error}
       chartActions={
         canManageDashboards &&
-        !agentScope &&
-        !searchQuery && (
+        !agentScope && (
           <AddToDashboardButton
             projectId={projectId}
             widgetInput={widgetInput}

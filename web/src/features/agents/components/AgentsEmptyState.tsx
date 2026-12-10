@@ -4,7 +4,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 
 const SETUP_PROMPT =
-  "Inspect this project's existing Langfuse tracing integration. Run one named agent that calls a tool or delegates to a second agent. Show me which identity field reaches the agent run, model calls and tools in Langfuse. If the name is missing, suggest the smallest change for this framework.";
+  "Inspect this project's existing Langfuse tracing integration. Trace one named agent using gen_ai.agent.name, or its existing agent.name or lc_agent_name convention. Carry the current agent name onto its model calls and tools, changing it when delegating. Run a small example and verify that Langfuse stores the name under attributes.gen_ai.agent.name, attributes.agent.name or lc_agent_name. If the name is missing, suggest the smallest change for this framework.";
 
 export function AgentsEmptyState({
   emptyPeriod,
@@ -30,8 +30,8 @@ export function AgentsEmptyState({
       </EmptyState.Title>
       <EmptyState.Description>
         {emptyPeriod
-          ? "Try another period or trace a named agent run."
-          : "Trace a named agent run to see its activity and open it in Tracing."}
+          ? "Try another period or record an agent name in your traces."
+          : "Record an agent name in your traces to see its runs and observations."}
       </EmptyState.Description>
       <EmptyState.Actions>
         {emptyPeriod && changePeriod ? (
@@ -46,9 +46,9 @@ export function AgentsEmptyState({
           />
         )}
         <Button
-          text="Tracing quickstart"
+          text="Instrumentation guide"
           variant="ghost"
-          href="https://langfuse.com/docs/observability/get-started"
+          href="https://langfuse.com/docs/observability/features/metadata#propagated-metadata"
         />
       </EmptyState.Actions>
       {copyFailed && (
@@ -65,8 +65,9 @@ export function AgentsEmptyState({
         </summary>
         <p className="mt-2 rounded-md border p-3 select-all">{SETUP_PROMPT}</p>
         <p className="text-muted-foreground mt-2 text-xs">
-          To include model calls and tools in an agent’s dashboard, record its
-          name on those observations too.
+          Use gen_ai.agent.name, agent.name or lc_agent_name. Carry the current
+          name onto model calls and tools so they contribute to the agent’s
+          observations and recorded cost.
         </p>
       </details>
     </EmptyState>

@@ -7,6 +7,7 @@ import {
   type ObservationRecordInsertType,
 } from "../../../src/server";
 import { observationToEvent, traceToEvent } from "./event-mirror";
+import { encodeFiltersGeneric } from "../../../src/features/filters/filterQueryEncoding";
 import { generationUsageCost } from "./payload";
 import { jitter, utcDayStartMs } from "./rng";
 import {
@@ -340,6 +341,63 @@ function activityPrice(variant: number): "paid" | "unknown" | "free" {
   return "paid";
 }
 
+function inferredBucketCase(): Shape {
+  return {
+    key: "inferred-two-buckets",
+    at: -10_000,
+    nodes: [
+      {
+        key: "workflow",
+        parent: null,
+        name: "answer a synthetic request",
+        type: "SPAN",
+        metadata: {},
+        start: 0,
+        end: 30_000,
+      },
+      ...Array.from({ length: 10 }, (_, index): Node => {
+        const start = 500 + index * 2500;
+        if (index % 3 === 1)
+          return {
+            key: `research-${index}`,
+            parent: "workflow",
+            name: "lookup_reference",
+            type: "TOOL",
+            metadata: identity("Researcher", index % 3),
+            start,
+            end: start + 1400,
+          };
+        const node = generation(
+          `research-${index}`,
+          "workflow",
+          identity("Researcher", index % 3),
+          start,
+          start + 1600,
+        );
+        if (index === 2) node.price = "unknown";
+        if (index === 3) node.price = "free";
+        return node;
+      }),
+      generation(
+        "planner-model",
+        "workflow",
+        identity("Planner", 2),
+        25_000,
+        27_000,
+      ),
+      {
+        key: "planner-tool",
+        parent: "workflow",
+        name: "format_reference",
+        type: "TOOL",
+        metadata: identity("Planner", 1),
+        start: 28_000,
+        end: 29_000,
+      },
+    ],
+  };
+}
+
 function activityShapes(
   seed: number,
   day: number,
@@ -456,6 +514,18 @@ export const buildAgentsMvpFixture = (
   dayStart = utcDayStartMs(),
 ) => {
   const startedAt = Date.now();
+  const anchor = String(params["reference-date"] ?? "");
+  const referenceDay = anchor ? Date.parse(`${anchor}T00:00:00Z`) : dayStart;
+  if (
+    anchor &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(anchor) ||
+      !Number.isFinite(referenceDay) ||
+      new Date(referenceDay).toISOString().slice(0, 10) !== anchor ||
+      referenceDay > utcDayStartMs())
+  )
+    throw new SeedError(
+      "--reference-date must be a valid UTC date no later than today",
+    );
   const days = params.days as number;
   const extraAgents = params["extra-agents"] as number;
   const withV4 = params.v4 as boolean;
@@ -497,15 +567,18 @@ export const buildAgentsMvpFixture = (
       ...activityShapes(
         ctx.seed,
         day,
-        dayStart - (day + 1) * DAY_MS,
+        referenceDay - (day + 1) * DAY_MS,
         days,
         activityPerDay,
       ),
+      ...(day === 0 && params["mvp-cases"] === true
+        ? [inferredBucketCase()]
+        : []),
     ];
     for (const [shapeIndex, shape] of dayShapes.entries()) {
       const traceId = `${ctx.idPrefix}-d${day}-${shape.key}`;
       const timestamp =
-        dayStart -
+        referenceDay -
         (day + 1) * DAY_MS +
         (shape.at ??
           10 * 3_600_000 +
@@ -616,16 +689,37 @@ export const buildAgentsMvpFixture = (
           const trace = observation.trace_id
             ? traceById.get(observation.trace_id)
             : undefined;
-          return trace ? [observationToEvent(observation, trace)] : [];
+          if (!trace) return [];
+          const scope = observation.metadata?.["scope.name"];
+          return [
+            {
+              ...observationToEvent(observation, trace),
+              scope_name: typeof scope === "string" ? scope : null,
+            },
+          ];
         }),
       ]
     : [];
   const traceIds = traces.map((trace) => trace.id);
   const firstTraceId = traces[0].id;
+  const scopedRunsLink = (traceId: string, from: number) => {
+    const query = new URLSearchParams({
+      agent: "Researcher",
+      tab: "runs",
+      dateRange: `${from}-${referenceDay - 1}`,
+      filter: encodeFiltersGeneric([
+        { column: "traceId", type: "string", operator: "=", value: traceId },
+      ]),
+    });
+    return `${ctx.baseUrl}/project/${ctx.projectId}/agents?${query}`;
+  };
   const summary: SeedSummary = {
     scenario: "agents-mvp",
     target: "clickhouse",
-    params,
+    params: {
+      ...params,
+      "reference-date": new Date(referenceDay).toISOString().slice(0, 10),
+    },
     projectId: ctx.projectId,
     environment: ctx.environment,
     traceIds,
@@ -653,6 +747,7 @@ export const buildAgentsMvpFixture = (
       ).length,
       missingParentTraces: days,
       siblingExecutions: days * 3,
+      mvpCaseTraces: params["mvp-cases"] === true ? 1 : 0,
     },
     verified: {},
     links: [
@@ -665,6 +760,20 @@ export const buildAgentsMvpFixture = (
         traceTimestamps[2],
       ),
       traceLink(ctx, `${ctx.idPrefix}-d0-boundary-only`, traceTimestamps[3]),
+      ...(params["mvp-cases"] === true
+        ? [
+            `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=Researcher&tab=runs&dateRange=${referenceDay - 2 * DAY_MS}-${referenceDay - 1}`,
+            `${traceLink(ctx, `${ctx.idPrefix}-d0-inferred-two-buckets`, referenceDay - DAY_MS - 10_000)}&observation=${encodeURIComponent(`${ctx.idPrefix}-d0-inferred-two-buckets-research-0`)}`,
+            scopedRunsLink(
+              `${ctx.idPrefix}-d0-sibling-executions`,
+              referenceDay - DAY_MS,
+            ),
+            scopedRunsLink(
+              `${ctx.idPrefix}-d0-inferred-two-buckets`,
+              referenceDay - 2 * DAY_MS,
+            ),
+          ]
+        : []),
     ],
     dryRun: ctx.dryRun,
     durationMs: Date.now() - startedAt,
@@ -800,6 +909,20 @@ export const agentsMvpScenario: ScenarioDefinition = {
       default: 0,
       description:
         "nominal positive executions per completed day, with hourly/weekday variation (0–1000; direct seed only)",
+    },
+    {
+      flag: "mvp-cases",
+      type: "boolean",
+      default: false,
+      description:
+        "add one named-only two-agent trace across completed UTC-day buckets",
+    },
+    {
+      flag: "reference-date",
+      type: "string",
+      default: "",
+      description:
+        "UTC fixture anchor YYYY-MM-DD (default today); preserves timestamps across reruns",
     },
     {
       flag: "v4",

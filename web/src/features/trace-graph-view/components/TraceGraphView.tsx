@@ -30,7 +30,6 @@ import {
 } from "../graphNodeMatching";
 
 type TraceGraphViewProps = {
-  agentRunObservationIds?: ReadonlySet<string>;
   agentGraphData: AgentGraphDataResponse[];
   selectedObservationId: string | null;
   /** Selection the host resolves to when the explicit observation is cleared. */
@@ -62,7 +61,6 @@ type TraceGraphViewProps = {
 };
 
 export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
-  agentRunObservationIds,
   agentGraphData,
   selectedObservationId: currentObservationId,
   defaultObservationId,
@@ -320,17 +318,6 @@ export const TraceGraphView: React.FC<TraceGraphViewProps> = ({
       ) : (
         <ElkGraphRenderer
           graph={graph}
-          agentRunNodeNames={
-            new Set(
-              Object.entries(nodeToObservationsMap)
-                .filter(
-                  ([, ids]) =>
-                    ids.length > 0 &&
-                    ids.every((id) => agentRunObservationIds?.has(id)),
-                )
-                .map(([name]) => name),
-            )
-          }
           selectedNodeName={selectedNodeName}
           onCanvasNodeNameChange={
             setCurrentObservationId ? onCanvasNodeNameChange : undefined

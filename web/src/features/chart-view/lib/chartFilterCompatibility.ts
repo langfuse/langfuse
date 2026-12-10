@@ -40,6 +40,9 @@ import {
  */
 const FORWARDABLE_CHART_FILTER_COLUMNS: ReadonlySet<string> = new Set([
   "environment",
+  "agentName",
+  "requireAgentRun",
+  "traceId",
   "type",
   "name",
   "level",
@@ -227,7 +230,7 @@ export function chartSearchFieldReason(
   // `has:`/`-has:` lowers to a presence check, which the chart doesn't apply
   // (dropped by toChartFilters) — so the pill is deactivated too.
   if (ref.type === "pseudo") return CHART_PRESENCE_FILTER_REASON;
-  return chartFilterExclusionReason(ref.field.id);
+  return chartFilterExclusionReason(ref.field.filterColumn ?? ref.field.id);
 }
 
 /**

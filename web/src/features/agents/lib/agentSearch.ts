@@ -28,10 +28,11 @@ function agentScopeErrors(filters: FilterState): string[] {
 
 /** Adds the host-owned scope only to an authorized native Tracing registry. */
 export function withAgentSearchField(registry: FieldRegistry): FieldRegistry {
+  const scopedRegistry = withAgentRunSearchField(registry);
   return createFieldRegistry({
-    ...registry,
+    ...scopedRegistry,
     fields: [
-      ...registry.fields,
+      ...scopedRegistry.fields,
       {
         id: AGENT_FIELD,
         aliases: ["agent", "agent_name"],
@@ -46,10 +47,50 @@ export function withAgentSearchField(registry: FieldRegistry): FieldRegistry {
       },
     ],
     filterStateErrors: (filters) => [
-      ...(registry.filterStateErrors?.(filters) ?? []),
+      ...(scopedRegistry.filterStateErrors?.(filters) ?? []),
       ...agentScopeErrors(filters),
     ],
     // The AI endpoint's plain Events registry cannot preserve this host-owned scope.
+    aiFilterPrompt: false,
+  });
+}
+
+/** The native run filter currently supports the positive recorded-start selection. */
+export function withAgentRunSearchField(
+  registry: FieldRegistry,
+): FieldRegistry {
+  return createFieldRegistry({
+    ...registry,
+    fields: [
+      ...registry.fields,
+      {
+        id: "isAgentRun",
+        aliases: ["requireagentrun"],
+        filterColumn: "requireAgentRun",
+        kind: "boolean",
+        syncMode: "textSearch",
+        label: "Recorded agent start",
+        description:
+          "Only recorded agent starts; remove the filter to include other observations",
+        operators: ["=", "exact"],
+        negatedOperators: [],
+        knownValues: ["true"],
+      },
+    ],
+    filterStateErrors: (filters) => [
+      ...(registry.filterStateErrors?.(filters) ?? []),
+      ...filters
+        .filter((filter) => filter.column === "requireAgentRun")
+        .flatMap((filter) =>
+          filter.type === "boolean" &&
+          filter.operator === "=" &&
+          filter.value === true
+            ? []
+            : [
+                "Only isAgentRun:true is available. Remove this filter to include other observations.",
+              ],
+        ),
+    ],
     aiFilterPrompt: false,
   });
 }

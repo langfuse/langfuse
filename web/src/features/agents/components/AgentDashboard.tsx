@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowUpRight } from "@langfuse/icons";
+import { ArrowUpRight, RefreshCw } from "@langfuse/icons";
 import {
   type AbsoluteTimeRange,
   type FilterState,
@@ -7,6 +7,7 @@ import {
 } from "@langfuse/shared";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { DataCard } from "@/src/components/design-system/DataCard/DataCard";
+import { useAgentRunSummary } from "../hooks/useAgentRunSummary";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
 import {
@@ -43,14 +44,9 @@ function useAgentWidget(
   const query = useScheduledDashboardExecuteQuery(
     {
       projectId: props.projectId,
-      agentScope: {
-        name: props.name,
-        ...(recipe === "runs" ? { kind: "runs" as const } : {}),
-      },
+      agentScope: { name: props.name },
       query: agentQuery(props.range, recipe, props.filters),
       version: "v2",
-      searchQuery: props.searchQuery ?? undefined,
-      searchType: props.searchType,
     },
     {
       queryId: "agents:" + recipe,
@@ -64,7 +60,10 @@ function useAgentWidget(
 }
 
 function queryContent(
-  query: ReturnType<typeof useAgentWidget>,
+  query: Pick<
+    ReturnType<typeof useAgentWidget>,
+    "isError" | "isPending" | "retry"
+  >,
   unsupported: boolean,
 ) {
   if (unsupported)
@@ -96,9 +95,7 @@ const series = (
     time_dimension: String(row.time_dimension),
     dimension: label,
     metric:
-      row[field] === null ||
-      row[field] === undefined ||
-      (field === "p50_latency" && Number(row.count_count ?? 0) === 0)
+      row[field] === null || row[field] === undefined
         ? null
         : Number(row[field]),
   }));
@@ -122,18 +119,37 @@ export function AgentDashboard({
     searchType,
     unsupported,
   };
+  const summary = useAgentRunSummary(context);
   const activity = useAgentWidget(context, "activity");
   const runs = useAgentWidget(context, "runs");
   const cost = useAgentWidget(context, "cost");
-  const models = useAgentWidget(context, "models");
+  const modelCalls = useAgentWidget(context, "modelCalls");
   const activityRows = activity.data ?? [];
   const runRows = runs.data ?? [];
-  const costRows = cost.data ?? [];
+  // The category exists only when that cost entry was recorded, including zero.
+  const costRows = (cost.data ?? []).filter((row) => row.costType === "total");
   const observations = sum(activityRows, "count_count");
   const runCount = sum(runRows, "count_count");
-  const priced = sum(costRows, "sum_pricedObservationCount");
-  const modelCalls = sum(costRows, "count_count");
-  const spend = sum(costRows, "sum_totalCost");
+  const recordedModelCalls = sum(costRows, "count_count");
+  const allModelCalls = sum(modelCalls.data ?? [], "count_count");
+  const spend = sum(costRows, "sum_costByType");
+  const costCoverage = (() => {
+    if (unsupported) return "These filters need the observation table.";
+    if (
+      cost.isSuccess &&
+      modelCalls.isSuccess &&
+      allModelCalls >= recordedModelCalls
+    )
+      return (
+        compactNumberFormatter(recordedModelCalls) +
+        " of " +
+        compactNumberFormatter(allModelCalls) +
+        " named model calls have recorded totals."
+      );
+    if (cost.isPending || modelCalls.isPending)
+      return "Recorded-total coverage is loading.";
+    return "Recorded-total coverage is unavailable.";
+  })();
   const actions = (
     tab: "runs" | "observations",
     label: string,
@@ -153,26 +169,71 @@ export function AgentDashboard({
     (runCount === 0
       ? {
           type: "empty" as const,
-          message: "No verified runs",
-          description:
-            "No supported execution boundary was recorded in this period.",
+          message: "No recorded starts",
+          description: "Named observations may still contribute inferred runs.",
         }
       : undefined);
   const costContent =
     queryContent(cost, unsupported) ??
-    (priced === 0
+    (recordedModelCalls === 0
       ? {
           type: "empty" as const,
           message: "Recorded cost unavailable",
-          description: "No priced matching model calls in this period.",
+          description: "No matching model calls have a recorded total cost.",
         }
       : undefined);
   return (
     <div className="ph-no-capture flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="h-72">
+          <DataCard
+            title="Agent runs"
+            description={
+              summary.data
+                ? compactNumberFormatter(summary.data.recordedStarts) +
+                  " recorded starts · ≈ " +
+                  compactNumberFormatter(summary.data.inferredRuns) +
+                  " inferred from traces"
+                : "Recorded starts and inferred runs"
+            }
+            badge={{
+              text: "Estimate",
+              description:
+                "Recorded starts, plus one inferred run per trace without a recorded start. Trace counts are estimated.",
+            }}
+            actions={actions("runs", "View agent runs")}
+            content={
+              queryContent(summary, false) ?? {
+                type: "number",
+                value: summary.data?.total ?? 0,
+                valueFormatter: (value) => ({
+                  prefix: "≈ ",
+                  main: compactNumberFormatter(value),
+                }),
+              }
+            }
+          />
+        </div>
+        <div className="h-72">
           <WidgetChartCard
-            title="Observation activity"
+            title="Recorded starts"
+            description="Inferred runs are excluded from this chart."
+            chartType="BAR_TIME_SERIES"
+            data={series(runRows, "count_count", "Recorded starts")}
+            label="Recorded starts"
+            missingValue="zero"
+            content={runContent}
+            metric={
+              runs.isSuccess
+                ? { value: compactNumberFormatter(runCount) }
+                : undefined
+            }
+            actions={actions("runs", "View recorded starts")}
+          />
+        </div>
+        <div className="h-72">
+          <WidgetChartCard
+            title="Observations"
             chartType="BAR_TIME_SERIES"
             data={series(activityRows, "count_count", "Observations")}
             label="Observations"
@@ -188,126 +249,48 @@ export function AgentDashboard({
         </div>
         <div className="h-72">
           <WidgetChartCard
-            title="Verified runs"
-            chartType="BAR_TIME_SERIES"
-            data={series(runRows, "count_count", "Runs")}
-            label="Runs"
-            missingValue="zero"
-            content={runContent}
-            metric={
-              runs.isSuccess
-                ? { value: compactNumberFormatter(runCount) }
-                : undefined
-            }
-            actions={actions("runs", "View verified runs")}
-          />
-        </div>
-        <div className="h-72">
-          <WidgetChartCard
-            title="Run duration (median)"
-            chartType="LINE_TIME_SERIES"
-            data={series(runRows, "p50_latency", "Duration")}
-            label="Duration"
-            unit="milliseconds"
-            missingValue="gap"
-            content={runContent}
-            actions={actions("runs", "View verified runs")}
-          />
-        </div>
-        <div className="h-72">
-          <WidgetChartCard
             title="Recorded model cost"
             description={
-              priced > 0
-                ? "Recorded on " +
-                  compactNumberFormatter(priced) +
-                  " of " +
-                  compactNumberFormatter(modelCalls) +
-                  " matching model calls"
-                : undefined
+              costCoverage + " Calls without this agent name are excluded."
             }
             chartType="LINE_TIME_SERIES"
             data={costRows.map((row) => ({
               time_dimension: String(row.time_dimension),
               dimension: "Recorded cost",
-              metric:
-                Number(row.sum_pricedObservationCount) > 0
-                  ? Number(row.sum_totalCost ?? 0)
-                  : null,
+              metric: Number(row.sum_costByType ?? 0),
             }))}
             label="Recorded cost"
             unit="USD"
             missingValue="gap"
             content={costContent}
             metric={
-              cost.isSuccess && priced > 0
-                ? { value: costFormatter(spend) }
+              cost.isSuccess && recordedModelCalls > 0
+                ? {
+                    value: costFormatter(spend),
+                  }
                 : undefined
             }
-            actions={actions(
-              "observations",
-              "View matching model calls",
-              AGENT_MODEL_FILTER,
-            )}
+            actions={{
+              buttons: [
+                ...actions(
+                  "observations",
+                  "View matching model calls",
+                  AGENT_MODEL_FILTER,
+                ).buttons,
+                ...(modelCalls.isError
+                  ? [
+                      {
+                        id: "retry-coverage",
+                        label: "Retry coverage count",
+                        icon: RefreshCw,
+                        onClick: modelCalls.retry,
+                      },
+                    ]
+                  : []),
+              ],
+            }}
           />
         </div>
-      </div>
-      <div className="min-h-52 shrink-0">
-        <DataCard
-          title="Models"
-          badge={{
-            text: "Top 20",
-            description:
-              "Matching model groups ordered by recorded cost. Unknown prices are unavailable.",
-          }}
-          actions={actions(
-            "observations",
-            "View matching model calls",
-            AGENT_MODEL_FILTER,
-          )}
-          content={
-            queryContent(models, unsupported) ??
-            ((models.data?.length ?? 0) === 0
-              ? { type: "empty", message: "No matching model calls" }
-              : {
-                  type: "table",
-                  columns: [
-                    { id: "model", label: "Model" },
-                    { id: "calls", label: "Calls", align: "right" },
-                    { id: "coverage", label: "Priced calls", align: "right" },
-                    { id: "cost", label: "Recorded cost", align: "right" },
-                  ],
-                  rows: (models.data ?? []).map((row, index) => ({
-                    id: String(index),
-                    cells: [
-                      {
-                        columnId: "model",
-                        value: String(row.providedModelName || "No model name"),
-                      },
-                      {
-                        columnId: "calls",
-                        value: compactNumberFormatter(
-                          Number(row.count_count ?? 0),
-                        ),
-                      },
-                      {
-                        columnId: "coverage",
-                        value: compactNumberFormatter(
-                          Number(row.sum_pricedObservationCount ?? 0),
-                        ),
-                      },
-                      {
-                        columnId: "cost",
-                        value:
-                          Number(row.sum_pricedObservationCount ?? 0) > 0
-                            ? costFormatter(Number(row.sum_totalCost ?? 0))
-                            : "Unavailable",
-                      },
-                    ],
-                  })),
-                })
-          }
-        />
       </div>
     </div>
   );

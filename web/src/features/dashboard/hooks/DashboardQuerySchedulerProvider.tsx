@@ -340,14 +340,9 @@ export const useScheduledDashboardExecuteQuery = (
         fetchQuery),
     );
   const enabled = requestedEnabled && !unsupportedAgentFilter;
-  // Scoped and tracing-search widgets keep a single HTTP request owner for
+  // Scoped widgets keep a single HTTP request owner for
   // bounded scheduling and retries, even when streaming is requested.
-  const useSSE =
-    requestedSSE &&
-    !fetchQuery &&
-    !input.agentScope &&
-    input.searchQuery === undefined &&
-    input.searchType === undefined;
+  const useSSE = requestedSSE && !fetchQuery && !input.agentScope;
   const utils = api.useUtils();
   const queryClient = useQueryClient();
   const store = context?.store ?? unmanagedSchedulerStore;

@@ -5,7 +5,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { AgentCardAction } from "./AgentCardAction";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
-import { api } from "@/src/utils/api";
+import { useAgentRecentCalls } from "../hooks/useAgentRecentCalls";
 import { agentHref } from "../lib/agentLinks";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewObservationDetail } from "@/src/components/table/peek/TablePeekViewObservationDetail";
@@ -27,14 +27,7 @@ export function AgentRecentCalls({
       pathParam: "traceId",
     },
   });
-  const query = api.agents.recentCalls.useQuery(
-    { projectId, fromTimestamp: range.from, toTimestamp: range.to, filter: [] },
-    {
-      retry: 1,
-      refetchOnWindowFocus: false,
-      trpc: { context: { skipBatch: true } },
-    },
-  );
+  const query = useAgentRecentCalls(projectId, range);
   const [selected, setSelected] = useState<string | null>(null);
   const call = query.data?.calls.find(
     (candidate) => JSON.stringify([candidate.from, candidate.to]) === selected,
@@ -63,7 +56,7 @@ export function AgentRecentCalls({
           />
         </div>
       )}
-      {query.data && (
+      {query.data && !query.isError && (
         <>
           <p className="text-muted-foreground text-xs" role="status">
             {query.data.inspectedTraceCount} traces fully inspected ·{" "}
@@ -154,7 +147,7 @@ export function AgentRecentCalls({
           )}
           <p className="text-muted-foreground text-xs">
             Up to {query.data.budget.traces} recent traces,{" "}
-            {query.data.budget.spans.toLocaleString()} spans and{" "}
+            {query.data.budget.spans.toLocaleString()} spans per trace and{" "}
             {query.data.budget.milliseconds / 1000}s of inspection. Missing,
             ambiguous and same-name endpoints are excluded.
           </p>

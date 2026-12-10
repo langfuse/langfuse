@@ -1,4 +1,3 @@
-import { AgentTraceEvidenceProvider } from "../contexts/AgentTraceEvidenceProvider";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { type ScoreDomain } from "@langfuse/shared";
 import { traceNodeId } from "@/src/features/traces/fns/treeBuilding";
@@ -207,23 +206,21 @@ function ConnectedSessionTrace({
                 : undefined
             }
           >
-            <AgentTraceEvidenceProvider>
-              <TraceGraphDataProvider
-                projectId={projectId}
-                target={{ type: "session", sessionId }}
-                observations={result.data.observations}
-              >
-                <SearchProvider>
-                  <JsonExpansionProvider>
-                    <TraceContent
-                      desktopLayout={desktopLayout}
-                      header={header}
-                      sessionError={null}
-                    />
-                  </JsonExpansionProvider>
-                </SearchProvider>
-              </TraceGraphDataProvider>
-            </AgentTraceEvidenceProvider>
+            <TraceGraphDataProvider
+              projectId={projectId}
+              target={{ type: "session", sessionId }}
+              observations={result.data.observations}
+            >
+              <SearchProvider>
+                <JsonExpansionProvider>
+                  <TraceContent
+                    desktopLayout={desktopLayout}
+                    header={header}
+                    sessionError={null}
+                  />
+                </JsonExpansionProvider>
+              </SearchProvider>
+            </TraceGraphDataProvider>
           </TraceDataProvider>
         )}
       </SelectionProvider>
@@ -442,35 +439,33 @@ function TraceWithSelection({
             (!scopeToSession || !!sessionData || sessionQuery.isError)
           }
         >
-          <AgentTraceEvidenceProvider>
-            <TraceGraphDataProvider
-              projectId={trace.projectId}
-              target={
-                scope.type === "session"
-                  ? { type: "session", sessionId: scope.sessionId }
-                  : { type: "trace", traceId: trace.id }
-              }
-              observations={observations}
-            >
-              <SearchProvider>
-                <JsonExpansionProvider>
-                  <TraceContent
-                    desktopLayout={desktopLayout}
-                    header={header}
-                    sessionError={
-                      scopeToSession && sessionQuery.isError
-                        ? {
-                            onRetry: () => {
-                              sessionQuery.refetch();
-                            },
-                          }
-                        : null
-                    }
-                  />
-                </JsonExpansionProvider>
-              </SearchProvider>
-            </TraceGraphDataProvider>
-          </AgentTraceEvidenceProvider>
+          <TraceGraphDataProvider
+            projectId={trace.projectId}
+            target={
+              scope.type === "session"
+                ? { type: "session", sessionId: scope.sessionId }
+                : { type: "trace", traceId: trace.id }
+            }
+            observations={observations}
+          >
+            <SearchProvider>
+              <JsonExpansionProvider>
+                <TraceContent
+                  desktopLayout={desktopLayout}
+                  header={header}
+                  sessionError={
+                    scopeToSession && sessionQuery.isError
+                      ? {
+                          onRetry: () => {
+                            sessionQuery.refetch();
+                          },
+                        }
+                      : null
+                  }
+                />
+              </JsonExpansionProvider>
+            </SearchProvider>
+          </TraceGraphDataProvider>
         </TraceDataProvider>
       </div>
     </div>

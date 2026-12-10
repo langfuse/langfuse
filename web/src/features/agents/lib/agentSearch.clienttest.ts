@@ -11,8 +11,50 @@ import {
   projectAgentSearchFilters,
   splitAgentSearchFilters,
   withAgentSearchField,
+  withAgentRunSearchField,
 } from "./agentSearch";
 import { MAX_AGENT_NAME_QUERY_LENGTH } from "./agentLinks";
+
+it("keeps the recorded-start flag independent from agent name and preserves its native filter", () => {
+  const registry = withAgentRunSearchField(EVENTS_FIELD_REGISTRY);
+  const result = planCommit("isAgentRun:true", undefined, registry);
+  expect(result).toMatchObject({
+    status: "committed",
+    filters: [
+      {
+        type: "boolean",
+        column: "requireAgentRun",
+        operator: "=",
+        value: true,
+      },
+    ],
+  });
+  if (result.status !== "committed")
+    throw new Error("Expected a recorded-start filter");
+  expect(filterStateToQueryText(result.filters, {}, registry).text).toBe(
+    "isAgentRun:true",
+  );
+  expect(planCommit("isAgentRun:false", undefined, registry).status).toBe(
+    "invalid",
+  );
+  const choices = flattenOptions(
+    planInputCompletions(
+      {
+        input: "isAgentRun:",
+        caret: 11,
+        currentQueryText: "isAgentRun:",
+        recents: [],
+        observed: {},
+      },
+      registry,
+    ),
+  );
+  expect(
+    choices
+      .filter((choice) => choice.kind === "value")
+      .map((choice) => (choice.kind === "value" ? choice.value : null)),
+  ).toEqual(["true"]);
+});
 
 it("round-trips an exact agent scope separately from ordinary filters and full text", () => {
   const registry = withAgentSearchField(EVENTS_FIELD_REGISTRY);

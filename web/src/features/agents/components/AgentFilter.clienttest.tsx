@@ -8,6 +8,7 @@ import { AgentFilter } from "./AgentFilter";
 const state = vi.hoisted(() => ({
   allowed: false,
   fetchFacet: vi.fn(),
+  list: vi.fn(),
   confirmNames: vi.fn(),
 }));
 
@@ -21,8 +22,11 @@ vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => ({
       client: {
-        events: { metadataValues: { query: state.fetchFacet } },
-        agents: { confirmNames: { query: state.confirmNames } },
+        events: {
+          metadataValues: { query: state.fetchFacet },
+          all: { query: state.list },
+          batchIO: { query: state.confirmNames },
+        },
       },
     }),
   },
@@ -33,6 +37,7 @@ afterEach(() => {
   localStorage.clear();
   state.allowed = false;
   state.fetchFacet.mockReset();
+  state.list.mockReset();
   state.confirmNames.mockReset();
 });
 
@@ -43,11 +48,29 @@ it("gates one discovery owner and exposes only exact confirmed names to its comp
     { value: "Planner", count: 2 },
     { value: prefix, count: 1 },
   ]);
-  const confirmation = {
-    names: [{ name: exactName, keys: [AGENT_NAME_KEYS[0]] }],
-    capped: false,
-    partial: false,
-  };
+  state.list.mockImplementation(({ filter }) =>
+    Promise.resolve({
+      observations: filter.some(
+        (value: { key?: string }) => value.key === AGENT_NAME_KEYS[0],
+      )
+        ? [
+            {
+              id: "run",
+              traceId: "trace",
+              startTime: new Date("2026-12-05T00:00:00Z"),
+            },
+          ]
+        : [],
+      hasMore: false,
+    }),
+  );
+  const confirmation = [
+    {
+      id: "run",
+      traceId: "trace",
+      metadata: JSON.stringify({ [AGENT_NAME_KEYS[0]]: exactName }),
+    },
+  ];
   let finishConfirmation = () => {};
   state.confirmNames.mockReturnValue(
     new Promise<typeof confirmation>((resolve) => {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readFile } from "node:fs/promises";
 import {
   createIngestionEventSchema,
   parseClickhouseUTCDateTimeFormat,
@@ -85,8 +86,66 @@ const apiHeaders = {
   "Content-Type": "application/json",
 };
 
+type ApiContext = ScenarioContext & { apiHeaders: typeof apiHeaders };
+
+async function previewHeaders(host: string, projectId: string, file: string) {
+  if (!file) return apiHeaders;
+  let keys: {
+    host: string;
+    projectId: string;
+    publicKey: string;
+    secretKey: string;
+  };
+  try {
+    keys = z
+      .object({
+        host: z.string(),
+        projectId: z.string(),
+        publicKey: z.string().min(1),
+        secretKey: z.string().min(1),
+      })
+      .parse(JSON.parse(await readFile(file, "utf8")));
+  } catch {
+    throw new SeedError(
+      "Cannot read the synthetic preview API key file",
+      "use a private JSON file with host, projectId, publicKey and secretKey",
+    );
+  }
+  if (keys.host !== host || keys.projectId !== projectId)
+    throw new SeedError(
+      "The API key file must match the preview origin and project",
+    );
+  return {
+    ...apiHeaders,
+    Authorization: `Basic ${Buffer.from(`${keys.publicKey}:${keys.secretKey}`).toString("base64")}`,
+  };
+}
+
+/** Public legacy ingestion has no native scope column; positive boundaries use synthetic OpenInference metadata. */
+function publicObservation(
+  observation: ObservationRecordInsertType,
+): ObservationRecordInsertType {
+  const metadata = { ...observation.metadata };
+  const names = new Set(
+    IDENTITY_KEYS.map((key) => metadata[key]).filter(
+      (name): name is string => typeof name === "string" && name.length > 0,
+    ),
+  );
+  if (
+    metadata["attributes.gen_ai.operation.name"] !== "invoke_agent" ||
+    metadata["scope.name"] !== "pydantic-ai" ||
+    names.size !== 1
+  )
+    return observation;
+  metadata["attributes.gen_ai.operation.name"] = "";
+  metadata["scope.name"] = "synthetic-openinference";
+  metadata["attributes.agent.name"] = [...names][0];
+  metadata["attributes.openinference.span.kind"] = "AGENT";
+  return { ...observation, metadata };
+}
+
 async function request(
-  ctx: ScenarioContext,
+  ctx: ApiContext,
   path: string,
   init?: RequestInit,
   deadline?: number,
@@ -98,7 +157,7 @@ async function request(
       );
     const response = await fetch(`${previewOrigin(ctx.baseUrl)}${path}`, {
       ...init,
-      headers: apiHeaders,
+      headers: ctx.apiHeaders,
       redirect: "error",
       signal: AbortSignal.timeout(
         Math.max(
@@ -133,7 +192,7 @@ async function request(
     if (!response.ok)
       throw new SeedError(
         `Preview seed API ${init?.method ?? "GET"} ${path.split("?")[0]} returned ${response.status}`,
-        "use a healthy preview with the default synthetic demo API keys",
+        "use a healthy preview and a key scoped to the synthetic target project",
       );
     return response;
   }
@@ -200,7 +259,7 @@ function ingestionBatch(fixture: ReturnType<typeof buildAgentsMvpFixture>) {
 }
 
 async function readTrace(
-  ctx: ScenarioContext,
+  ctx: ApiContext,
   traceId: string,
   range: { from: string; to: string },
   deadline: number,
@@ -299,14 +358,29 @@ const run = async (
   params: Record<string, string | number | boolean>,
 ): Promise<SeedSummary> => {
   const startedAt = Date.now();
-  const ctx = {
+  const baseUrl = previewOrigin(String(params["base-url"] || input.baseUrl));
+  const ctx: ApiContext = {
     ...input,
-    baseUrl: previewOrigin(String(params["base-url"] || input.baseUrl)),
+    baseUrl,
+    apiHeaders: await previewHeaders(
+      baseUrl,
+      input.projectId,
+      String(params["api-key-file"] || ""),
+    ),
   };
   if ((params.days as number) > 6)
     throw new SeedError(
       "Public API seeding supports at most six completed UTC days",
       "legacy propagation limits trace context to a rolling seven days; use the direct agents-mvp scenario for older fixture history",
+    );
+  const activityPerDay = Number(params["activity-per-day"] ?? 0);
+  if (
+    !Number.isInteger(activityPerDay) ||
+    activityPerDay < 0 ||
+    activityPerDay > 100
+  )
+    throw new SeedError(
+      "--activity-per-day must be an integer between 0 and 100 for public API seeding",
     );
   if (params.v4 === false)
     throw new SeedError("agents-mvp-api requires v4 event readback");
@@ -332,11 +406,15 @@ const run = async (
       "New writes require today's UTC --reference-date",
       "past dates are supported only with --verify-only to resume an existing fixture",
     );
-  const fixture = buildAgentsMvpFixture(
+  const originalFixture = buildAgentsMvpFixture(
     ctx,
-    { ...params, "activity-per-day": 0, v4: true },
+    { ...params, "activity-per-day": activityPerDay, v4: true },
     referenceDay,
   );
+  const fixture = {
+    ...originalFixture,
+    observations: originalFixture.observations.map(publicObservation),
+  };
   const batch = ingestionBatch(fixture);
   const submittedEvents = params["verify-only"] === true ? 0 : batch.length;
   const summary: SeedSummary = {
@@ -346,6 +424,16 @@ const run = async (
     params: { ...params, "reference-date": referenceDate },
     counts: {
       ...fixture.summary.counts,
+      overlappingRows: fixture.observations.filter(
+        (row) =>
+          IDENTITY_KEYS.filter((key) => row.metadata?.[key]).length >= 2 &&
+          new Set(
+            IDENTITY_KEYS.map((key) => row.metadata?.[key]).filter(Boolean),
+          ).size === 1,
+      ).length,
+      syntheticBoundaryRows: fixture.observations.filter(
+        (row) => row.metadata?.["scope.name"] === "synthetic-openinference",
+      ).length,
       ingestionEvents: batch.length,
       submittedEvents,
     },
@@ -357,7 +445,7 @@ const run = async (
     .parse(await (await request(ctx, "/api/public/projects")).json());
   if (!projects.data.some((project) => project.id === ctx.projectId))
     throw new SeedError(
-      "The synthetic demo key does not authorize the requested project",
+      "The configured synthetic preview key does not authorize the requested project",
     );
   for (const events of chunk(submittedEvents > 0 ? batch : [], 100)) {
     const result = z
@@ -396,7 +484,12 @@ const run = async (
       `--id-prefix ${quote(ctx.idPrefix)}`,
       `--days ${params.days}`,
       `--extra-agents ${params["extra-agents"]}`,
+      `--activity-per-day ${activityPerDay}`,
       `--reference-date ${referenceDate}`,
+      ...(params["mvp-cases"] === true ? ["--mvp-cases"] : []),
+      ...(params["api-key-file"]
+        ? [`--api-key-file ${quote(String(params["api-key-file"]))}`]
+        : []),
       "--v4 --verify-only",
     ].join(" "),
   );
@@ -490,22 +583,35 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
   supportsV4: true,
   flags: [
     ...agentsMvpScenario.flags
-      .filter((flag) => flag.flag !== "activity-per-day")
-      .map((flag) =>
-        flag.flag === "days"
-          ? {
-              ...flag,
-              default: 6,
-              description:
-                "completed UTC days, limited to 1–6 to retain legacy trace context",
-            }
-          : flag,
-      ),
+      .filter((flag) => flag.flag !== "reference-date")
+      .map((flag) => {
+        if (flag.flag === "days")
+          return {
+            ...flag,
+            default: 6,
+            description:
+              "completed UTC days, limited to 1–6 to retain legacy trace context",
+          };
+        if (flag.flag === "activity-per-day")
+          return {
+            ...flag,
+            description:
+              "nominal positive executions per completed day (0–100; API-rate-bounded)",
+          };
+        return flag;
+      }),
     {
       flag: "base-url",
       type: "string",
       default: "",
       description: "PR preview origin (or set NEXTAUTH_URL)",
+    },
+    {
+      flag: "api-key-file",
+      type: "string",
+      default: "",
+      description:
+        "private JSON containing host, projectId, publicKey and secretKey for a synthetic preview project",
     },
     {
       flag: "verify-only",

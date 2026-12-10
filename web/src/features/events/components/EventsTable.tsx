@@ -9,6 +9,7 @@ import {
   projectAgentSearchFilters,
   splitAgentSearchFilters,
   withAgentSearchField,
+  withAgentRunSearchField,
 } from "@/src/features/agents/lib/agentSearch";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 import {
@@ -291,6 +292,8 @@ export type EventsTableProps = {
   projectId: string;
   /** Immutable server-owned membership, applied before paging and aggregation. */
   agentScope?: AgentScope;
+  /** Fixed predicates supplied by the owning view, carried through every table read. */
+  requiredFilterState?: FilterState;
   /** URL-owned selection on the native Tracing page. */
   onAgentChange?: (name: string | null) => void;
   userId?: string;
@@ -354,6 +357,7 @@ const toStartTimeFilterState = (range?: TableDateRange): TimeFilter[] =>
 export default function ObservationsEventsTable({
   projectId,
   agentScope,
+  requiredFilterState,
   onAgentChange,
   userId,
   promptName,
@@ -723,6 +727,7 @@ export default function ObservationsEventsTable({
   // conditions bound the row query, so they refine the facet counts too.
   const embedScopeFilterState: FilterState = useMemo(
     () => [
+      ...(requiredFilterState ?? []),
       ...(userId
         ? [
             {
@@ -769,7 +774,7 @@ export default function ObservationsEventsTable({
           ]
         : []),
     ],
-    [userId, promptName, promptVersion, skill],
+    [userId, promptName, promptVersion, skill, requiredFilterState],
   );
 
   const facetRefiningFilter = useMemo(
@@ -868,7 +873,11 @@ export default function ObservationsEventsTable({
       showTopicFilter && topicFilterOptions
         ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
         : base;
-    return agentSearchEnabled ? withAgentSearchField(registry) : registry;
+    return agentSearchEnabled
+      ? withAgentSearchField(registry)
+      : canViewAgents
+        ? withAgentRunSearchField(registry)
+        : registry;
   }, [
     eventsFilterConfig.omittedFilterColumns,
     userId,
@@ -878,9 +887,10 @@ export default function ObservationsEventsTable({
     showTopicFilter,
     topicFilterOptions,
     agentSearchEnabled,
+    canViewAgents,
   ]);
   const sidebarAiFiltersEnabled =
-    !agentSearchEnabled && (!searchBarMode || !searchRegistry.aiFilterPrompt);
+    !canViewAgents && (!searchBarMode || !searchRegistry.aiFilterPrompt);
 
   // Create ref-based wrapper to avoid stale closure when queryFilter updates
   const queryFilterRef = useRef(queryFilter);
@@ -1044,11 +1054,14 @@ export default function ObservationsEventsTable({
   const chartSurfaceEnabled = showToolbar && !userId && !skill;
   const chartEnabled =
     chartSurfaceEnabled &&
-    (!agentScope || canApplyOutlierStripFilters(filterState, false));
+    (!agentScope ||
+      (!searchQuery?.trim() &&
+        canApplyOutlierStripFilters(filterState, false)));
 
   // Hide the strip where it would silently diverge from the table: prompt-version scope (not forwardable, no "not applied" affordance) or external date/filter pins.
   const outlierStripEnabled =
     chartSurfaceEnabled &&
+    (!agentScope || !searchQuery?.trim()) &&
     promptVersion === undefined &&
     (!externalDateRange || Boolean(agentScope && onDateRangeChange)) &&
     !externalFilterState;
@@ -2157,10 +2170,17 @@ export default function ObservationsEventsTable({
           {observationsError?.message || RESOURCE_LIMIT_ERROR_MESSAGE}
         </span>
       );
-    if (agentScope?.kind === "runs")
+    if (
+      requiredFilterState?.some(
+        (filter) =>
+          filter.column === "requireAgentRun" &&
+          filter.type === "boolean" &&
+          filter.value === true,
+      )
+    )
       return (
         <span className="flex flex-col gap-1 text-center">
-          <strong>No verified runs</strong>
+          <strong>No recorded starts</strong>
           <span className="text-muted-foreground">
             No supported execution boundary matches this period and filters.
             View directly labeled spans in Observations.
@@ -2168,7 +2188,7 @@ export default function ObservationsEventsTable({
         </span>
       );
     return undefined;
-  }, [agentScope?.kind, isSilencedError, observationsError?.message]);
+  }, [requiredFilterState, isSilencedError, observationsError?.message]);
 
   return (
     <DataTableControlsProvider tableName={eventsFilterConfig.tableName}>
@@ -2651,8 +2671,6 @@ export default function ObservationsEventsTable({
                 fromTimestamp={chartTimeWindow.from}
                 toTimestamp={chartTimeWindow.to}
                 searchIgnored={!agentScope && Boolean(searchQuery)}
-                searchQuery={agentScope ? searchQuery : undefined}
-                searchType={agentScope ? searchType : undefined}
                 onSelectRange={onDateRangeChange ?? setTimeRangeTransient}
                 topicStripe={topicStripe}
               />
@@ -2664,8 +2682,6 @@ export default function ObservationsEventsTable({
                 filterState={filterState}
                 fromTimestamp={chartTimeWindow.from}
                 toTimestamp={chartTimeWindow.to}
-                searchQuery={agentScope ? searchQuery : undefined}
-                searchType={agentScope ? searchType : undefined}
                 config={chartConfig}
                 onConfigChange={setChartConfig}
               />
