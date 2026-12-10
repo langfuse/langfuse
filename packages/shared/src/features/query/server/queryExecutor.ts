@@ -7,8 +7,6 @@ import { type PreferredClickhouseService } from "../../../server/clickhouse/clie
 import { QueryBuilder } from "./queryBuilder";
 import { type QueryType, type ViewVersion } from "../types";
 import { env } from "../../../env";
-import { fromFilterState } from "../../../query-ast/filterStateCodec";
-import type { TracingSearchType } from "../../../interfaces/search";
 import type { AgentScope } from "../../../query-ast/agentScope";
 import {
   queryWindowFromRange,
@@ -30,8 +28,6 @@ export type PreparedQuery = {
 export async function prepareExecuteQuery(opts: {
   projectId: string;
   agentScope?: AgentScope;
-  searchQuery?: string;
-  searchType?: TracingSearchType[];
   query: QueryType;
   version?: ViewVersion;
   enableSingleLevelOptimization?: boolean;
@@ -54,11 +50,6 @@ export async function prepareExecuteQuery(opts: {
     enableSingleLevelOptimization ||
       env.LANGFUSE_ENABLE_SINGLE_LEVEL_QUERY_OPTIMIZATION === "true",
     opts.agentScope,
-    fromFilterState({
-      filter: [],
-      searchQuery: opts.searchQuery,
-      searchType: opts.searchType,
-    }).search ?? undefined,
   );
 
   // v2 score views are score-based, but can add events_core joins for
@@ -120,8 +111,6 @@ export async function executeQuery(
   enableSingleLevelOptimization = false,
   options?: Pick<ClickhouseQueryOpts, "clickhouseSettings"> & {
     agentScope?: AgentScope;
-    searchQuery?: string;
-    searchType?: TracingSearchType[];
   },
 ): Promise<Array<Record<string, unknown>>> {
   const prepared = await prepareExecuteQuery({
@@ -130,8 +119,6 @@ export async function executeQuery(
     version,
     enableSingleLevelOptimization,
     agentScope: options?.agentScope,
-    searchQuery: options?.searchQuery,
-    searchType: options?.searchType,
   });
 
   const chOpts = toClickhouseQueryOpts(prepared);

@@ -30,6 +30,7 @@ import {
   validatePublicDashboardWidgetInput,
 } from "@/src/features/widgets/server/public-dashboard-widget-service";
 import { sanitizePivotTableDefaultSort } from "@/src/features/widgets/utils";
+import { assertPublicQueryFilters } from "@/src/features/public-api/types/metrics";
 import {
   ClassicDashboardWidgetBody,
   type PostUnstableDashboardWidgetBodyType,
@@ -376,6 +377,7 @@ const buildRenderQuery = (
 };
 
 const runQuery = async (query: QueryType, projectId: string) => {
+  assertPublicQueryFilters(query.filters);
   const validation = validateQuery(query, VERSION);
   if (!validation.valid) {
     throw new InvalidRequestError(validation.reason);

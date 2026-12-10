@@ -27,6 +27,11 @@ import {
   getValidAggregationsForMeasureType,
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { eventsObservationsView } from "../dataModel";
+import {
+  type AgentFilterColumn,
+  isAgentFilterColumn,
+} from "../../../query-ast/agentScope";
 import { compileClickhouseQuery } from "../../../server/query-ast/compile";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
@@ -305,24 +310,43 @@ function filterDimensionName(
 
 /**
  * What a dashboard filter column names in its view: the view's time
- * dimension, the keyed `metadata` map, or the dimension `name`. Each AST view
- * lowers the three kinds its own way.
+ * dimension, the keyed `metadata` map, an internal agent filter (v2
+ * observations only), or the dimension `name`. Each AST view lowers the
+ * kinds its own way.
  */
 export type FilterColumn =
   | { kind: "time" }
   | { kind: "metadata" }
+  | { kind: "agent"; name: AgentFilterColumn }
   | { kind: "dimension"; name: string };
 
+export function agentFilterCompileError(): QueryCompileError {
+  return new QueryCompileError(
+    "Agent filters compile only in the v2 observations view; classifyFilterColumn rejects them in other views.",
+  );
+}
+
 /**
- * The {@link FilterColumn} a filter on `column` names in `view`: a dimension
- * (with the `…Name` fallback of {@link filterDimensionName}), else its
- * `timeDimension` (`start_time`), else `metadata`; `undefined` for any other
- * column. Validation and lowering both classify through it, so they agree.
+ * The {@link FilterColumn} a filter on `column` names in `view`, first match:
+ * 1. an agent filter (`agentName`, `requireAgentRun`); `InvalidRequestError`
+ *    outside the v2 observations view;
+ * 2. a dimension, with the `…Name` fallback of {@link filterDimensionName};
+ * 3. the view's `timeDimension` (`start_time`);
+ * 4. `metadata`;
+ * else `undefined`. Validation and lowering both classify through it.
  */
 function classifyFilterColumn(
   view: ViewDeclarationType,
   column: string,
 ): FilterColumn | undefined {
+  if (isAgentFilterColumn(column)) {
+    if (view !== eventsObservationsView) {
+      throw new InvalidRequestError(
+        "Agent filters are only supported for v2 observations queries.",
+      );
+    }
+    return { kind: "agent", name: column };
+  }
   const name = filterDimensionName(column, view.dimensions);
   if (name !== undefined) return { kind: "dimension", name };
   if (column === view.timeDimension) return { kind: "time" };

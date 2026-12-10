@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { haloAutomationRouter } from "./automationRouter";
 
 import {
   ForbiddenError,
@@ -110,6 +111,7 @@ const IN_APP_AGENT_FEEDBACK_SCORE_NAME = "in_app_agent_feedback";
 const IN_APP_AGENT_FEEDBACK_ENVIRONMENT = IN_APP_AGENT_PRODUCT_ENVIRONMENT;
 
 export const inAppAgentRouter = createTRPCRouter({
+  automations: haloAutomationRouter,
   // Each row carries its newest run summary for the activity poll and badges.
   // Activity clients request the newest page only (see
   // IN_APP_AGENT_ACTIVITY_LIST_LIMIT); quieter conversations outside that

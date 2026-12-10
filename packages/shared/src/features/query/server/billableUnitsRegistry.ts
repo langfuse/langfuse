@@ -31,7 +31,7 @@ import {
   DATETIME_MAX_SECONDS,
   type ClickHouseDatabase,
 } from "../../../server/query-ast/schema";
-import type { FilterColumn } from "./viewQuerySteps";
+import { agentFilterCompileError, type FilterColumn } from "./viewQuerySteps";
 
 /** The relation a billable-units query reads: the ledger as `b`. */
 export type BillableUnitsDb = { b: ClickHouseDatabase["billable_events"] };
@@ -100,8 +100,9 @@ export function billableUnitsMeasure(name: string): Read<unknown> {
 
 /**
  * `condition` on `column` as one condition over `b`. Throws
- * `InvalidRequestError` for `metadata`; the query builder rejects a filter
- * type the column does not take before this runs.
+ * `InvalidRequestError` for `metadata`; an agent filter reaching it is a bug
+ * and throws `QueryCompileError`. The query builder rejects a filter type the
+ * column does not take before this runs.
  */
 export function billableUnitsFilterCondition(
   eb: BillableUnitsBuilder,
@@ -109,6 +110,8 @@ export function billableUnitsFilterCondition(
   condition: PredicateCondition,
 ): Expression<SqlBool> {
   switch (column.kind) {
+    case "agent":
+      throw agentFilterCompileError();
     case "metadata":
       throw metadataFilterError(condition);
     case "time":

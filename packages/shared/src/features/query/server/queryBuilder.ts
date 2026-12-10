@@ -12,7 +12,6 @@ import {
 import { getViewDeclaration } from "../dataModel";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { env } from "../../../env";
-import type { PredicateSearch } from "../../../query-ast/predicate";
 import {
   AGENT_SCOPE_UNSUPPORTED_MESSAGE,
   type AgentScope,
@@ -60,12 +59,10 @@ export class QueryBuilder {
     projectId: string,
     enableSingleLevelOptimization: boolean,
     agentScope?: AgentScope,
-    search?: PredicateSearch,
   ): BuildContext {
     return {
       projectId,
       agentScope,
-      search,
       version: this.version,
       chartConfig: this.chartConfig,
       enableSingleLevelOptimization,
@@ -93,14 +90,8 @@ export class QueryBuilder {
     projectId: string,
     enableSingleLevelOptimization = false,
     agentScope?: AgentScope,
-    search?: PredicateSearch,
   ): Promise<{ query: string; parameters: Record<string, unknown> }> {
     assertAgentScopeSupported(agentScope, this.version, query.view);
-    if (search && (this.version !== "v2" || query.view !== "observations")) {
-      throw new InvalidRequestError(
-        "Tracing search is only supported for v2 observations queries.",
-      );
-    }
     const parseResult = queryModel.safeParse(query);
     if (!parseResult.success) {
       throw new InvalidRequestError(
@@ -113,12 +104,7 @@ export class QueryBuilder {
       return astView(
         query,
         view,
-        this.astContext(
-          projectId,
-          enableSingleLevelOptimization,
-          agentScope,
-          search,
-        ),
+        this.astContext(projectId, enableSingleLevelOptimization, agentScope),
       );
     }
     // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer

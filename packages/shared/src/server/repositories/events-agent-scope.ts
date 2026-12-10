@@ -1,83 +1,101 @@
+import type { AgentScope } from "../../query-ast/agentScope";
+import type { PredicateOr } from "../../query-ast/predicate";
 import {
-  AGENT_NAME_KEYS,
-  AGENT_NATIVE_EXECUTION_SCOPES,
-  type AgentScope,
-} from "../../query-ast/agentScope";
-import type { Predicate, PredicateCondition } from "../../query-ast/predicate";
+  arrayDistinct,
+  arrayFilter,
+  arrayLength,
+  arrayMap,
+  firstMetadataValue,
+  literal,
+  typedValue,
+} from "../query-ast/extensions";
+import { scopedToEvents } from "./events-selects";
 
 /**
  * Metadata keys that carry an observation's agent name.
  * @internal Exported for the agent-scope seeder.
  */
-export const AGENT_SCOPE_METADATA_KEYS = AGENT_NAME_KEYS;
-
-const metadataEquals = (key: string, value: string): PredicateCondition => ({
-  kind: "condition",
-  type: "stringObject",
-  field: { id: "metadata", key },
-  op: "=",
-  value,
-});
-
-/** Producer-specific execution markers, independent of how a span was typed. */
-const agentExecutionPredicate = (): Predicate => ({
-  kind: "or",
-  children: [
-    {
-      kind: "and",
-      children: [
-        metadataEquals("attributes.gen_ai.operation.name", "invoke_agent"),
-        {
-          kind: "or",
-          children: AGENT_NATIVE_EXECUTION_SCOPES.map((scope) =>
-            metadataEquals("scope.name", scope),
-          ),
-        },
-      ],
-    },
-    {
-      kind: "and",
-      children: [
-        metadataEquals("attributes.openinference.span.kind", "AGENT"),
-        { kind: "not", child: metadataEquals("attributes.agent.name", "") },
-        {
-          kind: "condition",
-          type: "stringObject",
-          field: { id: "metadata", key: "attributes.agent.name" },
-          op: "is set",
-          value: "",
-        },
-      ],
-    },
-  ],
-});
+export const AGENT_SCOPE_METADATA_KEYS = [
+  "attributes.agent.name",
+  "lc_agent_name",
+  "attributes.gen_ai.agent.name",
+] as const;
 
 /** Matches names on this observation only, without inheriting parent metadata. */
-export const agentScopePredicate = ({ name, kind }: AgentScope): Predicate => {
-  const membership: Predicate = {
-    kind: "or",
-    children: AGENT_NAME_KEYS.map((key) => metadataEquals(key, name)),
-  };
-  if (kind !== "runs") return membership;
-  return {
-    kind: "and",
-    children: [
-      membership,
-      agentExecutionPredicate(),
-      ...AGENT_NAME_KEYS.map((key): Predicate => ({
-        kind: "or",
-        children: [
-          {
-            kind: "condition",
-            type: "stringObject",
-            field: { id: "metadata", key },
-            op: "is not set",
-            value: "",
-          },
-          metadataEquals(key, ""),
-          metadataEquals(key, name),
-        ],
-      })),
-    ],
-  };
+export const agentScopePredicate = ({ name }: AgentScope): PredicateOr => ({
+  kind: "or",
+  children: AGENT_SCOPE_METADATA_KEYS.map((key) => ({
+    kind: "condition",
+    type: "stringObject",
+    field: { id: "metadata", key },
+    op: "=",
+    value: name,
+  })),
+});
+
+/** One source for the run condition and its prefilter, so the prefilter stays necessary. */
+const AGENT_RUN_MARKERS = {
+  genAi: { key: "attributes.gen_ai.operation.name", value: "invoke_agent" },
+  openInference: { key: "attributes.openinference.span.kind", value: "AGENT" },
+} as const;
+
+/** Necessary marker equality, lowered canonically to retain metadata index prefilters. */
+export const agentRunMarkerPredicate: PredicateOr = {
+  kind: "or",
+  children: Object.values(AGENT_RUN_MARKERS).map(({ key, value }) => ({
+    kind: "condition",
+    type: "stringObject",
+    field: { id: "metadata", key },
+    op: "=",
+    value,
+  })),
 };
+
+/** A uniquely named execution with a producer-specific boundary marker. */
+export const agentRunCondition = scopedToEvents((eb) => {
+  const value = (key: string) =>
+    firstMetadataValue(
+      eb.ref("e.metadata_names"),
+      eb.ref("e.metadata_values"),
+      literal(key),
+    );
+  const marked = (marker: { key: string; value: string }) =>
+    eb(value(marker.key), "=", literal(marker.value));
+  const empty = literal("");
+  const names = arrayFilter(
+    (name) => eb(name, "!=", empty),
+    [
+      arrayMap(
+        (key) =>
+          firstMetadataValue(
+            eb.ref("e.metadata_names"),
+            eb.ref("e.metadata_values"),
+            key,
+          ),
+        [typedValue<string[]>([...AGENT_SCOPE_METADATA_KEYS], "Array(String)")],
+      ),
+    ],
+  );
+  return eb.and([
+    eb(arrayLength(arrayDistinct(names)), "=", literal(1)),
+    eb.or([
+      eb.and([
+        marked(AGENT_RUN_MARKERS.genAi),
+        eb(
+          eb.ref("e.scope_name"),
+          "in",
+          [
+            "pydantic-ai",
+            "gcp.vertex.agent",
+            "strands.telemetry.tracer",
+            "eve.agent",
+          ].map((scope) => literal(scope)),
+        ),
+      ]),
+      eb.and([
+        marked(AGENT_RUN_MARKERS.openInference),
+        eb(value("attributes.agent.name"), "!=", empty),
+      ]),
+    ]),
+  ]);
+});

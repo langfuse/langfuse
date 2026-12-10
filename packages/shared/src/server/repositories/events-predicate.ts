@@ -75,6 +75,12 @@ import {
   type ScalarFieldLowering,
 } from "./events-predicate-fields";
 import { scopedToEvents, type EventsExpressionBuilder } from "./events-selects";
+import {
+  agentRunCondition,
+  agentRunMarkerPredicate,
+  agentScopePredicate,
+} from "./events-agent-scope";
+import { isAgentFilterColumn } from "../../query-ast/agentScope";
 
 /** A boolean expression for a WHERE clause. */
 export type Condition = Expression<SqlBool>;
@@ -186,8 +192,9 @@ export function compileEventsSearch(
 
 /**
  * The conjuncts `node` lowers to: one per condition of a conjunction,
- * flattened, so `and(a, b)` yields the conjuncts `a` and `b`. Every
- * condition lowers to exactly one conjunct.
+ * flattened, so `and(a, b)` yields the conjuncts `a` and `b`. A condition
+ * lowers to zero or more conjuncts: an unset `requireAgentRun` to none, a
+ * required run to the marker equalities plus the run condition.
  */
 function lowerNode(eb: EventsExpressionBuilder, node: Predicate): Condition[] {
   switch (node.kind) {
@@ -262,12 +269,74 @@ const loweringKindError = (condition: PredicateCondition) =>
     `'${condition.type}' conditions on '${condition.field.id}' need a lowering of another value kind.`,
   );
 
+/** `condition` as conjuncts over `e`: an agent filter or a registry field. */
 function lowerCondition(
   eb: EventsExpressionBuilder,
   condition: PredicateCondition,
 ): Condition[] {
+  if (isAgentFilterColumn(condition.field.id)) {
+    return lowerAgentCondition(eb, condition);
+  }
   return lowerEventsField(eb, resolveCondition(condition).lowering, condition);
 }
+
+/**
+ * What an agent filter selects: rows carrying one exact name, or, when
+ * `requireRun`, verified runs. `requireRun: false` applies no restriction.
+ */
+type AgentFilter = { name: string } | { requireRun: boolean };
+
+/**
+ * The {@link AgentFilter} `condition` states: `agentName` takes only `=`
+ * with a nonempty name. `requireAgentRun` is a boolean flag: it restricts to
+ * verified agent runs when true; false or absent applies no restriction
+ * (`<>` negates the value). Throws `InvalidRequestError` for any other
+ * shape.
+ */
+function agentFilter(condition: PredicateCondition): AgentFilter {
+  if (
+    condition.field.id === "agentName" &&
+    condition.type === "string" &&
+    condition.op === "=" &&
+    condition.value.length > 0
+  ) {
+    return { name: condition.value };
+  }
+  if (
+    condition.field.id === "requireAgentRun" &&
+    condition.type === "boolean"
+  ) {
+    return {
+      requireRun: condition.op === "=" ? condition.value : !condition.value,
+    };
+  }
+  throw new InvalidRequestError(
+    "Agent filters require a nonempty agentName string with '=' or a requireAgentRun boolean.",
+  );
+}
+
+/**
+ * An `agentName` or `requireAgentRun` filter as conjuncts over `e`; neither
+ * field has a registry lowering. A required run leads with the marker
+ * equalities so the metadata indexes can prune; an unset flag adds none.
+ */
+function lowerAgentCondition(
+  eb: EventsExpressionBuilder,
+  condition: PredicateCondition,
+): Condition[] {
+  const filter = agentFilter(condition);
+  if ("name" in filter) return lowerNode(eb, agentScopePredicate(filter));
+  if (!filter.requireRun) return [];
+  return [...lowerNode(eb, agentRunMarkerPredicate), agentRunCondition(eb)];
+}
+
+/**
+ * `predicate` as the conjuncts over `e` to AND into a WHERE; none when every
+ * condition of the top-level conjunction lowers to none.
+ */
+export const lowerEventsConjuncts = scopedToEvents(
+  (eb, predicate: Predicate): Condition[] => lowerNode(eb, predicate),
+);
 
 /**
  * `condition` as conjuncts over `e`, comparing the value `lowering` gives;

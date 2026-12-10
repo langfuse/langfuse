@@ -511,7 +511,7 @@ export function eventsObservationsArrayDimension(
  * built).
  */
 export function eventsObservationsFilterLowering(
-  column: FilterColumn,
+  column: Exclude<FilterColumn, { kind: "agent" }>,
 ): EventsFieldLowering {
   if (column.kind === "time") {
     return { kind: "scalar", value: (eb) => eb.ref("e.start_time") };
@@ -630,19 +630,6 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
       sumMapValuesWhereKeyContains(
         agg("agg1", eb.ref("e.cost_details")),
         literal("output"),
-      ),
-  }),
-  pricedObservationCount: templateMeasure({
-    aggs: { agg1: "any" },
-    expression: (eb, agg) =>
-      ifElse(
-        eb(
-          arrayLength(mapKeys(agg("agg1", eb.ref("e.cost_details")))),
-          ">",
-          literal(0),
-        ),
-        literal(1),
-        literal(0),
       ),
   }),
   totalCost: templateMeasure({

@@ -82,8 +82,7 @@ export default async function handler(
     return;
   }
 
-  const { projectId, query, version, agentScope, searchQuery, searchType } =
-    parsed.data;
+  const { projectId, query, version, agentScope } = parsed.data;
 
   // Verify user is a member of this project (mirrors enforceUserIsAuthedAndProjectMember)
   const sessionProject = session.user.organizations
@@ -137,8 +136,6 @@ export default async function handler(
     const prepared = await prepareExecuteQuery({
       projectId,
       agentScope,
-      searchQuery,
-      searchType,
       query,
       version,
       enableSingleLevelOptimization: version === "v2",

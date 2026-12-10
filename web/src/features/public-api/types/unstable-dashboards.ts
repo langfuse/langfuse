@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { singleFilterList } from "@langfuse/shared";
+import { publicQueryFilters } from "./metrics";
 
 const pagination = z.object({
   page: z.coerce.number().int().positive().default(1),
@@ -73,7 +74,7 @@ export const PostUnstableDashboardBody = z.object({
   name: z.string().min(1),
   description: z.string().default(""),
   definition: PublicDashboardDefinitionSchema.optional(),
-  filters: singleFilterList.optional(),
+  filters: publicQueryFilters.optional(),
 });
 /** @alias */
 export const PostUnstableDashboardResponse = DashboardSchema;
@@ -86,7 +87,7 @@ export const PatchUnstableDashboardBody = z
     name: z.string().min(1).optional(),
     description: z.string().optional(),
     definition: PublicDashboardDefinitionSchema.optional(),
-    filters: singleFilterList.optional(),
+    filters: publicQueryFilters.optional(),
   })
   .refine(
     (value) => Object.keys(value).length > 0,

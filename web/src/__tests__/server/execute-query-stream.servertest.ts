@@ -236,16 +236,11 @@ describe("execute-query-stream handler", () => {
 
   // --- Integration tests (real ClickHouse) ---
 
-  it("streams only observations matching the agent scope and tracing search", async () => {
+  it("streams only observations matching the agent scope", async () => {
     mockGetServerAuthSession.mockResolvedValue(makeSession());
-    const event = (
-      metadata_names: string[],
-      metadata_values: string[],
-      name: string,
-    ) =>
+    const event = (metadata_names: string[], metadata_values: string[]) =>
       createEvent({
         project_id: projectId,
-        name,
         trace_id: v4(),
         type: "GENERATION",
         start_time: new Date("2024-06-15T12:00:00Z"),
@@ -253,20 +248,17 @@ describe("execute-query-stream handler", () => {
         metadata_values,
       });
     await createEventsCh([
-      event(["attributes.agent.name"], ["Researcher"], "selected execution"),
+      event(["attributes.agent.name"], ["Researcher"]),
       event(
         ["lc_agent_name", "attributes.gen_ai.agent.name"],
         ["Researcher", "Researcher"],
-        "other execution",
       ),
-      event([], [], "selected execution"),
+      event([], []),
     ]);
     const body = {
       ...makeBody({ view: "observations" }),
       version: "v2",
       agentScope: { name: "Researcher" },
-      searchQuery: "selected",
-      searchType: ["id"],
     };
 
     const { req, res } = createPostMocks(body);
@@ -278,30 +270,17 @@ describe("execute-query-stream handler", () => {
       .map((event) => JSON.parse(event.data));
     expect(res._getStatusCode()).toBe(200);
     expect(rows).toHaveLength(1);
-    expect(Number(rows[0].count_count)).toBe(1);
+    expect(Number(rows[0].count_count)).toBe(2);
     expect(events.at(-1)?.event).toBe("done");
   });
 
-  it("returns 400 before streaming for unsupported or invalid agent scopes and search", async () => {
+  it("returns 400 before streaming for unsupported or invalid agent scopes", async () => {
     mockGetServerAuthSession.mockResolvedValue(makeSession());
     const observationBody = makeBody({ view: "observations" });
     for (const body of [
       { ...observationBody, agentScope: { name: "Researcher" } },
       { ...makeBody(), version: "v2", agentScope: { name: "Researcher" } },
       { ...observationBody, version: "v2", agentScope: { name: "" } },
-      { ...observationBody, searchQuery: "selected", searchType: ["id"] },
-      {
-        ...makeBody(),
-        version: "v2",
-        searchQuery: "selected",
-        searchType: ["id"],
-      },
-      {
-        ...observationBody,
-        version: "v2",
-        searchQuery: "selected",
-        searchType: [],
-      },
     ]) {
       const { req, res } = createPostMocks(body);
       await handler(req, res);

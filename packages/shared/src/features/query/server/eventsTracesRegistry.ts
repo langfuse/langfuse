@@ -52,7 +52,7 @@ import {
   type Read as EntryRead,
   type ScalarDimensionEntry,
 } from "./registryEntry";
-import type { FilterColumn } from "./viewQuerySteps";
+import { agentFilterCompileError, type FilterColumn } from "./viewQuerySteps";
 
 /** The relations a v2 traces query reads: events as `e`, and `scores`. */
 export type TracesDb = {
@@ -165,7 +165,8 @@ type TracesFilterLowering = {
 /**
  * What a dashboard filter on `column` compares: the time dimension
  * `start_time`, the keyed `metadata`, or a dimension's
- * {@link DimensionEntry.filter} and `prunedBy`.
+ * {@link DimensionEntry.filter} and `prunedBy`. An agent filter reaching it
+ * is a bug and throws `QueryCompileError`.
  */
 export function eventsTracesFilterLowering(
   column: FilterColumn,
@@ -176,6 +177,7 @@ export function eventsTracesFilterLowering(
     };
   }
   if (column.kind === "metadata") return { filter: { kind: "metadata" } };
+  if (column.kind === "agent") throw agentFilterCompileError();
   const { filter, prunedBy } = eventsTracesDimension(column.name);
   return { filter, prunedBy };
 }

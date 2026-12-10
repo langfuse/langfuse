@@ -11,6 +11,11 @@ import {
 import type { QueryType, ViewVersion } from "../types";
 import { validateQuery } from "../validateQuery";
 import { QueryBuilder } from "./queryBuilder";
+import {
+  clickhouseLocalAvailable,
+  executeClickhouseLocal,
+  substituteNamedParams,
+} from "../../../server/repositories/__tests__/goldenHarness";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before filter lowering.
 // Mock it so these validation tests stay unit-level and do not need ClickHouse.
@@ -756,6 +761,74 @@ describe("toolCalls stored aggregation", () => {
 });
 
 describe("queryBuilder agent scope", () => {
+  it.skipIf(!clickhouseLocalAvailable())(
+    "applies independent agent filters before either dashboard aggregation plan",
+    async () => {
+      const source = `SELECT 'test-project' AS project_id, 'one-trace' AS trace_id,
+        observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values, observation.4 AS scope_name,
+        toDateTime64('2025-01-01 01:00:00', 3, 'UTC') AS start_time
+        FROM (SELECT arrayJoin([
+          ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], 'pydantic-ai'),
+          ('run-two', ['attributes.agent.name', 'attributes.openinference.span.kind'], ['Reviewer', 'AGENT'], ''),
+          ('generation', ['lc_agent_name'], ['Researcher'], ''),
+          ('unnamed', [], [], '')
+        ]) AS observation)`;
+      const agentName: FilterCondition = {
+        type: "string",
+        column: "agentName",
+        operator: "=",
+        value: "Researcher",
+      };
+      const runFilter = (value: boolean): FilterCondition => ({
+        type: "boolean",
+        column: "requireAgentRun",
+        operator: "=",
+        value,
+      });
+      const builder = new QueryBuilder(undefined, "v2");
+      const count = async (filters: FilterCondition[], single: boolean) => {
+        const { query, parameters } = await builder.build(
+          { ...baseQuery, filters },
+          "test-project",
+          single,
+        );
+        const typed = query.replace(
+          /\{[A-Za-z0-9_]+:([^}]+)\}/g,
+          (placeholder, type: string) => `CAST(${placeholder} AS ${type})`,
+        );
+        return executeClickhouseLocal(
+          substituteNamedParams(
+            `WITH fixture AS (${source}), events_core AS (SELECT * FROM fixture), events_full AS (SELECT * FROM fixture) ${typed}`,
+            parameters,
+          ),
+        );
+      };
+      for (const single of [true, false]) {
+        expect(await count([runFilter(true)], single)).toBe("2");
+        expect(await count([runFilter(false)], single)).toBe("4");
+        const sql = async (filters: FilterCondition[]) =>
+          (
+            await builder.build(
+              { ...baseQuery, filters },
+              "test-project",
+              single,
+            )
+          ).query;
+        expect(await sql([runFilter(false)])).toBe(await sql([]));
+        expect(await count([agentName], single)).toBe("2");
+        expect(await count([agentName, runFilter(true)], single)).toBe("1");
+      }
+      for (const [version, view] of [
+        ["v1", "observations"],
+        ["v2", "traces"],
+      ] as const) {
+        await expect(
+          buildQueryWithFilter(agentName, { view }, version),
+        ).rejects.toThrow(InvalidRequestError);
+      }
+    },
+  );
+
   // These views compile without reading the scope, so building them would
   // return unscoped rows.
   it.each([
