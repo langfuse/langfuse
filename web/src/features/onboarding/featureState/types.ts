@@ -61,11 +61,9 @@ export type FeatureEntry = {
   appearStepTitle: string;
   errorTitle: string;
   prompt: PromptTemplate<Record<string, never>>;
-  /** Step 2's by-hand links: the docs' setup section, and a demo of the page with data. */
+  /** Step 2's by-hand link: the docs' setup section. */
   guideText: string;
   guideHref: string;
-  demoText: string;
-  demoHref: string;
   /** The feature's docs page, for "Learn more" at the end of the line. */
   docsHref: string;
 };

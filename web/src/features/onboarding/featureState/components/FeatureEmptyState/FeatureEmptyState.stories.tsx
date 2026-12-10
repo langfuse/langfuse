@@ -15,7 +15,6 @@ const base = {
     onAfterCopyPrompt: fn(),
     onAfterSetUpTracingClick: fn(),
     onAfterFollowGuideClick: fn(),
-    onAfterOpenDemoClick: fn(),
   },
 };
 

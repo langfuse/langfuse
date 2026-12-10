@@ -82,7 +82,6 @@ export function ConnectedFeatureEmptyState({
           report({ actionName: "copyPrompt", promptId: entry.prompt.id }),
         onAfterSetUpTracingClick: () => report({ actionName: "setUpTracing" }),
         onAfterFollowGuideClick: () => report({ actionName: "followGuide" }),
-        onAfterOpenDemoClick: () => report({ actionName: "openDemo" }),
       }}
     />
   );

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { BookOpen, Check, Circle, Lock, Play } from "@langfuse/icons";
+import { BookOpen, Check, Circle, Lock } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -28,7 +28,6 @@ type FeatureEmptyStateProps = {
     onAfterCopyPrompt: () => void;
     onAfterSetUpTracingClick: () => void;
     onAfterFollowGuideClick: () => void;
-    onAfterOpenDemoClick: () => void;
   };
 };
 
@@ -158,12 +157,6 @@ function PromptBlock({
             lead: { icon: BookOpen },
             href: entry.guideHref,
             onAfterClick: props.actions.onAfterFollowGuideClick,
-          },
-          {
-            text: entry.demoText,
-            lead: { icon: Play },
-            href: entry.demoHref,
-            onAfterClick: props.actions.onAfterOpenDemoClick,
           },
         ]}
       />

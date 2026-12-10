@@ -17,7 +17,7 @@ type EmptyStateContext = {
 
 /** What was done on the empty state; Open in also names the tool. */
 export type EmptyStateAction =
-  | { actionName: "setUpTracing" | "followGuide" | "openDemo" }
+  | { actionName: "setUpTracing" | "followGuide" }
   | { actionName: "copyPrompt"; promptId: string }
   | { actionName: "openInTool"; toolName: AgentTool; promptId: string };
 

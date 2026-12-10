@@ -21,9 +21,6 @@ export const FEATURE_ENTRIES = {
     prompt: addSessionIdPrompt,
     guideText: "Read the guide",
     guideHref: `${DOCS}/sessions#set-up-sessions`,
-    demoText: "See a demo session",
-    demoHref:
-      "https://langfuse.com/cloud/demo/sessions/lf.docs.conversation.TL4KDlo",
     docsHref: `${DOCS}/sessions`,
   },
   users: {
@@ -40,8 +37,6 @@ export const FEATURE_ENTRIES = {
     prompt: addUserIdPrompt,
     guideText: "Read the guide",
     guideHref: `${DOCS}/users#set-up-user-tracking`,
-    demoText: "See a demo user",
-    demoHref: "https://langfuse.com/docs/demo",
     docsHref: `${DOCS}/users`,
   },
 } as const satisfies Record<FeatureName, FeatureEntry>;
