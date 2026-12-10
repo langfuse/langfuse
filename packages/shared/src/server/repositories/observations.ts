@@ -158,8 +158,6 @@ export type GetObservationsForTraceOpts<IncludeIO extends boolean> = {
   timestamp?: Date;
   includeIO?: IncludeIO;
   preferredClickhouseService?: PreferredClickhouseService;
-  fromTimestamp?: Date;
-  limit?: number;
 };
 
 export const getObservationsForTrace = async <IncludeIO extends boolean>(
@@ -171,8 +169,6 @@ export const getObservationsForTrace = async <IncludeIO extends boolean>(
     timestamp,
     includeIO = false,
     preferredClickhouseService,
-    fromTimestamp,
-    limit,
   } = opts;
 
   // OTel projects use immutable spans - no need for deduplication
@@ -215,10 +211,8 @@ export const getObservationsForTrace = async <IncludeIO extends boolean>(
   WHERE trace_id = {traceId: String}
   AND project_id = {projectId: String}
    ${timestamp ? `AND start_time >= {traceTimestamp: DateTime64(3)} - ${TRACE_TO_OBSERVATIONS_INTERVAL}` : ""}
-  ${fromTimestamp ? "AND start_time >= {fromTimestamp: DateTime64(3)}" : ""}
   ${skipDedup ? "" : "ORDER BY event_ts DESC"}
-  ${skipDedup ? "" : "LIMIT 1 BY id, project_id"}
-  ${limit === undefined ? "" : "LIMIT {limit: UInt32}"}`;
+  ${skipDedup ? "" : "LIMIT 1 BY id, project_id"}`;
   const records = await queryClickhouse<ObservationRecordReadType>({
     query,
     params: {
@@ -227,10 +221,6 @@ export const getObservationsForTrace = async <IncludeIO extends boolean>(
       ...(timestamp
         ? { traceTimestamp: convertDateToClickhouseDateTime(timestamp) }
         : {}),
-      ...(fromTimestamp
-        ? { fromTimestamp: convertDateToClickhouseDateTime(fromTimestamp) }
-        : {}),
-      ...(limit === undefined ? {} : { limit }),
     },
     tags: { projectId },
     preferredClickhouseService,
