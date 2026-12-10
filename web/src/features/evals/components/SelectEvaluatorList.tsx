@@ -175,9 +175,9 @@ export function SelectEvaluatorList({ projectId }: SelectEvaluatorListProps) {
               ) : (
                 <div className="flex-1 overflow-hidden">
                   <EvaluatorSelector
+                    showMissingProviderWarning={false}
                     projectId={projectId}
                     evalTemplates={templates.data?.templates || []}
-                    showMissingProviderWarning={false}
                     onTemplateSelect={(templateId) =>
                       handleTemplateSelect(templateId)
                     }
