@@ -9,7 +9,7 @@ import * as React from "react";
 import {
   DialogExitContext,
   useDialogExit,
-} from "@/src/context/DialogExitContext/DialogExitContext";
+} from "@/src/context/DialogExitContext/DialogExitContext.pure";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
