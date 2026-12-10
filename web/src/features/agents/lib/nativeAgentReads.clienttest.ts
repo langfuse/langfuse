@@ -5,9 +5,12 @@ import {
   readAgentNameLabels,
   AGENT_METADATA_VALUE_LIMIT,
   confirmAgentPrefix,
-  type NativeAgentObservation,
   type NativeAgentReader,
 } from "./nativeAgentReads";
+
+type NativeAgentObservation = Awaited<
+  ReturnType<NativeAgentReader["list"]>
+>["observations"][number];
 
 it("keeps exact serialized labels and abstains on malformed or cut metadata", () => {
   expect(

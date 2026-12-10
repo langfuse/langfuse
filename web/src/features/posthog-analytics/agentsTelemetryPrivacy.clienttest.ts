@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AGENT_NAME_KEYS } from "@/src/features/agents/lib/discovery";
 import {
   sanitizeAgentsTelemetryPayload,
   sanitizeAgentsTelemetryPersistence,
@@ -11,6 +12,45 @@ const route = `https://cloud.langfuse.com/project/project-a/agents?agent=${secre
 const scopedRequest = `https://cloud.langfuse.com/api/trpc/events.all,dashboard.executeQuery?batch=1&input=${encodeURIComponent(JSON.stringify({ 0: { json: { projectId: "project-a", agentScope: { name: secret, kind: "runs" } } } }))}`;
 
 describe("agent identity telemetry boundary", () => {
+  it("redacts native metadata-prefix GET inputs and filter values without dropping error evidence", () => {
+    const prefix = secret.padEnd(200, "x");
+    for (const key of AGENT_NAME_KEYS) {
+      const filter = {
+        type: "stringObject",
+        column: "metadata",
+        key,
+        operator: "starts with",
+        value: prefix,
+      };
+      const input = JSON.stringify({
+        json: { projectId: "project-a", filter: [filter], limit: 12, page: 1 },
+      });
+      const request = `https://cloud.langfuse.com/api/trpc/events.all?input=${encodeURIComponent(input)}`;
+      const event = {
+        request: { url: request },
+        breadcrumbs: [
+          { category: "fetch", data: { url: request, status: 500 } },
+        ],
+        nested: { recorder: [{ name: request }] },
+        extra: { input, filter, metadata: { [key]: prefix } },
+        exception: { values: [{ type: "Error", value: "A real read failed" }] },
+      };
+      const result = sanitizeAgentsTelemetryPayload(event);
+      expect(JSON.stringify(result)).not.toContain(secret);
+      expect(result.exception).toEqual(event.exception);
+      expect(result.breadcrumbs[0]?.data.status).toBe(500);
+      expect(sanitizeAgentsTelemetryUrl(request)).toBe(
+        "https://cloud.langfuse.com/api/trpc/events.all",
+      );
+    }
+    const ordinary = {
+      column: "metadata",
+      key: "fixture",
+      value: "synthetic-control",
+    };
+    expect(sanitizeAgentsTelemetryPayload(ordinary)).toEqual(ordinary);
+  });
+
   it("redacts route, nested recorder and scoped request identities while preserving real errors", () => {
     const event = {
       event: "$pageview",

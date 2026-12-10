@@ -1,7 +1,18 @@
+import { AGENT_NAME_KEYS } from "@/src/features/agents/lib/discovery";
+
 const AGENTS_ROUTE = /\/project\/[^/]+\/agents(?:\/.*)?$/;
 const REDACTED = "[redacted]";
 const PRIVATE_AGENT_FIELD = /^(?:agent|agentName)$|(?:^|\.)agentScope(?:\.|$)/i;
 const URL_IN_TEXT = /(?:https?:\/\/|\/(?:project|api\/trpc)\/)[^\s"'<>]+/g;
+const PRIVATE_AGENT_METADATA_KEYS = new Set<string>(AGENT_NAME_KEYS);
+
+function containsAgentFilterInput(value: string): boolean {
+  return (
+    value.includes("agentScope") ||
+    value.includes('"agentName"') ||
+    AGENT_NAME_KEYS.some((key) => value.includes(key))
+  );
+}
 
 /** Retain route/procedure shape while removing observed agent identities and filters. */
 export function sanitizeAgentsTelemetryUrl(value: string): string {
@@ -21,7 +32,7 @@ function sanitizeUrl(value: string, depth: number): string {
   const scopedRequest =
     procedures &&
     (procedures.split(",").some((name) => name.startsWith("agents.")) ||
-      url.searchParams.get("input")?.includes("agentScope"));
+      containsAgentFilterInput(url.searchParams.get("input") ?? ""));
   if (agentPath || hasProjectAgentSelection(url) || scopedRequest) {
     if (agentPath) {
       const detail =
@@ -51,7 +62,7 @@ function sanitizeUrl(value: string, depth: number): string {
 
 function sanitizeString(value: string, depth: number): string {
   if (depth > 4) return value;
-  if (value.includes('"agentScope"') && /^\s*[\[{]/.test(value)) {
+  if (containsAgentFilterInput(value) && /^\s*[\[{]/.test(value)) {
     try {
       return JSON.stringify(sanitizeAgentsTelemetryPayload(JSON.parse(value)));
     } catch {
@@ -106,6 +117,11 @@ export function sanitizeAgentsTelemetryPayload<T>(value: T): T {
       return result;
     }
     const record = child as Record<string, unknown>;
+    const privateFilterValue =
+      record.column === "agentName" ||
+      (record.column === "metadata" &&
+        typeof record.key === "string" &&
+        PRIVATE_AGENT_METADATA_KEYS.has(record.key));
     const currentUrl = record.$current_url ?? record.href ?? record.url;
     const isAgentPage =
       agentPage ||
@@ -114,7 +130,12 @@ export function sanitizeAgentsTelemetryPayload<T>(value: T): T {
     seen.set(child, result);
     for (const [key, item] of Object.entries(record)) {
       if (key === "$snapshot_data") result[key] = item;
-      else if (PRIVATE_AGENT_FIELD.test(key)) result[key] = REDACTED;
+      else if (
+        PRIVATE_AGENT_FIELD.test(key) ||
+        PRIVATE_AGENT_METADATA_KEYS.has(key) ||
+        (key === "value" && privateFilterValue)
+      )
+        result[key] = REDACTED;
       else if (isAgentPage && /^(?:\$?title|document\.title)$/.test(key))
         result[key] = "Agents | Langfuse";
       else result[key] = visit(item, isAgentPage);

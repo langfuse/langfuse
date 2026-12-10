@@ -12,7 +12,7 @@ const denied = (error: unknown) =>
 const responseBytes = (value: unknown) =>
   new TextEncoder().encode(JSON.stringify(value)).length;
 
-export type NativeAgentObservation = {
+type NativeAgentObservation = {
   id: string;
   traceId: string | null;
   parentObservationId?: string | null;

@@ -102,8 +102,6 @@ export function PresetDashboardWidget({
 }) {
   const agentScope = useDashboardAgentScope();
   const metricsVersion: ViewVersion = readPath === "v4" ? "v2" : "v1";
-  const supportsAgentScope =
-    metricsVersion === "v2" && placement.presetId === "home-model-usage";
   const touchActions = useMediaQuery({
     query: "(pointer: coarse), (hover: none)",
   });
@@ -173,23 +171,10 @@ export function PresetDashboardWidget({
         value: toTimestamp,
       },
     ];
-    const globalFilterState: FilterState =
-      agentScope && supportsAgentScope
-        ? [
-            ...filterState,
-            {
-              type: "string",
-              column: "agentName",
-              operator: "=",
-              value: agentScope.name,
-            },
-          ]
-        : filterState;
-
     return {
       projectId,
-      globalFilterState,
-      mergedFilterState: [...globalFilterState, ...timeFilter],
+      globalFilterState: filterState,
+      mergedFilterState: [...filterState, ...timeFilter],
       fromTimestamp,
       toTimestamp,
       agg:
@@ -214,8 +199,6 @@ export function PresetDashboardWidget({
     metricsVersion,
     projectId,
     schedulerId,
-    agentScope,
-    supportsAgentScope,
   ]);
 
   const handleDelete = () => {
@@ -272,7 +255,7 @@ export function PresetDashboardWidget({
     );
   }
 
-  if (agentScope && !supportsAgentScope) {
+  if (agentScope) {
     return (
       <DataCard
         title={
