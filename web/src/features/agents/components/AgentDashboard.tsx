@@ -145,7 +145,7 @@ export function AgentDashboard({
         compactNumberFormatter(recordedModelCalls) +
         " of " +
         compactNumberFormatter(allModelCalls) +
-        " named calls"
+        " named generations"
       );
     if (cost.isPending || modelCalls.isPending)
       return "Recorded-total coverage is loading.";
@@ -180,8 +180,7 @@ export function AgentDashboard({
       ? {
           type: "empty" as const,
           message: "Recorded cost unavailable",
-          description:
-            "Model calls without this name or recorded total cost are excluded.",
+          description: "No matching generations have a recorded total cost.",
         }
       : undefined);
   return (
@@ -251,7 +250,7 @@ export function AgentDashboard({
         </div>
         <div className="h-72">
           <WidgetChartCard
-            title="Recorded model cost"
+            title="Recorded generation cost"
             description={costCoverage}
             chartType="LINE_TIME_SERIES"
             data={costRows.map((row) => ({
@@ -267,7 +266,8 @@ export function AgentDashboard({
               cost.isSuccess && recordedModelCalls > 0
                 ? {
                     value: costFormatter(spend),
-                    description: "Calls without this agent name are excluded.",
+                    description:
+                      "Only GENERATION observations with this agent name are included.",
                   }
                 : undefined
             }
@@ -275,7 +275,7 @@ export function AgentDashboard({
               buttons: [
                 ...actions(
                   "observations",
-                  "View matching model calls",
+                  "View matching generations",
                   AGENT_MODEL_FILTER,
                 ).buttons,
                 ...(modelCalls.isError
