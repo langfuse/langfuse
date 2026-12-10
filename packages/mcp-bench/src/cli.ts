@@ -54,12 +54,12 @@ const targetOptions = {
 function experimentIds(positionals: string[]): string[] {
   const known = listExperimentIds();
   const unknown = positionals.filter((id) => !known.includes(id));
-  if (unknown.length) {
+  if (unknown.length > 0) {
     throw new Error(
       `Unknown experiment(s): ${unknown.join(", ")}. Available: ${known.join(", ") || "(none)"}`,
     );
   }
-  return positionals.length ? positionals : known;
+  return positionals.length > 0 ? positionals : known;
 }
 
 function jobDir(arg: string | undefined): string {
@@ -95,9 +95,11 @@ async function main(argv: string[]): Promise<number> {
         port: { type: "string", default: "3100" },
         "view-port": { type: "string", default: "8080" },
       });
-      const tiers = (values.tier?.length ? values.tier : ["tiny"]).map((t) =>
-        Tier.parse(t),
-      );
+      const tiers = (
+        values.tier !== undefined && values.tier.length > 0
+          ? values.tier
+          : ["tiny"]
+      ).map((t) => Tier.parse(t));
       if (values.fresh) await down({ volumes: true });
       const target = await up({
         build: values.build,
@@ -144,9 +146,11 @@ async function main(argv: string[]): Promise<number> {
         tier: { type: "string", multiple: true },
       });
       const target = loadTarget(values.target);
-      const tiers = (values.tier?.length ? values.tier : ["tiny"]).map((t) =>
-        Tier.parse(t),
-      );
+      const tiers = (
+        values.tier !== undefined && values.tier.length > 0
+          ? values.tier
+          : ["tiny"]
+      ).map((t) => Tier.parse(t));
       for (const id of experimentIds(positionals)) {
         const experiment = await loadExperiment(id);
         for (const tier of tiers) {
@@ -175,7 +179,10 @@ async function main(argv: string[]): Promise<number> {
         target: values.target,
         experiment: ids[0]!,
         tier: Tier.parse(values.tier),
-        jobs: values.job?.length ? values.job : ["claude-code"],
+        jobs:
+          values.job !== undefined && values.job.length > 0
+            ? values.job
+            : ["claude-code"],
         questions: values.question ?? [],
         samples: values.samples ? Number(values.samples) : undefined,
         concurrency: values.concurrency
@@ -204,7 +211,7 @@ async function main(argv: string[]): Promise<number> {
         maxCostIncrease: Number(values["max-cost-increase"]),
       });
       log(result.markdown);
-      return result.regressions.length ? 1 : 0;
+      return result.regressions.length > 0 ? 1 : 0;
     }
     default:
       console.error(`Unknown command "${command}".\n\n${HELP}`);

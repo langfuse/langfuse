@@ -102,13 +102,13 @@ export function setMatch<Row>(
     actualByKey.delete(norm(row));
   }
   const extra = [...actualByKey.values()].map(key);
-  if (!missing.length && !wrong.length && !extra.length) {
+  if (missing.length === 0 && wrong.length === 0 && extra.length === 0) {
     return { correct: true };
   }
   const parts = [
-    missing.length ? `missing: ${missing.join(", ")}` : "",
-    wrong.length ? `wrong values: ${wrong.join(", ")}` : "",
-    extra.length ? `unexpected: ${extra.join(", ")}` : "",
+    missing.length > 0 ? `missing: ${missing.join(", ")}` : "",
+    wrong.length > 0 ? `wrong values: ${wrong.join(", ")}` : "",
+    extra.length > 0 ? `unexpected: ${extra.join(", ")}` : "",
   ].filter(Boolean);
   return { correct: false, detail: parts.join("; ") };
 }

@@ -26,10 +26,10 @@ export interface SeededProject {
   keys: ProjectKeys;
 }
 
-/** A project in the target's organization, with a new API key on it. */
 /** Keys from earlier runs older than this are revoked; newer ones may be in use. */
 const STALE_KEY_MS = 24 * 60 * 60_000;
 
+/** A project in the target's organization, with a new API key on it. */
 async function withNewKey(
   org: PublicApi,
   project: { id: string; name: string },

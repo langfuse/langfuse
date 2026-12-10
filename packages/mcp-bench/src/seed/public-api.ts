@@ -3,10 +3,10 @@ import { basicAuth, type ProjectKeys } from "../target.ts";
 import { fetchWithRetry } from "../http.ts";
 import type { ScoreSpec } from "./otlp.ts";
 
-/** Thin client for the public REST endpoints the benchmark needs. */
 /** Note on the keys mcp-bench creates, so it can find and prune them. */
 export const BENCH_KEY_NOTE = "mcp-bench";
 
+/** Thin client for the public REST endpoints the benchmark needs. */
 export class PublicApi {
   constructor(
     private readonly baseUrl: string,

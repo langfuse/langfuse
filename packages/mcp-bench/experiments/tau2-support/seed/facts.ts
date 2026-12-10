@@ -101,7 +101,7 @@ export function round(n: number, digits = 6): number {
 }
 
 export function mean(xs: number[]): number {
-  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
+  return xs.length > 0 ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
 }
 
 export function groupBy<T>(

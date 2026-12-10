@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type StdioOptions } from "node:child_process";
 import { join } from "node:path";
 import { ensureDir, PACKAGE_ROOT, paths } from "../paths.ts";
 
@@ -7,6 +7,13 @@ const HARBOR_IMAGE = "mcp-bench/harbor:local";
 const DOCKER_SOCKET = "/var/run/docker.sock";
 const VIEWER_CONTAINER = "mcp-bench-harbor-view";
 
+function stdioFor(opts: { quiet?: boolean; silent?: boolean }): StdioOptions {
+  if (opts.silent) return "ignore";
+  // Quiet: drop stdout (image and container ids), keep errors.
+  if (opts.quiet) return ["ignore", "ignore", "inherit"];
+  return "inherit";
+}
+
 function docker(
   args: string[],
   opts: { quiet?: boolean; silent?: boolean; env?: NodeJS.ProcessEnv } = {},
@@ -14,12 +21,7 @@ function docker(
   return new Promise((resolve, reject) => {
     const child = spawn("docker", args, {
       env: opts.env ?? process.env,
-      // Quiet: drop stdout (image and container ids), keep errors.
-      stdio: opts.silent
-        ? "ignore"
-        : opts.quiet
-          ? ["ignore", "ignore", "inherit"]
-          : "inherit",
+      stdio: stdioFor(opts),
     });
     child.on("error", reject);
     child.on("close", (code) => resolve(code ?? 1));

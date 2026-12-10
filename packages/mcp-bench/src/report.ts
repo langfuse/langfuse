@@ -81,15 +81,17 @@ function groupStats(rows: TrialRow[]): GroupStats[] {
       key,
       trials: group.length,
       correct,
-      accuracy: group.length ? correct / group.length : 0,
+      accuracy: group.length > 0 ? correct / group.length : 0,
       costUsd,
       costPerCorrect: correct ? costUsd / correct : null,
-      meanDurationS: durations.length
-        ? durations.reduce((a, b) => a + b, 0) / durations.length
-        : null,
-      meanMcpCalls: group.length
-        ? group.reduce((s, r) => s + r.mcpCalls, 0) / group.length
-        : 0,
+      meanDurationS:
+        durations.length > 0
+          ? durations.reduce((a, b) => a + b, 0) / durations.length
+          : null,
+      meanMcpCalls:
+        group.length > 0
+          ? group.reduce((s, r) => s + r.mcpCalls, 0) / group.length
+          : 0,
       errors: group.filter((r) => r.error).length,
     };
   });
@@ -178,7 +180,7 @@ export function gate(
   }
   lines.push(
     "",
-    regressions.length
+    regressions.length > 0
       ? `Regressions:\n${regressions.map((r) => `- ${r}`).join("\n")}`
       : "No regressions.",
   );

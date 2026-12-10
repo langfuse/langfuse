@@ -54,21 +54,22 @@ function finalTextFromStream(text: string): string | undefined {
   return answer;
 }
 
+/** Text of an ATIF message: a string, or the text parts of a part list. */
+function messageText(message: unknown): string {
+  if (typeof message === "string") return message;
+  if (!Array.isArray(message)) return "";
+  return message
+    .filter((p: any) => p?.type === "text")
+    .map((p: any) => p.text)
+    .join("\n");
+}
+
 /** Last agent message in a Harbor ATIF trajectory. */
 function finalTextFromTrajectory(trajectory: any): string | undefined {
   const steps: any[] = Array.isArray(trajectory?.steps) ? trajectory.steps : [];
   for (const step of [...steps].reverse()) {
     if (step?.source !== "agent") continue;
-    const message = step.message;
-    const text =
-      typeof message === "string"
-        ? message
-        : Array.isArray(message)
-          ? message
-              .filter((p: any) => p?.type === "text")
-              .map((p: any) => p.text)
-              .join("\n")
-          : "";
+    const text = messageText(step.message);
     if (text.trim()) return text;
   }
   return undefined;

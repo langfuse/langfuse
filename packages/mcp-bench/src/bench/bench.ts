@@ -29,10 +29,6 @@ function timestamp(): string {
 }
 
 /**
- * The telemetry project's Traces table filtered to one job: its traces carry
- * the job name as user id (see harbor/plugin/).
- */
-/**
  * The experiment comparison of a job's dataset runs, one per agent and model,
  * named "<job> (agent, model)" by the Langfuse plugin. The plugin sends them
  * as the job ends, so this waits briefly for them to appear.
@@ -48,7 +44,7 @@ async function jobExperimentUrl(
     const runs = (await api.experiments(from))
       .filter((e) => e.name.startsWith(`${jobName} (`))
       .sort((a, b) => a.name.localeCompare(b.name));
-    if (runs.length) {
+    if (runs.length > 0) {
       const params = new URLSearchParams([
         ["baseline", runs[0]!.id] as [string, string],
         ...runs.slice(1).map((r): [string, string] => ["c", r.id]),
@@ -60,6 +56,10 @@ async function jobExperimentUrl(
   return undefined;
 }
 
+/**
+ * The telemetry project's Traces table filtered to one job: its traces carry
+ * the job name as user id (see harbor/plugin/).
+ */
 function jobTracesUrl(
   host: string,
   projectId: string,
@@ -135,6 +135,7 @@ export async function bench(opts: {
     tier: opts.tier,
     log,
   });
+  const stamp = timestamp();
   const tasksDir = buildTasks({
     experiment,
     data,
@@ -146,11 +147,11 @@ export async function bench(opts: {
     questions: opts.questions,
     mcpUrl: `${(target.internalHost ?? target.host).replace(/\/$/, "")}/api/public/mcp`,
     stackNetwork: target.internalHost ? STACK_NETWORK : undefined,
+    runId: stamp,
     log,
   });
   await buildImages(log);
 
-  const stamp = timestamp();
   const tools = await listMcpTools(baseUrl(target), project.keys);
   const toolsTag = `mcp-tools-${toolsHash(tools)}`;
   log(

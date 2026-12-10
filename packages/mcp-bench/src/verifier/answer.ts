@@ -23,20 +23,22 @@ export function parseAnswer<T>(
   const blocks = [...text.matchAll(/```[^\n`]*\n([\s\S]*?)```/g)].map((m) =>
     m[1]!.trim(),
   );
-  if (!blocks.length && !text.trim())
+  if (blocks.length === 0 && !text.trim())
     return { ok: false, reason: "empty reply" };
-  const json = blocks.length
-    ? blocks
-        .map(tryJson)
-        .reverse()
-        .find((r) => r.ok)
-    : tryJson(text.trim());
+  const json =
+    blocks.length > 0
+      ? blocks
+          .map(tryJson)
+          .reverse()
+          .find((r) => r.ok)
+      : tryJson(text.trim());
   if (!json?.ok) {
     return {
       ok: false,
-      reason: blocks.length
-        ? "no fenced block is valid JSON"
-        : "no fenced JSON block",
+      reason:
+        blocks.length > 0
+          ? "no fenced block is valid JSON"
+          : "no fenced JSON block",
     };
   }
   const parsed = schema.safeParse(json.value);

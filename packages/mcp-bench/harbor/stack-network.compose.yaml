@@ -11,4 +11,4 @@ services:
 networks:
   stack:
     external: true
-    name: {{STACK_NETWORK}}
+    name: "{{STACK_NETWORK}}"

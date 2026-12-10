@@ -111,7 +111,7 @@ function batchSpans(spans: SpanSpec[], maxBytes = 3_000_000): SpanSpec[][] {
   let size = 0;
   for (const group of byTrace.values()) {
     const groupSize = JSON.stringify(group).length;
-    if (current.length && size + groupSize > maxBytes) {
+    if (current.length > 0 && size + groupSize > maxBytes) {
       batches.push(current);
       current = [];
       size = 0;
@@ -119,7 +119,7 @@ function batchSpans(spans: SpanSpec[], maxBytes = 3_000_000): SpanSpec[][] {
     current.push(...group);
     size += groupSize;
   }
-  if (current.length) batches.push(current);
+  if (current.length > 0) batches.push(current);
   return batches;
 }
 

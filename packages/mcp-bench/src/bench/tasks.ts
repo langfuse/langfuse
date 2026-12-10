@@ -1,8 +1,11 @@
 import {
   chmodSync,
   cpSync,
+  existsSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -32,6 +35,19 @@ function fill(text: string, values: Record<string, string>): string {
   });
 }
 
+/** Task directories of earlier runs are removed after this long. */
+const TASK_DIR_TTL_MS = 24 * 60 * 60_000;
+
+function pruneOldTaskDirs(root: string): void {
+  if (!existsSync(root)) return;
+  for (const name of readdirSync(root)) {
+    const path = join(root, name);
+    if (Date.now() - statSync(path).mtimeMs > TASK_DIR_TTL_MS) {
+      rmSync(path, { recursive: true, force: true });
+    }
+  }
+}
+
 /**
  * Generate one Harbor task per question from `harbor/task/`: the prompt as
  * instruction.md and the answer key in tests/expected.json. Returns the
@@ -47,6 +63,8 @@ export function buildTasks<TData>(opts: {
   mcpUrl: string;
   /** Docker network of the local stack; the agent joins it when set. */
   stackNetwork?: string;
+  /** Names this run's task directory, so concurrent runs do not share one. */
+  runId: string;
   /** Only these question ids (default: every question of the tier). */
   questions: string[];
   log: (msg: string) => void;
@@ -55,17 +73,19 @@ export function buildTasks<TData>(opts: {
   const unknown = opts.questions.filter(
     (id) => !experiment.questions.some((q) => q.id === id),
   );
-  if (unknown.length) {
+  if (unknown.length > 0) {
     throw new Error(`Unknown question(s): ${unknown.join(", ")}`);
   }
   const questions = experiment.questions.filter(
     (q) =>
       q.tiers.includes(tier) &&
-      (!opts.questions.length || opts.questions.includes(q.id)),
+      (opts.questions.length === 0 || opts.questions.includes(q.id)),
   );
   if (questions.length === 0) throw new Error("No questions selected.");
 
-  const dir = join(paths.build, "tasks", `${experiment.id}-${tier}`);
+  const root = join(paths.build, "tasks");
+  pruneOldTaskDirs(root);
+  const dir = join(root, `${experiment.id}-${tier}-${opts.runId}`);
   rmSync(dir, { recursive: true, force: true });
   const taskToml = readFileSync(join(TEMPLATE, "task.toml"), "utf8");
   const stackCompose =
