@@ -55,6 +55,7 @@ import {
   requireGatewayRead,
 } from "./gatewayAccess";
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
+import { gatewayMcpServerRouter } from "./mcp/gatewayMcpServerRouter";
 import { gatewayModelAccessPolicyRouter } from "./modelAccess/gatewayModelAccessPolicyRouter";
 import { gatewayVirtualModelRouter } from "./virtualModels/gatewayVirtualModelRouter";
 import {
@@ -253,6 +254,7 @@ function requireGroupScopeEntitlement(
 
 export const aiGatewayRouter = createTRPCRouter({
   guardrails: gatewayGuardrailRouter,
+  mcp: gatewayMcpServerRouter,
   modelAccessPolicies: gatewayModelAccessPolicyRouter,
   virtualModels: gatewayVirtualModelRouter,
   getConfig: protectedOrganizationProcedure

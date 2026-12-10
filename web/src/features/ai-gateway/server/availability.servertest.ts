@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   isGatewayDeployedOnInstance,
   isGatewayEnabledForOrganization,
+  isGatewayMcpEnabledForOrganization,
   requireGatewayEnabledForOrganization,
+  requireGatewayMcpEnabledForOrganization,
 } from "./availability";
 
 const PREVIEW_PR_URL = "https://github.com/langfuse/langfuse/pull/18561";
@@ -222,4 +224,70 @@ describe("Langfuse Cloud matches the previous availability rule", () => {
       ).toBe(previousRule("org-1", allowlist, environment));
     },
   );
+});
+
+describe("MCP gateway environment gating", () => {
+  it.each([
+    {
+      label: "local development",
+      environment: { nodeEnv: "development" },
+      expected: true,
+    },
+    {
+      label: "PR preview deployment",
+      environment: { nodeEnv: "production", previewPrUrl: PREVIEW_PR_URL },
+      expected: true,
+    },
+    {
+      label: "Cloud staging",
+      environment: { nodeEnv: "production", cloudRegion: "STAGING" },
+      expected: true,
+    },
+    {
+      label: "Cloud US production",
+      environment: { nodeEnv: "production", cloudRegion: "US" },
+      expected: false,
+    },
+    {
+      label: "Cloud EU production",
+      environment: { nodeEnv: "production", cloudRegion: "EU" },
+      expected: false,
+    },
+    {
+      label: "Cloud HIPAA production",
+      environment: { nodeEnv: "production", cloudRegion: "HIPAA" },
+      expected: false,
+    },
+    {
+      label: "Cloud JP production",
+      environment: { nodeEnv: "production", cloudRegion: "JP" },
+      expected: false,
+    },
+    {
+      label: "self-hosted production",
+      environment: { nodeEnv: "production" },
+      expected: false,
+    },
+  ])("enables MCP=$expected in $label", ({ environment, expected }) => {
+    expect(
+      isGatewayMcpEnabledForOrganization("org-1", ["org-1"], environment),
+    ).toBe(expected);
+    if (expected) {
+      expect(() =>
+        requireGatewayMcpEnabledForOrganization(
+          "org-1",
+          ["org-1"],
+          environment,
+        ),
+      ).not.toThrow();
+    } else {
+      expect(() =>
+        requireGatewayMcpEnabledForOrganization(
+          "org-1",
+          ["org-1"],
+          environment,
+        ),
+      ).toThrow(ForbiddenError);
+    }
+  });
 });

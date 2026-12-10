@@ -6,7 +6,7 @@ use super::context::GenerationContext;
 use crate::{
     capture::{InferenceFacts, InputOmissionReason, MAX_INPUT_CAPTURE_BYTES, RelayOutcome},
     observability::{ErrorOrigin, provider_status_reason},
-    resolution::ApiFormat,
+    resolution::{ApiFormat, IngestionMode},
 };
 
 const USER_ID_ATTRIBUTE: &str = "user.id";
@@ -546,6 +546,157 @@ fn observation_status(facts: &InferenceFacts) -> (&'static str, Option<String>) 
     } else {
         ("DEFAULT", None)
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum McpObservationKind {
+    Tool,
+    Span,
+}
+
+impl McpObservationKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Tool => "tool",
+            Self::Span => "span",
+        }
+    }
+}
+
+pub(crate) struct McpCallFacts {
+    pub(crate) server_id: String,
+    pub(crate) server_name: String,
+    pub(crate) method: String,
+    pub(crate) target_name: Option<String>,
+    pub(crate) observation_kind: McpObservationKind,
+    pub(crate) organization_id: String,
+    pub(crate) api_key_id: String,
+    pub(crate) request_id: String,
+    pub(crate) ingestion_mode: IngestionMode,
+    pub(crate) start_time_unix_ms: u64,
+    pub(crate) duration_ms: u64,
+    pub(crate) http_status: Option<u16>,
+    pub(crate) is_error: bool,
+    pub(crate) error_message: Option<String>,
+    pub(crate) input: Option<Value>,
+    pub(crate) output: Option<Value>,
+}
+
+pub(super) fn mcp_span(facts: McpCallFacts, context: &GenerationContext) -> Value {
+    let full = facts.ingestion_mode == IngestionMode::Full;
+    let level = if facts.is_error { "ERROR" } else { "DEFAULT" };
+    let metadata = mcp_metadata(&facts, context);
+
+    let mut attributes = vec![
+        attribute("langfuse.observation.type", facts.observation_kind.as_str()),
+        attribute("mcp.method.name", facts.method.as_str()),
+        attribute("mcp.server.name", facts.server_name.as_str()),
+    ];
+    if facts.observation_kind == McpObservationKind::Tool {
+        attributes.push(attribute("gen_ai.operation.name", "execute_tool"));
+        if let Some(target_name) = &facts.target_name {
+            attributes.push(attribute("gen_ai.tool.name", target_name.as_str()));
+        }
+    }
+    attributes.extend(context.attributes.iter().map(|(key, value)| {
+        attribute(
+            key,
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned),
+        )
+    }));
+    if full {
+        if let Some(input) = facts.input {
+            attributes.push(attribute("langfuse.observation.input", input.to_string()));
+        }
+        if let Some(output) = facts.output {
+            attributes.push(attribute("langfuse.observation.output", output.to_string()));
+        }
+    }
+    attributes.push(attribute("langfuse.observation.level", level));
+    if let Some(message) = facts.error_message {
+        attributes.push(attribute("langfuse.observation.status_message", message));
+    }
+    attributes.push(attribute(
+        "langfuse.observation.metadata",
+        Value::Object(metadata).to_string(),
+    ));
+
+    let span_name = match &facts.target_name {
+        Some(target_name) => format!("{} {target_name}", facts.method),
+        None => facts.method,
+    };
+    let mut span = json!({
+        "traceId": context.trace_id,
+        "spanId": context.observation_id,
+        "flags": 1,
+        "name": span_name,
+        "kind": 3,
+        "startTimeUnixNano": facts.start_time_unix_ms.saturating_mul(1_000_000).to_string(),
+        "endTimeUnixNano": facts.start_time_unix_ms.saturating_add(facts.duration_ms).saturating_mul(1_000_000).to_string(),
+        "attributes": attributes,
+        "status": { "code": if facts.is_error { 2 } else { 0 } },
+    });
+    if let Some(span) = span.as_object_mut() {
+        if let Some(parent) = &context.parent_span_id {
+            span.insert("parentSpanId".into(), json!(parent));
+        }
+        if !context.trace_state.is_empty() {
+            span.insert("traceState".into(), json!(context.trace_state));
+        }
+    }
+    span
+}
+
+fn mcp_metadata(facts: &McpCallFacts, context: &GenerationContext) -> Map<String, Value> {
+    let mut metadata: Map<String, Value> = context
+        .metadata
+        .iter()
+        .filter(|(key, _)| !reserved_metadata(key))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    metadata.insert(
+        "langfuse.gateway.organization.id".into(),
+        json!(facts.organization_id),
+    );
+    metadata.insert(
+        "langfuse.gateway.api_key.id".into(),
+        json!(facts.api_key_id),
+    );
+    metadata.insert(
+        "langfuse.gateway.request.id".into(),
+        json!(facts.request_id),
+    );
+    metadata.insert(
+        "langfuse.gateway.ingestion.mode".into(),
+        json!(facts.ingestion_mode.as_str()),
+    );
+    metadata.insert(
+        "langfuse.gateway.mcp.server.id".into(),
+        json!(facts.server_id),
+    );
+    metadata.insert(
+        "langfuse.gateway.mcp.server.name".into(),
+        json!(facts.server_name),
+    );
+    metadata.insert("langfuse.gateway.mcp.method".into(), json!(facts.method));
+    if let Some(target_name) = &facts.target_name {
+        metadata.insert("langfuse.gateway.mcp.target".into(), json!(target_name));
+    }
+    if let Some(http_status) = facts.http_status {
+        metadata.insert(
+            "langfuse.gateway.mcp.http_status".into(),
+            json!(http_status),
+        );
+    }
+    if let Some(user_agent) = &context.user_agent {
+        metadata.insert(
+            "langfuse.gateway.client.user_agent".into(),
+            json!(user_agent),
+        );
+    }
+    metadata
 }
 
 fn attribute(key: &str, value: impl Into<String>) -> Value {

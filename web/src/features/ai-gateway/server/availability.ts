@@ -5,6 +5,7 @@ import {
   type GatewayDeploymentEnvironment,
   isDevelopmentOrPreview,
 } from "@/src/features/ai-gateway/fns/isDevelopmentOrPreview";
+import { isGatewayMcpEnabled } from "@/src/features/ai-gateway/fns/isGatewayMcpEnabled";
 
 type GatewayAvailabilityEnvironment = GatewayDeploymentEnvironment & {
   deployed?: "true" | "false";
@@ -98,4 +99,36 @@ export const requireGatewayEnabledForRole = (
 ): void => {
   if (role !== Role.AI_GATEWAY) return;
   requireGatewayEnabledForOrganization(organizationId);
+};
+
+export const isGatewayMcpEnabledForOrganization = (
+  organizationId: string,
+  allowedOrganizationIds = env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST ??
+    [],
+  environment = getGatewayAvailabilityEnvironment(),
+): boolean =>
+  isGatewayMcpEnabled(environment) &&
+  isGatewayEnabledForOrganization(
+    organizationId,
+    allowedOrganizationIds,
+    environment,
+  );
+
+export const requireGatewayMcpEnabledForOrganization = (
+  organizationId: string,
+  allowedOrganizationIds = env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST ??
+    [],
+  environment = getGatewayAvailabilityEnvironment(),
+): void => {
+  if (
+    !isGatewayMcpEnabledForOrganization(
+      organizationId,
+      allowedOrganizationIds,
+      environment,
+    )
+  ) {
+    throw new ForbiddenError(
+      "AI Gateway MCP is not enabled for this environment",
+    );
+  }
 };

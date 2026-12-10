@@ -1,0 +1,102 @@
+import { z } from "zod/v4";
+
+import { GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION } from "@/src/features/ai-gateway/constants/gatewayMcpServers";
+import {
+  requireGatewayMcpAdmin,
+  requireGatewayMcpRead,
+} from "@/src/features/ai-gateway/server/gatewayAccess";
+import { GatewayMcpServerService } from "@/src/features/ai-gateway/server/mcp/gatewayMcpServerService";
+import {
+  GatewayMcpCapabilitySchema,
+  GatewayMcpServerNameSchema,
+  GatewayMcpServerStatusSchema,
+  GatewayMcpServerUrlSchema,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
+import {
+  createTRPCRouter,
+  protectedOrganizationProcedure,
+} from "@/src/server/api/trpc";
+
+const organizationInput = z.object({ orgId: z.string() });
+const mcpServerIdInput = organizationInput.extend({ id: z.string() });
+const offsetPaginatedOrganizationInput = organizationInput.extend({
+  page: z.number().int().min(0).default(0),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(GATEWAY_MCP_SERVER_MAX_PER_ORGANIZATION)
+    .default(50),
+});
+
+export const gatewayMcpServerRouter = createTRPCRouter({
+  list: protectedOrganizationProcedure
+    .input(
+      offsetPaginatedOrganizationInput.extend({
+        searchQuery: z.string().trim().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayMcpRead({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).list({
+        organizationId: input.orgId,
+        searchQuery: input.searchQuery || undefined,
+        page: input.page,
+        limit: input.limit,
+      });
+    }),
+
+  create: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        name: GatewayMcpServerNameSchema,
+        url: GatewayMcpServerUrlSchema,
+        status: GatewayMcpServerStatusSchema.optional(),
+        disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).create({
+        organizationId: input.orgId,
+        name: input.name,
+        url: input.url,
+        status: input.status,
+        disabledCapabilities: input.disabledCapabilities,
+        session: ctx.session,
+      });
+    }),
+
+  update: protectedOrganizationProcedure
+    .input(
+      mcpServerIdInput.extend({
+        name: GatewayMcpServerNameSchema.optional(),
+        url: GatewayMcpServerUrlSchema.optional(),
+        status: GatewayMcpServerStatusSchema.optional(),
+        disabledCapabilities: z.array(GatewayMcpCapabilitySchema).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).update({
+        organizationId: input.orgId,
+        id: input.id,
+        name: input.name,
+        url: input.url,
+        status: input.status,
+        disabledCapabilities: input.disabledCapabilities,
+        session: ctx.session,
+      });
+    }),
+
+  delete: protectedOrganizationProcedure
+    .input(mcpServerIdInput)
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayMcpAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayMcpServerService(ctx.prisma).delete({
+        organizationId: input.orgId,
+        id: input.id,
+        session: ctx.session,
+      });
+    }),
+});

@@ -12,7 +12,8 @@ use axum::{
 use crate::{
     observability::RequestObservation,
     resolution::{
-        OrganizationId, ProjectId, ProviderConnection, RateLimit, ResolvedRequestContext,
+        McpResolvedContext, OrganizationId, ProjectId, ProviderConnection, RateLimit,
+        ResolvedRequestContext,
     },
 };
 
@@ -132,6 +133,22 @@ impl RequestCorrelation {
     }
 
     pub(crate) fn record_resolution(&mut self, context: &ResolvedRequestContext) {
+        let attribution = context.attribution();
+        self.server_span.record(
+            "langfuse.organization.id",
+            attribution.organization_id().as_str(),
+        );
+        if let Some(project_id) = attribution.project_id() {
+            self.server_span
+                .record("langfuse.project.id", project_id.as_str());
+        }
+        self.tenant = Some(Tenant {
+            organization_id: attribution.organization_id().clone(),
+            project_id: attribution.project_id().cloned(),
+        });
+    }
+
+    pub(crate) fn record_mcp_resolution(&mut self, context: &McpResolvedContext) {
         let attribution = context.attribution();
         self.server_span.record(
             "langfuse.organization.id",

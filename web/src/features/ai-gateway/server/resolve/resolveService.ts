@@ -519,30 +519,38 @@ export class GatewayResolveService {
     organizationId: string;
     projectId: string;
   }) {
-    const signer = getGatewayIngestionTokenSigner();
-    if (!signer) {
-      throw new GatewayResolveError(
-        "Gateway ingestion signing is not configured",
-        503,
-      );
-    }
-    return {
-      access_token: signer.sign({
-        expiresInSeconds: GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
-        claims: {
-          version: 1,
-          organization_id: params.organizationId,
-          project_id: params.projectId,
-          ingestion_mode:
-            params.mode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
-          scope: "gateway-ingest",
-        },
-      }),
-      token_type: "Bearer" as const,
-      expires_at:
-        Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
-    };
+    return createGatewayIngestionGrant(params);
   }
+}
+
+export function createGatewayIngestionGrant(params: {
+  mode: GatewayIngestionMode;
+  organizationId: string;
+  projectId: string;
+}) {
+  const signer = getGatewayIngestionTokenSigner();
+  if (!signer) {
+    throw new GatewayResolveError(
+      "Gateway ingestion signing is not configured",
+      503,
+    );
+  }
+  return {
+    access_token: signer.sign({
+      expiresInSeconds: GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
+      claims: {
+        version: 1,
+        organization_id: params.organizationId,
+        project_id: params.projectId,
+        ingestion_mode:
+          params.mode.toLowerCase() as GatewayResolveResponse["ingestion_mode"],
+        scope: "gateway-ingest",
+      },
+    }),
+    token_type: "Bearer" as const,
+    expires_at:
+      Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
+  };
 }
 
 // Applied after the resolve cache, so an entry cached as NONE still captures

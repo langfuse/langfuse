@@ -30,7 +30,14 @@ export async function enforceGatewayRateLimits({
   context,
   requestBytes,
 }: {
-  context: GatewayApiKeyAuthContext;
+  context: Pick<
+    GatewayApiKeyAuthContext,
+    | "organizationId"
+    | "ingestionProjectId"
+    | "plan"
+    | "rateLimitOverrides"
+    | "apiKeyId"
+  >;
   requestBytes: number;
 }) {
   const scope = {

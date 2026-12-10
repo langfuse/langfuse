@@ -76,6 +76,12 @@ const spendLimitUsageBodySchema = z
 const modelsQuerySchema = z
   .object({ api_format: GatewayApiFormatSchema })
   .strict();
+const mcpResolveBodySchema = z
+  .object({
+    serverName: z.string().trim().min(1).max(64),
+    requestBytes: z.number().int().nonnegative(),
+  })
+  .strict();
 const GATEWAY_REQUEST_ID_HEADER = "langfuse-gateway-request-id";
 const GATEWAY_REQUEST_ID_KEY = "langfuse.gateway.request.id";
 const GATEWAY_RESOLVE_VERSION_HEADER = "langfuse-gateway-resolve-version";
@@ -111,6 +117,11 @@ type GatewayModelsHandler = (
   params: GatewayControlPlaneHandlerParams & {
     apiFormat: GatewayApiFormat;
   },
+) => Promise<unknown>;
+
+type GatewayMcpResolveHandler = (
+  params: GatewayControlPlaneHandlerParams &
+    z.infer<typeof mcpResolveBodySchema>,
 ) => Promise<unknown>;
 
 function verifyGatewayRequestSignatureAndHashApiKey(input: {
@@ -205,6 +216,15 @@ export function withGatewaySpendLimitUsageSignatureVerification(
   return withGatewayControlPlaneAuth(
     ({ body, ...params }) => handler({ ...params, ...body }),
     spendLimitUsageBodySchema,
+  );
+}
+
+export function withGatewayMcpResolveSignatureVerification(
+  handler: GatewayMcpResolveHandler,
+) {
+  return withGatewayControlPlaneAuth(
+    ({ body, ...params }) => handler({ ...params, ...body }),
+    mcpResolveBodySchema,
   );
 }
 

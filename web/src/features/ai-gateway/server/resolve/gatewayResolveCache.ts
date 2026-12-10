@@ -26,6 +26,11 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import {
+  GatewayMcpAuthTypeSchema,
+  GatewayMcpCapabilitySchema,
+  GatewayMcpServerStatusSchema,
+} from "@/src/features/ai-gateway/types/gatewayMcpServer";
 
 const CACHE_PREFIX = "ai-gateway:resolve";
 
@@ -55,6 +60,16 @@ const CachedVirtualModelSchema = z.object({
   steps: z.array(CachedVirtualModelStepSchema),
 });
 export type CachedVirtualModel = z.infer<typeof CachedVirtualModelSchema>;
+
+const CachedMcpServerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  url: z.string(),
+  status: GatewayMcpServerStatusSchema,
+  authType: GatewayMcpAuthTypeSchema,
+  disabledCapabilities: z.array(GatewayMcpCapabilitySchema),
+});
+export type CachedMcpServer = z.infer<typeof CachedMcpServerSchema>;
 
 export const CachedResolveContext = z.object({
   organizationId: z.string(),
@@ -126,6 +141,9 @@ const contextCacheKey = (fastHashedSecretKey: string, apiFormat: string) =>
 
 const virtualModelsCacheKey = (organizationId: string) =>
   `${CACHE_PREFIX}:vm:${organizationId}`;
+
+const mcpServersCacheKey = (organizationId: string) =>
+  `${CACHE_PREFIX}:mcp:${organizationId}`;
 
 /**
  * Index of the cache keys written for one organization. Entries are keyed by
@@ -303,6 +321,68 @@ export class GatewayResolveCache {
     }
   }
 
+  async getMcpServer(params: {
+    organizationId: string;
+    name: string;
+  }): Promise<{ hit: false } | { hit: true; server: CachedMcpServer | null }> {
+    if (!this.enabled) return { hit: false };
+
+    const key = mcpServersCacheKey(params.organizationId);
+    try {
+      const cached = await this.redis!.get(key);
+      if (!cached) return { hit: false };
+
+      const entry: unknown = JSON.parse(cached);
+      if (entry === apiKeyCacheInvalidated) return { hit: false };
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        await this.redis!.del(key);
+        return { hit: false };
+      }
+      const record = entry as Record<string, unknown>;
+      if (!Object.hasOwn(record, params.name)) {
+        return { hit: true, server: null };
+      }
+
+      const parsed = CachedMcpServerSchema.safeParse(record[params.name]);
+      if (!parsed.success) {
+        await this.redis!.del(key);
+        return { hit: false };
+      }
+      return { hit: true, server: parsed.data };
+    } catch (error) {
+      logger.error("Error reading gateway MCP server resolve cache", error);
+      return { hit: false };
+    }
+  }
+
+  async setMcpServers(params: {
+    organizationId: string;
+    servers: readonly CachedMcpServer[];
+  }) {
+    if (!this.enabled) return;
+
+    const key = mcpServersCacheKey(params.organizationId);
+    const configuredTtl = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS;
+    const byName: Record<string, CachedMcpServer> = Object.create(
+      null,
+    ) as Record<string, CachedMcpServer>;
+    for (const server of params.servers) {
+      byName[server.name] = server;
+    }
+    try {
+      // NX so a stale read cannot overwrite an invalidation marker.
+      await this.redis!.set(
+        key,
+        JSON.stringify(byName),
+        "EX",
+        configuredTtl,
+        "NX",
+      );
+    } catch (error) {
+      logger.error("Error writing gateway MCP server resolve cache", error);
+    }
+  }
+
   /**
    * Drops every cached resolve context for an organization. Call this after any
    * change that alters what /resolve would answer: connections, credentials,
@@ -319,7 +399,10 @@ export class GatewayResolveCache {
         ...keys.map((key) => this.redis!.del(key)),
         markCacheEntriesInvalidated(
           this.redis!,
-          [virtualModelsCacheKey(organizationId)],
+          [
+            virtualModelsCacheKey(organizationId),
+            mcpServersCacheKey(organizationId),
+          ],
           invalidatedEntryTtlSeconds,
         ),
       ]);

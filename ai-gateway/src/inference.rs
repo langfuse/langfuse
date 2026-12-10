@@ -21,8 +21,8 @@ use crate::{
         Route,
     },
     resolution::{
-        ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, RateLimitKind,
-        ResolutionError, ResolvedRequestContext,
+        ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, McpResolvedContext,
+        RateLimitKind, ResolutionError, ResolvedRequestContext,
     },
 };
 
@@ -50,6 +50,8 @@ pub(crate) fn resolution_origin(error: &ResolutionError) -> (ErrorOrigin, &'stat
         R::ReasoningLevelNotAllowed => (ErrorOrigin::Client, "reasoning_level_not_allowed"),
         R::FastModeNotAllowed => (ErrorOrigin::Client, "fast_mode_not_allowed"),
         R::NoRoute => (ErrorOrigin::Client, "no_route"),
+        R::McpNotEnabled => (ErrorOrigin::Client, "mcp_not_enabled"),
+        R::McpServerNotFound => (ErrorOrigin::Client, "mcp_server_not_found"),
         R::RateLimited(limit) => (ErrorOrigin::Client, rate_limited_reason(limit.kind())),
         R::SpendLimitExceeded(_) => (ErrorOrigin::Client, "spend_limit_exceeded"),
         R::SpendLimitUnavailable => (ErrorOrigin::Gateway, "spend_limit_unavailable"),
@@ -270,6 +272,34 @@ impl InferenceService {
 
     pub fn telemetry(&self) -> Option<crate::telemetry::Telemetry> {
         self.telemetry.clone()
+    }
+
+    pub(crate) fn telemetry_ref(&self) -> Option<&crate::telemetry::Telemetry> {
+        self.telemetry.as_ref()
+    }
+
+    pub(crate) fn mcp_client(&self) -> &reqwest_middleware::ClientWithMiddleware {
+        self.provider.mcp_client()
+    }
+
+    pub(crate) fn mcp_outbound_policy(&self) -> &crate::providers::OutboundPolicy {
+        self.provider.outbound_policy()
+    }
+
+    pub(crate) fn mcp_execution_limits(&self) -> crate::config::ExecutionLimits {
+        self.provider.execution_limits()
+    }
+
+    pub(crate) async fn resolve_mcp(
+        &self,
+        gateway_key: &str,
+        server_name: &str,
+        request_bytes: usize,
+        correlation: &RequestCorrelation,
+    ) -> Result<McpResolvedContext, ResolutionError> {
+        self.control_plane
+            .resolve_mcp(gateway_key, server_name, request_bytes, correlation.id())
+            .await
     }
 
     /// Pending spend counter writes and limit reports, to drain on shutdown.

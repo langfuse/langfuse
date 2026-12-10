@@ -6,7 +6,7 @@ use axum::{
     extract::{Request, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{any, get, post},
 };
 use http_body_util::BodyExt;
 use serde::Serialize;
@@ -31,9 +31,18 @@ use crate::{
 const MAX_GATEWAY_KEY_BYTES: usize = 8192;
 
 #[derive(Clone)]
-struct InferenceRouteState {
+pub(crate) struct InferenceRouteState {
     inference: Option<Arc<InferenceService>>,
     lifecycle: GatewayLifecycleState,
+}
+
+impl InferenceRouteState {
+    pub(crate) fn ready_inference(&self) -> Option<Arc<InferenceService>> {
+        self.inference
+            .as_ref()
+            .filter(|_| self.lifecycle.is_ready())
+            .cloned()
+    }
 }
 
 /// Build inference routes. An unconfigured or draining service returns 503.
@@ -57,6 +66,7 @@ pub fn router(inference: Option<InferenceService>, lifecycle: GatewayLifecycleSt
             post(handle_count_tokens),
         )
         .route("/anthropic/v1/models", get(handle_anthropic_models))
+        .route("/mcp/{server_name}", any(crate::mcp::handle_mcp))
         .with_state(InferenceRouteState {
             inference: inference.map(Arc::new),
             lifecycle,
@@ -667,6 +677,8 @@ impl InferenceHttpError {
                     R::ReasoningLevelNotAllowed => "reasoning_level_not_allowed",
                     R::FastModeNotAllowed => "fast_mode_not_allowed",
                     R::NoRoute => "no_route",
+                    R::McpNotEnabled => "mcp_not_enabled",
+                    R::McpServerNotFound => "mcp_server_not_found",
                     R::RateLimited(limit) => rate_limited_reason(limit.kind()),
                     R::SpendLimitExceeded(_) => "spend_limit_exceeded",
                     R::SpendLimitUnavailable => "spend_limit_unavailable",
@@ -948,6 +960,18 @@ fn classify_resolution(error: &ResolutionError) -> Classification {
             "No eligible provider connection",
             "invalid_request_error",
             "no_route",
+        ),
+        R::McpNotEnabled => (
+            StatusCode::FORBIDDEN,
+            "MCP gateway is not enabled in this environment",
+            "permission_error",
+            "mcp_not_enabled",
+        ),
+        R::McpServerNotFound => (
+            StatusCode::NOT_FOUND,
+            "MCP server not found",
+            "invalid_request_error",
+            "mcp_server_not_found",
         ),
         R::SpendLimitUnpricedModel => SPEND_LIMIT_UNPRICED_MODEL,
         R::GuardrailBlocked(rejection) => (
