@@ -542,6 +542,7 @@ describe("monitorFromPrisma", () => {
     warningThreshold: null,
     noData: { mode: MonitorNoDataModeSchema.enum.SHOW_NO_DATA },
     renotify: { mode: "OFF" as const },
+    notifyOnRecovery: true,
     severity: MonitorSeveritySchema.enum.UNKNOWN,
     severityChangedAt: null,
     alertedAt: null,
