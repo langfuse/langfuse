@@ -4,10 +4,10 @@ import { clsx } from "clsx";
 import { type ReactNode, useState } from "react";
 import { useMediaQuery } from "react-responsive";
 
-import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
-import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
-import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text";
-import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
+import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard.pure";
+import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants.pure";
+import { getPlainTextFromReactNode } from "@/src/utils/react-node-plain-text.pure";
+import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList.pure";
 
 export type ChartLegendItem = {
   id: string;

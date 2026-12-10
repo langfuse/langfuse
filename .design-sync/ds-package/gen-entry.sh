@@ -67,10 +67,10 @@ JS
   echo 'import "./process-shim.js"; // must stay first - see gen-entry.sh'
   echo 'import "./public-assets.js";'
   (cd "$D" && find . -name '*.tsx' ! -name '*.stories.tsx' ! -name '*.test.tsx' ! -name '*.clienttest.tsx' \
-    ! -path './internal/*' ! -path './charts/ChartLegend.tsx' | LC_ALL=C sort) \
+    ! -path './internal/*' ! -path './charts/internal/ChartLegend.pure.tsx' | LC_ALL=C sort) \
     | sed 's|^\./||; s|\.tsx$||' | while read -r p; do echo "export * from \"$D/$p\";"; done
   echo "export * from \"$D/charts/constants\";"
-  echo "export { ChartLegend } from \"$D/internal/charts/ChartLegend\";"
+  echo "export { ChartLegend } from \"$D/charts/internal/ChartLegend.pure\";"
   # Shared app components (web/src/components outside design-system) that have
   # stories. Named exports, not `export *`: their modules also export helpers
   # and shadcn primitives whose names clash with DS components. Components a

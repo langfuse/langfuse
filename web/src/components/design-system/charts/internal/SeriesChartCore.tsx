@@ -11,7 +11,7 @@ import { CartesianChart } from "@/src/components/design-system/charts/internal/C
 import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
-import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend";
+import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend.pure";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 
 type LineChartValues = {
