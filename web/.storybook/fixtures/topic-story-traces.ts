@@ -357,6 +357,8 @@ export const outcomeGroupsStory = groupedStoryFacet({
           ["Feature not in the current plan", 11],
         ],
       ],
+      // No topics in the window: the map must not draw it.
+      ["quiet", "Billing disputes", [-30, -60], []],
     ] as const
   ).map(([id, groupName, center, topics]) => ({
     id,

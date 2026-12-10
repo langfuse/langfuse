@@ -58,10 +58,13 @@ export function prepareTopicGroups(
       .toSorted((a, b) => b.count - a.count);
   const sum = (items: TopicDisplay[]) =>
     items.reduce((total, topic) => total + topic.count, 0);
-  const groups = facet.groups.map((group) => {
-    const leaves = members(group.id);
-    return { ...group, leaves, count: sum(leaves) };
-  });
+  // A group with no topics in the window gets no tile.
+  const groups = facet.groups
+    .map((group) => {
+      const leaves = members(group.id);
+      return { ...group, leaves, count: sum(leaves) };
+    })
+    .filter((group) => group.leaves.length > 0);
   const ordered = groups.every((group) => group.kind === "label")
     ? groups
     : groups.toSorted((a, b) => b.count - a.count);

@@ -1109,9 +1109,10 @@ function TopicsWorkspaceContent({
                           view={resultsView}
                           traceFilters={traceFilters}
                           tracePanelRef={setTracePanel}
-                          // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed.
+                          // Grouped views keep Unassigned on the map or in the rail, so its traces stay listed; handheld is never grouped.
                           showUnassigned={
-                            facetGroups.groups.length > 0 || showUnassigned
+                            (facetGroups.groups.length > 0 && !isHandheld) ||
+                            showUnassigned
                           }
                           groupControls={
                             facetGroups.groups.length > 0

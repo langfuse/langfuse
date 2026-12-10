@@ -101,7 +101,9 @@ export function ScatterTopicsView({
           ...visibleGroups
             .flatMap((group) => group.topics)
             .toSorted((a, b) => b.count - a.count),
-          ...(unassignedTopic && !groupControls?.openGroupId
+          ...(unassignedTopic &&
+          !groupControls?.openGroupId &&
+          groupControls?.showUnassigned
             ? [unassignedTopic]
             : []),
         ]
@@ -137,9 +139,12 @@ export function ScatterTopicsView({
     searchFacet,
     traceFilters.searchQuery,
   );
-  const selected = [...topics, ...groupedTopics].find(
-    (topic) => topic.id === selectedTopicId,
-  );
+  // Collapsed, Unassigned has no row but can still be picked from the rail.
+  const selected = [
+    ...topics,
+    ...groupedTopics,
+    ...(unassignedTopic ? [unassignedTopic] : []),
+  ].find((topic) => topic.id === selectedTopicId);
   const selectedGroup = topicGroup(groups, selected?.id);
   // With a group open and nothing picked or typed, the list holds that group's traces.
   const listedGroup =
