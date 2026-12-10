@@ -76,7 +76,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {

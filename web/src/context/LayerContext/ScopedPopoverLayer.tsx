@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { PopoverLayerProvider } from "./PopoverLayerProvider";
+import { PopoverLayerProvider } from "./PopoverLayerProvider.pure";
 
 /** ScopedPopoverLayer keeps its children's popovers in a container rendered right after them, inside the same subtree. */
 export function ScopedPopoverLayer({

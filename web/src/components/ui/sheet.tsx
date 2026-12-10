@@ -9,7 +9,7 @@ import { X } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 import { LayerContainerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider.pure";
 
 const Sheet = SheetPrimitive.Root;
 
