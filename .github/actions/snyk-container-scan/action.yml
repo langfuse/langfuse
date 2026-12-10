@@ -1,0 +1,51 @@
+name: Scan a published container with Snyk
+description: Scan a linux/amd64 image by digest and write a normalized snyk.sarif report.
+inputs:
+  dockerfile:
+    description: Path to the Dockerfile used to build the image
+    required: true
+  image-reference:
+    description: Published image reference including its digest
+    required: true
+  snyk-token:
+    description: Snyk API token
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Set up Snyk CLI
+      uses: snyk/actions/setup@9adf32b1121593767fc3c057af55b55db032dc04 # v1.0.0
+      with:
+        snyk-version: v1.1304.0
+    - name: Scan published image
+      shell: bash
+      env:
+        SNYK_TOKEN: ${{ inputs.snyk-token }}
+        DOCKERFILE: ${{ inputs.dockerfile }}
+        IMAGE_REFERENCE: ${{ inputs.image-reference }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$SNYK_TOKEN" ]]; then
+          echo "::error::SNYK_TOKEN is not configured for the scan job"
+          exit 1
+        fi
+        echo "Scanning $IMAGE_REFERENCE (linux/amd64)"
+        status=0
+        snyk container test "$IMAGE_REFERENCE" \
+          --platform=linux/amd64 \
+          --file="$DOCKERFILE" \
+          --sarif-file-output=snyk.sarif || status=$?
+        # Snyk exits 1 for findings; only scanner failures should fail the job.
+        if (( status > 1 )); then
+          exit "$status"
+        fi
+        if [[ ! -s snyk.sarif ]]; then
+          echo "::error::Snyk did not produce a SARIF report"
+          exit 1
+        fi
+        # GitHub Code Scanning requires security-severity to be a numeric string.
+        sed -i \
+          -e 's/"security-severity": "undefined"/"security-severity": "0"/g' \
+          -e 's/"security-severity": "null"/"security-severity": "0"/g' \
+          -e 's/"security-severity": null/"security-severity": "0"/g' \
+          snyk.sarif

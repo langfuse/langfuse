@@ -1,0 +1,76 @@
+name: Rescan published containers
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  rescan:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: snyk
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [web, worker]
+        # Production needs its own deployment digest before it can be rescanned.
+        branch: [main, v3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve published image
+        id: image
+        env:
+          IMAGE: ${{ matrix.service == 'web' && 'langfuse/langfuse' || 'langfuse/langfuse-worker' }}
+          TAG: ${{ matrix.branch == 'v3' && '3' || '4' }}
+        run: |
+          set -euo pipefail
+          docker pull --platform=linux/amd64 "$IMAGE:$TAG"
+          reference="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
+          revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$TAG")"
+          if [[ ! "$revision" =~ ^[a-f0-9]{40}$ || ! "${reference##*@}" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Published image is missing a valid source revision or digest"
+            exit 1
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "reference=$IMAGE@${reference##*@}" >> "$GITHUB_OUTPUT"
+      - name: Verify image revision belongs to the target branch
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REVISION: ${{ steps.image.outputs.revision }}
+          BRANCH: ${{ matrix.branch }}
+        with:
+          script: |
+            const { REVISION, BRANCH } = process.env;
+            const { data } = await github.rest.repos.compareCommitsWithBasehead({
+              ...context.repo,
+              basehead: `${REVISION}...${BRANCH}`,
+              per_page: 1,
+            });
+            if (data.behind_by !== 0) {
+              core.setFailed(`Published image revision ${REVISION} is not on ${BRANCH}`);
+            }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ steps.image.outputs.revision }}
+          path: image-source
+      - name: Scan published image
+        uses: ./.github/actions/snyk-container-scan
+        with:
+          dockerfile: image-source/${{ matrix.service }}/Dockerfile
+          image-reference: ${{ steps.image.outputs.reference }}
+          snyk-token: ${{ secrets.SNYK_TOKEN }}
+      - name: Upload result to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81 # v4.37.3
+        with:
+          sarif_file: snyk.sarif
+          category: snyk-container-${{ matrix.service }}
+          ref: refs/heads/${{ matrix.branch }}
+          sha: ${{ steps.image.outputs.revision }}
