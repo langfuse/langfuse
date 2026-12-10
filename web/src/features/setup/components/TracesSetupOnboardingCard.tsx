@@ -12,6 +12,9 @@ import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseE
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { OpenInAgentButton } from "@/src/features/open-in-agent/components/OpenInAgentButton/OpenInAgentButton";
+import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
+import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
 import { getSystemRoles } from "@langfuse/shared/rbac";
 import { Check, Copy, LockIcon, Sparkles } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
@@ -20,21 +23,26 @@ import { useState } from "react";
 import { showToast } from "@/src/features/notifications/showToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
-const SKILLS_INSTALL_COMMAND =
-  "Install the Langfuse AI skill from github.com/langfuse/skills and use it to add tracing to this application with Langfuse following best practices.";
 const MANUAL_TRACING_DOCS_URL =
   "https://langfuse.com/docs/observability/get-started";
 const CREATE_API_KEYS_DESCRIPTION =
   "Your application needs API keys to send traces to Langfuse.";
 
 function CopyableSnippet({
+  projectId,
   value,
   onCopy,
 }: {
+  projectId: string;
   value: string;
   onCopy?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [isOpenedInTool, setIsOpenedInTool] = useState(false);
+  const { rememberedTool, openInTool } = useOpenInAgent(
+    projectId,
+    tracingSetupPrompt.id,
+  );
 
   const handleCopy = async () => {
     try {
@@ -56,23 +64,38 @@ function CopyableSnippet({
   };
 
   return (
-    <div className="bg-muted/50 flex items-center gap-4 rounded-2xl border p-5 shadow-xs">
-      <code className="min-w-0 flex-1 font-mono text-xs leading-6 break-words whitespace-pre-wrap sm:text-sm">
-        {value}
-      </code>
-      <Button
-        variant="outline"
-        size="sm"
-        className="shrink-0 gap-2"
-        onClick={() => handleCopy()}
-      >
-        {copied ? (
-          <Check size="base" color="default" />
-        ) : (
-          <Copy size="base" color="default" />
-        )}
-        {copied ? "Copied" : "Copy prompt"}
-      </Button>
+    <div className="flex flex-col gap-2">
+      <div className="bg-muted/50 flex items-center gap-4 rounded-2xl border p-5 shadow-xs">
+        <code className="min-w-0 flex-1 font-mono text-xs leading-6 break-words whitespace-pre-wrap sm:text-sm">
+          {value}
+        </code>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0 gap-2"
+          onClick={() => handleCopy()}
+        >
+          {copied ? (
+            <Check size="base" color="default" />
+          ) : (
+            <Copy size="base" color="default" />
+          )}
+          {copied ? "Copied" : "Copy prompt"}
+        </Button>
+        <OpenInAgentButton
+          prompt={value}
+          rememberedTool={rememberedTool}
+          onOpenIn={(tool, href) => {
+            setIsOpenedInTool(true);
+            openInTool(tool, href);
+          }}
+        />
+      </div>
+      {isOpenedInTool ? (
+        <p className="text-muted-foreground text-xs">
+          Nothing happened? Copy the prompt instead.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -188,7 +211,8 @@ export function TracesSetupOnboardingCard({
           content: (
             <>
               <CopyableSnippet
-                value={SKILLS_INSTALL_COMMAND}
+                projectId={projectId}
+                value={tracingSetupPrompt.build({})}
                 onCopy={() =>
                   capture("onboarding:tracing_agent_prompt_copy_clicked", {
                     projectId,
