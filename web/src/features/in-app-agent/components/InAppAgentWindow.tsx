@@ -83,11 +83,16 @@ import {
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
-import { InAppAgentAskButton } from "@/src/features/in-app-agent/components/InAppAgentAskButton";
 
 const AUTO_SCROLL_THRESHOLD_PX = 50;
 // Enter alone sends in the window; Shift+Enter breaks the line.
-const WINDOW_SUBMIT_KEYS = ["Enter"] as const;
+const WINDOW_SUBMIT_SHORTCUT = { keys: ["Enter"] } as const;
+// A starter previews its prompt from the pointer or from keyboard focus.
+type StarterPreviewSource = "pointer" | "focus";
+const NO_STARTER_PREVIEW: Record<StarterPreviewSource, string | null> = {
+  pointer: null,
+  focus: null,
+};
 const SCROLL_DIRECTION_TOLERANCE_PX = 1;
 function isViewportNearBottom(viewport: HTMLElement) {
   return (
@@ -121,7 +126,10 @@ function InAppAgentQuickActionPicker({
   initialContext: InAppAgentQuickActionContext;
   isDisabled: boolean;
   /** Prompt of the hovered or focused starter, null once it leaves. */
-  onPreviewPrompt: (prompt: string | null) => void;
+  onPreviewPrompt: (
+    source: StarterPreviewSource,
+    prompt: string | null,
+  ) => void;
   onSelectAction: (
     action: InAppAgentQuickAction,
     context: InAppAgentQuickActionContext,
@@ -141,6 +149,8 @@ function InAppAgentQuickActionPicker({
           value={selectedContext}
           onValueChange={(value) => {
             if (isInAppAgentQuickActionContext(value)) {
+              // The starters under the pointer are replaced without a leave.
+              onPreviewPrompt("pointer", null);
               setSelectedContext(value);
             }
           }}
@@ -168,16 +178,16 @@ function InAppAgentQuickActionPicker({
             className="group h-9 w-full justify-between gap-2 rounded-lg px-3 text-left"
             disabled={isDisabled}
             onMouseEnter={() => {
-              onPreviewPrompt(action.prompt);
+              onPreviewPrompt("pointer", action.prompt);
             }}
             onMouseLeave={() => {
-              onPreviewPrompt(null);
+              onPreviewPrompt("pointer", null);
             }}
             onFocus={() => {
-              onPreviewPrompt(action.prompt);
+              onPreviewPrompt("focus", action.prompt);
             }}
             onBlur={() => {
-              onPreviewPrompt(null);
+              onPreviewPrompt("focus", null);
             }}
             onClick={() => {
               onSelectAction(action, selectedContext, position);
@@ -195,6 +205,23 @@ function InAppAgentQuickActionPicker({
       </div>
     </>
   );
+}
+
+/** The previewed starter prompt stands in for the placeholder. */
+function getComposerPlaceholder({
+  hasPromptPreview,
+  hasUserMessage,
+}: {
+  hasPromptPreview: boolean;
+  hasUserMessage: boolean;
+}) {
+  if (hasPromptPreview) {
+    return undefined;
+  }
+  if (hasUserMessage) {
+    return "Ask a follow-up…";
+  }
+  return "Let me know what I can do for you...";
 }
 
 function formatScreenContextNotice(
@@ -622,9 +649,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
     isAssistantTurnInProgress,
   );
   const [input, setInput] = useState("");
-  // Prompt of the starter under the pointer or keyboard focus. It stands in
-  // for the placeholder, so it only previews while the field is empty.
-  const [previewedPrompt, setPreviewedPrompt] = useState<string | null>(null);
+  // Prompt of the starter under the pointer, else of the one with keyboard
+  // focus. It stands in for the placeholder, so it only previews while the
+  // field is empty.
+  const [starterPreview, setStarterPreview] = useState(NO_STARTER_PREVIEW);
   const [isConversationHistoryOpen, setIsConversationHistoryOpen] =
     useState(false);
   // Same conversations the launcher counts, narrowed to the ones behind this
@@ -639,7 +667,13 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   const hasUserMessage = messages.some((message) => message.role === "user");
   // The starters only show on an empty conversation.
   const promptPreview =
-    messages.length === 0 && !input ? previewedPrompt : null;
+    messages.length === 0 && !input
+      ? (starterPreview.pointer ?? starterPreview.focus)
+      : null;
+  const placeholder = getComposerPlaceholder({
+    hasPromptPreview: promptPreview !== null,
+    hasUserMessage,
+  });
   // A turn in flight belongs to a conversation even before its first message.
   const hasConversation =
     selectedConversationId !== undefined ||
@@ -663,6 +697,9 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   });
 
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
+    // Sending removes the starters without a leave or blur to clear it.
+    setStarterPreview(NO_STARTER_PREVIEW);
+
     const trimmedContent = content.trim();
 
     if (!trimmedContent || isSubmitDisabled) {
@@ -999,9 +1036,13 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                     focusedActions={focusedQuickActions}
                     initialContext={quickActionContext}
                     isDisabled={isSubmitDisabled}
-                    onPreviewPrompt={setPreviewedPrompt}
+                    onPreviewPrompt={(source, prompt) => {
+                      setStarterPreview((current) => ({
+                        ...current,
+                        [source]: prompt,
+                      }));
+                    }}
                     onSelectAction={(action, context, position) => {
-                      setPreviewedPrompt(null);
                       capture("in_app_agent:quick_action_started", {
                         quickActionKey: action.id,
                         quickActionCategory: context,
@@ -1145,13 +1186,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 }}
                 disabled={isComposerDisabled}
                 aria-label="Message Halo"
-                placeholder={
-                  promptPreview
-                    ? undefined
-                    : hasUserMessage
-                      ? "Ask a follow-up…"
-                      : "Let me know what I can do for you..."
-                }
+                placeholder={placeholder}
                 rows={2}
                 className="placeholder:text-foreground-tertiary block max-h-40 w-full resize-none overflow-y-auto border-0 bg-transparent p-0 text-base leading-normal shadow-none ring-0 outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60"
               />
@@ -1175,9 +1210,10 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                   }}
                 />
               ) : (
-                <InAppAgentAskButton
+                <DsButton
+                  text="Ask"
+                  shortcut={WINDOW_SUBMIT_SHORTCUT}
                   disabled={isSubmitDisabled || !input.trim()}
-                  shortcutKeys={WINDOW_SUBMIT_KEYS}
                   onClick={() => {
                     submitInput(input);
                   }}

@@ -266,6 +266,31 @@ describe("InAppAgentWindow quick actions", () => {
     fireEvent.mouseLeave(starter);
     expect(screen.queryByText("Analyze this trace.")).not.toBeInTheDocument();
   });
+
+  it("keeps a focused starter's preview when the pointer passes over it", () => {
+    render(
+      windowElement({
+        focusedQuickActions: [
+          {
+            id: "analyze-this-trace",
+            label: "Analyze this trace",
+            description: "Run structured error analysis on this trace",
+            icon: ScanSearch,
+            prompt: "Analyze this trace.",
+          },
+        ],
+      }),
+    );
+    const starter = screen.getByRole("button", { name: /^Analyze this trace/ });
+
+    fireEvent.focus(starter);
+    fireEvent.mouseEnter(starter);
+    fireEvent.mouseLeave(starter);
+    expect(screen.getByText("Analyze this trace.")).toBeInTheDocument();
+
+    fireEvent.blur(starter);
+    expect(screen.queryByText("Analyze this trace.")).not.toBeInTheDocument();
+  });
 });
 
 describe("InAppAgentWindow conversation history", () => {
