@@ -1,6 +1,10 @@
 import { useMemo } from "react";
 import { X } from "@langfuse/icons";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
+import {
+  DropdownMenu,
+  type DropdownMenuItemDefinition,
+} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import {
   Select,
@@ -20,10 +24,16 @@ import { SCORE_LEVEL_TAGS } from "@/src/features/experiments/constants/charts";
 import { MetricStripMessage } from "@/src/components/metric-strip/MetricStripMessage";
 import {
   METRIC_STRIP_TRIGGER_CLASS,
+  MetricStripTrigger,
   metricStripTriggerClasses,
 } from "@/src/components/metric-strip/MetricStripTrigger";
 import { cn } from "@/src/utils/tailwind";
 import { type ExperimentChartSlot } from "@/src/features/experiments/hooks/useExperimentCharts";
+
+const CHART_TYPE_LABELS: Record<ExperimentChartSlot["chartType"], string> = {
+  line: "Line",
+  bar: "Bar",
+};
 
 const EMPTY_PLOT = (
   <MetricStripMessage message="No values for these experiments" />
@@ -132,16 +142,29 @@ export function ExperimentMetricStrip({
     };
   }, [widgetConfig, orderedExperiments, fromTimestamp, toTimestamp]);
 
-  const handleChartTypeChange = (value: string) => {
-    if (value === "line" || value === "bar") onChartTypeChange(value);
-  };
+  const chartTypeItems: DropdownMenuItemDefinition[] = [
+    {
+      type: "radio",
+      id: "line",
+      title: CHART_TYPE_LABELS.line,
+      checked: slot.chartType === "line",
+      onSelect: () => onChartTypeChange("line"),
+    },
+    {
+      type: "radio",
+      id: "bar",
+      title: CHART_TYPE_LABELS.bar,
+      checked: slot.chartType === "bar",
+      onSelect: () => onChartTypeChange("bar"),
+    },
+  ];
 
   return (
     <section
       className="group/chart flex h-full min-h-[130px] min-w-0 flex-col"
       aria-label={`Chart: ${label}`}
     >
-      <div className="flex min-h-8 min-w-0 items-center gap-1.5 pl-2">
+      <div className="flex min-h-8 min-w-0 items-center gap-1.5 pr-1 pl-2">
         <div className="min-w-0 flex-1">
           <Select value={slot.metricId} onValueChange={onMetricChange}>
             <SelectTrigger
@@ -196,21 +219,25 @@ export function ExperimentMetricStrip({
           </Select>
         </div>
         {!isCategorical && (
-          <Select value={slot.chartType} onValueChange={handleChartTypeChange}>
-            <SelectTrigger
-              aria-label="Chart type"
-              className="h-6 w-auto gap-1 border-0 px-1 text-xs opacity-0 shadow-none group-focus-within/chart:opacity-100 group-hover/chart:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="line">Line</SelectItem>
-              <SelectItem value="bar">Bar</SelectItem>
-            </SelectContent>
-          </Select>
+          <DropdownMenu
+            ariaLabel="Chart type"
+            placement="bottom-end"
+            items={chartTypeItems}
+          >
+            {({ getTriggerProps }) => (
+              <div className="flex shrink-0 items-center opacity-0 group-focus-within/chart:opacity-100 group-hover/chart:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100">
+                <MetricStripTrigger
+                  {...getTriggerProps()}
+                  ariaLabel="Chart type"
+                  label={CHART_TYPE_LABELS[slot.chartType]}
+                  variant="aggregation"
+                />
+              </div>
+            )}
+          </DropdownMenu>
         )}
         {canRemove && (
-          <div className="opacity-0 group-focus-within/chart:opacity-100 group-hover/chart:opacity-100 [@media(hover:none)]:opacity-100">
+          <div className="flex shrink-0 items-center opacity-0 group-focus-within/chart:opacity-100 group-hover/chart:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100">
             <IconButton
               icon={X}
               label={`Remove ${label} chart`}
