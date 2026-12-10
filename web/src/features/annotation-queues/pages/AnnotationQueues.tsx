@@ -1,7 +1,7 @@
 import { useRouter } from "next/router";
 import { AnnotationQueuesTable } from "@/src/features/annotation-queues/components/AnnotationQueuesTable";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { SupportOrUpgradePage } from "@/src/ee/features/billing/components/SupportOrUpgradePage";
+import { RoleLockedPage } from "@/src/features/rbac/components/RoleLockedPage";
 import Page from "@/src/components/layouts/Page";
 import { AnnotationQueuesOnboarding } from "@/src/components/onboarding/AnnotationQueuesOnboarding";
 import { api } from "@/src/utils/api";
@@ -41,7 +41,7 @@ export default function AnnotationQueues() {
 
   const showOnboarding = !isLoading && !hasAnyQueue;
 
-  if (!hasAccess) return <SupportOrUpgradePage />;
+  if (!hasAccess) return <RoleLockedPage />;
 
   return (
     <ConnectedAnnotationQueueFormDialogController
