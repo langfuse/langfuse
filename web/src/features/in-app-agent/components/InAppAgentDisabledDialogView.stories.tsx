@@ -1,4 +1,4 @@
-import { fn } from "storybook/test";
+import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -24,7 +24,12 @@ function InAppAgentDisabledDialogDemo(
       renderDialog={() => <InAppAgentDisabledDialogView {...props} />}
     >
       {({ openDialog }) => (
-        <Button onClick={() => openDialog(true)} text="Open dialog" />
+        <Button
+          onClick={() => {
+            openDialog(true);
+          }}
+          text="Open dialog"
+        />
       )}
     </DialogController>
   );
@@ -106,4 +111,29 @@ export const AdminsUnknown = meta.story({
     onEmailAdmins: fn(),
   },
   render: () => <AskAdminDialogDemo canEmailAdmins={false} />,
+});
+
+export const TestCopyRequestConfirms = meta.story({
+  name: "(Test) Copy request confirms on the button and in a toast",
+  args: AskAdmin.input.args,
+  render: () => <AskAdminDialogDemo canEmailAdmins />,
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+
+    try {
+      await userEvent.click(
+        await body.findByRole("button", { name: "Copy request" }),
+      );
+
+      await expect(copy).toHaveBeenCalledWith(SAMPLE_REQUEST);
+      await waitFor(async () => {
+        await expect(body.getByText("Request copied")).toBeVisible();
+      });
+      // The button keeps focus through its label change.
+      await expect(body.getByRole("button", { name: "Copied" })).toHaveFocus();
+    } finally {
+      copy.mockRestore();
+    }
+  },
 });
