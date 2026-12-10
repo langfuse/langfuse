@@ -8,6 +8,7 @@ import {
 import { groupRoleGrants } from "@langfuse/shared/rbac";
 import {
   ForbiddenError,
+  LangfuseConflictError,
   LangfuseNotFoundError,
   hasProjectAccessByRole,
   projectRoleAccessRights,
@@ -17,6 +18,7 @@ import {
   addGroupMembers,
   deleteGroup,
   groupMemberUserIds,
+  groupUniqueViolation,
   removeGroupMembers,
   roleOf,
   setGroupRole,
@@ -96,20 +98,30 @@ export async function listOrgMembersForGroups(db: Db, orgId: string) {
   return memberships.map(({ user }) => user);
 }
 
+// Group names are unique per org (case-sensitive).
+function throwIfDuplicateName(error: unknown): never {
+  if (groupUniqueViolation(error) === "displayName") {
+    throw new LangfuseConflictError("A group with this name already exists");
+  }
+  throw error;
+}
+
 export async function createGroup(
   db: Db,
   session: GroupSession,
   input: { orgId: string; displayName: string },
 ) {
   return db.$transaction(async (tx) => {
-    const group = await tx.group.create({
-      data: {
-        orgId: input.orgId,
-        displayName: input.displayName,
-        source: GroupSource.MANUAL,
-      },
-      select: { id: true, displayName: true, source: true },
-    });
+    const group = await tx.group
+      .create({
+        data: {
+          orgId: input.orgId,
+          displayName: input.displayName,
+          source: GroupSource.MANUAL,
+        },
+        select: { id: true, displayName: true, source: true },
+      })
+      .catch(throwIfDuplicateName);
     await auditLog(
       {
         session,
@@ -131,11 +143,13 @@ export async function renameGroup(
 ) {
   const before = await findEditableGroupOrThrow(db, input.orgId, input.groupId);
   const { after, userIds } = await db.$transaction(async (tx) => {
-    const after = await tx.group.update({
-      where: { id: before.id },
-      data: { displayName: input.displayName },
-      select: editableGroupSelect,
-    });
+    const after = await tx.group
+      .update({
+        where: { id: before.id },
+        data: { displayName: input.displayName },
+        select: editableGroupSelect,
+      })
+      .catch(throwIfDuplicateName);
     const userIds = await groupMemberUserIds(tx, before.id);
     await auditLog(
       {

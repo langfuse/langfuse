@@ -189,9 +189,31 @@ describe("SCIM Groups API", () => {
       expect(res.body.members).toEqual([]);
     });
 
-    it("allows two groups with the same displayName (Entra ID does)", async () => {
+    it("returns 409 for a duplicate displayName (Entra requires unique names)", async () => {
       const displayName = uniqueName("dup");
       expect((await createGroup({ displayName })).status).toBe(201);
+      const res = await createGroup({ displayName });
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({
+        scimType: "uniqueness",
+        detail:
+          "A group with this displayName already exists in the organization",
+      });
+    });
+
+    it("allows names that differ only in case", async () => {
+      const displayName = uniqueName("case");
+      expect((await createGroup({ displayName })).status).toBe(201);
+      expect(
+        (await createGroup({ displayName: displayName.toUpperCase() })).status,
+      ).toBe(201);
+    });
+
+    it("allows the same displayName in another organization", async () => {
+      const displayName = uniqueName("shared-name");
+      await prisma.group.create({
+        data: { orgId: otherOrgId, displayName, source: "SCIM" },
+      });
       expect((await createGroup({ displayName })).status).toBe(201);
     });
 
@@ -206,7 +228,11 @@ describe("SCIM Groups API", () => {
         externalId,
       });
       expect(res.status).toBe(409);
-      expect(res.body).toMatchObject({ scimType: "uniqueness" });
+      expect(res.body).toMatchObject({
+        scimType: "uniqueness",
+        detail:
+          "A group with this externalId already exists in the organization",
+      });
     });
 
     it("returns 400 when displayName is missing", async () => {
@@ -617,6 +643,17 @@ describe("SCIM Groups API", () => {
         { op: "replace", path: "externalId", value: taken },
       ]);
       expect(res.status).toBe(409);
+    });
+
+    it("returns 409 when renaming to a displayName already in use", async () => {
+      const taken = uniqueName("taken-name");
+      await createGroup({ displayName: taken });
+      const created = await createGroup({ displayName: uniqueName("rename") });
+      const res = await patchGroup(created.body.id, [
+        { op: "replace", path: "displayName", value: taken },
+      ]);
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ scimType: "uniqueness" });
     });
 
     it("returns 400 without the PatchOp schema", async () => {

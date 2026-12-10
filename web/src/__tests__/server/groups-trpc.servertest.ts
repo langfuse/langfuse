@@ -169,6 +169,28 @@ describe("groups CRUD from the UI", () => {
     expect(await storedRoles(created.id)).toEqual([]);
   });
 
+  it("rejects a name already used in the org, but allows a different case", async () => {
+    const { org, caller } = await prepare();
+    await expect(
+      caller.groups.create({ orgId: org.id, displayName: "engineering" }),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "A group with this name already exists",
+    });
+
+    const other = await caller.groups.create({
+      orgId: org.id,
+      displayName: "Engineering",
+    });
+    await expect(
+      caller.groups.rename({
+        orgId: org.id,
+        groupId: other.id,
+        displayName: "engineering",
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
   it("rejects an empty name", async () => {
     const { org, caller } = await prepare();
     await expect(

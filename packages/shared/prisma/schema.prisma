@@ -940,7 +940,7 @@ model Group {
   id              String            @id @default(cuid())
   orgId           String            @map("org_id")
   organization    Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  // Not unique: Entra ID allows several groups with the same name.
+  // Unique per org (case-sensitive): Entra ID requires SCIM apps to keep group names unique.
   displayName     String            @map("display_name")
   // Unique per org when set (partial index in the migration).
   externalId      String?           @map("external_id")
@@ -953,7 +953,7 @@ model Group {
   gatewayGuardrailAssignments GatewayGuardrailAssignment[]
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[]
 
-  @@index([orgId, displayName])
+  @@unique([orgId, displayName])
   @@map("groups")
 }
 
