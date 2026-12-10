@@ -332,10 +332,83 @@ const RESERVED_EXTRA_HEADERS: &[&str] = &[
     "x-api-key",
 ];
 
+/// Headers that virtual-model header overrides (`set`/`remove`) and caller
+/// header forwarding (`forward`) must never touch: auth, provider credentials,
+/// HTTP framing, cookies, cloud metadata, and Langfuse control headers.
+const FORBIDDEN_VIRTUAL_MODEL_HEADERS: &[&str] = &[
+    "accept-encoding",
+    "api-key",
+    "authorization",
+    "connection",
+    "content-encoding",
+    "content-length",
+    "content-type",
+    "cookie",
+    "forwarded",
+    "host",
+    "keep-alive",
+    "metadata",
+    "metadata-flavor",
+    "proxy-authorization",
+    "proxy-connection",
+    "set-cookie",
+    "te", // codespell:ignore
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+    "x-api-key",
+    "x-goog-api-key",
+];
+
+const FORBIDDEN_VIRTUAL_MODEL_HEADER_PREFIXES: &[&str] = &[
+    "proxy-",
+    "x-amz-",
+    "x-aws-ec2-metadata-",
+    "x-forwarded-",
+    "langfuse-",
+    "x-langfuse-",
+];
+
+const RESERVED_PARAM_KEYS: &[&str] = &["model", "stream"];
+const MAX_TARGET_PARAMS: usize = 32;
+const MAX_TARGET_PARAM_KEY_BYTES: usize = 128;
+const MAX_TARGET_PARAM_JSON_BYTES: usize = 16 * 1024;
+const MAX_TARGET_DROP_PARAMS: usize = 32;
+const MAX_TARGET_DROP_PARAM_BYTES: usize = 128;
+const MIN_TARGET_TIMEOUT_MS: u64 = 1_000;
+const MAX_TARGET_TIMEOUT_MS: u64 = 600_000;
+const MAX_TARGET_TTFT_TIMEOUT_MS: u64 = 120_000;
+const MAX_TARGET_RETRIES: u8 = 3;
+const MAX_FALLBACK_STATUS_CODES: usize = 20;
+const MAX_TARGET_HEADERS: usize = 20;
+const MAX_TARGET_HEADER_NAME_BYTES: usize = 128;
+const MAX_TARGET_HEADER_VALUE_BYTES: usize = 4_096;
+
 pub(crate) fn valid_extra_header(name: &str, value: &str) -> bool {
     axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok_and(|name| {
         !RESERVED_EXTRA_HEADERS.contains(&name.as_str()) && !name.as_str().starts_with("proxy-")
     }) && axum::http::HeaderValue::from_str(value).is_ok()
+}
+
+pub(crate) fn valid_virtual_model_header_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > MAX_TARGET_HEADER_NAME_BYTES {
+        return false;
+    }
+    axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok_and(|parsed| {
+        let lower = parsed.as_str();
+        !FORBIDDEN_VIRTUAL_MODEL_HEADERS.contains(&lower)
+            && !FORBIDDEN_VIRTUAL_MODEL_HEADER_PREFIXES
+                .iter()
+                .any(|prefix| lower.starts_with(prefix))
+    })
+}
+
+fn valid_virtual_model_header_value(value: &str) -> bool {
+    value.len() <= MAX_TARGET_HEADER_VALUE_BYTES
+        && value
+            .bytes()
+            .all(|byte| byte == b'\t' || (0x20..=0x7e).contains(&byte))
+        && axum::http::HeaderValue::from_str(value).is_ok()
 }
 
 const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
@@ -546,12 +619,65 @@ pub(crate) struct VirtualModelInfo {
     pub slug: String,
 }
 
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TargetHeaderConfig {
+    #[serde(default)]
+    pub set: BTreeMap<String, String>,
+    #[serde(default)]
+    pub remove: Vec<String>,
+    #[serde(default)]
+    pub forward: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TargetRequestConfig {
+    #[serde(default)]
+    pub default_params: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
+    pub override_params: Option<serde_json::Map<String, serde_json::Value>>,
+    #[serde(default)]
+    pub drop_params: Vec<String>,
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub ttft_timeout_ms: Option<u64>,
+    #[serde(default)]
+    pub retries: Option<u8>,
+    #[serde(default)]
+    pub fallback_status_codes: Option<Vec<u16>>,
+    #[serde(default)]
+    pub headers: Option<TargetHeaderConfig>,
+}
+
+impl TargetRequestConfig {
+    pub(crate) fn has_param_edits(&self) -> bool {
+        self.default_params
+            .as_ref()
+            .is_some_and(|map| !map.is_empty())
+            || self
+                .override_params
+                .as_ref()
+                .is_some_and(|map| !map.is_empty())
+            || !self.drop_params.is_empty()
+    }
+
+    pub(crate) fn forwards_headers(&self) -> bool {
+        self.headers
+            .as_ref()
+            .is_some_and(|headers| !headers.forward.is_empty())
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct RoutingTarget {
     pub connection: ProviderConnection,
     #[serde(default)]
     pub pricing: Option<ModelPricing>,
     pub weight: u32,
+    #[serde(default)]
+    pub request_config: Option<TargetRequestConfig>,
 }
 
 #[derive(Deserialize)]
@@ -627,6 +753,28 @@ impl RoutingPlan {
                 .fallback_steps
                 .iter()
                 .any(|step| step.targets.len() > 1)
+    }
+
+    pub(crate) fn any_target_forwards_headers(&self) -> bool {
+        self.first_step
+            .first_target
+            .request_config
+            .as_ref()
+            .is_some_and(TargetRequestConfig::forwards_headers)
+            || self.first_step.other_targets.iter().any(|target| {
+                target
+                    .request_config
+                    .as_ref()
+                    .is_some_and(TargetRequestConfig::forwards_headers)
+            })
+            || self.fallback_steps.iter().any(|step| {
+                step.targets.iter().any(|target| {
+                    target
+                        .request_config
+                        .as_ref()
+                        .is_some_and(TargetRequestConfig::forwards_headers)
+                })
+            })
     }
 
     pub(crate) fn has_non_empty_step_from(&self, step_index: usize) -> bool {
@@ -920,6 +1068,125 @@ fn valid_connection_credential(connection: &ProviderConnection) -> bool {
     }
 }
 
+fn valid_params_map(map: &serde_json::Map<String, serde_json::Value>) -> bool {
+    if map.len() > MAX_TARGET_PARAMS {
+        return false;
+    }
+    for key in map.keys() {
+        let trimmed = key.trim();
+        if trimmed.is_empty()
+            || trimmed != key
+            || key.len() > MAX_TARGET_PARAM_KEY_BYTES
+            || RESERVED_PARAM_KEYS.contains(&key.as_str())
+        {
+            return false;
+        }
+    }
+    serde_json::to_vec(map).is_ok_and(|bytes| bytes.len() <= MAX_TARGET_PARAM_JSON_BYTES)
+}
+
+fn valid_drop_param_path(path: &str) -> bool {
+    if path.is_empty() || path.len() > MAX_TARGET_DROP_PARAM_BYTES || path.trim() != path {
+        return false;
+    }
+    let mut segments = path.split('.');
+    let Some(first) = segments.next() else {
+        return false;
+    };
+    let root = first.strip_suffix("[*]").unwrap_or(first);
+    if RESERVED_PARAM_KEYS.contains(&root) {
+        return false;
+    }
+    std::iter::once(first).chain(segments).all(|segment| {
+        let base = segment.strip_suffix("[*]").unwrap_or(segment);
+        !base.is_empty()
+            && !base
+                .bytes()
+                .any(|b| b.is_ascii_whitespace() || b == b'[' || b == b']' || b == b'.')
+    })
+}
+
+fn valid_unique_header_names<'a>(names: impl Iterator<Item = &'a str>) -> bool {
+    let mut seen = std::collections::BTreeSet::new();
+    for name in names {
+        if !valid_virtual_model_header_name(name) {
+            return false;
+        }
+        if !seen.insert(name.to_ascii_lowercase()) {
+            return false;
+        }
+    }
+    true
+}
+
+fn valid_target_header_config(headers: &TargetHeaderConfig) -> bool {
+    if headers.set.len() > MAX_TARGET_HEADERS
+        || headers.remove.len() > MAX_TARGET_HEADERS
+        || headers.forward.len() > MAX_TARGET_HEADERS
+    {
+        return false;
+    }
+    if !valid_unique_header_names(headers.set.keys().map(String::as_str))
+        || !headers
+            .set
+            .values()
+            .all(|value| valid_virtual_model_header_value(value))
+    {
+        return false;
+    }
+    valid_unique_header_names(headers.remove.iter().map(String::as_str))
+        && valid_unique_header_names(headers.forward.iter().map(String::as_str))
+}
+
+fn valid_target_request_config(config: &TargetRequestConfig) -> bool {
+    if let Some(default_params) = &config.default_params
+        && !valid_params_map(default_params)
+    {
+        return false;
+    }
+    if let Some(override_params) = &config.override_params
+        && !valid_params_map(override_params)
+    {
+        return false;
+    }
+    if config.drop_params.len() > MAX_TARGET_DROP_PARAMS
+        || !config
+            .drop_params
+            .iter()
+            .all(|path| valid_drop_param_path(path))
+    {
+        return false;
+    }
+    if let Some(timeout_ms) = config.timeout_ms
+        && !(MIN_TARGET_TIMEOUT_MS..=MAX_TARGET_TIMEOUT_MS).contains(&timeout_ms)
+    {
+        return false;
+    }
+    if let Some(ttft_timeout_ms) = config.ttft_timeout_ms
+        && !(MIN_TARGET_TIMEOUT_MS..=MAX_TARGET_TTFT_TIMEOUT_MS).contains(&ttft_timeout_ms)
+    {
+        return false;
+    }
+    if let Some(retries) = config.retries
+        && retries > MAX_TARGET_RETRIES
+    {
+        return false;
+    }
+    if let Some(codes) = &config.fallback_status_codes
+        && (codes.is_empty()
+            || codes.len() > MAX_FALLBACK_STATUS_CODES
+            || !codes.iter().all(|code| (400..=599).contains(code)))
+    {
+        return false;
+    }
+    if let Some(headers) = &config.headers
+        && !valid_target_header_config(headers)
+    {
+        return false;
+    }
+    true
+}
+
 fn valid_provider_connection(connection: &ProviderConnection, expected_format: ApiFormat) -> bool {
     let provider = connection.provider;
     connection.api_format == expected_format
@@ -952,14 +1219,22 @@ pub(super) fn decode(
                 pricing: wire.pricing,
             }
         }
-        2 => {
+        2 | 3 => {
             let steps = wire.steps.ok_or(ResolutionError::InvalidResponse)?;
-            let primary = steps
-                .first()
-                .and_then(|step| step.targets.first())
-                .ok_or(ResolutionError::InvalidResponse)?;
-            if !valid_provider_connection(&primary.connection, expected_format) {
+            if steps.first().is_none_or(|step| step.targets.is_empty()) {
                 return Err(ResolutionError::InvalidResponse);
+            }
+            for step in &steps {
+                for target in &step.targets {
+                    if !valid_provider_connection(&target.connection, expected_format) {
+                        return Err(ResolutionError::InvalidResponse);
+                    }
+                    if let Some(request_config) = &target.request_config
+                        && (wire.version < 3 || !valid_target_request_config(request_config))
+                    {
+                        return Err(ResolutionError::InvalidResponse);
+                    }
+                }
             }
             if let Some(virtual_model) = wire.virtual_model {
                 let plan = RoutingPlan::from_wire(virtual_model, steps)

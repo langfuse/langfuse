@@ -27,6 +27,7 @@ import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
+import { mergeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/mergeVirtualModelConfig";
 import { getServerVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/server/virtualModels/getServerVirtualModelTargetApiFormats";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -62,6 +63,8 @@ import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/sp
 import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
 import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
+  type GatewayVirtualModelConfig,
+  GatewayVirtualModelConfigSchema,
   type GatewayVirtualModelStepStrategy,
   GatewayVirtualModelStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -70,6 +73,7 @@ type GatewayVirtualModelResolvedTarget = {
   connection: CachedResolveContext["connections"][number];
   providerModel: string;
   weight: number;
+  requestConfig?: GatewayVirtualModelConfig;
 };
 
 export type GatewayVirtualModelResolvedStep = {
@@ -246,9 +250,19 @@ export class GatewayApiKeyAuthenticator {
       rows.length > GATEWAY_VIRTUAL_MODEL_MAX_PER_ORGANIZATION;
     const virtualModels: CachedVirtualModel[] = rows.flatMap((row) => {
       const steps = GatewayVirtualModelStepsSchema.safeParse(row.steps).data;
-      return steps && steps.length > 0
-        ? [{ id: row.id, slug: row.slug, steps }]
-        : [];
+      if (!steps || steps.length === 0) return [];
+      const parsedConfig =
+        row.config != null
+          ? GatewayVirtualModelConfigSchema.safeParse(row.config).data
+          : undefined;
+      return [
+        {
+          id: row.id,
+          slug: row.slug,
+          steps,
+          ...(parsedConfig ? { config: parsedConfig } : {}),
+        },
+      ];
     });
     if (!isTruncated) {
       await this.cache.setVirtualModels({
@@ -266,8 +280,17 @@ export class GatewayApiKeyAuthenticator {
     const exactSteps = exact
       ? GatewayVirtualModelStepsSchema.safeParse(exact.steps).data
       : undefined;
+    const exactConfig =
+      exact?.config != null
+        ? GatewayVirtualModelConfigSchema.safeParse(exact.config).data
+        : undefined;
     return exact && exactSteps && exactSteps.length > 0
-      ? { id: exact.id, slug: exact.slug, steps: exactSteps }
+      ? {
+          id: exact.id,
+          slug: exact.slug,
+          steps: exactSteps,
+          ...(exactConfig ? { config: exactConfig } : {}),
+        }
       : null;
   }
 
@@ -323,6 +346,7 @@ export class GatewayApiKeyAuthenticator {
           policySlug: fullSlug,
           steps: buildVirtualModelRouteSteps(
             virtualModel.steps,
+            virtualModel.config,
             context.connections,
             apiFormat,
           ),
@@ -681,6 +705,7 @@ function evaluateModelAccessPolicy(params: {
 
 function buildVirtualModelRouteSteps(
   virtualModelSteps: CachedVirtualModel["steps"],
+  virtualModelConfig: CachedVirtualModel["config"],
   connections: CachedResolveContext["connections"],
   apiFormat: GatewayApiFormat,
 ): GatewayVirtualModelResolvedStep[] {
@@ -702,10 +727,15 @@ function buildVirtualModelRouteSteps(
       ) {
         continue;
       }
+      const requestConfig = mergeVirtualModelConfig(
+        virtualModelConfig,
+        target.config,
+      );
       targets.push({
         connection,
         providerModel: target.model,
         weight: target.weight,
+        ...(requestConfig ? { requestConfig } : {}),
       });
     }
     if (targets.length > 0) {

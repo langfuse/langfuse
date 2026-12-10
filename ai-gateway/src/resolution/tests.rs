@@ -124,7 +124,7 @@ async fn signs_the_exact_key_and_sends_api_format_and_model() {
         assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
         assert_eq!(request.headers()[CONTENT_TYPE], "application/json");
         assert_eq!(request.headers()["langfuse-gateway-request-id"], REQUEST_ID);
-        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "2");
+        assert_eq!(request.headers()["langfuse-gateway-resolve-version"], "3");
         assert_eq!(request.headers()["langfuse-gateway-authorization"],
             "HMAC timestamp=1800000000,signature=e104b6baa50d9b766b036e27876683aa1f4bff7f31bb6af66dce6b636a53b2bd");
         assert_eq!(to_bytes(request.into_body(), 1024).await.unwrap(),
@@ -2279,4 +2279,140 @@ fn decodes_v2_steps_only_direct_and_virtual_model_responses() {
             .provider_model(),
         "gpt-5"
     );
+}
+
+fn v3_request_config_payload(version: u8, request_config: &Value) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({
+        "version": version,
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "project-1",
+            "key_id": "key-1",
+            "user_id": "user-1",
+            "key_metadata": {},
+            "provider_connection_id": "connection-1"
+        },
+        "ingestion_mode": "usage",
+        "ingestion": {
+            "access_token": ingestion_token("org-1", "project-1"),
+            "token_type": "Bearer",
+            "expires_at": NOW + 300
+        },
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": [{
+            "strategy": "weighted",
+            "targets": [{
+                "connection": {
+                    "id": "connection-1",
+                    "name": "Primary OpenAI",
+                    "provider": "openai",
+                    "provider_model": "gpt-5",
+                    "api_format": "openai.responses",
+                    "base_url": "https://api.openai.com/v1",
+                    "extra_headers": {},
+                    "auth": { "type": "Bearer", "token": "private-provider-token" }
+                },
+                "pricing": null,
+                "weight": 100,
+                "request_config": request_config
+            }]
+        }]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn decodes_v3_request_config_and_rejects_request_config_on_v2() {
+    let valid = v3_request_config_payload(
+        3,
+        &serde_json::json!({
+            "default_params": { "max_tokens": 4096 },
+            "override_params": { "temperature": 0, "output_config": { "effort": "medium" } },
+            "drop_params": ["thinking", "tools[*].function.strict"],
+            "timeout_ms": 15000,
+            "ttft_timeout_ms": 5000,
+            "retries": 2,
+            "fallback_status_codes": [408, 429, 500, 503],
+            "headers": {
+                "set": { "anthropic-beta": "context-1m-2025-08-07" },
+                "remove": ["x-legacy-flag"],
+                "forward": ["x-tenant-id"]
+            }
+        }),
+    );
+    let ctx = contracts::decode(&valid, ApiFormat::OpenAiResponses, NOW).unwrap();
+    let cfg = ctx
+        .routing_target(0, 0)
+        .unwrap()
+        .request_config
+        .as_ref()
+        .expect("v3 request_config present");
+    assert_eq!(cfg.timeout_ms, Some(15000));
+    assert_eq!(cfg.ttft_timeout_ms, Some(5000));
+    assert_eq!(cfg.retries, Some(2));
+    assert_eq!(
+        cfg.fallback_status_codes.as_deref(),
+        Some(&[408, 429, 500, 503][..])
+    );
+
+    assert!(
+        contracts::decode(
+            &v3_request_config_payload(2, &serde_json::json!({ "timeout_ms": 15000 })),
+            ApiFormat::OpenAiResponses,
+            NOW,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn rejects_v3_forbidden_headers_reserved_params_and_invalid_bounds() {
+    for forbidden in [
+        "authorization",
+        "x-api-key",
+        "api-key",
+        "x-goog-api-key",
+        "x-amz-security-token",
+        "langfuse-session-id",
+        "x-langfuse-trace-id",
+        "host",
+        "content-length",
+        "content-type",
+        "proxy-authorization",
+        "metadata-flavor",
+        "x-aws-ec2-metadata-token",
+        "cookie",
+    ] {
+        for bad_headers in [
+            serde_json::json!({ "set": { forbidden: "value" } }),
+            serde_json::json!({ "remove": [forbidden] }),
+            serde_json::json!({ "forward": [forbidden] }),
+        ] {
+            let payload =
+                v3_request_config_payload(3, &serde_json::json!({ "headers": bad_headers }));
+            assert!(
+                contracts::decode(&payload, ApiFormat::OpenAiResponses, NOW).is_err(),
+                "expected forbidden header {forbidden} to be rejected in {bad_headers}"
+            );
+        }
+    }
+
+    for invalid_config in [
+        serde_json::json!({ "override_params": { "model": "other" } }),
+        serde_json::json!({ "default_params": { "stream": false } }),
+        serde_json::json!({ "drop_params": ["model"] }),
+        serde_json::json!({ "drop_params": ["stream"] }),
+        serde_json::json!({ "timeout_ms": 500 }),
+        serde_json::json!({ "timeout_ms": 700_000 }),
+        serde_json::json!({ "ttft_timeout_ms": 200_000 }),
+        serde_json::json!({ "retries": 4 }),
+        serde_json::json!({ "fallback_status_codes": [] }),
+        serde_json::json!({ "fallback_status_codes": [200] }),
+    ] {
+        let payload = v3_request_config_payload(3, &invalid_config);
+        assert!(
+            contracts::decode(&payload, ApiFormat::OpenAiResponses, NOW).is_err(),
+            "expected invalid request_config to be rejected: {invalid_config}"
+        );
+    }
 }

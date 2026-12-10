@@ -12,6 +12,8 @@ import {
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
 import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
+import { mergeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/mergeVirtualModelConfig";
+import { normalizeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/normalizeVirtualModelConfig";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -20,6 +22,8 @@ import {
   providerReportsModelApiFormatsInCatalog,
 } from "./getServerVirtualModelTargetApiFormats";
 import {
+  type GatewayVirtualModelConfig,
+  GatewayVirtualModelConfigSchema,
   type GatewayVirtualModelRow,
   type GatewayVirtualModelStep,
   GatewayVirtualModelStepsSchema,
@@ -80,9 +84,12 @@ export class GatewayVirtualModelService {
     organizationId: string;
     slug: string;
     steps: GatewayVirtualModelStep[];
+    config?: GatewayVirtualModelConfig;
     session: OrgAuthedContext["session"];
   }): Promise<GatewayVirtualModelRow> {
     const normalizedSteps = normalizeSteps(params.steps);
+    const normalizedConfig = normalizeVirtualModelConfig(params.config);
+    this.assertValidMergedConfigs(normalizedConfig, normalizedSteps);
     const [existingCount, connectionById] = await Promise.all([
       this.repository.countByOrganization(params.organizationId),
       this.verifyConnectionsBelongToOrganization(
@@ -107,6 +114,9 @@ export class GatewayVirtualModelService {
         organizationId: params.organizationId,
         slug: params.slug,
         steps: normalizedSteps as unknown as Prisma.InputJsonValue,
+        config: normalizedConfig
+          ? (normalizedConfig as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
         createdBy: params.session.user.id,
       });
     } catch (error) {
@@ -126,6 +136,7 @@ export class GatewayVirtualModelService {
       after: {
         slug: created.slug,
         steps: normalizedSteps,
+        ...(normalizedConfig ? { config: normalizedConfig } : {}),
       },
     });
 
@@ -137,9 +148,12 @@ export class GatewayVirtualModelService {
     id: string;
     slug: string;
     steps: GatewayVirtualModelStep[];
+    config?: GatewayVirtualModelConfig;
     session: OrgAuthedContext["session"];
   }): Promise<GatewayVirtualModelRow> {
     const normalizedSteps = normalizeSteps(params.steps);
+    const normalizedConfig = normalizeVirtualModelConfig(params.config);
+    this.assertValidMergedConfigs(normalizedConfig, normalizedSteps);
     const [existing, connectionById] = await Promise.all([
       this.repository.findById({
         organizationId: params.organizationId,
@@ -165,6 +179,9 @@ export class GatewayVirtualModelService {
         id: existing.id,
         slug: params.slug,
         steps: normalizedSteps as unknown as Prisma.InputJsonValue,
+        config: normalizedConfig
+          ? (normalizedConfig as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
       });
     } catch (error) {
       if (isUniqueConstraintError(error)) {
@@ -174,6 +191,7 @@ export class GatewayVirtualModelService {
     }
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    const existingConfig = parseStoredConfig(existing.config);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -184,10 +202,12 @@ export class GatewayVirtualModelService {
         slug: existing.slug,
         steps:
           GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
+        ...(existingConfig ? { config: existingConfig } : {}),
       },
       after: {
         slug: updated.slug,
         steps: normalizedSteps,
+        ...(normalizedConfig ? { config: normalizedConfig } : {}),
       },
     });
 
@@ -209,6 +229,7 @@ export class GatewayVirtualModelService {
 
     await this.repository.delete(existing.id);
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    const existingConfig = parseStoredConfig(existing.config);
     await auditLog({
       session: params.session,
       orgId: params.organizationId,
@@ -219,10 +240,33 @@ export class GatewayVirtualModelService {
         slug: existing.slug,
         steps:
           GatewayVirtualModelStepsSchema.safeParse(existing.steps).data ?? [],
+        ...(existingConfig ? { config: existingConfig } : {}),
       },
     });
 
     return { deletedId: existing.id };
+  }
+
+  private assertValidMergedConfigs(
+    virtualModelConfig: GatewayVirtualModelConfig | undefined,
+    steps: GatewayVirtualModelStep[],
+  ) {
+    for (const step of steps) {
+      for (const target of step.targets) {
+        const effective = mergeVirtualModelConfig(
+          virtualModelConfig,
+          target.config,
+        );
+        if (!effective) continue;
+        const parsed = GatewayVirtualModelConfigSchema.safeParse(effective);
+        if (!parsed.success) {
+          throw new InvalidRequestError(
+            parsed.error.issues[0]?.message ??
+              "Combined virtual model and target configuration exceeds limits",
+          );
+        }
+      }
+    }
   }
 
   private async verifyConnectionsBelongToOrganization(
@@ -329,12 +373,24 @@ function normalizeSteps(
 ): GatewayVirtualModelStep[] {
   return steps.map((step) => ({
     strategy: step.strategy,
-    targets: step.targets.map((target) => ({
-      connectionId: target.connectionId,
-      model: target.model.trim(),
-      weight: step.targets.length === 1 ? 100 : target.weight,
-    })),
+    targets: step.targets.map((target) => {
+      const normalizedConfig = normalizeVirtualModelConfig(target.config);
+      return {
+        connectionId: target.connectionId,
+        model: target.model.trim(),
+        weight: step.targets.length === 1 ? 100 : target.weight,
+        ...(normalizedConfig ? { config: normalizedConfig } : {}),
+      };
+    }),
   }));
+}
+
+function parseStoredConfig(
+  raw: unknown,
+): GatewayVirtualModelConfig | undefined {
+  if (raw == null) return undefined;
+  const parsed = GatewayVirtualModelConfigSchema.safeParse(raw);
+  return parsed.success ? normalizeVirtualModelConfig(parsed.data) : undefined;
 }
 
 function toVirtualModelRow(
@@ -343,6 +399,7 @@ function toVirtualModelRow(
 ): GatewayVirtualModelRow {
   const steps =
     GatewayVirtualModelStepsSchema.safeParse(record.steps).data ?? [];
+  const config = parseStoredConfig(record.config);
   return {
     id: record.id,
     slug: record.slug,
@@ -354,6 +411,7 @@ function toVirtualModelRow(
       strategy: step.strategy,
       targets: step.targets.map((target) => {
         const connection = connectionById.get(target.connectionId);
+        const targetConfig = normalizeVirtualModelConfig(target.config);
         return {
           connectionId: target.connectionId,
           connectionName: connection?.name ?? null,
@@ -361,9 +419,11 @@ function toVirtualModelRow(
           connectionStatus: connection?.status ?? null,
           model: target.model,
           weight: target.weight,
+          ...(targetConfig ? { config: targetConfig } : {}),
         };
       }),
     })),
+    ...(config ? { config } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };

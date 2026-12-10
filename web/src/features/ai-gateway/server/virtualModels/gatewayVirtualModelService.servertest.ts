@@ -8,8 +8,10 @@ import {
 } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getVirtualModelTargetApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelTargetApiFormats";
 import { intersectGatewayApiFormats } from "@/src/features/ai-gateway/fns/virtualModels/intersectGatewayApiFormats";
+import { mergeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/mergeVirtualModelConfig";
 import { GatewayVirtualModelService } from "@/src/features/ai-gateway/server/virtualModels/gatewayVirtualModelService";
 import {
+  GatewayVirtualModelConfigSchema,
   GatewayVirtualModelSlugSchema,
   GatewayVirtualModelStepsSchema,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
@@ -193,5 +195,139 @@ describe("virtual model schemas, API format compatibility, and access policy pat
     expect(matcher.evaluate("route:coding-v2")).toBe("allowed");
     expect(matcher.evaluate("route:private")).toBe("denied");
     expect(matcher.evaluate("openai:gpt-5")).toBe("denied");
+  });
+
+  it("rejects forbidden headers, reserved parameter keys, and out-of-range reliability bounds", () => {
+    const valid = GatewayVirtualModelConfigSchema.safeParse({
+      defaultParams: { max_tokens: 4096 },
+      overrideParams: { output_config: { effort: "medium" } },
+      dropParams: ["thinking", "tools[*].function.strict"],
+      timeoutMs: 15_000,
+      ttftTimeoutMs: 5_000,
+      retries: 2,
+      fallbackStatusCodes: [408, 429, 500, 503],
+      headers: {
+        set: { "anthropic-beta": "context-1m-2025-08-07" },
+        remove: ["x-legacy"],
+        forward: ["x-tenant-id"],
+      },
+    });
+    expect(valid.success).toBe(true);
+
+    for (const forbidden of [
+      "authorization",
+      "Authorization",
+      "x-api-key",
+      "api-key",
+      "x-goog-api-key",
+      "x-amz-security-token",
+      "langfuse-session-id",
+      "x-langfuse-trace-id",
+      "host",
+      "content-length",
+      "content-type",
+      "proxy-authorization",
+      "metadata-flavor",
+      "x-aws-ec2-metadata-token",
+      "cookie",
+    ]) {
+      expect(
+        GatewayVirtualModelConfigSchema.safeParse({
+          headers: { set: { [forbidden]: "x" } },
+        }).success,
+      ).toBe(false);
+      expect(
+        GatewayVirtualModelConfigSchema.safeParse({
+          headers: { remove: [forbidden] },
+        }).success,
+      ).toBe(false);
+      expect(
+        GatewayVirtualModelConfigSchema.safeParse({
+          headers: { forward: [forbidden] },
+        }).success,
+      ).toBe(false);
+    }
+
+    expect(
+      GatewayVirtualModelConfigSchema.safeParse({
+        headers: { set: { "x-custom": "bad\r\nvalue" } },
+      }).success,
+    ).toBe(false);
+    expect(
+      GatewayVirtualModelConfigSchema.safeParse({
+        headers: { set: { "x-team": "a", "X-Team": "b" } },
+      }).success,
+    ).toBe(false);
+
+    for (const invalid of [
+      { defaultParams: { model: "other" } },
+      { overrideParams: { stream: false } },
+      { dropParams: ["model"] },
+      { dropParams: ["stream"] },
+      { timeoutMs: 500 },
+      { ttftTimeoutMs: 200_000 },
+      { retries: 4 },
+      { fallbackStatusCodes: [200] },
+    ]) {
+      expect(GatewayVirtualModelConfigSchema.safeParse(invalid).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it("merges virtual-model defaults with target overrides cleanly", () => {
+    const merged = mergeVirtualModelConfig(
+      {
+        defaultParams: {
+          max_tokens: 4096,
+          output_config: { format: "json", effort: "low" },
+        },
+        overrideParams: { temperature: 0 },
+        dropParams: ["legacy"],
+        timeoutMs: 30_000,
+        ttftTimeoutMs: 6_000,
+        retries: 2,
+        fallbackStatusCodes: [429, 503],
+        headers: {
+          set: {
+            "anthropic-beta": "context-1m-2025-08-07",
+            "x-env": "prod",
+          },
+          remove: ["x-old"],
+          forward: ["x-tenant-id"],
+        },
+      },
+      {
+        defaultParams: { output_config: { effort: "medium" } },
+        dropParams: ["thinking"],
+        retries: 0,
+        headers: {
+          set: { "x-old": "re-enabled" },
+          remove: ["anthropic-beta"],
+          forward: ["x-correlation-id"],
+        },
+      },
+    );
+
+    expect(merged).toEqual({
+      defaultParams: {
+        max_tokens: 4096,
+        output_config: { format: "json", effort: "medium" },
+      },
+      overrideParams: { temperature: 0 },
+      dropParams: ["legacy", "thinking"],
+      timeoutMs: 30_000,
+      ttftTimeoutMs: 6_000,
+      retries: 0,
+      fallbackStatusCodes: [429, 503],
+      headers: {
+        set: {
+          "x-env": "prod",
+          "x-old": "re-enabled",
+        },
+        remove: ["anthropic-beta"],
+        forward: ["x-tenant-id", "x-correlation-id"],
+      },
+    });
   });
 });

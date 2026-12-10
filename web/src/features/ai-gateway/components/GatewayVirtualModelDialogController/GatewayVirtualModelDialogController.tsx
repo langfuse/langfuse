@@ -81,6 +81,7 @@ export function GatewayVirtualModelDialogController({
                   orgId: organizationId,
                   slug: values.slug,
                   steps: values.steps,
+                  ...(values.config ? { config: values.config } : {}),
                 });
               } else {
                 await updateMutation.mutateAsync({
@@ -88,6 +89,7 @@ export function GatewayVirtualModelDialogController({
                   id: state.virtualModel.id,
                   slug: values.slug,
                   steps: values.steps,
+                  ...(values.config ? { config: values.config } : {}),
                 });
               }
               closeDialog();
@@ -159,12 +161,16 @@ function ConnectedVirtualModelFormDialog({
       ? EMPTY_CREATE_VALUES
       : {
           slug: state.virtualModel.slug,
+          ...(state.virtualModel.config
+            ? { config: state.virtualModel.config }
+            : {}),
           steps: state.virtualModel.steps.map((step) => ({
             strategy: step.strategy,
             targets: step.targets.map((target) => ({
               connectionId: target.connectionId,
               model: target.model,
               weight: target.weight,
+              ...(target.config ? { config: target.config } : {}),
             })),
           })),
         };

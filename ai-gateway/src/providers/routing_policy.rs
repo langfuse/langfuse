@@ -81,6 +81,18 @@ pub(crate) fn should_fallback_status(status: StatusCode) -> bool {
         )
 }
 
+/// Checks a target's configured fallback status codes, or falls back to the
+/// default classification when none are configured.
+pub(crate) fn should_fallback_status_for_target(
+    status: StatusCode,
+    configured: Option<&[u16]>,
+) -> bool {
+    match configured {
+        Some(codes) => codes.contains(&status.as_u16()),
+        None => should_fallback_status(status),
+    }
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "step weights are small integers so u64 to f64 is exact"

@@ -1,13 +1,255 @@
 import { z } from "zod/v4";
 
 import {
+  GATEWAY_VIRTUAL_MODEL_DROP_PARAM_PATH_PATTERN,
+  GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH,
+  GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS,
+  GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES,
+  GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
+  GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES,
+  GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH,
+  GATEWAY_VIRTUAL_MODEL_MAX_PARAMS,
+  GATEWAY_VIRTUAL_MODEL_MAX_RETRIES,
   GATEWAY_VIRTUAL_MODEL_MAX_SLUG_LENGTH,
+  GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE,
   GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS,
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
+  GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
+  GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS,
+  GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE,
+  GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
+  GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS,
   GATEWAY_VIRTUAL_MODEL_SLUG_PATTERN,
   GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
+import { getVirtualModelHeaderError } from "@/src/features/ai-gateway/fns/virtualModels/getVirtualModelHeaderError";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
+
+const utf8Encoder = new TextEncoder();
+
+export type GatewayVirtualModelJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | GatewayVirtualModelJsonValue[]
+  | { [key: string]: GatewayVirtualModelJsonValue };
+
+const GatewayVirtualModelJsonValueSchema: z.ZodType<GatewayVirtualModelJsonValue> =
+  z.lazy(() =>
+    z.union([
+      z.string(),
+      z.number().refine(Number.isFinite, "Numbers must be finite"),
+      z.boolean(),
+      z.null(),
+      z.array(GatewayVirtualModelJsonValueSchema),
+      z.record(z.string(), GatewayVirtualModelJsonValueSchema),
+    ]),
+  );
+
+const GatewayVirtualModelParamsMapSchema = z
+  .record(z.string(), GatewayVirtualModelJsonValueSchema)
+  .superRefine((params, ctx) => {
+    const keys = Object.keys(params);
+    if (keys.length > GATEWAY_VIRTUAL_MODEL_MAX_PARAMS) {
+      ctx.addIssue({
+        code: "custom",
+        message: `At most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAMS} parameters are allowed`,
+      });
+      return;
+    }
+    for (const key of keys) {
+      const trimmed = key.trim();
+      if (!trimmed || trimmed !== key) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message:
+            "Parameter keys must be non-empty without surrounding spaces",
+        });
+      } else if (key.length > GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `Parameter key must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_KEY_LENGTH} characters`,
+        });
+      } else if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `The "${key}" parameter cannot be overridden`,
+        });
+      }
+    }
+    const serializedBytes = utf8Encoder.encode(
+      JSON.stringify(params),
+    ).byteLength;
+    if (serializedBytes > GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Parameters JSON must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_PARAM_JSON_BYTES} bytes`,
+      });
+    }
+  });
+
+const GatewayVirtualModelDropParamSchema = z
+  .string()
+  .trim()
+  .min(1, "Parameter path cannot be empty")
+  .max(
+    GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH,
+    `Parameter path must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAM_LENGTH} characters`,
+  )
+  .regex(
+    GATEWAY_VIRTUAL_MODEL_DROP_PARAM_PATH_PATTERN,
+    "Use dot-separated parameter names with optional [*] array wildcards",
+  )
+  .superRefine((path, ctx) => {
+    const rootSegment = path.split(".")[0]?.replace(/\[\*\]$/, "") ?? "";
+    if (GATEWAY_VIRTUAL_MODEL_RESERVED_PARAM_KEYS.has(rootSegment)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `The "${rootSegment}" parameter cannot be dropped`,
+      });
+    }
+  });
+
+const GatewayVirtualModelHeaderListSchema = z
+  .array(z.string().trim().min(1, "Header name cannot be empty"))
+  .max(
+    GATEWAY_VIRTUAL_MODEL_MAX_HEADERS,
+    `At most ${GATEWAY_VIRTUAL_MODEL_MAX_HEADERS} headers are allowed`,
+  )
+  .superRefine((names, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, name] of names.entries()) {
+      const error = getVirtualModelHeaderError({ name });
+      if (error) {
+        ctx.addIssue({ code: "custom", path: [index], message: error });
+        continue;
+      }
+      const lower = name.toLowerCase();
+      if (seen.has(lower)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [index],
+          message: `Duplicate header name: ${name}`,
+        });
+      }
+      seen.add(lower);
+    }
+  });
+
+export const GatewayVirtualModelHeaderConfigSchema = z
+  .object({
+    set: z
+      .record(z.string(), z.string())
+      .superRefine((headers, ctx) => {
+        const entries = Object.entries(headers);
+        if (entries.length > GATEWAY_VIRTUAL_MODEL_MAX_HEADERS) {
+          ctx.addIssue({
+            code: "custom",
+            message: `At most ${GATEWAY_VIRTUAL_MODEL_MAX_HEADERS} headers are allowed`,
+          });
+          return;
+        }
+        const seen = new Set<string>();
+        for (const [name, value] of entries) {
+          const error = getVirtualModelHeaderError({ name, value });
+          if (error) {
+            ctx.addIssue({ code: "custom", path: [name], message: error });
+            continue;
+          }
+          const lower = name.trim().toLowerCase();
+          if (seen.has(lower)) {
+            ctx.addIssue({
+              code: "custom",
+              path: [name],
+              message: `Duplicate header name: ${name}`,
+            });
+          }
+          seen.add(lower);
+        }
+      })
+      .optional(),
+    remove: GatewayVirtualModelHeaderListSchema.optional(),
+    forward: GatewayVirtualModelHeaderListSchema.optional(),
+  })
+  .strict();
+export type GatewayVirtualModelHeaderConfig = z.infer<
+  typeof GatewayVirtualModelHeaderConfigSchema
+>;
+
+export const GatewayVirtualModelConfigSchema = z
+  .object({
+    defaultParams: GatewayVirtualModelParamsMapSchema.optional(),
+    overrideParams: GatewayVirtualModelParamsMapSchema.optional(),
+    dropParams: z
+      .array(GatewayVirtualModelDropParamSchema)
+      .max(
+        GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS,
+        `At most ${GATEWAY_VIRTUAL_MODEL_MAX_DROP_PARAMS} dropped parameters are allowed`,
+      )
+      .optional(),
+    timeoutMs: z
+      .number()
+      .int("Timeout must be a whole number of milliseconds")
+      .min(
+        GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
+        `Timeout must be at least ${GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS} ms`,
+      )
+      .max(
+        GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS,
+        `Timeout must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_TIMEOUT_MS} ms`,
+      )
+      .optional(),
+    ttftTimeoutMs: z
+      .number()
+      .int("First-token timeout must be a whole number of milliseconds")
+      .min(
+        GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS,
+        `First-token timeout must be at least ${GATEWAY_VIRTUAL_MODEL_MIN_TIMEOUT_MS} ms`,
+      )
+      .max(
+        GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS,
+        `First-token timeout must be at most ${GATEWAY_VIRTUAL_MODEL_MAX_TTFT_TIMEOUT_MS} ms`,
+      )
+      .optional(),
+    retries: z
+      .number()
+      .int("Retries must be a whole number")
+      .min(0, "Retries cannot be negative")
+      .max(
+        GATEWAY_VIRTUAL_MODEL_MAX_RETRIES,
+        `At most ${GATEWAY_VIRTUAL_MODEL_MAX_RETRIES} retries are allowed`,
+      )
+      .optional(),
+    fallbackStatusCodes: z
+      .array(
+        z
+          .number()
+          .int("Status codes must be whole numbers")
+          .min(
+            GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE,
+            `Status codes must be between ${GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE} and ${GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE}`,
+          )
+          .max(
+            GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE,
+            `Status codes must be between ${GATEWAY_VIRTUAL_MODEL_MIN_STATUS_CODE} and ${GATEWAY_VIRTUAL_MODEL_MAX_STATUS_CODE}`,
+          ),
+      )
+      .min(1, "Provide at least one status code")
+      .max(
+        GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES,
+        `At most ${GATEWAY_VIRTUAL_MODEL_MAX_FALLBACK_STATUS_CODES} status codes are allowed`,
+      )
+      .optional(),
+    headers: GatewayVirtualModelHeaderConfigSchema.optional(),
+  })
+  .strict();
+export type GatewayVirtualModelConfig = z.infer<
+  typeof GatewayVirtualModelConfigSchema
+>;
 
 export const GatewayVirtualModelStepStrategySchema = z.enum(
   GATEWAY_VIRTUAL_MODEL_STEP_STRATEGIES,
@@ -34,6 +276,7 @@ const GatewayVirtualModelStepTargetSchema = z.object({
   connectionId: z.string().trim().min(1, "Select a model"),
   model: z.string().trim().min(1, "Select a model"),
   weight: z.number().int().min(1).max(100),
+  config: GatewayVirtualModelConfigSchema.optional(),
 });
 
 const GatewayVirtualModelStepSchema = z
@@ -89,6 +332,7 @@ type GatewayVirtualModelStepTargetSummary = {
   connectionStatus: "ENABLED" | "DISABLED" | "ERROR" | null;
   model: string;
   weight: number;
+  config?: GatewayVirtualModelConfig;
 };
 
 export type GatewayVirtualModelStepSummary = {
@@ -101,6 +345,7 @@ export type GatewayVirtualModelRow = {
   slug: string;
   fullSlug: string;
   steps: GatewayVirtualModelStepSummary[];
+  config?: GatewayVirtualModelConfig;
   createdAt: Date;
   updatedAt: Date;
 };

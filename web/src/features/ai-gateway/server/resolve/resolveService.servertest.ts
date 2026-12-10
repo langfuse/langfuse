@@ -1623,6 +1623,54 @@ describe("GatewayResolveService", () => {
       expect(v2.steps[0]?.targets[0]?.connection.provider_model).toBe(
         "openai/text-embedding-3-small",
       );
+      expect("request_config" in (v2.steps[0]?.targets[0] ?? {})).toBe(false);
+    }
+
+    const v3 = GatewayResolveResponseSchema.parse(
+      await service.resolve({
+        context: {
+          ...context,
+          virtualModelRoute: {
+            ...context.virtualModelRoute!,
+            steps: [
+              {
+                strategy: "weighted",
+                targets: [
+                  {
+                    ...context.virtualModelRoute!.steps[0]!.targets[0]!,
+                    requestConfig: {
+                      defaultParams: { dimensions: 512 },
+                      timeoutMs: 15_000,
+                      retries: 1,
+                      fallbackStatusCodes: [429, 503],
+                      headers: {
+                        set: { "x-region": "eu" },
+                        forward: ["x-tenant-id"],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        apiFormat: "openai.embeddings",
+        pricing: Promise.resolve(null),
+        resolveVersion: 3,
+      }),
+    );
+    expect(v3.version).toBe(3);
+    if (v3.version === 3) {
+      expect(v3.steps[0]?.targets[0]?.request_config).toEqual({
+        default_params: { dimensions: 512 },
+        timeout_ms: 15_000,
+        retries: 1,
+        fallback_status_codes: [429, 503],
+        headers: {
+          set: { "x-region": "eu" },
+          forward: ["x-tenant-id"],
+        },
+      });
     }
   });
 });

@@ -82,6 +82,39 @@ pub(crate) fn request_headers(source: &HeaderMap, api_format: ApiFormat) -> Head
     }
 }
 
+/// Appends allowlisted caller headers onto `dest`, skipping any header listed
+/// as hop-by-hop via `Connection` or forbidden by virtual-model header rules.
+pub(crate) fn forward_allowlisted_headers(
+    source: &HeaderMap,
+    allowlist: &[String],
+    dest: &mut HeaderMap,
+) {
+    if allowlist.is_empty() {
+        return;
+    }
+    let hop_by_hop = |name: &str| {
+        source.get_all(header::CONNECTION).iter().any(|value| {
+            value.to_str().map_or(true, |value| {
+                value
+                    .split(',')
+                    .any(|token| token.trim().eq_ignore_ascii_case(name))
+            })
+        })
+    };
+    for (name, value) in source {
+        let lower = name.as_str();
+        let allowed = allowlist
+            .iter()
+            .any(|candidate| candidate.eq_ignore_ascii_case(lower));
+        if allowed
+            && crate::resolution::valid_virtual_model_header_name(lower)
+            && !hop_by_hop(lower)
+        {
+            dest.append(name.clone(), value.clone());
+        }
+    }
+}
+
 pub(crate) fn response_headers(source: &HeaderMap, api_format: ApiFormat) -> HeaderMap {
     match api_format {
         ApiFormat::OpenAiResponses

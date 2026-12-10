@@ -27,7 +27,11 @@ import {
   GATEWAY_VIRTUAL_MODEL_MAX_STEPS,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { GatewayReasoningLevelSchema } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { GatewayVirtualModelStepStrategySchema } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import {
+  GatewayVirtualModelConfigSchema,
+  GatewayVirtualModelHeaderConfigSchema,
+  GatewayVirtualModelStepStrategySchema,
+} from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 
 export { gatewayApiFormats };
 
@@ -314,8 +318,8 @@ export type GatewayResolveGuardrails = z.infer<
   typeof GatewayResolveGuardrailsSchema
 >;
 
-export const MAX_GATEWAY_RESOLVE_VERSION = 2;
-export type GatewayResolveVersion = 1 | 2;
+export const MAX_GATEWAY_RESOLVE_VERSION = 3;
+export type GatewayResolveVersion = 1 | 2 | 3;
 
 export const GatewayResolveUserGroupsSchema = z.array(
   z.object({ id: z.string(), name: z.string() }).strict(),
@@ -392,6 +396,23 @@ const GatewayResolveVirtualModelSchema = z
   })
   .strict();
 
+const GatewayResolveTargetRequestConfigSchema = z
+  .object({
+    default_params: GatewayVirtualModelConfigSchema.shape.defaultParams,
+    override_params: GatewayVirtualModelConfigSchema.shape.overrideParams,
+    drop_params: GatewayVirtualModelConfigSchema.shape.dropParams,
+    timeout_ms: GatewayVirtualModelConfigSchema.shape.timeoutMs,
+    ttft_timeout_ms: GatewayVirtualModelConfigSchema.shape.ttftTimeoutMs,
+    retries: GatewayVirtualModelConfigSchema.shape.retries,
+    fallback_status_codes:
+      GatewayVirtualModelConfigSchema.shape.fallbackStatusCodes,
+    headers: GatewayVirtualModelHeaderConfigSchema.optional(),
+  })
+  .strict();
+export type GatewayResolveTargetRequestConfig = z.infer<
+  typeof GatewayResolveTargetRequestConfigSchema
+>;
+
 const GatewayResolveStepsSchema = z
   .array(
     z
@@ -415,6 +436,32 @@ const GatewayResolveStepsSchema = z
   .min(1)
   .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
 export type GatewayResolveSteps = z.infer<typeof GatewayResolveStepsSchema>;
+
+const GatewayResolveStepsV3Schema = z
+  .array(
+    z
+      .object({
+        strategy: GatewayVirtualModelStepStrategySchema,
+        targets: z
+          .array(
+            z
+              .object({
+                connection: GatewayResolveConnectionSchema,
+                pricing: GatewayResolvePricingSchema,
+                weight: z.number().int().min(1),
+                request_config:
+                  GatewayResolveTargetRequestConfigSchema.optional(),
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(GATEWAY_VIRTUAL_MODEL_MAX_STEP_TARGETS),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(GATEWAY_VIRTUAL_MODEL_MAX_STEPS);
+export type GatewayResolveStepsV3 = z.infer<typeof GatewayResolveStepsV3Schema>;
 
 const gatewayResolveResponseBaseFields = {
   attribution: z
@@ -486,15 +533,30 @@ const GatewayResolveResponseV2Schema = z
   })
   .strict();
 
+const GatewayResolveResponseV3Schema = z
+  .object({
+    version: z.literal(3),
+    ...gatewayResolveResponseBaseFields,
+    // Ordered routing steps with optional per-target request configuration
+    // (parameter shaping, timeouts/retries/fallback status codes, headers).
+    steps: GatewayResolveStepsV3Schema,
+    virtual_model: GatewayResolveVirtualModelSchema.optional(),
+  })
+  .strict();
+
 export const GatewayResolveResponseSchema = z.discriminatedUnion("version", [
   GatewayResolveResponseV1Schema,
   GatewayResolveResponseV2Schema,
+  GatewayResolveResponseV3Schema,
 ]);
 export type GatewayResolveResponseV1 = z.infer<
   typeof GatewayResolveResponseV1Schema
 >;
 export type GatewayResolveResponseV2 = z.infer<
   typeof GatewayResolveResponseV2Schema
+>;
+export type GatewayResolveResponseV3 = z.infer<
+  typeof GatewayResolveResponseV3Schema
 >;
 export type GatewayResolveResponse = z.infer<
   typeof GatewayResolveResponseSchema

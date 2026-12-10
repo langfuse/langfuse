@@ -35,11 +35,15 @@ import {
   type GatewayResolveResponse,
   type GatewayResolveResponseV1,
   type GatewayResolveResponseV2,
+  type GatewayResolveResponseV3,
   type GatewayResolveSteps,
+  type GatewayResolveStepsV3,
+  type GatewayResolveTargetRequestConfig,
   type GatewayResolveVersion,
   getGatewayUpstream,
   getGatewayUpstreamSecret,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import type { GatewayVirtualModelConfig } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
 import { findGatewayModelPricing } from "@/src/features/ai-gateway/server/resolve/gatewayModelPricing";
 
 export { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
@@ -152,6 +156,14 @@ export class GatewayResolveService {
     pricing:
       | ReturnType<GatewayResolveService["findPricing"]>
       | Promise<GatewayResolvePricing>;
+    resolveVersion: 3;
+  }): Promise<GatewayResolveResponseV3>;
+  resolve(params: {
+    context: GatewayApiKeyAuthContext;
+    apiFormat: GatewayApiFormat;
+    pricing:
+      | ReturnType<GatewayResolveService["findPricing"]>
+      | Promise<GatewayResolvePricing>;
     resolveVersion: GatewayResolveVersion;
   }): Promise<GatewayResolveResponse>;
   async resolve(params: {
@@ -235,11 +247,21 @@ export class GatewayResolveService {
           max_reasoning_level: context.requestOptions.maxReasoningLevel,
         },
       };
+      if (resolveVersion === 3) {
+        return {
+          version: 3 as const,
+          ...base,
+          steps: resolvedTarget.steps,
+          ...(resolvedTarget.virtualModel
+            ? { virtual_model: resolvedTarget.virtualModel }
+            : {}),
+        };
+      }
       if (resolveVersion === 2) {
         return {
           version: 2 as const,
           ...base,
-          steps: resolvedTarget.steps,
+          steps: stripV3StepFields(resolvedTarget.steps),
           ...(resolvedTarget.virtualModel
             ? { virtual_model: resolvedTarget.virtualModel }
             : {}),
@@ -300,7 +322,7 @@ export class GatewayResolveService {
       | Promise<GatewayResolvePricing>;
   }): Promise<{
     virtualModel: { id: string; slug: string } | null;
-    steps: GatewayResolveSteps;
+    steps: GatewayResolveStepsV3;
     primaryConnection: GatewayResolveConnection;
     primaryPricing: GatewayResolvePricing;
   }> {
@@ -388,12 +410,13 @@ export class GatewayResolveService {
       }
     }
 
-    const allSteps: GatewayResolveSteps = routeSteps
+    const allSteps: GatewayResolveStepsV3 = routeSteps
       .map((step) => ({
         strategy: step.strategy,
         targets: step.targets.flatMap((target) => {
           const baseConnection = connectionById.get(target.connection.id);
           if (!baseConnection) return [];
+          const requestConfig = toWireTargetRequestConfig(target.requestConfig);
           return [
             {
               connection: {
@@ -402,6 +425,7 @@ export class GatewayResolveService {
               },
               pricing: pricingByModel.get(target.providerModel) ?? null,
               weight: target.weight,
+              ...(requestConfig ? { request_config: requestConfig } : {}),
             },
           ];
         }),
@@ -543,6 +567,42 @@ export class GatewayResolveService {
         Math.floor(Date.now() / 1000) + GATEWAY_INGESTION_TOKEN_TTL_SECONDS,
     };
   }
+}
+
+function stripV3StepFields(steps: GatewayResolveStepsV3): GatewayResolveSteps {
+  return steps.map((step) => ({
+    strategy: step.strategy,
+    targets: step.targets.map(({ connection, pricing, weight }) => ({
+      connection,
+      pricing,
+      weight,
+    })),
+  }));
+}
+
+function toWireTargetRequestConfig(
+  config: GatewayVirtualModelConfig | undefined,
+): GatewayResolveTargetRequestConfig | undefined {
+  if (!config) return undefined;
+  const wire: GatewayResolveTargetRequestConfig = {
+    ...(config.defaultParams ? { default_params: config.defaultParams } : {}),
+    ...(config.overrideParams
+      ? { override_params: config.overrideParams }
+      : {}),
+    ...(config.dropParams ? { drop_params: config.dropParams } : {}),
+    ...(config.timeoutMs !== undefined ? { timeout_ms: config.timeoutMs } : {}),
+    ...(config.ttftTimeoutMs !== undefined
+      ? { ttft_timeout_ms: config.ttftTimeoutMs }
+      : {}),
+    ...(config.retries !== undefined && config.retries > 0
+      ? { retries: config.retries }
+      : {}),
+    ...(config.fallbackStatusCodes
+      ? { fallback_status_codes: config.fallbackStatusCodes }
+      : {}),
+    ...(config.headers ? { headers: config.headers } : {}),
+  };
+  return Object.keys(wire).length > 0 ? wire : undefined;
 }
 
 // Applied after the resolve cache, so an entry cached as NONE still captures

@@ -1765,3 +1765,487 @@ fn assert_chat_upload(payload: &Value, request: &str) {
         assert!(!payload.to_string().contains(secret));
     }
 }
+
+async fn resolved_virtual_model_v3_context(
+    api_format: ApiFormat,
+    steps: Value,
+) -> ResolvedRequestContext {
+    let expires_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 300;
+    let body = json!({
+        "version": 3,
+        "attribution": {
+            "organization_id": "org-1",
+            "project_id": "project-1",
+            "key_id": "key-1",
+            "key_metadata": {},
+            "provider_connection_id": "conn-1"
+        },
+        "ingestion_mode": "usage",
+        "ingestion": {
+            "access_token": ingestion_token("org-1", "project-1"),
+            "token_type": "Bearer",
+            "expires_at": expires_at
+        },
+        "virtual_model": { "id": "vm-1", "slug": "coding" },
+        "steps": steps
+    });
+    let web = FakeServer::start(move |_| {
+        let body = body.clone();
+        async move {
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        }
+    })
+    .await;
+    web.control_plane()
+        .resolve(
+            "gateway-secret",
+            api_format,
+            "route:coding",
+            0,
+            "test-request-id",
+        )
+        .await
+        .unwrap()
+}
+
+fn openai_v3_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
+    let mut target = json!({
+        "connection": {
+            "id": id,
+            "name": id,
+            "provider": "openai",
+            "provider_model": model,
+            "api_format": "openai.responses",
+            "base_url": "https://api.openai.com/v1",
+            "extra_headers": {},
+            "auth": { "type": "Bearer", "token": format!("sk-{id}") }
+        },
+        "pricing": null,
+        "weight": 100
+    });
+    if let Some(config) = request_config {
+        target["request_config"] = config;
+    }
+    json!({ "strategy": "weighted", "targets": [target] })
+}
+
+fn anthropic_v3_step(id: &str, model: &str, request_config: Option<Value>) -> Value {
+    let mut target = json!({
+        "connection": {
+            "id": id,
+            "name": id,
+            "provider": "anthropic",
+            "provider_model": model,
+            "api_format": "anthropic.messages",
+            "base_url": "https://api.anthropic.com/v1",
+            "extra_headers": {},
+            "auth": { "type": "x-api-key", "header": "x-api-key", "value": format!("sk-ant-{id}") }
+        },
+        "pricing": null,
+        "weight": 100
+    });
+    if let Some(config) = request_config {
+        target["request_config"] = config;
+    }
+    json!({ "strategy": "weighted", "targets": [target] })
+}
+
+async fn forward_test_request(
+    relay: &ProviderTransport,
+    context: ResolvedRequestContext,
+    route: Route,
+    request_headers: &HeaderMap,
+    request_bytes: &'static [u8],
+    streaming: bool,
+) -> Response<Body> {
+    relay
+        .forward_route(
+            ForwardRequest {
+                permit: relay.admit(None),
+                context,
+                headers: request_headers,
+                request: RequestBody {
+                    bytes: Bytes::from_static(request_bytes),
+                    model_range: model_range(request_bytes).unwrap(),
+                    streaming,
+                    reservation: None,
+                    parse_growth: None,
+                    stream_options: StreamOptions::from_body(request_bytes),
+                },
+                route,
+                guardrails: None,
+            },
+            &mut RequestCorrelation::default(),
+        )
+        .await
+        .unwrap()
+}
+
+fn span_model_parameters_for_attempt(payload: &Value, routing_attempt: usize) -> Value {
+    let needle = format!(r#""langfuse.gateway.routing.attempt":{routing_attempt}"#);
+    let span = payload["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|span| {
+            span["attributes"].as_array().unwrap().iter().any(|attr| {
+                attr["key"] == "langfuse.observation.metadata"
+                    && attr["value"]["stringValue"]
+                        .as_str()
+                        .is_some_and(|meta| meta.contains(&needle))
+            })
+        })
+        .expect("routing attempt span");
+    span["attributes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|attr| attr["key"] == "langfuse.observation.model.parameters")
+        .map(|attr| serde_json::from_str(attr["value"]["stringValue"].as_str().unwrap()).unwrap())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn virtual_model_v3_applies_isolated_param_edits_and_updates_capture_parameters() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello","temperature":0.7,"service_tier":"default","thinking":{"type":"enabled","budget_tokens":2000}}"#;
+
+    let call_count = Arc::new(AtomicUsize::new(0));
+    let seen_bodies = Arc::new(tokio::sync::Mutex::new(Vec::<Value>::new()));
+    let (sent, mut received) = tokio::sync::mpsc::channel(4);
+    let sink = FakeServer::start(move |request| {
+        let sent = sent.clone();
+        async move {
+            let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
+            sent.send(crate::test_support::upload_json(&bytes))
+                .await
+                .unwrap();
+            Response::new(Body::from("{}"))
+        }
+    })
+    .await;
+    let telemetry =
+        Telemetry::for_test(&ControlPlaneConfig::new(&sink.url, "service-key").unwrap());
+
+    let upstream_calls = call_count.clone();
+    let upstream_bodies = seen_bodies.clone();
+    let upstream = FakeServer::start(move |request| {
+        let upstream_calls = upstream_calls.clone();
+        let upstream_bodies = upstream_bodies.clone();
+        async move {
+            let body = to_bytes(request.into_body(), 8192).await.unwrap();
+            upstream_bodies
+                .lock()
+                .await
+                .push(serde_json::from_slice(&body).unwrap());
+            if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Response::builder()
+                    .status(StatusCode::TOO_MANY_REQUESTS)
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{"error":"rate_limited"}"#))
+                    .unwrap();
+            }
+            Response::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"id":"resp-2","model":"gpt-4.1","status":"completed","output":[],"usage":{"input_tokens":5,"output_tokens":3,"total_tokens":8}}"#))
+                .unwrap()
+        }
+    })
+    .await;
+
+    let context = resolved_virtual_model_v3_context(
+        ApiFormat::OpenAiResponses,
+        json!([
+            openai_v3_step(
+                "conn-1",
+                "gpt-5",
+                Some(json!({
+                    "default_params": { "max_output_tokens": 4096, "temperature": 0.1 },
+                    "override_params": { "service_tier": "priority" }
+                })),
+            ),
+            openai_v3_step(
+                "conn-2",
+                "gpt-4.1",
+                Some(json!({ "drop_params": ["thinking", "service_tier"] })),
+            ),
+        ]),
+    )
+    .await;
+
+    let relay = provider(&upstream).with_telemetry(telemetry.clone());
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::OpenAiResponses,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _ = to_bytes(response.into_body(), 8192).await.unwrap();
+
+    let bodies = seen_bodies.lock().await;
+    assert_eq!(bodies.len(), 2);
+    assert_eq!(bodies[0]["model"], "gpt-5");
+    assert_eq!(bodies[0]["max_output_tokens"], 4096);
+    assert_eq!(bodies[0]["temperature"], 0.7);
+    assert_eq!(bodies[0]["service_tier"], "priority");
+    assert!(bodies[0].get("thinking").is_some());
+    assert_eq!(bodies[1]["model"], "gpt-4.1");
+    assert!(bodies[1].get("max_output_tokens").is_none());
+    assert!(bodies[1].get("service_tier").is_none());
+    assert!(bodies[1].get("thinking").is_none());
+    assert_eq!(bodies[1]["temperature"], 0.7);
+
+    telemetry
+        .shutdown(Instant::now() + Duration::from_secs(2))
+        .await;
+    let payload = tokio::time::timeout(Duration::from_secs(2), received.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let model_params = span_model_parameters_for_attempt(&payload, 2);
+    assert!(model_params.get("service_tier").is_none());
+}
+
+#[tokio::test]
+async fn virtual_model_v3_applies_header_overrides_and_forwarding_before_bedrock_sigv4() {
+    const REQUEST: &[u8] =
+        br#"{"model":"route:coding","messages":[{"role":"user","content":"hi"}]}"#;
+
+    let upstream = FakeServer::start(|request| async move {
+        let auth = request.headers()[header::AUTHORIZATION].to_str().unwrap();
+        assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=ASIA-BEDROCK-KEY/"));
+        assert!(auth.contains("x-custom-tag"));
+        assert!(auth.contains("x-tenant-id"));
+        assert!(!request.headers().contains_key("anthropic-beta"));
+        assert!(!request.headers().contains_key("x-unlisted-caller"));
+        assert_eq!(request.headers()["x-custom-tag"], "vm-header-value");
+        assert_eq!(request.headers()["x-tenant-id"], "acme-eu");
+        Response::builder()
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#))
+            .unwrap()
+    })
+    .await;
+
+    let context = resolved_virtual_model_v3_context(
+        ApiFormat::AnthropicMessages,
+        json!([{
+            "strategy": "weighted",
+            "targets": [{
+                "connection": {
+                    "id": "conn-bedrock",
+                    "name": "Bedrock",
+                    "provider": "bedrock",
+                    "provider_model": "us.anthropic.claude-sonnet-4-6",
+                    "api_format": "anthropic.messages",
+                    "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com/anthropic/v1",
+                    "extra_headers": {},
+                    "auth": {
+                        "type": "aws-sigv4",
+                        "access_key_id": "ASIA-BEDROCK-KEY",
+                        "secret_access_key": "bedrock-secret-access-key",
+                        "session_token": "bedrock-session-token",
+                        "region": "us-east-1",
+                        "service": "bedrock"
+                    }
+                },
+                "pricing": null,
+                "weight": 100,
+                "request_config": {
+                    "headers": {
+                        "set": { "x-custom-tag": "vm-header-value" },
+                        "remove": ["anthropic-beta"],
+                        "forward": ["x-tenant-id"]
+                    }
+                }
+            }]
+        }]),
+    )
+    .await;
+
+    let relay = ProviderTransport::for_test(
+        format!("{}/anthropic/v1", upstream.url),
+        ProviderLimits::default(),
+    );
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::AnthropicMessages,
+        &headers(&[
+            ("content-type", "application/json"),
+            ("anthropic-beta", "context-1m-2025-08-07"),
+            ("x-tenant-id", "acme-eu"),
+            ("x-unlisted-caller", "should-drop"),
+        ]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn virtual_model_v3_retries_same_target_honoring_retry_after_and_custom_fallback_codes() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REQUEST: &[u8] = br#"{"model":"route:coding","input":"hello"}"#;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let upstream_calls = calls.clone();
+    let upstream = FakeServer::start(move |request| {
+        let upstream_calls = upstream_calls.clone();
+        async move {
+            let body = to_bytes(request.into_body(), 4096).await.unwrap();
+            let parsed: Value = serde_json::from_slice(&body).unwrap();
+            match upstream_calls.fetch_add(1, Ordering::SeqCst) {
+                0 => {
+                    assert_eq!(parsed["model"], "gpt-5");
+                    Response::builder()
+                        .status(StatusCode::TOO_MANY_REQUESTS)
+                        .header("retry-after", "0")
+                        .body(Body::from(r#"{"error":"rate_limited"}"#))
+                        .unwrap()
+                }
+                1 => {
+                    assert_eq!(parsed["model"], "gpt-5");
+                    Response::builder()
+                        .status(StatusCode::BAD_REQUEST)
+                        .body(Body::from(r#"{"error":"context_length_exceeded"}"#))
+                        .unwrap()
+                }
+                _ => {
+                    assert_eq!(parsed["model"], "gpt-4.1");
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header("content-type", "application/json")
+                        .body(Body::from(r#"{"id":"resp-ok","model":"gpt-4.1","status":"completed","output":[]}"#))
+                        .unwrap()
+                }
+            }
+        }
+    })
+    .await;
+
+    let context = resolved_virtual_model_v3_context(
+        ApiFormat::OpenAiResponses,
+        json!([
+            openai_v3_step(
+                "conn-1",
+                "gpt-5",
+                Some(json!({ "retries": 1, "fallback_status_codes": [400, 429] })),
+            ),
+            openai_v3_step("conn-2", "gpt-4.1", None),
+        ]),
+    )
+    .await;
+
+    let relay = provider(&upstream);
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::OpenAiResponses,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        false,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn virtual_model_v3_streaming_ttft_timeout_fails_over_while_final_attempt_keeps_full_timeout()
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const REQUEST: &[u8] =
+        br#"{"model":"route:coding","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let upstream_calls = calls.clone();
+    let upstream = FakeServer::start(move |request| {
+        let upstream_calls = upstream_calls.clone();
+        async move {
+            let _ = to_bytes(request.into_body(), 4096).await.unwrap();
+            if upstream_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                let stalled = stream::once(async {
+                    Ok::<_, Infallible>(Bytes::from_static(
+                        b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-primary\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n",
+                    ))
+                })
+                .chain(stream::once(async {
+                    pending::<()>().await;
+                    Ok(Bytes::new())
+                }));
+                return Response::builder()
+                    .status(StatusCode::OK)
+                    .header("content-type", "text/event-stream")
+                    .body(Body::from_stream(stalled))
+                    .unwrap();
+            }
+
+            let delayed_final = stream::once(async {
+                Ok::<_, Infallible>(Bytes::from_static(
+                    b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_2\",\"model\":\"claude-fallback\",\"usage\":{\"input_tokens\":5,\"output_tokens\":0}}}\n\n",
+                ))
+            })
+            .chain(stream::once(async {
+                tokio::time::sleep(Duration::from_millis(1150)).await;
+                Ok::<_, Infallible>(Bytes::from_static(
+                    b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello from fallback\"}}\n\n",
+                ))
+            }));
+            Response::builder()
+                .status(StatusCode::OK)
+                .header("content-type", "text/event-stream")
+                .body(Body::from_stream(delayed_final))
+                .unwrap()
+        }
+    })
+    .await;
+
+    let context = resolved_virtual_model_v3_context(
+        ApiFormat::AnthropicMessages,
+        json!([
+            anthropic_v3_step(
+                "conn-1",
+                "claude-primary",
+                Some(json!({ "ttft_timeout_ms": 1000 }))
+            ),
+            anthropic_v3_step(
+                "conn-2",
+                "claude-fallback",
+                Some(json!({ "ttft_timeout_ms": 1000 }))
+            ),
+        ]),
+    )
+    .await;
+
+    let relay = provider(&upstream);
+    let response = forward_test_request(
+        &relay,
+        context,
+        Route::AnthropicMessages,
+        &headers(&[("content-type", "application/json")]),
+        REQUEST,
+        true,
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 16384).await.unwrap();
+    let text = std::str::from_utf8(&body).unwrap();
+    assert!(text.contains("hello from fallback"), "got {text}");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}

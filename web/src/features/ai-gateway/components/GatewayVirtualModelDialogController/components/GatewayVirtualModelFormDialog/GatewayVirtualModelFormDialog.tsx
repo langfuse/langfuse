@@ -1,8 +1,6 @@
 import { useId, useMemo } from "react";
-import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus } from "@langfuse/icons";
 import { Controller, useForm } from "react-hook-form";
-import { z } from "zod/v4";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -17,16 +15,29 @@ import {
   GATEWAY_VIRTUAL_MODEL_PREFIX,
 } from "@/src/features/ai-gateway/constants/gatewayVirtualModels";
 import { formatVirtualModelTargetValue } from "@/src/features/ai-gateway/fns/virtualModels/formatVirtualModelTargetValue";
+import { mergeVirtualModelConfig } from "@/src/features/ai-gateway/fns/virtualModels/mergeVirtualModelConfig";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 import {
+  type GatewayVirtualModelConfig,
+  GatewayVirtualModelConfigSchema,
   GatewayVirtualModelSlugSchema,
-  GatewayVirtualModelStepsSchema,
   type GatewayVirtualModelStep,
 } from "@/src/features/ai-gateway/types/gatewayVirtualModel";
+import { VirtualModelConfigEditor } from "./components/VirtualModelConfigEditor/VirtualModelConfigEditor";
 import {
   VirtualModelStepCard,
   type VirtualModelSelectableOption,
+  type VirtualModelStepDraft,
 } from "./components/VirtualModelStepCard/VirtualModelStepCard";
+import {
+  emptyVirtualModelConfigDraft,
+  type VirtualModelConfigDraft,
+} from "./fns/emptyVirtualModelConfigDraft";
+import {
+  parseVirtualModelConfigDraft,
+  type ParsedVirtualModelConfigDraft,
+} from "./fns/parseVirtualModelConfigDraft";
+import { toVirtualModelConfigDraft } from "./fns/toVirtualModelConfigDraft";
 
 const SHORT_API_FORMAT_LABELS: Record<GatewayApiFormat, string> = {
   "openai.responses": "Responses",
@@ -44,12 +55,17 @@ const FULL_API_FORMAT_LABELS: Record<GatewayApiFormat, string> = {
   "anthropic.messages": "Anthropic Messages",
 };
 
-const formSchema = z.object({
-  slug: GatewayVirtualModelSlugSchema,
-  steps: GatewayVirtualModelStepsSchema,
-});
+export type GatewayVirtualModelFormValues = {
+  slug: string;
+  steps: GatewayVirtualModelStep[];
+  config?: GatewayVirtualModelConfig;
+};
 
-export type GatewayVirtualModelFormValues = z.infer<typeof formSchema>;
+type FormDraftValues = {
+  slug: string;
+  steps: VirtualModelStepDraft[];
+  configDraft: VirtualModelConfigDraft;
+};
 
 export type GatewayVirtualModelFormDialogProps = {
   mode: "create" | "edit";
@@ -69,15 +85,15 @@ export function GatewayVirtualModelFormDialog({
   onSubmit,
 }: GatewayVirtualModelFormDialogProps) {
   const formId = useId();
-  const form = useForm<GatewayVirtualModelFormValues>({
-    resolver: zodResolver(formSchema),
-    defaultValues: initialValues,
+  const form = useForm<FormDraftValues>({
+    defaultValues: toFormDraftValues(initialValues),
     mode: "onChange",
   });
 
   const slugValue = form.watch("slug").trim().toLowerCase();
   const displaySlug = slugValue || "coding-v2";
   const watchedSteps = form.watch("steps");
+  const watchedConfigDraft = form.watch("configDraft");
 
   const optionFormatsByKey = useMemo(
     () =>
@@ -95,13 +111,56 @@ export function GatewayVirtualModelFormDialog({
     [watchedSteps, optionFormatsByKey],
   );
 
+  const parsedVmConfig = useMemo(
+    () => parseVirtualModelConfigDraft(watchedConfigDraft),
+    [watchedConfigDraft],
+  );
+
+  const parsedTargetConfigs = useMemo(
+    () =>
+      watchedSteps.map((step) =>
+        step.targets.map((target) =>
+          parseVirtualModelConfigDraft(target.configDraft),
+        ),
+      ),
+    [watchedSteps],
+  );
+
   const hasIncompatibleApiFormats = Object.keys(targetApiErrors).length > 0;
 
   const submitDisabledReason = getSubmitDisabledReason({
     slug: slugValue,
     steps: watchedSteps,
     hasIncompatibleApiFormats,
-    isFormValid: form.formState.isValid,
+    parsedVmConfig,
+    parsedTargetConfigs,
+  });
+
+  const handleFormSubmit = form.handleSubmit((draftValues) => {
+    const vmParsed = parseVirtualModelConfigDraft(draftValues.configDraft);
+    if (vmParsed.hasErrors) return;
+
+    const steps: GatewayVirtualModelStep[] = [];
+    for (const step of draftValues.steps) {
+      const targets: GatewayVirtualModelStep["targets"] = [];
+      for (const target of step.targets) {
+        const targetParsed = parseVirtualModelConfigDraft(target.configDraft);
+        if (targetParsed.hasErrors) return;
+        targets.push({
+          connectionId: target.connectionId,
+          model: target.model,
+          weight: target.weight,
+          ...(targetParsed.config ? { config: targetParsed.config } : {}),
+        });
+      }
+      steps.push({ strategy: step.strategy, targets });
+    }
+
+    onSubmit({
+      slug: draftValues.slug.trim().toLowerCase(),
+      steps,
+      ...(vmParsed.config ? { config: vmParsed.config } : {}),
+    });
   });
 
   return (
@@ -125,7 +184,7 @@ export function GatewayVirtualModelFormDialog({
           id={formId}
           density="compact"
           actions={[]}
-          onSubmit={form.handleSubmit(onSubmit)}
+          onSubmit={handleFormSubmit}
         >
           <div className="flex flex-col gap-1.5">
             <FormField control={form.control} name="slug" label="Slug">
@@ -172,7 +231,7 @@ export function GatewayVirtualModelFormDialog({
 
               const updateStep = (
                 index: number,
-                nextStep: GatewayVirtualModelStep,
+                nextStep: VirtualModelStepDraft,
               ) => {
                 field.onChange(
                   steps.map((step, i) => (i === index ? nextStep : step)),
@@ -199,7 +258,14 @@ export function GatewayVirtualModelFormDialog({
                   ...steps,
                   {
                     strategy: "weighted",
-                    targets: [{ connectionId: "", model: "", weight: 100 }],
+                    targets: [
+                      {
+                        connectionId: "",
+                        model: "",
+                        weight: 100,
+                        configDraft: emptyVirtualModelConfigDraft(),
+                      },
+                    ],
                   },
                 ]);
               };
@@ -217,45 +283,31 @@ export function GatewayVirtualModelFormDialog({
                   </div>
 
                   <div className="flex flex-col">
-                    {steps.map((step, stepIndex) => {
-                      const stepErrors = form.formState.errors.steps;
-                      const stepError = Array.isArray(stepErrors)
-                        ? (stepErrors[stepIndex]?.targets?.message ??
-                          stepErrors[stepIndex]?.targets?.root?.message)
-                        : undefined;
-
-                      return (
-                        <div key={stepIndex} className="flex flex-col">
-                          {stepIndex > 0 ? (
-                            <div className="border-border ml-4 border-l py-2 pl-3">
-                              <span className="text-muted-foreground text-xs">
-                                {`If step ${stepIndex} can't serve the request`}
-                              </span>
-                            </div>
-                          ) : null}
-                          <VirtualModelStepCard
-                            stepIndex={stepIndex}
-                            totalSteps={steps.length}
-                            step={step}
-                            modelOptions={modelOptions}
-                            targetErrors={targetApiErrors[stepIndex]}
-                            errorMessage={
-                              typeof stepError === "string"
-                                ? stepError
-                                : undefined
-                            }
-                            onChange={(nextStep) =>
-                              updateStep(stepIndex, nextStep)
-                            }
-                            onMoveUp={() => moveStep(stepIndex, stepIndex - 1)}
-                            onMoveDown={() =>
-                              moveStep(stepIndex, stepIndex + 1)
-                            }
-                            onRemoveStep={() => removeStep(stepIndex)}
-                          />
-                        </div>
-                      );
-                    })}
+                    {steps.map((step, stepIndex) => (
+                      <div key={stepIndex} className="flex flex-col">
+                        {stepIndex > 0 ? (
+                          <div className="border-border ml-4 border-l py-2 pl-3">
+                            <span className="text-muted-foreground text-xs">
+                              {`If step ${stepIndex} can't serve the request`}
+                            </span>
+                          </div>
+                        ) : null}
+                        <VirtualModelStepCard
+                          stepIndex={stepIndex}
+                          totalSteps={steps.length}
+                          step={step}
+                          modelOptions={modelOptions}
+                          targetErrors={targetApiErrors[stepIndex]}
+                          targetConfigStates={parsedTargetConfigs[stepIndex]}
+                          onChange={(nextStep) =>
+                            updateStep(stepIndex, nextStep)
+                          }
+                          onMoveUp={() => moveStep(stepIndex, stepIndex - 1)}
+                          onMoveDown={() => moveStep(stepIndex, stepIndex + 1)}
+                          onRemoveStep={() => removeStep(stepIndex)}
+                        />
+                      </div>
+                    ))}
                   </div>
 
                   {canAddStep ? (
@@ -273,6 +325,21 @@ export function GatewayVirtualModelFormDialog({
                 </div>
               );
             }}
+          />
+
+          <Controller
+            control={form.control}
+            name="configDraft"
+            render={({ field }) => (
+              <VirtualModelConfigEditor
+                title="Request configuration"
+                description="Defaults for parameters, timeouts, retries, and headers applied to every target unless overridden."
+                draft={field.value}
+                errors={parsedVmConfig.errors}
+                configuredCount={parsedVmConfig.configuredCount}
+                onChange={field.onChange}
+              />
+            )}
           />
 
           {errorMessage ? (
@@ -322,6 +389,24 @@ function SharedApiFormatSuffix({
   );
 }
 
+function toFormDraftValues(
+  values: GatewayVirtualModelFormValues,
+): FormDraftValues {
+  return {
+    slug: values.slug,
+    steps: values.steps.map((step) => ({
+      strategy: step.strategy,
+      targets: step.targets.map((target) => ({
+        connectionId: target.connectionId,
+        model: target.model,
+        weight: target.weight,
+        configDraft: toVirtualModelConfigDraft(target.config),
+      })),
+    })),
+    configDraft: toVirtualModelConfigDraft(values.config),
+  };
+}
+
 function formatShortApiList(formats: readonly GatewayApiFormat[]): string {
   const labels = formats.map((format) => SHORT_API_FORMAT_LABELS[format]);
   if (labels.length <= 1) return labels[0] ?? "";
@@ -330,7 +415,7 @@ function formatShortApiList(formats: readonly GatewayApiFormat[]): string {
 }
 
 function analyzeTargetApiCompatibility(
-  steps: readonly GatewayVirtualModelStep[],
+  steps: readonly VirtualModelStepDraft[],
   optionFormatsByKey: ReadonlyMap<string, readonly GatewayApiFormat[]>,
 ): {
   sharedApiFormats: GatewayApiFormat[] | null;
@@ -373,9 +458,10 @@ function analyzeTargetApiCompatibility(
 
 function getSubmitDisabledReason(params: {
   slug: string;
-  steps: readonly GatewayVirtualModelStep[];
+  steps: readonly VirtualModelStepDraft[];
   hasIncompatibleApiFormats: boolean;
-  isFormValid: boolean;
+  parsedVmConfig: ParsedVirtualModelConfigDraft;
+  parsedTargetConfigs: readonly (readonly ParsedVirtualModelConfigDraft[])[];
 }): string | undefined {
   if (!params.slug) {
     return "Enter a slug for the virtual model";
@@ -406,12 +492,28 @@ function getSubmitDisabledReason(params: {
         return `Weights in ${stepLabel} must add up to 100%`;
       }
     }
+    const targetStates = params.parsedTargetConfigs[stepIndex] ?? [];
+    for (const [targetIndex, targetState] of targetStates.entries()) {
+      if (targetState.hasErrors) {
+        return `Fix invalid target overrides in ${stepLabel}`;
+      }
+      const merged = mergeVirtualModelConfig(
+        params.parsedVmConfig.config,
+        targetState.config,
+      );
+      if (
+        merged &&
+        !GatewayVirtualModelConfigSchema.safeParse(merged).success
+      ) {
+        return `Combined configuration for model ${targetIndex + 1} in ${stepLabel} exceeds limits`;
+      }
+    }
+  }
+  if (params.parsedVmConfig.hasErrors) {
+    return "Fix invalid fields in Request configuration";
   }
   if (params.hasIncompatibleApiFormats) {
     return "All selected models must share a common API format";
-  }
-  if (!params.isFormValid) {
-    return "Complete all required fields to continue";
   }
   return undefined;
 }
