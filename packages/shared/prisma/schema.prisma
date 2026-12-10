@@ -108,7 +108,7 @@ model User {
   gatewayModelAccessPolicyAssignments GatewayModelAccessPolicyAssignment[] @relation("GatewayModelAccessPolicyAssignmentUser")
 
   deprecatedRoleAssignments RoleAssignment[] @relation("DeprecatedRoleAssignmentUser") @ignore
-  notebooks                 Notebook[]
+  reports                 Report[]
 
   @@map("users")
 }
@@ -187,7 +187,7 @@ model Project {
   // Langfuse-curated default (LANGFUSE_HOME_DASHBOARD_ID).
   homeDashboardId                   String?                             @map("home_dashboard_id")
   homeDashboard                     Dashboard?                          @relation("ProjectHomeDashboard", fields: [homeDashboardId], references: [id], onDelete: SetNull)
-  notebooks                         Notebook[]
+  reports                         Report[]
   projectMembers                    ProjectMembership[]
   organization                      Organization                        @relation(fields: [orgId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   apiKeys                           ApiKey[]
@@ -2808,7 +2808,7 @@ model EncryptionKey {
   @@map("encryption_keys")
 }
 
-model Notebook {
+model Report {
   id        String             @id @default(cuid())
   projectId String             @map("project_id")
   project   Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
@@ -2817,17 +2817,17 @@ model Notebook {
   title     String
   createdAt DateTime           @default(now()) @map("created_at")
   updatedAt DateTime           @updatedAt @map("updated_at")
-  revisions NotebookRevision[]
+  revisions ReportRevision[]
 
   @@unique([id, projectId])
   @@index([projectId, ownerId])
   @@index([ownerId])
-  @@map("notebooks")
+  @@map("reports")
 }
 
-model NotebookRevision {
-  notebookId  String                     @map("notebook_id")
-  notebook    Notebook                   @relation(fields: [notebookId], references: [id], onDelete: Cascade)
+model ReportRevision {
+  reportId  String                     @map("report_id")
+  report    Report                   @relation(fields: [reportId], references: [id], onDelete: Cascade)
   number      Int
   authorId    String?                    @map("author_id")
   editedAt    DateTime?                  @map("edited_at")
@@ -2835,35 +2835,35 @@ model NotebookRevision {
   /// Further edits go into an unpublished revision.
   publishedAt DateTime?                  @map("published_at")
   layout      Json                       @default("{\"kind\":\"default\"}")
-  documents   NotebookRevisionDocument[]
+  documents   ReportRevisionDocument[]
 
-  @@id([notebookId, number])
-  @@map("notebook_revisions")
+  @@id([reportId, number])
+  @@map("report_revisions")
 }
 
-model NotebookRevisionDocument {
-  notebookId        String                      @map("notebook_id")
+model ReportRevisionDocument {
+  reportId        String                      @map("report_id")
   revision          Int
-  snapshot          NotebookRevision            @relation(fields: [notebookId, revision], references: [notebookId, number], onDelete: Cascade)
+  snapshot          ReportRevision            @relation(fields: [reportId, revision], references: [reportId, number], onDelete: Cascade)
   documentId        String                      @map("document_id")
   title             String
   properties        Json                        @default("{}")
   jsonl             String
   liveBlocksIndexed Boolean                     @default(false) @map("live_blocks_indexed")
-  liveBlocks        NotebookRevisionLiveBlock[]
+  liveBlocks        ReportRevisionLiveBlock[]
 
-  @@id([notebookId, revision, documentId])
-  @@map("notebook_revision_documents")
+  @@id([reportId, revision, documentId])
+  @@map("report_revision_documents")
 }
 
-model NotebookRevisionLiveBlock {
-  notebookId String                   @map("notebook_id")
+model ReportRevisionLiveBlock {
+  reportId String                   @map("report_id")
   revision   Int
   documentId String                   @map("document_id")
   blockId    String                   @map("block_id")
   definition String
-  document   NotebookRevisionDocument @relation(fields: [notebookId, revision, documentId], references: [notebookId, revision, documentId], onDelete: Cascade, map: "notebook_live_blocks_document_fkey")
+  document   ReportRevisionDocument @relation(fields: [reportId, revision, documentId], references: [reportId, revision, documentId], onDelete: Cascade, map: "report_live_blocks_document_fkey")
 
-  @@id([notebookId, revision, documentId, blockId])
-  @@map("notebook_revision_live_blocks")
+  @@id([reportId, revision, documentId, blockId])
+  @@map("report_revision_live_blocks")
 }

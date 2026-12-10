@@ -204,11 +204,11 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
-    title: "Notebooks",
+    title: "Reports",
     label: <FeatureReleaseStatus status="internal" />,
-    href: "/project/[projectId]/notebooks",
+    href: "/project/[projectId]/reports",
     icon: ClipboardPen,
-    projectRbacScopes: ["notebooks:read"],
+    projectRbacScopes: ["reports:read"],
     section: RouteSection.Main,
   },
   {

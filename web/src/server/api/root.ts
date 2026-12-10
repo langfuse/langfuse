@@ -1,4 +1,4 @@
-import { notebookRouter } from "@/src/features/notebooks/server/routers/notebookRouter";
+import { reportRouter } from "@/src/features/reports/server/routers/reportRouter";
 import { createTRPCRouter } from "@/src/server/api/trpc";
 import { traceRouter } from "./routers/traces";
 import { generationsRouter } from "./routers/generations";
@@ -155,7 +155,7 @@ export const appRouter = createTRPCRouter({
   v4Transition: v4TransitionRouter,
   aiGateway: aiGatewayRouter,
   skills: skillRouter,
-  notebooks: notebookRouter,
+  reports: reportRouter,
 });
 
 // export type definition of API

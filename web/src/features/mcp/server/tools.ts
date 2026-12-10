@@ -32,7 +32,7 @@ import { monitorsFeature } from "./monitors";
 import { topicsFeature } from "./topics";
 import { v4MigrationFeature } from "./v4Migration";
 import { appsFeature } from "./apps";
-import { notebooksFeature } from "./notebooks";
+import { reportsFeature } from "./reports";
 
 /** projectIdArgument names the project a tool call runs in, for keys bound to no project. */
 export const projectIdArgument = "projectId";
@@ -100,7 +100,7 @@ const MCP_FEATURES = [
   topicsFeature,
   v4MigrationFeature,
   appsFeature,
-  notebooksFeature,
+  reportsFeature,
 ] as const satisfies readonly McpFeatureModule[];
 
 export type McpToolName =
