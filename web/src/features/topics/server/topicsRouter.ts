@@ -68,6 +68,7 @@ import {
 import {
   createTRPCRouter,
   protectedProjectProcedure,
+  protectedProjectProcedureWithoutTracing,
   type ProjectAuthedContext,
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -162,21 +163,35 @@ const tracesInput = projectInput.extend({
     .object({ timestamp: z.date(), traceId: z.string(), facetId: z.string() })
     .optional(),
 });
-const topicsProcedure = protectedProjectProcedure
-  .input(projectInput)
-  .use(({ ctx, input, next }) => {
+const withTopicsAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  base.input(projectInput).use(({ ctx, input, next }) => {
     if (!canViewTopics(ctx.session, input.projectId))
       throw new LangfuseNotFoundError("Topics is not available.");
     return next();
   });
-const topicsWriteProcedure = topicsProcedure.use(({ ctx, input, next }) => {
-  throwIfNoProjectAccess({
-    session: ctx.session,
-    projectId: input.projectId,
-    scope: "topics:CUD",
+const withTopicsWriteAccess = (
+  base:
+    | typeof protectedProjectProcedure
+    | typeof protectedProjectProcedureWithoutTracing,
+) =>
+  withTopicsAccess(base).use(({ ctx, input, next }) => {
+    throwIfNoProjectAccess({
+      session: ctx.session,
+      projectId: input.projectId,
+      scope: "topics:CUD",
+    });
+    return next();
   });
-  return next();
-});
+const topicsProcedure = withTopicsAccess(protectedProjectProcedure);
+const topicsWriteProcedure = withTopicsWriteAccess(protectedProjectProcedure);
+// Model checks return raw provider error messages, which can echo credentials.
+const topicsUntracedWriteProcedure = withTopicsWriteAccess(
+  protectedProjectProcedureWithoutTracing,
+);
 
 const costEstimateInput = projectInput.extend({
   filter: topicRuleConfigSchema.shape.filter,
@@ -685,7 +700,7 @@ export const topicsRouter = createTRPCRouter({
   tracingReadinessSettings: topicsProcedure.query(({ input }) =>
     getTracingReadinessSettings(input.projectId),
   ),
-  testModelSettings: topicsWriteProcedure
+  testModelSettings: topicsUntracedWriteProcedure
     .input(topicsModelSettingsSchema.extend({ projectId: topicIdSchema }))
     .mutation(({ input: { projectId, ...settings } }) =>
       checkTopicsModelSettings(projectId, settings),
