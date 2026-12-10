@@ -4,7 +4,6 @@ import { AppSteps } from "./components/AppSteps/AppSteps";
 import { CodingAgentSteps } from "./components/CodingAgentSteps/CodingAgentSteps";
 import { PathChoice } from "./components/PathChoice/PathChoice";
 import { SetupSteps } from "./components/SetupSteps/SetupSteps";
-import { SwitchPathLine } from "./components/SwitchPathLine/SwitchPathLine";
 import { setupHeading } from "./fns/setupHeading";
 import type { TracingSetupProps } from "./types";
 
@@ -37,22 +36,21 @@ export function TracingSetup({ state, ...props }: TracingSetupProps) {
           </h2>
           <p className="text-muted-foreground text-base">{heading.line}</p>
         </div>
-        <SetupSteps current={state.step === "choice" ? 1 : 2} />
+        <SetupSteps
+          current={state.step === "choice" ? 1 : 2}
+          onBack={
+            state.step === "setup" ? props.actions.onBackToChoice : undefined
+          }
+        />
       </header>
-      {state.step === "choice" ? (
+      {state.step === "choice" && (
         <PathChoice onPick={props.actions.onPickPath} />
-      ) : (
-        <div className="flex flex-col gap-6">
-          {state.path === "app" && <AppSteps {...props} progress={state} />}
-          {state.path === "codingAgent" && (
-            <CodingAgentSteps {...props} progress={state} />
-          )}
-          <SwitchPathLine
-            path={state.path}
-            onSwitchToApp={() => props.actions.onSwitchPath("app")}
-            onSwitchToAgent={() => props.actions.onSwitchPath("codingAgent")}
-          />
-        </div>
+      )}
+      {state.step === "setup" && state.path === "app" && (
+        <AppSteps {...props} progress={state} />
+      )}
+      {state.step === "setup" && state.path === "codingAgent" && (
+        <CodingAgentSteps {...props} progress={state} />
       )}
     </section>
   );

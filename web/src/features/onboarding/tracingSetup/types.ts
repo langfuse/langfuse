@@ -31,12 +31,14 @@ export type SetupProgress = {
 };
 
 export type TracingSetupState =
-  | { step: "choice" }
+  /** A setup left for the choice keeps its progress, so picking the same path again resumes it. */
+  | { step: "choice"; previous?: SetupProgress }
   | ({ step: "setup" } & SetupProgress);
 
 export type TracingSetupAction =
   | { type: "pickPath"; path: SetupPath }
   | { type: "switchPath"; path: SetupPath }
+  | { type: "backToChoice" }
   | { type: "pickAgent"; agent: CodingAgent }
   | { type: "copyPrompt" }
   | { type: "openInTool" }
@@ -63,7 +65,7 @@ export type BrandMark =
 
 type TracingSetupActions = {
   onPickPath: (path: SetupPath) => void;
-  onSwitchPath: (path: SetupPath) => void;
+  onBackToChoice: () => void;
   onPickAgent: (agent: CodingAgent) => void;
   onCopyPrompt: () => void;
   onOpenIn: (tool: AgentTool, href: string) => void;

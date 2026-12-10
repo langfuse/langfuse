@@ -10,7 +10,7 @@ The first screen a project without traces sees on Traces, Observations and Event
 - `ConnectedTracingSetup`: the only impure part. Keys, visit memory, the remembered Open in tool, the clipboard, links and events.
 - Components: one per folder, each with its story when it has states of its own. `ManualSetupLine` takes its question and links, so another setup can reuse the by-hand line.
 - Pure functions with their tests: `tracingSetupReducer`, the key snippets per coding agent, the heading, the keys step's description.
-- Constants: the coding agents (install steps and where each plugin reads its keys), guide links, logos.
+- Constants: the coding agents (install steps, where each plugin reads its keys, and the last step that says what happens next), guide links, logos.
 - Hooks: `useSetupKeys` (read the key list once, create on a pick) and `useFirstTraceReceived`.
 - `useSetupVisitStore`: visit memory.
 

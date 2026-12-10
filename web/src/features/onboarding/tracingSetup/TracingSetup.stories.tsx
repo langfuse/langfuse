@@ -17,7 +17,7 @@ const keyHint = (roleSelectionEnabled: boolean) => ({
 });
 const actions = {
   onPickPath: fn(),
-  onSwitchPath: fn(),
+  onBackToChoice: fn(),
   onPickAgent: fn(),
   onCopyPrompt: fn(),
   onOpenIn: fn(),
@@ -122,7 +122,7 @@ export const Playground = meta.story({
             dispatch({ type: "pickPath", path });
             if (keys.status === "none") createKeys();
           },
-          onSwitchPath: (path) => dispatch({ type: "switchPath", path }),
+          onBackToChoice: () => dispatch({ type: "backToChoice" }),
           onPickAgent: (agent) => dispatch({ type: "pickAgent", agent }),
           onCopyPrompt: () => {
             dispatch({ type: "copyPrompt" });
@@ -197,10 +197,23 @@ export const CodingAgentClaudeCode = meta.story({
 });
 
 export const CodingAgentCodex = meta.story({
+  name: "(Test) Each coding agent ends on its own last step",
   args: {
     ...base,
     state: setup({ path: "codingAgent", agent: "codex" }),
     keys: READY,
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Restart Codex: sessions will appear here",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByText(
+        "Trust the Langfuse hook when Codex asks. Your next session shows up within seconds.",
+      ),
+    ).toBeVisible();
   },
 });
 
@@ -301,7 +314,7 @@ export const TestWalkthrough = meta.story({
             dispatch({ type: "pickPath", path });
             setKeys(READY);
           },
-          onSwitchPath: (path) => dispatch({ type: "switchPath", path }),
+          onBackToChoice: () => dispatch({ type: "backToChoice" }),
           onPickAgent: (agent) => dispatch({ type: "pickAgent", agent }),
           onCopyPrompt: () => dispatch({ type: "copyPrompt" }),
           onOpenIn: (tool, href) => {
@@ -325,6 +338,10 @@ export const TestWalkthrough = meta.story({
     await waitFor(() =>
       expect(canvasElement.querySelector("#tracing-setup-title")).toHaveFocus(),
     );
+    // The strip shows "Waiting…"; a screen reader hears what it waits for.
+    await expect(canvas.getByRole("status")).toHaveTextContent(
+      "Waiting… for first trace",
+    );
 
     await expect(
       canvas.getByRole("link", { name: /100\+ integrations/ }),
@@ -332,16 +349,47 @@ export const TestWalkthrough = meta.story({
 
     await userEvent.click(canvas.getByRole("button", { name: "Copy prompt" }));
     await expect(canvas.getByRole("button", { name: "Copied" })).toBeVisible();
+
+    // "Pick target" goes back to the cards; the same card resumes where the setup was.
+    await userEvent.click(canvas.getByRole("button", { name: /Pick target/ }));
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Let's trace what your agents are doing",
+      }),
+    ).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Set up tracing" }),
+    );
+    await expect(canvas.getByRole("button", { name: "Copied" })).toBeVisible();
     await expect(
       canvas.getByRole("link", { name: /100\+ integrations/ }),
     ).toBeVisible();
 
+    // Step 3 says what happens next.
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Run your app: traces will appear here",
+      }),
+    ).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: /Pick target/ }));
     await userEvent.click(
       canvas.getByRole("button", { name: "Set up your agent" }),
     );
     await expect(
       canvas.getByRole("heading", { name: "Install and connect Claude Code" }),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Restart Claude Code: sessions will appear here",
+      }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: /More agents/ }),
+    ).toHaveAttribute(
+      "href",
+      "https://langfuse.com/integrations#developer-tools",
+    );
     await expect(canvasElement).toHaveTextContent(
       "--config LANGFUSE_PUBLIC_KEY=cm1c3c3684project",
     );

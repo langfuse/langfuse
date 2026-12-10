@@ -8,8 +8,8 @@ export function setupHeading(state: TracingSetupState): {
 } {
   if (state.step === "choice") {
     return {
-      title: "Let's see inside your AI",
-      line: "Pick what to trace first. Your first trace takes about a minute.",
+      title: "Let's trace what your agents are doing",
+      line: "Pick what to trace first, land your first trace within a few minutes.",
     };
   }
   if (state.path === "codingAgent") {

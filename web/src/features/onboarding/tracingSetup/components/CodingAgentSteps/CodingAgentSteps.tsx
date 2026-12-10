@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { CODING_AGENTS } from "../../constants/codingAgents";
+import { CODING_AGENTS_HREF } from "../../constants/guides";
 import { SAVED_SECRET_PLACEHOLDER } from "../../constants/placeholderKeys";
 import type { SetupStepsProps } from "../../types";
 import { AgentChips } from "../AgentChips/AgentChips";
@@ -16,7 +17,7 @@ export function CodingAgentSteps({
   ...props
 }: SetupStepsProps) {
   const [isSecretShown, setIsSecretShown] = useState(false);
-  const { name, keysTarget } = CODING_AGENTS[progress.agent];
+  const { name, keysTarget, finish } = CODING_AGENTS[progress.agent];
   // No key is made in this visit, so a plugin that installs with its keys shows its install with a saved key's place.
   const isSavedKeyNeeded = ["existing", "noAccess", "error"].includes(
     props.keys.status,
@@ -32,7 +33,7 @@ export function CodingAgentSteps({
             ? "Pick your agent"
             : "Pick your agent and install its plugin"
         }
-        description="The plugin sends every session to Langfuse: each prompt, tool call and token."
+        description="The plugin traces every session: each prompt, tool call and token."
         isDone={progress.done.install}
       >
         <div className="flex flex-col gap-4">
@@ -40,6 +41,11 @@ export function CodingAgentSteps({
             agent={progress.agent}
             label="Coding agent"
             onPick={actions.onPickAgent}
+            more={{
+              href: CODING_AGENTS_HREF,
+              onAfterClick: () =>
+                actions.onAfterManualLinkClick("codingAgents"),
+            }}
           />
           <AgentInstallStep
             agent={progress.agent}
@@ -84,6 +90,12 @@ export function CodingAgentSteps({
           onAfterCopy={actions.onAfterCopyKeys}
         />
       </SetupStep>
+      <SetupStep
+        number={3}
+        title={finish.title}
+        description={finish.line}
+        isDone={false}
+      />
     </div>
   );
 }

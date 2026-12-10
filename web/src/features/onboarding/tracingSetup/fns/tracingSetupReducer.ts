@@ -19,16 +19,32 @@ export function tracingSetupReducer(
 ): TracingSetupState {
   if (state.step === "choice") {
     if (action.type !== "pickPath") return state;
-    return {
-      step: "setup",
-      path: action.path,
-      agent: "claudeCode",
-      ...NOTHING_DONE,
-    };
+    if (!state.previous)
+      return {
+        step: "setup",
+        path: action.path,
+        agent: "claudeCode",
+        ...NOTHING_DONE,
+      };
+    // Back from the choice: the same path resumes, the other one is a switch.
+    return tracingSetupReducer(
+      { step: "setup", ...state.previous },
+      { type: "switchPath", path: action.path },
+    );
   }
   switch (action.type) {
     case "pickPath":
       return state;
+    case "backToChoice":
+      return {
+        step: "choice",
+        previous: {
+          path: state.path,
+          agent: state.agent,
+          done: state.done,
+          via: state.via,
+        },
+      };
     case "switchPath":
       if (action.path === state.path) return state;
       return {

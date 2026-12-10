@@ -9,7 +9,8 @@ type SetupStepProps = {
   description?: ComponentProps<typeof Stepper>["description"];
   /** A done step swaps its number for a check and stays open. */
   isDone: boolean;
-  children: ReactNode;
+  /** Left out for a step that only says what happens next. */
+  children?: ReactNode;
 };
 
 /** One setup step: always open, its number a check once done. */
@@ -30,7 +31,7 @@ export function SetupStep({
       headingLevel={3}
       size="md"
     >
-      <div className="pt-3">{children}</div>
+      {children ? <div className="pt-3">{children}</div> : null}
     </Stepper>
   );
 }

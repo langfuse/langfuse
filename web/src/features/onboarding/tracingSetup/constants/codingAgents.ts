@@ -10,8 +10,8 @@ type CodingAgentSetup = {
   install: { blocks: CodeBlock[] };
   /** Where the plugin reads its keys: a file to create, or a command that takes them. */
   keysTarget: { kind: "file"; path: string } | { kind: "command" };
-  /** What to do once the keys are in. */
-  then: string;
+  /** The last step: what to do once the keys are in, and what then shows up. */
+  finish: { title: string; line: string };
   docsHref: string;
 };
 
@@ -37,7 +37,10 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
       ],
     },
     keysTarget: { kind: "command" },
-    then: "Restart Claude Code. The plugin keeps the secret key in your system keychain.",
+    finish: {
+      title: "Restart Claude Code: sessions will appear here",
+      line: "The plugin keeps the secret key in your system keychain. Your next session shows up within seconds.",
+    },
     docsHref: "https://langfuse.com/integrations/developer-tools/claude-code",
   },
   codex: {
@@ -57,7 +60,10 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
       ],
     },
     keysTarget: { kind: "file", path: "~/.codex/langfuse.json" },
-    then: "Restart Codex, then trust the Langfuse hook when Codex asks.",
+    finish: {
+      title: "Restart Codex: sessions will appear here",
+      line: "Trust the Langfuse hook when Codex asks. Your next session shows up within seconds.",
+    },
     docsHref: "https://langfuse.com/integrations/developer-tools/codex",
   },
   cursor: {
@@ -77,7 +83,10 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
       ],
     },
     keysTarget: { kind: "command" },
-    then: "Start a new chat in Cursor.",
+    finish: {
+      title: "Start a new chat in Cursor: chats will appear here",
+      line: "Your next chat shows up within seconds.",
+    },
     docsHref: "https://langfuse.com/integrations/developer-tools/cursor",
   },
   openCode: {
@@ -101,7 +110,10 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
       kind: "file",
       path: "~/.config/opencode/opencode-langfuse.json",
     },
-    then: "Restart OpenCode.",
+    finish: {
+      title: "Restart OpenCode: sessions will appear here",
+      line: "Your next session shows up within seconds.",
+    },
     docsHref: "https://langfuse.com/integrations/developer-tools/opencode",
   },
   pi: {
@@ -121,7 +133,10 @@ export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
       ],
     },
     keysTarget: { kind: "file", path: "~/.pi/agent/langfuse.json" },
-    then: "Start pi.",
+    finish: {
+      title: "Start pi: sessions will appear here",
+      line: "Your next session shows up within seconds.",
+    },
     docsHref: "https://langfuse.com/integrations/developer-tools/pi-agent",
   },
 };

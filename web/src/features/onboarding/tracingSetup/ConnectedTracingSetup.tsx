@@ -105,18 +105,15 @@ export function ConnectedTracingSetup({
           dispatch({ type: "pickPath", path });
           capture("onboarding:tracing_path_selected", {
             setupPath: path,
-            isSwitch: false,
+            // back through "Pick target" to the other card
+            isSwitch:
+              state.step === "choice" &&
+              state.previous !== undefined &&
+              state.previous.path !== path,
           });
           createKeysIfNone();
         },
-        onSwitchPath: (path) => {
-          dispatch({ type: "switchPath", path });
-          capture("onboarding:tracing_path_selected", {
-            setupPath: path,
-            isSwitch: true,
-          });
-          createKeysIfNone();
-        },
+        onBackToChoice: () => dispatch({ type: "backToChoice" }),
         onPickAgent: (agent) => dispatch({ type: "pickAgent", agent }),
         onCopyPrompt: () => {
           copyTextToClipboard(prompt)

@@ -2,7 +2,6 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
-import { CODING_AGENTS } from "../../constants/codingAgents";
 import { placeholderKeys } from "../../constants/placeholderKeys";
 import type { CodingAgent, ProjectKeys, TracingSetupProps } from "../../types";
 import { AgentKeys } from "../AgentKeys/AgentKeys";
@@ -44,7 +43,6 @@ export function KeysStep(props: KeysStepProps) {
       />
     </KeysOverlay>
   );
-  const target = format.kind === "agent" ? CODING_AGENTS[format.agent] : null;
   const placeholder = placeholderKeys(props.projectId);
   // The key the setup makes: what it can do, beside the key as it's made and once it's there.
   const isSetupKey = keys.status === "creating" || isReady;
@@ -74,9 +72,6 @@ export function KeysStep(props: KeysStepProps) {
           {overlay}
         </AgentKeys>
       )}
-      {isReady && target ? (
-        <p className="text-muted-foreground text-xs">{target.then}</p>
-      ) : null}
       {isSetupKey ? (
         <p className="text-muted-foreground flex items-center gap-1 text-xs">
           {props.keyHint.tooltip.label}

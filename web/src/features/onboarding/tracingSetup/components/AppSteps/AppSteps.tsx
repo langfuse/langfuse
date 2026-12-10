@@ -25,7 +25,7 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
           { type: "strong", text: "Recommended." },
           {
             type: "text",
-            text: " About a minute in any coding agent; it picks the integration that fits.",
+            text: " Your preferred coding agent takes about a minute to get you set up.",
           },
         ]}
       >
@@ -91,6 +91,12 @@ export function AppSteps({ progress, actions, ...props }: SetupStepsProps) {
           onAfterCopy={actions.onAfterCopyKeys}
         />
       </SetupStep>
+      <SetupStep
+        number={3}
+        title="Run your app: traces will appear here"
+        description="Once your app makes an LLM call, traces show up within seconds."
+        isDone={false}
+      />
     </div>
   );
 }

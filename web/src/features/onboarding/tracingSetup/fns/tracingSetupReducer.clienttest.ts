@@ -89,4 +89,28 @@ describe("tracingSetupReducer", () => {
       run(pick, { type: "pickAgent", agent: "codex" }, { type: "copyEnv" }),
     ).toMatchObject({ done: { install: false, env: true } });
   });
+
+  it("going back to the choice keeps the setup: the same path resumes, the other one switches", () => {
+    const backed = run(
+      { type: "pickPath", path: "app" },
+      { type: "copyPrompt" },
+      { type: "copyEnv" },
+      { type: "backToChoice" },
+    );
+    expect(backed).toMatchObject({ step: "choice" });
+    expect(
+      tracingSetupReducer(backed, { type: "pickPath", path: "app" }),
+    ).toMatchObject({
+      step: "setup",
+      path: "app",
+      done: { prompt: true, env: true },
+    });
+    expect(
+      tracingSetupReducer(backed, { type: "pickPath", path: "codingAgent" }),
+    ).toMatchObject({
+      step: "setup",
+      path: "codingAgent",
+      done: { prompt: false },
+    });
+  });
 });

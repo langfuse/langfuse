@@ -2,15 +2,17 @@ import { Check } from "@langfuse/icons";
 
 import { cn } from "@/src/utils/tailwind";
 
-const STEPS = ["Way in", "Set up", "First trace"] as const;
+const STEPS = ["Pick target", "Set up", "First trace"] as const;
 
 type SetupStepsProps = {
-  /** 1 while picking a way in, 2 while setting up; once set up, the third step says it waits for the first trace. */
+  /** 1 while choosing what to trace, 2 while setting up; once set up, the third step says it waits for the first trace. */
   current: 1 | 2;
+  /** Set once a target is picked: step 1 becomes a button back to the choice. */
+  onBack?: () => void;
 };
 
 /** Three quiet steps to a first trace; the last one carries the still "waiting" status. */
-export function SetupSteps({ current }: SetupStepsProps) {
+export function SetupSteps({ current, onBack }: SetupStepsProps) {
   return (
     <ol
       aria-label="Your first trace"
@@ -32,6 +34,10 @@ export function SetupSteps({ current }: SetupStepsProps) {
             />
           </span>
         );
+        const stepClassName = cn(
+          "text-muted-foreground inline-flex h-7 items-center gap-1.5 text-xs",
+          (isDone || isCurrent) && "text-foreground",
+        );
         const numberSquare = (
           <span
             className={cn(
@@ -49,25 +55,55 @@ export function SetupSteps({ current }: SetupStepsProps) {
                 aria-hidden="true"
                 className={cn(
                   // on narrow screens the steps wrap, and a line would dangle at the start of a row
-                  "mx-2.5 hidden h-px w-6 sm:block",
+                  "mx-1.5 hidden h-px w-3 sm:block",
                   isDone || isCurrent ? "bg-foreground/40" : "bg-border",
                 )}
               />
             ) : null}
-            <span
-              aria-current={isCurrent ? "step" : undefined}
-              className={cn(
-                "text-muted-foreground inline-flex h-7 items-center gap-1.5 text-xs",
-                (isDone || isCurrent) && "text-foreground",
-              )}
-            >
-              {isWaiting ? waitingDot : numberSquare}
-              {isAwaitingTrace ? (
-                <span role="status">Waiting for first trace</span>
-              ) : (
-                label
-              )}
-            </span>
+            {number === 1 && onBack ? (
+              <button
+                type="button"
+                onClick={onBack}
+                className={cn(
+                  stepClassName,
+                  "focus-visible:ring-ring rounded-sm hover:underline focus-visible:ring-2 focus-visible:outline-none",
+                )}
+              >
+                {numberSquare}
+                {label}
+              </button>
+            ) : (
+              <span
+                aria-current={isCurrent ? "step" : undefined}
+                className={stepClassName}
+              >
+                {isWaiting ? waitingDot : numberSquare}
+                {isWaiting ? (
+                  // Both labels share one cell, so the strip keeps its width and the title beside it never re-wraps.
+                  <span className="grid">
+                    <span
+                      role={isAwaitingTrace ? "status" : undefined}
+                      className={cn(
+                        "col-start-1 row-start-1",
+                        !isAwaitingTrace && "invisible",
+                      )}
+                    >
+                      Waiting…<span className="sr-only"> for first trace</span>
+                    </span>
+                    <span
+                      className={cn(
+                        "col-start-1 row-start-1",
+                        isAwaitingTrace && "invisible",
+                      )}
+                    >
+                      {label}
+                    </span>
+                  </span>
+                ) : (
+                  label
+                )}
+              </span>
+            )}
           </li>
         );
       })}
