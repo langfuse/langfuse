@@ -67,7 +67,7 @@ import {
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
-  protectedProjectProcedureWithoutTracing,
+  protectedProjectProcedure,
   type ProjectAuthedContext,
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -162,7 +162,7 @@ const tracesInput = projectInput.extend({
     .object({ timestamp: z.date(), traceId: z.string(), facetId: z.string() })
     .optional(),
 });
-const topicsProcedure = protectedProjectProcedureWithoutTracing
+const topicsProcedure = protectedProjectProcedure
   .input(projectInput)
   .use(({ ctx, input, next }) => {
     if (!canViewTopics(ctx.session, input.projectId))
