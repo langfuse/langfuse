@@ -192,8 +192,9 @@ export function compileEventsSearch(
 
 /**
  * The conjuncts `node` lowers to: one per condition of a conjunction,
- * flattened, so `and(a, b)` yields the conjuncts `a` and `b`. Every
- * condition lowers to exactly one conjunct.
+ * flattened, so `and(a, b)` yields the conjuncts `a` and `b`. A condition
+ * lowers to zero or more conjuncts: an unset `requireAgentRun` to none, a
+ * required run to the marker equalities plus the run condition.
  */
 function lowerNode(eb: EventsExpressionBuilder, node: Predicate): Condition[] {
   switch (node.kind) {
@@ -330,8 +331,8 @@ function lowerAgentCondition(
 }
 
 /**
- * `predicate` as the conjuncts over `e` to AND into a WHERE; none for a
- * predicate that restricts nothing.
+ * `predicate` as the conjuncts over `e` to AND into a WHERE; none when every
+ * condition of the top-level conjunction lowers to none.
  */
 export const lowerEventsConjuncts = scopedToEvents(
   (eb, predicate: Predicate): Condition[] => lowerNode(eb, predicate),
