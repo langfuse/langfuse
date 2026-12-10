@@ -835,10 +835,7 @@ describe("label and tag counts", () => {
         id: "skill-1",
         labels: [SKILL_PRODUCTION_LABEL, "latest"],
         tags: ["support", "billing"],
-        files: [
-          { blob: { contentLength: 1200 } },
-          { blob: { contentLength: 34 } },
-        ],
+        fileStats: { fileCount: 2, totalFileSizeBytes: 1234 },
       }),
     ).toStrictEqual({
       id: "skill-1",
@@ -848,6 +845,14 @@ describe("label and tag counts", () => {
       fileCount: 2,
       totalFileSizeBytes: 1234,
     });
+    expect(
+      mapSkillToCoreDataRow({
+        id: "skill-2",
+        labels: [],
+        tags: [],
+        fileStats: undefined,
+      }),
+    ).toMatchObject({ fileCount: 0, totalFileSizeBytes: 0 });
   });
 
   it("exports a protected label as a production flag only", () => {

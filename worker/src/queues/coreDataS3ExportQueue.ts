@@ -341,33 +341,96 @@ export const fetchPromptCoreDataPage = ({
   `),
   );
 
+type SkillFileStats = { fileCount: number; totalFileSizeBytes: number };
+
 type SkillCoreDataInput = {
   labels: string[];
   tags: string[];
-  files: { blob: { contentLength: number } }[];
+  fileStats: SkillFileStats | undefined;
 } & Record<string, unknown>;
 
 /**
  * Exports labels and tags as counts, and files as a count plus their total
- * size in UTF-8 bytes.
+ * size in UTF-8 bytes. A skill without file stats has no files.
  *
  * @internal
  */
 export const mapSkillToCoreDataRow = ({
   labels,
   tags,
-  files,
+  fileStats,
   ...skill
 }: SkillCoreDataInput) => ({
   ...skill,
   ...countLabels(labels, SKILL_PRODUCTION_LABEL),
   tagCount: tags.length,
-  fileCount: files.length,
-  totalFileSizeBytes: files.reduce(
-    (sum, file) => sum + file.blob.contentLength,
-    0,
-  ),
+  fileCount: fileStats?.fileCount ?? 0,
+  totalFileSizeBytes: fileStats?.totalFileSizeBytes ?? 0,
 });
+
+/**
+ * Reads one keyset page of skills, then their file count and total file size
+ * in one grouped query. The grouped query filters on (project_id, skill_id),
+ * the leading columns of the skill_files unique index, so it reads only the
+ * page's files. Paths and contents never leave the database. Counts are cast
+ * to int because bigint cannot be serialized to JSON. The connection-retry
+ * extension skips raw queries, so the aggregate is retried explicitly.
+ */
+const fetchSkillCoreDataPage = async ({
+  lastRow,
+  take,
+}: TablePageArgs<{ id: string }>) => {
+  const skills = await prisma.skill.findMany({
+    take,
+    ...(lastRow ? { cursor: { id: lastRow.id }, skip: 1 } : {}),
+    orderBy: { id: "asc" },
+    select: {
+      id: true,
+      projectId: true,
+      createdBy: true,
+      version: true,
+      labels: true,
+      tags: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+  if (skills.length === 0) return [];
+
+  const stats = await withPostgresConnectionRetry(
+    { model: "SkillFile", operation: "findMany" },
+    () =>
+      prisma.$queryRaw<({ skillId: string } & SkillFileStats)[]>(Prisma.sql`
+      SELECT
+        sf.skill_id AS "skillId",
+        count(*)::int AS "fileCount",
+        coalesce(sum(b.content_length), 0)::int AS "totalFileSizeBytes"
+      FROM skill_files sf
+      JOIN skill_blobs b ON b.id = sf.blob_id
+      WHERE (sf.project_id, sf.skill_id) IN (
+        SELECT * FROM unnest(
+          ${skills.map((skill) => skill.projectId)}::text[],
+          ${skills.map((skill) => skill.id)}::text[]
+        )
+      )
+      GROUP BY sf.skill_id
+    `),
+  );
+  const statsBySkillId = new Map(stats.map((row) => [row.skillId, row]));
+
+  return skills.map((skill) => {
+    const row = statsBySkillId.get(skill.id);
+    return {
+      ...skill,
+      fileStats: row
+        ? {
+            fileCount: row.fileCount,
+            totalFileSizeBytes: row.totalFileSizeBytes,
+          }
+        : undefined,
+    };
+  });
+};
 
 type PromptProtectedLabelCoreDataInput = { label: string } & Record<
   string,
@@ -1443,24 +1506,8 @@ export const coreDataTableExports: Array<
     uploadTableCoreDataJsonl({
       ...args,
       tableName: "skills",
-      /** Omits the name, description, frontmatter, commit message and file contents, and counts labels, tags and files. */
-      fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
-        prisma.skill.findMany({
-          take,
-          ...(lastRow ? { cursor: { id: lastRow.id }, skip: 1 } : {}),
-          orderBy: { id: "asc" },
-          select: {
-            id: true,
-            projectId: true,
-            createdBy: true,
-            version: true,
-            labels: true,
-            tags: true,
-            createdAt: true,
-            updatedAt: true,
-            files: { select: { blob: { select: { contentLength: true } } } },
-          },
-        }),
+      /** Omits the name, description, frontmatter, commit message and file paths and contents, and counts labels, tags and files. */
+      fetchPage: fetchSkillCoreDataPage,
       mapRow: mapSkillToCoreDataRow,
     }),
   (args) =>
