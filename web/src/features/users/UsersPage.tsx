@@ -70,11 +70,7 @@ export default function UsersPage() {
       scrollable={showOnboarding}
     >
       {/* Show onboarding screen if user has no users */}
-      {showOnboarding ? (
-        <UsersOnboarding />
-      ) : (
-        <UsersTable isV4={isV4} showControlsInPageHeader />
-      )}
+      {showOnboarding ? <UsersOnboarding /> : <UsersTable isV4={isV4} />}
     </Page>
   );
 }
