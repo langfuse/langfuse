@@ -5,10 +5,9 @@ import { DialogController } from "@/src/components/design-system/DialogControlle
 import { env } from "@/src/env.mjs";
 import { InAppAgentDisabledDialogView } from "@/src/features/in-app-agent/components/InAppAgentDisabledDialogView";
 import { type InAppAgentEntryPoint } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
+import { useCopyAdminRequest } from "@/src/features/in-app-agent/lib/useCopyAdminRequest";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
 import { api } from "@/src/utils/api";
 
 const ADMIN_RECIPIENT_LIMIT = 10;
@@ -85,7 +84,7 @@ function InAppAgentDisabledDialog({
     scope: "organizationMembers:read",
   });
   const enableAIFeatures = api.organizations.update.useMutation();
-  const { copy, isCopied } = useCopyToClipboard({ successDuration: 2_000 });
+  const { copyRequest, isRequestCopied } = useCopyAdminRequest();
   const admins = api.members.allFromOrg.useQuery(
     {
       orgId: organizationId ?? "",
@@ -133,7 +132,7 @@ function InAppAgentDisabledDialog({
     <InAppAgentDisabledDialogView
       canEnable={false}
       canEmailAdmins={Boolean(organizationId) && adminEmails.length > 0}
-      isRequestCopied={isCopied}
+      isRequestCopied={isRequestCopied}
       onCopyRequest={() => {
         if (!organizationId) {
           return;
@@ -143,15 +142,7 @@ function InAppAgentDisabledDialog({
           method: "copy",
           entryPoint,
         });
-        copy(adminRequestMessage(organizationId))
-          .then(() => {
-            showSuccessToast({
-              operation: "in_app_agent_admin_request.copy",
-              title: "Request copied",
-              description: "Paste it into a message to your admin.",
-            });
-          })
-          .catch(() => undefined);
+        copyRequest(adminRequestMessage(organizationId));
       }}
       onEmailAdmins={() => {
         if (!organizationId) {

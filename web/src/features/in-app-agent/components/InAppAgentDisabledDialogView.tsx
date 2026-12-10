@@ -57,6 +57,7 @@ export function InAppAgentDisabledDialogView(
       hideCloseButton={props.canEmailAdmins}
       actions={[
         {
+          id: "copy-request",
           label: props.isRequestCopied ? "Copied" : "Copy request",
           variant: props.canEmailAdmins ? "secondary" : "default",
           onClick: props.onCopyRequest,

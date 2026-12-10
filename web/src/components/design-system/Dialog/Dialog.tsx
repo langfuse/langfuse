@@ -44,6 +44,8 @@ type DialogAction = {
   disabledReason?: string;
   form?: string;
   icon?: IconComponent;
+  /** Keeps the button, and focus on it, when its label changes while open. */
+  id?: string;
   label: string;
   loading?: boolean;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
@@ -289,6 +291,7 @@ function DialogRoot({
                   (
                     {
                       icon: Icon,
+                      id,
                       label,
                       variant,
                       disabledReason,
@@ -298,7 +301,7 @@ function DialogRoot({
                   ) => {
                     const button = (
                       <Button
-                        key={label}
+                        key={id ?? label}
                         icon={Icon}
                         ref={(element) => {
                           actionButtonRefs.current[index] = element;
@@ -318,7 +321,7 @@ function DialogRoot({
                     if (!buttonProps.disabled || !disabledReason) return button;
                     return (
                       <DisabledActionTooltip
-                        key={label}
+                        key={id ?? label}
                         label={disabledReason}
                         shouldFill
                       >

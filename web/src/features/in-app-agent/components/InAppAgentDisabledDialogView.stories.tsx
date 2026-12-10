@@ -1,13 +1,19 @@
-import { fn } from "storybook/test";
+import { fn, spyOn } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { Layer } from "@/src/components/design-system/Layer/Layer";
+import { Toaster } from "@/src/components/ui/Toaster";
+import { useCopyAdminRequest } from "@/src/features/in-app-agent/lib/useCopyAdminRequest";
 import { InAppAgentDisabledDialogView } from "./InAppAgentDisabledDialogView";
 
 type InAppAgentDisabledDialogViewProps = Parameters<
   typeof InAppAgentDisabledDialogView
 >[0];
+
+const SAMPLE_REQUEST =
+  "Hi! Could you enable AI features for our Langfuse organization? You can turn them on in the organization settings: https://cloud.langfuse.com/organization/demo/settings\n\nThanks!";
 
 function InAppAgentDisabledDialogDemo(
   props: InAppAgentDisabledDialogViewProps,
@@ -24,10 +30,36 @@ function InAppAgentDisabledDialogDemo(
   );
 }
 
+// Copy request behaves as in the app: clipboard, "Copied" label, toast.
+function AskAdminDialogDemo({ canEmailAdmins }: { canEmailAdmins: boolean }) {
+  const { copyRequest, isRequestCopied } = useCopyAdminRequest();
+
+  return (
+    <>
+      <InAppAgentDisabledDialogDemo
+        canEnable={false}
+        canEmailAdmins={canEmailAdmins}
+        isRequestCopied={isRequestCopied}
+        onCopyRequest={() => {
+          copyRequest(SAMPLE_REQUEST);
+        }}
+        onEmailAdmins={() => undefined}
+      />
+      <Layer name="toast">
+        <Toaster visibleToasts={1} />
+      </Layer>
+    </>
+  );
+}
+
 const meta = preview.meta({
   component: InAppAgentDisabledDialogDemo,
   parameters: {
     layout: "fullscreen",
+  },
+  // The Storybook frame may not write to the clipboard.
+  beforeEach: () => {
+    spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   },
 });
 
@@ -56,6 +88,7 @@ export const AskAdmin = meta.story({
     onCopyRequest: fn(),
     onEmailAdmins: fn(),
   },
+  render: () => <AskAdminDialogDemo canEmailAdmins />,
 });
 
 export const RequestCopied = meta.story({
@@ -76,4 +109,5 @@ export const AdminsUnknown = meta.story({
     onCopyRequest: fn(),
     onEmailAdmins: fn(),
   },
+  render: () => <AskAdminDialogDemo canEmailAdmins={false} />,
 });
