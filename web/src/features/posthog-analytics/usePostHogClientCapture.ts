@@ -426,6 +426,9 @@ const events = {
     "tracing_agent_install_copy_clicked",
     "tracing_keys_copy_clicked",
     "tracing_first_trace_seen",
+    "tracing_next_step_clicked",
+    "tracing_next_step_dismissed",
+    "tracing_next_step_learn_more_clicked",
   ],
   user_settings: ["theme_changed", "feature_preview_toggled"],
   // Member invite funnel; submits are the two *_settings:send_membership_invitation.
