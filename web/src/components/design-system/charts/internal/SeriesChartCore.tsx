@@ -12,7 +12,7 @@ import { ChartActiveLine } from "@/src/components/design-system/charts/internal/
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend";
-import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
+import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 
 type LineChartValues = {
   values: Record<string, number | null>;

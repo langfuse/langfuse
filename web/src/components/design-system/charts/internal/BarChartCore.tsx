@@ -16,7 +16,7 @@ import {
   ChartLegend,
   type ChartLegendItem,
 } from "@/src/components/design-system/charts/internal/ChartLegend";
-import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
+import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip.pure";
 import { createBarBandScale } from "@/src/components/design-system/charts/internal/fns/createBarBandScale.pure";
 import { shouldHideXAxisLabels } from "@/src/components/design-system/charts/internal/fns/shouldHideXAxisLabels";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";

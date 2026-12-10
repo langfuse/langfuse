@@ -23,8 +23,8 @@ import {
 } from "react";
 
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
-import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
-import { copyTextToClipboard } from "@/src/utils/clipboard";
+import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants.pure";
+import { useClipboard } from "@/src/context/ClipboardContext/useClipboard.pure";
 
 type TooltipItem = {
   label: string;
@@ -97,6 +97,7 @@ export function ChartTooltip({
     };
   }) => ReactNode;
 }) {
+  const { copyText } = useClipboard();
   const [activeTooltip, setActiveTooltip] = useState<
     TooltipData & {
       reference: SVGElement | HTMLElement;
@@ -117,7 +118,7 @@ export function ChartTooltip({
 
   const copyLabel = async (index: number, label: string) => {
     try {
-      await copyTextToClipboard(label);
+      await copyText(label);
       setCopyFeedback({ index, status: "copied" });
     } catch (error) {
       console.error("Unable to copy to clipboard", error);
