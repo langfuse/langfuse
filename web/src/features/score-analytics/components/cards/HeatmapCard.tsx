@@ -321,7 +321,6 @@ export function HeatmapCard() {
       <CardContent className="flex flex-1 flex-col items-center gap-4 pl-0">
         {hasData ? (
           <Heatmap
-            height="100%"
             cellHeight={calculatedCellHeight}
             data={heatmap.cells}
             rows={heatmapRowCount}
@@ -331,7 +330,6 @@ export function HeatmapCard() {
             xAxisLabel={`${score2?.name} (${score2?.source})`}
             yAxisLabel={`${score1.name} (${score1.source})`}
             getColor={getColor}
-            showValues={false}
             renderTooltip={(cell) => (
               <HeatmapTooltipContent
                 cell={cell}
