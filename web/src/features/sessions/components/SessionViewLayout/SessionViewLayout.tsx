@@ -13,7 +13,7 @@ import {
   ResizablePanelGroup,
   useDefaultLayout,
 } from "@/src/components/ui/resizable";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 
 export function SessionViewLayout({
   renderSidebar,

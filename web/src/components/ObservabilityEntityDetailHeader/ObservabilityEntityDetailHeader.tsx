@@ -8,7 +8,7 @@ import { ControlledDropdownMenu } from "@/src/components/design-system/Controlle
 import { HeaderActionButton } from "@/src/components/HeaderActionButton";
 import { EntityTitle } from "@/src/components/EntityTitle";
 import { EntityTitleTabs } from "@/src/components/EntityTitleTabs";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { staleProps } from "@/src/features/traces/fns/staleProps";
 import { cn } from "@/src/utils/tailwind";
 import {

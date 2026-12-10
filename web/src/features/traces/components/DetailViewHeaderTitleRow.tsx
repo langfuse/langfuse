@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/src/utils/tailwind";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import {
   planDetailViewHeaderActions,
   type DetailViewHeaderActionsPlacement,

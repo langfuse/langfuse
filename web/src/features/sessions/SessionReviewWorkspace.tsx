@@ -4,7 +4,7 @@ import { useStore } from "zustand";
 import { SessionReviewPanel } from "@/src/features/traces/components/TraceReviewPanel";
 import { useTraceReviewPanel } from "@/src/features/traces/contexts/TraceReviewPanelProvider";
 import { SessionReviewLeadingProvider } from "@/src/features/sessions/SessionReviewLeadingProvider";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import { cn } from "@/src/utils/tailwind";
 
 const DEFAULT_REVIEW_PANEL_WIDTH_PX = 380;

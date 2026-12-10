@@ -5,7 +5,7 @@ import { type FilterState, type QueryType } from "@langfuse/shared";
 import { type TypedQuery } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import {
   MetricStripBand,
   type MetricStripStatus,

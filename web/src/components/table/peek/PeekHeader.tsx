@@ -15,7 +15,7 @@ import {
   MoreHorizontal,
   X,
 } from "@langfuse/icons";
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useElementSize } from "@/src/hooks/useElementSize.pure";
 import {
   planPeekHeaderLayout,
   type PeekHeaderPlan,
