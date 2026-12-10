@@ -353,8 +353,7 @@ function encodeTopicDefinition(row: TopicDefinition): Buffer {
     parts.push(scaled);
   }
   string(row.parentTopicId ?? "");
-  // Enum8 is written as its Int8 value: leaf = 1, parent = 2.
-  parts.push(Buffer.from([row.type === "parent" ? 2 : 1]));
+  string(row.type === "parent" ? "parent" : "leaf");
   return Buffer.concat(parts);
 }
 
