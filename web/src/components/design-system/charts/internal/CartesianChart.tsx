@@ -9,7 +9,7 @@ import { CartesianLayout, Y_AXIS_LABEL_GAP } from "./CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth";
 import { ChartContainer } from "./ChartContainer.pure";
 import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants";
-import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth";
+import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth.pure";
 import { shouldHideXAxisLabels } from "./fns/shouldHideXAxisLabels";
 
 function ChartGrid({
