@@ -26,8 +26,9 @@ export const projectScopes = [
   "comments:read",
 
   "dashboards:CUD",
-  "reports:CUD",
   "dashboards:read",
+
+  "reports:CUD",
   "reports:read",
 
   "datasets:CUD",
@@ -144,8 +145,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "comments:CUD",
     "comments:read",
     "dashboards:CUD",
-    "reports:CUD",
     "dashboards:read",
+    "reports:CUD",
     "reports:read",
     "datasets:CUD",
     "datasets:read",
@@ -226,8 +227,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "comments:CUD",
     "comments:read",
     "dashboards:CUD",
-    "reports:CUD",
     "dashboards:read",
+    "reports:CUD",
     "reports:read",
     "datasets:CUD",
     "datasets:read",
