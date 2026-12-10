@@ -220,7 +220,6 @@ export function Heatmap({
                 cell={cell}
                 color={cell ? getColor(cell) : undefined}
                 renderTooltip={renderTooltip}
-                showValues={false}
               />
             );
           })}
