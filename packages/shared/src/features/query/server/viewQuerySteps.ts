@@ -310,8 +310,9 @@ function filterDimensionName(
 
 /**
  * What a dashboard filter column names in its view: the view's time
- * dimension, the keyed `metadata` map, or the dimension `name`. Each AST view
- * lowers the three kinds its own way.
+ * dimension, the keyed `metadata` map, an internal agent filter (v2
+ * observations only), or the dimension `name`. Each AST view lowers the
+ * kinds its own way.
  */
 export type FilterColumn =
   | { kind: "time" }
@@ -320,10 +321,12 @@ export type FilterColumn =
   | { kind: "dimension"; name: string };
 
 /**
- * The {@link FilterColumn} a filter on `column` names in `view`: a dimension
- * (with the `…Name` fallback of {@link filterDimensionName}), else its
- * `timeDimension` (`start_time`), else `metadata`; `undefined` for any other
- * column. Validation and lowering both classify through it, so they agree.
+ * The {@link FilterColumn} a filter on `column` names in `view`: an agent
+ * filter (`agentName`, `isAgentRun`), else a dimension (with the `…Name`
+ * fallback of {@link filterDimensionName}), else its `timeDimension`
+ * (`start_time`), else `metadata`; `undefined` for any other column. Throws
+ * `InvalidRequestError` for an agent filter outside the v2 observations
+ * view. Validation and lowering both classify through it, so they agree.
  */
 function classifyFilterColumn(
   view: ViewDeclarationType,

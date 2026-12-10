@@ -57,7 +57,7 @@ import {
   dimensionAlias,
 } from "./viewQuerySteps";
 
-/** A dashboard filter as the events predicate lowering takes it. */
+/** One dashboard filter, lowered to the conjuncts the events source ANDs into its WHERE. */
 type ObservationsFilter = Condition[];
 
 /** The query's level and its one pairExpand dimension, which the source ARRAY JOINs. */
@@ -122,9 +122,10 @@ export const eventsObservationsAstView = defineAstView<
 });
 
 /**
- * A dashboard filter on `column`, lowered by the events predicate lowering.
- * No filter joins a relation: `eventsObservationsFilterLowering` compares
- * `e` columns only.
+ * A dashboard filter on `column`, lowered by the events predicate lowering:
+ * an agent filter as a predicate leaf, any other through
+ * `eventsObservationsFilterLowering`. No filter joins a relation: both
+ * compare `e` columns only.
  */
 function lowerObservationsFilter(
   column: FilterColumn,
