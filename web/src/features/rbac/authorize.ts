@@ -8,7 +8,6 @@ import {
   type Effect,
   type ProjectAction,
   type ResourceId,
-  type RoleId,
   type TenantId,
 } from "@langfuse/shared/rbac";
 
@@ -63,7 +62,7 @@ export function rolesFor(
   ctx: Pick<AuthorizationContext, "policies">,
   tenant: TenantId,
   resource: ResourceId,
-): RoleId[] {
+): Policy["roleId"][] {
   const roleIds = ctx.policies.flatMap((policies) =>
     matchesResource(policies, tenant, resource).map((policy) => policy.roleId),
   );

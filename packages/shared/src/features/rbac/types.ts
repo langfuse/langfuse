@@ -53,8 +53,8 @@ export type OwnerId = OrganizationId | ProjectId;
 /** TenantId scopes roles and assignments to one organization. */
 export type TenantId = OrganizationId;
 
-/** RoleId is an in-code system role, a DB-stored custom role, or an ephemeral credential's. */
-export type RoleId = SystemRoleId | CustomRoleId | EphemeralRoleId;
+/** RoleId is either an in-code system role or a DB-stored custom role. */
+export type RoleId = SystemRoleId | CustomRoleId;
 
 /** untag strips the leading `kind/` prefix from a tagged id. */
 export const untag = (tagged: `${string}/${string}`): string =>
