@@ -465,8 +465,8 @@ describe("events predicate lowering", () => {
       "QueryCompileError",
     ],
     [
-      "an agentName inequality",
-      condition("agentName", "!=", "Researcher"),
+      "an agentName substring match",
+      condition("agentName", "contains", "Researcher"),
       "InvalidRequestError",
     ],
     [
