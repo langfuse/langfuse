@@ -1,5 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
+import { z } from "zod/v4";
 import { type FilterState, LangfuseNotFoundError } from "@langfuse/shared";
+import { type TopicGroup } from "../topic-groups";
 import {
   orderByFacetIds,
   sortTopicFacets,
@@ -7,6 +9,7 @@ import {
   topicTimeRangeSchema,
   type CrossFacetTopicFilter,
   type TopicAssignment,
+  type TopicDefinition,
   type TopicFacet,
   type TopicRun,
   type TopicSummary,
@@ -192,9 +195,21 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       .flat()
       .map((count) => [count.facetId, count]),
   );
+  const hiddenLabels = await facetHiddenLabels(
+    projectId,
+    maps.map(({ facet }) => facet.id),
+  );
   return maps.map(({ facet, run, window, membersOnly, outcome }) => {
     const count = countsByFacet.get(facet.id)!;
-    const current = new Map(run?.topics.map((topic) => [topic.topicId, topic]));
+    const grouping = topicGrouping(
+      run?.topics ?? [],
+      new Map(count.topics.map((topic) => [topic.topicId, topic.count])),
+      hiddenLabels.get(facet.id) ?? [],
+    );
+    // Parents group topics and never get a tile, even if a trace was assigned to one.
+    const current = new Map(
+      grouping.leaves.map((topic) => [topic.topicId, topic]),
+    );
     const topics = count.topics.flatMap((topic) => {
       const definition = current.get(topic.topicId);
       return definition
@@ -206,6 +221,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
               name: definition.name,
               description: definition.description,
               count: topic.count,
+              groupId: grouping.groupOf(definition),
             },
           ]
         : [];
@@ -240,10 +256,11 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
             inputTooLarge: count.inputTooLarge,
           },
       topics,
+      groups: grouping.groups,
       map: run
         ? {
             runId: run.id,
-            topics: run.topics.map((topic) => ({
+            topics: grouping.leaves.map((topic) => ({
               id: topic.topicId,
               versionId: topic.topicVersionId,
               runId: topic.createdByRunId,
@@ -255,6 +272,84 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
       ...(outcome !== undefined ? { outcome } : {}),
     };
   });
+}
+
+// A malformed settings row only loses its hidden labels.
+const displaySettingsSchema = z
+  .object({ hiddenLabels: z.array(z.string()).catch([]).default([]) })
+  .catch({ hiddenLabels: [] });
+
+/** Each facet's categories hidden by default, from its unversioned display settings. */
+async function facetHiddenLabels(projectId: string, facetIds: string[]) {
+  const rows = await prisma.facetEvaluatorOutputConfig.findMany({
+    where: { projectId, evaluatorId: { in: facetIds } },
+    select: { evaluatorId: true, display: true },
+  });
+  return new Map(
+    rows.map((row) => [
+      row.evaluatorId,
+      displaySettingsSchema.parse(row.display ?? {}).hiddenLabels,
+    ]),
+  );
+}
+
+/**
+ * Groups a map's leaf topics one level deep: under generated parent topics,
+ * else under each leaf's category label. Parents are never assigned traces,
+ * so they stay off the map.
+ */
+function topicGrouping(
+  definitions: TopicDefinition[],
+  counts: Map<string, number>,
+  hiddenLabels: string[],
+) {
+  const leaves = definitions.filter((topic) => topic.type !== "parent");
+  const parents = definitions.filter((topic) => topic.type === "parent");
+  if (parents.length > 0) {
+    const parentIds = new Set(parents.map((topic) => topic.topicId));
+    return {
+      leaves,
+      groups: parents.map((topic): TopicGroup => ({
+        id: topic.topicId,
+        name: topic.name,
+        description: topic.description,
+        kind: "parent",
+        collapsedByDefault: false,
+      })),
+      groupOf: (topic: TopicDefinition) =>
+        topic.parentTopicId && parentIds.has(topic.parentTopicId)
+          ? topic.parentTopicId
+          : null,
+    };
+  }
+  // Until categories come from the facet definition, labels order by size, hidden last.
+  const labelSizes = new Map<string, number>();
+  for (const topic of leaves) {
+    const label = topic.labels[0];
+    if (label)
+      labelSizes.set(
+        label,
+        (labelSizes.get(label) ?? 0) + (counts.get(topic.topicId) ?? 0),
+      );
+  }
+  const hidden = new Set(hiddenLabels);
+  const labels = [...labelSizes.keys()].toSorted(
+    (a, b) =>
+      Number(hidden.has(a)) - Number(hidden.has(b)) ||
+      labelSizes.get(b)! - labelSizes.get(a)!,
+  );
+  return {
+    leaves,
+    groups: labels.map((label): TopicGroup => ({
+      id: `label:${label}`,
+      name: label,
+      description: "",
+      kind: "label",
+      collapsedByDefault: hidden.has(label),
+    })),
+    groupOf: (topic: TopicDefinition) =>
+      topic.labels[0] ? `label:${topic.labels[0]}` : null,
+  };
 }
 
 /**
