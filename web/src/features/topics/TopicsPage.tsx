@@ -567,7 +567,8 @@ function TopicsWorkspaceContent({
     (facet) => facet.facetId === selectedFacetId,
   );
   const facetGroups = useMemo(() => {
-    if (!groupFacet || groupFacet.groups.length === 0)
+    // During a rolling deploy an older server sends no groups.
+    if (!groupFacet?.groups?.length)
       return { groups: [], unassigned: undefined };
     const { topics } = prepareTopicDisplay(groupFacet, "treemap");
     return {
