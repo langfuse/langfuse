@@ -6,7 +6,7 @@ const state = vi.hoisted(() => ({
   env: {
     LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL: ["project"],
   },
-  workerEnv: { LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: 500_000 },
+  workerEnv: { LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: 800_000 },
   call: vi.fn(),
   onCost: vi.fn(),
   findModel: vi.fn(),
@@ -135,7 +135,7 @@ beforeEach(() => {
   state.env.LANGFUSE_TOPICS_TRACING_ENABLED_PROJECT_IDS_EXPERIMENTAL = [
     "project",
   ];
-  state.workerEnv.LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS = 500_000;
+  state.workerEnv.LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS = 800_000;
   state.call.mockReset();
   state.onCost.mockReset();
   state.findModel.mockReset().mockResolvedValue({
@@ -396,6 +396,7 @@ describe("Topics naming boundary", () => {
   it.each([
     ["secret error code", "invalid_input"],
     ["content_filter", "content_filter"],
+    ["context_length_exceeded", "context_length_exceeded"],
   ])(
     "classifies HTTP 400 naming errors with code %s without logging provider content",
     async (code, reason) => {
@@ -427,6 +428,7 @@ describe("Topics naming boundary", () => {
       expect(message).toBe("Topics model request failed");
       expect(fields).toMatchObject({
         "http.status_code": 400,
+        "langfuse.topics.error.reason": reason,
       });
       expect(JSON.stringify(fields)).not.toMatch(/secret/);
       expect(JSON.stringify(state.spanAttributes.mock.calls)).not.toMatch(
@@ -441,6 +443,22 @@ describe("Topics naming boundary", () => {
           status: "400",
         },
       );
+      if (reason === "context_length_exceeded") {
+        expect(state.increment).toHaveBeenCalledWith(
+          "langfuse.topics.context_length_exceeded",
+          1,
+          {
+            stage: "naming",
+            adapter: LLMAdapter.Bedrock,
+          },
+        );
+      } else {
+        expect(state.increment).not.toHaveBeenCalledWith(
+          "langfuse.topics.context_length_exceeded",
+          expect.anything(),
+          expect.anything(),
+        );
+      }
     },
   );
 
