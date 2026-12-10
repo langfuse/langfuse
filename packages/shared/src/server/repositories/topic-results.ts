@@ -990,6 +990,37 @@ export async function getTopicResultCounts(input: {
 }
 
 /**
+ * Processing states written without a model call (excluded from LBU billing).
+ * Must stay in sync with `billable_events_topic_facet_summaries_mv`.
+ */
+const NON_BILLABLE_TOPIC_SUMMARY_STATES = [
+  "empty_input",
+  "input_too_large",
+] as const;
+
+export type TopicFacetSummaryHourlyUsageRow = {
+  projectId: string;
+  hour: string;
+  facetId: string;
+  facetVersion: number;
+  unitType: string;
+  triggerType: string;
+  processingState: string;
+  summaryModel: string | null;
+  embeddingModel: string | null;
+  summaryCount: number;
+  billableSummaryCount: number;
+  uniqueTraceCount: number;
+  uniqueSessionCount: number;
+  transcriptBytesSum: number;
+  inputTokensSum: number;
+  outputTokensSum: number;
+  inputCostSum: number;
+  outputCostSum: number;
+  totalCostSum: number;
+};
+
+/**
  * Facet summaries written in `[start, end)`, by `created_at`, except those
  * written without a model call, as billing counts them. Rows
  * are not deduplicated (no `FINAL`), so a source re-summarized before a merge
@@ -1009,17 +1040,153 @@ export async function getTopicFacetSummaryCountsByProjectInCreationInterval({
       FROM topic_facet_summaries
       WHERE created_at >= {start: DateTime64(3)}
         AND created_at < {end: DateTime64(3)}
-        AND processing_state NOT IN ('empty_input', 'input_too_large')
+        AND toString(processing_state) NOT IN {nonBillableStates: Array(String)}
       GROUP BY project_id
     `,
     params: {
       start: convertDateToClickhouseDateTime(start),
       end: convertDateToClickhouseDateTime(end),
+      nonBillableStates: [...NON_BILLABLE_TOPIC_SUMMARY_STATES],
     },
     clickhouseConfigs: { request_timeout: 300_000 },
   });
   return rows.map((row) => ({
     projectId: row.project_id,
     count: Number(row.count),
+  }));
+}
+
+/**
+ * Hourly facet summary volume, token, and cost aggregates written in
+ * `[start, end)` by `created_at` across all projects, for the closed-day core
+ * data S3 export.
+ *
+ * `billableSummaryCount` mirrors `billable_events_topic_facet_summaries_mv`
+ * (excluding states written without a model call). Model names are allowlisted
+ * before `GROUP BY` so distinct custom models in the same bucket collapse into
+ * one sentinel group instead of producing duplicate keys. `created_at` is
+ * outside the sort key, so `PREWHERE` filters on it first to skip wide columns
+ * on non-matching granules.
+ */
+export async function getTopicFacetSummariesHourlyInCreationInterval({
+  start,
+  end,
+  supportedModels,
+  invalidModelSentinel,
+}: {
+  start: Date;
+  end: Date;
+  supportedModels: string[];
+  invalidModelSentinel: string;
+}): Promise<TopicFacetSummaryHourlyUsageRow[]> {
+  type RawRow = {
+    projectId: string;
+    hour: string;
+    facetId: string;
+    facetVersion: string | number;
+    unitType: string;
+    triggerType: string;
+    processingState: string;
+    summaryModel: string;
+    embeddingModel: string;
+    summaryCount: string | number;
+    billableSummaryCount: string | number;
+    uniqueTraceCount: string | number;
+    uniqueSessionCount: string | number;
+    transcriptBytesSum: string | number;
+    inputTokensSum: string | number;
+    outputTokensSum: string | number;
+    inputCostSum: string | number;
+    outputCostSum: string | number;
+    totalCostSum: string | number;
+  };
+
+  const rows = await queryClickhouse<RawRow>({
+    query: `
+      SELECT
+        project_id AS projectId,
+        formatDateTime(toStartOfHour(created_at), '%Y-%m-%dT%H:00:00.000Z', 'UTC') AS hour,
+        facet_id AS facetId,
+        facet_version AS facetVersion,
+        toString(unit_type) AS unitType,
+        toString(trigger_type) AS triggerType,
+        toString(processing_state) AS processingState,
+        multiIf(
+          empty(summary_model), '',
+          has({supportedModels: Array(String)}, toString(summary_model)), toString(summary_model),
+          {invalidModelSentinel: String}
+        ) AS summaryModel,
+        multiIf(
+          empty(embedding_model), '',
+          has({supportedModels: Array(String)}, toString(embedding_model)), toString(embedding_model),
+          {invalidModelSentinel: String}
+        ) AS embeddingModel,
+        count() AS summaryCount,
+        countIf(toString(processing_state) NOT IN {nonBillableStates: Array(String)}) AS billableSummaryCount,
+        uniqCombinedIf(trace_id, trace_id != '') AS uniqueTraceCount,
+        uniqCombinedIf(session_id, session_id != '') AS uniqueSessionCount,
+        sum(toUInt64(transcript_bytes)) AS transcriptBytesSum,
+        sum(arraySum(mapValues(mapFilter((k, _v) -> positionCaseInsensitive(k, 'input') > 0, usage_details)))) AS inputTokensSum,
+        sum(arraySum(mapValues(mapFilter((k, _v) -> positionCaseInsensitive(k, 'output') > 0, usage_details)))) AS outputTokensSum,
+        toFloat64(sum(calculated_input_cost)) AS inputCostSum,
+        toFloat64(sum(calculated_output_cost)) AS outputCostSum,
+        toFloat64(sum(calculated_total_cost)) AS totalCostSum
+      FROM topic_facet_summaries
+      PREWHERE created_at >= {start: DateTime64(3, 'UTC')}
+        AND created_at < {end: DateTime64(3, 'UTC')}
+      GROUP BY
+        projectId,
+        hour,
+        facetId,
+        facetVersion,
+        unitType,
+        triggerType,
+        processingState,
+        summaryModel,
+        embeddingModel
+      ORDER BY
+        projectId,
+        hour,
+        facetId,
+        facetVersion,
+        unitType,
+        triggerType,
+        processingState,
+        summaryModel,
+        embeddingModel
+    `,
+    params: {
+      start: convertDateToClickhouseDateTime(start),
+      end: convertDateToClickhouseDateTime(end),
+      supportedModels,
+      invalidModelSentinel,
+      nonBillableStates: [...NON_BILLABLE_TOPIC_SUMMARY_STATES],
+    },
+    preferredClickhouseService: "ReadOnly",
+    clickhouseSettings: { max_threads: 2 },
+    clickhouseConfigs: { request_timeout: 300_000 },
+    tags: { surface: "worker", route: "core-data-topics-usage-export" },
+  });
+
+  return rows.map((row) => ({
+    projectId: row.projectId,
+    hour: row.hour,
+    facetId: row.facetId,
+    facetVersion: Number(row.facetVersion),
+    unitType: row.unitType,
+    triggerType: row.triggerType,
+    processingState: row.processingState,
+    summaryModel: row.summaryModel === "" ? null : row.summaryModel,
+    embeddingModel: row.embeddingModel === "" ? null : row.embeddingModel,
+    summaryCount: Number(row.summaryCount),
+    billableSummaryCount: Number(row.billableSummaryCount),
+    uniqueTraceCount: Number(row.uniqueTraceCount),
+    uniqueSessionCount: Number(row.uniqueSessionCount),
+    transcriptBytesSum: Number(row.transcriptBytesSum),
+    inputTokensSum: Number(row.inputTokensSum),
+    outputTokensSum: Number(row.outputTokensSum),
+    inputCostSum: Number(row.inputCostSum),
+    outputCostSum: Number(row.outputCostSum),
+    totalCostSum: Number(row.totalCostSum),
   }));
 }

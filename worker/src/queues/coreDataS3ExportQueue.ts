@@ -29,6 +29,7 @@ import {
 } from "@langfuse/shared/src/db";
 import { env } from "../env";
 import { exportMediaUsageHourly } from "./coreDataMediaUsageExport";
+import { exportTopicsUsageHourly } from "./coreDataTopicsUsageExport";
 
 const CORE_DATA_EXPORT_PAGE_SIZE = 1_000;
 const CORE_DATA_EXPORT_PART_SIZE_BYTES = 100 * 1024 * 1024;
@@ -162,9 +163,14 @@ const KNOWN_WIDGET_AGGREGATIONS = new Set<string>(metricAggregations.options);
 const KNOWN_WIDGET_CHART_TYPES = new Set<string>(
   Object.values(DashboardWidgetChartType),
 );
-const INVALID_SENTINEL = "__invalid__";
+/** @internal */
+export const INVALID_SENTINEL = "__invalid__";
 
-const allowlisted = (value: unknown, allowlist: Set<string>): string | null => {
+/** @internal */
+export const allowlisted = (
+  value: unknown,
+  allowlist: Set<string>,
+): string | null => {
   if (value == null) {
     return null;
   }
@@ -441,7 +447,8 @@ export const mapInAppAgentRunToCoreDataRow = ({
   textMessageEndCount: _count.events,
 });
 
-const KNOWN_SUPPORTED_MODELS = new Set<string>(
+/** @internal */
+export const KNOWN_SUPPORTED_MODELS = new Set<string>(
   Object.values(supportedModels).flat(),
 );
 
@@ -1922,6 +1929,8 @@ export const coreDataTableExports: Array<
     }),
   // Incremental, one object per closed UTC day (see coreDataMediaUsageExport).
   (args) => exportMediaUsageHourly(args),
+  // Incremental, one object per closed UTC day (see coreDataTopicsUsageExport).
+  (args) => exportTopicsUsageHourly(args),
 ];
 
 export const coreDataS3ExportProcessor: Processor = async (): Promise<void> => {

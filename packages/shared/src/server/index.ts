@@ -688,8 +688,10 @@ export {
 export { getTopicSetupTraceNames } from "./repositories/topic-setup-events";
 export { getTopicCostEstimateSample } from "./repositories/topic-setup-events";
 export {
+  getTopicFacetSummariesHourlyInCreationInterval,
   getTopicFacetSummaryCountsByProjectInCreationInterval,
   getTopicResultCounts,
+  type TopicFacetSummaryHourlyUsageRow,
   type TopicResultCounts,
   listCurrentTopicAssignments,
   listCurrentTopicSummaries,
