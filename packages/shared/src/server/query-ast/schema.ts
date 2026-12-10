@@ -61,7 +61,8 @@ export type ChColumnType =
   | "Array(BFloat16)"
   | "Nullable(Float32)"
   | "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)"
-  | "Enum8('initial' = 1, 'online' = 2)";
+  | "Enum8('initial' = 1, 'online' = 2)"
+  | "Enum8('leaf' = 1, 'parent' = 2)";
 
 /** One `skills_available` element, read as an object keyed by tuple name. */
 type SkillRef = {
@@ -191,6 +192,7 @@ const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
   "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)":
     "string",
   "Enum8('initial' = 1, 'online' = 2)": "string",
+  "Enum8('leaf' = 1, 'parent' = 2)": "string",
 };
 
 /**
@@ -440,6 +442,8 @@ const TABLE_REGISTRY = {
       centroid: "Array(Float64)",
       representative_summaries:
         "Array(Tuple(facet_id String, facet_version UInt32, trace_id String, session_id String))",
+      parent_stable_id: "String",
+      type: "Enum8('leaf' = 1, 'parent' = 2)",
     },
   }),
   // No dedup: the latest-summary key spans facet versions and is computed
@@ -460,6 +464,7 @@ const TABLE_REGISTRY = {
       trigger_type: "String",
       execution_id: "String",
       summary: "String",
+      labels: "Array(String)",
       transcript_id: "String",
       transcript_version: "String",
       transcript_bytes: "UInt32",
@@ -745,6 +750,7 @@ const BIND_TYPE: Record<ChColumnType, string> = {
   "Enum8('not_applicable' = 1, 'insufficient_input' = 2, 'complete' = 3, 'empty_input' = 4, 'input_too_large' = 5)":
     "String",
   "Enum8('initial' = 1, 'online' = 2)": "String",
+  "Enum8('leaf' = 1, 'parent' = 2)": "String",
 };
 
 /**
