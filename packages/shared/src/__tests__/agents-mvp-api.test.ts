@@ -380,6 +380,109 @@ describe("public Agents preview seed", () => {
     expect(recordedCost / runs.length).toBeGreaterThan(0.005);
     expect(recordedCost / runs.length).toBeLessThan(0.05);
   });
+  it("adds recent deterministic handoffs and conservative negative controls without changing the baseline", () => {
+    const anchor = Date.parse("2026-12-10T00:00:00Z");
+    const baseline = buildAgentsMvpFixture(context, params, anchor);
+    const fixture = buildAgentsMvpFixture(
+      context,
+      { ...params, "relations-demo": true },
+      anchor,
+    );
+    const demo = fixture.observations.filter(
+      (row) => row.metadata?.fixture === "relations-demo",
+    );
+    expect(fixture.summary.counts).toMatchObject({
+      traces: 17,
+      observations: 109,
+      events: 126,
+      relationsDemoTraces: 8,
+      conflictingRows: 2,
+    });
+    const signature = (row: (typeof demo)[number]) => [
+      row.id,
+      row.start_time,
+      row.end_time,
+      row.parent_observation_id,
+      row.metadata,
+      row.cost_details,
+    ];
+    expect(
+      fixture.observations
+        .filter((row) => row.metadata?.fixture !== "relations-demo")
+        .map(signature),
+    ).toEqual(baseline.observations.map(signature));
+    const repeat = buildAgentsMvpFixture(
+      context,
+      { ...params, "relations-demo": true },
+      anchor,
+    );
+    expect(demo.map(signature)).toEqual(
+      repeat.observations
+        .filter((row) => row.metadata?.fixture === "relations-demo")
+        .map(signature),
+    );
+    const latestBaseline = Math.max(
+      ...baseline.observations.map((row) =>
+        parseClickhouseUTCDateTimeFormat(row.start_time).getTime(),
+      ),
+    );
+    for (const row of demo) {
+      expect(
+        parseClickhouseUTCDateTimeFormat(row.start_time).getTime(),
+      ).toBeGreaterThan(latestBaseline);
+      expect(
+        parseClickhouseUTCDateTimeFormat(row.end_time!).getTime(),
+      ).toBeLessThan(anchor);
+    }
+    const node = (suffix: string) =>
+      demo.find((row) => row.id === `${context.idPrefix}-d0-${suffix}`)!;
+    expect(node("relations-support-0-researcher").parent_observation_id).toBe(
+      node("relations-support-0-research-tool").id,
+    );
+    expect(
+      node("relations-support-0-research-tool").parent_observation_id,
+    ).toBe(node("relations-support-0-search").id);
+    expect(node("relations-support-0-review").parent_observation_id).toBe(
+      node("relations-support-0-review-tool").id,
+    );
+    expect(node("relations-siblings-search").parent_observation_id).toBe(
+      node("relations-siblings-triage").parent_observation_id,
+    );
+    expect(node("relations-conflict-conflict").metadata).toMatchObject({
+      "attributes.agent.name": "Researcher",
+      lc_agent_name: "Quality reviewer",
+    });
+    expect(
+      demo.some(
+        (row) =>
+          row.id === node("relations-missing-planner").parent_observation_id,
+      ),
+    ).toBe(false);
+    const recognized = fixture.events.filter(
+      (row) =>
+        row.metadata_values[row.metadata_names.indexOf("fixture")] ===
+          "relations-demo" && row.type === "AGENT",
+    );
+    expect(recognized.every((row) => row.scope_name === "pydantic-ai")).toBe(
+      true,
+    );
+    expect(
+      new Set(
+        demo
+          .filter((row) => row.type === "AGENT")
+          .map(
+            (row) =>
+              parseClickhouseUTCDateTimeFormat(row.end_time!).getTime() -
+              parseClickhouseUTCDateTimeFormat(row.start_time).getTime(),
+          ),
+      ).size,
+    ).toBeGreaterThan(3);
+    expect(demo.some((row) => row.total_cost === 0)).toBe(true);
+    expect(
+      demo.some((row) => row.type === "GENERATION" && row.total_cost === null),
+    ).toBe(true);
+    expect(demo.some((row) => (row.total_cost ?? 0) > 0)).toBe(true);
+  });
   it("rejects writes older than the legacy propagation trace-context window", async () => {
     await expect(
       agentsMvpApiScenario.run(context, {

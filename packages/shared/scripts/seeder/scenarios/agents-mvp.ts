@@ -508,6 +508,201 @@ function activityShapes(
   });
 }
 
+function relationsDemoShapes(): Shape[] {
+  const model = (
+    key: string,
+    parent: string,
+    name: string,
+    start: number,
+    end: number,
+    price: "paid" | "unknown" | "free" = "paid",
+  ): Node => ({
+    ...generation(
+      key,
+      parent,
+      Object.fromEntries(NAME_KEYS.map((key) => [key, name])),
+      start,
+      end,
+      price,
+    ),
+    usageInput: 1800 + (start % 3700),
+    usageOutput: 260 + (end % 1100),
+    prices: { input: 0.000001, output: 0.000004 },
+  });
+  const support = Array.from({ length: 3 }, (_, index): Shape => {
+    const scale = (time: number) => Math.round(time * (1 + index * 0.12));
+    const nodes: Node[] = [
+      runNode("triage", null, "Support triage", 0, 0, 18_000),
+      model("triage-model", "triage", "Support triage", 100, 1600),
+      {
+        key: "search-tool",
+        parent: "triage",
+        name: "consult_knowledge_base",
+        type: "TOOL",
+        metadata: {},
+        start: 2000,
+        end: 11_000,
+      },
+      runNode("search", "search-tool", "Knowledge search", 1, 2100, 10_800),
+      model(
+        "search-model",
+        "search",
+        "Knowledge search",
+        2200,
+        4000,
+        index === 1 ? "free" : "paid",
+      ),
+      {
+        key: "research-tool",
+        parent: "search",
+        name: "investigate_reference",
+        type: "TOOL",
+        metadata: {},
+        start: 4200,
+        end: 10_000,
+      },
+      runNode("researcher", "research-tool", "Researcher", 2, 4300, 9900),
+      model("research-model", "researcher", "Researcher", 4500, 9800),
+      {
+        key: "review-tool",
+        parent: "triage",
+        name: "review_in_parallel",
+        type: "TOOL",
+        metadata: {},
+        start: 2000,
+        end: 17_000,
+      },
+      runNode("review", "review-tool", "Quality reviewer", 0, 2200, 16_900),
+      model(
+        "review-model",
+        "review",
+        "Quality reviewer",
+        2400,
+        16_700,
+        index === 2 ? "unknown" : "paid",
+      ),
+      model("answer", "triage", "Support triage", 17_100, 17_900),
+    ];
+    return {
+      key: `relations-support-${index}`,
+      title: `Resolve a synthetic support request (${index + 1})`,
+      nodes: nodes.map((node) => ({
+        ...node,
+        start: scale(node.start),
+        end: scale(node.end),
+      })),
+    };
+  });
+  const policy = Array.from({ length: 2 }, (_, index): Shape => ({
+    key: `relations-policy-${index}`,
+    title: `Review and archive a synthetic policy (${index + 1})`,
+    nodes: [
+      runNode("planner", null, "Planner", 2, 0, 21_000 + index * 1000),
+      model("plan-model", "planner", "Planner", 100, 2000),
+      {
+        key: "policy-tool",
+        parent: "planner",
+        name: "request_policy_review",
+        type: "TOOL",
+        metadata: {},
+        start: 2200,
+        end: 18_000,
+      },
+      runNode("policy", "policy-tool", "Policy desk", 0, 2300, 17_900),
+      model("policy-model", "policy", "Policy desk", 2400, 7500),
+      {
+        key: "archive-tool",
+        parent: "policy",
+        name: "archive_review",
+        type: "TOOL",
+        metadata: {},
+        start: 7700,
+        end: 17_800,
+      },
+      runNode("archive", "archive-tool", "Archive", 1, 7800, 17_700),
+      model(
+        "archive-model",
+        "archive",
+        "Archive",
+        7900,
+        17_600,
+        index === 0 ? "free" : "paid",
+      ),
+      model("answer", "planner", "Planner", 18_100, 20_900),
+    ],
+  }));
+  const controls: Shape[] = [
+    {
+      key: "relations-siblings",
+      title: "Independent parallel agents: no handoff",
+      nodes: [
+        {
+          key: "batch",
+          parent: null,
+          name: "independent requests",
+          type: "SPAN",
+          metadata: {},
+          start: 0,
+          end: 16_000,
+        },
+        ...["Support triage", "Knowledge search", "Quality reviewer"].flatMap(
+          (name, index) => {
+            const key = ["triage", "search", "review"][index];
+            return [
+              runNode(
+                key,
+                "batch",
+                name,
+                index,
+                100 + index * 300,
+                14_000 + index * 500,
+              ),
+              model(
+                `${key}-model`,
+                key,
+                name,
+                900 + index * 300,
+                13_900 + index * 500,
+              ),
+            ];
+          },
+        ),
+      ],
+    },
+    {
+      key: "relations-conflict",
+      title: "Ambiguous identity: do not infer a handoff",
+      nodes: [
+        runNode("planner", null, "Planner", 0, 0, 12_000),
+        {
+          ...runNode("conflict", "planner", "Researcher", 0, 500, 11_000),
+          metadata: {
+            ...runNode("conflict", "planner", "Researcher", 0, 500, 11_000)
+              .metadata,
+            ...identity("Quality reviewer", 1),
+          },
+        },
+        runNode("archive", "conflict", "Archive", 2, 1000, 10_500),
+        model("archive-model", "archive", "Archive", 1100, 10_400, "unknown"),
+      ],
+    },
+    {
+      key: "relations-missing",
+      title: "Incomplete parent chain: do not infer a handoff",
+      nodes: [
+        runNode("planner", "unrecorded-parent", "Planner", 0, 0, 9000),
+        runNode("researcher", "planner", "Researcher", 1, 100, 8900),
+        model("research-model", "researcher", "Researcher", 200, 8800),
+      ],
+    },
+  ];
+  return [...support, ...policy, ...controls].map((shape, index) => ({
+    ...shape,
+    fixture: "relations-demo",
+    at: (23 * 60 + 56) * 60_000 + index * 25_000,
+  }));
+}
+
 export const buildAgentsMvpFixture = (
   ctx: ScenarioContext,
   params: Record<string, string | number | boolean>,
@@ -571,6 +766,9 @@ export const buildAgentsMvpFixture = (
         days,
         activityPerDay,
       ),
+      ...(day === 0 && params["relations-demo"] === true
+        ? relationsDemoShapes()
+        : []),
       ...(day === 0 && params["mvp-cases"] === true
         ? [inferredBucketCase()]
         : []),
@@ -735,7 +933,11 @@ export const buildAgentsMvpFixture = (
           new Set(NAME_KEYS.map((key) => row.metadata?.[key]).filter(Boolean))
             .size === 1,
       ).length,
-      conflictingRows: days,
+      conflictingRows: observations.filter(
+        (row) =>
+          new Set(NAME_KEYS.map((key) => row.metadata?.[key]).filter(Boolean))
+            .size > 1,
+      ).length,
       unknownPriceRows: observations.filter(
         (row) => row.provided_model_name === "seed-unknown-model",
       ).length,
@@ -745,9 +947,10 @@ export const buildAgentsMvpFixture = (
       activityTraces: traces.filter(
         (trace) => trace.metadata?.fixture === "activity",
       ).length,
-      missingParentTraces: days,
-      siblingExecutions: days * 3,
+      missingParentTraces: days + (params["relations-demo"] === true ? 1 : 0),
+      siblingExecutions: days * 3 + (params["relations-demo"] === true ? 3 : 0),
       mvpCaseTraces: params["mvp-cases"] === true ? 1 : 0,
+      relationsDemoTraces: params["relations-demo"] === true ? 8 : 0,
     },
     verified: {},
     links: [
@@ -760,6 +963,12 @@ export const buildAgentsMvpFixture = (
         traceTimestamps[2],
       ),
       traceLink(ctx, `${ctx.idPrefix}-d0-boundary-only`, traceTimestamps[3]),
+      ...(params["relations-demo"] === true
+        ? [
+            `${ctx.baseUrl}/project/${ctx.projectId}/agents?dateRange=${referenceDay - 5 * 60_000}-${referenceDay - 1}`,
+            `${traceLink(ctx, `${ctx.idPrefix}-d0-relations-support-0`, referenceDay - 4 * 60_000)}&observation=${encodeURIComponent(`${ctx.idPrefix}-d0-relations-support-0-researcher`)}`,
+          ]
+        : []),
       ...(params["mvp-cases"] === true
         ? [
             `${ctx.baseUrl}/project/${ctx.projectId}/agents?agent=Researcher&tab=runs&dateRange=${referenceDay - 2 * DAY_MS}-${referenceDay - 1}`,
@@ -877,7 +1086,7 @@ const run = async (
           events: events.length,
           splitAliasRows: days * 6,
           overlappingRows: summary.counts.overlappingRows,
-          conflictingRows: days,
+          conflictingRows: summary.counts.conflictingRows,
           unknownPriceRows: summary.counts.unknownPriceRows,
           zeroPriceRows: summary.counts.zeroPriceRows,
         }
@@ -918,6 +1127,13 @@ export const agentsMvpScenario: ScenarioDefinition = {
       default: 0,
       description:
         "nominal positive executions per completed day, with hourly/weekday variation (0–1000; direct seed only)",
+    },
+    {
+      flag: "relations-demo",
+      type: "boolean",
+      default: false,
+      description:
+        "add eight recent handoff, parallel and negative-control traces (direct seed only)",
     },
     {
       flag: "mvp-cases",

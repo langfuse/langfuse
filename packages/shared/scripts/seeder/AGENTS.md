@@ -15,6 +15,7 @@ pnpm run seed -- trace-tree --observations 12000 --stride-ms 10 --v4  # more obs
 pnpm run seed -- deep-chain --v4  # 1401 sequential generations in ONE parent chain (depth = count; LFE-10959 layout stress)
 pnpm run seed -- agent-timeline --turns 6 --v4  # realistic agent flow-with-loop over a timeline (graph view)
 pnpm run seed -- agent-graph --v4  # graph-DENSE trace: ~1,350 distinct node-pair connections from 350 observations (trace-graph layout stress)
+pnpm run seed -- agents-mvp --days 1 --relations-demo --reference-date 2026-12-10 --v4  # eight recent nested/parallel handoff traces and negative controls; direct only, use a fresh prefix
 pnpm run seed -- agents-mvp --days 28 --activity-per-day 160 --v4  # optional local positive traffic, hourly/weekday variation; baseline controls unchanged
 pnpm run seed -- agents-mvp --verify-only --reference-date 2026-12-10  # read back an existing fixture without writes; reuse its project, prefix and shape parameters
 pnpm run seed -- agents-mvp --days 1 --mvp-cases --reference-date 2026-12-10 --v4  # fixed named-only two-agent trace crossing UTC buckets, plus unchanged baseline controls

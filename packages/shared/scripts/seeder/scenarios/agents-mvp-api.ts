@@ -602,7 +602,12 @@ export const agentsMvpApiScenario: ScenarioDefinition = {
   supportsV4: true,
   flags: [
     ...agentsMvpScenario.flags
-      .filter((flag) => !["reference-date", "verify-only"].includes(flag.flag))
+      .filter(
+        (flag) =>
+          !["reference-date", "verify-only", "relations-demo"].includes(
+            flag.flag,
+          ),
+      )
       .map((flag) => {
         if (flag.flag === "days")
           return {
