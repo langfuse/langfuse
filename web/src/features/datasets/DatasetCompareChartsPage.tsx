@@ -143,11 +143,8 @@ function DatasetCompareChartsLegacy() {
             <MultiSelectKeyValues
               key="select-runs"
               title="Experiments"
-              showSelectedValueStrings={false}
               placeholder="Select runs to compare"
               className="w-fit"
-              variant="outline"
-              hideClearButton
               iconLeft={
                 <List size="base" color="default" __rawClassName="mr-2" />
               }

@@ -87,7 +87,6 @@ export function TopicTraceList({
   tracingTopic,
   peekView,
   tracePanelRef,
-  divider,
   search,
   topicColors,
   emptyMessage = "No trace summaries.",
@@ -239,11 +238,7 @@ export function TopicTraceList({
       aria-label="Topic traces"
       ref={tracePanelRef}
       onScrollCapture={onScrollCapture}
-      className={cn(
-        "flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
-        divider === "side" && "border-t lg:border-t-0 lg:border-l",
-        !divider && "rounded-md border",
-      )}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
     >
       {search && <TopicsTraceToolbar {...search} divider={false} />}
       <div className="flex shrink-0 flex-col gap-1 px-4 py-3">
@@ -359,8 +354,6 @@ type TopicTraceListProps = {
   tracingTopic?: TopicTracingTarget;
   peekView: DataTablePeekViewProps;
   tracePanelRef?: (element: HTMLElement | null) => void;
-  /** `none` when the parent draws the divider, e.g. a resize handle. */
-  divider?: "side" | "none";
   /** Search and filters above the header. */
   search?: Omit<ComponentProps<typeof TopicsTraceToolbar>, "divider">;
   /** Shown when the list is empty, e.g. for a search that matches nothing. */

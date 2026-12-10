@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import React from "react";
 import { ArrowUpRight } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
@@ -15,10 +14,6 @@ type JSONSchemaEditorProps = {
    */
   onChange: (value: string) => void;
   /**
-   * Maximum height CSS class
-   */
-  className?: string;
-  /**
    * Whether the editor is disabled
    */
   disabled?: boolean;
@@ -32,7 +27,6 @@ type JSONSchemaEditorProps = {
 export const JSONSchemaEditor: React.FC<JSONSchemaEditorProps> = ({
   value,
   onChange,
-  className = "max-h-[25vh]",
   disabled = false,
 }) => {
   const prettifyJson = () => {
@@ -74,7 +68,7 @@ export const JSONSchemaEditor: React.FC<JSONSchemaEditorProps> = ({
           onChange={onChange}
           mode="json"
           minHeight={100}
-          className={className}
+          className="max-h-[25vh]"
           editable={!disabled}
         />
         <Button

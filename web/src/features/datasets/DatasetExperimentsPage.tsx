@@ -245,7 +245,6 @@ function DatasetExperimentsView({
             },
           ]}
           sessionFilterContextId={`dataset-${datasetId}`}
-          showControlsInPageHeader
         />
       </Page>
     );
