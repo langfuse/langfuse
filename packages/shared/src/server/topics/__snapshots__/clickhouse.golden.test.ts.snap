@@ -40,6 +40,112 @@ LIMIT 1 BY
 ]
 `;
 
+exports[`golden: topics lookups > getTopicFacetSummariesHourlyForProject 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": [
+        "gpt-4o-mini",
+      ],
+      "param2": "__invalid__",
+      "param3": [
+        "empty_input",
+        "input_too_large",
+      ],
+      "param4": "golden-project",
+      "param5": "2026-01-01 00:00:00.000",
+      "param6": "2026-01-02 00:00:00.000",
+    },
+    "route": "core-data-topics-usage-export",
+    "sql": "SELECT
+    formatDateTime(toStartOfHour(d.created_at), '%Y-%m-%dT%H:00:00.000Z') AS hour,
+    d.facet_id AS facetId,
+    d.facet_version AS facetVersion,
+    d.unit_type AS unitType,
+    d.trigger_type AS triggerType,
+    toString(d.processing_state) AS processingState,
+    multiIf(
+        d.summary_model = '',
+        '',
+        (d.summary_model IN ({param1:Array(String)})),
+        d.summary_model,
+        {param2:String}
+    ) AS summaryModel,
+    multiIf(
+        d.embedding_model = '',
+        '',
+        (d.embedding_model IN ({param1:Array(String)})),
+        d.embedding_model,
+        {param2:String}
+    ) AS embeddingModel,
+    count() AS summaryCount,
+    countIf(d.processing_state NOT IN ({param3:Array(String)})) AS billableSummaryCount,
+    uniqCombinedIf(d.trace_id, d.trace_id != '') AS uniqueTraceCount,
+    uniqCombinedIf(d.session_id, d.session_id != '') AS uniqueSessionCount,
+    sum(d.transcript_bytes) AS transcriptBytesSum,
+    sum(
+        arraySum(mapValues(mapFilter(x -> (positionCaseInsensitive(x.1, 'input') > 0), d.usage_details)))
+    ) AS inputTokensSum,
+    sum(
+        arraySum(mapValues(mapFilter(x -> (positionCaseInsensitive(x.1, 'output') > 0), d.usage_details)))
+    ) AS outputTokensSum,
+    toFloat64(sum(d.calculated_input_cost)) AS inputCostSum,
+    toFloat64(sum(d.calculated_output_cost)) AS outputCostSum,
+    toFloat64(sum(d.calculated_total_cost)) AS totalCostSum
+FROM
+(
+    SELECT
+        s.created_at,
+        s.facet_id,
+        s.facet_version,
+        s.unit_type,
+        s.trigger_type,
+        s.processing_state,
+        s.summary_model,
+        s.embedding_model,
+        s.trace_id,
+        s.session_id,
+        s.transcript_bytes,
+        s.usage_details,
+        s.calculated_input_cost,
+        s.calculated_output_cost,
+        s.calculated_total_cost
+    FROM topic_facet_summaries AS s
+    WHERE (s.project_id = {param4:String})
+        AND (s.created_at >= {param5:DateTime64(3, 'UTC')})
+        AND (s.created_at < {param6:DateTime64(3, 'UTC')})
+    ORDER BY s.created_at DESC
+    LIMIT 1 BY
+        s.project_id,
+        toStartOfHour(s.unit_start_time),
+        s.facet_id,
+        s.facet_version,
+        s.unit_type,
+        s.unit_hash
+) AS d
+GROUP BY
+    hour,
+    facetId,
+    facetVersion,
+    unitType,
+    triggerType,
+    processingState,
+    summaryModel,
+    embeddingModel
+ORDER BY
+    hour ASC,
+    facetId ASC,
+    facetVersion ASC,
+    unitType ASC,
+    triggerType ASC,
+    processingState ASC,
+    summaryModel ASC,
+    embeddingModel ASC",
+  },
+]
+`;
+
 exports[`golden: topics lookups > getTopicNames ids=one 1`] = `
 [
   {

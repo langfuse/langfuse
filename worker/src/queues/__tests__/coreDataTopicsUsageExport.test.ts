@@ -9,7 +9,9 @@ import {
   vi,
 } from "vitest";
 import { supportedModels } from "@langfuse/shared";
+import { prisma } from "@langfuse/shared/src/db";
 import {
+  createOrgProjectAndApiKey,
   StorageServiceFactory,
   storageKeys,
   type StorageService,
@@ -76,9 +78,16 @@ describe("exportTopicsUsageHourly", () => {
     });
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     uploadPrefix = `core-data-topics-usage-test/${randomUUID()}/`;
-    projectId = randomUUID();
+    ({ projectId } = await createOrgProjectAndApiKey());
+    // Topics summaries only exist for projects with a TopicConfig created by day end.
+    await prisma.topicConfig.create({
+      data: {
+        projectId,
+        createdAt: dayAt(-60),
+      },
+    });
   });
 
   afterEach(async () => {
@@ -103,7 +112,7 @@ describe("exportTopicsUsageHourly", () => {
     environment: "customer-secret-env",
     traceName: "customer-secret-trace-name",
     // Intentionally weeks older than createdAt to verify backfill summaries
-    // are bucketed by created_at (matching LBU billing) rather than unit_start_time.
+    // are bucketed by created_at rather than unit_start_time.
     unitStartTime: dayAt(-30).toISOString(),
     state: "complete",
     summary: "Customer PII summary text that must never be exported",
@@ -162,17 +171,25 @@ describe("exportTopicsUsageHourly", () => {
     return uploadedDays;
   };
 
-  it("exports closed UTC days with LBU billing parity, allowlisted models, token/cost sums, and zero PII", async () => {
+  it("exports closed UTC days with deterministic dedup, billable state parity, allowlisted models, and zero PII", async () => {
     const sharedTraceId = randomUUID();
     const otherTraceId = randomUUID();
     const sessionId = randomUUID();
 
     await writeTopicSummaries([
-      // Two writes on day -3 hour 10 for the same bucket (including a duplicate trace write):
+      // Two writes for the SAME unit on day -3: LIMIT 1 BY keeps only the
+      // latest write deterministically, independent of background merge timing.
       makeSummary({
         createdAt: atHour(-3, 10, 5).toISOString(),
         traceId: sharedTraceId,
+        transcriptBytes: 999,
       }),
+      makeSummary({
+        createdAt: atHour(-3, 10, 20).toISOString(),
+        traceId: sharedTraceId,
+        transcriptBytes: 500,
+      }),
+      // Distinct second trace in the same hour:
       makeSummary({
         createdAt: atHour(-3, 10, 45).toISOString(),
         traceId: otherTraceId,
@@ -283,7 +300,8 @@ describe("exportTopicsUsageHourly", () => {
         (row) => row.facetId === facetId && row.processingState === state,
       );
 
-    // Standard complete trace summaries: billable, stage-prefixed tokens summed, costs summed.
+    // Same-day duplicate write for sharedTraceId was deduplicated to its latest
+    // version (transcriptBytes 500), yielding 2 distinct summaries total.
     const completeRow = byKey("facet-1", "complete");
     expect(completeRow).toMatchObject({
       projectId,

@@ -41,11 +41,19 @@ import { queryClickhouseAst } from "../query-ast/exec";
 import {
   arraySize,
   count,
+  countIf,
+  formatDateTime,
   limitBy,
   literal,
+  multiIf,
   startsWith,
+  sumMapValuesWhereKeyContains,
+  toFloat64,
+  toStartOfHour,
+  toStringValue,
   toUnixTimestamp64Milli,
   typedValue,
+  uniqCombinedIf,
 } from "../query-ast/extensions";
 
 const sourceKeySql =
@@ -1612,6 +1620,224 @@ export async function getTopicTraceUnitTimeRange(
   });
   if (!row || row.found === 0) return null;
   return { from: new Date(row.fromMs), to: new Date(row.toMs + 1) };
+}
+
+const NON_BILLABLE_TOPIC_SUMMARY_STATES = [
+  "empty_input",
+  "input_too_large",
+] as const;
+
+export type TopicFacetSummaryHourlyUsageRow = {
+  projectId: string;
+  hour: string;
+  facetId: string;
+  facetVersion: number;
+  unitType: string;
+  triggerType: string;
+  processingState: string;
+  summaryModel: string | null;
+  embeddingModel: string | null;
+  summaryCount: number;
+  billableSummaryCount: number;
+  uniqueTraceCount: number;
+  uniqueSessionCount: number;
+  transcriptBytesSum: number;
+  inputTokensSum: number;
+  outputTokensSum: number;
+  inputCostSum: number;
+  outputCostSum: number;
+  totalCostSum: number;
+};
+
+/**
+ * Hourly facet summary volume, token, and cost aggregates written in
+ * `[start, end)` by `created_at` for one project, for the closed-day core data
+ * S3 export.
+ *
+ * Within the window, rows are deduplicated to the latest write per
+ * `ReplacingMergeTree` key via `LIMIT 1 BY` so same-day re-summaries produce
+ * deterministic counts independent of ClickHouse background merge timing. Note
+ * that if a unit is re-summarized on a later day and parts merge before the
+ * earlier day is exported, `ReplacingMergeTree(created_at)` retains only the
+ * newer write.
+ *
+ * `billableSummaryCount` applies the same non-billable processing-state
+ * exclusion (`empty_input`, `input_too_large`) as
+ * `billable_events_topic_facet_summaries_mv`. Model names are allowlisted
+ * before `GROUP BY` so distinct custom models in the same bucket collapse to
+ * one sentinel group instead of emitting duplicate keys.
+ */
+export async function getTopicFacetSummariesHourlyForProject({
+  projectId,
+  start,
+  end,
+  supportedModels,
+  invalidModelSentinel,
+}: {
+  projectId: string;
+  start: Date;
+  end: Date;
+  supportedModels: string[];
+  invalidModelSentinel: string;
+}): Promise<TopicFacetSummaryHourlyUsageRow[]> {
+  const db = getClickhouseKysely();
+  const deduped = db
+    .selectFrom("topic_facet_summaries as s")
+    .select([
+      "s.created_at",
+      "s.facet_id",
+      "s.facet_version",
+      "s.unit_type",
+      "s.trigger_type",
+      "s.processing_state",
+      "s.summary_model",
+      "s.embedding_model",
+      "s.trace_id",
+      "s.session_id",
+      "s.transcript_bytes",
+      "s.usage_details",
+      "s.calculated_input_cost",
+      "s.calculated_output_cost",
+      "s.calculated_total_cost",
+    ])
+    .where("s.created_at", ">=", start)
+    .where("s.created_at", "<", end)
+    .orderBy("s.created_at", "desc")
+    .$call(
+      limitBy({
+        count: 1,
+        columns: (eb) => [
+          eb.ref("s.project_id"),
+          toStartOfHour(eb.ref("s.unit_start_time")),
+          eb.ref("s.facet_id"),
+          eb.ref("s.facet_version"),
+          eb.ref("s.unit_type"),
+          eb.ref("s.unit_hash"),
+        ],
+      }),
+    );
+
+  const query = db
+    .selectFrom(deduped.as("d"))
+    .select((eb) => [
+      formatDateTime(
+        toStartOfHour(eb.ref("d.created_at")),
+        literal("%Y-%m-%dT%H:00:00.000Z"),
+      ).as("hour"),
+      eb.ref("d.facet_id").as("facetId"),
+      eb.ref("d.facet_version").as("facetVersion"),
+      eb.ref("d.unit_type").as("unitType"),
+      eb.ref("d.trigger_type").as("triggerType"),
+      toStringValue(eb.ref("d.processing_state")).as("processingState"),
+      multiIf(
+        [
+          [eb("d.summary_model", "=", literal("")), literal("")],
+          [
+            eb("d.summary_model", "in", supportedModels),
+            eb.ref("d.summary_model"),
+          ],
+        ],
+        eb.val(invalidModelSentinel),
+      ).as("summaryModel"),
+      multiIf(
+        [
+          [eb("d.embedding_model", "=", literal("")), literal("")],
+          [
+            eb("d.embedding_model", "in", supportedModels),
+            eb.ref("d.embedding_model"),
+          ],
+        ],
+        eb.val(invalidModelSentinel),
+      ).as("embeddingModel"),
+      count().as("summaryCount"),
+      countIf(
+        eb("d.processing_state", "not in", [
+          ...NON_BILLABLE_TOPIC_SUMMARY_STATES,
+        ]),
+      ).as("billableSummaryCount"),
+      uniqCombinedIf(
+        eb.ref("d.trace_id"),
+        eb("d.trace_id", "!=", literal("")),
+      ).as("uniqueTraceCount"),
+      uniqCombinedIf(
+        eb.ref("d.session_id"),
+        eb("d.session_id", "!=", literal("")),
+      ).as("uniqueSessionCount"),
+      eb.fn.sum(eb.ref("d.transcript_bytes")).as("transcriptBytesSum"),
+      eb.fn
+        .sum(
+          sumMapValuesWhereKeyContains(
+            eb.ref("d.usage_details"),
+            literal("input"),
+          ),
+        )
+        .as("inputTokensSum"),
+      eb.fn
+        .sum(
+          sumMapValuesWhereKeyContains(
+            eb.ref("d.usage_details"),
+            literal("output"),
+          ),
+        )
+        .as("outputTokensSum"),
+      toFloat64(eb.fn.sum(eb.ref("d.calculated_input_cost"))).as(
+        "inputCostSum",
+      ),
+      toFloat64(eb.fn.sum(eb.ref("d.calculated_output_cost"))).as(
+        "outputCostSum",
+      ),
+      toFloat64(eb.fn.sum(eb.ref("d.calculated_total_cost"))).as(
+        "totalCostSum",
+      ),
+    ])
+    .groupBy([
+      "hour",
+      "facetId",
+      "facetVersion",
+      "unitType",
+      "triggerType",
+      "processingState",
+      "summaryModel",
+      "embeddingModel",
+    ])
+    .orderBy("hour")
+    .orderBy("facetId")
+    .orderBy("facetVersion")
+    .orderBy("unitType")
+    .orderBy("triggerType")
+    .orderBy("processingState")
+    .orderBy("summaryModel")
+    .orderBy("embeddingModel");
+
+  const rows = await queryClickhouseAst(query, {
+    projectId,
+    preferredClickhouseService: "ReadOnly",
+    clickhouseSettings: { max_threads: 2 },
+    clickhouseConfigs: { request_timeout: 300_000 },
+    tags: { surface: "worker", route: "core-data-topics-usage-export" },
+  });
+
+  return rows.map((row) => ({
+    projectId,
+    hour: row.hour,
+    facetId: row.facetId,
+    facetVersion: Number(row.facetVersion),
+    unitType: row.unitType,
+    triggerType: row.triggerType,
+    processingState: row.processingState,
+    summaryModel: row.summaryModel === "" ? null : row.summaryModel,
+    embeddingModel: row.embeddingModel === "" ? null : row.embeddingModel,
+    summaryCount: Number(row.summaryCount),
+    billableSummaryCount: Number(row.billableSummaryCount),
+    uniqueTraceCount: Number(row.uniqueTraceCount),
+    uniqueSessionCount: Number(row.uniqueSessionCount),
+    transcriptBytesSum: Number(row.transcriptBytesSum),
+    inputTokensSum: Number(row.inputTokensSum),
+    outputTokensSum: Number(row.outputTokensSum),
+    inputCostSum: Number(row.inputCostSum),
+    outputCostSum: Number(row.outputCostSum),
+    totalCostSum: Number(row.totalCostSum),
+  }));
 }
 
 // Deletes do not propagate through the materialized view, so its target table is listed too.
