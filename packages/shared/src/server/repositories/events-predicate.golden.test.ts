@@ -464,6 +464,32 @@ describe("events predicate lowering", () => {
       },
       "QueryCompileError",
     ],
+    [
+      "an agentName inequality",
+      condition("agentName", "!=", "Researcher"),
+      "InvalidRequestError",
+    ],
+    [
+      "an empty agentName",
+      condition("agentName", "=", ""),
+      "InvalidRequestError",
+    ],
+    [
+      "an agentName option list",
+      {
+        kind: "condition",
+        type: "stringOptions",
+        field: { id: "agentName" },
+        op: "any of",
+        value: ["Researcher"],
+      },
+      "InvalidRequestError",
+    ],
+    [
+      "a string isAgentRun",
+      condition("isAgentRun", "=", "true"),
+      "InvalidRequestError",
+    ],
   ] as [string, Predicate, string][])(
     "rejects %s",
     (_name, predicate, error) => {
@@ -700,6 +726,13 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
           "attributes.openinference.span.kind": "AGENT",
         },
       },
+      {
+        id: "oi-unnamed",
+        metadata: {
+          [langchainKey]: "Reviewer",
+          "attributes.openinference.span.kind": "AGENT",
+        },
+      },
       { id: "generation", metadata: { [langchainKey]: "Researcher" } },
       { id: "untagged-child", parentId: "run-one", metadata: {} },
       {
@@ -852,6 +885,7 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
       "case",
       "generation",
       "long-conflict",
+      "oi-unnamed",
       "prefix",
       "space",
       "spoofed-scope",
@@ -880,7 +914,7 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
         filter: [{ ...agentName, value: "x".repeat(200) }],
       }).requiresEventsFull,
     ).toBe(true);
-    expect(select([], "count()")).toBe("15");
+    expect(select([], "count()")).toBe("16");
     expect(select([agentName, runFilter(true)], "count()")).toBe("3");
     expect(
       select(
