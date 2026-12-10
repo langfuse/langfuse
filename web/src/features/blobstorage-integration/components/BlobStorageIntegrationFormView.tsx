@@ -4,13 +4,13 @@ import {
   type ExportSourceContext,
 } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
+import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { type RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import { StorageProviderFields } from "@/src/features/blobstorage-integration/components/StorageProviderFields";
 import { ExportScheduleFields } from "@/src/features/blobstorage-integration/components/ExportScheduleFields";
 import { ExportSourceField } from "@/src/features/blobstorage-integration/components/ExportSourceField";
 import { ExportFieldGroupsField } from "@/src/features/blobstorage-integration/components/ExportFieldGroupsField";
-import { BlobStorageFormField } from "@/src/features/blobstorage-integration/components/BlobStorageFormField";
+import { SaveOnSubmitCheckbox } from "@/src/features/blobstorage-integration/components/SaveOnSubmitCheckbox";
 import {
   type BlobStorageFieldChange,
   type BlobStorageFieldErrors,
@@ -52,13 +52,15 @@ export function BlobStorageIntegrationFormView({
   children,
 }: BlobStorageIntegrationFormViewProps) {
   const formId = useId();
+  const gzipId = useId();
+  const enabledId = useId();
   const isParquet = values.fileType === "PARQUET";
 
   return (
-    <>
+    <div className="flex flex-col gap-8">
       <form
         id={formId}
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-5"
         onSubmit={(event) => {
           event.preventDefault();
           onSubmit();
@@ -90,34 +92,33 @@ export function BlobStorageIntegrationFormView({
           errors={errors}
           onFieldChange={onFieldChange}
         />
-        <BlobStorageFormField
+        <SaveOnSubmitCheckbox
+          id={gzipId}
           label="Gzip Compression"
-          sublabel={isParquet ? GZIP_PARQUET_SUBLABEL : GZIP_APPLIES_SUBLABEL}
-          error={errors.compressed}
-        >
-          <Checkbox
-            aria-label="Gzip Compression"
-            checked={Boolean(values.compressed)}
-            disabled={isParquet}
-            onCheckedChange={(checked) =>
-              onFieldChange("compressed", checked === true)
-            }
-          />
-        </BlobStorageFormField>
-        <BlobStorageFormField label="Export enabled" error={errors.enabled}>
-          <Checkbox
-            aria-label="Export enabled"
-            checked={Boolean(values.enabled)}
-            onCheckedChange={(checked) =>
-              onFieldChange("enabled", checked === true)
-            }
-          />
-        </BlobStorageFormField>
+          description={
+            isParquet ? GZIP_PARQUET_SUBLABEL : GZIP_APPLIES_SUBLABEL
+          }
+          checked={Boolean(values.compressed)}
+          disabled={isParquet}
+          onCheckedChange={(checked) =>
+            onFieldChange("compressed", checked === true)
+          }
+        />
+        {errors.compressed ? <FormError message={errors.compressed} /> : null}
+        <SaveOnSubmitCheckbox
+          id={enabledId}
+          label="Export enabled"
+          checked={Boolean(values.enabled)}
+          onCheckedChange={(checked) =>
+            onFieldChange("enabled", checked === true)
+          }
+        />
+        {errors.enabled ? <FormError message={errors.enabled} /> : null}
       </form>
-      <div className="mt-8 flex gap-2">
+      <div className="flex gap-2">
         <Button text="Save" type="submit" form={formId} loading={isSaving} />
         {children}
       </div>
-    </>
+    </div>
   );
 }

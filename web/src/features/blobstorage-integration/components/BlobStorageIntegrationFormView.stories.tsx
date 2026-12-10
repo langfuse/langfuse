@@ -123,7 +123,7 @@ export const ParquetDisablesGzip = meta.story({
       ),
     ).toBeInTheDocument();
     await expect(
-      canvas.getByRole("checkbox", { name: "Gzip Compression" }),
+      canvas.getByRole("checkbox", { name: /Gzip Compression/ }),
     ).toBeDisabled();
     await expect(
       canvas.getByRole("checkbox", { name: "Export enabled" }),
