@@ -16,5 +16,6 @@ RUN node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync("package.
 COPY src ./src
 COPY experiments ./experiments
 
+USER node
 # Harbor and compose give each container its own command.
 CMD ["node", "--import", "tsx", "/app/src/container.ts"]

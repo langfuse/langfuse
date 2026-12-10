@@ -147,7 +147,13 @@
     "packages/mcp-bench": {
       // container.ts runs inside the benchmark's task containers; experiments are
       // loaded by directory name at runtime.
-      "entry": ["src/container.ts", "experiments/*/experiment.ts"],
+      "entry": [
+        "src/cli.ts!",
+        "src/container.ts!",
+        "experiments/*/experiment.ts!",
+      ],
+      // The verifier image runs src/container.ts with `node --import tsx`.
+      "ignoreDependencies": ["tsx"],
     },
     "packages/in-app-agent-sandbox-runtime": {
       "entry": ["src/server.ts!"],

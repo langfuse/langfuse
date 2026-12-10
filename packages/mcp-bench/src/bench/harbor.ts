@@ -60,13 +60,56 @@ export async function buildImages(log: (msg: string) => void): Promise<void> {
   await build(HARBOR_IMAGE, "harbor.Dockerfile", paths.docker, log);
 }
 
+/** Group of the Docker socket as containers see it (differs from the host's on Docker Desktop). */
+function socketGroup(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      "docker",
+      [
+        "run",
+        "--rm",
+        "--entrypoint",
+        "stat",
+        "-v",
+        `${DOCKER_SOCKET}:${DOCKER_SOCKET}`,
+        HARBOR_IMAGE,
+        "-c",
+        "%g",
+        DOCKER_SOCKET,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.on("error", reject);
+    child.on("close", (code) =>
+      code === 0
+        ? resolve(out.trim())
+        : reject(
+            new Error(`Could not read the Docker socket's group (${code})`),
+          ),
+    );
+  });
+}
+
+/**
+ * Run Harbor as the host user, so job files in the package belong to them,
+ * with the Docker socket's group, so it can start trial containers.
+ */
+async function hostUserArgs(): Promise<string[]> {
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  if (uid === undefined || gid === undefined) return [];
+  return ["--user", `${uid}:${gid}`, "--group-add", await socketGroup()];
+}
+
 /**
  * Run a Harbor command in the Harbor image. The container gets the host's
  * Docker socket and this package at its host path: Harbor starts trial
  * containers on the host's Docker and bind-mounts trial directories by path,
  * so every path passed to it must be absolute and inside the package.
  */
-export function harbor(opts: {
+export async function harbor(opts: {
   args: string[];
   /** Variables Harbor needs, passed by name so values stay out of argv. */
   env: Record<string, string>;
@@ -83,6 +126,7 @@ export function harbor(opts: {
       `${PACKAGE_ROOT}:${PACKAGE_ROOT}`,
       "-w",
       PACKAGE_ROOT,
+      ...(await hostUserArgs()),
       ...(opts.network ? ["--network", opts.network] : []),
       ...Object.keys(opts.env).flatMap((name) => ["-e", name]),
       HARBOR_IMAGE,

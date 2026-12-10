@@ -22,4 +22,8 @@ RUN uv tool install "harbor==${HARBOR_VERSION}" \
   --with "harbor-langfuse @ git+https://github.com/langfuse/harbor-observability-plugin@${LANGFUSE_PLUGIN_REF}" \
   && harbor plugins list
 
+# The CLI runs it as the host user (src/bench/harbor.ts); HOME is writable.
+RUN useradd --create-home --uid 1000 harbor
+ENV HOME=/tmp
+USER harbor
 ENTRYPOINT ["harbor"]
