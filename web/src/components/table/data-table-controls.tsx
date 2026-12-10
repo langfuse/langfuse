@@ -598,9 +598,9 @@ export function DataTableControls({
           displayByKeyValue={filter.displayByKeyValue}
           value={filter.value}
           onChange={filter.onChange}
-            isActive={filter.isActive}
-            onReset={filter.onReset}
-            isDisabled={facetDisabled}
+          isActive={filter.isActive}
+          onReset={filter.onReset}
+          isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
       );
@@ -623,7 +623,6 @@ export function DataTableControls({
           onChange={filter.onChange}
           isActive={filter.isActive}
           onReset={filter.onReset}
-          keyPlaceholder="Name"
           isDisabled={facetDisabled}
           disabledReason={facetDisabledReason}
         />
@@ -1285,7 +1284,6 @@ interface NumericKeyValueFacetProps extends BaseFacetProps {
   keyLevels?: KeyScoreLevels;
   value: NumericKeyValueFilterEntry[];
   onChange: (filters: NumericKeyValueFilterEntry[]) => void;
-  keyPlaceholder?: string;
 }
 
 interface BooleanKeyValueFacetProps extends BaseFacetProps {
@@ -1913,7 +1911,6 @@ function NumericKeyValueFacet({
   isDisabled,
   disabledReason,
   onReset,
-  keyPlaceholder,
 }: NumericKeyValueFacetProps) {
   return (
     <FilterAccordionItem
@@ -1938,7 +1935,7 @@ function NumericKeyValueFacet({
           keyLevels={keyLevels}
           activeFilters={value}
           onChange={onChange}
-          keyPlaceholder={keyPlaceholder}
+          keyPlaceholder="Name"
         />
       )}
     </FilterAccordionItem>
