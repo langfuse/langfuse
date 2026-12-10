@@ -697,14 +697,14 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
   });
 
   const submitInput = (content: string, options?: InAppAgentSubmitOptions) => {
-    // Sending removes the starters without a leave or blur to clear it.
-    setStarterPreview(NO_STARTER_PREVIEW);
-
     const trimmedContent = content.trim();
 
     if (!trimmedContent || isSubmitDisabled) {
       return;
     }
+
+    // Sending removes the starters without a leave or blur to clear it.
+    setStarterPreview(NO_STARTER_PREVIEW);
 
     // Read before the parent appends the message: the hint belongs to the
     // message that opens a conversation, not to every turn inside it.

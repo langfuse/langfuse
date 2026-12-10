@@ -263,6 +263,16 @@ describe("InAppAgentWindow quick actions", () => {
     fireEvent.mouseEnter(starter);
     expect(screen.getByText("Analyze this trace.")).toBeInTheDocument();
 
+    // Enter on the empty field sends nothing, so the preview stays.
+    const form = screen
+      .getByRole("textbox", { name: "Message Halo" })
+      .closest("form");
+    if (!form) {
+      throw new Error("Expected the assistant composer to render a form");
+    }
+    fireEvent.submit(form);
+    expect(screen.getByText("Analyze this trace.")).toBeInTheDocument();
+
     fireEvent.mouseLeave(starter);
     expect(screen.queryByText("Analyze this trace.")).not.toBeInTheDocument();
   });
