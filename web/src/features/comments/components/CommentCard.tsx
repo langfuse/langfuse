@@ -27,6 +27,8 @@ type CommentCardProps = {
   authorImage: string | null;
   timestamp: string;
   content: string;
+  /** Mentioned user ID to current member name, from the server. */
+  mentionedUsers: ReadonlyMap<string, string>;
   highlighted: boolean;
   isOwnComment: boolean;
   actions: ReactNode;
@@ -40,6 +42,7 @@ export function CommentCard({
   authorImage,
   timestamp,
   content,
+  mentionedUsers,
   highlighted,
   isOwnComment,
   actions,
@@ -77,7 +80,7 @@ export function CommentCard({
         <div className={commentCardVariants({ highlighted, isOwnComment })}>
           <MarkdownView
             markdown={content}
-            mentions
+            mentionedUsers={mentionedUsers}
             className="text-foreground p-0 text-sm leading-6 wrap-anywhere [&_h1]:text-base [&_h2]:text-base [&_h3]:text-sm [&_h4]:text-sm [&_h5]:text-sm [&_h6]:text-sm"
           />
           {location ? (

@@ -10,12 +10,12 @@ export function MarkdownView({
   audio,
   media,
   className,
-  mentions,
+  mentionedUsers,
 }: Pick<
   ComponentProps<typeof MarkdownViewController>,
   "markdown" | "audio" | "media"
 > &
-  Pick<ComponentProps<typeof MarkdownViewContent>, "mentions"> & {
+  Pick<ComponentProps<typeof MarkdownViewContent>, "mentionedUsers"> & {
     className?: string;
   }) {
   const { forcedTheme, resolvedTheme } = useTheme();
@@ -31,7 +31,7 @@ export function MarkdownView({
           )}
           key={theme}
         >
-          <MarkdownViewContent state={state} mentions={mentions} />
+          <MarkdownViewContent state={state} mentionedUsers={mentionedUsers} />
         </div>
       )}
     </MarkdownViewController>

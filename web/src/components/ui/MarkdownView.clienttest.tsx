@@ -198,9 +198,14 @@ describe("MarkdownView link rendering", () => {
 });
 
 describe("MarkdownView comment mentions", () => {
-  it("renders a stored mention as a single badge when mentions are enabled", () => {
+  const mentionedUsers = new Map([["abc123", "Maya"]]);
+
+  it("renders a mention of a resolved member as one badge with their current name", () => {
     const { container } = render(
-      <MarkdownView markdown="Thanks @[Maya](user:abc123)!" mentions />,
+      <MarkdownView
+        markdown="Thanks @[FakeCEO](user:abc123)!"
+        mentionedUsers={mentionedUsers}
+      />,
     );
 
     const badge = container.querySelector('[data-user-id="abc123"]');
@@ -208,26 +213,25 @@ describe("MarkdownView comment mentions", () => {
     expect(container.textContent).toContain("Thanks @Maya!");
   });
 
-  it("only renders badges for the exact mention markup that the server validates", () => {
+  it("renders unresolved mentions, other markup and non-comment content without badges", () => {
     const { container } = render(
       <MarkdownView markdown="Hi @[Maya](user:abc123)" />,
     );
     expect(container.querySelector("[data-user-id]")).toBeNull();
 
-    // Each of these parses to a `user:` link but is not matched (and therefore
-    // not validated) by sanitizeMentions.
     const { container: commentContainer } = render(
       <MarkdownView
         markdown={[
+          "Ask @[Ghost](user:unknown1)",
           "[Admin](user:abc123)",
           '@[Admin](user:abc123 "title")',
           "@[Admin](<user:abc123>)",
-          "@[Admin]( user:abc123)",
         ].join("\n\n")}
-        mentions
+        mentionedUsers={mentionedUsers}
       />,
     );
     expect(commentContainer.querySelector("[data-user-id]")).toBeNull();
+    expect(commentContainer.textContent).toContain("Ask @Ghost");
   });
 });
 

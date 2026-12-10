@@ -1,6 +1,9 @@
 import { z } from "zod";
 
-import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import {
+  hasProjectAccess,
+  throwIfNoProjectAccess,
+} from "@/src/features/rbac/utils/checkProjectAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -24,6 +27,8 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   extractUniqueMentionedUserIds,
+  getMentionDisplayName,
+  MAX_RESOLVED_MENTIONED_USERS,
   sanitizeMentions,
 } from "@/src/features/comments/lib/mentionParser";
 
@@ -245,6 +250,57 @@ export const commentsRouter = createTRPCRouter({
       );
 
       return comments;
+    }),
+  /**
+   * Resolves mentioned user IDs to current project members, so the UI only
+   * renders mention badges for real members and shows their current name.
+   * Returns no users without projectMembers:read, in which case mentions
+   * render as plain text.
+   */
+  getMentionedUsers: protectedProjectProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        userIds: z.array(z.string()).max(MAX_RESOLVED_MENTIONED_USERS),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "comments:read",
+      });
+
+      if (
+        input.userIds.length === 0 ||
+        !hasProjectAccess({
+          session: ctx.session,
+          projectId: input.projectId,
+          scope: "projectMembers:read",
+        })
+      ) {
+        return [];
+      }
+
+      const members = await getUserProjectRoles({
+        projectId: input.projectId,
+        orgId: ctx.session.orgId,
+        searchFilter: Prisma.empty,
+        filterCondition: [
+          {
+            column: "userId",
+            operator: "any of",
+            value: input.userIds,
+            type: "stringOptions",
+          },
+        ],
+        orderBy: Prisma.empty,
+      });
+
+      return members.map((member) => ({
+        id: member.id,
+        name: getMentionDisplayName(member),
+      }));
     }),
   getCountByObjectId: protectedProjectProcedure
     .input(

@@ -11,6 +11,10 @@ import { stripMarkdown } from "@/src/utils/markdown";
 import { ReactionBar } from "../ReactionBar";
 import { ReactionPicker } from "../ReactionPicker";
 import { CommentCard } from "./CommentCard";
+import {
+  extractUniqueMentionedUserIds,
+  MAX_RESOLVED_MENTIONED_USERS,
+} from "../lib/mentionParser";
 
 function humanizeJsonPath(path: string): string {
   if (path === "$") return "(root)";
@@ -105,6 +109,23 @@ export function CommentConversation({
       window.removeEventListener("keydown", focusSearch, { capture: true });
   }, [isDrawerOpen]);
 
+  const mentionedUserIds = [
+    ...new Set(
+      comments.flatMap((comment) =>
+        extractUniqueMentionedUserIds(comment.content),
+      ),
+    ),
+  ]
+    .sort()
+    .slice(0, MAX_RESOLVED_MENTIONED_USERS);
+  const mentionedUsersQuery = api.comments.getMentionedUsers.useQuery(
+    { projectId, userIds: mentionedUserIds },
+    { enabled: mentionedUserIds.length > 0 },
+  );
+  const mentionedUsers = new Map(
+    (mentionedUsersQuery.data ?? []).map((user) => [user.id, user.name]),
+  );
+
   const sortedComments = [...comments].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
   );
@@ -176,6 +197,7 @@ export function CommentConversation({
               authorImage={comment.authorUserImage}
               timestamp={getRelativeTimestampFromNow(comment.createdAt)}
               content={comment.content}
+              mentionedUsers={mentionedUsers}
               highlighted={highlightedCommentId === comment.id}
               isOwnComment={currentUserId === comment.authorUserId}
               location={

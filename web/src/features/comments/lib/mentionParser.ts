@@ -4,6 +4,12 @@
 const MAX_MENTIONS_PER_COMMENT = 50;
 
 /**
+ * Maximum number of distinct users resolved at once when rendering a list of
+ * comments. Mentions beyond this render as plain text.
+ */
+export const MAX_RESOLVED_MENTIONED_USERS = 200;
+
+/**
  * Prefix used in mention links to identify user references
  * Format: @[Display Name](user:userId)
  */
@@ -76,6 +82,11 @@ export interface ProjectMember {
   email: string | null;
 }
 
+/** Display name used for a mentioned project member. */
+export function getMentionDisplayName(member: ProjectMember): string {
+  return member.name || member.email || "User";
+}
+
 export interface SanitizeMentionsResult {
   sanitizedContent: string;
   validMentionedUserIds: string[];
@@ -126,7 +137,7 @@ export function sanitizeMentions(
 
       if (member) {
         // Valid user: Replace with canonical display name from DB
-        const canonicalName = member.name || member.email || "User";
+        const canonicalName = getMentionDisplayName(member);
 
         // Track valid user (deduplicate with Set)
         if (!seenUserIds.has(userId)) {

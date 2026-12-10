@@ -18,6 +18,7 @@ vi.mock("@/src/utils/api", () => ({
   api: {
     comments: {
       getByObjectId: { useQuery: useCommentsQuery },
+      getMentionedUsers: { useQuery: () => ({ data: [] }) },
       delete: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
     },
     commentReactions: {

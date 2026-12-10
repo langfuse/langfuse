@@ -16,6 +16,7 @@ const comment = {
   timestamp: "5 minutes ago",
   content:
     "The answer is clear, but the second claim needs a source. I'd mark this as **partially correct** until we check it.",
+  mentionedUsers: new Map([["maya-chen", "Maya Chen"]]),
   highlighted: false,
   isOwnComment: false,
   actions: (

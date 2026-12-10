@@ -11,6 +11,8 @@ import {
   isValidElement,
   Children,
   createElement,
+  createContext,
+  useContext,
 } from "react";
 import ReactMarkdown, {
   type Options,
@@ -270,10 +272,9 @@ const getMentionSource = (
 /**
  * Turns `@[Name](user:id)` into a single mention: the `@` is folded into
  * the link, which is tagged with `dataMentionUserId` for the `a` renderer.
- * A link counts only if its source is exactly the markup that
- * `sanitizeMentions` validates on the server. The `user:` href itself is
- * still removed by `urlTransform`, so untagged `user:` links never render
- * as mentions.
+ * A link counts only if its source is exactly the mention markup format.
+ * The `user:` href itself is still removed by `urlTransform`, so untagged
+ * `user:` links never render as mentions.
  */
 const transformMentionNodes = (node: MarkdownAstNode, source: string): void => {
   if (!Array.isArray(node.children)) return;
@@ -310,6 +311,30 @@ const remarkMentions =
     if (typeof file.value !== "string") return;
     transformMentionNodes(tree, file.value);
   };
+
+/** Mentioned user ID to the current display name of that project member. */
+export type MentionedUsers = ReadonlyMap<string, string>;
+
+const MentionedUsersContext = createContext<MentionedUsers | undefined>(
+  undefined,
+);
+
+/**
+ * Renders a mention as a badge only for users that the server resolved as
+ * current project members, using their current name rather than the name
+ * stored in the markup. Any other mention renders as plain text.
+ */
+function MarkdownMention({
+  userId,
+  children,
+}: {
+  userId: string;
+  children?: ReactNode;
+}) {
+  const displayName = useContext(MentionedUsersContext)?.get(userId);
+  if (displayName === undefined) return <>@{children}</>;
+  return <MentionBadge userId={userId} displayName={displayName} />;
+}
 
 const remarkPluginsDefault = [remarkGfm];
 const remarkPluginsWithPromptRefs = [remarkGfm, remarkPromptReferences];
@@ -369,10 +394,7 @@ const markdownComponents: NonNullable<Options["components"]> = {
     const mentionUserId = node?.properties?.dataMentionUserId;
     if (typeof mentionUserId === "string") {
       return (
-        <MentionBadge
-          userId={mentionUserId}
-          displayName={getNodeTextContent(children)}
-        />
+        <MarkdownMention userId={mentionUserId}>{children}</MarkdownMention>
       );
     }
 
@@ -494,11 +516,11 @@ const markdownComponents: NonNullable<Options["components"]> = {
 function MarkdownRenderer({
   markdown,
   className,
-  mentions = false,
+  mentionedUsers,
 }: {
   markdown: string;
   className?: string;
-  mentions?: boolean;
+  mentionedUsers?: MentionedUsers;
 }) {
   const promptReferenceProjectId = usePromptReferenceProjectId();
   const characterLimit = useMarkdownRenderCharacterLimit();
@@ -538,16 +560,18 @@ function MarkdownRenderer({
           className,
         )}
       >
-        <MemoizedReactMarkdown
-          remarkPlugins={getRemarkPlugins({
-            promptReferences: !!promptReferenceProjectId,
-            mentions,
-          })}
-          components={markdownComponents}
-          urlTransform={markdownUrlTransform}
-        >
-          {markdown}
-        </MemoizedReactMarkdown>
+        <MentionedUsersContext.Provider value={mentionedUsers}>
+          <MemoizedReactMarkdown
+            remarkPlugins={getRemarkPlugins({
+              promptReferences: !!promptReferenceProjectId,
+              mentions: mentionedUsers !== undefined,
+            })}
+            components={markdownComponents}
+            urlTransform={markdownUrlTransform}
+          >
+            {markdown}
+          </MemoizedReactMarkdown>
+        </MentionedUsersContext.Provider>
       </div>
     );
   } catch {
@@ -566,14 +590,16 @@ function MarkdownRenderer({
 }
 export function MarkdownViewContent({
   state,
-  mentions = false,
+  mentionedUsers,
 }: {
   state: MarkdownViewState;
   /**
-   * Render `@[Name](user:id)` comment mentions as badges. Enable only for
-   * comment content, whose mentions are validated server-side.
+   * Enables `@[Name](user:id)` comment mentions. A mention renders as a
+   * badge only if its user is in this map, which must come from the server's
+   * project member lookup; other mentions render as plain text. Leave unset
+   * for non-comment content.
    */
-  mentions?: boolean;
+  mentionedUsers?: MentionedUsers;
 }) {
   const {
     markdown,
@@ -596,7 +622,10 @@ export function MarkdownViewContent({
             />
           ))
         ) : (
-          <MarkdownRenderer markdown={markdown} mentions={mentions} />
+          <MarkdownRenderer
+            markdown={markdown}
+            mentionedUsers={mentionedUsers}
+          />
         )
       ) : (
         // content parts (multi-modal)
