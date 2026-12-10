@@ -33,7 +33,10 @@ export function createDropdownTableColumn<
       if (items.length === 0) return null;
 
       return (
-        <div onClick={(event) => event.stopPropagation()}>
+        <div
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
           <DropdownMenu items={items} placement="bottom-end" title={menuTitle}>
             {({ getTriggerProps }) => (
               <IconButton
