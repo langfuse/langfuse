@@ -70,6 +70,7 @@ vi.mock("../contexts/ViewPreferencesProvider", () => ({
 }));
 vi.mock("../contexts/SelectionProvider", () => ({
   SelectionProvider: ({ children }: { children: ReactNode }) => children,
+  useSelection: () => ({ selectedNodeId: null }),
 }));
 vi.mock("../contexts/SearchProvider", () => ({
   SearchProvider: ({ children }: { children: ReactNode }) => children,

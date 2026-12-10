@@ -1,5 +1,6 @@
 import { type ApiKey } from "@langfuse/shared/src/db";
 import {
+  publicKeyPrefix,
   type InternalServerError,
   type ServiceUnavailableError,
   type UnauthorizedError,
@@ -11,8 +12,8 @@ import { type Credential } from "@/src/features/apiKey/helpers/parseAuthorizatio
 import { ApiKeyRepository } from "@/src/features/apiKey/apiKeyRepository";
 import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
 import { matchesAdminApiKey } from "@/src/features/apiKey/helpers/matchesAdminApiKey";
+import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import {
-  internalServerError,
   unauthorizedError,
   type ErrorResult,
   type Success,
@@ -21,9 +22,6 @@ import {
 /** invalidCredentials is today's single 401 body for any unknown or malformed token. */
 export const invalidCredentials =
   "Invalid credentials. Confirm that you've configured the correct host.";
-
-/** publicKeyPrefix is the prefix every Langfuse public key carries. */
-const publicKeyPrefix = "pk-lf-";
 
 /** Verifier authenticates a request credential into a resolvable presentation, dispatching Basic vs Bearer and never throwing. */
 export class Verifier {
@@ -102,7 +100,7 @@ export class Verifier {
     try {
       valid = await verifySecretKey(secretKey, found.apiKey.hashedSecretKey);
     } catch (error) {
-      return internalServerError(`slow verify failed: ${String(error)}`);
+      return infrastructureError("slow verify failed", error);
     }
     if (!valid) return null;
 

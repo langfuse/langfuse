@@ -16,6 +16,9 @@ export const projectScopes = [
   "automations:CUD",
   "automations:read",
 
+  "haloAutomations:CUD",
+  "haloAutomations:read",
+
   "batchExports:create",
   "batchExports:read",
 
@@ -132,6 +135,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "apiKeys:read",
     "automations:CUD",
     "automations:read",
+    "haloAutomations:CUD",
+    "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
     "comments:CUD",
@@ -210,6 +215,8 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "apiKeys:read",
     "automations:CUD",
     "automations:read",
+    "haloAutomations:CUD",
+    "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
     "comments:CUD",
@@ -283,6 +290,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "annotationQueues:read",
     "apiKeys:read",
     "automations:read",
+    "haloAutomations:read",
     "batchExports:create",
     "batchExports:read",
     "comments:CUD",
@@ -342,6 +350,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "alerts:read",
     "annotationQueues:read",
     "automations:read",
+    "haloAutomations:read",
     "comments:read",
     "dashboards:read",
     "datasets:read",

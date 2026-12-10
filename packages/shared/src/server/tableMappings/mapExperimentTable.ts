@@ -2,7 +2,7 @@ import type {
   ColumnDefinition,
   UiColumnMappings,
 } from "../../tableDefinitions/types";
-import type { ApiColumnMapping } from "../queries/public-api-filter-builder";
+import type { ApiColumnMapping } from "../queries/clickhouse-sql/public-api-filter-builder";
 
 /**
  * Pre-aggregation column mappings for experiments.
@@ -16,12 +16,14 @@ export const experimentPreAggCols: UiColumnMappings = [
   {
     uiTableName: "ID",
     uiTableId: "id",
+    eventsFieldId: "experimentId",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.experiment_id",
   },
   {
     uiTableName: "Name",
     uiTableId: "name",
+    eventsFieldId: "experimentName",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.experiment_name",
   },
@@ -34,12 +36,14 @@ export const experimentPreAggCols: UiColumnMappings = [
   {
     uiTableName: "Dataset ID",
     uiTableId: "experimentDatasetId",
+    eventsFieldId: "experimentDatasetId",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.experiment_dataset_id",
   },
   {
     uiTableName: "Start Time",
     uiTableId: "startTime",
+    eventsFieldId: "startTime",
     clickhouseTableName: "events_proto",
     clickhouseSelect: "e.start_time",
   },

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 
-import { Button as TextButton } from "@/src/components/design-system/Button/Button";
+import { InlineButton } from "@/src/components/design-system/InlineButton/InlineButton";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Button } from "@/src/components/ui/button";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
@@ -12,8 +12,10 @@ import { GATEWAY_SETUP } from "@/src/features/ai-gateway/components/GatewaySetup
 import { useGatewayConnections } from "@/src/features/ai-gateway/hooks/useGatewayConnections";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
+import { useGatewayOrgModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayOrgModelAccess";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
-import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
+import { getGatewayNonBilledDiscoveredModels } from "@/src/features/ai-gateway/fns/getGatewayNonBilledDiscoveredModels";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api, reportNonTrpcError } from "@/src/utils/api";
@@ -42,22 +44,30 @@ export function ManagedProvidersTab({
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: connections !== undefined,
   });
-  const discoveredModels = useMemo(() => {
-    const billedCostConnectionIds = new Set(
-      (connections ?? [])
-        .filter((connection) => providerReportsBilledCost(connection.provider))
-        .map((connection) => connection.id),
-    );
-    return (catalog.results ?? []).flatMap((result) =>
-      result.success && !billedCostConnectionIds.has(result.connectionId)
-        ? result.models
-        : [],
-    );
-  }, [catalog.results, connections]);
+  const orgAccess = useGatewayOrgModelAccess(organizationId, {
+    enabled: connections !== undefined,
+  });
+  const discoveredModels = useMemo(
+    () => getGatewayNonBilledDiscoveredModels(catalog.results, connections),
+    [catalog.results, connections],
+  );
   const modelPrices = useGatewayModelPrices({
     organizationId,
     models: discoveredModels,
     enabled: connections !== undefined && !catalog.isPending,
+  });
+  const needsPricesForCount =
+    (orgAccess.patterns ?? []).some((policy) => policy.onlyPricedModels) &&
+    discoveredModels.length > 0;
+  const fallbackPricedModels = useGatewayPricedModels({
+    organizationId,
+    models: discoveredModels,
+    enabled:
+      connections !== undefined &&
+      !catalog.isPending &&
+      !modelPrices.canReadOrganizationModels &&
+      needsPricesForCount,
+    silentErrorToast: true,
   });
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
@@ -96,16 +106,35 @@ export function ManagedProvidersTab({
   if (isError) return <GatewayLoadError kind="providers" onRetry={refetch} />;
   if (!connections) return <ProvidersTabSkeleton />;
 
-  const modelCounts = getGatewayModelCounts(catalog.results ?? [], connections);
-  const unpricedCounts = modelPrices.prices
-    ? getGatewayUnpricedModelCounts(
+  const countPricing = modelPrices.canReadOrganizationModels
+    ? modelPrices.prices
+    : fallbackPricedModels.pricedModels;
+  const modelCounts = orgAccess.isSuccess
+    ? getGatewayModelCounts(
         catalog.results ?? [],
         connections,
-        modelPrices.prices,
+        orgAccess.patterns ?? null,
+        countPricing,
       )
-    : undefined;
+    : {};
+  const unpricedCounts =
+    modelPrices.prices && orgAccess.isSuccess
+      ? getGatewayUnpricedModelCounts(
+          catalog.results ?? [],
+          connections,
+          modelPrices.prices,
+          orgAccess.patterns ?? null,
+        )
+      : undefined;
+  const isPriceSourcePending = modelPrices.canReadOrganizationModels
+    ? modelPrices.isPending
+    : fallbackPricedModels.isPending;
+  const isCountLoading =
+    catalog.isPending ||
+    orgAccess.isPending ||
+    (needsPricesForCount && isPriceSourcePending);
   const getModelCount = (connectionId: string) =>
-    catalog.isPending ? "loading" : modelCounts[connectionId];
+    isCountLoading ? "loading" : modelCounts[connectionId];
 
   return (
     <ProviderDialogController
@@ -125,8 +154,7 @@ export function ManagedProvidersTab({
           <div className="flex flex-col gap-4">
             <p className="text-muted-foreground text-sm">
               {GATEWAY_SETUP.description}{" "}
-              <TextButton
-                variant="text"
+              <InlineButton
                 text="How to set up the gateway"
                 href={GATEWAY_SETUP.docsUrl}
               />

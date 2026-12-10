@@ -20,8 +20,10 @@ import {
   testModelCall,
   validateLlmConnectionBaseURL,
 } from "@langfuse/shared/src/server";
-import { getDisplaySecretKey } from "@langfuse/shared/src/server/auth/apiKeys";
+import { redactApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
+import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
+import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
@@ -248,19 +250,35 @@ export class GatewayProviderService {
     });
     let connection;
     try {
-      connection = await this.repository.createConnection({
-        organizationId: params.organizationId,
-        name,
-        provider: params.provider,
-        encryptedCredential: encrypt(
-          toStoredCredential(params.provider, params.credential),
-        ),
-        displaySecret: toDisplaySecret(params.provider, params.credential),
-        externalId: externalId ?? null,
-        config,
-        ...toStoredEndpoint(endpoint),
-        createdById: params.session.user.id,
-        status: "ENABLED",
+      connection = await this.prisma.$transaction(async (tx) => {
+        const existingConnectionCount = await tx.gatewayAiConnection.count({
+          where: { organizationId: params.organizationId },
+        });
+        const created = await this.repository.createConnection(
+          {
+            organizationId: params.organizationId,
+            name,
+            provider: params.provider,
+            encryptedCredential: encrypt(
+              toStoredCredential(params.provider, params.credential),
+            ),
+            displaySecret: toDisplaySecret(params.provider, params.credential),
+            externalId: externalId ?? null,
+            config,
+            ...toStoredEndpoint(endpoint),
+            createdById: params.session.user.id,
+            status: "ENABLED",
+          },
+          tx,
+        );
+        await new GatewayModelAccessPolicyService(
+          this.prisma,
+        ).ensureDefaultPolicyForNewConnection(tx, {
+          organizationId: params.organizationId,
+          existingConnectionCount,
+          userId: params.session.user.id,
+        });
+        return created;
       });
     } catch (error) {
       rethrowConnectionMutationError(error);
@@ -379,6 +397,13 @@ export class GatewayProviderService {
         );
         if (name !== undefined) {
           await this.apiKeyRepository.renameConnectionInModelPatterns(tx, {
+            organizationId: params.organizationId,
+            previousName: existing.name,
+            name,
+          });
+          await new GatewayModelAccessPolicyRepository(
+            tx,
+          ).renameConnectionInModelPatterns(tx, {
             organizationId: params.organizationId,
             previousName: existing.name,
             name,
@@ -507,46 +532,6 @@ export class GatewayProviderService {
     }
   }
 
-  async updateAllowedModels(params: {
-    organizationId: string;
-    id: string;
-    allowedModels: string[] | null;
-    expectedUpdatedAt: Date;
-    session: OrgAuthedContext["session"];
-  }) {
-    const existing = await this.get({
-      organizationId: params.organizationId,
-      id: params.id,
-    });
-    const updated = await this.repository.updateAllowedModels({
-      organizationId: params.organizationId,
-      id: params.id,
-      expectedUpdatedAt: params.expectedUpdatedAt,
-      allowedModels:
-        params.allowedModels === null
-          ? null
-          : [...new Set(params.allowedModels)],
-    });
-    if (!updated) {
-      throw new LangfuseConflictError(
-        "Model access changed while this page was open. Reload and try again.",
-      );
-    }
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "gatewayAiConnection",
-        resourceId: params.id,
-        action: "update",
-        before: existing,
-        after: updated,
-      },
-      this.prisma,
-    );
-    return updated;
-  }
-
   async testModel(params: {
     organizationId: string;
     id: string;
@@ -593,15 +578,9 @@ export class GatewayProviderService {
     if (existing.customModels.some(({ id }) => id === params.model)) {
       return existing;
     }
-    // A connection restricted to some models would otherwise list the new model disabled.
-    const allowedModels =
-      existing.allowedModels === null
-        ? null
-        : [...new Set([...existing.allowedModels, params.model])];
     return this.saveCustomModels({
       ...params,
       existing,
-      allowedModels,
       customModels: [...existing.customModels, { id: params.model }],
     });
   }
@@ -611,14 +590,12 @@ export class GatewayProviderService {
       organizationId: params.organizationId,
       id: params.id,
     });
-    const allowedModels =
-      existing.allowedModels === null
-        ? null
-        : existing.allowedModels.filter((model) => model !== params.model);
+    if (!existing.customModels.some(({ id }) => id === params.model)) {
+      return existing;
+    }
     return this.saveCustomModels({
       ...params,
       existing,
-      allowedModels,
       customModels: existing.customModels.filter(
         ({ id }) => id !== params.model,
       ),
@@ -628,15 +605,13 @@ export class GatewayProviderService {
   private async saveCustomModels(
     params: CustomModelChange & {
       existing: Awaited<ReturnType<GatewayProviderService["get"]>>;
-      allowedModels: string[] | null;
       customModels: GatewayCustomModel[];
     },
   ) {
-    const updated = await this.repository.updateAllowedModels({
+    const updated = await this.repository.updateCustomModels({
       organizationId: params.organizationId,
       id: params.id,
       expectedUpdatedAt: params.expectedUpdatedAt,
-      allowedModels: params.allowedModels,
       customModels: params.customModels,
     });
     if (!updated) {
@@ -843,7 +818,7 @@ function toDisplaySecret(provider: GatewayProvider, credential: string) {
   }
   return provider === "VERTEX"
     ? parseVertexServiceAccountKey(credential).client_email
-    : getDisplaySecretKey(credential);
+    : redactApiKey(credential);
 }
 
 function resolveConnectionBedrockExternalId(params: {

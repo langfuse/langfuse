@@ -17,6 +17,7 @@ import {
 import { getPublishedTopicRunIds } from "../topics/postgres";
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
 
@@ -60,6 +61,11 @@ export type TopicResultCursor = {
   facetId: string;
   /** Assignment pages only: rules each have a row per trace and facet. */
   runId?: string;
+};
+
+export type TopicResultSummaryScope = {
+  ruleIds?: string[];
+  executionIds?: string[];
 };
 
 export type TopicSummaryRow = {
@@ -290,6 +296,8 @@ type ListInput = {
   scan?: { batchSize: number; maxBatches: number };
   /** Runs whose assignments count; defaults to each facet's published run. */
   publishedRunIds?: string[];
+  /** Optional map ownership scope for summary reads (live rules or snapshots). */
+  summaryScope?: TopicResultSummaryScope;
   /**
    * Trace-level ClickHouse predicates (e.g. cross-facet topic semi-joins) pushed
    * into candidate selection so selective filters fill the first page directly.
@@ -353,6 +361,29 @@ type CandidateRow = {
   unit_start_time: string;
   run_id?: string;
 };
+
+function summaryProvenanceSql(
+  scope: TopicResultSummaryScope,
+  runIds: string[],
+  timeSql: string,
+  params: SqlParams,
+) {
+  const clauses: string[] = [];
+  if (scope.ruleIds && scope.ruleIds.length > 0)
+    clauses.push(
+      `hasAny(rule_ids, ${params.add("Array(String)", scope.ruleIds)})`,
+    );
+  if (scope.executionIds && scope.executionIds.length > 0)
+    clauses.push(
+      `execution_id IN ${params.add("Array(String)", scope.executionIds)}`,
+    );
+  // Covers fit samples beyond `rule_ids`, and online traces a snapshot re-summarized with empty `rule_ids`.
+  if (runIds.length > 0)
+    clauses.push(
+      `(facet_id, trace_id) IN (SELECT facet_id, trace_id FROM topic_assignments WHERE project_id = {projectId:String} AND ${timeSql} AND trace_id != '' AND facet_id IN {facetIds:Array(String)} AND clustering_run_id IN ${params.add("Array(String)", runIds)})`,
+    );
+  return clauses.length > 0 ? `(${clauses.join(" OR ")})` : "0 = 1";
+}
 
 /**
  * Picks candidates from the table that can satisfy the filter: assignments
@@ -426,6 +457,7 @@ function candidateQuery(
     }
   }
   if (fromAssignments) {
+    conditions.push(unitTimeFilterSql);
     conditions.push(
       `clustering_run_id IN ${params.add("Array(String)", publishedRunIds)}`,
     );
@@ -441,7 +473,16 @@ function candidateQuery(
           : "topic_stable_id = ''",
       );
   } else {
-    conditions.push("unit_type = 'trace'");
+    conditions.push("unit_type = 'trace'", unitTimeFilterSql);
+    if (input.summaryScope)
+      conditions.push(
+        summaryProvenanceSql(
+          input.summaryScope,
+          publishedRunIds,
+          unitTimeFilterSql,
+          params,
+        ),
+      );
     // Every assignment status needs a complete summary.
     if (statuses && !byTraceIds)
       conditions.push("processing_state = 'complete'");
@@ -467,7 +508,7 @@ function candidateQuery(
   return {
     query: `SELECT facet_id, trace_id, unit_start_time${perRun ? ", clustering_run_id AS run_id" : ""}
       FROM ${fromAssignments ? "topic_assignments" : "topic_facet_summaries"}
-      WHERE project_id = {projectId:String} AND ${unitTimeFilterSql}
+      WHERE project_id = {projectId:String}
         AND facet_id IN {facetIds:Array(String)}
         AND ${conditions.join(" AND ")}
       ORDER BY ${byTraceIds ? "" : `toStartOfHour(unit_start_time) ${direction}, `}unit_start_time ${direction},
@@ -504,6 +545,8 @@ async function listCurrentRows<T extends CandidateRow>(
   const publishedRunIds =
     input.publishedRunIds ??
     (await getPublishedTopicRunIds(input.projectId, input.facetIds));
+  if (input.kind === "assignments" && publishedRunIds.length === 0)
+    return { rows: [] };
   const baseParams = {
     projectId: input.projectId,
     facetIds: input.facetIds,
@@ -754,80 +797,170 @@ export type TopicResultCounts = {
 
 /**
  * Distinct trace counts per facet and topic in the window, approximated with
- * uniqCombined so memory stays flat for any project size. Assignments count
+ * uniqCombined over `unit_hash` (not the wider `trace_id`) so memory stays flat
+ * for any project size. Assignments count
  * only from each facet's published run (initial and online); unlike the
  * per-trace reader, a re-summarized trace is not resolved to its current result.
  */
 export async function getTopicResultCounts(input: {
   projectId: string;
   window: TopicTimeRange;
-  facets: { facetId: string; version: number | null; runId: string | null }[];
+  facets: {
+    facetId: string;
+    version: number | null;
+    runId: string | null;
+    /** Optional live rule ID to scope shared summary counts via `rule_ids`. */
+    ruleId?: string | null;
+    /** Skip reading shared `topic_facet_summaries` (e.g. frozen snapshots). */
+    skipSummaryCounts?: boolean;
+  }[];
 }): Promise<TopicResultCounts[]> {
   if (input.facets.length === 0) return [];
-  const facetIds = input.facets.map(({ facetId }) => facetId);
-  const params = {
+  const allFacetIds = [...new Set(input.facets.map(({ facetId }) => facetId))];
+  const baseParams = {
     projectId: input.projectId,
-    facetIds,
-    versions: input.facets.map(({ version }) => version ?? 0),
-    runIds: input.facets.map(({ runId }) => runId ?? ""),
     internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
     publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
     ...timeRangeParams(input.window),
   };
   const scope = (
     levelSql: string,
+    facetParam: string,
   ) => `project_id = {projectId:String} AND ${unitTimeFilterSql}
-    AND ${levelSql} AND facet_id IN {facetIds:Array(String)}
+    AND ${levelSql} AND facet_id IN {${facetParam}:Array(String)}
     AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
     AND environment NOT IN {publicInternalEnvironments:Array(String)}`;
   const tags = { route: "topics-counts", projectId: input.projectId };
-  const [summaries, assignments] = await Promise.all([
-    queryClickhouse<{
-      facet_id: string;
-      total: string;
-      complete: string;
-      usable: string;
-      not_applicable: string;
-      insufficient_input: string;
-      empty_input: string;
-      input_too_large: string;
-    }>({
-      ...READ_OPTIONS,
-      query: `SELECT facet_id, uniqCombined(trace_id) AS total,
-          uniqCombinedIf(trace_id, processing_state = 'complete') AS complete,
-          uniqCombinedIf(trace_id, processing_state = 'complete'
-            AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
-          uniqCombinedIf(trace_id, processing_state = 'not_applicable') AS not_applicable,
-          uniqCombinedIf(trace_id, processing_state = 'insufficient_input') AS insufficient_input,
-          uniqCombinedIf(trace_id, processing_state = 'empty_input') AS empty_input,
-          uniqCombinedIf(trace_id, processing_state = 'input_too_large') AS input_too_large
-        FROM topic_facet_summaries WHERE ${scope("unit_type = 'trace'")}
-        GROUP BY facet_id`,
-      params,
-      tags,
-    }),
-    queryClickhouse<{
-      facet_id: string;
-      topic_stable_id: string;
-      is_facet_total: number;
-      count: string;
-      assigned: string;
-    }>({
-      ...READ_OPTIONS,
-      query: `SELECT facet_id, topic_stable_id, grouping(topic_stable_id) AS is_facet_total,
-          uniqCombined(trace_id) AS count,
-          uniqCombinedIf(trace_id, topic_stable_id != '') AS assigned
-        FROM topic_assignments
-        WHERE ${scope("trace_id != ''")} AND clustering_run_id != ''
-          AND clustering_run_id = {runIds:Array(String)}[indexOf({facetIds:Array(String)}, facet_id)]
-        GROUP BY GROUPING SETS ((facet_id, topic_stable_id), (facet_id))`,
-      params,
-      tags,
-    }),
+
+  const unscopedByFacet = new Map<string, number>();
+  const scopedByFacet = new Map<string, number>();
+  const scopedRuleIds = new Set<string>();
+  const scopedRunIds = new Set<string>();
+  const runIds = new Set<string>();
+  for (const entry of input.facets) {
+    if (entry.runId) runIds.add(entry.runId);
+    if (entry.skipSummaryCounts) continue;
+    if (entry.ruleId) {
+      scopedRuleIds.add(entry.ruleId);
+      if (entry.runId) scopedRunIds.add(entry.runId);
+      if (!scopedByFacet.has(entry.facetId))
+        scopedByFacet.set(entry.facetId, entry.version ?? 0);
+    } else if (!unscopedByFacet.has(entry.facetId)) {
+      unscopedByFacet.set(entry.facetId, entry.version ?? 0);
+    }
+  }
+
+  type SummaryCountRow = {
+    facet_id: string;
+    rule_id?: string;
+    total: string;
+    complete: string;
+    usable: string;
+    not_applicable: string;
+    insufficient_input: string;
+    empty_input: string;
+    input_too_large: string;
+  };
+
+  const unscopedFacetIds = [...unscopedByFacet.keys()];
+  const scopedFacetIds = [...scopedByFacet.keys()];
+  const nonEmptyRunIds = [...runIds];
+
+  const [unscopedSummaries, scopedSummaries, assignments] = await Promise.all([
+    unscopedFacetIds.length > 0
+      ? queryClickhouse<SummaryCountRow>({
+          ...READ_OPTIONS,
+          query: `SELECT facet_id, uniqCombined(unit_hash) AS total,
+              uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+              uniqCombinedIf(unit_hash, processing_state = 'complete'
+                AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
+              uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+              uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+              uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+              uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+            FROM topic_facet_summaries WHERE ${scope("unit_type = 'trace'", "facetIds")}
+            GROUP BY facet_id`,
+          params: {
+            ...baseParams,
+            facetIds: unscopedFacetIds,
+            versions: unscopedFacetIds.map(
+              (id) => unscopedByFacet.get(id) ?? 0,
+            ),
+          },
+          tags,
+        })
+      : Promise.resolve<SummaryCountRow[]>([]),
+    scopedFacetIds.length > 0 && scopedRuleIds.size > 0
+      ? queryClickhouse<SummaryCountRow>({
+          ...READ_OPTIONS,
+          // Fit samples and snapshot re-summaries can lack the rule in `rule_ids`; assigned to its run, they count as `assignedAny` does.
+          query: `SELECT facet_id, rule_id, uniqCombined(unit_hash) AS total,
+              uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+              uniqCombinedIf(unit_hash, processing_state = 'complete'
+                AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
+              uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+              uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+              uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+              uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
+            FROM topic_facet_summaries
+            ARRAY JOIN {scopedRuleIds:Array(String)} AS rule_id
+            WHERE ${scope("unit_type = 'trace'", "facetIds")}
+              AND (has(rule_ids, rule_id) OR (facet_id, unit_hash, rule_id) IN (
+                SELECT facet_id, unit_hash, rule_id FROM topic_assignments
+                WHERE ${scope("trace_id != ''", "facetIds")}
+                  AND clustering_run_id IN {scopedRunIds:Array(String)}))
+            GROUP BY facet_id, rule_id`,
+          params: {
+            ...baseParams,
+            facetIds: scopedFacetIds,
+            versions: scopedFacetIds.map((id) => scopedByFacet.get(id) ?? 0),
+            scopedRuleIds: [...scopedRuleIds],
+            scopedRunIds: [...scopedRunIds],
+          },
+          tags,
+        })
+      : Promise.resolve<SummaryCountRow[]>([]),
+    nonEmptyRunIds.length > 0
+      ? queryClickhouse<{
+          facet_id: string;
+          clustering_run_id: string;
+          topic_stable_id: string;
+          is_facet_total: number;
+          count: string;
+          assigned: string;
+        }>({
+          ...READ_OPTIONS,
+          query: `SELECT facet_id, clustering_run_id, topic_stable_id,
+              grouping(topic_stable_id) AS is_facet_total,
+              uniqCombined(unit_hash) AS count,
+              uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
+            FROM topic_assignments
+            WHERE ${scope("trace_id != ''", "facetIds")} AND clustering_run_id != ''
+              AND clustering_run_id IN {runIds:Array(String)}
+            GROUP BY GROUPING SETS ((facet_id, clustering_run_id, topic_stable_id), (facet_id, clustering_run_id))`,
+          params: {
+            ...baseParams,
+            facetIds: allFacetIds,
+            runIds: nonEmptyRunIds,
+          },
+          tags,
+        })
+      : Promise.resolve([]),
   ]);
-  return input.facets.map(({ facetId }) => {
-    const summary = summaries.find((row) => row.facet_id === facetId);
-    const rows = assignments.filter((row) => row.facet_id === facetId);
+  return input.facets.map(({ facetId, runId, ruleId, skipSummaryCounts }) => {
+    let summary: SummaryCountRow | undefined;
+    if (!skipSummaryCounts) {
+      summary = ruleId
+        ? scopedSummaries.find(
+            (row) => row.facet_id === facetId && row.rule_id === ruleId,
+          )
+        : unscopedSummaries.find((row) => row.facet_id === facetId);
+    }
+    const rows = runId
+      ? assignments.filter(
+          (row) => row.facet_id === facetId && row.clustering_run_id === runId,
+        )
+      : [];
     const facetTotal = rows.find((row) => Number(row.is_facet_total) === 1);
     const assignedAny = Number(facetTotal?.count ?? 0);
     const topicRows = rows.filter((row) => Number(row.is_facet_total) === 0);

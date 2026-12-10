@@ -2,7 +2,7 @@ import * as React from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
-import { HoverCardController } from "./HoverCardController";
+import { HoverCardController } from "./HoverCardController.pure";
 
 const meta = preview.meta({
   component: HoverCardController,

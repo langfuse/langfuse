@@ -9,32 +9,133 @@ const ruleTester = new RuleTester({
   },
 });
 
+const legacy = "@langfuse/shared/src/server/queries/clickhouse-sql";
+const sharedService = "/repo/packages/shared/src/server/services/example.ts";
+
 ruleTester.run("no-restricted-clickhouse-imports", rule, {
   valid: [
-    `import { prisma } from "@langfuse/shared/src/db";`,
-    `import { createTrace } from "@langfuse/shared/src/server";`,
-    `import { compileClickhouseQuery } from "@langfuse/shared/src/server/query-ast";`,
+    // neutral ClickHouse helpers and other shared server modules
+    `import { shouldSkipScoresDedup, convertDateToClickhouseDateTime } from "@langfuse/shared/src/server";`,
     `import Shared from "@langfuse/shared/src/server";`,
-    `import { "queryClickhouse" as raw } from "@langfuse/shared/src/db";`,
-    `export const value = 1;`,
     `export { createTrace } from "@langfuse/shared/src/server";`,
+    `import { EVENTS_CORE_TRUNCATIONS } from "@langfuse/shared/src/server/query-ast/schema";`,
+    {
+      filename: sharedService,
+      code: `import { convertDateToClickhouseDateTime } from "../clickhouse/client";`,
+    },
+    {
+      filename: sharedService,
+      code: `import * as traces from "../repositories/traces";`,
+    },
+    {
+      filename: sharedService,
+      code: `export * from "../repositories/traces";`,
+    },
+    {
+      filename: sharedService,
+      code: `const traces = await import("../repositories/traces");`,
+    },
+    {
+      filename: sharedService,
+      code: `const { getTraceById } = await import("../repositories/traces");`,
+    },
+    // the legacy builders and the executor layer import within themselves
+    {
+      filename:
+        "/repo/packages/shared/src/server/queries/clickhouse-sql/factory.ts",
+      code: `import { FilterList } from "./clickhouse-filter";`,
+    },
+    {
+      filename: "/repo/packages/shared/src/server/repositories/clickhouse.ts",
+      code: `import { clickhouseClient } from "../clickhouse/client";`,
+    },
+    {
+      filename: "/repo/packages/shared/src/server/index.ts",
+      code: `export * from "./repositories/clickhouse";`,
+    },
+    // type-only bindings emit no runtime code
+    `import type { FilterList } from "${legacy}";`,
+    `import { type FilterList } from "${legacy}";`,
+    `export type { FilterList } from "${legacy}";`,
+    `export { type FilterList } from "${legacy}";`,
+    `export type * from "${legacy}";`,
+    `import { type queryClickhouse } from "@langfuse/shared/src/server";`,
+    `export { type queryClickhouse } from "@langfuse/shared/src/server";`,
+    // specifiers outside the shared server package
+    `import { prisma } from "@langfuse/shared/src/db";`,
+    `import { "queryClickhouse" as raw } from "@langfuse/shared/src/db";`,
     `export { prisma } from "@langfuse/shared/src/db";`,
-    `const { logger } = await import("@langfuse/shared/src/server");`,
-    `const { logger } = require("@langfuse/shared/src/server");`,
+    `import React from "react";`,
+    `export const value = 1;`,
+    `export * from "./other";`,
     `const mod = await import("./other");`,
     `const mod = await import(name);`,
+    "const mod = await import(`./${name}`);",
     `const mod = require("./other");`,
     `const mod = require(name);`,
     `const mod = require();`,
     `load("@langfuse/shared/src/server");`,
-    `export * from "./other";`,
-    `import { quoteClickhouseIdentifier } from "@langfuse/shared/src/server/clickhouse/clickhouseIdentifiers";`,
+    `const { logger } = await import("@langfuse/shared/src/server");`,
+    `const { "logger": log } = require("@langfuse/shared/src/server");`,
     `import x = Foo.Bar;`,
     `import y = require("./other");`,
+    `import z = require("@langfuse/shared/src/server/repositories/traces");`,
   ],
   invalid: [
+    // legacy builders: every runtime form
     {
-      code: `import { queryClickhouse } from "@langfuse/shared/src/server";`,
+      code: `import { FilterList, type Filter, StringFilter } from "${legacy}";`,
+      errors: [{ messageId: "builder" }, { messageId: "builder" }],
+    },
+    {
+      code: `import { EVENTS_APPROX_TOTAL_COUNT_MARKER } from "${legacy}";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `import * as legacy from "${legacy}";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `import "${legacy}";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `export { deriveFilters } from "${legacy}";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `export * from "${legacy}";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `const { FilterList } = await import("${legacy}");`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `const raw = require("${legacy}");`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: "const raw = await import(`" + legacy + "`);",
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `import raw = require("${legacy}");`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      filename: sharedService,
+      code: `import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      filename: "/repo/packages/shared/src/server/clickhouse/client.ts",
+      code: `import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";`,
+      errors: [{ messageId: "builder" }],
+    },
+    // raw SQL entry points, by name
+    {
+      code: `import { queryClickhouse, logger } from "@langfuse/shared/src/server";`,
       errors: [{ messageId: "rawSql" }],
     },
     {
@@ -42,59 +143,48 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       errors: [{ messageId: "rawSql" }],
     },
     {
-      code: `import { clickhouseClient } from "@langfuse/shared/src/server";`,
+      code: `import { ClickHouseClientManager, clickhouseClient } from "@langfuse/shared/src/server/clickhouse";`,
+      errors: [{ messageId: "rawSql" }, { messageId: "rawSql" }],
+    },
+    {
+      code: `export { commandClickhouse } from "@langfuse/shared/src/server";`,
       errors: [{ messageId: "rawSql" }],
     },
     {
-      code: `import { FilterList } from "@langfuse/shared/src/server";`,
-      errors: [{ messageId: "builder" }],
-    },
-    {
-      code: `import { FilterList } from "@langfuse/shared/src/server/queries/clickhouse-sql/clickhouse-filter";`,
-      errors: [{ messageId: "builder" }],
-    },
-    {
-      code: `import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse/client";`,
+      filename: sharedService,
+      code: `import { queryClickhouse } from "../repositories/clickhouse";`,
       errors: [{ messageId: "rawSql" }],
     },
     {
-      code: `import { buildEventsStreamQuery } from "@langfuse/shared/src/server";`,
-      errors: [{ messageId: "builder" }],
+      filename: sharedService,
+      code: `import { queryClickhouse } from "../repositories/reexporting-module";`,
+      errors: [{ messageId: "rawSql" }],
     },
+    {
+      filename:
+        "/repo/packages/shared/src/server/queries/clickhouse-sql/factory.ts",
+      code: `import { queryClickhouse } from "../../repositories/clickhouse";`,
+      errors: [{ messageId: "rawSql" }],
+    },
+    // forms that hide which executor-layer names are used
     {
       code: `import * as server from "@langfuse/shared/src/server";`,
       errors: [{ messageId: "namespace" }],
     },
     {
-      code: `export { queryClickhouse } from "@langfuse/shared/src/server";`,
-      errors: [{ messageId: "rawSql" }],
+      code: `import raw = require("@langfuse/shared/src/server");`,
+      errors: [{ messageId: "namespace" }],
     },
     {
-      code: `export { FilterList } from "@langfuse/shared/src/server";`,
-      errors: [{ messageId: "builder" }],
-    },
-    {
-      code: `export { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";`,
-      errors: [{ messageId: "rawSql" }],
-    },
-    {
-      code: `export * from "@langfuse/shared/src/server";`,
+      code: `export * from "@langfuse/shared/src/server/clickhouse";`,
       errors: [{ messageId: "reexport" }],
-    },
-    {
-      code: `export * from "@langfuse/shared/src/server/queries/clickhouse-sql";`,
-      errors: [{ messageId: "reexport" }],
-    },
-    {
-      code: `foo(await import("@langfuse/shared/src/server"));`,
-      errors: [{ messageId: "dynamic" }],
     },
     {
       code: `const mod = await import("@langfuse/shared/src/server");`,
       errors: [{ messageId: "dynamic" }],
     },
     {
-      code: `const { queryClickhouse } = await import("@langfuse/shared/src/server");`,
+      code: `foo(require("@langfuse/shared/src/server"));`,
       errors: [{ messageId: "dynamic" }],
     },
     {
@@ -106,28 +196,21 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       errors: [{ messageId: "dynamic" }],
     },
     {
+      code: `const { 0: raw } = await import("@langfuse/shared/src/server");`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
       code: `const { "queryClickhouse": raw } = await import("@langfuse/shared/src/server");`,
       errors: [{ messageId: "dynamic" }],
     },
     {
-      code: `const { queryClickhouse } = require("@langfuse/shared/src/server");`,
+      code: "const { queryClickhouse } = require(`@langfuse/shared/src/server`);",
       errors: [{ messageId: "dynamic" }],
     },
     {
-      code: `const raw = require("@langfuse/shared/src/server/queries/clickhouse-sql");`,
+      filename: sharedService,
+      code: `const { queryClickhouse } = await import("../repositories/clickhouse");`,
       errors: [{ messageId: "dynamic" }],
-    },
-    {
-      code: `const raw = await import("@langfuse/shared/src/server/clickhouse");`,
-      errors: [{ messageId: "dynamic" }],
-    },
-    {
-      code: `import raw = require("@langfuse/shared/src/server");`,
-      errors: [{ messageId: "namespace" }],
-    },
-    {
-      code: `import raw = require("@langfuse/shared/src/server/clickhouse");`,
-      errors: [{ messageId: "rawSql" }],
     },
   ],
 });

@@ -8,18 +8,28 @@
  */
 
 import {
+  type BatchExportFileFormat,
   FilterCondition,
   normalizeEventsTraceName,
   type ScoreDataTypeType,
   TracingSearchType,
 } from "@langfuse/shared";
 import {
-  buildEventsBlobExportStreamQuery,
-  buildEventsStreamQuery,
   getDistinctScoreNames,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs the ClickHouse-formatted export file query
+  queryClickhouseExecRaw,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   logger,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- wraps the legacy events export read so ClickHouse writes the file
+  buildEventsBatchExportFormattedQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsBlobExportStreamQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsStreamQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {
@@ -30,21 +40,33 @@ import { fetchCommentsForExport } from "./fetchCommentsForExport";
 import { BatchExportEventsRow } from "./types";
 
 const BATCH_SIZE = 1000; // Fetch comments in batches for efficiency
-/**
- * Creates a stream of events from ClickHouse for batch export.
- * Includes comments fetched in batches and flattened scores.
- *
- * @param props - Query parameters including projectId, filters, and limits
- * @returns A Node.js Readable stream of event records
- */
-export const getEventsStream = async (props: {
+
+type EventsExportStreamProps = {
   projectId: string;
   cutoffCreatedAt: Date;
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
   rowLimit?: number;
-}): Promise<Readable> => {
+};
+
+const EVENTS_EXPORT_CLICKHOUSE_CONFIGS = {
+  request_timeout: 180_000, // 3 minutes
+  clickhouse_settings: {
+    join_algorithm: "partial_merge" as const,
+    // No join reordering or side swap: the events stay the streamed side of the
+    // score joins instead of the build side, where all are sorted and held in memory.
+    query_plan_join_swap_table: "false" as const,
+    query_plan_optimize_join_order_limit: 1,
+    // Increase HTTP timeouts to prevent Code 209 errors during slow blob storage uploads
+    // See: https://github.com/ClickHouse/ClickHouse/issues/64731
+    http_send_timeout: 300,
+    http_receive_timeout: 300,
+  },
+};
+
+/** The events export read and the distinct score names it projects. */
+const buildEventsExportRead = async (props: EventsExportStreamProps) => {
   const {
     projectId,
     cutoffCreatedAt,
@@ -54,22 +76,7 @@ export const getEventsStream = async (props: {
     rowLimit = env.BATCH_EXPORT_ROW_LIMIT,
   } = props;
 
-  const clickhouseConfigs = {
-    request_timeout: 180_000, // 3 minutes
-    clickhouse_settings: {
-      join_algorithm: "partial_merge" as const,
-      // Increase HTTP timeouts to prevent Code 209 errors during slow blob storage uploads
-      // See: https://github.com/ClickHouse/ClickHouse/issues/64731
-      http_send_timeout: 300,
-      http_receive_timeout: 300,
-    },
-  };
-
-  const {
-    query,
-    params: queryParams,
-    startTimeFrom,
-  } = buildEventsBlobExportStreamQuery({
+  const { query, params, startTimeFrom } = buildEventsBlobExportStreamQuery({
     projectId,
     cutoffCreatedAt,
     filter,
@@ -78,15 +85,68 @@ export const getEventsStream = async (props: {
     rowLimit,
   });
 
-  // Get distinct score names for empty columns
   // Same service as the values read below: a missing name is silently dropped.
   const distinctScoreNames = await getDistinctScoreNames({
     projectId,
     cutoffCreatedAt,
     startTimeFrom,
-    clickhouseConfigs,
+    clickhouseConfigs: EVENTS_EXPORT_CLICKHOUSE_CONFIGS,
     preferredClickhouseService: "EventsReadOnly",
   });
+
+  return { query, params, distinctScoreNames };
+};
+
+/**
+ * The events export file as bytes, written by ClickHouse: the columns of
+ * {@link getEventsStream} without `comments`.
+ */
+export const getEventsExportFileStream = async (
+  props: EventsExportStreamProps & {
+    fileFormat: BatchExportFileFormat;
+  },
+): Promise<Readable> => {
+  const { query, params, distinctScoreNames } =
+    await buildEventsExportRead(props);
+
+  const formatted = buildEventsBatchExportFormattedQuery({
+    query,
+    params,
+    scoreNames: distinctScoreNames,
+    fileFormat: props.fileFormat,
+  });
+
+  const { stream } = await queryClickhouseExecRaw({
+    query: formatted.query,
+    params: formatted.params,
+    format: formatted.format,
+    clickhouseConfigs: EVENTS_EXPORT_CLICKHOUSE_CONFIGS,
+    clickhouseSettings: formatted.clickhouseSettings,
+    // One bound parameter per score name: too many for a URL.
+    useMultipartParamsAuto: true,
+    tags: { projectId: props.projectId },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+  return stream;
+};
+
+/**
+ * Creates a stream of events from ClickHouse for batch export.
+ * Includes comments fetched in batches and flattened scores.
+ *
+ * @param props - Query parameters including projectId, filters, and limits
+ * @returns A Node.js Readable stream of event records
+ */
+export const getEventsStream = async (
+  props: EventsExportStreamProps,
+): Promise<Readable> => {
+  const { projectId } = props;
+  const {
+    query,
+    params: queryParams,
+    distinctScoreNames,
+  } = await buildEventsExportRead(props);
 
   const emptyScoreColumns = distinctScoreNames.reduce(
     (acc, name) => ({ ...acc, [name]: null }),
@@ -155,7 +215,7 @@ export const getEventsStream = async (props: {
   const asyncGenerator = queryClickhouseStream<EventRow>({
     query,
     params: queryParams,
-    clickhouseConfigs,
+    clickhouseConfigs: EVENTS_EXPORT_CLICKHOUSE_CONFIGS,
     tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });

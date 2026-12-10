@@ -13,7 +13,7 @@ import {
   getContextualFeatureFlags,
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
-import { canUseTraceTranscriptEvals } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -23,6 +23,7 @@ import {
 } from "@/src/server/api/trpc";
 import {
   InvalidRequestError,
+  agentScopeSchema,
   isoDateTime,
   type OrderByState,
   type SkillsAvailable,
@@ -64,6 +65,7 @@ import {
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   applyCommentFilters,
+  isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
 } from "@langfuse/shared/src/server";
 
@@ -105,6 +107,7 @@ export type GetAllEventsInput = z.infer<typeof GetAllEventsInput>;
 
 const GetEventFilterOptionsInput = zodSchema.object({
   projectId: zodSchema.string(),
+  agentScope: agentScopeSchema.optional(),
   filter: singleFilterList.optional(),
   startTimeFilter: zodSchema.array(timeFilter).optional(),
   isRootObservation: zodSchema.boolean().optional(),
@@ -192,6 +195,7 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventList({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -214,8 +218,7 @@ export const eventsRouter = createTRPCRouter({
       const filter = isProjectMember(ctx.session?.user, input.projectId)
         ? (input.filter ?? [])
         : (input.filter ?? []).filter(
-            ({ column }) =>
-              column !== "commentContent" && column !== "commentCount",
+            ({ column }) => !isCommentFilterColumn(column),
           );
 
       if (filter.some(isTopicFilter))
@@ -238,6 +241,7 @@ export const eventsRouter = createTRPCRouter({
 
       const events = await getEventList({
         projectId: input.projectId,
+        agentScope: input.agentScope,
         filter: [
           ...filterState,
           {
@@ -291,6 +295,7 @@ export const eventsRouter = createTRPCRouter({
 
           const events = await getEventListCursor({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -330,6 +335,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: normalizedOrderBy });
           return getEventCount({
             projectId: ctx.session.projectId,
+            agentScope: input.agentScope,
             filter: filterState,
             searchQuery: input.searchQuery ?? undefined,
             searchType: input.searchType,
@@ -350,6 +356,7 @@ export const eventsRouter = createTRPCRouter({
           addAttributesToSpan({ span, input, orderBy: undefined });
           return getEventFilterOptions({
             projectId: input.projectId,
+            agentScope: input.agentScope,
             filter: input.filter,
             startTimeFilter: input.startTimeFilter,
             isRootObservation:
@@ -553,7 +560,7 @@ export const eventsRouter = createTRPCRouter({
         !(
           ctx.session?.user &&
           ctx.session.environment &&
-          canUseTraceTranscriptEvals(
+          canViewTraceTranscriptsEvals(
             {
               ...ctx.session,
               user: ctx.session.user,

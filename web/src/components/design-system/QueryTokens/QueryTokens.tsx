@@ -1,17 +1,24 @@
+import { clsx } from "clsx";
 import { type ReactNode } from "react";
 import { ChevronDown } from "@langfuse/icons";
-import { cn } from "@/src/utils/tailwind";
 import { WORD_JOINER, QUERY_LABEL_COLORS } from "./QueryTokens.constants";
 
 const tokenStyles = {
   filter:
-    "inline rounded-sm border border-transparent bg-secondary px-1.5 py-0.5 text-secondary-foreground transition-colors hover:border-border-contrast",
+    "inline rounded-sm border bg-secondary px-1.5 py-0.5 text-secondary-foreground transition-colors hover:border-border-contrast",
   freeText:
-    "mr-1 inline rounded-sm border border-transparent bg-muted/70 px-1.5 py-0.5 text-foreground/90 transition-colors hover:border-border-contrast",
+    "mr-1 inline rounded-sm border bg-muted/70 px-1.5 py-0.5 text-foreground/90 transition-colors hover:border-border-contrast",
   operator: "font-bold uppercase text-qlang-keyword",
   paren: "text-muted-foreground",
   invalid:
-    "mr-1 inline rounded border border-dashed border-destructive/70 bg-destructive/10 px-1.5 py-0.5 text-destructive transition-colors hover:border-destructive",
+    "mr-1 inline rounded border border-dashed bg-destructive/10 px-1.5 py-0.5 text-destructive transition-colors hover:border-destructive",
+};
+const tokenBorderColors = {
+  filter: "border-transparent",
+  freeText: "border-transparent",
+  operator: "",
+  paren: "",
+  invalid: "border-destructive/70",
 };
 const partStyles = {
   field: "text-qlang-field",
@@ -35,8 +42,8 @@ function renderGroups(groups: readonly TokenGroup[], compact: boolean) {
   return groups.map((group, index) => (
     <span
       key={index}
-      className={cn(
-        compact ? "inline-flex min-w-0 items-center whitespace-pre" : undefined,
+      className={clsx(
+        compact && "inline-flex min-w-0 items-center whitespace-pre",
         !compact && group.noWrap && "whitespace-nowrap",
       )}
     >
@@ -45,9 +52,8 @@ function renderGroups(groups: readonly TokenGroup[], compact: boolean) {
           key={partIndex}
           data-part={part.tone}
           title={compact ? "" : undefined}
-          className={cn(
-            partStyles[part.tone],
-            part.color && QUERY_LABEL_COLORS[part.color],
+          className={clsx(
+            part.color ? QUERY_LABEL_COLORS[part.color] : partStyles[part.tone],
             compact &&
               (part.tone === "value" || part.tone === "number") &&
               "max-w-32 min-w-0 truncate",
@@ -134,11 +140,11 @@ export function QueryTokens({
           <span
             data-query-source={collection.atom.raw}
             contentEditable={false}
-            className={cn(
+            className={
               collection.compact
                 ? "ml-1 inline-flex h-6 max-w-full items-center align-bottom"
-                : "inline",
-            )}
+                : "inline"
+            }
           >
             <button
               type="button"
@@ -156,17 +162,17 @@ export function QueryTokens({
               onClick={(event) =>
                 onActivateToken?.(token.id, event.currentTarget)
               }
-              className={cn(
+              className={clsx(
                 "focus-visible:ring-ring max-w-full cursor-pointer text-left transition-colors focus-visible:ring-2 focus-visible:outline-none",
                 collection.compact
-                  ? "border-border-contrast bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-md border px-1.5"
+                  ? "bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-md border border-transparent px-1.5"
                   : "text-qlang-value hover:bg-accent aria-expanded:bg-accent inline rounded-sm align-baseline wrap-anywhere whitespace-pre-wrap",
               )}
             >
               {collection.compact ? (
                 <>
                   {renderGroups(collection.groups.slice(1, 2), true)}
-                  <span className="bg-background/70 text-muted-foreground shrink-0 rounded-sm px-1 font-sans text-[10px] leading-4">
+                  <span className="text-foreground-secondary shrink-0">
                     +{collection.values.length - 1}
                   </span>
                   <ChevronDown
@@ -195,19 +201,25 @@ export function QueryTokens({
         data-kind={token.kind}
         data-segment-id={token.id}
         data-deactivated={token.inactiveReason !== null || undefined}
-        className={cn(
+        className={clsx(
           "ph-no-capture max-w-full",
           collection === undefined
             ? tokenStyles[token.kind]
-            : "inline rounded-sm border border-transparent px-1.5 py-0.5",
+            : "inline rounded-sm border px-1.5 py-0.5",
           collection !== undefined &&
             token.kind === "invalid" &&
-            "border-destructive/70 bg-destructive/10 text-destructive border-dashed",
-          token.inactiveReason !== null &&
-            "line-through decoration-1 opacity-50",
+            "bg-destructive/10 text-destructive border-dashed",
           collection === undefined &&
             token.id === highlightedTokenId &&
             "border-ring",
+          collection !== undefined &&
+            token.kind !== "invalid" &&
+            "border-transparent",
+          (collection === undefined
+            ? token.id !== highlightedTokenId
+            : token.kind === "invalid") && tokenBorderColors[token.kind],
+          token.inactiveReason !== null &&
+            "line-through decoration-1 opacity-50",
         )}
       >
         {tokenContent}

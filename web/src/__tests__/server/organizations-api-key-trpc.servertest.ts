@@ -27,14 +27,12 @@ vi.mock("@/src/env.mjs", async (importOriginal) => {
 const originalRoleConfig = {
   LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED:
     env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED,
-  API_AUTH_MIGRATION: env.API_AUTH_MIGRATION,
   API_KEY_ORG_ROLES_ENABLE: env.API_KEY_ORG_ROLES_ENABLE,
   API_KEY_PROJECT_ROLES_ENABLE: env.API_KEY_PROJECT_ROLES_ENABLE,
 };
 
 beforeEach(() => {
   Object.assign(env, {
-    API_AUTH_MIGRATION: "enforce",
     API_KEY_ORG_ROLES_ENABLE: "false",
     API_KEY_PROJECT_ROLES_ENABLE: "false",
   });
@@ -396,8 +394,10 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Original gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
           keyAllowedModels: null,
+          modelAccessPolicies: null,
           spendLimits: [],
           guardrails: [],
           ingestionProjectId: null,
@@ -570,8 +570,10 @@ describe("organization API keys trpc", () => {
           apiKeyName: "Cached gateway key",
           userName: null,
           userEmail: null,
+          userGroups: [],
           keyMetadata: {},
           keyAllowedModels: null,
+          modelAccessPolicies: null,
           spendLimits: [],
           guardrails: [],
           ingestionProjectId: null,
@@ -614,7 +616,7 @@ describe("organization API keys trpc", () => {
           orgId: organizationId,
           id: inAppAgentKey.id,
         }),
-      ).resolves.toBe(false);
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       await expect(
         prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),
@@ -721,6 +723,7 @@ describe("organization API keys trpc", () => {
     });
 
     it.each([
+      "OWNER",
       "ADMIN",
       "VIEWER",
       "APPLICATION",
@@ -769,19 +772,11 @@ describe("organization API keys trpc", () => {
       await expect(prisma.apiKey.count({ where: { orgId } })).resolves.toBe(0);
     });
 
-    describe.each([
-      { migration: "legacy", enabled: "false" },
-      { migration: "legacy", enabled: "true" },
-      { migration: "shadow", enabled: "false" },
-      { migration: "shadow", enabled: "true" },
-      { migration: "enforce", enabled: "false" },
-      { migration: "enforce", enabled: "true" },
-    ])(
-      "role creation with $migration and exposure $enabled",
-      ({ migration, enabled }) => {
+    describe.each([{ enabled: "false" }, { enabled: "true" }])(
+      "role creation with exposure $enabled",
+      ({ enabled }) => {
         beforeEach(() => {
           Object.assign(env, {
-            API_AUTH_MIGRATION: migration,
             API_KEY_ORG_ROLES_ENABLE: enabled,
             API_KEY_PROJECT_ROLES_ENABLE: "true",
           });
@@ -821,12 +816,12 @@ describe("organization API keys trpc", () => {
             "LEGACY_PROJECT_API_KEY",
             "LEGACY_ORGANIZATION_API_KEY",
             "",
-            "OWNER",
             "AI_GATEWAY",
             "invalid",
           ];
-          if (migration !== "enforce" || enabled === "false")
+          if (enabled === "false")
             rejectedRoles.push(
+              "OWNER",
               "ADMIN",
               "VIEWER",
               "APPLICATION",

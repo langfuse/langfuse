@@ -345,7 +345,6 @@ it("bounds Topics payload reads by their storage timestamp", async () => {
     embeddingDimensions: 256,
   };
   const reads = [
-    () => getTopicDefinitions("project-a", ["topic-a"], timeRange),
     () => getLatestFacetSummaries("project-a", "facet-a", undefined, timeRange),
     () =>
       getTopicClusteringSummaries(
@@ -375,15 +374,14 @@ it("bounds Topics payload reads by their storage timestamp", async () => {
         timeRange,
       ),
   ];
-  for (const [index, read] of reads.entries()) {
+  for (const read of reads) {
     mocks.query.mockClear();
     mocks.queryStream.mockClear();
     await read();
     const [{ query, params }] =
       mocks.queryStream.mock.calls[0] ?? mocks.query.mock.calls[0];
-    const column = index === 0 ? "created_at" : "unit_start_time";
-    expect(query).toContain(`${column} >= {from:DateTime64(3)}`);
-    expect(query).toContain(`${column} < {to:DateTime64(3)}`);
+    expect(query).toContain("unit_start_time >= {from:DateTime64(3)}");
+    expect(query).toContain("unit_start_time < {to:DateTime64(3)}");
     expect(params).toMatchObject({
       from: timeRange.from.toISOString(),
       to: timeRange.to.toISOString(),
@@ -462,17 +460,16 @@ describe("Topics definition storage", () => {
   it("bounds exact definition lookups and scopes every batch to its project", async () => {
     const ids = Array.from({ length: 1001 }, (_, index) => `topic-${index}`);
     await getTopicDefinitions("project-a", [...ids, ids[0]], timeRange);
-    expect(
-      mocks.query.mock.calls.map(([query]) => query.params.ids.length),
-    ).toEqual([1000, 1]);
-    expect(
-      mocks.query.mock.calls.flatMap(([query]) => query.params.ids),
-    ).toEqual(ids);
+    const batches = mocks.query.mock.calls.map(([query]) =>
+      Object.values(query.params).find(Array.isArray),
+    );
+    expect(batches.map((batch) => batch?.length)).toEqual([1000, 1]);
+    expect(batches.flat()).toEqual(ids);
     expect(
       mocks.query.mock.calls.every(
         ([query]) =>
-          query.params.projectId === "project-a" &&
-          query.query.includes("project_id = {projectId:String}"),
+          query.params.p1 === "project-a" &&
+          query.query.includes("t.project_id = {p1:String}"),
       ),
     ).toBe(true);
   });

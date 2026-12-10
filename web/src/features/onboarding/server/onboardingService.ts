@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import {
   type Prisma,
   type PrismaClient,
@@ -130,17 +129,15 @@ const getFirstOrganizationWithProjectCreationAccess = (
     ),
   );
 
-/** @internal */
-export const resolveOnboardingRedirectTarget = async ({
-  prisma,
-  userId,
-}: {
-  prisma: Pick<PrismaClient, "organizationMembership">;
-  userId: string;
-}): Promise<OnboardingRedirectTarget | null> =>
-  getRedirectTargetForMemberships(
-    await getRealOrganizationMemberships({ prisma, userId }),
-  );
+/** Only reached without real memberships: any membership has its own target in getRedirectTargetForMemberships. */
+const getFallbackRedirectTarget = (
+  canCreateOrganizations: boolean,
+): OnboardingRedirectTarget => ({
+  redirectTo: getFallbackRedirectPath({
+    hasOrganizations: false,
+    canCreateOrganizations,
+  }),
+});
 
 const getRedirectTargetForMemberships = (
   organizationMemberships: RealOrganizationMembership[],
@@ -216,6 +213,18 @@ const getRedirectTargetForMemberships = (
   return null;
 };
 
+/** @internal */
+export const resolveOnboardingRedirectTarget = async ({
+  prisma,
+  userId,
+}: {
+  prisma: Pick<PrismaClient, "organizationMembership">;
+  userId: string;
+}): Promise<OnboardingRedirectTarget | null> =>
+  getRedirectTargetForMemberships(
+    await getRealOrganizationMemberships({ prisma, userId }),
+  );
+
 const resolveOnboardingRedirectTargetWithFallback = async ({
   prisma,
   userId,
@@ -236,6 +245,43 @@ const resolveOnboardingRedirectTargetWithFallback = async ({
 export const isSignupOnboardingEnabled = () =>
   Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
   env.LANGFUSE_DISABLE_SIGNUP_ONBOARDING !== "true";
+
+const hasCompletedOnboardingSurvey = async ({
+  prisma,
+  userId,
+}: {
+  prisma: Pick<PrismaClient, "survey">;
+  userId: string;
+}) =>
+  (await prisma.survey.findFirst({
+    where: {
+      userId,
+      surveyName: SurveyName.USER_ONBOARDING,
+    },
+    select: {
+      id: true,
+    },
+  })) !== null;
+
+/** Installers (no membership yet, free to create an org) and org owners/admins also get the self-hosting list. */
+const getNewsletterLists = ({
+  organizationMemberships,
+  canCreateOrganizations,
+}: {
+  organizationMemberships: RealOrganizationMembership[];
+  canCreateOrganizations: boolean;
+}) => {
+  const isInstaller =
+    organizationMemberships.length === 0 && canCreateOrganizations;
+  const isOrganizationAdmin = organizationMemberships.some(
+    (membership) =>
+      membership.role === Role.OWNER || membership.role === Role.ADMIN,
+  );
+
+  return isInstaller || isOrganizationAdmin
+    ? INSTALLER_NEWSLETTER_LISTS
+    : INVITED_NEWSLETTER_LISTS;
+};
 
 export const getSignupOnboardingStatus = async ({
   prisma,
@@ -276,43 +322,6 @@ export const getSignupOnboardingStatus = async ({
           }),
         }),
   };
-};
-
-const hasCompletedOnboardingSurvey = async ({
-  prisma,
-  userId,
-}: {
-  prisma: Pick<PrismaClient, "survey">;
-  userId: string;
-}) =>
-  (await prisma.survey.findFirst({
-    where: {
-      userId,
-      surveyName: SurveyName.USER_ONBOARDING,
-    },
-    select: {
-      id: true,
-    },
-  })) !== null;
-
-/** Installers (no membership yet, free to create an org) and org owners/admins also get the self-hosting list. */
-const getNewsletterLists = ({
-  organizationMemberships,
-  canCreateOrganizations,
-}: {
-  organizationMemberships: RealOrganizationMembership[];
-  canCreateOrganizations: boolean;
-}) => {
-  const isInstaller =
-    organizationMemberships.length === 0 && canCreateOrganizations;
-  const isOrganizationAdmin = organizationMemberships.some(
-    (membership) =>
-      membership.role === Role.OWNER || membership.role === Role.ADMIN,
-  );
-
-  return isInstaller || isOrganizationAdmin
-    ? INSTALLER_NEWSLETTER_LISTS
-    : INVITED_NEWSLETTER_LISTS;
 };
 
 export const completeSignupOnboarding = async ({
@@ -521,13 +530,3 @@ export const provisionStarterOrganizationForNewUser = async ({
 
   return createdResources;
 };
-
-/** Only reached without real memberships: any membership has its own target in getRedirectTargetForMemberships. */
-const getFallbackRedirectTarget = (
-  canCreateOrganizations: boolean,
-): OnboardingRedirectTarget => ({
-  redirectTo: getFallbackRedirectPath({
-    hasOrganizations: false,
-    canCreateOrganizations,
-  }),
-});

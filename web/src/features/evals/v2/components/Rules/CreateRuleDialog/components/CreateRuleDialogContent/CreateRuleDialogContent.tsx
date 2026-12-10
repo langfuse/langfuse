@@ -26,6 +26,7 @@ import type {
   RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useTargetMismatchCapture } from "@/src/features/evals/v2/hooks/useTargetMismatchCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
@@ -118,10 +119,16 @@ export function CreateRuleDialogContent({
       },
     );
   });
-  const isTraceTranscript = useStore(
+  const currentTargetObject = useStore(
     ruleSetupStore,
-    (state) => state.targetObject === TopicsTargetObject,
+    (state) => state.targetObject,
   );
+  const isTraceTranscript = currentTargetObject === TopicsTargetObject;
+  useTargetMismatchCapture({
+    store: ruleSetupStore,
+    surface: "create_rule",
+    targetObject: currentTargetObject,
+  });
   const hasRequestedName = useRef(false);
   const suggestName = api.evalsV2.rules.suggestName.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule_name.generate"),
@@ -235,7 +242,7 @@ export function CreateRuleDialogContent({
             <DialogDescription>
               {isTraceTranscript
                 ? "Select which traces should trigger this evaluator."
-                : "Select which incoming observations should trigger evaluators."}
+                : "Select which incoming tracing data should trigger evaluators."}
             </DialogDescription>
           </DialogHeader>
           <DialogBody>

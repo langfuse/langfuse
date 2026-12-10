@@ -7,6 +7,10 @@ import type {
   GatewayGuardrailScope,
   GatewayGuardrailType,
 } from "@langfuse/shared/src/db";
+import {
+  createGatewayTargetAssignmentsInputSchema,
+  type GatewayTargetAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 import { z } from "zod/v4";
 
 import {
@@ -837,25 +841,12 @@ export const GatewayGuardrailRedactionLabelSchema = z
     "Replacement label cannot contain control characters or line breaks",
   );
 
-const GatewayGuardrailAssignmentInputSchema = z.discriminatedUnion("scope", [
-  z.object({ scope: z.literal("ORGANIZATION") }),
-  z.object({ scope: z.literal("API_KEY"), apiKeyId: z.string().min(1) }),
-  z.object({ scope: z.literal("USER"), userId: z.string().min(1) }),
-]);
+export type GatewayGuardrailAssignmentInput = GatewayTargetAssignmentInput;
 
-export type GatewayGuardrailAssignmentInput = z.infer<
-  typeof GatewayGuardrailAssignmentInputSchema
->;
-
-export const GatewayGuardrailAssignmentsInputSchema = z
-  .array(GatewayGuardrailAssignmentInputSchema)
-  .min(1, "Select who this guardrail applies to")
-  .refine(
-    (assignments) =>
-      assignments.length === 1 ||
-      assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
-    "Everyone cannot be combined with specific users or API keys",
-  );
+export const GatewayGuardrailAssignmentsInputSchema =
+  createGatewayTargetAssignmentsInputSchema({
+    emptyMessage: "Select who this guardrail applies to",
+  });
 
 /**
  * The stored `config` of a regex guardrail. Preset ids stay strings, so an id

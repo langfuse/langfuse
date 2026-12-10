@@ -7,10 +7,14 @@ import {
 } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
-import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
+import {
+  GatewayModelAccessFilter,
+  type GatewayModelAccessFilterValue,
+} from "@/src/features/ai-gateway/components/GatewayModelAccessFilter/GatewayModelAccessFilter";
+import { ModelAccessIndicator } from "@/src/features/ai-gateway/components/ModelAccessIndicator/ModelAccessIndicator";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import {
@@ -55,7 +59,7 @@ const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
   createTableColumn<ReadOnlyModelRow, boolean>({
     accessorFn: (row) => row.enabled,
     id: "status",
-    header: "Enabled",
+    header: "Access",
     enableSorting: true,
     size: 90,
     minSize: 90,
@@ -63,11 +67,9 @@ const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
     enableResizing: false,
     loadingCell: <SkeletonText length={6} />,
     renderCell: (_enabled, { row }) => (
-      <Switch
-        color="green"
-        checked={row.original.enabled}
-        disabled
-        aria-label={`${row.original.id} is ${row.original.enabled ? "enabled" : "disabled"}`}
+      <ModelAccessIndicator
+        available={row.original.enabled}
+        modelId={row.original.id}
       />
     ),
   }),
@@ -95,6 +97,8 @@ export function GatewayConnectionModelsReadOnlyTable({
 }: GatewayConnectionModelsReadOnlyTableProps) {
   const [search, setSearch] = useState("");
   const [selectedApiFormats, setSelectedApiFormats] = useState<ApiFormat[]>([]);
+  const [accessFilter, setAccessFilter] =
+    useState<GatewayModelAccessFilterValue>("all");
   const [pagination, setPagination] = useState<PaginationBarState>({
     pageIndex: 0,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -118,7 +122,11 @@ export function GatewayConnectionModelsReadOnlyTable({
     })),
     selectedApiFormats,
   );
-  const sortedModels = apiFormatFilter.models
+  const accessFilteredModels =
+    accessFilter === "available"
+      ? apiFormatFilter.models.filter((model) => model.enabled)
+      : apiFormatFilter.models;
+  const sortedModels = accessFilteredModels
     .filter((model) => model.id.toLowerCase().includes(normalizedSearch))
     .toSorted((left, right) => {
       const comparison =
@@ -146,6 +154,10 @@ export function GatewayConnectionModelsReadOnlyTable({
       value.includes(format),
     );
     setSelectedApiFormats(nextFormats);
+    setPagination((current) => ({ ...current, pageIndex: 0 }));
+  };
+  const handleAccessFilterChange = (value: GatewayModelAccessFilterValue) => {
+    setAccessFilter(value);
     setPagination((current) => ({ ...current, pageIndex: 0 }));
   };
   const handlePaginationChange = (nextState: PaginationBarState) => {
@@ -176,11 +188,22 @@ export function GatewayConnectionModelsReadOnlyTable({
           },
         ]
       : []),
+    {
+      id: "access",
+      type: "custom" as const,
+      content: (
+        <GatewayModelAccessFilter
+          value={accessFilter}
+          onChange={handleAccessFilterChange}
+        />
+      ),
+    },
   ];
 
   return (
     <TableCard
       tableName="gateway-connection-models-read-only"
+      height="fill"
       columns={columns}
       data={{ status: "success", data: rows }}
       orderBy={orderBy}

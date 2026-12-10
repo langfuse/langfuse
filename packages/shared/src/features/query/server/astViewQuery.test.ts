@@ -35,6 +35,7 @@ describe("AST view dispatch", () => {
 
   it('rejects a v2 view on the SQL-text path (version === "v2")', async () => {
     await expect(
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       buildSqlText(
         {
           view: "scores-numeric",

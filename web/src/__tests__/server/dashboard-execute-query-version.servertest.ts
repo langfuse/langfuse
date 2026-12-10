@@ -9,7 +9,13 @@
  *   test env boots in dual mode.
  */
 import { type QueryType } from "@langfuse/shared/query";
-import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
+import {
+  createOrgProjectAndApiKey,
+  createEvent,
+  createEventsCh,
+} from "@langfuse/shared/src/server";
+import { executeQuery } from "@langfuse/shared/query/server";
+import { randomUUID } from "crypto";
 import { prisma } from "@langfuse/shared/src/db";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -52,6 +58,151 @@ describe("dashboard.executeQuery version contract", () => {
     toTimestamp: new Date().toISOString(),
     orderBy: null,
   };
+
+  it("applies agent scope before dashboard time buckets and aggregations", async () => {
+    const start = new Date("2026-01-02T00:00:00.000Z");
+    const boundaryId = randomUUID();
+    const traceId = randomUUID();
+    const agentScope = { name: "Researcher" };
+    const event = (
+      minute: number,
+      metadata_names: string[],
+      metadata_values: string[],
+      cost: number,
+      overrides: Parameters<typeof createEvent>[0] = {},
+    ) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: traceId,
+        parent_span_id: boundaryId,
+        user_id: "selected-user",
+        start_time: new Date(start.getTime() + minute * 60_000),
+        metadata_names,
+        metadata_values,
+        type: "GENERATION",
+        cost_details: { input: cost, total: cost },
+        ...overrides,
+      });
+    await createEventsCh([
+      event(1, ["attributes.agent.name"], ["Researcher"], 0, {
+        id: boundaryId,
+        span_id: boundaryId,
+        parent_span_id: randomUUID(),
+        type: "SPAN",
+      }),
+      event(2, ["lc_agent_name"], ["Researcher"], 2),
+      event(61, ["attributes.gen_ai.agent.name"], ["Researcher"], 3),
+      event(
+        62,
+        ["attributes.agent.name", "lc_agent_name"],
+        ["Researcher", "Researcher"],
+        5,
+      ),
+      event(63, [], [], 100),
+      event(3, ["lc_agent_name"], ["Researcher"], 100, {
+        user_id: "other-user",
+      }),
+      event(4, ["attributes.gen_ai.agent.name"], ["Researcher"], 100, {
+        project_id: randomUUID(),
+      }),
+      event(121, ["attributes.agent.name"], ["Researcher"], 100),
+      event(5, ["attributes.agent.name"], ["researcher"], 100),
+    ]);
+    const scopedQuery: QueryType = {
+      view: "observations",
+      dimensions: [],
+      metrics: [
+        { measure: "count", aggregation: "count" },
+        { measure: "totalCost", aggregation: "sum" },
+      ],
+      filters: [
+        {
+          type: "string",
+          column: "userId",
+          operator: "=",
+          value: "selected-user",
+        },
+      ],
+      timeDimension: { granularity: "hour" },
+      fromTimestamp: start.toISOString(),
+      toTimestamp: new Date(start.getTime() + 2 * 3_600_000 - 1).toISOString(),
+      orderBy: null,
+    };
+    const expected = [
+      { count: 2, cost: 2 },
+      { count: 2, cost: 8 },
+    ];
+    const summarize = (rows: Array<Record<string, unknown>>) =>
+      rows
+        .filter((row) => Number(row.count_count) > 0)
+        .map((row) => ({
+          count: Number(row.count_count),
+          cost: Number(row.sum_totalCost),
+        }));
+    for (const singleLevel of [false, true]) {
+      const options = { agentScope };
+      expect(
+        summarize(
+          await executeQuery(
+            projectId,
+            scopedQuery,
+            "v2",
+            singleLevel,
+            options,
+          ),
+        ),
+      ).toEqual(expected);
+    }
+    const caller = makeCaller({ v4BetaEnabled: true });
+    const input = {
+      projectId: projectId,
+      query: scopedQuery,
+      version: "v2" as const,
+      agentScope,
+    };
+    expect(summarize(await caller.dashboard.executeQuery(input))).toEqual(
+      expected,
+    );
+    const unscoped = await caller.dashboard.executeQuery({
+      projectId: projectId,
+      query: scopedQuery,
+      version: "v2",
+    });
+    expect(summarize(unscoped)).toEqual([
+      { count: 3, cost: 102 },
+      { count: 3, cost: 108 },
+    ]);
+  });
+
+  it("rejects unsupported dashboard agent scopes instead of broadening the query", async () => {
+    const caller = makeCaller({ v4BetaEnabled: true });
+    const scopedQuery = { ...query, view: "observations" as const };
+    const agentScope = { name: "Researcher" };
+    await expect(
+      caller.dashboard.executeQuery({
+        projectId,
+        query: scopedQuery,
+        version: "v1",
+        agentScope,
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller.dashboard.executeQuery({
+        projectId,
+        query,
+        version: "v2",
+        agentScope,
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      caller.dashboard.executeQuery({
+        projectId,
+        query: scopedQuery,
+        version: "v2",
+        agentScope: { name: "" },
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
 
   it("rejects a missing version instead of defaulting to v1", async () => {
     const caller = makeCaller({ v4BetaEnabled: true });

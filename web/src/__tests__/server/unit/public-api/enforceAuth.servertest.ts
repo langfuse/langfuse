@@ -1,9 +1,19 @@
 import { type NextApiRequest } from "next";
+import { type Span } from "@opentelemetry/api";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ForbiddenError, LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  InvalidRequestError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
-import { addUserToSpan, instrumentAsync } from "@langfuse/shared/src/server";
+import {
+  addUserToSpan,
+  instrumentAsync,
+  logger,
+  recordIncrement,
+} from "@langfuse/shared/src/server";
 
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { authorize } from "@/src/features/rbac/authorize";
@@ -37,6 +47,8 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   return {
     addUserToSpan: vi.fn(actual.addUserToSpan),
     instrumentAsync: vi.fn(async (_ctx, callback) => callback(authSpan)),
+    logger: { info: vi.fn(), warn: vi.fn() },
+    recordIncrement: vi.fn(),
     redis: null,
     ClickHouseClientManager: {
       getInstance: () => ({ closeAllConnections: vi.fn() }),
@@ -44,7 +56,13 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
   };
 });
 
-const { getOrgId, getProjectId } = __test;
+const span = authSpan as unknown as Span;
+
+const getOrgId = (ctx: AuthorizationContext, projectId?: string) =>
+  __test.getOrgId(ctx, span, projectId);
+
+const getProjectId = (ctx: AuthorizationContext, request: NextApiRequest) =>
+  __test.getProjectId(ctx, request, span);
 
 const ORG = "org_1";
 const PRJ = "prj_1";
@@ -89,42 +107,37 @@ const adminKey = (): AuthorizationContext => ({
 const req = (query = {}, headers = {}, url?: string) =>
   ({ query, headers, url }) as unknown as NextApiRequest;
 
+const basic = (username: string) => ({
+  authorization: `Basic ${btoa(`${username}:sk-lf-1`)}`,
+});
+
+const rejected = (
+  error: typeof ForbiddenError | typeof InvalidRequestError,
+  message: string,
+) => ({
+  success: false,
+  error: expect.objectContaining({ constructor: error, message }),
+});
+
+const forbidden = (message: string) => rejected(ForbiddenError, message);
+
+const invalidRequest = (message: string) =>
+  rejected(InvalidRequestError, message);
+
 describe("getOrgId", () => {
-  it("resolves the bound org without a header", () => {
-    expect(getOrgId(orgKey(), req())).toEqual({ success: true, orgId: ORG });
+  it("resolves the bound org", () => {
+    expect(getOrgId(orgKey())).toEqual({ success: true, orgId: ORG });
   });
   it("resolves a project-scoped key to its own organization", () => {
-    expect(getOrgId(projectKey(), req())).toEqual({
+    expect(getOrgId(projectKey())).toEqual({
       success: true,
       orgId: ORG,
     });
   });
-  it.each(["x-langfuse-organization-id", "langfuse-organization-id"])(
-    "403s %s disagreeing with the bound org",
-    (orgIdHeader) => {
-      expect(
-        getOrgId(orgKey(), req({}, { [orgIdHeader]: "org_2" })),
-      ).toMatchObject({ success: false, error: expect.any(ForbiddenError) });
-    },
-  );
-  it("prefers the X-prefixed organization header when both are provided", () => {
-    expect(
-      getOrgId(
-        orgKey(),
-        req(
-          {},
-          {
-            "x-langfuse-organization-id": ORG,
-            "langfuse-organization-id": "org_2",
-          },
-        ),
-      ),
-    ).toEqual({ success: true, orgId: ORG });
-  });
-  it("403s a principal carrying no binding", () => {
-    expect(getOrgId(adminKey(), req())).toMatchObject({
+  it("404s a project outside the key's organization", () => {
+    expect(getOrgId(orgKey(), "foreign")).toMatchObject({
       success: false,
-      error: expect.any(ForbiddenError),
+      error: expect.any(LangfuseNotFoundError),
     });
   });
 });
@@ -159,18 +172,28 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
         ),
       ).toEqual({ success: true, projectId: PRJ });
     });
+    it("resolves a header agreeing with the bound project", () => {
+      expect(
+        getProjectId(projectKey(), req({}, { [projectIdHeader]: PRJ })),
+      ).toEqual({ success: true, projectId: PRJ });
+    });
     it("ignores a header disagreeing with the bound project", () => {
       expect(
         getProjectId(projectKey(), req({}, { [projectIdHeader]: "prj_2" })),
       ).toEqual({ success: true, projectId: PRJ });
     });
     it("403s a bound key whose path names another project", () => {
-      expect(
-        getProjectId(
-          projectKey(),
-          req({ projectId: "prj_2" }, {}, "/api/public/projects/prj_2/apiKeys"),
-        ),
-      ).toMatchObject({ success: false, error: expect.any(ForbiddenError) });
+      const result = getProjectId(
+        projectKey(),
+        req({ projectId: "prj_2" }, {}, "/api/public/projects/prj_2/apiKeys"),
+      );
+      expect(result).toMatchObject({
+        success: false,
+        error: expect.any(ForbiddenError),
+      });
+      expect(!result.success && result.error.message).toBe(
+        "The API Key is not authorized to access project 'prj_2'",
+      );
     });
     it("403s a bound key whose percent-encoded path names another project", () => {
       expect(
@@ -195,19 +218,124 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
           projectKey(),
           req(
             { projectId: "llm-app" },
-            { [projectIdHeader]: "prj_3" },
+            {},
             "/api/public/ingestion?projectId=llm-app",
           ),
         ),
       ).toEqual({ success: true, projectId: PRJ });
     });
-    it("prefers the URL project over a conflicting header", () => {
+    it("prefers the path project over the header for an unbound key", () => {
       expect(
         getProjectId(
           orgKey(),
-          req({ projectId: PRJ }, { [projectIdHeader]: "prj_2" }),
+          req(
+            { projectId: PRJ },
+            { [projectIdHeader]: "prj_2" },
+            `/api/public/projects/${PRJ}/apiKeys`,
+          ),
         ),
       ).toEqual({ success: true, projectId: PRJ });
+    });
+    it("prefers the path project over the Basic auth username for an unbound key", () => {
+      expect(
+        getProjectId(
+          orgKey(),
+          req(
+            { projectId: PRJ },
+            basic("prj_2"),
+            `/api/public/projects/${PRJ}/apiKeys`,
+          ),
+        ),
+      ).toEqual({ success: true, projectId: PRJ });
+    });
+    it("ignores a bound key's header naming another project than its path", () => {
+      expect(
+        getProjectId(
+          projectKey(),
+          req(
+            { projectId: PRJ },
+            { [projectIdHeader]: "prj_2" },
+            `/api/public/projects/${PRJ}/apiKeys`,
+          ),
+        ),
+      ).toEqual({ success: true, projectId: PRJ });
+    });
+    it("ignores a bound key's header disagreeing with its Basic auth username", () => {
+      expect(
+        getProjectId(
+          projectKey(),
+          req({}, { ...basic(PRJ), [projectIdHeader]: "prj_2" }),
+        ),
+      ).toEqual({ success: true, projectId: PRJ });
+    });
+    it("prefers the header over a query-string project", () => {
+      expect(
+        getProjectId(
+          orgKey(),
+          req(
+            { projectId: "llm-app" },
+            { [projectIdHeader]: PRJ },
+            "/api/public/ingestion?projectId=llm-app",
+          ),
+        ),
+      ).toEqual({ success: true, projectId: PRJ });
+    });
+    it("falls back to a query-string project when nothing else names one", () => {
+      expect(
+        getProjectId(
+          orgKey(),
+          req({ projectId: PRJ }, {}, `/api/public/traces?projectId=${PRJ}`),
+        ),
+      ).toEqual({ success: true, projectId: PRJ });
+    });
+    it("resolves an unbound key from a Basic auth username", () => {
+      expect(getProjectId(orgKey(), req({}, basic(PRJ)))).toEqual({
+        success: true,
+        projectId: PRJ,
+      });
+    });
+    it("ignores a public-key Basic auth username", () => {
+      expect(getProjectId(orgKey(), req({}, basic("pk-lf-1")))).toEqual({
+        success: true,
+        projectId: undefined,
+      });
+    });
+    it("ignores a secret-key Basic auth username instead of echoing it", () => {
+      expect(getProjectId(projectKey(), req({}, basic("sk-lf-1")))).toEqual({
+        success: true,
+        projectId: PRJ,
+      });
+    });
+    it("resolves a Basic auth username agreeing with the bound project", () => {
+      expect(getProjectId(projectKey(), req({}, basic(PRJ)))).toEqual({
+        success: true,
+        projectId: PRJ,
+      });
+    });
+    it("403s a Basic auth username disagreeing with the bound project", () => {
+      expect(getProjectId(projectKey(), req({}, basic("prj_2")))).toMatchObject(
+        forbidden("The API Key is not authorized to access project 'prj_2'"),
+      );
+    });
+    it("resolves when the Basic auth username and header agree", () => {
+      expect(
+        getProjectId(
+          orgKey(),
+          req({}, { ...basic(PRJ), [projectIdHeader]: PRJ }),
+        ),
+      ).toEqual({ success: true, projectId: PRJ });
+    });
+    it("400s when the Basic auth username and header disagree", () => {
+      expect(
+        getProjectId(
+          orgKey(),
+          req({}, { ...basic(PRJ), [projectIdHeader]: "prj_2" }),
+        ),
+      ).toMatchObject(
+        invalidRequest(
+          "Project ids from the 'langfuse-project-id' header and authorization header disagree",
+        ),
+      );
     });
     it("prefers the X-prefixed header when both are provided", () => {
       expect(
@@ -223,14 +351,71 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
         ),
       ).toEqual({ success: true, projectId: PRJ });
     });
-    it("403s when neither URL, header, nor bound project exists", () => {
-      expect(getProjectId(orgKey(), req())).toMatchObject({
-        success: false,
-        error: expect.any(ForbiddenError),
+    it("resolves no project when neither URL, header, nor bound project exists", () => {
+      expect(getProjectId(orgKey(), req())).toEqual({
+        success: true,
+        projectId: undefined,
       });
     });
   },
 );
+
+describe("enforceAuth without a named project", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(authorize).mockReturnValue({ success: true });
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: orgKey(),
+    });
+  });
+
+  it("403s an organization key's project action", async () => {
+    expect(
+      await enforceAuth({ req: req(), action: "traces:read" }),
+    ).toMatchObject(
+      forbidden(
+        "Multi-project API keys require the 'langfuse-project-id' header to select a project",
+      ),
+    );
+  });
+
+  it("403s an admin request naming no project", async () => {
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: adminKey(),
+    });
+    expect(
+      await enforceAuth({
+        req: req(),
+        action: __dangerouslySkipAuthz,
+        isAdminApiKeyAuthAllowed: true,
+      }),
+    ).toMatchObject(
+      forbidden(
+        "Multi-project API keys require the 'langfuse-project-id' header to select a project",
+      ),
+    );
+  });
+
+  it("scopes a skipped-authorization request to the key's organization", async () => {
+    expect(
+      await enforceAuth({ req: req(), action: __dangerouslySkipAuthz }),
+    ).toMatchObject({ success: true, scope: { orgId: ORG, projectId: null } });
+  });
+
+  it("404s a skipped-authorization request naming a project outside the key's organizations", async () => {
+    expect(
+      await enforceAuth({
+        req: req({}, { "langfuse-project-id": "foreign" }),
+        action: __dangerouslySkipAuthz,
+      }),
+    ).toMatchObject({
+      success: false,
+      error: expect.any(LangfuseNotFoundError),
+    });
+  });
+});
 
 describe("enforceAuth access-audit opt-in", () => {
   beforeEach(() => {
@@ -277,6 +462,189 @@ describe("enforceAuth access-audit opt-in", () => {
   });
 });
 
+describe("enforceAuth incorrect project ids", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(authorize).mockReturnValue({ success: true });
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: projectKey(),
+    });
+  });
+
+  it.each([
+    [
+      "project_header",
+      req({}, { "langfuse-project-id": "prj_2" }, "/api/public/traces"),
+    ],
+    [
+      "project_header",
+      req({}, { "x-langfuse-project-id": "prj_2" }, "/api/public/traces"),
+    ],
+    [
+      "url_query",
+      req({ projectId: "prj_2" }, {}, "/api/public/traces?projectId=prj_2"),
+    ],
+  ] as const)(
+    "grants a project key's own project and warns about a %s naming another",
+    async (source, request) => {
+      expect(
+        await enforceAuth({ req: request, action: "traces:read" }),
+      ).toMatchObject({ success: true, scope: { projectId: PRJ } });
+      expect(recordIncrement).toHaveBeenCalledWith(
+        "langfuse.authz.project_id",
+        1,
+        { source, value: "mismatch" },
+      );
+      expect(authSpan.setAttribute).toHaveBeenCalledWith(
+        `langfuse.authz.project_id.${source}`,
+        "prj_2",
+      );
+      expect(authSpan.setAttribute).toHaveBeenCalledWith(
+        "langfuse.authz.project_id.matches",
+        false,
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        "Public API project ids do not match",
+        expect.objectContaining({
+          project_id: expect.objectContaining({
+            api_key: PRJ,
+            [source]: "prj_2",
+            matches: false,
+          }),
+          public_key: "pk-lf-1",
+          path: "/api/public/traces",
+        }),
+      );
+    },
+  );
+
+  it("warns once naming each source when the header and query string both name another project", async () => {
+    await enforceAuth({
+      req: req(
+        { projectId: "prj_3" },
+        { "langfuse-project-id": "prj_2" },
+        "/api/public/traces?projectId=prj_3",
+      ),
+      action: "traces:read",
+    });
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.authz.project_id",
+      1,
+      { source: "project_header", value: "mismatch" },
+    );
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.authz.project_id",
+      1,
+      { source: "url_query", value: "mismatch" },
+    );
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("warns when an organization key's header names a project other than its path", async () => {
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: orgKey(),
+    });
+    expect(
+      await enforceAuth({
+        req: req(
+          { projectId: PRJ },
+          { "langfuse-project-id": "prj_2" },
+          `/api/public/projects/${PRJ}/apiKeys`,
+        ),
+        action: "traces:read",
+      }),
+    ).toMatchObject({ success: true, scope: { projectId: PRJ } });
+    expect(logger.warn).toHaveBeenCalledWith(
+      "Public API project ids do not match",
+      expect.objectContaining({
+        project_id: expect.objectContaining({
+          url_path: PRJ,
+          project_header: "prj_2",
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    ["a project key sending no project id", projectKey, req()],
+    [
+      "a project key's header naming its own project",
+      projectKey,
+      req({}, { "langfuse-project-id": PRJ }),
+    ],
+    [
+      "a project key's query string naming its own project",
+      projectKey,
+      req({ projectId: PRJ }, {}, `/api/public/traces?projectId=${PRJ}`),
+    ],
+    [
+      "an organization key's header selecting the project",
+      orgKey,
+      req({}, { "langfuse-project-id": PRJ }),
+    ],
+  ])("counts a match without warning for %s", async (_case, key, request) => {
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: key(),
+    });
+    await enforceAuth({ req: request, action: "traces:read" });
+    expect(recordIncrement).toHaveBeenCalledTimes(4);
+    expect(recordIncrement).not.toHaveBeenCalledWith(
+      "langfuse.authz.project_id",
+      1,
+      expect.objectContaining({ value: "mismatch" }),
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("counts every request source as a match, mismatch or absent", async () => {
+    await enforceAuth({
+      req: req(
+        { projectId: "prj_2" },
+        { "langfuse-project-id": PRJ },
+        "/api/public/traces?projectId=prj_2",
+      ),
+      action: "traces:read",
+    });
+    expect(vi.mocked(recordIncrement).mock.calls).toEqual([
+      [
+        "langfuse.authz.project_id",
+        1,
+        { source: "auth_header", value: "absent" },
+      ],
+      [
+        "langfuse.authz.project_id",
+        1,
+        { source: "project_header", value: "match" },
+      ],
+      ["langfuse.authz.project_id", 1, { source: "url_path", value: "absent" }],
+      [
+        "langfuse.authz.project_id",
+        1,
+        { source: "url_query", value: "mismatch" },
+      ],
+    ]);
+  });
+
+  it("still refuses a project key whose path names another project", async () => {
+    expect(
+      await enforceAuth({
+        req: req(
+          { projectId: "prj_2" },
+          {},
+          "/api/public/projects/prj_2/apiKeys",
+        ),
+        action: "traces:read",
+      }),
+    ).toMatchObject(
+      forbidden("The API Key is not authorized to access project 'prj_2'"),
+    );
+    expect(recordIncrement).not.toHaveBeenCalled();
+  });
+});
+
 describe("enforceAuth span metadata", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -293,10 +661,7 @@ describe("enforceAuth span metadata", () => {
     const result = await enforceAuth({
       req: req(
         { projectId: "ignored-url-project" },
-        {
-          "x-langfuse-project-id": "ignored-header-project",
-          authorization: "Bearer untrusted-submitted-credential",
-        },
+        { authorization: "Bearer untrusted-submitted-credential" },
         "/api/public/traces?projectId=ignored-url-project",
       ),
       action: "traces:read",
@@ -317,6 +682,9 @@ describe("enforceAuth span metadata", () => {
       ["langfuse.api_key.public_key", "pk-lf-1"],
       ["langfuse.project.id", PRJ],
       ["langfuse.project.size", "unknown"],
+      ["langfuse.authz.project_id.api_key", PRJ],
+      ["langfuse.authz.project_id.url_query", "ignored-url-project"],
+      ["langfuse.authz.project_id.matches", false],
       ["langfuse.org.id", ORG],
     ]);
   });
@@ -334,11 +702,11 @@ describe("enforceAuth span metadata", () => {
   });
 
   it.each([
-    ["URL", { projectId: PRJ }, { "x-langfuse-project-id": "ignored" }],
-    ["header", {}, { "x-langfuse-project-id": PRJ }],
+    ["url_path", { projectId: PRJ }, {}],
+    ["project_header", {}, { "x-langfuse-project-id": PRJ }],
   ])(
     "records an organization key's %s project target",
-    async (_source, query, headers) => {
+    async (source, query, headers) => {
       vi.mocked(authenticator.authenticate).mockResolvedValue({
         success: true,
         context: orgKey(),
@@ -354,6 +722,8 @@ describe("enforceAuth span metadata", () => {
         ["langfuse.api_key.public_key", "pk-lf-1"],
         ["langfuse.project.id", PRJ],
         ["langfuse.project.size", "unknown"],
+        [`langfuse.authz.project_id.${source}`, PRJ],
+        ["langfuse.authz.project_id.matches", true],
         ["langfuse.org.id", ORG],
       ]);
     },
@@ -384,10 +754,12 @@ describe("enforceAuth span metadata", () => {
       ["langfuse.api_key.public_key", "pk-lf-1"],
       ["langfuse.project.id", "foreign"],
       ["langfuse.project.size", "unknown"],
+      ["langfuse.authz.project_id.url_path", "foreign"],
+      ["langfuse.authz.project_id.matches", true],
     ]);
   });
 
-  it("omits unresolved targets when an organization key has no project", async () => {
+  it("records only the organization when an organization key has no project", async () => {
     vi.mocked(authenticator.authenticate).mockResolvedValue({
       success: true,
       context: orgKey(),
@@ -399,34 +771,26 @@ describe("enforceAuth span metadata", () => {
       ["langfuse.authz.action", "traces:read"],
       ["langfuse.api_key.id", "key_1"],
       ["langfuse.api_key.public_key", "pk-lf-1"],
+      ["langfuse.org.id", ORG],
     ]);
   });
 
-  it.each([false, true])(
-    "records organization resolution with header conflict %s",
-    async (conflict) => {
-      vi.mocked(authenticator.authenticate).mockResolvedValue({
-        success: true,
-        context: orgKey(),
-      });
-      vi.mocked(authorize).mockReturnValue(forbiddenError());
-      expect(
-        await enforceAuth({
-          req: req(
-            {},
-            { "x-langfuse-organization-id": conflict ? "foreign" : ORG },
-          ),
-          action: "projects:read",
-        }),
-      ).toMatchObject({ success: false });
-      expect(authSpan.setAttribute.mock.calls).toEqual([
-        ["langfuse.authz.action", "projects:read"],
-        ["langfuse.api_key.id", "key_1"],
-        ["langfuse.api_key.public_key", "pk-lf-1"],
-        ...(conflict ? [] : [["langfuse.org.id", ORG]]),
-      ]);
-    },
-  );
+  it("records the bound organization when authorization denies an org action", async () => {
+    vi.mocked(authenticator.authenticate).mockResolvedValue({
+      success: true,
+      context: orgKey(),
+    });
+    vi.mocked(authorize).mockReturnValue(forbiddenError());
+    expect(
+      await enforceAuth({ req: req(), action: "projects:read" }),
+    ).toMatchObject({ success: false });
+    expect(authSpan.setAttribute.mock.calls).toEqual([
+      ["langfuse.authz.action", "projects:read"],
+      ["langfuse.api_key.id", "key_1"],
+      ["langfuse.api_key.public_key", "pk-lf-1"],
+      ["langfuse.org.id", ORG],
+    ]);
+  });
 
   it("preserves the skip-authorization action", async () => {
     expect(
@@ -439,6 +803,8 @@ describe("enforceAuth span metadata", () => {
       ["langfuse.api_key.public_key", "pk-lf-1"],
       ["langfuse.project.id", PRJ],
       ["langfuse.project.size", "unknown"],
+      ["langfuse.authz.project_id.api_key", PRJ],
+      ["langfuse.authz.project_id.matches", true],
       ["langfuse.org.id", ORG],
     ]);
   });
@@ -470,6 +836,8 @@ describe("enforceAuth span metadata", () => {
         ["langfuse.authz.action", "traces:read"],
         ["langfuse.project.id", PRJ],
         ["langfuse.project.size", "unknown"],
+        ["langfuse.authz.project_id.project_header", PRJ],
+        ["langfuse.authz.project_id.matches", true],
         ...(missing ? [] : [["langfuse.org.id", ORG]]),
       ]);
     },

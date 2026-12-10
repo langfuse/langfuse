@@ -1,27 +1,14 @@
 import { eventsTableCols } from "../../../eventsTable";
-import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import type { AgentScope } from "../../../query-ast/agentScope";
+import { agentScopePredicate } from "../../repositories/events-agent-scope";
 import type { OrderByState } from "../../../interfaces/orderBy";
-import {
-  hasValidTracingSearchTypes,
-  TRACING_SEARCH_TYPE_REQUIRED_MESSAGE,
-  type TracingSearchType,
-} from "../../../interfaces/search";
+import { type TracingSearchType } from "../../../interfaces/search";
 import {
   fromFilterState,
   type FilterStateCondition,
 } from "../../../query-ast/filterStateCodec";
-import type {
-  PredicateAnd,
-  PredicateCondition,
-} from "../../../query-ast/predicate";
-import {
-  eventsPredicateSource,
-  resolvePredicateSourceField,
-} from "../../../query-ast/sources";
 import { findUiColumnMapping } from "../../../tableDefinitions/types";
 import type { FilterCondition } from "../../../types";
-import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
-import { QueryCompileError } from "../../query-ast/errors";
 import {
   compileEventsPredicate,
   compileEventsSearch,
@@ -39,10 +26,7 @@ import {
   NumberObjectFilter,
 } from "./clickhouse-filter";
 import { EventsQueryBuilder } from "./event-query-builder";
-import {
-  createFilterFromFilterState,
-  resolveLegacyScoreFilterColumn,
-} from "./factory";
+import { createFilterFromFilterState } from "./factory";
 import {
   eventsScoresAggregation,
   eventsTracesScoresAggregationFromObservationStart,
@@ -52,6 +36,21 @@ import {
   resolveScoreDataRequirement,
 } from "./score-filter-pushdown";
 import { clickhouseSearchCondition } from "./search";
+import {
+  assertEventsRowSelectionLowerable,
+  type EventsObservationFilterGroups,
+  groupEventsObservationFilters,
+  type StartTimeBounds,
+  startTimeBoundsOf,
+  startTimeFromOf,
+} from "../../repositories/events-row-selection";
+
+export {
+  type EventsObservationFilterGroups,
+  groupEventsObservationFilters,
+  type StartTimeBounds,
+  withoutPositionInTrace,
+} from "../../repositories/events-row-selection";
 
 const EVENT_SEARCH_COLUMNS = [
   "span_id",
@@ -74,19 +73,9 @@ export const eventSearchCondition = (opts: {
     useEventsTablePath: true,
   });
 
-type EventFilterGroup =
-  | "events"
-  | "observationScores"
-  | "traceScores"
-  | "comments";
-
-export type EventsObservationFilterGroups = Record<
-  EventFilterGroup,
-  FilterCondition[]
->;
-
 export type EventsObservationRowSelectionInput = {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterCondition[] | null;
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -188,73 +177,6 @@ export const toLevelAgnosticScoreFilter = (filter: Filter): Filter => {
   return filter;
 };
 
-const classifyFilter = (filter: FilterCondition): EventFilterGroup => {
-  const filterColumn = resolveLegacyScoreFilterColumn(
-    filter,
-    eventsTableUiColumnDefinitions,
-  );
-  const columnDefinition = findUiColumnMapping(
-    eventsTableUiColumnDefinitions,
-    filterColumn,
-  );
-
-  if (columnDefinition?.clickhouseTableName === "comments") {
-    return "comments";
-  }
-
-  if (
-    columnDefinition?.clickhouseSelect.startsWith(`${TRACE_SCORES_JOIN_ALIAS}.`)
-  ) {
-    return "traceScores";
-  }
-
-  if (columnDefinition?.clickhouseSelect.startsWith("s.")) {
-    return "observationScores";
-  }
-
-  return "events";
-};
-
-/**
- * Every events row selection runs it before compiling the filter groups.
- * Throws:
- * - `QueryCompileError` for a comment filter: callers resolve those to event
- *   IDs first (`applyCommentFilters`), so one left over is a caller bug, and
- *   the user sees an internal error, not this message;
- * - `InvalidRequestError` for a search without a search type.
- */
-export const assertEventsRowSelectionLowerable = (
-  filterGroups: EventsObservationFilterGroups,
-  searchQuery: string | undefined,
-  searchType: TracingSearchType[] | undefined,
-): void => {
-  if (filterGroups.comments.length > 0) {
-    throw new QueryCompileError(
-      "Event comment filters must be resolved before building the ClickHouse row selection.",
-    );
-  }
-  if (!hasValidTracingSearchTypes({ searchQuery, searchType })) {
-    throw new InvalidRequestError(TRACING_SEARCH_TYPE_REQUIRED_MESSAGE);
-  }
-};
-
-export const groupEventsObservationFilters = (
-  filter: FilterCondition[] | null,
-): EventsObservationFilterGroups => {
-  const filterGroups: EventsObservationFilterGroups = {
-    events: [],
-    observationScores: [],
-    traceScores: [],
-    comments: [],
-  };
-
-  for (const filterItem of filter ?? []) {
-    filterGroups[classifyFilter(filterItem)].push(filterItem);
-  }
-
-  return filterGroups;
-};
-
 /**
  * The row conditions of the events (non-score) filters and the free-text
  * search, each compiled through the events predicate (`undefined` without
@@ -268,48 +190,6 @@ export type EventsRowConditions = {
   startTime: StartTimeBounds;
 };
 
-/** `startTime` bounds in epoch ms; a missing side is unbounded. */
-export type StartTimeBounds = { from?: number; to?: number };
-
-/** The conditions of `predicate`, a conjunction `fromFilterState` built. */
-const predicateConditions = (predicate: PredicateAnd): PredicateCondition[] =>
-  predicate.children.filter(
-    (child): child is PredicateCondition => child.kind === "condition",
-  );
-
-/**
- * The tightest `startTime` bounds among the top-level conditions of
- * `predicate`: the latest `>` / `>=` value and the earliest `<` / `<=`
- * value. Every row matches all of them, so they are sound bounds for the score
- * CTEs and the scan windows.
- */
-export const startTimeBoundsOf = (predicate: PredicateAnd): StartTimeBounds => {
-  let from: number | undefined;
-  let to: number | undefined;
-  for (const condition of predicateConditions(predicate)) {
-    if (condition.type !== "datetime") continue;
-    if (
-      resolvePredicateSourceField(eventsPredicateSource, condition.field.id)
-        ?.id !== "startTime"
-    ) {
-      continue;
-    }
-    const value = new Date(condition.value).getTime();
-    if (condition.op === ">" || condition.op === ">=") {
-      from = Math.max(from ?? value, value);
-    } else {
-      to = Math.min(to ?? value, value);
-    }
-  }
-  return { from, to };
-};
-
-/** The lower bound of `bounds` as ClickHouse text, if any. */
-export const startTimeFromOf = (bounds: StartTimeBounds): string | null =>
-  bounds.from === undefined
-    ? null
-    : convertDateToClickhouseDateTime(new Date(bounds.from));
-
 /** `condition` as a WHERE clause of the raw-SQL builders; none without one. */
 export const rowConditionClause = (
   condition: CompiledEventsCondition | undefined,
@@ -319,17 +199,8 @@ export const rowConditionClause = (
 });
 
 /**
- * `filter` without its `positionInTrace` leaves. They select events by their
- * place in the trace, not by a row condition, so callers of the row-selection
- * planner strip them first and handle them on their own, or drop them.
- */
-export const withoutPositionInTrace = (
-  filter: FilterCondition[] | null,
-): FilterCondition[] =>
-  (filter ?? []).filter((leaf) => leaf.type !== "positionInTrace");
-
-/**
- * {@link EventsRowConditions} for the events filters and the search. Both read
+ * {@link EventsRowConditions} for the events filters, the optional agent
+ * scope (ANDed with the filters) and the search. Both read
  * soft-deleted rows like the rest of the host query; the streams filter
  * `is_deleted` themselves. Throws `QueryCompileError` for a
  * `positionInTrace` leaf the caller did not strip
@@ -337,11 +208,13 @@ export const withoutPositionInTrace = (
  */
 export const compileEventsRowConditions = ({
   projectId,
+  agentScope,
   filter,
   searchQuery,
   searchType,
 }: {
   projectId: string;
+  agentScope?: AgentScope;
   filter: FilterStateCondition[];
   searchQuery?: string;
   searchType?: TracingSearchType[];
@@ -351,6 +224,7 @@ export const compileEventsRowConditions = ({
     searchQuery,
     searchType,
   });
+  if (agentScope) predicate.children.push(agentScopePredicate(agentScope));
   const events =
     predicate.children.length > 0
       ? compileEventsPredicate(predicate, projectId)
@@ -428,8 +302,9 @@ const compileScoreRowConditions = ({
 
 /**
  * The events query that selects the observation rows matching `filter`, the
- * search and `orderBy`: it sorts the filters into groups, compiles the events
- * filters and the search through the events predicate, and adds the
+ * agent scope, the search and `orderBy`: it sorts the filters into groups,
+ * compiles the events filters, the agent scope and the search through the
+ * events predicate, and adds the
  * observation and trace score CTEs and joins only when a score filter or a
  * score sort needs them. Throws
  * `InvalidRequestError` for a search without a search type, and
@@ -438,11 +313,13 @@ const compileScoreRowConditions = ({
  */
 export const buildEventsObservationRowSelection = ({
   projectId,
+  agentScope,
   filter,
   searchQuery,
   searchType,
   orderBy,
 }: EventsObservationRowSelectionInput): {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder;
   filterGroups: EventsObservationFilterGroups;
   rowConditions: EventsRowConditions;
@@ -452,6 +329,7 @@ export const buildEventsObservationRowSelection = ({
 
   const rowConditions = compileEventsRowConditions({
     projectId,
+    agentScope,
     filter: filterGroups.events,
     searchQuery,
     searchType,
@@ -473,6 +351,7 @@ export const buildEventsObservationRowSelection = ({
     filterGroups.traceScores.length > 0 ||
     hasObservationScoreFilter ||
     ordersByTraceScore;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsQueryBuilder({ projectId });
 
   if (needsObservationScores) {
