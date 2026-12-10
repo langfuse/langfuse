@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { useResizeObserver } from "@/src/hooks/useResizeObserver";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver.pure";
 
 export type ElementSize = {
   width: number;
