@@ -1,0 +1,127 @@
+import { SiClaude, SiOpenai } from "@langfuse/icons/si";
+
+import type { BrandMark, CodeBlock, CodingAgent } from "../types";
+import { AGENT_LOGOS } from "./codingAgentIcons";
+
+type CodingAgentSetup = {
+  name: string;
+  mark: BrandMark;
+  /** How the plugin gets installed, one or more blocks in order. */
+  install: { blocks: CodeBlock[] };
+  /** Where the plugin reads its keys: a file to create, or a command that takes them. */
+  keysTarget: { kind: "file"; path: string } | { kind: "command" };
+  /** What to do once the keys are in. */
+  then: string;
+  docsHref: string;
+};
+
+export const CODING_AGENT_ORDER: CodingAgent[] = [
+  "claudeCode",
+  "codex",
+  "cursor",
+  "openCode",
+  "pi",
+];
+
+/** Each plugin's install and key setup, as its own README and docs page describe them. */
+export const CODING_AGENTS: Record<CodingAgent, CodingAgentSetup> = {
+  claudeCode: {
+    name: "Claude Code",
+    mark: { kind: "icon", icon: SiClaude },
+    install: {
+      blocks: [
+        {
+          code: "claude plugin marketplace add langfuse/Claude-Observability-Plugin",
+          language: "bash",
+        },
+      ],
+    },
+    keysTarget: { kind: "command" },
+    then: "Restart Claude Code. The plugin keeps the secret key in your system keychain.",
+    docsHref: "https://langfuse.com/integrations/developer-tools/claude-code",
+  },
+  codex: {
+    name: "Codex",
+    mark: { kind: "icon", icon: SiOpenai },
+    install: {
+      blocks: [
+        {
+          code: "codex plugin marketplace add langfuse/codex-observability-plugin",
+          language: "bash",
+        },
+        {
+          code: '[features]\nhooks = true\n\n[plugins."tracing@codex-observability-plugin"]\nenabled = true',
+          language: "toml",
+          file: "~/.codex/config.toml",
+        },
+      ],
+    },
+    keysTarget: { kind: "file", path: "~/.codex/langfuse.json" },
+    then: "Restart Codex, then trust the Langfuse hook when Codex asks.",
+    docsHref: "https://langfuse.com/integrations/developer-tools/codex",
+  },
+  cursor: {
+    name: "Cursor",
+    mark: {
+      kind: "image",
+      src: `${AGENT_LOGOS}/cursor.png`,
+      fill: "tile",
+      isDarkInk: false,
+    },
+    install: {
+      blocks: [
+        {
+          code: "npm install -g @langfuse/cursor-observability-plugin",
+          language: "bash",
+        },
+      ],
+    },
+    keysTarget: { kind: "command" },
+    then: "Start a new chat in Cursor.",
+    docsHref: "https://langfuse.com/integrations/developer-tools/cursor",
+  },
+  openCode: {
+    name: "OpenCode",
+    mark: {
+      kind: "image",
+      src: `${AGENT_LOGOS}/opencode.svg`,
+      fill: "tile",
+      isDarkInk: false,
+    },
+    install: {
+      blocks: [
+        {
+          code: '{\n  "plugins": ["@langfuse/opencode-observability-plugin@latest"]\n}',
+          language: "json",
+          file: "opencode.json",
+        },
+      ],
+    },
+    keysTarget: {
+      kind: "file",
+      path: "~/.config/opencode/opencode-langfuse.json",
+    },
+    then: "Restart OpenCode.",
+    docsHref: "https://langfuse.com/integrations/developer-tools/opencode",
+  },
+  pi: {
+    name: "Pi",
+    mark: {
+      kind: "image",
+      src: `${AGENT_LOGOS}/pi.svg`,
+      fill: "inset",
+      isDarkInk: true,
+    },
+    install: {
+      blocks: [
+        {
+          code: "pi install npm:@langfuse/pi-observability-plugin",
+          language: "bash",
+        },
+      ],
+    },
+    keysTarget: { kind: "file", path: "~/.pi/agent/langfuse.json" },
+    then: "Start pi.",
+    docsHref: "https://langfuse.com/integrations/developer-tools/pi-agent",
+  },
+};

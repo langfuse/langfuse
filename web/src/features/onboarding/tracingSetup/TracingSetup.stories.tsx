@@ -1,0 +1,311 @@
+import { useReducer, useState } from "react";
+import { expect, fn, waitFor } from "storybook/test";
+
+import preview from "@/.storybook/preview";
+import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
+import { onboardingApiKeyHint } from "@/src/features/apiKey/fns/onboardingApiKey";
+
+import { INITIAL_TRACING_SETUP } from "./constants/initialTracingSetup";
+import { tracingSetupReducer } from "./fns/tracingSetupReducer";
+import Page from "@/src/components/layouts/Page";
+import { TracingSetup } from "./TracingSetup";
+import type { ProjectKeys, TracingSetupState } from "./types";
+
+const keyHint = (roleSelectionEnabled: boolean) => ({
+  ...onboardingApiKeyHint(roleSelectionEnabled),
+  roleName: roleSelectionEnabled ? "Developer" : "Full access",
+});
+const actions = {
+  onPickPath: fn(),
+  onSwitchPath: fn(),
+  onPickAgent: fn(),
+  onCopyPrompt: fn(),
+  onOpenIn: fn(),
+  onAfterCopyInstall: fn(),
+  onAfterCopyKeys: fn(),
+  onCreateKeys: fn(),
+  onAfterManualLinkClick: fn(),
+};
+
+const base = {
+  keys: { status: "none" } as ProjectKeys,
+  baseUrl: "https://cloud.langfuse.com",
+  keyHint: keyHint(true),
+  manageKeysHref: "/project/demo/settings/api-keys",
+  prompt: tracingSetupPrompt.build({}),
+  rememberedTool: null,
+  actions,
+};
+
+const setup = (
+  overrides: Partial<Extract<TracingSetupState, { step: "setup" }>>,
+): TracingSetupState => ({
+  step: "setup",
+  path: "app",
+  agent: "claudeCode",
+  done: { prompt: false, install: false, env: false },
+  via: { copied: false, openedInTool: false },
+  ...overrides,
+});
+
+const READY: ProjectKeys = {
+  status: "ready",
+  keys: {
+    publicKey: "cm1c3c3684project",
+    secretKey: "sk-lf-e53b07a1-4c2b-6a09",
+  },
+};
+
+const meta = preview.meta({ component: TracingSetup });
+
+export const Playground = meta.story({
+  name: "Playground: click through every state",
+  args: { ...base, state: INITIAL_TRACING_SETUP },
+  argTypes: {
+    keys: {
+      name: "Project keys at start",
+      options: ["none", "existing", "noAccess"],
+      mapping: {
+        none: { status: "none" },
+        existing: { status: "existing" },
+        noAccess: { status: "noAccess" },
+      },
+      control: { type: "radio" },
+    },
+    keyHint: {
+      name: "Key roles",
+      options: ["on (Developer key)", "off (Full access key)"],
+      mapping: {
+        "on (Developer key)": keyHint(true),
+        "off (Full access key)": keyHint(false),
+      },
+      control: { type: "radio" },
+    },
+    rememberedTool: {
+      name: "Tool remembered from last time",
+      options: ["none", "cursor", "claudeCode", "codex"],
+      mapping: { none: null },
+      control: { type: "radio" },
+    },
+    baseUrl: { name: "This instance's address", control: { type: "text" } },
+    state: { table: { disable: true } },
+    prompt: { table: { disable: true } },
+    manageKeysHref: { table: { disable: true } },
+    actions: { table: { disable: true } },
+  },
+  render: function Render(args) {
+    const [state, dispatch] = useReducer(
+      tracingSetupReducer,
+      INITIAL_TRACING_SETUP,
+    );
+    const [createdKeys, setCreatedKeys] = useState<ProjectKeys | null>(null);
+    const [rememberedTool, setRememberedTool] = useState(args.rememberedTool);
+    const keys = createdKeys ?? args.keys;
+    const createKeys = () => {
+      if (keys.status !== "none" && keys.status !== "existing") return;
+      setCreatedKeys({ status: "creating" });
+      setTimeout(() => setCreatedKeys(READY), 900);
+    };
+    return (
+      <TracingSetup
+        {...args}
+        state={state}
+        keys={keys}
+        rememberedTool={rememberedTool}
+        actions={{
+          ...args.actions,
+          onPickPath: (path) => {
+            dispatch({ type: "pickPath", path });
+            if (keys.status === "none") createKeys();
+          },
+          onSwitchPath: (path) => dispatch({ type: "switchPath", path }),
+          onPickAgent: (agent) => dispatch({ type: "pickAgent", agent }),
+          onCopyPrompt: () => {
+            dispatch({ type: "copyPrompt" });
+            args.actions.onCopyPrompt();
+          },
+          onOpenIn: (tool, href) => {
+            dispatch({ type: "openInTool" });
+            setRememberedTool(tool);
+            args.actions.onOpenIn(tool, href);
+          },
+          onAfterCopyInstall: () => dispatch({ type: "copyInstall" }),
+          onAfterCopyKeys: () => dispatch({ type: "copyEnv" }),
+          onCreateKeys: createKeys,
+        }}
+      />
+    );
+  },
+});
+
+export const Choice = meta.story({
+  args: { ...base, state: INITIAL_TRACING_SETUP },
+});
+
+export const AppWithAgent = meta.story({
+  args: { ...base, state: setup({}), keys: { status: "creating" } },
+});
+
+export const AppWithAgentKeysReady = meta.story({
+  args: {
+    ...base,
+    state: setup({
+      done: { prompt: true, install: false, env: false },
+      via: { copied: true, openedInTool: false },
+    }),
+    keys: READY,
+  },
+});
+
+export const OpenedInRememberedTool = meta.story({
+  args: {
+    ...base,
+    state: setup({
+      done: { prompt: true, install: false, env: false },
+      via: { copied: false, openedInTool: true },
+    }),
+    keys: READY,
+    rememberedTool: "cursor",
+  },
+});
+
+export const CodingAgentClaudeCode = meta.story({
+  args: { ...base, state: setup({ path: "codingAgent" }), keys: READY },
+});
+
+export const CodingAgentCodex = meta.story({
+  args: {
+    ...base,
+    state: setup({ path: "codingAgent", agent: "codex" }),
+    keys: READY,
+  },
+});
+
+export const KeysExisting = meta.story({
+  args: { ...base, state: setup({}), keys: { status: "existing" } },
+});
+
+export const KeysNoAccess = meta.story({
+  args: { ...base, state: setup({}), keys: { status: "noAccess" } },
+});
+
+export const KeyRolesOff = meta.story({
+  args: {
+    ...base,
+    state: setup({}),
+    keys: READY,
+    keyHint: keyHint(false),
+  },
+});
+
+export const InTracesPage = meta.story({
+  name: "In the Tracing page",
+  args: { ...base, state: INITIAL_TRACING_SETUP },
+  render: (args) => (
+    <Page headerProps={{ title: "Tracing" }} scrollable>
+      <TracingSetup {...args} />
+    </Page>
+  ),
+});
+
+export const TestWalkthrough = meta.story({
+  name: "(Test) From the choice to the keys",
+  args: { ...base, state: INITIAL_TRACING_SETUP },
+  render: function Render(args) {
+    const [state, dispatch] = useReducer(
+      tracingSetupReducer,
+      INITIAL_TRACING_SETUP,
+    );
+    const [keys, setKeys] = useState<ProjectKeys>({ status: "none" });
+    return (
+      <TracingSetup
+        {...args}
+        state={state}
+        keys={keys}
+        actions={{
+          ...args.actions,
+          onPickPath: (path) => {
+            dispatch({ type: "pickPath", path });
+            setKeys(READY);
+          },
+          onSwitchPath: (path) => dispatch({ type: "switchPath", path }),
+          onPickAgent: (agent) => dispatch({ type: "pickAgent", agent }),
+          onCopyPrompt: () => dispatch({ type: "copyPrompt" }),
+          onOpenIn: (tool, href) => {
+            dispatch({ type: "openInTool" });
+            args.actions.onOpenIn(tool, href);
+          },
+        }}
+      />
+    );
+  },
+  play: async ({ canvas, canvasElement, userEvent, args }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Set up tracing" }),
+    );
+    await expect(
+      canvas.getByRole("heading", {
+        name: "Hand this prompt to your coding agent",
+      }),
+    ).toBeVisible();
+
+    await expect(
+      canvas.getByRole("link", { name: /100\+ integrations/ }),
+    ).toHaveAttribute("href", "https://langfuse.com/integrations");
+
+    await userEvent.click(canvas.getByRole("button", { name: "Copy prompt" }));
+    await expect(canvas.getByRole("button", { name: "Copied" })).toBeVisible();
+    await expect(
+      canvas.getByRole("link", { name: /100\+ integrations/ }),
+    ).toBeVisible();
+
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Set up your agent" }),
+    );
+    await expect(
+      canvas.getByRole("heading", { name: "Install and connect Claude Code" }),
+    ).toBeVisible();
+    await expect(canvasElement).toHaveTextContent(
+      "--config LANGFUSE_PUBLIC_KEY=cm1c3c3684project",
+    );
+
+    const codex = canvas.getByRole("button", { name: "Codex" });
+    await userEvent.click(codex);
+    await expect(codex).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(canvas.getByText("~/.codex/langfuse.json")).toBeVisible(),
+    );
+    await expect(args.actions.onOpenIn).not.toHaveBeenCalled();
+  },
+});
+
+export const TestSecretStaysMasked = meta.story({
+  name: "(Test) The secret key is masked until shown",
+  args: { ...base, state: setup({}), keys: READY },
+  play: async ({ canvas, canvasElement, userEvent }) => {
+    await expect(canvasElement).not.toHaveTextContent(
+      "sk-lf-e53b07a1-4c2b-6a09",
+    );
+    await expect(
+      canvas.getByRole("button", { name: "Copy .env" }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Show secret" }));
+    await expect(canvasElement).toHaveTextContent("sk-lf-e53b07a1-4c2b-6a09");
+  },
+});
+
+export const TestOpenInRemembered = meta.story({
+  name: "(Test) The remembered tool opens in one click",
+  args: { ...base, state: setup({}), keys: READY, rememberedTool: "cursor" },
+  play: async ({ canvas, userEvent, args }) => {
+    await userEvent.click(
+      canvas.getByRole("button", { name: "Open in Cursor" }),
+    );
+    await expect(args.actions.onOpenIn).toHaveBeenCalledWith(
+      "cursor",
+      expect.stringMatching(
+        /^cursor:\/\/anysphere\.cursor-deeplink\/prompt\?text=Install%2520the%2520Langfuse/,
+      ),
+    );
+  },
+});

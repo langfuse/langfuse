@@ -1,0 +1,106 @@
+import type { IconComponent } from "@langfuse/icons";
+
+import type { AgentTool } from "@/src/features/open-in-agent/types";
+import type { GuideLink } from "./constants/guides";
+
+export type SetupPath = "app" | "codingAgent";
+export type CodingAgent = "claudeCode" | "codex" | "cursor" | "openCode" | "pi";
+
+export type ApiKeys = { publicKey: string; secretKey: string };
+
+/** A key pair with the address it sends to: what every snippet is built from. */
+export type KeyValues = ApiKeys & { baseUrl: string };
+
+/** The project's keys as the setup sees them: a new key's secret is known only in the visit that made it. */
+export type ProjectKeys =
+  | { status: "loading" }
+  | { status: "none" }
+  | { status: "existing" }
+  | { status: "creating" }
+  | { status: "ready"; keys: ApiKeys }
+  | { status: "noAccess" }
+  /** The key list couldn't be read: never taken for "no keys", so nothing is created on a pick. */
+  | { status: "error" };
+
+export type SetupProgress = {
+  path: SetupPath;
+  agent: CodingAgent;
+  done: { prompt: boolean; install: boolean; env: boolean };
+  /** How the prompt left the page, for the first-trace event. */
+  via: { copied: boolean; openedInTool: boolean };
+};
+
+export type TracingSetupState =
+  | { step: "choice" }
+  | ({ step: "setup" } & SetupProgress);
+
+export type TracingSetupAction =
+  | { type: "pickPath"; path: SetupPath }
+  | { type: "switchPath"; path: SetupPath }
+  | { type: "pickAgent"; agent: CodingAgent }
+  | { type: "copyPrompt" }
+  | { type: "openInTool" }
+  | { type: "copyInstall" }
+  | { type: "copyEnv" };
+
+export type CodeBlock = {
+  code: string;
+  language: "bash" | "json" | "toml";
+  /** The file this block goes in; left out, the block is a command to run. */
+  file?: string;
+};
+
+/** A brand's mark: an icon from the icon set, or a bundled image where the set has none. */
+export type BrandMark =
+  | { kind: "icon"; icon: IconComponent }
+  | {
+      kind: "image";
+      src: string;
+      /** A mark drawn on its own dark square fills the tile; a bare one sits inside it. */
+      fill: "tile" | "inset";
+      isDarkInk: boolean;
+    };
+
+type TracingSetupActions = {
+  onPickPath: (path: SetupPath) => void;
+  onSwitchPath: (path: SetupPath) => void;
+  onPickAgent: (agent: CodingAgent) => void;
+  onCopyPrompt: () => void;
+  onOpenIn: (tool: AgentTool, href: string) => void;
+  onAfterCopyInstall: () => void;
+  /** "all" for the whole block, "row" for one key. */
+  onAfterCopyKeys: (scope: "all" | "row") => void;
+  onCreateKeys: () => void;
+  onAfterManualLinkClick: (link: GuideLink) => void;
+};
+
+export type TracingSetupProps = {
+  state: TracingSetupState;
+  keys: ProjectKeys;
+  /** This instance's own address, as the SDKs and plugins need it. */
+  baseUrl: string;
+  /** The onboarding key's role, sentence and permissions, from the onboarding key helper. */
+  keyHint: {
+    roleName: string;
+    sentence: string;
+    tooltip: { label: string; text: string };
+  };
+  manageKeysHref: string;
+  prompt: string;
+  rememberedTool: AgentTool | null;
+  actions: TracingSetupActions;
+};
+
+/** What a step list gets: the setup's props with the state narrowed to the setup step. */
+export type SetupStepsProps = Pick<
+  TracingSetupProps,
+  | "keys"
+  | "baseUrl"
+  | "keyHint"
+  | "manageKeysHref"
+  | "prompt"
+  | "rememberedTool"
+  | "actions"
+> & {
+  progress: SetupProgress;
+};
