@@ -356,8 +356,6 @@ export function ScatterTopicsView({
                     }
                     onSelectTrace={(traceId) => {
                       if (!traceId) return clearPickedTopic();
-                      if (document.fullscreenElement)
-                        document.exitFullscreen().catch(() => undefined);
                       onOpenTrace(traceId);
                     }}
                     selectedTraceId={mapSelectedTraceId}
