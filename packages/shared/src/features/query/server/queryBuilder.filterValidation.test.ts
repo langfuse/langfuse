@@ -765,13 +765,13 @@ describe("queryBuilder agent scope", () => {
     "applies independent agent filters before either dashboard aggregation plan",
     async () => {
       const source = `SELECT 'test-project' AS project_id, 'one-trace' AS trace_id,
-        observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values,
+        observation.1 AS span_id, observation.2 AS metadata_names, observation.3 AS metadata_values, observation.4 AS scope_name,
         toDateTime64('2025-01-01 01:00:00', 3, 'UTC') AS start_time
         FROM (SELECT arrayJoin([
-          ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name', 'scope.name'], ['Researcher', 'invoke_agent', 'pydantic-ai']),
-          ('run-two', ['attributes.agent.name', 'attributes.openinference.span.kind'], ['Reviewer', 'AGENT']),
-          ('generation', ['lc_agent_name'], ['Researcher']),
-          ('unnamed', [], [])
+          ('run-one', ['attributes.agent.name', 'attributes.gen_ai.operation.name'], ['Researcher', 'invoke_agent'], 'pydantic-ai'),
+          ('run-two', ['attributes.agent.name', 'attributes.openinference.span.kind'], ['Reviewer', 'AGENT'], ''),
+          ('generation', ['lc_agent_name'], ['Researcher'], ''),
+          ('unnamed', [], [], '')
         ]) AS observation)`;
       const agentName: FilterCondition = {
         type: "string",

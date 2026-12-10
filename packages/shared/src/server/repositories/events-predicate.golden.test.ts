@@ -648,10 +648,7 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
     const nameKey = "attributes.agent.name";
     const langchainKey = "lc_agent_name";
     const genAiKey = "attributes.gen_ai.agent.name";
-    const marker = (scope: string) => ({
-      "attributes.gen_ai.operation.name": "invoke_agent",
-      "scope.name": scope,
-    });
+    const invokeAgent = { "attributes.gen_ai.operation.name": "invoke_agent" };
     type Row = {
       id: string;
       metadata: Record<string, string>;
@@ -660,35 +657,40 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
       userId?: string;
       date?: string;
       parentId?: string;
+      scope?: string;
     };
     const rows: Row[] = [
       {
         id: "run-one",
-        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+        scope: "pydantic-ai",
+        metadata: { [nameKey]: "Researcher", ...invokeAgent },
       },
       {
         id: "run-two",
+        scope: "gcp.vertex.agent",
         hour: 1,
         metadata: {
           [langchainKey]: "Researcher",
-          ...marker("gcp.vertex.agent"),
+          ...invokeAgent,
         },
       },
       {
         id: "overlap-run",
+        scope: "eve.agent",
         hour: 1,
         metadata: {
           [nameKey]: "Researcher",
           [langchainKey]: "Researcher",
           [genAiKey]: "Researcher",
-          ...marker("eve.agent"),
+          ...invokeAgent,
         },
       },
       {
         id: "other-run",
+        scope: "strands.telemetry.tracer",
         metadata: {
           [genAiKey]: "Planner",
-          ...marker("strands.telemetry.tracer"),
+          ...invokeAgent,
         },
       },
       {
@@ -702,42 +704,56 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
       { id: "untagged-child", parentId: "run-one", metadata: {} },
       {
         id: "unknown",
-        metadata: { [genAiKey]: "Researcher", ...marker("unknown-producer") },
+        scope: "unknown-producer",
+        metadata: { [genAiKey]: "Researcher", ...invokeAgent },
+      },
+      {
+        id: "spoofed-scope",
+        metadata: {
+          [nameKey]: "Planner",
+          ...invokeAgent,
+          "scope.name": "pydantic-ai",
+        },
       },
       {
         id: "ambiguous",
+        scope: "pydantic-ai",
         metadata: {
           [nameKey]: "Researcher",
           [langchainKey]: "Other",
-          ...marker("pydantic-ai"),
+          ...invokeAgent,
         },
       },
       {
         id: "long-conflict",
+        scope: "pydantic-ai",
         metadata: {
           [nameKey]: `${"x".repeat(200)}A`,
           [langchainKey]: `${"x".repeat(200)}B`,
-          ...marker("pydantic-ai"),
+          ...invokeAgent,
         },
       },
-      { id: "unnamed", metadata: marker("pydantic-ai") },
+      { id: "unnamed", scope: "pydantic-ai", metadata: invokeAgent },
       { id: "case", metadata: { [nameKey]: "researcher" } },
       { id: "space", metadata: { [nameKey]: "Researcher " } },
       { id: "prefix", metadata: { [nameKey]: "Researcher two" } },
       {
         id: "other-project",
+        scope: "pydantic-ai",
         projectId: "another-project",
-        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+        metadata: { [nameKey]: "Researcher", ...invokeAgent },
       },
       {
         id: "other-user",
+        scope: "pydantic-ai",
         userId: "another-user",
-        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+        metadata: { [nameKey]: "Researcher", ...invokeAgent },
       },
       {
         id: "outside-window",
+        scope: "pydantic-ai",
         date: "2026-01-01 00:00:00",
-        metadata: { [nameKey]: "Researcher", ...marker("pydantic-ai") },
+        metadata: { [nameKey]: "Researcher", ...invokeAgent },
       },
     ];
     const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
@@ -749,6 +765,7 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
       'one-trace' AS trace_id,
       ${quote(row.id)} AS span_id,
       ${quote(row.parentId ?? "")} AS parent_span_id,
+      ${quote(row.scope ?? "")} AS scope_name,
       'SPAN' AS type,
       ${quote(row.id)} AS name,
       ${quote(row.userId ?? "selected-user")} AS user_id,
@@ -837,6 +854,7 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
       "long-conflict",
       "prefix",
       "space",
+      "spoofed-scope",
       "unknown",
       "unnamed",
       "untagged-child",
@@ -862,7 +880,7 @@ describeWithClickhouseLocal("ordinary agent filters", () => {
         filter: [{ ...agentName, value: "x".repeat(200) }],
       }).requiresEventsFull,
     ).toBe(true);
-    expect(select([], "count()")).toBe("14");
+    expect(select([], "count()")).toBe("15");
     expect(select([agentName, runFilter(true)], "count()")).toBe("3");
     expect(
       select(

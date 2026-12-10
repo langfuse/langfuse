@@ -86,13 +86,15 @@ export function agentRunCondition(eb: EventsExpressionBuilder) {
           "=",
           literal("invoke_agent"),
         ),
-        eb.or(
+        eb(
+          eb.ref("e.scope_name"),
+          "in",
           [
             "pydantic-ai",
             "gcp.vertex.agent",
             "strands.telemetry.tracer",
             "eve.agent",
-          ].map((scope) => eb(value("scope.name"), "=", literal(scope))),
+          ].map((scope) => literal(scope)),
         ),
       ]),
       eb.and([
