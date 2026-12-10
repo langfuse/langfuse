@@ -10642,6 +10642,30 @@ WHERE (e.project_id = {param1:String})
 ]
 `;
 
+exports[`golden: events row-selection planner family > planner select=count agentScope=set 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-project",
+      "param3": [
+        "GENERATION",
+      ],
+      "param4": "attributes.agent.name",
+      "param5": "Researcher",
+      "param6": "lc_agent_name",
+      "param7": "attributes.gen_ai.agent.name",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(*) AS count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND ((e.project_id = {param2:String}) AND (e.type IN ({param3:Array(String)})) AND ((has(e.metadata_names, {param4:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param4:String})]) = {param5:String})) OR (has(e.metadata_names, {param6:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param6:String})]) = {param5:String})) OR (has(e.metadata_names, {param7:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param5:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param7:String})]) = {param5:String}))))",
+  },
+]
+`;
+
 exports[`golden: events row-selection planner family > planner select=count filter=obsScore 1`] = `
 [
   {

@@ -11,12 +11,11 @@ import { ApiKeyDetailContent } from "@/src/features/public-api/components/ApiKey
 import { useLangfuseBaseUrl } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api, reportNonTrpcError } from "@/src/utils/api";
-import { type RouterOutput } from "@/src/utils/types";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { OpenInAgentButton } from "@/src/features/open-in-agent/components/OpenInAgentButton/OpenInAgentButton";
 import { tracingSetupPrompt } from "@/src/features/open-in-agent/constants/promptTemplates";
 import { useOpenInAgent } from "@/src/features/open-in-agent/hooks/useOpenInAgent";
-import { legacyApiKeyRoleForScope } from "@langfuse/shared/rbac";
+import { getSystemRoles } from "@langfuse/shared/rbac";
 import { Check, Copy, LockIcon, Sparkles } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
@@ -116,21 +115,28 @@ export function TracesSetupOnboardingCard({
   const roleSelectionEnabled =
     session?.environment?.apiKeyProjectRoleSelectionEnabled ?? false;
   const keyHint = onboardingApiKeyHint(roleSelectionEnabled);
-  const [apiKeys, setApiKeys] = useState<
-    RouterOutput["projectApiKeys"]["create"] | null
-  >(null);
+  // The secret only works with the project it was created in, so a key
+  // created before switching projects must not show under the new one.
+  const [createdKey, setCreatedKey] = useState<{
+    projectId: string;
+    secretKey: string;
+  } | null>(null);
+  const apiKeys = createdKey?.projectId === projectId ? createdKey : null;
   const utils = api.useUtils();
   const mutCreateApiKey = api.projectApiKeys.create.useMutation({
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
       utils.projectApiKeys.invalidate();
-      setApiKeys(data);
+      setCreatedKey({
+        projectId: variables.projectId,
+        secretKey: data.secretKey,
+      });
     },
   });
 
   const createApiKey = async () => {
     const input = onboardingApiKeyCreateInput(projectId, roleSelectionEnabled);
     capture("onboarding:tracing_api_key_create_clicked", {
-      role: input.role ?? legacyApiKeyRoleForScope("project"),
+      role: input.role ?? getSystemRoles({ owner: "project", legacy: true })[0],
     });
 
     try {
@@ -161,10 +167,10 @@ export function TracesSetupOnboardingCard({
             <ApiKeyDetailContent
               scope="project"
               secretKey={apiKeys.secretKey}
-              publicKey={apiKeys.publicKey}
+              projectId={projectId}
               baseUrl={baseUrl}
               className="mt-1"
-              showMcpSection={false}
+              showSetupTabs={false}
             />
           ) : (
             <div className="flex flex-wrap gap-2">
