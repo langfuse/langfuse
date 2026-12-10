@@ -1,7 +1,0 @@
-export {
-  BAR_RADIUS,
-  CHART_TRANSITION_DURATION,
-  INACTIVE_CHART_COLOR_STRENGTH,
-  X_AXIS_LABEL_CHARACTER_WIDTH,
-  chartFillColors,
-} from "./constants.pure";

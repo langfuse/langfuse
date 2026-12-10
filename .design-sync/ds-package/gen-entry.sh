@@ -69,7 +69,7 @@ JS
   (cd "$D" && find . -name '*.tsx' ! -name '*.stories.tsx' ! -name '*.test.tsx' ! -name '*.clienttest.tsx' \
     ! -path './internal/*' ! -path './charts/internal/ChartLegend.pure.tsx' | LC_ALL=C sort) \
     | sed 's|^\./||; s|\.tsx$||' | while read -r p; do echo "export * from \"$D/$p\";"; done
-  echo "export * from \"$D/charts/constants\";"
+  echo "export * from \"$D/charts/constants.pure\";"
   echo "export { ChartLegend } from \"$D/charts/internal/ChartLegend.pure\";"
   # Shared app components (web/src/components outside design-system) that have
   # stories. Named exports, not `export *`: their modules also export helpers

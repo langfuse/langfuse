@@ -2,12 +2,12 @@
 
 import { type ComponentProps } from "react";
 
-import { SeriesChartCore } from "@/src/components/design-system/charts/internal/SeriesChartCore";
+import { SeriesChartCore } from "@/src/components/design-system/charts/internal/SeriesChartCore.pure";
 
 export type {
   LineChartLegend,
   LineChartThreshold,
-} from "@/src/components/design-system/charts/internal/SeriesChartCore";
+} from "@/src/components/design-system/charts/internal/SeriesChartCore.pure";
 
 export function LineChart(
   props: ComponentProps<typeof SeriesChartCore> & {

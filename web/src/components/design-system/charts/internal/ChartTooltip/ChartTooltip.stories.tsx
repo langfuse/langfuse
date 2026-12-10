@@ -4,7 +4,7 @@ import preview from "../../../../../../.storybook/preview";
 import { expect, spyOn, userEvent, within } from "storybook/test";
 
 import { ChartTooltip } from "./ChartTooltip.pure";
-import { chartFillColors } from "../../constants";
+import { chartFillColors } from "../../constants.pure";
 
 import { chartColors } from "../../__tests__/chartStoryColors";
 

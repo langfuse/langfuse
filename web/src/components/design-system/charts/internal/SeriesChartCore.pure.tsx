@@ -6,9 +6,9 @@ import { scaleLinear, scalePoint, scaleUtc } from "d3-scale";
 import { area, line } from "d3-shape";
 
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer.pure";
-import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
+import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants.pure";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart.pure";
-import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
+import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine.pure";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
 import { measureYTickLabelWidth } from "@/src/components/design-system/charts/internal/fns/measureYTickLabelWidth.pure";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend.pure";

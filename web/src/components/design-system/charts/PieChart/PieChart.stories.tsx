@@ -1,6 +1,6 @@
 import preview from "../../../../../.storybook/preview";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { chartFillColors } from "../constants";
+import { chartFillColors } from "../constants.pure";
 import { PieChart } from "./PieChart";
 
 const data = [
