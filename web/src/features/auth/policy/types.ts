@@ -22,7 +22,7 @@ export type PrincipalOrganization = {
   organizationCreatedAt: string;
   plan: Plan;
   rateLimitOverrides: z.infer<typeof CloudConfigRateLimit>;
-  /** projectIds are the org's live projects this credential can be bound to: tenant topology, not access. */
+  /** projectIds are the org's live projects this credential can be bound to, narrowed to the readable ones for a session: tenant topology, not access. */
   projectIds: string[];
   isIngestionSuspended: boolean;
   /** Absent on authz contexts cached before the field existed; no org could have opted in then. */

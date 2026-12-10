@@ -58,7 +58,7 @@ function toAuditActor({
   orgId: string;
   projectId?: string;
 }): AuditLogActor {
-  if (!("principal" in ctx)) {
+  if ("user" in ctx) {
     return { session: { user: ctx.user, policies: ctx.policies, ...scope } };
   }
   const { principal } = ctx;
