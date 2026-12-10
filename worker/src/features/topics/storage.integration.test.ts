@@ -501,9 +501,14 @@ describe("Topics eval-backed configuration", () => {
       topics: [topic],
       status: "completed",
     });
+    // Reusing a definition with explicit default tree fields is no change.
     await saveTopicRun({
       ...snapshot,
-      topics: published.topics,
+      topics: published.topics.map((saved) => ({
+        ...saved,
+        parentTopicId: "",
+        type: undefined,
+      })),
       status: "completed",
     });
     expect(await getTopicExecutionNamingCosts(projectId, ["snapshot"])).toEqual(
