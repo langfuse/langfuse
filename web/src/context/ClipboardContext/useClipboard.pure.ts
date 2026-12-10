@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 
 type ClipboardActions = {
   copyText: (text: string) => Promise<void>;
+  copyRichText: (content: { text: string; html: string }) => Promise<void>;
 };
 
 export const ClipboardContext = createContext<ClipboardActions | null>(null);

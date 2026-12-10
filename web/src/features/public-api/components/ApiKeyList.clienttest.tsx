@@ -68,6 +68,7 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { ClipboardProvider } from "@/src/context/ClipboardContext/ClipboardProvider";
 
 import { ApiKeyList } from "./ApiKeyList";
 
@@ -78,7 +79,9 @@ function renderAsProjectRole(role: Role) {
     organizations: [{ id: "org-1", role, projects: [{ id: PROJECT_ID }] }],
   });
 
-  return render(<ApiKeyList entityId={PROJECT_ID} scope="project" />);
+  return render(<ApiKeyList entityId={PROJECT_ID} scope="project" />, {
+    wrapper: ClipboardProvider,
+  });
 }
 
 describe("ApiKeyList project access gating", () => {

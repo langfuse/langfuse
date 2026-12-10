@@ -21,7 +21,7 @@ import { FormCompositeField } from "@/src/components/design-system/FormComposite
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
+import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard.pure";
 
 /** Wraps Form.Field with SelectInput and its form bindings. */
 function FormSelectInputField<
