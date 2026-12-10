@@ -13,7 +13,7 @@ const schema = z.strictObject({
 export const [publishReportTool, handlePublishReport] = defineHaloOnlyTool({
   name: "publishReport",
   description:
-    "After approval, publish the exact revision returned by validateReport. If the draft changed, validate it and request approval again.",
+    "Publish the revision returned by validateReport and get its report URL. If the draft changed, validate the latest revision before retrying.",
   action: "reports:CUD",
   baseSchema: schema,
   inputSchema: schema,

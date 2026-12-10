@@ -12,7 +12,7 @@ const schema = z.strictObject({ reportId: reportDocumentId });
 export const [getReportTool, handleGetReport] = defineHaloOnlyTool({
   name: "getReport",
   description:
-    "Read a compact overview of the latest report draft, including IDs and titles of hidden documents. Use the returned revision as baseRevision for patchReportDraft, or pass it to getReportDocument to read selected content.",
+    "Inspect the latest report revision's layout and document IDs, including hidden documents. Pass revision to getReportDocument to read content, or use it as baseRevision in patchReportDraft.",
   action: "reports:read",
   baseSchema: schema,
   inputSchema: schema,

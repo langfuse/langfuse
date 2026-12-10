@@ -90,7 +90,7 @@ export const [patchReportDraftTool, handlePatchReportDraft] =
   defineHaloOnlyTool({
     name: "patchReportDraft",
     description:
-      "Apply a small batch of edits to a report draft. To create, provide a title and upsert the 'main' document with a title (or supply an inbox layout and its documents). To edit, pass reportId and the latest baseRevision from getReport or the previous patch. Omit layout and documents you do not want to change; a supplied layout replaces the old one. For document edits use op and documentId. For block edits use op='upsert' with the complete block object (id, schema, props, and content for text blocks), or op='delete' with blockId. For chart@1, set props.config to the dashboard multiQuery widget config (see getDashboardWidgetGuide) and props.timeRange to {fromTimestamp, toTimestamp} using ISO timestamps. New blocks append and existing blocks retain their position. To edit a nested block, replace its enclosing top-level row. Each batch returns a new unpublished revision. After the last batch, call validateReport, then request approval to publish that revision with publishReport.",
+      "Create or edit a report draft. To create, supply a report title and either a titled main document or an inbox layout with its documents. To edit, pass reportId and the latest revision as baseRevision. A supplied layout replaces the existing layout. Upsert whole blocks or delete by blockId; replace the top-level row to edit nested blocks. For chart@1, use the multiQuery config from getDashboardWidgetGuide and set timeRange with ISO fromTimestamp/toTimestamp. Returns a new draft revision.",
     action: "reports:CUD",
     baseSchema,
     inputSchema: schema,

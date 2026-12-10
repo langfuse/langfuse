@@ -45,7 +45,7 @@ export const [getReportDocumentTool, handleGetReportDocument] =
   defineHaloOnlyTool({
     name: "getReportDocument",
     description:
-      "Read a bounded slice of one report document. Pin revision from getReport or the previous read. Use exactly one selector: blockId (one block, including nested blocks), startLine/endLine (inclusive, 1-based JSONL lines), or afterBlockId/beforeBlockId (exclusive, top-level boundaries; either may be omitted). Without a selector, read the first 10 lines. Use nextStartLine and endLine with the same revision for the next page. Large items may be omitted with an explicit marker.",
+      "Read blocks from one report document. Use blockId for one block (including nested blocks), startLine/endLine for an inclusive 1-based range, or afterBlockId/beforeBlockId for exclusive top-level bounds. Defaults to the first 10 blocks. To page, use nextStartLine as startLine with the same revision and endLine.",
     action: "reports:read",
     baseSchema: schema,
     inputSchema: schema,
