@@ -8,13 +8,12 @@ export function ConnectedWidgetChartCard({
   description,
   filter,
   tabs,
-  actions,
   isDisplayLoading = false,
   displayError,
   ...query
 }: Pick<
   ComponentProps<typeof WidgetChartCard>,
-  "title" | "description" | "filter" | "tabs" | "actions"
+  "title" | "description" | "filter" | "tabs"
 > & {
   layoutHint?: Extract<Visualization, { type: "loading" }>["layout"];
   isDisplayLoading?: boolean;
@@ -57,7 +56,6 @@ export function ConnectedWidgetChartCard({
       description={description}
       filter={filter}
       tabs={tabs}
-      actions={actions}
       content={visualization}
     />
   );
