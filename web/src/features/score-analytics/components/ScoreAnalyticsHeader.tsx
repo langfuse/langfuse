@@ -59,7 +59,7 @@ export function ScoreAnalyticsHeader({
   return (
     <div className="border-border flex flex-col gap-1 border-b p-2 lg:flex-row lg:items-center lg:gap-4">
       {/* Left: Score Selectors */}
-      <div className="flex items-center gap-2 [--score-select-width:200px]">
+      <div className="flex items-center gap-2">
         <ScoreCombobox
           value={urlState.score1}
           onChange={setScore1}

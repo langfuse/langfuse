@@ -81,7 +81,7 @@ export function ScoreCombobox({
 
   return (
     <div className="flex items-center gap-2">
-      <div className="h-8 w-[var(--score-select-width,100%)]">
+      <div className="h-8 w-[200px]">
         <SelectInput
           value={value ?? ""}
           onValueChange={handleValueChange}
