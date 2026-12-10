@@ -2,7 +2,7 @@
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as React from "react";
-import { DialogExitContext } from "@/src/context/DialogExitContext/DialogExitContext";
+import { DialogExitContext } from "@/src/context/DialogExitContext/DialogExitContext.pure";
 
 const EXIT_FALLBACK_MS = 500;
 
