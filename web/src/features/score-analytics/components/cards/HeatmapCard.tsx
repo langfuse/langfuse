@@ -305,13 +305,7 @@ export function HeatmapCard() {
               <CardDescription>{description}</CardDescription>
             </div>
             {hasData && (
-              <HeatmapLegend
-                min={0}
-                max={maxValue}
-                scoreNumber={1}
-                orientation="horizontal"
-                steps={5}
-              />
+              <HeatmapLegend min={0} max={maxValue} />
             )}
           </div>
           {/* Placeholder to align with tabs in other cards */}
