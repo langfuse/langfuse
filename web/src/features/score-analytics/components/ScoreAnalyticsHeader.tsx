@@ -111,11 +111,12 @@ export function ScoreAnalyticsHeader({
 
       {/* Right: Filters */}
       <div className="flex items-center gap-2">
-        <ObjectTypeFilter
-          value={urlState.objectType}
-          onChange={setObjectType}
-          className="h-8 w-[140px]"
-        />
+        <div className="w-[140px]">
+          <ObjectTypeFilter
+            value={urlState.objectType}
+            onChange={setObjectType}
+          />
+        </div>
         <TimeRangePicker
           timeRange={timeRange}
           onTimeRangeChange={onTimeRangeChange}
